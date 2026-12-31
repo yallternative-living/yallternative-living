@@ -4979,7 +4979,7 @@
     {
       "key": "tpl.cartQtyAnnounce",
       "text": "Quantity {qty}, estimated total {total}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartQtyAnnounce"
       ],
@@ -4997,7 +4997,7 @@
     {
       "key": "tpl.cartRemoved",
       "text": "Removed {item}.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartRemoved"
       ],
@@ -5006,7 +5006,7 @@
     {
       "key": "tpl.cartRemovedAnnounce",
       "text": "Removed {item}. Undo available",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartRemovedAnnounce"
       ],
@@ -5048,7 +5048,7 @@
     {
       "key": "tpl.cartSaved",
       "text": "Saved {item} for later.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartSaved"
       ],
@@ -5057,7 +5057,7 @@
     {
       "key": "tpl.cartSavedAnnounce",
       "text": "Saved {item} for later. Undo available",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartSavedAnnounce"
       ],
@@ -5093,7 +5093,7 @@
     {
       "key": "tpl.cartVariant",
       "text": "Variant: {variant}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartVariant"
       ],
@@ -5102,7 +5102,7 @@
     {
       "key": "tpl.cartVariantAnnounce",
       "text": "{item} updated to {variant}, estimated total {total}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartVariantAnnounce"
       ],

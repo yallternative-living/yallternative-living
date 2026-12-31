@@ -210,6 +210,7 @@
     bundleLinePrice,
     resolveBoxChoices,
     isOptionSoldOut,
+    applyOptionStock,
     lineKey,
     findLineIndex,
     roomFor,
@@ -526,87 +527,7 @@
     return list;
   };
 
-  var setGiftField = (items, key, prop, val) => {
-    var list = (items || []).slice(),
-      idx = findLineIndex(list, key),
-      orig = list[idx],
-      clean = String(val || "").trim();
-    if (!orig || orig.id !== GIFT_CARD_ID || (orig[prop] || "") === clean) {
-      return { items: list, item: orig || null, changed: false };
-    }
-    return { items: list, item: (list[idx] = { ...orig, [prop]: clean }), changed: true };
-  };
-
-  var setGiftDeliverInList = (items, key, nextDate) =>
-    setGiftField(items, key, "giftDeliverOn", nextDate);
-
-  var setGiftRecipientInList = (items, key, nextEmail) =>
-    setGiftField(items, key, "giftRecipientEmail", nextEmail);
-
-  var giftRecipientErr = (raw) =>
-    utils.isValidGiftEmail(raw)
-      ? ""
-      : tr("gift.cartBadRecipient", "Please enter a valid recipient email.");
-
-  var invalidGiftRecipient = (items) => {
-    for (var it of items || []) {
-      var err = it?.id === GIFT_CARD_ID ? giftRecipientErr(it.giftRecipientEmail) : "";
-      if (err) return { key: lineKey(it), item: it, error: err };
-    }
-    return null;
-  };
-
-  var invalidGiftDeliver = (items, now) => {
-    var min = todayInEasternCart(now);
-    for (var it of items || []) {
-      var err = it?.id === GIFT_CARD_ID ? dispatch.giftDeliverError(it.giftDeliverOn, min) : "";
-      if (err) return { key: lineKey(it), item: it, error: err };
-    }
-    return null;
-  };
-
-  var changeVariantInList = (items, key, nextLabel, product) => {
-    var list = (items || []).slice();
-    var idx = findLineIndex(list, key);
-    var orig = idx !== -1 ? list[idx] : null;
-    if (
-      !orig ||
-      orig.id === GIFT_CARD_ID ||
-      orig.id === "custom-box" ||
-      normalizeBundleVariants(orig.bundleVariants)
-    ) {
-      return { items: list, item: orig, key: key, changed: false };
-    }
-    var p = product || catalogEntry(orig.id);
-    var opts = isArr(p?.variants?.options) ? p.variants.options : null;
-    var opt = opts && opts.length >= 2 ? opts.find((o) => o && o.label === nextLabel) : null;
-    if (!opt || isOptionSoldOut(opt) || orig.variantLabel === opt.label) {
-      return { items: list, item: orig, key: key, changed: false };
-    }
-    var updated = { ...orig, variantLabel: opt.label, variantDelta: Number(opt.priceDelta) || 0 };
-    applyOptionStock(updated, p);
-    var nextKey = lineKey(updated);
-    var existingIdx = findLineIndex(list, nextKey, idx);
-    var cap =
-      updated.maxQty || updated.maxQty === 0
-        ? updated.maxQty
-        : existingIdx !== -1
-          ? list[existingIdx].maxQty
-          : null;
-    list[idx] = updated;
-    var room = roomFor(list, updated, cap);
-    if (existingIdx !== -1) {
-      var existing = { ...list[existingIdx] };
-      if (room !== 0) existing.qty = clampQty(existing.qty + updated.qty, room);
-      if (updated.maxQty || updated.maxQty === 0) existing.maxQty = updated.maxQty;
-      if (updated.stockKey) existing.stockKey = updated.stockKey;
-      list[existingIdx] = existing;
-      list.splice(idx, 1);
-      return { items: list, item: existing, key: nextKey, changed: true };
-    }
-    if (room !== null && room > 0) updated.qty = clampQty(updated.qty, room);
-    return { items: list, item: updated, key: nextKey, changed: true };
-  };
+  var getOpsMod = () => root.YL_CART_OPS || cjsReq("./cart-ops.js");
 
   var changeCompositeVariantInList = (items, key, memberId, nextLabel, catalog) =>
     getCompMod()?.changeCompositeVariantInList?.(
@@ -915,6 +836,7 @@
   if (typeof module !== "undefined" && module.exports) {
     var checkoutMod = cjsReq("./cart-checkout.js") || {};
     var milestonesMod = cjsReq("./cart-milestones.js") || {};
+    var opsMod = cjsReq("./cart-ops.js") || {};
     module.exports = {
       makeCartLine,
       sanitizeStoredItems,
@@ -934,14 +856,17 @@
       physicalSubtotal,
       totalCount,
       addToList,
-      changeVariantInList,
+      changeVariantInList: (items, key, nextLabel, product) =>
+        opsMod.changeVariantInList(items, key, nextLabel, product, compDeps()),
       changeCompositeVariantInList,
       replaceCustomBoxInList,
       cartSignature: cartSignatureOf,
-      setGiftDeliverInList,
-      setGiftRecipientInList,
-      invalidGiftDeliver,
-      invalidGiftRecipient,
+      setGiftDeliverInList: (items, key, nextDate) =>
+        opsMod.setGiftDeliverInList(items, key, nextDate, compDeps()),
+      setGiftRecipientInList: (items, key, nextEmail) =>
+        opsMod.setGiftRecipientInList(items, key, nextEmail, compDeps()),
+      invalidGiftDeliver: (items, now) => opsMod.invalidGiftDeliver(items, now, compDeps()),
+      invalidGiftRecipient: (items) => opsMod.invalidGiftRecipient(items, compDeps()),
       optionCounted,
       stockOptionKey,
       applyOptionStock,
@@ -1551,88 +1476,85 @@
   var trackPromoRejected = (reason) => {
     track("Promo Code Rejected", { reason: promoReasonClass(reason) });
   };
-  var drawerCtx = () => ({
-    state,
-    save,
-    updateBadges,
-    announce,
-    announceAdded,
-    ensureLiveEl,
-    addToList,
-    makeCartLine,
-    lineKey,
-    unitPrice,
-    subtotal,
-    physicalSubtotal,
-    gcBalanceCents,
-    cartTotals,
-    roomFor,
-    optionCounted,
-    isOptionSoldOut,
-    shipsNothing,
-    catalogEntry,
-    catalogBundle,
-    getCatalog,
-    normalizeBundleVariants,
-    boxChoiceMembers,
-    normalizePromoCode,
-    promoDiscountFor,
-    getShippingMilestones,
-    calculateMilestoneStatus,
-    freeGiftFor,
-    selectedFreeGiftOption,
-    giftWrapConfig,
-    getActiveRuleForItem,
-    ruleQualifyingCount,
-    calculateDispatchStatus,
-    upcomingPickupEvents,
-    pickupOptionText,
-    pickupDetailFor,
-    giftRecipientErr,
-    buyingGiftCard,
-    pendingPromo,
-    runPromo,
-    syncPromoBanner,
-    schedulePromoRevalidate,
-    applyPendingPromo,
-    applyPromoCode,
-    removePromo,
-    applyLoyaltyReward,
-    removeLoyaltyReward,
-    applyGiftCard,
-    checkGiftCardBalance,
-    serverErrorCopy,
-    trackPromoRejected,
-    changeQty,
-    changeVariant,
-    changeCompositeVariant,
-    setGiftDeliverOn,
-    setGiftRecipientEmail,
-    ticketRoster: (drawer, it, key, idx, esc) =>
-      getAttendeesMod()?.roster?.(drawer, it, key, idx, esc, state, attH) || "",
-    ticketFooterNote: () => getAttendeesMod()?.footerNoteHtml?.(state.items) || "",
-    saveForLater,
-    armUndoTimer,
-    removeLine,
-    undoRemove,
-    checkout,
-    checkoutButtonLabel,
-    syncCheckoutButton,
-    isCheckoutBusy: () => checkoutInFlight || checkoutPhase === "redirecting",
-    syncCartExpressCheckout,
-    setExpressCtx: (ctx) => {
-      lastExpressCtx = ctx;
-    },
-    setExpressTotalDue: (val) => {
-      if (lastExpressCtx) lastExpressCtx.totalDue = val;
-    },
-    track,
-    totalCount,
-    loadModule,
-    getOrdersSessionToken,
-    onLoyaltySession,
-    redeemLoyaltyPoints
-  });
+  var drawerCtx = () => {
+    var c = Object.assign(compDeps(), {
+      state,
+      save,
+      render,
+      updateBadges,
+      announce,
+      announceAdded,
+      ensureLiveEl,
+      addToList,
+      makeCartLine,
+      lineQty,
+      noteStockCap,
+      unitPrice,
+      subtotal,
+      physicalSubtotal,
+      gcBalanceCents,
+      cartTotals,
+      optionCounted,
+      shipsNothing,
+      getCompMod,
+      ensureCompositeLoaded,
+      changeCompositeVariantInList,
+      normalizePromoCode,
+      promoDiscountFor,
+      getShippingMilestones,
+      calculateMilestoneStatus,
+      freeGiftFor,
+      selectedFreeGiftOption,
+      giftWrapConfig,
+      getActiveRuleForItem,
+      ruleQualifyingCount,
+      calculateDispatchStatus,
+      upcomingPickupEvents,
+      pickupOptionText,
+      pickupDetailFor,
+      buyingGiftCard,
+      pendingPromo,
+      runPromo,
+      syncPromoBanner,
+      schedulePromoRevalidate,
+      applyPendingPromo,
+      applyPromoCode,
+      removePromo,
+      applyLoyaltyReward,
+      removeLoyaltyReward,
+      applyGiftCard,
+      checkGiftCardBalance,
+      serverErrorCopy,
+      trackPromoRejected,
+      ticketRoster: (drawer, it, key, idx, esc) =>
+        getAttendeesMod()?.roster?.(drawer, it, key, idx, esc, state, attH) || "",
+      ticketFooterNote: () => getAttendeesMod()?.footerNoteHtml?.(state.items) || "",
+      clearCheckoutError,
+      restoreFooterFocus,
+      lineControl,
+      revealInDrawer,
+      syncDockHeight,
+      getDrawer,
+      checkout,
+      checkoutButtonLabel,
+      syncCheckoutButton,
+      isCheckoutBusy: () => checkoutInFlight || checkoutPhase === "redirecting",
+      syncCartExpressCheckout,
+      setExpressCtx: (ctx) => {
+        lastExpressCtx = ctx;
+      },
+      setExpressTotalDue: (val) => {
+        if (lastExpressCtx) lastExpressCtx.totalDue = val;
+      },
+      track,
+      totalCount,
+      loadModule,
+      getOrdersSessionToken,
+      onLoyaltySession,
+      redeemLoyaltyPoints
+    });
+    return Object.assign(c, getOpsMod()?.create?.(c));
+  };
   var bindDrawer = (mod) => {
     if (!drawerCtrl && mod && isFn(mod.create)) drawerCtrl = mod.create(drawerCtx());
     return drawerCtrl;
@@ -1641,7 +1563,7 @@
     if (drawerCtrl) return drawerCtrl;
     var mod = root.YL_CART_DRAWER || cjsReq("./cart-drawer.js");
     var da = root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
-    return mod && da ? bindDrawer(mod) : null;
+    return mod && da && getOpsMod() ? bindDrawer(mod) : null;
   };
   var ensureLazy = (need, cur, path, key) =>
     !need || cur
@@ -1684,6 +1606,7 @@
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
+      loadModule("cart-ops", "YL_CART_OPS"),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
       hasComp ? compP : Promise.resolve(null),
       ensureAttendeesLoaded(),
@@ -1695,8 +1618,6 @@
   var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
   var restoreFooterFocus = (sel) => !!drawerCtrl?.restoreFooterFocus?.(sel);
   var lineControl = (key, action) => drawerCtrl?.lineControl?.(key, action) || null;
-  var restoreLineFocus = (key, action, memberId) =>
-    !!drawerCtrl?.restoreLineFocus?.(key, action, memberId);
   var focusIsIn = (sel) => (a11y?.focusIsIn ? a11y.focusIsIn(sel) : true);
   var revealInDrawer = (el) => a11y?.scrollIntoViewRespectingMotion?.(el);
   var syncDockHeight = () => drawerCtrl?.syncDockHeight?.();
@@ -1968,242 +1889,12 @@
     applyPendingPromo();
   };
 
-  /* True when "+" can add nothing: the product's stock, counted across all
-     of its lines, is in the cart. */
-
-  var changeQty = (key, delta) => {
-    var changed = null;
-    for (var i = 0; i < state.items.length; i++) {
-      if (lineKey(state.items[i]) === key) {
-        var next = state.items[i].qty + delta;
-        if (next < 1) {
-          removeLine(key);
-          return;
-        }
-        var room = roomFor(state.items, state.items[i], state.items[i].maxQty);
-        // room 0 with a line already in the cart (stock dropped since it was
-        // added): the line may shrink but never grow.
-        state.items[i].qty = room === 0 ? Math.min(state.items[i].qty, next) : clampQty(next, room);
-        changed = state.items[i];
-        break;
-      }
-    }
-    save();
-    render();
-    if (!changed) return;
-    /* The list was just rebuilt: put focus back on the button that was
-       pressed and say what it did. Before this, "+" answered a screen reader
-       with silence and a keyboard with focus on <body>. */
-    restoreLineFocus(key, delta > 0 ? "inc" : "dec");
-    var total = money(cartTotals().estimatedTotal);
-    announce(
-      tr(
-        "tpl.cartQtyAnnounce",
-        { qty: changed.qty, total: total },
-        "Quantity " + changed.qty + ", estimated total " + total
-      )
-    );
-    if (delta > 0) applyPendingPromo();
-  };
-
-  var changeVariant = (key, nextLabel) => {
-    var res = changeVariantInList(state.items, key, nextLabel);
-    if (!res.changed) {
-      render();
-      return;
-    }
-    state.items = res.items;
-    save();
-    render();
-    restoreLineFocus(res.key, "variant");
-    var total = money(cartTotals().estimatedTotal);
-    announce(
-      tr(
-        "tpl.cartVariantAnnounce",
-        { item: res.item.name, variant: res.item.variantLabel, total: total },
-        res.item.name + " updated to " + res.item.variantLabel + ", estimated total " + total
-      )
-    );
-    applyPendingPromo();
-  };
-
-  var compositeSuffix = (res) =>
-    (res.merged ? ", merged with matching item" : "") +
-    (res.stockCapped ? ", quantity adjusted to available stock" : "") +
-    ", estimated total " +
-    money(cartTotals().estimatedTotal);
-
-  var changeCompositeVariant = (key, memberId, nextLabel) => {
-    if (!getCompMod()) ensureCompositeLoaded();
-    var res = changeCompositeVariantInList(state.items, key, memberId, nextLabel);
-    if (!res.changed) {
-      render();
-      if (res.stockCapped) announce(tr("cart.maxReached", "That's all we have of this one."));
-      restoreLineFocus(key, "composite-variant", memberId);
-      return false;
-    }
-    state.items = res.items;
-    save();
-    render();
-    restoreLineFocus(res.key, "composite-variant", memberId);
-    announce(
-      (catalogEntry(memberId)?.name || res.item.name) +
-        " updated to " +
-        nextLabel +
-        compositeSuffix(res)
-    );
-    applyPendingPromo();
-    return true;
-  };
-
-  var updateGiftField = (fn, key, val, act, fallback) => {
-    var res = fn(state.items, key, val);
-    if (!res.changed) return;
-    state.items = res.items;
-    save();
-    clearCheckoutError();
-    render();
-    var v = res.item?.[act === "deliver-date" ? "giftDeliverOn" : "giftRecipientEmail"] || "";
-    restoreLineFocus(key, act === "deliver-date" ? v && act : act);
-    announce(v || fallback);
-  };
-  var setGiftDeliverOn = (key, nextDate) =>
-    updateGiftField(setGiftDeliverInList, key, nextDate, "deliver-date", "Send now");
-  var setGiftRecipientEmail = (key, nextEmail) =>
-    updateGiftField(
-      setGiftRecipientInList,
-      key,
-      nextEmail,
-      "recipient-email",
-      tr("gift.cartRecipientCleared", "Recipient cleared")
-    );
-
   var attH = {
     lineKey,
     save,
     clearError: clearCheckoutError,
     render,
     focus: focusQuietly
-  };
-
-  var saveForLater = (key) => {
-    var idx = findLineIndex(state.items, key);
-    var item = idx !== -1 ? state.items[idx] : null;
-    var id = item && item.id;
-    if (!id) return;
-    if (root.YL_WISHLIST?.add) {
-      root.YL_WISHLIST.add(id, item.variantLabel || "");
-    } else {
-      try {
-        var list = JSON.parse(localStorage.getItem("yl-wishlist") || "[]");
-        if (!isArr(list)) list = [];
-        if (!list.includes(id)) {
-          list.push(id);
-          localStorage.setItem("yl-wishlist", JSON.stringify(list));
-        }
-      } catch {
-        /* storage unavailable */
-      }
-    }
-    removeLine(key, true);
-  };
-
-  /* How long a removed line can be brought back. The notice's clock is
-     restarted, not run out, while someone is on it (see armUndoTimer). */
-  var UNDO_MS = 8000;
-  var UNDO_RECHECK_MS = 3000;
-
-  /* The Undo notice used to vanish eight seconds after the removal no matter
-     what: a keyboard user who had tabbed to Undo, or a thumb hovering over
-     it, watched it disappear mid-reach. It now leaves only when nobody is on
-     it -- not focused, not hovered -- and checks again shortly if someone is. */
-  var armUndoTimer = (ms) => {
-    clearTimeout(state.undoTimer);
-    state.undoTimer = setTimeout(() => {
-      var notice = footQuery(".yl-cart-undo-notice");
-      var active = document.activeElement;
-      var inUse = false;
-      if (notice) {
-        try {
-          inUse = !!(active && notice.contains?.(active)) || !!notice.matches?.(":hover");
-        } catch {
-          inUse = false;
-        }
-      }
-      if (inUse) {
-        armUndoTimer(UNDO_RECHECK_MS);
-        return;
-      }
-      state.undoItem = null;
-      state.undoTimer = null;
-      // Remove only the undo banner instead of re-rendering footEl so
-      // in-progress gift note / promo / gift-card typing is never wiped.
-      if (notice && notice.parentNode) notice.parentNode.removeChild(notice);
-      syncDockHeight();
-    }, ms);
-  };
-
-  var removeLine = (key, saved) => {
-    var idx = findLineIndex(state.items, key);
-    var removed = idx !== -1 ? state.items[idx] : null;
-    if (removed) {
-      state.undoItem = { item: removed, index: idx, saved: !!saved };
-      armUndoTimer(UNDO_MS);
-    }
-    state.items = state.items.filter((it) => lineKey(it) !== key);
-    if (!state.items.length) {
-      state.isPickup = false;
-      state.pickupMarket = "";
-      state.isGiftOrder = false;
-      state.giftMessage = "";
-      state.giftWrap = false;
-      state.hidePrices = true;
-      state.orderNote = "";
-      state.orderNoteOpen = false;
-    }
-    save();
-    render();
-    if (!removed) return;
-    restoreFooterFocus(".yl-cart-undo-btn");
-    var name = removed.name || "Item";
-    announce(
-      saved
-        ? tr(
-            "tpl.cartSavedAnnounce",
-            { item: name },
-            "Saved " + name + " for later. Undo available"
-          )
-        : tr("tpl.cartRemovedAnnounce", { item: name }, "Removed " + name + ". Undo available")
-    );
-    if (removed.id === GIFT_CARD_ID) applyPendingPromo();
-  };
-
-  var undoRemove = () => {
-    if (!state.undoItem) return;
-    var entry = state.undoItem;
-    state.undoItem = null;
-    clearTimeout(state.undoTimer);
-    state.undoTimer = null;
-    var entryKey = lineKey(entry.item);
-    var exists = state.items.some((it) => lineKey(it) === entryKey);
-    /* Another size added since may hold the units this line had. */
-    var asked = entry.item.qty;
-    var before = lineQty(entry.item);
-    var room = roomFor(state.items, entry.item, entry.item.maxQty);
-    if (exists) {
-      state.items = addToList(state.items, entry.item);
-    } else if (room !== 0) {
-      entry.item.qty = clampQty(asked, room);
-      state.items.splice(Math.min(entry.index, state.items.length), 0, entry.item);
-    }
-    save();
-    render();
-    if (noteStockCap(entry.item, asked, before)) return;
-    /* Undo has gone with its notice; focus lands on the line it restored. */
-    restoreLineFocus(entryKey, "remove");
-    revealInDrawer(lineControl(entryKey, "remove")?.closest?.(".yl-cart-line"));
-    announce(entry.item.name + " put back in your cart");
-    applyPendingPromo();
   };
 
   /* One checkout request at a time, ever. The old guard was the button's own
@@ -2334,7 +2025,6 @@
     Object.assign(drawerCtx(), {
       siteConf,
       checkoutUrl: CHECKOUT_URL,
-      render,
       promoCodeToSend,
       loyaltyRewardCodesToSend,
       freeShipThreshold,
@@ -2343,8 +2033,6 @@
       promoCopy,
       addItem,
       resolvePdpPromo,
-      invalidGiftDeliver,
-      invalidGiftRecipient,
       validateTicketAttendees: () =>
         !!getAttendeesMod()?.focusInvalidAttendee?.(state.items, lineKey, {
           onInvalid: (bad) => {
@@ -2355,12 +2043,8 @@
           reveal: revealInDrawer,
           focus: focusQuietly
         }),
-      lineControl,
-      revealInDrawer,
       focusQuietly,
       isDrawerOpen,
-      restoreFooterFocus,
-      syncDockHeight,
       closeDrawer,
       startQtyFromAttr,
       setCheckoutStarting: () => {
@@ -2380,10 +2064,8 @@
       clearRestore: (fn) => {
         if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
       },
-      clearCheckoutError,
       genericCheckoutError,
       showCheckoutError,
-      track,
       getExpressCtx: () => lastExpressCtx
     });
 
@@ -3090,7 +2772,7 @@
     save();
     updateBadges();
     openDrawer();
-    announce("Custom box updated" + compositeSuffix(res) + ".");
+    announce("Custom box updated" + (getOpsMod()?.compositeSuffix?.(res, cartTotals) || "") + ".");
     applyPendingPromo();
     return true;
   };

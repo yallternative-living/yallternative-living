@@ -71,6 +71,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/cart-checkout.js": 5.0,
   "assets/js/checkout-utils.js": 1,
   "assets/js/cart-drawer.js": 17.0,
+  "assets/js/cart-ops.js": 2.9,
   "assets/js/modules/a11y-drawer.js": 2.3,
   "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,
