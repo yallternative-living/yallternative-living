@@ -101,8 +101,10 @@
  * v26 (2026-12-29) added partial unique indexes `order_claims_active_unique` and
  * `order_change_requests_active_unique` so concurrent submissions cannot insert
  * duplicate active claims or change requests for the same order.
+ * v27 (2026-12-30) added `restock_signups_email` on `restock_signups (email, notified_at)`
+ * so per-shopper waitlist lookups on `/orders.html` do not scan the table.
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -137,6 +139,7 @@ export const SCHEMA_STATEMENTS = [
   // v4 / v11: automation tables (see workers/schema.sql for the rationale)
   `CREATE TABLE IF NOT EXISTS restock_signups (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, variant TEXT NOT NULL DEFAULT '', email TEXT NOT NULL, created_at INTEGER NOT NULL, notified_at INTEGER, UNIQUE (product_id, variant, email))`,
   `CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, variant, notified_at)`,
+  `CREATE INDEX IF NOT EXISTS restock_signups_email ON restock_signups (email, notified_at)`,
   `CREATE TABLE IF NOT EXISTS market_alert_subscribers (email TEXT PRIMARY KEY, created_at INTEGER NOT NULL, consent_text TEXT NOT NULL, last_event_id TEXT, last_sent_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS job_state (job TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
   // v5: the analytics send claim (see workers/schema.sql for the rationale)

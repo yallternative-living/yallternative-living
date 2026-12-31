@@ -89,6 +89,7 @@ export async function loadProductIndex(env, ctx) {
         id: entry.id,
         name: typeof entry.name === "string" ? entry.name : entry.id,
         category: typeof entry.category === "string" ? entry.category : "",
+        price: Number.isFinite(Number(entry.price)) ? Number(entry.price) : null,
         usageGuide:
           entry.usageGuide && typeof entry.usageGuide === "object" ? entry.usageGuide : null,
         // Availability, carried verbatim (including `undefined`, which for
@@ -160,6 +161,7 @@ export async function loadProductIndex(env, ctx) {
       id: ticket.id,
       name: ticket.name,
       category: ticket.category,
+      price: Number.isFinite(Number(ticket.price)) ? Number(ticket.price) : null,
       usageGuide: null,
       stock: ticket.stock,
       inStock: undefined,

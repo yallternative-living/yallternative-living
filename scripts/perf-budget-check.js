@@ -78,6 +78,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/order-status.js": 5.3,
   "assets/js/order-fulfillment.js": 5,
   "assets/js/orders.js": 16.6,
+  "assets/js/orders-waitlists.js": 2.5,
   "assets/js/orders-gift-cards.js": 4.9,
   "assets/js/orders-gift-receipt.js": 4.3,
   "assets/js/orders-claim-drawer.js": 5.6,

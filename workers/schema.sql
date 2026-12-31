@@ -292,6 +292,7 @@ CREATE TABLE IF NOT EXISTS restock_signups (
   UNIQUE (product_id, variant, email)
 );
 CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, variant, notified_at);
+CREATE INDEX IF NOT EXISTS restock_signups_email ON restock_signups (email, notified_at);
 
 CREATE TABLE IF NOT EXISTS market_alert_subscribers (
   email          TEXT PRIMARY KEY,

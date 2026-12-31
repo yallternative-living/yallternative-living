@@ -2079,6 +2079,25 @@
     "wish.sharedWithYou": "d52068bdba",
     "wish.storageNote": "d67bb3c9ff",
     "wish.title": "86b1d5bd0a",
-    "wish.viewCartCheckout": "3cc8c1d0e9"
+    "wish.viewCartCheckout": "3cc8c1d0e9",
+    "orders.waitlistsAria": "906947e29b",
+    "orders.waitlistsEyebrow": "6ae9eacf06",
+    "orders.waitlistsHeading": "906947e29b",
+    "orders.waitlistsIntro": "594eea1d90",
+    "orders.waitlistSeatsOpen": "5238774d12",
+    "orders.waitlistBackInStock": "6e71b4a20a",
+    "orders.waitlistWaiting": "33d3063284",
+    "orders.waitlistKindWorkshop": "13b8fe38a9",
+    "orders.waitlistKindProduct": "dd3b86d1ef",
+    "orders.waitlistJoined": "6d49a4303e",
+    "orders.waitlistAddToCart": "f8893b9124",
+    "orders.waitlistAddedToCart": "2bbdfe40e7",
+    "orders.waitlistAddedStatus": "50e98aefbc",
+    "orders.waitlistViewWorkshop": "02e29835b1",
+    "orders.waitlistRemoveBtn": "53deaa92b7",
+    "orders.waitlistSessionExpired": "ae9575af2b",
+    "orders.waitlistRemoving": "560b4a56da",
+    "orders.waitlistRemoveError": "717d90e2f3",
+    "orders.waitlistRemovedStatus": "72dcee3f5c"
   }
 }

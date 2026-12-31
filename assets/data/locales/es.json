@@ -2083,6 +2083,25 @@
     "tpl.cartLoyaltyApplyBtn": "Aplicar recompensa de {reward}",
     "tpl.cartLoyaltyRedeemBtn": "Canjear {threshold} pts por {reward}",
     "tpl.cartLoyaltyRedeemAnother": "Canjear {threshold} pts por otros {reward}",
-    "tpl.cartLoyaltyPointsToGo": "{points} pts más para {reward} de descuento."
+    "tpl.cartLoyaltyPointsToGo": "{points} pts más para {reward} de descuento.",
+    "orders.waitlistsAria": "Listas de espera de reposición y talleres",
+    "orders.waitlistsEyebrow": "Listas de espera",
+    "orders.waitlistsHeading": "Listas de espera de reposición y talleres",
+    "orders.waitlistsIntro": "Te enviaremos un único correo cuando vuelva un lote agotado o se abra un lugar en un taller. Puedes quitar cualquier artículo cuando quieras.",
+    "orders.waitlistSeatsOpen": "Lugares disponibles",
+    "orders.waitlistBackInStock": "Disponible de nuevo",
+    "orders.waitlistWaiting": "En espera",
+    "orders.waitlistKindWorkshop": "Taller",
+    "orders.waitlistKindProduct": "Producto",
+    "orders.waitlistJoined": "Desde el {date}",
+    "orders.waitlistAddToCart": "Añadir al carrito",
+    "orders.waitlistAddedToCart": "Añadido al carrito",
+    "orders.waitlistAddedStatus": "{name} se añadió a tu carrito.",
+    "orders.waitlistViewWorkshop": "Ver taller",
+    "orders.waitlistRemoveBtn": "Quitar aviso",
+    "orders.waitlistSessionExpired": "Tu sesión de pedidos expiró. Solicita un enlace nuevo para actualizar tus listas de espera.",
+    "orders.waitlistRemoving": "Quitando aviso…",
+    "orders.waitlistRemoveError": "No se pudo quitar este aviso en este momento.",
+    "orders.waitlistRemovedStatus": "Se quitó el aviso de {name}."
   }
 }

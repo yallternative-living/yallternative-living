@@ -258,6 +258,7 @@ import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.j
 import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
 import {
   handleOrdersEmailPreferences,
+  handleOrdersRestockCancel,
   handleOrdersList,
   handleOrdersRequestCode,
   handleOrdersRequestLink,
@@ -1359,6 +1360,7 @@ const ROUTES = {
   "/orders/verify-code": handleOrdersVerifyCode,
   "/orders": handleOrdersList,
   "/orders/email-preferences": handleOrdersEmailPreferences,
+  "/orders/restock-cancel": handleOrdersRestockCancel,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
   "/orders/gift-card-resend": handleGiftCardResend,
