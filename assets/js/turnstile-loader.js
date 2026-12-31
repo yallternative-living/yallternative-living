@@ -15,6 +15,7 @@
   var TURNSTILE_RETRY_GRACE_MS = 2500;
   /* Set by an active Turnstile loader: mounts the widget into a form. */
   var mountTurnstileInto = null;
+  var turnstileWin = null;
 
   /**
    * Resolves the stable Turnstile action name (1-32 chars, [A-Za-z0-9_-]) for
@@ -181,6 +182,17 @@
               },
               { once: true }
             );
+            existing.addEventListener(
+              "error",
+              function () {
+                scriptPromise = null;
+                if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+                  existing.parentNode.removeChild(existing);
+                }
+                resolve(null);
+              },
+              { once: true }
+            );
             return;
           }
           var s = doc.createElement("script");
@@ -198,6 +210,9 @@
             "error",
             function () {
               scriptPromise = null;
+              if (s.parentNode && typeof s.parentNode.removeChild === "function") {
+                s.parentNode.removeChild(s);
+              }
               resolve(null);
             },
             { once: true }
@@ -227,6 +242,8 @@
         return;
       }
       var action = resolveTurnstileAction(targetForm) || resolveTurnstileAction(container);
+      targetForm._ylTurnstileFailed = false;
+      delete targetForm._ylTurnstileFailedAt;
       if (targetForm.setAttribute) {
         targetForm.setAttribute("data-yl-turnstile-rendered", "1");
       }
@@ -311,6 +328,7 @@
     }
 
     mountTurnstileInto = mountIntoForm;
+    turnstileWin = win;
     if (d.listen !== false) {
       doc.addEventListener("focusin", onFormInteract);
       doc.addEventListener("pointerdown", onFormInteract);
@@ -338,7 +356,7 @@
    */
   function waitForTurnstileToken(form, timeoutMs) {
     var target = resolveTurnstileTarget(form);
-    var now = getTurnstileToken(target);
+    var now = getTurnstileToken(target, turnstileWin);
     if (now || !mountTurnstileInto || !target) return Promise.resolve(now);
     try {
       var rendered =
@@ -352,7 +370,7 @@
     var started = Date.now();
     return new Promise(function (resolve) {
       (function check() {
-        var token = getTurnstileToken(target);
+        var token = getTurnstileToken(target, turnstileWin);
         /* A script that never loaded has no retry coming, so it ends the wait
            at once. A widget that errored retries by itself: a submit in the
            first moments after the error waits out that retry instead of

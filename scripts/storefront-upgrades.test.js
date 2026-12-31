@@ -582,124 +582,368 @@ async function run() {
     }
   );
 
+  check(
+    "metrics collector flushes buffered takeRecords() into handlers before disconnecting",
+    () => {
+      const tracked = [];
+      const lifecycleOrder = [];
+      const bufferedByType = {
+        "largest-contentful-paint": [
+          {
+            startTime: 1820,
+            url: "https://yallternativeliving.com/hero.avif",
+            element: { tagName: "IMG", id: "heroImg" }
+          }
+        ],
+        event: [{ interactionId: 7, duration: 112 }],
+        "long-animation-frame": [
+          {
+            scripts: [
+              { duration: 75, sourceURL: "https://yallternativeliving.com/assets/js/cart.js?v=1" }
+            ]
+          }
+        ],
+        "layout-shift": [
+          {
+            startTime: 400,
+            value: 0.06,
+            hadRecentInput: false,
+            sources: [{ node: { tagName: "SECTION", className: "promo-strip" } }]
+          }
+        ],
+        paint: [{ name: "first-contentful-paint", startTime: 510 }]
+      };
+
+      class BufferedPO {
+        constructor(cb) {
+          this.cb = cb;
+          this.type = "";
+        }
+        observe(opts) {
+          this.type = opts.type;
+        }
+        takeRecords() {
+          lifecycleOrder.push(`takeRecords:${this.type}`);
+          const recs = bufferedByType[this.type] || [];
+          bufferedByType[this.type] = [];
+          return recs;
+        }
+        disconnect() {
+          lifecycleOrder.push(`disconnect:${this.type}`);
+        }
+      }
+      BufferedPO.supportedEntryTypes = Object.keys(bufferedByType);
+
+      const testWin = {
+        __YL_TELEMETRY_TEST__: true,
+        location: { hostname: "localhost", pathname: "/shop.html" },
+        umami: { track: (name, payload) => tracked.push({ name, payload }) },
+        addEventListener: () => {}
+      };
+      const testDoc = {
+        visibilityState: "visible",
+        addEventListener: () => {}
+      };
+
+      const collector = telemetry.createMetricsCollector({
+        window: testWin,
+        document: testDoc,
+        performance: {
+          getEntriesByType: (t) => (t === "navigation" ? [{ responseStart: 150 }] : [])
+        },
+        PerformanceObserver: BufferedPO
+      });
+      collector.start();
+
+      assert.strictEqual(collector.getState().lcp, null, "lcp is null before report flush");
+      assert.strictEqual(collector.report(), true, "report succeeds after flushing takeRecords()");
+
+      const st = collector.getState();
+      assert.strictEqual(st.lcp, 1820, "flushed LCP updates collector state");
+      assert.strictEqual(st.inp, 112, "flushed INP updates collector state");
+      assert.strictEqual(st.loafScript, "cart.js", "flushed LoAF updates collector state");
+      assert.strictEqual(st.cls, 0.06, "flushed CLS updates collector state");
+      assert.strictEqual(st.fcp, 510, "flushed FCP updates collector state");
+
+      assert.strictEqual(tracked.length, 1, "sends Web Vitals payload to umami.track");
+      const p = tracked[0].payload;
+      assert.strictEqual(p.lcp, 1820);
+      assert.strictEqual(p.lcpEl, "img#heroImg");
+      assert.strictEqual(p.inp, 112);
+      assert.strictEqual(p.loafScript, "cart.js");
+      assert.strictEqual(p.cls, 60);
+      assert.strictEqual(p.clsEl, "section.promo-strip");
+      assert.strictEqual(p.fcp, 510);
+
+      for (const type of BufferedPO.supportedEntryTypes) {
+        const takeIdx = lifecycleOrder.indexOf(`takeRecords:${type}`);
+        const discIdx = lifecycleOrder.indexOf(`disconnect:${type}`);
+        assert(
+          takeIdx !== -1 && discIdx !== -1 && takeIdx < discIdx,
+          `${type} flushes before disconnect`
+        );
+      }
+    }
+  );
+
+  await checkAsync(
+    "Turnstile loader settles error on existing script tag and allows subsequent retry",
+    async () => {
+      const localHead = createEl("head");
+      const existingScript = createEl("script");
+      existingScript.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      localHead.appendChild(existingScript);
+
+      const injectedScripts = [];
+      const tsWin = {
+        YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_existing_key" } },
+        turnstile: null
+      };
+      const tsDoc = {
+        head: localHead,
+        addEventListener: () => {},
+        querySelector: (sel) =>
+          String(sel).includes("challenges.cloudflare.com/turnstile") &&
+          localHead.children.includes(existingScript)
+            ? existingScript
+            : null,
+        createElement: (tag) => {
+          const el = createEl(tag);
+          if (tag === "script") injectedScripts.push(el);
+          return el;
+        }
+      };
+
+      const loader = telemetry.initTurnstileLoader({ window: tsWin, document: tsDoc });
+      const firstAttempt = loader.loadScript();
+      existingScript.dispatchEvent({ type: "error" });
+      const firstResult = await firstAttempt;
+      assert.strictEqual(
+        firstResult,
+        null,
+        "existing script error resolves null instead of hanging"
+      );
+      assert.strictEqual(
+        localHead.children.includes(existingScript),
+        false,
+        "failed existing script is detached so retry injects a fresh tag"
+      );
+
+      const secondAttempt = loader.loadScript();
+      assert.strictEqual(injectedScripts.length, 1, "retry injects a fresh Turnstile script tag");
+      tsWin.turnstile = { render: () => "wid_after_existing_error" };
+      injectedScripts[0].dispatchEvent({ type: "load" });
+      const secondResult = await secondAttempt;
+      assert.strictEqual(
+        secondResult,
+        tsWin.turnstile,
+        "subsequent loadScript() resolves with turnstile API after retry"
+      );
+    }
+  );
+
+  await checkAsync(
+    "Turnstile retry after failed script load clears _ylTurnstileFailed and waits for new token",
+    async () => {
+      const localHead = createEl("head");
+      const createdScripts = [];
+      let focusHandler = null;
+      const responseField = { value: "" };
+      const formEl = createEl("form");
+      formEl.className = "contact-form";
+      const origQuerySelector = formEl.querySelector.bind(formEl);
+      formEl.querySelector = (sel) =>
+        String(sel).includes("cf-turnstile-response") ? responseField : origQuerySelector(sel);
+      const inputEl = createEl("input");
+      inputEl.closest = (sel) => (sel.includes(".contact-form") ? formEl : null);
+
+      const tsWin = {
+        YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_retry_key" } },
+        turnstile: null
+      };
+      const tsDoc = {
+        head: localHead,
+        addEventListener: (t, fn) => {
+          if (t === "focusin") focusHandler = fn;
+        },
+        querySelector: (sel) =>
+          String(sel).includes("challenges.cloudflare.com/turnstile")
+            ? localHead.children.find((c) => c.tagName === "SCRIPT") || null
+            : null,
+        createElement: (tag) => {
+          const el = createEl(tag);
+          if (tag === "script") createdScripts.push(el);
+          return el;
+        }
+      };
+
+      telemetry.initTurnstileLoader({ window: tsWin, document: tsDoc });
+      focusHandler({ target: inputEl });
+      assert.strictEqual(createdScripts.length, 1, "first focus injects Turnstile script");
+
+      // Simulate transient network failure on initial script load
+      createdScripts[0].dispatchEvent({ type: "error" });
+      await new Promise((r) => setTimeout(r, 0));
+      assert.strictEqual(formEl._ylTurnstileFailed, true, "failed script sets _ylTurnstileFailed");
+      assert.strictEqual(
+        formEl.getAttribute("data-yl-turnstile-rendered"),
+        null,
+        "failed script clears rendered marker so retry can mount"
+      );
+
+      // Retry submission once network recovers: must clear _ylTurnstileFailed and wait for token
+      const retryStart = Date.now();
+      const tokenPromise = telemetry.waitForTurnstileToken(formEl, 3000);
+      assert.strictEqual(
+        formEl._ylTurnstileFailed,
+        false,
+        "retry mount clears stale _ylTurnstileFailed flag before waiting"
+      );
+      assert.strictEqual(createdScripts.length, 2, "retry injects a fresh script tag");
+
+      setTimeout(() => {
+        tsWin.turnstile = {
+          render: () => {
+            responseField.value = "tok_recovered_after_retry";
+            return "wid_recovered";
+          }
+        };
+        createdScripts[1].dispatchEvent({ type: "load" });
+      }, 150);
+
+      const recoveredToken = await tokenPromise;
+      assert.strictEqual(
+        recoveredToken,
+        "tok_recovered_after_retry",
+        "waitForTurnstileToken resolves with retried token instead of empty string"
+      );
+      assert(Date.now() - retryStart >= 100, "waited for retried script and token rather than 0ms");
+    }
+  );
+
   await checkAsync(
     "Turnstile lazy facade loads turnstile-loader.js on demand via loadModule or script fallback and fails open",
     async () => {
       const telemetryPath = require.resolve(path.join(ROOT, "assets/js/telemetry.js"));
       const loaderMod = require(path.join(ROOT, "assets/js/turnstile-loader.js"));
+      const prevGlobalLoader = mockWindow.YL_TURNSTILE_LOADER;
+      delete mockWindow.YL_TURNSTILE_LOADER;
 
-      // 1. Via YL_UTILS.loadModule: zero loads before interaction, loads once on focusin
-      delete require.cache[telemetryPath];
-      const lazyTel = require(telemetryPath);
-      const loadCalls = [];
-      const cfScripts = [];
-      let focusHandler = null;
-      const formEl = createEl("form");
-      formEl.className = "contact-form";
-      const inputEl = createEl("input");
-      inputEl.closest = (sel) => (sel.includes(".contact-form") ? formEl : null);
-      const localHead = createEl("head");
-      const lazyWin = {
-        YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_lazy_key" } },
-        YL_UTILS: {
-          loadModule: (name, globalName) => {
-            loadCalls.push({ name, globalName });
-            lazyWin[globalName] = loaderMod;
-            return Promise.resolve(loaderMod);
+      try {
+        // 1. Via YL_UTILS.loadModule: zero loads before interaction, loads once on focusin
+        delete require.cache[telemetryPath];
+        const lazyTel = require(telemetryPath);
+        const loadCalls = [];
+        const cfScripts = [];
+        let focusHandler = null;
+        const formEl = createEl("form");
+        formEl.className = "contact-form";
+        const inputEl = createEl("input");
+        inputEl.closest = (sel) => (sel.includes(".contact-form") ? formEl : null);
+        const localHead = createEl("head");
+        const lazyWin = {
+          YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_lazy_key" } },
+          YL_UTILS: {
+            loadModule: (name, globalName) => {
+              loadCalls.push({ name, globalName });
+              lazyWin[globalName] = loaderMod;
+              return Promise.resolve(loaderMod);
+            }
+          },
+          turnstile: {
+            render: () => "wid_lazy_1",
+            getResponse: (id) => (id === "wid_lazy_1" ? "tok_lazy_ok" : ""),
+            reset: () => {}
           }
-        },
-        turnstile: {
-          render: () => "wid_lazy_1",
-          getResponse: (id) => (id === "wid_lazy_1" ? "tok_lazy_ok" : ""),
-          reset: () => {}
-        }
-      };
-      const lazyDoc = {
-        head: localHead,
-        addEventListener: (t, fn) => {
-          if (t === "focusin") focusHandler = fn;
-        },
-        querySelector: () => null,
-        createElement: (tag) => {
-          const el = createEl(tag);
-          if (tag === "script") cfScripts.push(el);
-          return el;
-        }
-      };
-
-      const res = lazyTel.initTurnstileLoader({ window: lazyWin, document: lazyDoc, lazy: true });
-      assert.strictEqual(res.active, true);
-      assert.strictEqual(loadCalls.length, 0, "no lazy module load before user interaction");
-      assert.strictEqual(cfScripts.length, 0, "no Cloudflare script before user interaction");
-
-      focusHandler({ target: inputEl });
-      await new Promise((r) => setTimeout(r, 10));
-      assert.strictEqual(loadCalls.length, 1, "turnstile-loader requested once on focusin");
-      assert.deepStrictEqual(loadCalls[0], {
-        name: "turnstile-loader",
-        globalName: "YL_TURNSTILE_LOADER"
-      });
-      assert.strictEqual(formEl.getAttribute("data-yl-turnstile-widget-id"), "wid_lazy_1");
-      assert.strictEqual(await lazyTel.waitForTurnstileToken(formEl, 500), "tok_lazy_ok");
-
-      // 2. Fail-open when loadModule rejects
-      delete require.cache[telemetryPath];
-      const failTel = require(telemetryPath);
-      const failWin = {
-        YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_fail_key" } },
-        YL_UTILS: {
-          loadModule: () => Promise.reject(new Error("offline"))
-        }
-      };
-      const failDoc = {
-        head: createEl("head"),
-        addEventListener: () => {},
-        querySelector: () => null,
-        createElement: (t) => createEl(t)
-      };
-      failTel.initTurnstileLoader({ window: failWin, document: failDoc, lazy: true });
-      const failForm = createEl("form");
-      failForm.className = "contact-form";
-      assert.strictEqual(
-        await failTel.waitForTurnstileToken(failForm, 500),
-        "",
-        "waitForTurnstileToken resolves empty string when turnstile-loader fails to load"
-      );
-
-      // 3. Script-tag fallback when YL_UTILS is absent
-      delete require.cache[telemetryPath];
-      const fallbackTel = require(telemetryPath);
-      const injected = [];
-      const fbWin = {
-        YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_fb_key" } },
-        turnstile: {
-          render: () => "wid_fb_1",
-          getResponse: () => "tok_fb_1",
-          reset: () => {}
-        }
-      };
-      const fbDoc = {
-        head: {
-          appendChild: (s) => {
-            injected.push(s);
-            fbWin.YL_TURNSTILE_LOADER = loaderMod;
-            if (typeof s.onload === "function") s.onload();
+        };
+        const lazyDoc = {
+          head: localHead,
+          addEventListener: (t, fn) => {
+            if (t === "focusin") focusHandler = fn;
+          },
+          querySelector: () => null,
+          createElement: (tag) => {
+            const el = createEl(tag);
+            if (tag === "script") cfScripts.push(el);
+            return el;
           }
-        },
-        addEventListener: () => {},
-        querySelector: () => null,
-        createElement: (t) => createEl(t)
-      };
-      fallbackTel.initTurnstileLoader({ window: fbWin, document: fbDoc, lazy: true });
-      const fbForm = createEl("form");
-      fbForm.className = "contact-form";
-      const fbTok = await fallbackTel.waitForTurnstileToken(fbForm, 1000);
-      assert.strictEqual(injected.length, 1, "script fallback injects turnstile-loader.js once");
-      assert.strictEqual(injected[0].src, "/assets/js/turnstile-loader.js");
-      assert.strictEqual(fbTok, "tok_fb_1");
+        };
 
-      // Restore cached telemetry module for any later tests
-      delete require.cache[telemetryPath];
+        const res = lazyTel.initTurnstileLoader({ window: lazyWin, document: lazyDoc, lazy: true });
+        assert.strictEqual(res.active, true);
+        assert.strictEqual(loadCalls.length, 0, "no lazy module load before user interaction");
+        assert.strictEqual(cfScripts.length, 0, "no Cloudflare script before user interaction");
+
+        focusHandler({ target: inputEl });
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(loadCalls.length, 1, "turnstile-loader requested once on focusin");
+        assert.deepStrictEqual(loadCalls[0], {
+          name: "turnstile-loader",
+          globalName: "YL_TURNSTILE_LOADER"
+        });
+        assert.strictEqual(formEl.getAttribute("data-yl-turnstile-widget-id"), "wid_lazy_1");
+        assert.strictEqual(await lazyTel.waitForTurnstileToken(formEl, 500), "tok_lazy_ok");
+
+        // 2. Fail-open when loadModule rejects
+        delete require.cache[telemetryPath];
+        const failTel = require(telemetryPath);
+        const failWin = {
+          YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_fail_key" } },
+          YL_UTILS: {
+            loadModule: () => Promise.reject(new Error("offline"))
+          }
+        };
+        const failDoc = {
+          head: createEl("head"),
+          addEventListener: () => {},
+          querySelector: () => null,
+          createElement: (t) => createEl(t)
+        };
+        failTel.initTurnstileLoader({ window: failWin, document: failDoc, lazy: true });
+        const failForm = createEl("form");
+        failForm.className = "contact-form";
+        assert.strictEqual(
+          await failTel.waitForTurnstileToken(failForm, 500),
+          "",
+          "waitForTurnstileToken resolves empty string when turnstile-loader fails to load"
+        );
+
+        // 3. Script-tag fallback when YL_UTILS is absent
+        delete require.cache[telemetryPath];
+        const fallbackTel = require(telemetryPath);
+        const injected = [];
+        const fbWin = {
+          YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_fb_key" } },
+          turnstile: {
+            render: () => "wid_fb_1",
+            getResponse: () => "tok_fb_1",
+            reset: () => {}
+          }
+        };
+        const fbDoc = {
+          head: {
+            appendChild: (s) => {
+              injected.push(s);
+              fbWin.YL_TURNSTILE_LOADER = loaderMod;
+              if (typeof s.onload === "function") s.onload();
+            }
+          },
+          addEventListener: () => {},
+          querySelector: () => null,
+          createElement: (t) => createEl(t)
+        };
+        fallbackTel.initTurnstileLoader({ window: fbWin, document: fbDoc, lazy: true });
+        const fbForm = createEl("form");
+        fbForm.className = "contact-form";
+        const fbTok = await fallbackTel.waitForTurnstileToken(fbForm, 1000);
+        assert.strictEqual(injected.length, 1, "script fallback injects turnstile-loader.js once");
+        assert.strictEqual(injected[0].src, "/assets/js/turnstile-loader.js");
+        assert.strictEqual(fbTok, "tok_fb_1");
+      } finally {
+        if (prevGlobalLoader === undefined) delete mockWindow.YL_TURNSTILE_LOADER;
+        else mockWindow.YL_TURNSTILE_LOADER = prevGlobalLoader;
+        delete require.cache[telemetryPath];
+      }
     }
   );
 

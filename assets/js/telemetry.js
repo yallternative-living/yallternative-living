@@ -199,7 +199,7 @@
           }
         });
         obs.observe(Object.assign({ type, buffered: true }, extra));
-        observers.push(obs);
+        observers.push({ observer: obs, handler });
       } catch {
         /* ignore */
       }
@@ -321,10 +321,20 @@
     function report() {
       if (state.reported) return false;
       state.reported = true;
-      for (var obs of observers) {
+      for (var item of observers) {
         try {
-          obs.takeRecords?.();
-          obs.disconnect();
+          var obs = item?.observer;
+          var records = obs?.takeRecords?.();
+          if (records && isFn(item.handler)) {
+            for (var j = 0; j < records.length; j++) {
+              try {
+                item.handler(records[j]);
+              } catch {
+                /* never throw from observer record flush */
+              }
+            }
+          }
+          obs?.disconnect?.();
         } catch {
           /* ignore */
         }
@@ -431,9 +441,9 @@
   }
 
   function getTs(win, cjs) {
-    var m = tsMod || win?.[TS_KEY] || root?.[TS_KEY];
+    var m = tsMod || win?.[TS_KEY];
     if (m) return (tsMod = m);
-    if (typeof module !== "undefined" && module.exports && cjs && isFn(require)) {
+    if (typeof module !== "undefined" && module.exports && cjs && !tsActive && isFn(require)) {
       try {
         return (tsMod = require("./" + TS_MOD + ".js"));
       } catch {
@@ -461,6 +471,7 @@
         return syncMod.initTurnstileLoader(d);
       }
     }
+    if (d.lazy) tsMod = null;
     var p;
     var ensure = () =>
       (p =

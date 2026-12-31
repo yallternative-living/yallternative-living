@@ -1,0 +1,526 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Puppeteer browser test for the `.contact-form` handler on
+ * `contact.html` across desktop (1280x800) and mobile (390x844) viewports.
+ *
+ * Covers:
+ *   - `?order=` query prefill (valid reference vs. unsafe value ignored)
+ *   - `?topic=wholesale` and interactive `#topic` switching toggling `#contactBulkFields`
+ *   - Turnstile token wait (`waitForTurnstileToken`) and reset (`resetTurnstile`)
+ *   - `/api/contact` success (`{ ok: true, sent: true }`) confirmation + focus transfer
+ *   - Non-JSON (HTTP 200 HTML) and JSON error fallback messaging with topic-specific email
+ *   - Mobile (390x844) zero horizontal overflow and touch-target fit assertions
+ *
+ * Uses Puppeteer (not Playwright) so CI shard planning does not pin it to
+ * Playwright shard 1.
+ *
+ * Run: node scripts/contact-form.browser.test.js
+ */
+
+const assert = require("assert");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
+
+let passed = 0;
+let failed = 0;
+
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log("  [PASS] " + name);
+  } catch (err) {
+    failed++;
+    console.error("  [FAIL] " + name);
+    console.error("         " + (err && err.stack ? err.stack : err));
+  }
+}
+
+async function openContactPage(browser, base, opts = {}) {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  const pageErrors = [];
+  const contactRequests = [];
+
+  page.on("pageerror", (err) => pageErrors.push(String(err)));
+
+  if (opts.mobile) {
+    await applyPuppeteerMobileViewport(page, opts.mobile === true ? "iphone" : opts.mobile);
+  } else {
+    await page.setViewport({ width: 1280, height: 800 });
+  }
+
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const url = req.url();
+    const pathname = url.startsWith(base) ? url.slice(base.length).split("?")[0] : null;
+
+    if (pathname === "/sw.js") {
+      return req.abort().catch(() => {});
+    }
+
+    if (pathname === "/api/contact") {
+      const entry = {
+        method: req.method(),
+        body: req.postData() || "",
+        headers: req.headers()
+      };
+      contactRequests.push(entry);
+      const answer =
+        typeof opts.onContact === "function"
+          ? opts.onContact(entry, contactRequests.length)
+          : {
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ ok: true, sent: true })
+            };
+      if (answer && answer.abort) {
+        return req.abort("failed").catch(() => {});
+      }
+      return req
+        .respond({
+          status: answer.status || 200,
+          contentType: answer.contentType || "application/json",
+          headers: { "Cache-Control": "no-store" },
+          body: typeof answer.body === "string" ? answer.body : JSON.stringify(answer.body)
+        })
+        .catch(() => {});
+    }
+
+    if (url.startsWith(base) || url.startsWith("data:")) {
+      return req.continue().catch(() => {});
+    }
+    return req.abort().catch(() => {});
+  });
+
+  const query = opts.query || "";
+  await page.goto(`${base}/contact.html${query}`, { waitUntil: "networkidle2" });
+  await page.evaluate(
+    (turnstileDelayMs) => {
+      window.__turnstileLog = { waits: 0, resets: 0 };
+      const existing = window.YL_TELEMETRY || {};
+      window.YL_TELEMETRY = Object.assign({}, existing, {
+        waitForTurnstileToken: function () {
+          window.__turnstileLog.waits++;
+          return new Promise(function (resolve) {
+            setTimeout(function () {
+              resolve("mock-turnstile-token");
+            }, turnstileDelayMs);
+          });
+        },
+        getTurnstileToken: function () {
+          return "mock-turnstile-token";
+        },
+        resetTurnstile: function () {
+          window.__turnstileLog.resets++;
+        }
+      });
+    },
+    Number(opts.turnstileDelayMs || 40)
+  );
+  return { context, page, pageErrors, contactRequests };
+}
+
+async function run() {
+  console.log("Contact Form Browser Tests (Desktop & Mobile)\n");
+  const server = createStaticServer();
+  await listenLoopback(server, 0);
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  const browser = await launchBrowser();
+
+  try {
+    await checkAsync(
+      "[desktop 1280x800] ?order= prefill, ?topic=wholesale bulk-field toggle, Turnstile wait/reset, and /api/contact success focus",
+      async () => {
+        const session = await openContactPage(browser, base, {
+          query: "?order=YL-2026-889&topic=wholesale",
+          turnstileDelayMs: 60
+        });
+        try {
+          const { page, contactRequests, pageErrors } = session;
+
+          const initial = await page.evaluate(() => {
+            const topic = document.getElementById("topic");
+            const bulk = document.getElementById("contactBulkFields");
+            const bulkInputs = Array.from(bulk.querySelectorAll("input, textarea, select"));
+            const msg = document.getElementById("message");
+            return {
+              topicValue: topic.value,
+              bulkHidden: bulk.hidden,
+              allBulkEnabled: bulkInputs.length > 0 && bulkInputs.every((el) => !el.disabled),
+              messageValue: msg.value
+            };
+          });
+          assert.strictEqual(initial.topicValue, "wholesale", "topic preselected to wholesale");
+          assert.strictEqual(initial.bulkHidden, false, "bulk fields visible for wholesale topic");
+          assert.strictEqual(initial.allBulkEnabled, true, "bulk inputs enabled for wholesale");
+          assert.strictEqual(
+            initial.messageValue,
+            "Order reference: YL-2026-889\n\n",
+            "order reference prefilled in message"
+          );
+
+          // Switch topic to general -> bulk fields hide & disable; switch to custom -> reveal & enable
+          await page.select("#topic", "general");
+          const generalState = await page.evaluate(() => {
+            const bulk = document.getElementById("contactBulkFields");
+            const bulkInputs = Array.from(bulk.querySelectorAll("input, textarea, select"));
+            return {
+              bulkHidden: bulk.hidden,
+              allBulkDisabled: bulkInputs.length > 0 && bulkInputs.every((el) => el.disabled)
+            };
+          });
+          assert.strictEqual(generalState.bulkHidden, true, "general hides bulk fields");
+          assert.strictEqual(generalState.allBulkDisabled, true, "general disables bulk inputs");
+
+          await page.select("#topic", "custom");
+          const customVisible = await page.evaluate(
+            () => !document.getElementById("contactBulkFields").hidden
+          );
+          assert.strictEqual(customVisible, true, "custom reveals bulk fields");
+
+          await page.type("#name", "Savanna Fan");
+          await page.type("#email", "buyer@example.com");
+          await page.type("#organization", "Blue Ridge Apothecary");
+          await page.type("#quantity", "36 units");
+          await page.type("#message", "Looking for a custom wedding favor run.");
+
+          await page.click('.contact-form button[type="submit"]');
+
+          // While Turnstile wait is pending, submit button is disabled with Sending… label
+          const pendingState = await page.evaluate(() => {
+            const btn = document.querySelector('.contact-form button[type="submit"]');
+            return {
+              disabled: btn.disabled,
+              label: btn.textContent.trim(),
+              waits: window.__turnstileLog.waits
+            };
+          });
+          assert.strictEqual(
+            pendingState.disabled,
+            true,
+            "submit disabled while awaiting Turnstile"
+          );
+          assert(
+            /Sending/i.test(pendingState.label),
+            `expected Sending label: ${pendingState.label}`
+          );
+          assert.strictEqual(pendingState.waits, 1, "waitForTurnstileToken invoked once");
+
+          await page.waitForFunction(
+            () => {
+              const col = document.querySelector(".contact-form-col");
+              return !!(col && col.classList.contains("is-submitted"));
+            },
+            { timeout: 5000 }
+          );
+
+          const afterSubmit = await page.evaluate(() => {
+            const col = document.querySelector(".contact-form-col");
+            const confirm = document.getElementById("contactFormConfirm");
+            const btn = document.querySelector('.contact-form button[type="submit"]');
+            const bulk = document.getElementById("contactBulkFields");
+            return {
+              submitted: col.classList.contains("is-submitted"),
+              activeId: document.activeElement ? document.activeElement.id : "",
+              confirmTabIndex: confirm.getAttribute("tabindex"),
+              btnDisabled: btn.disabled,
+              btnLabel: btn.textContent.trim(),
+              nameValue: document.getElementById("name").value,
+              bulkHiddenAfterReset: bulk.hidden,
+              resets: window.__turnstileLog.resets
+            };
+          });
+          assert.strictEqual(contactRequests.length, 1, "POSTed once to /api/contact");
+          assert.strictEqual(contactRequests[0].method, "POST", "request method is POST");
+          assert(
+            contactRequests[0].body.includes("Blue Ridge Apothecary"),
+            "FormData includes organization field"
+          );
+          assert.strictEqual(afterSubmit.submitted, true, "column marked is-submitted");
+          assert.strictEqual(
+            afterSubmit.activeId,
+            "contactFormConfirm",
+            "focus moved to #contactFormConfirm"
+          );
+          assert.strictEqual(afterSubmit.confirmTabIndex, "-1", "confirmation has tabindex=-1");
+          assert.strictEqual(afterSubmit.btnDisabled, false, "submit button re-enabled");
+          assert.strictEqual(afterSubmit.nameValue, "", "form reset after success");
+          assert.strictEqual(
+            afterSubmit.bulkHiddenAfterReset,
+            true,
+            "bulk fields re-hidden on reset"
+          );
+          assert.strictEqual(afterSubmit.resets, 1, "Turnstile reset after success");
+          assert.strictEqual(
+            pageErrors.length,
+            0,
+            `unexpected page errors: ${pageErrors.join("; ")}`
+          );
+        } finally {
+          await session.context.close();
+        }
+      }
+    );
+
+    await checkAsync(
+      "[desktop 1280x800] ignores invalid ?order= param and shows fallback email on 200 HTML (non-JSON) and 500 wholesale errors",
+      async () => {
+        const session = await openContactPage(browser, base, {
+          query: "?order=%3Cscript%3Ealert(1)%3C/script%3E",
+          turnstileDelayMs: 10,
+          onContact: (_entry, count) => {
+            if (count === 1) {
+              return {
+                status: 200,
+                contentType: "text/html",
+                body: "<!doctype html><html><body>Edge Error Page</body></html>"
+              };
+            }
+            return {
+              status: 500,
+              contentType: "application/json",
+              body: JSON.stringify({ error: "Mail relay temporarily unavailable." })
+            };
+          }
+        });
+        try {
+          const { page, contactRequests, pageErrors } = session;
+
+          const msgVal = await page.$eval("#message", (el) => el.value);
+          assert.strictEqual(msgVal, "", "unsafe ?order= value must not prefill message");
+
+          await page.type("#name", "Morgan");
+          await page.type("#email", "morgan@example.com");
+          await page.type("#message", "Checking on my order status.");
+          await page.click('.contact-form button[type="submit"]');
+
+          await page.waitForSelector(".form-fallback-note", { timeout: 5000 });
+          const htmlFallback = await page.evaluate(() => {
+            const col = document.querySelector(".contact-form-col");
+            const note = document.querySelector(".form-fallback-note");
+            const link = note ? note.querySelector("a") : null;
+            const btn = document.querySelector('.contact-form button[type="submit"]');
+            return {
+              submitted: col.classList.contains("is-submitted"),
+              role: note ? note.getAttribute("role") : "",
+              text: note ? note.textContent.trim() : "",
+              mailto: link ? link.getAttribute("href") : "",
+              btnDisabled: btn.disabled,
+              resets: window.__turnstileLog.resets
+            };
+          });
+          assert.strictEqual(
+            htmlFallback.submitted,
+            false,
+            "200 HTML must not mark form submitted"
+          );
+          assert.strictEqual(htmlFallback.role, "alert", "fallback note uses role=alert");
+          assert.strictEqual(
+            htmlFallback.mailto,
+            "mailto:hello@yallternativeliving.com",
+            "general topic fallback uses hello@yallternativeliving.com"
+          );
+          assert.strictEqual(
+            htmlFallback.btnDisabled,
+            false,
+            "submit button restored after HTML error"
+          );
+          assert.strictEqual(htmlFallback.resets, 1, "Turnstile reset after non-JSON response");
+
+          // Switch to wholesale topic and trigger 500 JSON error -> wholesale fallback email
+          await page.select("#topic", "wholesale");
+          await page.click('.contact-form button[type="submit"]');
+          await page.waitForFunction(
+            () => {
+              const note = document.querySelector(".form-fallback-note");
+              return !!(note && /Mail relay temporarily unavailable/i.test(note.textContent));
+            },
+            { timeout: 5000 }
+          );
+
+          const wholesaleFallback = await page.evaluate(() => {
+            const note = document.querySelector(".form-fallback-note");
+            const link = note ? note.querySelector("a") : null;
+            return {
+              text: note ? note.textContent.trim() : "",
+              mailto: link ? link.getAttribute("href") : "",
+              resets: window.__turnstileLog.resets
+            };
+          });
+          assert.strictEqual(contactRequests.length, 2, "two contact POSTs observed");
+          assert.strictEqual(
+            wholesaleFallback.mailto,
+            "mailto:wholesale@yallternativeliving.com",
+            "wholesale topic fallback uses wholesale@yallternativeliving.com"
+          );
+          assert.strictEqual(wholesaleFallback.resets, 2, "Turnstile reset after 500 JSON error");
+          assert.strictEqual(
+            pageErrors.length,
+            0,
+            `unexpected page errors: ${pageErrors.join("; ")}`
+          );
+        } finally {
+          await session.context.close();
+        }
+      }
+    );
+
+    await checkAsync(
+      "[mobile 390x844] contact form supports order prefill, wholesale bulk fields, error recovery, and success confirmation with zero overflow",
+      async () => {
+        const session = await openContactPage(browser, base, {
+          mobile: "iphone",
+          query: "?order=YL-MOB-42&topic=wholesale",
+          turnstileDelayMs: 20,
+          onContact: (_entry, count) => {
+            if (count === 1) {
+              return {
+                status: 503,
+                contentType: "application/json",
+                body: JSON.stringify({ error: "Service busy — try again in a moment." })
+              };
+            }
+            return {
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ ok: true, sent: true })
+            };
+          }
+        });
+        try {
+          const { page, contactRequests, pageErrors } = session;
+
+          const overflowInitial = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflowInitial.hasOverflow,
+            false,
+            `mobile contact page overflow on load: ${JSON.stringify(overflowInitial)}`
+          );
+
+          const touch = await inspectTouchControls(
+            page,
+            [
+              "#topic",
+              "#name",
+              "#email",
+              "#organization",
+              "#quantity",
+              "#message",
+              '.contact-form button[type="submit"]'
+            ],
+            { minHeight: 36, minWidth: 44 }
+          );
+          assert.strictEqual(
+            touch.ok,
+            true,
+            `mobile contact controls failed touch/fit check: ${JSON.stringify(touch.results)}`
+          );
+
+          const prefill = await page.$eval("#message", (el) => el.value);
+          assert.strictEqual(
+            prefill,
+            "Order reference: YL-MOB-42\n\n",
+            "mobile order ref prefilled"
+          );
+
+          await page.type("#name", "Riley Mobile");
+          await page.type("#email", "riley@example.com");
+          await page.type("#organization", "Peachtree Goods");
+          await page.type("#message", "Wholesale shelf inquiry from phone.");
+
+          // First submit -> 503 error -> wholesale fallback note, zero overflow
+          await page.click('.contact-form button[type="submit"]');
+          await page.waitForSelector(".form-fallback-note", { timeout: 5000 });
+
+          const fallbackCheck = await page.evaluate(() => {
+            const note = document.querySelector(".form-fallback-note");
+            const link = note ? note.querySelector("a") : null;
+            return {
+              text: note ? note.textContent.trim() : "",
+              mailto: link ? link.getAttribute("href") : ""
+            };
+          });
+          assert(
+            /Service busy/i.test(fallbackCheck.text),
+            `expected 503 error: ${fallbackCheck.text}`
+          );
+          assert.strictEqual(
+            fallbackCheck.mailto,
+            "mailto:wholesale@yallternativeliving.com",
+            "mobile wholesale fallback link"
+          );
+
+          const overflowError = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflowError.hasOverflow,
+            false,
+            `mobile contact overflow on fallback error: ${JSON.stringify(overflowError)}`
+          );
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/contact-form-mobile-error.png" });
+          }
+
+          // Second submit -> 200 { ok: true, sent: true } -> confirmation focused, fallback removed, zero overflow
+          await page.click('.contact-form button[type="submit"]');
+          await page.waitForFunction(
+            () => {
+              const col = document.querySelector(".contact-form-col");
+              return !!(col && col.classList.contains("is-submitted"));
+            },
+            { timeout: 5000 }
+          );
+
+          const confirmState = await page.evaluate(() => ({
+            activeId: document.activeElement ? document.activeElement.id : "",
+            fallbackGone: !document.querySelector(".form-fallback-note"),
+            resets: window.__turnstileLog.resets
+          }));
+          assert.strictEqual(contactRequests.length, 2, "retried contact POST succeeded");
+          assert.strictEqual(confirmState.activeId, "contactFormConfirm", "mobile confirm focused");
+          assert.strictEqual(confirmState.fallbackGone, true, "old fallback removed on success");
+          assert.strictEqual(confirmState.resets, 2, "Turnstile reset on both attempts");
+
+          const overflowConfirm = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflowConfirm.hasOverflow,
+            false,
+            `mobile contact overflow on confirmation: ${JSON.stringify(overflowConfirm)}`
+          );
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/contact-form-mobile-confirm.png" });
+          }
+
+          assert.strictEqual(
+            pageErrors.length,
+            0,
+            `unexpected page errors: ${pageErrors.join("; ")}`
+          );
+        } finally {
+          await session.context.close();
+        }
+      }
+    );
+  } finally {
+    await browser.close();
+    server.close();
+  }
+
+  console.log(`\nContact form browser tests: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
