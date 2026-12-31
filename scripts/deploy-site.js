@@ -519,6 +519,45 @@ function runWranglerDeploy(cwd, opts, runStep, env) {
   }
 }
 
+/**
+ * Deploys Cloudflare Worker targets in dependency order: D1 schema migration
+ * and `yallternative-checkout` (`workers/`) first when `--deploy-worker` is
+ * set, then `yallternative-site` (`root`), and finally `yallternative-cms-auth`
+ * (`cms-auth/`) when `--deploy-cms-auth` is set.
+ *
+ * Any backend migration or Worker deploy error throws before the storefront is
+ * published.
+ *
+ * @param {string} root
+ * @param {{ deployWorker?: boolean, deployCmsAuth?: boolean, staging?: boolean, dryRun?: boolean }} opts
+ * @param {function} [runStep]
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+function runDeployTargets(root, opts, runStep, env) {
+  const step = runStep || defaultRunStep;
+
+  if (opts.deployWorker) {
+    const workersDir = path.join(root, "workers");
+    console.log(`Applying D1 schema migrations via wrangler@${WRANGLER_VERSION}...`);
+    runD1SchemaMigration(workersDir, opts, step, undefined, env);
+    console.log(`Deploying checkout Worker (workers/) via wrangler@${WRANGLER_VERSION}...`);
+    runWranglerDeploy(workersDir, opts, step, env);
+  }
+
+  console.log(`Deploying storefront via wrangler@${WRANGLER_VERSION}...`);
+  runWranglerDeploy(root, opts, step, env);
+
+  if (opts.deployCmsAuth) {
+    console.log(`Deploying CMS auth Worker (cms-auth/) via wrangler@${WRANGLER_VERSION}...`);
+    runWranglerDeploy(
+      path.join(root, "cms-auth"),
+      Object.assign({}, opts, { staging: false }),
+      step,
+      env
+    );
+  }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const root = DEFAULT_ROOT;
@@ -550,26 +589,7 @@ async function main() {
 
   if (opts.buildOnly) return;
 
-  console.log(`Deploying storefront via wrangler@${WRANGLER_VERSION}...`);
-  runWranglerDeploy(root, opts, defaultRunStep, deployEnv);
-
-  if (opts.deployWorker) {
-    const workersDir = path.join(root, "workers");
-    console.log(`Applying D1 schema migrations via wrangler@${WRANGLER_VERSION}...`);
-    runD1SchemaMigration(workersDir, opts, defaultRunStep, undefined, deployEnv);
-    console.log(`Deploying checkout Worker (workers/) via wrangler@${WRANGLER_VERSION}...`);
-    runWranglerDeploy(workersDir, opts, defaultRunStep, deployEnv);
-  }
-
-  if (opts.deployCmsAuth) {
-    console.log(`Deploying CMS auth Worker (cms-auth/) via wrangler@${WRANGLER_VERSION}...`);
-    runWranglerDeploy(
-      path.join(root, "cms-auth"),
-      Object.assign({}, opts, { staging: false }),
-      defaultRunStep,
-      deployEnv
-    );
-  }
+  runDeployTargets(root, opts, defaultRunStep, deployEnv);
 
   if (opts.dryRun || opts.staging || opts.skipVerify) return;
 
@@ -606,5 +626,6 @@ module.exports = {
   verifyCloudflareAccount,
   buildDist,
   runD1SchemaMigration,
+  runDeployTargets,
   verifyLiveDeploy
 };
