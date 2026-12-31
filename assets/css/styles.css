@@ -4332,6 +4332,16 @@ hr.rule {
     color: var(--whiskey);
   }
 }
+@media (max-width: 1024px), (pointer: coarse) {
+  .countdown-card-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+}
 .countdown-card-title {
   margin: 0.4rem 0 0.6rem;
   font-family: var(--font-heading);
