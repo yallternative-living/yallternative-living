@@ -33,7 +33,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
 6. **Social Feed Backup** *(under **Administration → Site Settings**; on mobile open **Menu → Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
-> **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits automatically batch together after a 3-minute quiet window and publish in one build — or whenever you want changes live right away, tap the **Publish Now** button in the bottom-right corner (it shows a badge with your pending edits) to skip the wait and publish immediately.
+> **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits automatically batch together after a 1-minute quiet window and publish in one build — or whenever you want changes live right away, tap the **Publish Now** button in the bottom-right corner (it shows a badge with your pending edits) to skip the wait and publish immediately.
 
 ---
 

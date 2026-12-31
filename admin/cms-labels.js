@@ -42,7 +42,7 @@
   var REVIEW_PROMPT_TEXT =
     "Your changes have been saved as a draft. Send the entry for review so someone can look at it and publish it?";
   var REVIEW_PROMPT_REPLACEMENT =
-    "Saved! Changes wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' to push live right away.";
+    "Saved! Changes wait 1 min to batch together, then take ~3–5 min to go live — or tap 'Publish Now' to push live right away.";
   var PRE_SAVE_BLOCKED_PREFIX = "Save blocked — ";
   var adminSession = (function () {
     if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
@@ -72,7 +72,7 @@
   var DISPATCH_TIMEOUT_MS = 6 * 60 * 1000;
   var FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
   var WAITING_STATUS_MESSAGE =
-    "Waiting 3 min to batch saved edits — tap Publish Now to publish right away.";
+    "Waiting 1 min to batch saved edits — tap Publish Now to publish right away.";
   var DEFAULT_FAILED_PUBLISH_MESSAGE =
     "Automated site check stopped this publish. Open View details to see the log, then fix and save again.";
   var EXPIRED_SESSION_MESSAGE =
@@ -84,7 +84,7 @@
     "Edit products, markets, reviews, and site settings.";
 
   var TOOLTIP_BY_LABEL = {
-    Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
+    Save: "Saves your edit. Waits 1 min to batch together, then takes ~3–5 min to go live — or tap 'Publish Now' to push live right away.",
     "Shop & Pages": SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL,
     "Photos & Media": "Upload, browse, or remove product and page photos.",
     "Pending Publishes":
@@ -1544,7 +1544,7 @@
       badgeEl.textContent = String(count);
       btn.setAttribute(
         "title",
-        "Waiting 3 min to batch saved edits — tap Publish Now to skip the wait and publish immediately."
+        "Waiting 1 min to batch saved edits — tap Publish Now to skip the wait and publish immediately."
       );
     } else if (publishState.mode === "publishing") {
       btn.disabled = true;

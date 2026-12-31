@@ -424,65 +424,69 @@
   },
   "hand-scrub": {
     "keywords": [
-      "pumice",
-      "himalayan pink salt",
-      "epsom salt",
-      "hardworking hands",
-      "mechanic hands",
-      "kitchen hands",
+      "pumice paste",
       "pink clay",
-      "bourbon and grit",
-      "handscrub",
-      "bourben",
-      "pumace"
+      "himalayan salt",
+      "epsom",
+      "dirt under nails",
+      "woodshop gift",
+      "greasy fingers",
+      "sinkside wash",
+      "mechanic soap",
+      "pumiss",
+      "burban",
+      "vanila"
     ],
     "querySynonyms": [
-      {
-        "key": "scrub",
-        "terms": [
-          "hand polish",
-          "exfoliating paste",
-          "gritty soap",
-          "hand wash with pumice"
-        ]
-      },
       {
         "key": "pumice",
         "terms": [
           "pumice soap",
-          "pumice scrub",
-          "pumice hand cleaner"
+          "lava rock soap",
+          "grit soap",
+          "pumice wash"
+        ]
+      },
+      {
+        "key": "scrub",
+        "terms": [
+          "grit wash",
+          "mechanics scrub",
+          "heavy duty hand soap",
+          "hand exfoliator"
+        ]
+      },
+      {
+        "key": "dry_skin",
+        "terms": [
+          "flaky skin",
+          "chapped knuckles",
+          "dry patches",
+          "callused hands"
         ]
       },
       {
         "key": "bourbon",
         "terms": [
-          "bourbon vanilla scrub",
-          "bourbon hand soap"
+          "whiskey soap",
+          "boozy vanilla",
+          "bourbon scent"
         ]
       },
       {
         "key": "salt",
         "terms": [
           "pink salt scrub",
-          "salt hand scrub"
-        ]
-      },
-      {
-        "key": "dry_skin",
-        "terms": [
-          "rough hands",
-          "dirty hands",
-          "greasy hands",
-          "calloused hands"
+          "epsom scrub",
+          "salt wash"
         ]
       }
     ],
     "source": {
       "model": "gemini-3.8-flash",
-      "digest": "87bbd8b907",
+      "digest": "76323b9e41",
       "policy": "2026-09-10",
-      "date": "2026-12-27"
+      "date": "2026-12-31"
     }
   },
   "hot-unbothered-spell-bottle": {
