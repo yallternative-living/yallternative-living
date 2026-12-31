@@ -31,7 +31,8 @@
 (function () {
   "use strict";
 
-  var root = typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : this;
+  const root =
+    typeof window !== "undefined" ? window : typeof global !== "undefined" ? global : this;
 
   if (!root.CMS || typeof root.CMS.registerPreviewTemplate !== "function") {
     if (typeof module === "undefined") return;
@@ -40,17 +41,17 @@
     if (typeof module === "undefined") return;
   }
 
-  var h = root.h;
-  var createClass = root.createClass;
+  const h = root.h;
+  const createClass = root.createClass;
 
   function el(tag) {
-    return function (props, ...children) {
+    return (props, ...children) => {
       return h(tag, typeof props === "string" ? { className: props } : props, ...children);
     };
   }
-  var hDiv = el("div");
-  var hSpan = el("span");
-  var hP = el("p");
+  const hDiv = el("div");
+  const hSpan = el("span");
+  const hP = el("p");
 
   function renderPreviewAlert(baseClass, extraClass, title, items, copy) {
     return hDiv(
@@ -62,7 +63,7 @@
   }
 
   function renderIssueItems(issues) {
-    return issues.map(function (issue, idx) {
+    return issues.map((issue, idx) => {
       return h(
         "li",
         { key: issue.ruleId || idx },
@@ -89,23 +90,23 @@
   }
 
   // Resolve shared storefront, Markdown, dispatch, workshop, and product card helpers
-  var sharedMarkdown = loadShared("YL_MARKDOWN", "../assets/js/markdown.js");
-  var sharedUtils = loadShared("YL_UTILS", "../assets/js/storefront-utils.js");
-  var sharedDispatch = loadShared("YL_DISPATCH", "../assets/js/dispatch.js");
-  var sharedWorkshopUtils = loadShared("YL_WORKSHOP_UTILS", "../assets/js/workshop-utils.js");
+  const sharedMarkdown = loadShared("YL_MARKDOWN", "../assets/js/markdown.js");
+  const sharedUtils = loadShared("YL_UTILS", "../assets/js/storefront-utils.js");
+  const sharedDispatch = loadShared("YL_DISPATCH", "../assets/js/dispatch.js");
+  const sharedWorkshopUtils = loadShared("YL_WORKSHOP_UTILS", "../assets/js/workshop-utils.js");
 
   // Resolve shared CMS validation rules dynamically (cms-validation-rules.js loads after preview-templates.js in admin/index.html)
   function getValidationRules() {
     return loadShared("CmsValidationRules", "./cms-validation-rules.js");
   }
 
-  var sharedCardUtils = loadShared(
+  const sharedCardUtils = loadShared(
     "YL_CARD_UTILS",
     "../assets/js/product-card-utils.js",
     sharedUtils
   );
 
-  var CATEGORY_MAP = {
+  const CATEGORY_MAP = {
     apparel: "Apparel",
     salves: "Salves & Balms",
     body: "Body & Skin",
@@ -116,7 +117,7 @@
     "gift-cards": "Gift Cards"
   };
 
-  var TAG_MAP = {
+  const TAG_MAP = {
     vegan: "Vegan",
     "sensitive-safe": "Sensitive Skin Safe",
     unscented: "Unscented",
@@ -127,9 +128,9 @@
     "instant-delivery": "Instant Delivery"
   };
 
-  var ALLERGEN_MAP = (sharedCardUtils && sharedCardUtils.ALLERGEN_MAP) || {};
+  const ALLERGEN_MAP = (sharedCardUtils && sharedCardUtils.ALLERGEN_MAP) || {};
 
-  var FREE_GIFT_ALLERGEN_LABELS = {
+  const FREE_GIFT_ALLERGEN_LABELS = {
     "tree-nuts": "Contains Tree Nuts (Almond Oil)",
     beeswax: "Contains Beeswax",
     "essential-oils": "Contains Essential Oils",
@@ -140,7 +141,7 @@
 
   function resolveFreeGiftAllergenLabel(code) {
     if (typeof code !== "string") return "";
-    var key = code.trim();
+    const key = code.trim();
     if (!key) return "";
     if (Object.prototype.hasOwnProperty.call(FREE_GIFT_ALLERGEN_LABELS, key)) {
       return FREE_GIFT_ALLERGEN_LABELS[key];
@@ -151,27 +152,27 @@
     return key;
   }
 
-  var PLACEHOLDER_IMAGE = "/assets/img/placeholder-coming-soon-1200.png";
-  var MAX_GALLERY_DOTS = 8;
-  var MAX_INGREDIENTS = 100;
-  var MAX_TAG_PILLS = 20;
-  var MAX_VARIANTS = 30;
-  var MAX_SIZE_ROWS = 20;
-  var MAX_ALLERGENS = 20;
-  var MAX_PAIRS_WITH = 12;
-  var MAX_MARKDOWN_BLOCKS = 120;
-  var MAX_LIST_ITEMS = 40;
-  var MAX_FAQ_ITEMS = 30;
-  var MAX_QUIZ_QUESTIONS = 10;
-  var MAX_QUIZ_OPTIONS = 12;
-  var MAX_SOCIAL_POSTS = 24;
-  var LOW_STOCK_THRESHOLD = 5;
+  const PLACEHOLDER_IMAGE = "/assets/img/placeholder-coming-soon-1200.png";
+  const MAX_GALLERY_DOTS = 8;
+  const MAX_INGREDIENTS = 100;
+  const MAX_TAG_PILLS = 20;
+  const MAX_VARIANTS = 30;
+  const MAX_SIZE_ROWS = 20;
+  const MAX_ALLERGENS = 20;
+  const MAX_PAIRS_WITH = 12;
+  const MAX_MARKDOWN_BLOCKS = 120;
+  const MAX_LIST_ITEMS = 40;
+  const MAX_FAQ_ITEMS = 30;
+  const MAX_QUIZ_QUESTIONS = 10;
+  const MAX_QUIZ_OPTIONS = 12;
+  const MAX_SOCIAL_POSTS = 24;
+  const LOW_STOCK_THRESHOLD = 5;
 
   // =========================================================================
   // Shared Catalog & Product Data Store (fetched from assets/data/*.json)
   // =========================================================================
 
-  var catalogState = {
+  const catalogState = {
     categories: Object.create(null),
     concernsById: Object.create(null),
     salesByCategory: Object.create(null),
@@ -183,12 +184,12 @@
     loading: false,
     revision: 0
   };
-  var catalogListeners = [];
-  var catalogLoadGen = 0;
+  const catalogListeners = [];
+  let catalogLoadGen = 0;
 
   function initDefaultCategories() {
-    var map = Object.create(null);
-    Object.keys(CATEGORY_MAP).forEach(function (k) {
+    const map = Object.create(null);
+    Object.keys(CATEGORY_MAP).forEach((k) => {
       map[k] = CATEGORY_MAP[k];
     });
     return map;
@@ -210,9 +211,9 @@
 
   function notifyCatalogListeners() {
     catalogState.revision += 1;
-    for (var i = 0; i < catalogListeners.length; i++) {
-      var inst = catalogListeners[i];
-      if (inst && typeof inst.setState === "function") {
+    for (let i = 0; i < catalogListeners.length; i++) {
+      const inst = catalogListeners[i];
+      if (typeof inst?.setState === "function") {
         try {
           inst.setState({ catalogRevision: catalogState.revision });
         } catch {
@@ -225,8 +226,8 @@
   function applyCatalogConfig(cfg) {
     if (!cfg || typeof cfg !== "object") return;
     if (Array.isArray(cfg.categories)) {
-      var nextCats = initDefaultCategories();
-      cfg.categories.slice(0, 60).forEach(function (c) {
+      const nextCats = initDefaultCategories();
+      cfg.categories.slice(0, 60).forEach((c) => {
         if (
           c &&
           typeof c === "object" &&
@@ -241,8 +242,8 @@
       catalogState.categories = nextCats;
     }
     if (Array.isArray(cfg.concerns)) {
-      var nextConcerns = Object.create(null);
-      cfg.concerns.slice(0, 60).forEach(function (c) {
+      const nextConcerns = Object.create(null);
+      cfg.concerns.slice(0, 60).forEach((c) => {
         if (c && typeof c === "object" && typeof c.id === "string" && c.id.trim()) {
           nextConcerns[c.id.trim()] = c;
         }
@@ -250,10 +251,10 @@
       catalogState.concernsById = nextConcerns;
     }
     if (Array.isArray(cfg.sales)) {
-      var nextSales = Object.create(null);
-      cfg.sales.slice(0, 60).forEach(function (s) {
+      const nextSales = Object.create(null);
+      cfg.sales.slice(0, 60).forEach((s) => {
         if (s && typeof s === "object" && typeof s.category === "string" && s.category.trim()) {
-          var pct = Number(s.percentOff);
+          const pct = Number(s.percentOff);
           if (isFinite(pct) && pct > 0 && pct < 100) {
             nextSales[s.category.trim()] = {
               category: s.category.trim(),
@@ -266,8 +267,8 @@
       catalogState.salesByCategory = nextSales;
     }
     if (Array.isArray(cfg.bundles)) {
-      var nextBundles = Object.create(null);
-      cfg.bundles.slice(0, 60).forEach(function (b) {
+      const nextBundles = Object.create(null);
+      cfg.bundles.slice(0, 60).forEach((b) => {
         if (b && typeof b === "object" && typeof b.id === "string" && b.id.trim()) {
           nextBundles[b.id.trim()] = b;
         }
@@ -275,13 +276,13 @@
       catalogState.bundlesById = nextBundles;
     }
     if (Array.isArray(cfg.volumePricing)) {
-      var nextVolume = [];
-      cfg.volumePricing.slice(0, 60).forEach(function (r) {
+      const nextVolume = [];
+      cfg.volumePricing.slice(0, 60).forEach((r) => {
         if (!r || typeof r !== "object") return;
         if (typeof r.category !== "string" || !r.category.trim()) return;
-        var unitPrice = Number(r.unitPrice);
+        const unitPrice = Number(r.unitPrice);
         if (!isFinite(unitPrice) || unitPrice < 0) return;
-        var minQty = parseInt(r.minQuantity, 10);
+        let minQty = parseInt(r.minQuantity, 10);
         if (!isFinite(minQty) || minQty < 1) minQty = 2;
         nextVolume.push({
           id: typeof r.id === "string" && r.id.trim() ? r.id.trim() : "",
@@ -292,7 +293,7 @@
               ? r.qualifyingVariant.trim()
               : "",
           minQuantity: minQty,
-          unitPrice: unitPrice,
+          unitPrice,
           label: typeof r.label === "string" && r.label.trim() ? r.label.trim() : "",
           enabled: r.enabled !== false
         });
@@ -303,16 +304,16 @@
 
   function applyContentData(contentData) {
     if (!contentData || typeof contentData !== "object") return;
-    var rawSite =
+    const rawSite =
       contentData.site && typeof contentData.site === "object" ? contentData.site : contentData;
-    var cleanSite = Object.create(null);
+    const cleanSite = Object.create(null);
     [
       "enableLoyaltyPoints",
       "loyaltyPointsName",
       "loyaltyPointsSingular",
       "loyaltyPointsPerDollar",
       "loyaltyBadgeEmoji"
-    ].forEach(function (k) {
+    ].forEach((k) => {
       if (Object.prototype.hasOwnProperty.call(rawSite, k)) {
         cleanSite[k] = rawSite[k];
       }
@@ -323,9 +324,9 @@
       typeof rawSite.ritualDefaults === "object" &&
       !Array.isArray(rawSite.ritualDefaults)
     ) {
-      var cleanRitualDefaults = Object.create(null);
+      const cleanRitualDefaults = Object.create(null);
       if (Object.prototype.hasOwnProperty.call(rawSite.ritualDefaults, "title")) {
-        var defaultRitualTitle = safeString(rawSite.ritualDefaults.title);
+        const defaultRitualTitle = safeString(rawSite.ritualDefaults.title);
         if (defaultRitualTitle) {
           cleanRitualDefaults.title = defaultRitualTitle;
         }
@@ -336,14 +337,14 @@
   }
 
   function applyProductsData(prodData) {
-    var list = Array.isArray(prodData)
+    const list = Array.isArray(prodData)
       ? prodData
       : prodData && Array.isArray(prodData.products)
         ? prodData.products
         : null;
     if (!list) return;
-    var nextMap = Object.create(null);
-    list.slice(0, 200).forEach(function (p) {
+    const nextMap = Object.create(null);
+    list.slice(0, 200).forEach((p) => {
       if (p && typeof p === "object" && typeof p.id === "string" && p.id.trim()) {
         nextMap[p.id.trim()] = p;
       }
@@ -377,42 +378,42 @@
   function loadCatalogDataOnce() {
     if (catalogState.loaded || catalogState.loading) return;
     catalogState.loading = true;
-    var gen = catalogLoadGen;
+    const gen = catalogLoadGen;
 
-    var fetches = [
+    const fetches = [
       fetch("/assets/data/catalog-config.json", { credentials: "same-origin" })
-        .then(function (res) {
+        .then((res) => {
           return res && res.ok ? res.json() : null;
         })
-        .then(function (json) {
+        .then((json) => {
           if (gen === catalogLoadGen && json) applyCatalogConfig(json);
         })
-        .catch(function () {
+        .catch(() => {
           /* graceful offline/test fallback */
         }),
       fetch("/assets/data/products.json", { credentials: "same-origin" })
-        .then(function (res) {
+        .then((res) => {
           return res && res.ok ? res.json() : null;
         })
-        .then(function (json) {
+        .then((json) => {
           if (gen === catalogLoadGen && json) applyProductsData(json);
         })
-        .catch(function () {
+        .catch(() => {
           /* graceful offline/test fallback */
         }),
       fetch("/assets/data/content.json", { credentials: "same-origin" })
-        .then(function (res) {
+        .then((res) => {
           return res && res.ok ? res.json() : null;
         })
-        .then(function (json) {
+        .then((json) => {
           if (gen === catalogLoadGen && json) applyContentData(json);
         })
-        .catch(function () {
+        .catch(() => {
           /* graceful offline/test fallback */
         })
     ];
 
-    Promise.all(fetches).then(function () {
+    Promise.all(fetches).then(() => {
       if (gen !== catalogLoadGen) return;
       catalogState.loaded = true;
       catalogState.loading = false;
@@ -421,14 +422,14 @@
   }
 
   function subscribeCatalog(inst) {
-    if (catalogListeners.indexOf(inst) === -1) {
+    if (!catalogListeners.includes(inst)) {
       catalogListeners.push(inst);
     }
     loadCatalogDataOnce();
   }
 
   function unsubscribeCatalog(inst) {
-    var idx = catalogListeners.indexOf(inst);
+    const idx = catalogListeners.indexOf(inst);
     if (idx !== -1) catalogListeners.splice(idx, 1);
   }
 
@@ -456,12 +457,12 @@
 
   function resolveCategoryLabel(categoryId, localCategoriesById) {
     if (typeof categoryId !== "string" || !categoryId.trim()) return "Apothecary";
-    var id = categoryId.trim();
-    var localLabel = localCategoriesById ? safeLookup(localCategoriesById, id, null) : null;
+    const id = categoryId.trim();
+    const localLabel = localCategoriesById ? safeLookup(localCategoriesById, id, null) : null;
     if (typeof localLabel === "string" && localLabel.trim()) return localLabel.trim();
-    var liveLabel = safeLookup(catalogState.categories, id, null);
+    const liveLabel = safeLookup(catalogState.categories, id, null);
     if (typeof liveLabel === "string" && liveLabel) return liveLabel;
-    var defaultLabel = safeLookup(CATEGORY_MAP, id, null);
+    const defaultLabel = safeLookup(CATEGORY_MAP, id, null);
     if (typeof defaultLabel === "string" && defaultLabel) return defaultLabel;
     return id;
   }
@@ -483,27 +484,27 @@
 
   function formatConcernLabel(concernId, localConcernsById) {
     if (typeof concernId !== "string") return "";
-    var cleanId = concernId.trim();
+    const cleanId = concernId.trim();
     if (!cleanId) return "";
-    var concern =
+    const concern =
       (localConcernsById ? safeLookup(localConcernsById, cleanId, null) : null) ||
       resolveConcernById(cleanId);
     if (concern && typeof concern === "object") {
-      var label = safeString(concern.name);
-      var icon = safeString(concern.icon);
+      const label = safeString(concern.name);
+      const icon = safeString(concern.icon);
       if (label) return (icon ? icon + " " : "") + label;
     }
     return cleanId;
   }
 
   function preventLinkClick(e) {
-    if (e && typeof e.preventDefault === "function") e.preventDefault();
+    if (typeof e?.preventDefault === "function") e.preventDefault();
   }
 
   function resolveEntryData(props) {
-    var entry = props && props.entry;
-    var data =
-      entry && typeof entry.toJS === "function" ? entry.toJS().data : (entry && entry.data) || {};
+    const entry = props && props.entry;
+    const data =
+      typeof entry?.toJS === "function" ? entry.toJS().data : (entry && entry.data) || {};
     if (!data || typeof data !== "object") return {};
     return data;
   }
@@ -519,7 +520,7 @@
     if (typeof rawUrl !== "string") return PLACEHOLDER_IMAGE;
     // Strip ASCII control characters and surrounding whitespace before checking scheme
     // eslint-disable-next-line no-control-regex
-    var url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
+    let url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
     if (!url) return PLACEHOLDER_IMAGE;
 
     // Block protocol-relative URLs (//evil.example/...) and dangerous URI schemes
@@ -548,17 +549,17 @@
 
   function resolveAssetUrl(getAsset, rawPath) {
     if (typeof rawPath !== "string" || !rawPath.trim()) return PLACEHOLDER_IMAGE;
-    var trimmed = rawPath.trim();
+    const trimmed = rawPath.trim();
     if (sanitizeImageUrl(trimmed) === PLACEHOLDER_IMAGE) return PLACEHOLDER_IMAGE;
-    var asset = typeof getAsset === "function" ? getAsset(trimmed) : null;
-    var url = asset ? asset.url || asset.toString() : trimmed;
+    const asset = typeof getAsset === "function" ? getAsset(trimmed) : null;
+    const url = asset ? asset.url || asset.toString() : trimmed;
     return sanitizeImageUrl(url);
   }
 
   function sanitizeLinkUrl(rawUrl) {
     if (typeof rawUrl !== "string") return "";
     // eslint-disable-next-line no-control-regex
-    var url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
+    const url = rawUrl.replace(/[\x00-\x1f\x7f]/g, "").trim();
     if (!url || url.startsWith("//")) return "";
     if (/^(?:https?:\/\/|mailto:)/i.test(url) || url.startsWith("/")) return url;
     if (/^[a-zA-Z0-9._/-]+(?:\?[a-zA-Z0-9._&=%+-]+)?(?:#[a-zA-Z0-9._-]+)?$/.test(url))
@@ -567,7 +568,7 @@
   }
 
   function clampRating(val) {
-    var num = Number(val);
+    const num = Number(val);
     if (!isFinite(num)) return 5;
     return Math.max(0, Math.min(5, num));
   }
@@ -577,14 +578,14 @@
   }
 
   function renderStarsText(val) {
-    var fullCount = getStarCount(val);
+    const fullCount = getStarCount(val);
     return "★★★★★".slice(0, fullCount) + "☆☆☆☆☆".slice(fullCount, 5);
   }
 
   function renderStarsNode(val, className) {
-    var fullCount = getStarCount(val);
-    var resolvedClass = className === undefined ? "stars" : className;
-    var props = {
+    const fullCount = getStarCount(val);
+    const resolvedClass = className === undefined ? "stars" : className;
+    const props = {
       "data-stars": String(fullCount),
       "aria-hidden": "true"
     };
@@ -594,14 +595,14 @@
     return hSpan(props, renderStarsText(fullCount));
   }
 
-  var isOptionSoldOut = sharedCardUtils.isOptionSoldOut;
-  var isSoldOutProduct = sharedCardUtils.isSoldOutProduct;
-  var getCardFlag = sharedCardUtils.getCardFlag;
-  var cardHasPicker = sharedCardUtils.cardHasPicker;
-  var cardDefaultOptionIndex = sharedCardUtils.cardDefaultOptionIndex;
+  const isOptionSoldOut = sharedCardUtils.isOptionSoldOut;
+  const isSoldOutProduct = sharedCardUtils.isSoldOutProduct;
+  const getCardFlag = sharedCardUtils.getCardFlag;
+  const cardHasPicker = sharedCardUtils.cardHasPicker;
+  const cardDefaultOptionIndex = sharedCardUtils.cardDefaultOptionIndex;
 
   function formatCompactMoney(val) {
-    var n = Number(val);
+    const n = Number(val);
     return sharedUtils.money(isFinite(n) && n >= 0 ? n : 0);
   }
 
@@ -619,17 +620,17 @@
   }
 
   function computeProductPricing(data, selectedOption) {
-    var basePrice = Number(data && data.price);
+    let basePrice = Number(data && data.price);
     if (!isFinite(basePrice) || basePrice < 0) basePrice = 0;
 
-    var activeSale = false;
-    var saleLabel = "";
-    var effectiveBase = basePrice;
-    var originalBase = NaN;
+    let activeSale = false;
+    let saleLabel = "";
+    let effectiveBase = basePrice;
+    let originalBase = NaN;
 
-    var rawSale = data && data.sale;
+    const rawSale = data && data.sale;
     if (rawSale && typeof rawSale === "object") {
-      var explicitSalePrice = Number(rawSale.price);
+      const explicitSalePrice = Number(rawSale.price);
       if (isFinite(explicitSalePrice) && explicitSalePrice > 0) {
         activeSale = true;
         saleLabel = safeString(rawSale.label, "Sale");
@@ -638,7 +639,7 @@
       } else {
         activeSale = true;
         saleLabel = safeString(rawSale.label, "Sale");
-        var preBakedOrig = Number(data && data.originalPrice);
+        const preBakedOrig = Number(data && data.originalPrice);
         if (isFinite(preBakedOrig) && preBakedOrig > basePrice) {
           originalBase = preBakedOrig;
         }
@@ -646,12 +647,12 @@
     } else if (rawSale) {
       activeSale = true;
       saleLabel = "Sale";
-      var origNum = Number(data && data.originalPrice);
+      const origNum = Number(data && data.originalPrice);
       if (isFinite(origNum) && origNum > basePrice) {
         originalBase = origNum;
       }
-    } else if (data && typeof data.category === "string" && data.category.trim()) {
-      var catSale = safeLookup(catalogState.salesByCategory, data.category.trim(), null);
+    } else if (typeof data?.category === "string" && data.category.trim()) {
+      const catSale = safeLookup(catalogState.salesByCategory, data.category.trim(), null);
       if (
         catSale &&
         isFinite(catSale.percentOff) &&
@@ -668,14 +669,12 @@
       }
     }
 
-    var delta =
-      selectedOption &&
-      typeof selectedOption.priceDelta === "number" &&
-      isFinite(selectedOption.priceDelta)
+    const delta =
+      typeof selectedOption?.priceDelta === "number" && isFinite(selectedOption.priceDelta)
         ? selectedOption.priceDelta
         : 0;
 
-    var vp = sharedCardUtils.resolveVariantSalePricing(
+    const vp = sharedCardUtils.resolveVariantSalePricing(
       effectiveBase,
       originalBase,
       delta,
@@ -683,9 +682,9 @@
     );
 
     return {
-      activeSale: activeSale,
-      saleLabel: saleLabel,
-      effectiveBase: effectiveBase,
+      activeSale,
+      saleLabel,
+      effectiveBase,
       effectivePrice: vp.price,
       showStrike: vp.showStrike,
       originalPrice: vp.showStrike ? vp.originalPrice : NaN
@@ -694,7 +693,7 @@
 
   function syncPreviewDocumentTheme(props, theme) {
     try {
-      var doc = (props && props.document) || (typeof document !== "undefined" ? document : null);
+      const doc = (props && props.document) || (typeof document !== "undefined" ? document : null);
       if (doc && doc.documentElement && typeof doc.documentElement.setAttribute === "function") {
         doc.documentElement.setAttribute("data-theme", theme === "light" ? "light" : "dark");
       }
@@ -735,7 +734,7 @@
             type: "button",
             className: "cms-preview-theme-btn" + (theme === "dark" ? " is-active" : ""),
             "aria-pressed": theme === "dark" ? "true" : "false",
-            onClick: function () {
+            onClick: () => {
               onSelectTheme("dark");
             }
           },
@@ -747,7 +746,7 @@
             type: "button",
             className: "cms-preview-theme-btn" + (theme === "light" ? " is-active" : ""),
             "aria-pressed": theme === "light" ? "true" : "false",
-            onClick: function () {
+            onClick: () => {
               onSelectTheme("light");
             }
           },
@@ -758,10 +757,10 @@
   }
 
   function createPreviewClass(spec) {
-    var withCatalog = Boolean(spec.subscribeCatalog);
-    var def = {
+    const withCatalog = Boolean(spec.subscribeCatalog);
+    const def = {
       getInitialState: function () {
-        var state = { previewTheme: "dark" };
+        const state = { previewTheme: "dark" };
         if (withCatalog) state.catalogRevision = catalogState.revision;
         if (spec.initialState) Object.assign(state, spec.initialState);
         return state;
@@ -780,11 +779,11 @@
   }
 
   function renderPreviewShell(inst, label, ...children) {
-    var previewTheme = inst.state && inst.state.previewTheme === "light" ? "light" : "dark";
+    const previewTheme = inst.state && inst.state.previewTheme === "light" ? "light" : "dark";
     syncPreviewDocumentTheme(inst.props, previewTheme);
     return hDiv(
       { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-      renderPreviewToolbar(label, previewTheme, function (nextTheme) {
+      renderPreviewToolbar(label, previewTheme, (nextTheme) => {
         inst.setState({ previewTheme: nextTheme });
       }),
       ...children
@@ -792,11 +791,11 @@
   }
 
   function renderSectionCard(opts, ...children) {
-    var props = Object.assign(
+    const props = Object.assign(
       { className: opts.className ? "cms-section-card " + opts.className : "cms-section-card" },
       opts.props
     );
-    var heading = opts.title
+    const heading = opts.title
       ? h("h2", { className: "cms-section-title" }, opts.title)
       : opts.subtitle
         ? h("h3", { className: "cms-section-subtitle" }, opts.subtitle)
@@ -816,32 +815,33 @@
   // =========================================================================
 
   function renderPdpDetailsSection(data) {
-    var sections = [];
+    const sections = [];
 
     // a. Scent & Scent Profile
-    var scentSummary = safeString(data.scent);
-    var sp = data.scentProfile && typeof data.scentProfile === "object" ? data.scentProfile : null;
-    var top = sp ? safeString(sp.top) : "";
-    var heart = sp ? safeString(sp.heart) : "";
-    var base = sp ? safeString(sp.base) : "";
-    var intensity = sp ? safeString(sp.intensity) : "";
-    var rawScoreVal = sp ? sp.intensityScore : undefined;
-    var hasRawScore =
+    const scentSummary = safeString(data.scent);
+    const sp =
+      data.scentProfile && typeof data.scentProfile === "object" ? data.scentProfile : null;
+    const top = sp ? safeString(sp.top) : "";
+    const heart = sp ? safeString(sp.heart) : "";
+    const base = sp ? safeString(sp.base) : "";
+    const intensity = sp ? safeString(sp.intensity) : "";
+    const rawScoreVal = sp ? sp.intensityScore : undefined;
+    const hasRawScore =
       (typeof rawScoreVal === "number" && isFinite(rawScoreVal)) ||
       (typeof rawScoreVal === "string" &&
         rawScoreVal.trim() !== "" &&
         isFinite(Number(rawScoreVal)));
-    var scoreNum = hasRawScore ? Number(rawScoreVal) : NaN;
-    var isUnscented = intensity === "Unscented" || (hasRawScore && scoreNum === 0);
-    var hasScore = isUnscented || (hasRawScore && scoreNum > 0);
-    var clampedScore = isUnscented
+    const scoreNum = hasRawScore ? Number(rawScoreVal) : NaN;
+    const isUnscented = intensity === "Unscented" || (hasRawScore && scoreNum === 0);
+    const hasScore = isUnscented || (hasRawScore && scoreNum > 0);
+    const clampedScore = isUnscented
       ? 0
       : hasScore
         ? Math.max(1, Math.min(5, Math.round(scoreNum)))
         : 0;
 
     if (scentSummary || top || heart || base || intensity || hasScore) {
-      var noteRows = [];
+      const noteRows = [];
       if (scentSummary) {
         noteRows.push(
           hDiv(
@@ -866,10 +866,10 @@
           hDiv({ className: "cms-pdp-note-row", key: "base" }, h("strong", null, "Base: "), base)
         );
       }
-      var intensityEl = null;
+      let intensityEl = null;
       if (intensity || hasScore) {
-        var dots = [];
-        for (var d = 1; d <= 5; d++) {
+        const dots = [];
+        for (let d = 1; d <= 5; d++) {
           dots.push(
             hSpan({
               key: d,
@@ -878,10 +878,10 @@
             })
           );
         }
-        var intensityLabelText = isUnscented
+        const intensityLabelText = isUnscented
           ? "Intensity: Unscented (0/5)"
           : "Intensity: " + (intensity || clampedScore + "/5");
-        var intensityValueText = isUnscented
+        const intensityValueText = isUnscented
           ? "Unscented (0 out of 5)"
           : (intensity ? intensity + " (" : "") +
             clampedScore +
@@ -901,7 +901,7 @@
           hasScore ? hSpan("cms-intensity-dots", dots) : null
         );
       }
-      var unscentedNoteEl = isUnscented
+      const unscentedNoteEl = isUnscented
         ? hP(
             "cms-pdp-copy cms-pdp-unscented-note",
             "Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin."
@@ -920,10 +920,10 @@
 
     // b. Usage Guide
     if (data.usageGuide && typeof data.usageGuide === "object") {
-      var ug = data.usageGuide;
-      var howToApply = safeString(ug.howToApply);
-      var storage = safeString(ug.storage);
-      var patchTest = safeString(ug.patchTest);
+      const ug = data.usageGuide;
+      const howToApply = safeString(ug.howToApply);
+      const storage = safeString(ug.storage);
+      const patchTest = safeString(ug.patchTest);
       if (howToApply || storage || patchTest) {
         sections.push(
           hDiv(
@@ -939,16 +939,16 @@
 
     // c. Size Chart
     if (data.sizeChart && typeof data.sizeChart === "object") {
-      var fitNote = safeString(data.sizeChart.fitNote);
-      var rows = Array.isArray(data.sizeChart.rows)
+      const fitNote = safeString(data.sizeChart.fitNote);
+      const rows = Array.isArray(data.sizeChart.rows)
         ? data.sizeChart.rows
-            .filter(function (r) {
+            .filter((r) => {
               return r && typeof r === "object";
             })
             .slice(0, MAX_SIZE_ROWS)
         : [];
       if (fitNote || rows.length > 0) {
-        var tableEl =
+        const tableEl =
           rows.length > 0
             ? hDiv(
                 {
@@ -975,7 +975,7 @@
                   h(
                     "tbody",
                     null,
-                    rows.map(function (r, idx) {
+                    rows.map((r, idx) => {
                       return h(
                         "tr",
                         { key: idx },
@@ -1002,14 +1002,14 @@
 
     // d. Allergens
     if (Array.isArray(data.allergens) && data.allergens.length > 0) {
-      var allergenChips = data.allergens
-        .filter(function (a) {
+      const allergenChips = data.allergens
+        .filter((a) => {
           return typeof a === "string" && a.trim().length > 0;
         })
         .slice(0, MAX_ALLERGENS)
-        .map(function (a, idx) {
-          var key = a.trim();
-          var label = safeLookup(ALLERGEN_MAP, key, key);
+        .map((a, idx) => {
+          const key = a.trim();
+          const label = safeLookup(ALLERGEN_MAP, key, key);
           return hSpan({ className: "cms-allergen-pill", key: idx }, String(label));
         });
       if (allergenChips.length > 0) {
@@ -1025,27 +1025,27 @@
 
     // e. Pairs With
     if (Array.isArray(data.pairsWith) && data.pairsWith.length > 0) {
-      var pairChips = data.pairsWith
-        .filter(function (pid) {
+      const pairChips = data.pairsWith
+        .filter((pid) => {
           return typeof pid === "string" && pid.trim().length > 0;
         })
         .slice(0, MAX_PAIRS_WITH)
-        .map(function (pid, idx) {
-          var cleanId = pid.trim();
-          var linked = resolveProductById(cleanId);
-          var label = linked && typeof linked.name === "string" ? linked.name : cleanId;
+        .map((pid, idx) => {
+          const cleanId = pid.trim();
+          const linked = resolveProductById(cleanId);
+          const label = typeof linked?.name === "string" ? linked.name : cleanId;
           return hSpan({ className: "cms-pair-pill", key: idx }, label);
         });
       if (pairChips.length > 0) {
-        var siteRitualDefaults =
+        const siteRitualDefaults =
           catalogState.content &&
           catalogState.content.site &&
           catalogState.content.site.ritualDefaults;
-        var defaultRitualTitle =
+        const defaultRitualTitle =
           siteRitualDefaults && typeof siteRitualDefaults === "object"
             ? safeString(siteRitualDefaults.title, "Botanical Pairing")
             : "Botanical Pairing";
-        var ritualTitle = safeString(data.ritualTitle, defaultRitualTitle);
+        const ritualTitle = safeString(data.ritualTitle, defaultRitualTitle);
         sections.push(
           hDiv(
             { className: "cms-pdp-block", key: "pairsWith" },
@@ -1066,22 +1066,22 @@
     );
   }
 
-  var ProductPreview = createPreviewClass({
+  const ProductPreview = createPreviewClass({
     subscribeCatalog: true,
     initialState: { activeImageIndex: 0, selectedVariantIndex: null },
 
     render: function () {
-      var self = this;
-      var data = resolveEntryData(this.props);
-      var getAsset = this.props && this.props.getAsset;
+      const self = this;
+      const data = resolveEntryData(this.props);
+      const getAsset = this.props && this.props.getAsset;
 
       // Title, Blurb & Main Image Alt (Type guarded to avoid React child object errors)
-      var nameText = safeString(data.name, "Untitled Product");
-      var blurbText = safeString(data.blurb, "No description provided yet.");
-      var imageAltText = safeString(data.imageAlt, nameText);
+      const nameText = safeString(data.name, "Untitled Product");
+      const blurbText = safeString(data.blurb, "No description provided yet.");
+      const imageAltText = safeString(data.imageAlt, nameText);
 
       // 1. Product Images & Gallery (preserve per-photo alt text, dedupe by resolved URL)
-      var rawImages = [];
+      const rawImages = [];
       if (typeof data.image === "string" && data.image.trim()) {
         rawImages.push({
           rawSrc: data.image.trim(),
@@ -1089,23 +1089,23 @@
         });
       }
       if (Array.isArray(data.images)) {
-        data.images.forEach(function (img) {
-          var src =
+        data.images.forEach((img) => {
+          const src =
             typeof img === "string"
               ? img.trim()
-              : img && typeof img.photo === "string"
+              : typeof img?.photo === "string"
                 ? img.photo.trim()
                 : "";
           if (!src) return;
-          var alt = img && typeof img === "object" ? safeString(img.alt, nameText) : nameText;
-          rawImages.push({ rawSrc: src, alt: alt });
+          const alt = img && typeof img === "object" ? safeString(img.alt, nameText) : nameText;
+          rawImages.push({ rawSrc: src, alt });
         });
       }
 
-      var resolvedImages = [];
-      var seenUrls = Object.create(null);
-      rawImages.forEach(function (item) {
-        var resolvedSrc = resolveAssetUrl(getAsset, item.rawSrc);
+      const resolvedImages = [];
+      const seenUrls = Object.create(null);
+      rawImages.forEach((item) => {
+        const resolvedSrc = resolveAssetUrl(getAsset, item.rawSrc);
         if (resolvedSrc && !seenUrls[resolvedSrc]) {
           seenUrls[resolvedSrc] = true;
           resolvedImages.push({
@@ -1122,18 +1122,18 @@
         });
       }
 
-      var activeIdx = parseInt(this.state && this.state.activeImageIndex, 10) || 0;
+      let activeIdx = parseInt(this.state && this.state.activeImageIndex, 10) || 0;
       if (activeIdx < 0 || activeIdx >= resolvedImages.length) {
         activeIdx = 0;
       }
-      var currentImage = resolvedImages[activeIdx];
+      const currentImage = resolvedImages[activeIdx];
 
-      var galleryDots = null;
+      let galleryDots = null;
       if (resolvedImages.length > 1) {
-        var displayCount = Math.min(resolvedImages.length, MAX_GALLERY_DOTS);
-        var dots = [];
-        for (var dIdx = 0; dIdx < displayCount; dIdx++) {
-          (function (idx) {
+        const displayCount = Math.min(resolvedImages.length, MAX_GALLERY_DOTS);
+        const dots = [];
+        for (let dIdx = 0; dIdx < displayCount; dIdx++) {
+          ((idx) => {
             dots.push(
               h("button", {
                 key: idx,
@@ -1141,7 +1141,7 @@
                 className: "card-gallery-dot" + (idx === activeIdx ? " active" : ""),
                 "aria-label": "View photo " + (idx + 1) + " of " + resolvedImages.length,
                 "aria-pressed": idx === activeIdx ? "true" : "false",
-                onClick: function (e) {
+                onClick: (e) => {
                   preventLinkClick(e);
                   self.setState({ activeImageIndex: idx });
                 }
@@ -1153,18 +1153,18 @@
       }
 
       // 2. Category Eyebrow (Dynamic catalog-config.json lookup with safe fallback)
-      var catLabel = resolveCategoryLabel(data.category);
+      const catLabel = resolveCategoryLabel(data.category);
 
       // 3. Tag Pills (Excludes "bestseller" to match assets/js/main.js)
-      var tagPills = null;
+      let tagPills = null;
       if (Array.isArray(data.tags) && data.tags.length > 0) {
-        var pills = data.tags
-          .filter(function (tagKey) {
+        const pills = data.tags
+          .filter((tagKey) => {
             return typeof tagKey === "string" && tagKey.length > 0 && tagKey !== "bestseller";
           })
           .slice(0, MAX_TAG_PILLS)
-          .map(function (tagKey) {
-            var tagLabel = safeLookup(TAG_MAP, tagKey, tagKey);
+          .map((tagKey) => {
+            const tagLabel = safeLookup(TAG_MAP, tagKey, tagKey);
             return hSpan({ className: "tag-pill", key: tagKey }, String(tagLabel));
           });
         if (pills.length > 0) {
@@ -1173,17 +1173,17 @@
       }
 
       // 3b. Featured Badge & Vibe / Concern Chips
-      var featuredBadgeEl =
+      const featuredBadgeEl =
         data.featured === true ? hSpan("cms-featured-badge", "★ Featured") : null;
 
-      var concernChipsEl = null;
+      let concernChipsEl = null;
       if (Array.isArray(data.concerns) && data.concerns.length > 0) {
-        var concernPills = data.concerns
-          .filter(function (cid) {
+        const concernPills = data.concerns
+          .filter((cid) => {
             return typeof cid === "string" && cid.trim().length > 0;
           })
           .slice(0, MAX_TAG_PILLS)
-          .map(function (cid, idx) {
+          .map((cid, idx) => {
             return hSpan(
               { className: "cms-filter-chip cms-vibe-chip", key: cid.trim() + "-" + idx },
               formatConcernLabel(cid)
@@ -1195,17 +1195,17 @@
       }
 
       // 4. Star Rating (Safe number parsing & bounds clamping)
-      var ratingEl = null;
+      let ratingEl = null;
       if (data.rating && typeof data.rating === "object") {
-        var ratingVal = Number(data.rating.value);
-        var ratingCount = parseInt(data.rating.count, 10);
+        let ratingVal = Number(data.rating.value);
+        let ratingCount = parseInt(data.rating.count, 10);
         if (!isFinite(ratingVal)) ratingVal = 5;
         if (!isFinite(ratingCount) || ratingCount < 1) ratingCount = 0;
 
         if (ratingCount >= 1) {
           ratingVal = Math.max(0, Math.min(5, ratingVal));
-          var reviewSuffix = ratingCount === 1 ? " review" : " reviews";
-          var ratingText = ratingVal.toFixed(1) + " · " + ratingCount + reviewSuffix;
+          const reviewSuffix = ratingCount === 1 ? " review" : " reviews";
+          const ratingText = ratingVal.toFixed(1) + " · " + ratingCount + reviewSuffix;
 
           ratingEl = hDiv(
             "card-rating",
@@ -1216,8 +1216,8 @@
       }
 
       // 5. Draft Banner
-      var isDraft = data.draft === true;
-      var draftBannerEl = isDraft
+      const isDraft = data.draft === true;
+      const draftBannerEl = isDraft
         ? hDiv(
             { className: "cms-banner-bar cms-banner-draft", role: "status" },
             h("strong", null, "Draft — "),
@@ -1226,28 +1226,28 @@
         : null;
 
       // 6. Variants Selector (Shared cardHasPicker + first in-stock default option + storefront radio pills)
-      var variantOptions = [];
+      let variantOptions = [];
       if (data.variants && Array.isArray(data.variants.options)) {
         variantOptions = data.variants.options
-          .filter(function (opt) {
+          .filter((opt) => {
             return opt && typeof opt === "object";
           })
           .slice(0, MAX_VARIANTS);
       }
-      var hasVariants = variantOptions.length > 0;
-      var cardProduct = hasVariants
+      const hasVariants = variantOptions.length > 0;
+      const cardProduct = hasVariants
         ? Object.assign({}, data, { variants: { options: variantOptions } })
         : data;
-      var isSoldOut = isSoldOutProduct(cardProduct);
-      var showPicker = cardHasPicker(cardProduct);
-      var defaultOptIdx = cardDefaultOptionIndex(cardProduct);
+      const isSoldOut = isSoldOutProduct(cardProduct);
+      const showPicker = cardHasPicker(cardProduct);
+      const defaultOptIdx = cardDefaultOptionIndex(cardProduct);
 
-      var rawSelectedIdx = this.state ? this.state.selectedVariantIndex : null;
-      var parsedSelectedIdx =
+      const rawSelectedIdx = this.state ? this.state.selectedVariantIndex : null;
+      const parsedSelectedIdx =
         rawSelectedIdx !== null && rawSelectedIdx !== undefined
           ? parseInt(rawSelectedIdx, 10)
           : NaN;
-      var selectedOptIdx =
+      const selectedOptIdx =
         isFinite(parsedSelectedIdx) &&
         parsedSelectedIdx >= 0 &&
         parsedSelectedIdx < variantOptions.length &&
@@ -1256,32 +1256,29 @@
           : defaultOptIdx >= 0
             ? defaultOptIdx
             : 0;
-      var selectedOption = showPicker && hasVariants ? variantOptions[selectedOptIdx] : null;
-      var selectedOptionSoldOut = !!(selectedOption && isOptionSoldOut(selectedOption));
+      const selectedOption = showPicker && hasVariants ? variantOptions[selectedOptIdx] : null;
+      const selectedOptionSoldOut = !!(selectedOption && isOptionSoldOut(selectedOption));
 
       // 7. Pricing Math (sale.price + active category sales + shared variant strikethrough suppression)
-      var pricing = computeProductPricing(data, selectedOption);
+      const pricing = computeProductPricing(data, selectedOption);
 
-      var variantPicker = null;
+      let variantPicker = null;
       if (showPicker) {
-        var variantGroupName = safeString(data.variants && data.variants.name, "Option");
-        var pricesDiffer = variantOptions.some(function (opt) {
+        const variantGroupName = safeString(data.variants && data.variants.name, "Option");
+        const pricesDiffer = variantOptions.some((opt) => {
           return (
-            opt &&
-            typeof opt.priceDelta === "number" &&
-            isFinite(opt.priceDelta) &&
-            opt.priceDelta !== 0
+            typeof opt?.priceDelta === "number" && isFinite(opt.priceDelta) && opt.priceDelta !== 0
           );
         });
-        var radioName = "cms-variant-" + safeString(data.id, "preview");
-        var optionPills = variantOptions.map(function (opt, idx) {
-          var label = safeString(opt.label, "Option " + (idx + 1));
-          var optOut = isOptionSoldOut(opt);
-          var delta =
+        const radioName = "cms-variant-" + safeString(data.id, "preview");
+        const optionPills = variantOptions.map((opt, idx) => {
+          const label = safeString(opt.label, "Option " + (idx + 1));
+          const optOut = isOptionSoldOut(opt);
+          const delta =
             typeof opt.priceDelta === "number" && isFinite(opt.priceDelta) ? opt.priceDelta : 0;
-          var optPrice = Math.max(0, pricing.effectiveBase + delta);
-          var isChecked = !optOut && idx === selectedOptIdx;
-          var suffixEl = null;
+          const optPrice = Math.max(0, pricing.effectiveBase + delta);
+          const isChecked = !optOut && idx === selectedOptIdx;
+          let suffixEl = null;
           if (optOut) {
             suffixEl = h("small", null, "sold out");
           } else if (pricesDiffer) {
@@ -1307,7 +1304,7 @@
               "aria-disabled": optOut ? "true" : undefined,
               "data-sold-out": optOut ? "true" : undefined,
               "data-delta": String(delta),
-              onChange: function () {
+              onChange: () => {
                 if (!optOut) {
                   self.setState({ selectedVariantIndex: idx });
                 }
@@ -1327,12 +1324,12 @@
         );
       }
 
-      var priceString = "$" + pricing.effectivePrice.toFixed(2);
+      let priceString = "$" + pricing.effectivePrice.toFixed(2);
       if (hasVariants && variantOptions.length > 1 && !selectedOption) {
         priceString = "From " + priceString;
       }
 
-      var priceEl = hSpan("price", priceString);
+      let priceEl = hSpan("price", priceString);
       if (pricing.showStrike && isFinite(pricing.originalPrice)) {
         priceEl = hSpan(
           "price",
@@ -1342,16 +1339,16 @@
       }
 
       // 8. Volume Pricing Note & Alt-Points Loyalty Badge (recalculated per selected variant)
-      var unavailable = !!data.comingSoon || isSoldOut;
-      var volumeNoteEl = null;
+      const unavailable = !!data.comingSoon || isSoldOut;
+      let volumeNoteEl = null;
       if (!unavailable) {
-        var volumeProduct = Object.assign({}, cardProduct, { price: pricing.effectiveBase });
-        var vRule = getMatchingVolumeRuleForPreview(
+        const volumeProduct = Object.assign({}, cardProduct, { price: pricing.effectiveBase });
+        const vRule = getMatchingVolumeRuleForPreview(
           volumeProduct,
           selectedOption ? selectedOption.label : undefined
         );
         if (vRule) {
-          var promoFormatted = safeString(
+          const promoFormatted = safeString(
             vRule.label,
             vRule.minQuantity + "+ for " + formatCompactMoney(vRule.unitPrice) + " each"
           );
@@ -1365,15 +1362,15 @@
         }
       }
 
-      var loyalty = resolveLoyaltyConfig();
-      var cardMetaEl = null;
+      const loyalty = resolveLoyaltyConfig();
+      let cardMetaEl = null;
       if (loyalty && loyalty.enabled) {
-        var earnedPts =
-          sharedUtils && typeof sharedUtils.loyaltyPointsForPrice === "function"
+        const earnedPts =
+          typeof sharedUtils?.loyaltyPointsForPrice === "function"
             ? sharedUtils.loyaltyPointsForPrice(pricing.effectivePrice, 1, loyalty)
             : Math.floor(Math.floor(pricing.effectivePrice) * loyalty.rate);
-        var singularUnit = safeString(loyalty.singular);
-        var loyaltyUnit = earnedPts === 1 && singularUnit ? singularUnit : loyalty.name;
+        const singularUnit = safeString(loyalty.singular);
+        const loyaltyUnit = earnedPts === 1 && singularUnit ? singularUnit : loyalty.name;
         cardMetaEl = hDiv(
           "card-meta",
           hSpan(
@@ -1386,25 +1383,21 @@
       }
 
       // 7. Single priority photo flag (.card-flag in .card-media) + price-adjacent stock/batch badge
-      var flagInfo = getCardFlag(
+      const flagInfo = getCardFlag(
         cardProduct,
         pricing.activeSale ? pricing.saleLabel || "Sale" : ""
       );
-      var cardFlagEl = flagInfo ? hSpan(flagInfo.className, flagInfo.label) : null;
+      const cardFlagEl = flagInfo ? hSpan(flagInfo.className, flagInfo.label) : null;
 
-      var priceBadgeEl = null;
+      let priceBadgeEl = null;
       if (data.comingSoon) {
-        var batchDateText = safeString(data.estimatedBatchDate);
+        const batchDateText = safeString(data.estimatedBatchDate);
         if (batchDateText) {
           priceBadgeEl = hSpan("stock-badge badge-batch-date", "Batch: " + batchDateText);
         }
       } else if (!isSoldOut) {
-        var lowStockCount = null;
-        if (
-          selectedOption &&
-          typeof selectedOption.stock === "number" &&
-          isFinite(selectedOption.stock)
-        ) {
+        let lowStockCount = null;
+        if (typeof selectedOption?.stock === "number" && isFinite(selectedOption.stock)) {
           if (selectedOption.stock > 0 && selectedOption.stock <= LOW_STOCK_THRESHOLD) {
             lowStockCount = Math.floor(selectedOption.stock);
           }
@@ -1422,9 +1415,9 @@
       }
 
       // 8. Action Button
-      var buttonText = "Add to Cart";
-      var buttonClass = "btn btn-primary btn-sm";
-      var buttonDisabled = false;
+      let buttonText = "Add to Cart";
+      let buttonClass = "btn btn-primary btn-sm";
+      let buttonDisabled = false;
       if (safeString(data.id) === "yallternative-gift-card") {
         buttonText = "Configure Card";
         buttonClass = "btn btn-outline btn-sm";
@@ -1438,25 +1431,25 @@
         buttonClass = "btn btn-outline btn-sm";
         buttonDisabled = true;
       }
-      var actionButton = h(
+      const actionButton = h(
         "button",
         { type: "button", className: buttonClass, disabled: buttonDisabled },
         buttonText
       );
 
       // 9. Ingredients (Sanitized children, bounds capped, includes ingredientsNote)
-      var ingredientsEl = null;
+      let ingredientsEl = null;
       if (Array.isArray(data.ingredients) && data.ingredients.length > 0) {
-        var ingredientItems = data.ingredients
-          .filter(function (item) {
+        const ingredientItems = data.ingredients
+          .filter((item) => {
             return item != null && typeof item !== "object";
           })
           .slice(0, MAX_INGREDIENTS)
-          .map(function (item, idx) {
+          .map((item, idx) => {
             return h("li", { key: idx }, String(item));
           });
         if (ingredientItems.length > 0) {
-          var ingredientsNoteText = safeString(data.ingredientsNote);
+          const ingredientsNoteText = safeString(data.ingredientsNote);
           ingredientsEl = h(
             "details",
             { className: "card-ingredients" },
@@ -1477,14 +1470,14 @@
       }
 
       // 11. Collapsible PDP Details Preview
-      var pdpDetailsEl = renderPdpDetailsSection(data);
+      const pdpDetailsEl = renderPdpDetailsSection(data);
 
-      var mediaImg = h("img", {
+      const mediaImg = h("img", {
         src: currentImage.src,
         alt: currentImage.alt,
         loading: "lazy"
       });
-      var mediaContent = galleryDots ? hDiv("card-gallery", mediaImg, galleryDots) : mediaImg;
+      const mediaContent = galleryDots ? hDiv("card-gallery", mediaImg, galleryDots) : mediaImg;
 
       // Assemble Product Card + PDP Details
       return renderPreviewShell(
@@ -1538,12 +1531,12 @@
   // =========================================================================
 
   function renderInlineTokensToVdom(tokens, keyPrefix) {
-    var out = [];
+    let out = [];
     if (!Array.isArray(tokens)) return out;
-    for (var i = 0; i < tokens.length; i++) {
-      var tok = tokens[i];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
       if (!tok || typeof tok !== "object") continue;
-      var k = keyPrefix + "-" + i;
+      const k = keyPrefix + "-" + i;
       if (tok.type === "text") {
         out.push(String(tok.text || ""));
       } else if (tok.type === "strong") {
@@ -1551,8 +1544,8 @@
       } else if (tok.type === "em") {
         out.push(h("em", { key: k }, renderInlineTokensToVdom(tok.children, k)));
       } else if (tok.type === "link") {
-        var safeHref = sanitizeLinkUrl(tok.href);
-        var linkChildren = renderInlineTokensToVdom(tok.children, k);
+        const safeHref = sanitizeLinkUrl(tok.href);
+        const linkChildren = renderInlineTokensToVdom(tok.children, k);
         if (safeHref) {
           out.push(
             h(
@@ -1577,29 +1570,29 @@
     if (typeof rawContent !== "string" || !rawContent.trim()) {
       return [hP({ key: "empty" }, "Start writing your Journal post on the left...")];
     }
-    if (sharedMarkdown && typeof sharedMarkdown.parseMarkdown === "function") {
-      var parsed = sharedMarkdown.parseMarkdown(rawContent, { headingLevel: 2 });
-      var vdomBlocks = [];
-      var limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
-      for (var i = 0; i < limit; i++) {
-        var b = parsed[i];
+    if (typeof sharedMarkdown?.parseMarkdown === "function") {
+      const parsed = sharedMarkdown.parseMarkdown(rawContent, { headingLevel: 2 });
+      const vdomBlocks = [];
+      const limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
+      for (let i = 0; i < limit; i++) {
+        const b = parsed[i];
         if (!b || typeof b !== "object") continue;
         if (b.type === "p") {
           vdomBlocks.push(hP({ key: "p-" + i }, renderInlineTokensToVdom(b.children, "p-" + i)));
         } else if (b.type === "hr") {
           vdomBlocks.push(h("hr", { key: "hr-" + i, className: "cms-journal-hr" }));
         } else if (b.type === "h") {
-          var lvl = Math.max(2, Math.min(6, Number(b.level) || 2));
+          const lvl = Math.max(2, Math.min(6, Number(b.level) || 2));
           vdomBlocks.push(
             h("h" + lvl, { key: "h-" + i }, renderInlineTokensToVdom(b.children, "h-" + i))
           );
         } else if (b.type === "ul" || b.type === "ol") {
-          var listItems = Array.isArray(b.items) ? b.items : [];
+          const listItems = Array.isArray(b.items) ? b.items : [];
           vdomBlocks.push(
             h(
               b.type,
               { key: b.type + "-" + i },
-              listItems.map(function (itemTokens, idx) {
+              listItems.map((itemTokens, idx) => {
                 return h(
                   "li",
                   { key: idx },
@@ -1620,16 +1613,16 @@
       .replace(/\r\n?/g, "\n")
       .split(/\n{2,}/)
       .slice(0, MAX_MARKDOWN_BLOCKS)
-      .map(function (para, idx) {
+      .map((para, idx) => {
         return hP({ key: "fb-" + idx }, para);
       });
   }
 
   function renderJournalFeaturedProduct(featuredProductId) {
-    var cleanId = safeString(featuredProductId);
+    const cleanId = safeString(featuredProductId);
     if (!cleanId) return null;
 
-    var product = resolveProductById(cleanId);
+    const product = resolveProductById(cleanId);
     if (!product) {
       return h(
         "aside",
@@ -1646,17 +1639,17 @@
       );
     }
 
-    var pricing = computeProductPricing(product, null);
-    var thumbUrl = sanitizeImageUrl(product.image);
-    var catLabel = resolveCategoryLabel(product.category);
-    var scentLabel = safeString(product.scent);
-    var prodName = safeString(product.name, cleanId);
-    var prodBlurb = safeString(product.blurb);
-    var isGiftCard = safeString(product.id, cleanId) === "yallternative-gift-card";
-    var isComingSoon = !!product.comingSoon;
-    var isSoldOut = isSoldOutProduct(product);
-    var ctaLabel = "+ Add to Cart";
-    var ctaClass = "btn btn-primary btn-sm cms-preview-inert-btn";
+    const pricing = computeProductPricing(product, null);
+    const thumbUrl = sanitizeImageUrl(product.image);
+    const catLabel = resolveCategoryLabel(product.category);
+    const scentLabel = safeString(product.scent);
+    const prodName = safeString(product.name, cleanId);
+    const prodBlurb = safeString(product.blurb);
+    const isGiftCard = safeString(product.id, cleanId) === "yallternative-gift-card";
+    const isComingSoon = !!product.comingSoon;
+    const isSoldOut = isSoldOutProduct(product);
+    let ctaLabel = "+ Add to Cart";
+    let ctaClass = "btn btn-primary btn-sm cms-preview-inert-btn";
     if (isGiftCard) {
       ctaLabel = "Configure Card";
       ctaClass = "btn btn-primary btn-sm cms-preview-inert-btn";
@@ -1720,7 +1713,7 @@
     );
   }
 
-  var JOURNAL_MONTHS = [
+  const JOURNAL_MONTHS = [
     "January",
     "February",
     "March",
@@ -1736,34 +1729,34 @@
   ];
 
   function formatJournalDate(iso) {
-    var str = String(iso == null ? "" : iso);
-    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+    const str = String(iso ?? "");
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
     if (!m) return str;
-    var monthIdx = Number(m[2]) - 1;
-    var day = Number(m[3]);
+    const monthIdx = Number(m[2]) - 1;
+    const day = Number(m[3]);
     if (!(monthIdx >= 0 && monthIdx < 12) || !(day >= 1 && day <= 31)) return str;
     return JOURNAL_MONTHS[monthIdx] + " " + day + ", " + m[1];
   }
 
-  var JournalPreview = createPreviewClass({
+  const JournalPreview = createPreviewClass({
     subscribeCatalog: true,
 
     render: function () {
-      var data = resolveEntryData(this.props);
-      var getAsset = this.props && this.props.getAsset;
+      const data = resolveEntryData(this.props);
+      const getAsset = this.props && this.props.getAsset;
 
-      var title = safeString(data.title, "Untitled Post");
-      var excerpt = safeString(data.excerpt);
-      var content = typeof data.content === "string" ? data.content : "";
-      var dateStr = safeString(data.date);
-      var isDraft = data.draft === true;
+      const title = safeString(data.title, "Untitled Post");
+      const excerpt = safeString(data.excerpt);
+      const content = typeof data.content === "string" ? data.content : "";
+      const dateStr = safeString(data.date);
+      const isDraft = data.draft === true;
 
-      var readingTime =
+      const readingTime =
         safeString(data.readingTime) ||
         Math.max(1, Math.ceil(content.trim().split(/\s+/).filter(Boolean).length / 200)) +
           " min read";
 
-      var draftBannerEl = isDraft
+      const draftBannerEl = isDraft
         ? hDiv(
             { className: "cms-banner-bar cms-banner-draft", role: "status" },
             h("strong", null, "Draft — "),
@@ -1771,9 +1764,9 @@
           )
         : null;
 
-      var heroEl = null;
+      let heroEl = null;
       if (typeof data.image === "string" && data.image.trim()) {
-        var resolvedUrl = resolveAssetUrl(getAsset, data.image.trim());
+        const resolvedUrl = resolveAssetUrl(getAsset, data.image.trim());
         heroEl = h("img", {
           className: "cms-journal-hero",
           src: resolvedUrl,
@@ -1781,14 +1774,14 @@
         });
       }
 
-      var tagsEl = null;
+      let tagsEl = null;
       if (Array.isArray(data.tags) && data.tags.length > 0) {
-        var tagNodes = data.tags
-          .filter(function (t) {
+        const tagNodes = data.tags
+          .filter((t) => {
             return typeof t === "string" && t.trim().length > 0;
           })
           .slice(0, MAX_TAG_PILLS)
-          .map(function (t, idx) {
+          .map((t, idx) => {
             return hSpan({ className: "cms-journal-tag", key: idx }, t.trim());
           });
         if (tagNodes.length) {
@@ -1796,11 +1789,11 @@
         }
       }
 
-      var metaParts = [];
+      const metaParts = [];
       if (dateStr) metaParts.push("Published on " + formatJournalDate(dateStr));
       metaParts.push(readingTime);
 
-      var featuredProductEl = renderJournalFeaturedProduct(data.featuredProductId);
+      const featuredProductEl = renderJournalFeaturedProduct(data.featuredProductId);
 
       return renderPreviewShell(
         this,
@@ -1829,31 +1822,31 @@
   // =========================================================================
 
   function renderFaqAnswerBlocks(rawAnswer, keyPrefix) {
-    var text = safeString(rawAnswer, "");
+    const text = safeString(rawAnswer, "");
     if (!text) return [];
 
-    if (sharedMarkdown && typeof sharedMarkdown.parseMarkdown === "function") {
-      var parsed = sharedMarkdown.parseMarkdown(text, { headingLevel: 3 });
-      var blocks = [];
-      var limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
-      for (var i = 0; i < limit; i++) {
-        var b = parsed[i];
+    if (typeof sharedMarkdown?.parseMarkdown === "function") {
+      const parsed = sharedMarkdown.parseMarkdown(text, { headingLevel: 3 });
+      const blocks = [];
+      const limit = Math.min(parsed.length, MAX_MARKDOWN_BLOCKS);
+      for (let i = 0; i < limit; i++) {
+        const b = parsed[i];
         if (!b || typeof b !== "object") continue;
-        var k = keyPrefix + "-" + i;
+        const k = keyPrefix + "-" + i;
         if (b.type === "p") {
           blocks.push(hP({ key: k }, renderInlineTokensToVdom(b.children, k)));
         } else if (b.type === "hr") {
           blocks.push(h("hr", { key: k, className: "cms-faq-hr" }));
         } else if (b.type === "h") {
-          var lvl = Math.max(3, Math.min(6, Number(b.level) || 3));
+          const lvl = Math.max(3, Math.min(6, Number(b.level) || 3));
           blocks.push(h("h" + lvl, { key: k }, renderInlineTokensToVdom(b.children, k)));
         } else if (b.type === "ul" || b.type === "ol") {
-          var listItems = Array.isArray(b.items) ? b.items : [];
+          const listItems = Array.isArray(b.items) ? b.items : [];
           blocks.push(
             h(
               b.type,
               { key: k },
-              listItems.map(function (itemTokens, idx) {
+              listItems.map((itemTokens, idx) => {
                 return h(
                   "li",
                   { key: idx },
@@ -1868,17 +1861,17 @@
       return [hP({ key: keyPrefix + "-raw" }, text)];
     }
 
-    var linkRe = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
-    var nodes = [];
-    var lastIndex = 0;
-    var match;
-    var linkIdx = 0;
+    const linkRe = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+    const nodes = [];
+    let lastIndex = 0;
+    let match;
+    let linkIdx = 0;
     while ((match = linkRe.exec(text)) !== null) {
       if (match.index > lastIndex) {
         nodes.push(text.slice(lastIndex, match.index));
       }
-      var label = match[1];
-      var safeHref = sanitizeLinkUrl(match[2]);
+      const label = match[1];
+      const safeHref = sanitizeLinkUrl(match[2]);
       if (safeHref) {
         nodes.push(
           h(
@@ -1908,18 +1901,18 @@
       return { price: null, fullPrice: null, savingsPercent: null };
     }
 
-    var fullPrice = null;
+    let fullPrice = null;
     if (Array.isArray(bundle.productIds) && bundle.productIds.length > 0) {
-      var baseSum = 0;
-      var allResolved = true;
-      for (var i = 0; i < bundle.productIds.length; i++) {
-        var prod = resolveProductById(bundle.productIds[i]);
+      let baseSum = 0;
+      let allResolved = true;
+      for (let i = 0; i < bundle.productIds.length; i++) {
+        const prod = resolveProductById(bundle.productIds[i]);
         if (!prod) {
           allResolved = false;
           break;
         }
-        var origPrice = Number(prod.originalPrice);
-        var compPrice = isFinite(origPrice) && origPrice > 0 ? origPrice : Number(prod.price);
+        const origPrice = Number(prod.originalPrice);
+        const compPrice = isFinite(origPrice) && origPrice > 0 ? origPrice : Number(prod.price);
         if (!isFinite(compPrice) || compPrice <= 0) {
           allResolved = false;
           break;
@@ -1931,52 +1924,48 @@
       }
     }
 
-    var rawPrice = bundle.price;
-    var hasExplicitPrice =
+    const rawPrice = bundle.price;
+    const hasExplicitPrice =
       rawPrice !== null &&
       rawPrice !== undefined &&
       !(typeof rawPrice === "string" && !rawPrice.trim());
 
     if (hasExplicitPrice) {
-      var explicitNum = Number(rawPrice);
+      const explicitNum = Number(rawPrice);
       if (isFinite(explicitNum) && explicitNum > 0) {
-        var bundlePrice = Math.round(explicitNum * 100) / 100;
-        var explicitSavings = null;
+        const bundlePrice = Math.round(explicitNum * 100) / 100;
+        let explicitSavings = null;
         if (fullPrice !== null && fullPrice > bundlePrice) {
-          var pct = Math.round(((fullPrice - bundlePrice) / fullPrice) * 100);
+          const pct = Math.round(((fullPrice - bundlePrice) / fullPrice) * 100);
           if (pct > 0) explicitSavings = pct;
         }
         return {
           price: bundlePrice,
-          fullPrice: fullPrice,
+          fullPrice,
           savingsPercent: explicitSavings
         };
       }
     }
 
-    var rawDisc = Number(bundle.discountPercent);
-    var discountPercent = isFinite(rawDisc) ? Math.max(0, Math.min(99, rawDisc)) : 0;
-    var roundedDisc = Math.round(discountPercent);
-    var fallbackSavings = roundedDisc > 0 ? roundedDisc : null;
+    const rawDisc = Number(bundle.discountPercent);
+    const discountPercent = isFinite(rawDisc) ? Math.max(0, Math.min(99, rawDisc)) : 0;
+    const roundedDisc = Math.round(discountPercent);
+    const fallbackSavings = roundedDisc > 0 ? roundedDisc : null;
 
     if (fullPrice === null) {
       return { price: null, fullPrice: null, savingsPercent: fallbackSavings };
     }
 
-    var computed;
-    if (sharedUtils && typeof sharedUtils.bundlePriceFor === "function") {
-      computed = sharedUtils.bundlePriceFor(
-        { price: null, discountPercent: discountPercent },
-        fullPrice,
-        0
-      );
+    let computed;
+    if (typeof sharedUtils?.bundlePriceFor === "function") {
+      computed = sharedUtils.bundlePriceFor({ price: null, discountPercent }, fullPrice, 0);
     } else {
       computed = Math.round(fullPrice * (1 - discountPercent / 100) * 100) / 100;
     }
 
     return {
       price: isFinite(computed) && computed > 0 ? computed : null,
-      fullPrice: fullPrice,
+      fullPrice,
       savingsPercent: fallbackSavings
     };
   }
@@ -1989,35 +1978,35 @@
     if (!bundle || typeof bundle !== "object" || !Array.isArray(bundle.productIds)) {
       return [];
     }
-    var members = [];
-    for (var i = 0; i < bundle.productIds.length && members.length < MAX_LIST_ITEMS; i++) {
-      var rawId = bundle.productIds[i];
+    const members = [];
+    for (let i = 0; i < bundle.productIds.length && members.length < MAX_LIST_ITEMS; i++) {
+      const rawId = bundle.productIds[i];
       if (typeof rawId !== "string") continue;
-      var memberId = rawId.trim();
+      const memberId = rawId.trim();
       if (!memberId) continue;
-      var product = resolveProductById(memberId);
+      const product = resolveProductById(memberId);
       if (product && typeof product === "object") {
-        var isDraft = product.draft === true;
-        var isComingSoon = Boolean(product.comingSoon);
-        var isOutOfStock =
+        const isDraft = product.draft === true;
+        const isComingSoon = Boolean(product.comingSoon);
+        const isOutOfStock =
           product.inStock === false ||
           isFiniteNonPositive(product.stock) ||
           isFiniteNonPositive(product.stockCount);
-        var variantOptions =
+        const variantOptions =
           product.variants && Array.isArray(product.variants.options)
             ? product.variants.options
             : null;
-        var hasVariantOptions = Boolean(variantOptions && variantOptions.length > 0);
-        var hasOpenVariant =
+        const hasVariantOptions = Boolean(variantOptions && variantOptions.length > 0);
+        const hasOpenVariant =
           !hasVariantOptions ||
-          variantOptions.some(function (opt) {
+          variantOptions.some((opt) => {
             return opt && opt.soldOut !== true && !isFiniteNonPositive(opt.stock);
           });
-        var allVariantsSoldOut = hasVariantOptions && !hasOpenVariant;
+        const allVariantsSoldOut = hasVariantOptions && !hasOpenVariant;
 
-        var statusBadge = "";
-        var unavailableReason = "";
-        var reasonText = "";
+        let statusBadge = "";
+        let unavailableReason = "";
+        let reasonText = "";
         if (isDraft) {
           statusBadge = "Draft";
           unavailableReason = "draft";
@@ -2040,9 +2029,9 @@
           id: memberId,
           name: safeString(product.name, memberId),
           available: !statusBadge,
-          unavailableReason: unavailableReason,
-          reasonText: reasonText,
-          statusBadge: statusBadge,
+          unavailableReason,
+          reasonText,
+          statusBadge,
           missing: false
         });
       } else {
@@ -2060,7 +2049,7 @@
     return members;
   }
 
-  var StoreConfigPreview = createPreviewClass({
+  const StoreConfigPreview = createPreviewClass({
     subscribeCatalog: true,
     initialState: {
       giftWrapChecked: true,
@@ -2069,15 +2058,15 @@
     },
 
     render: function () {
-      var self = this;
-      var data = resolveEntryData(this.props);
+      const self = this;
+      const data = resolveEntryData(this.props);
 
-      var shop = data.shop && typeof data.shop === "object" ? data.shop : {};
-      var shopName = safeString(shop.name, "Y'allternative Living");
-      var shopRating = clampRating(shop.rating);
-      var reviewCount = Math.max(0, parseInt(shop.reviewCount, 10) || 0);
-      var rawShopSales = shop.sales;
-      var parsedShopSales =
+      const shop = data.shop && typeof data.shop === "object" ? data.shop : {};
+      const shopName = safeString(shop.name, "Y'allternative Living");
+      const shopRating = clampRating(shop.rating);
+      const reviewCount = Math.max(0, parseInt(shop.reviewCount, 10) || 0);
+      const rawShopSales = shop.sales;
+      const parsedShopSales =
         rawShopSales !== null &&
         rawShopSales !== undefined &&
         typeof rawShopSales !== "boolean" &&
@@ -2085,65 +2074,65 @@
         String(rawShopSales).trim() !== ""
           ? Number(rawShopSales)
           : NaN;
-      var shopSalesCount = isFinite(parsedShopSales) ? Math.floor(parsedShopSales) : 0;
-      var safeEtsyShopUrl = sanitizeLinkUrl(shop.etsyShopUrl);
-      var rawFreeShip = shop.freeShippingThreshold;
-      var isFreeShipBlank =
+      const shopSalesCount = isFinite(parsedShopSales) ? Math.floor(parsedShopSales) : 0;
+      const safeEtsyShopUrl = sanitizeLinkUrl(shop.etsyShopUrl);
+      const rawFreeShip = shop.freeShippingThreshold;
+      const isFreeShipBlank =
         rawFreeShip === null ||
         rawFreeShip === undefined ||
         (typeof rawFreeShip === "string" && !rawFreeShip.trim());
-      var parsedFreeShip = isFreeShipBlank ? 40 : Number(rawFreeShip);
-      var freeShipAmount = isFinite(parsedFreeShip) ? Math.max(0, parsedFreeShip) : 40;
-      var freeShipDisabled = freeShipAmount === 0;
-      var freeShipPillText = freeShipDisabled
+      const parsedFreeShip = isFreeShipBlank ? 40 : Number(rawFreeShip);
+      const freeShipAmount = isFinite(parsedFreeShip) ? Math.max(0, parsedFreeShip) : 40;
+      const freeShipDisabled = freeShipAmount === 0;
+      const freeShipPillText = freeShipDisabled
         ? "Free Shipping: Off"
         : "Free Shipping at $" + freeShipAmount.toFixed(0);
 
-      var rawMilestones = Array.isArray(shop.shippingMilestones)
-        ? shop.shippingMilestones.filter(function (m) {
+      const rawMilestones = Array.isArray(shop.shippingMilestones)
+        ? shop.shippingMilestones.filter((m) => {
             return m && typeof m === "object";
           })
         : [];
-      var isShippingMilestone = function (m) {
+      const isShippingMilestone = (m) => {
         return Boolean(m) && /shipping|postage/i.test(String(m.reward || ""));
       };
-      var isGiftMilestone = function (m) {
+      const isGiftMilestone = (m) => {
         return (
           Boolean(m) &&
           !isShippingMilestone(m) &&
           (m.icon === "gift" || /salve|gift/i.test(String(m.reward || "")))
         );
       };
-      var normalizeGiftLabel = function (val) {
-        var trimmed = safeString(val, "");
+      const normalizeGiftLabel = (val) => {
+        const trimmed = safeString(val, "");
         if (!trimmed) return "Free Handcrafted Pocket Salve";
         return /^free /i.test(trimmed) ? trimmed : "Free " + trimmed;
       };
 
-      var rawFreeGift = shop.freeGift;
-      var hasExplicitFreeGift =
+      const rawFreeGift = shop.freeGift;
+      const hasExplicitFreeGift =
         rawFreeGift === false || (rawFreeGift && typeof rawFreeGift === "object");
-      var freeGiftAmount = 60;
-      var freeGiftName = "Free Handcrafted Pocket Salve";
+      let freeGiftAmount = 60;
+      let freeGiftName = "Free Handcrafted Pocket Salve";
       if (rawFreeGift === false) {
         freeGiftAmount = 0;
       } else if (rawFreeGift && typeof rawFreeGift === "object") {
         if (rawFreeGift.enabled === false) {
           freeGiftAmount = 0;
         } else {
-          var rawGiftThresh = rawFreeGift.threshold;
-          var isGiftBlank =
+          const rawGiftThresh = rawFreeGift.threshold;
+          const isGiftBlank =
             rawGiftThresh === null ||
             rawGiftThresh === undefined ||
             (typeof rawGiftThresh === "string" && !rawGiftThresh.trim());
-          var parsedGiftThresh = isGiftBlank ? 60 : Number(rawGiftThresh);
+          const parsedGiftThresh = isGiftBlank ? 60 : Number(rawGiftThresh);
           freeGiftAmount = isFinite(parsedGiftThresh) ? Math.max(0, parsedGiftThresh) : 60;
         }
         freeGiftName = normalizeGiftLabel(rawFreeGift.name);
       } else {
-        for (var gi = 0; gi < rawMilestones.length; gi++) {
-          var gm = rawMilestones[gi];
-          var gd = Number(gm.threshold);
+        for (let gi = 0; gi < rawMilestones.length; gi++) {
+          const gm = rawMilestones[gi];
+          const gd = Number(gm.threshold);
           if (isGiftMilestone(gm) && isFinite(gd) && gd > 0) {
             freeGiftAmount = gd;
             freeGiftName = normalizeGiftLabel(gm.reward);
@@ -2151,26 +2140,26 @@
           }
         }
       }
-      var freeGiftDisabled = freeGiftAmount === 0;
-      var freeGiftPillText = freeGiftDisabled
+      const freeGiftDisabled = freeGiftAmount === 0;
+      const freeGiftPillText = freeGiftDisabled
         ? "Free Gift: Off"
         : "Free Gift at $" + freeGiftAmount.toFixed(0) + " — " + freeGiftName;
 
-      var milestones = rawMilestones
-        .filter(function (m) {
+      let milestones = rawMilestones
+        .filter((m) => {
           if (freeShipDisabled && isShippingMilestone(m)) return false;
           if (hasExplicitFreeGift && freeGiftDisabled && isGiftMilestone(m)) return false;
           return true;
         })
-        .map(function (m) {
+        .map((m) => {
           if (!freeShipDisabled && isShippingMilestone(m)) {
             return Object.assign({}, m, { threshold: freeShipAmount });
           }
           return m;
         });
       if (hasExplicitFreeGift && !freeGiftDisabled) {
-        var syncedGift = false;
-        milestones = milestones.map(function (m) {
+        let syncedGift = false;
+        milestones = milestones.map((m) => {
           if (!syncedGift && isGiftMilestone(m)) {
             syncedGift = true;
             return Object.assign({}, m, {
@@ -2191,96 +2180,97 @@
       }
       milestones = milestones.slice(0, 8);
 
-      var sales = Array.isArray(data.sales)
+      const sales = Array.isArray(data.sales)
         ? data.sales
-            .filter(function (s) {
+            .filter((s) => {
               return s && typeof s === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      var volumePricing = Array.isArray(data.volumePricing)
+      const volumePricing = Array.isArray(data.volumePricing)
         ? data.volumePricing
-            .filter(function (v) {
+            .filter((v) => {
               return v && typeof v === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      var categories = Array.isArray(data.categories)
+      const categories = Array.isArray(data.categories)
         ? data.categories
-            .filter(function (c) {
+            .filter((c) => {
               return c && typeof c === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      var concerns = Array.isArray(data.concerns)
+      const concerns = Array.isArray(data.concerns)
         ? data.concerns
-            .filter(function (c) {
+            .filter((c) => {
               return c && typeof c === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      var localCategoriesById = Object.create(null);
-      categories.forEach(function (c) {
-        var catId = typeof c.id === "string" ? c.id.trim() : "";
-        var catLabel = safeString(c.label);
+      const localCategoriesById = Object.create(null);
+      categories.forEach((c) => {
+        const catId = typeof c.id === "string" ? c.id.trim() : "";
+        const catLabel = safeString(c.label);
         if (catId && catLabel) {
           localCategoriesById[catId] = catLabel;
         }
       });
 
-      var localConcernsById = Object.create(null);
-      concerns.forEach(function (c) {
+      const localConcernsById = Object.create(null);
+      concerns.forEach((c) => {
         if (typeof c.id === "string" && c.id.trim()) {
           localConcernsById[c.id.trim()] = c;
         }
       });
 
-      var productOrder = Array.isArray(data.productOrder)
+      const productOrder = Array.isArray(data.productOrder)
         ? data.productOrder
-            .filter(function (pid) {
+            .filter((pid) => {
               return typeof pid === "string" && pid.trim().length > 0;
             })
-            .map(function (pid) {
+            .map((pid) => {
               return pid.trim();
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      var bundles = Array.isArray(data.bundles)
+      const bundles = Array.isArray(data.bundles)
         ? data.bundles
-            .filter(function (b) {
+            .filter((b) => {
               return b && typeof b === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      var faq = Array.isArray(data.faq)
+      const faq = Array.isArray(data.faq)
         ? data.faq
-            .filter(function (f) {
+            .filter((f) => {
               return f && typeof f === "object";
             })
             .slice(0, MAX_FAQ_ITEMS)
         : [];
 
-      var customBox = shop.customBox && typeof shop.customBox === "object" ? shop.customBox : null;
-      var validationRules = getValidationRules();
-      var liveProducts = Object.keys(catalogState.productsById).map(function (id) {
+      const customBox =
+        shop.customBox && typeof shop.customBox === "object" ? shop.customBox : null;
+      const validationRules = getValidationRules();
+      const liveProducts = Object.keys(catalogState.productsById).map((id) => {
         return catalogState.productsById[id];
       });
-      var hasLoadedProducts = catalogState.loaded || liveProducts.length > 0;
-      var configCategoryIds = categories
-        .map(function (c) {
+      const hasLoadedProducts = catalogState.loaded || liveProducts.length > 0;
+      let configCategoryIds = categories
+        .map((c) => {
           return c && c.id;
         })
         .filter(Boolean);
       if (!configCategoryIds.length) {
         configCategoryIds = Object.keys(catalogState.categories);
       }
-      var customBoxIssues =
+      const customBoxIssues =
         customBox && validationRules && typeof validationRules.validateCustomBox === "function"
           ? validationRules.validateCustomBox(
               customBox,
@@ -2289,14 +2279,14 @@
               { liveDataUnavailable: false }
             )
           : [];
-      var customBoxEligibleCount =
+      const customBoxEligibleCount =
         customBox &&
         hasLoadedProducts &&
         validationRules &&
         typeof validationRules.countEligibleCustomBoxProducts === "function"
           ? validationRules.countEligibleCustomBoxProducts(liveProducts, customBox)
           : null;
-      var customBoxMinDisplay =
+      const customBoxMinDisplay =
         customBox &&
         customBox.minItems !== null &&
         customBox.minItems !== undefined &&
@@ -2304,7 +2294,7 @@
         isFinite(Number(customBox.minItems))
           ? Number(customBox.minItems)
           : 3;
-      var customBoxMaxDisplay =
+      const customBoxMaxDisplay =
         customBox &&
         customBox.maxItems !== null &&
         customBox.maxItems !== undefined &&
@@ -2312,7 +2302,7 @@
         isFinite(Number(customBox.maxItems))
           ? Number(customBox.maxItems)
           : 5;
-      var customBoxPctDisplay =
+      const customBoxPctDisplay =
         customBox &&
         customBox.discountPercent !== null &&
         customBox.discountPercent !== undefined &&
@@ -2320,8 +2310,8 @@
         isFinite(Number(customBox.discountPercent))
           ? Number(customBox.discountPercent)
           : 0;
-      var customBoxHasIssues = customBoxIssues.length > 0;
-      var customBoxPillText = customBox
+      const customBoxHasIssues = customBoxIssues.length > 0;
+      const customBoxPillText = customBox
         ? "Custom Box: " +
           customBoxMinDisplay +
           "\u2013" +
@@ -2332,51 +2322,52 @@
           (customBoxEligibleCount !== null ? " \u00b7 " + customBoxEligibleCount + " eligible" : "")
         : "";
 
-      var rawGiftWrap = shop.giftWrap;
-      var giftWrap =
+      const rawGiftWrap = shop.giftWrap;
+      const giftWrap =
         rawGiftWrap && typeof rawGiftWrap === "object" && !Array.isArray(rawGiftWrap)
           ? rawGiftWrap
           : null;
-      var giftWrapEnabled = Boolean(giftWrap && giftWrap.enabled === true);
-      var giftWrapIssues =
+      const giftWrapEnabled = Boolean(giftWrap && giftWrap.enabled === true);
+      const giftWrapIssues =
         rawGiftWrap !== undefined &&
         rawGiftWrap !== null &&
         validationRules &&
         typeof validationRules.validateGiftWrap === "function"
           ? validationRules.validateGiftWrap(rawGiftWrap)
           : [];
-      var giftWrapErrors = giftWrapIssues.filter(function (issue) {
+      const giftWrapErrors = giftWrapIssues.filter((issue) => {
         return issue && issue.severity === "error";
       });
-      var giftWrapWarnings = giftWrapIssues.filter(function (issue) {
+      const giftWrapWarnings = giftWrapIssues.filter((issue) => {
         return issue && issue.severity !== "error";
       });
-      var rawGiftWrapPrice = giftWrap ? giftWrap.price : null;
-      var isGiftWrapPriceBlank =
+      const rawGiftWrapPrice = giftWrap ? giftWrap.price : null;
+      const isGiftWrapPriceBlank =
         rawGiftWrapPrice === null ||
         rawGiftWrapPrice === undefined ||
         (typeof rawGiftWrapPrice === "string" && !rawGiftWrapPrice.trim());
-      var parsedGiftWrapPrice =
+      const parsedGiftWrapPrice =
         !isGiftWrapPriceBlank &&
         typeof rawGiftWrapPrice !== "boolean" &&
         typeof rawGiftWrapPrice !== "object"
           ? Number(rawGiftWrapPrice)
           : NaN;
-      var giftWrapPriceValid =
+      const giftWrapPriceValid =
         isFinite(parsedGiftWrapPrice) && parsedGiftWrapPrice >= 0.01 && parsedGiftWrapPrice <= 100;
-      var giftWrapPriceStr = giftWrapPriceValid
+      const giftWrapPriceStr = giftWrapPriceValid
         ? "+$" + (Math.round(parsedGiftWrapPrice * 100) / 100).toFixed(2)
         : "";
-      var giftWrapLabel = safeString(giftWrap && giftWrap.label, "Add gift wrapping");
-      var giftWrapDescription = safeString(giftWrap && giftWrap.description, "");
-      var giftWrapChecked =
+      const giftWrapLabel = safeString(giftWrap && giftWrap.label, "Add gift wrapping");
+      const giftWrapDescription = safeString(giftWrap && giftWrap.description, "");
+      const giftWrapChecked =
         this.state && typeof this.state.giftWrapChecked === "boolean"
           ? this.state.giftWrapChecked
           : true;
-      var giftWrapHasError = giftWrapErrors.length > 0 || (giftWrapEnabled && !giftWrapPriceValid);
-      var giftWrapHasWarning = !giftWrapHasError && giftWrapWarnings.length > 0;
-      var giftWrapPillClass = "cms-stat-pill";
-      var giftWrapPillText = "Gift Wrap: Off";
+      const giftWrapHasError =
+        giftWrapErrors.length > 0 || (giftWrapEnabled && !giftWrapPriceValid);
+      const giftWrapHasWarning = !giftWrapHasError && giftWrapWarnings.length > 0;
+      let giftWrapPillClass = "cms-stat-pill";
+      let giftWrapPillText = "Gift Wrap: Off";
       if (!giftWrapEnabled) {
         giftWrapPillClass += " is-muted";
       } else if (giftWrapHasError) {
@@ -2391,27 +2382,31 @@
       }
 
       // Resolve shop.freeGift.options against live catalogState.productsById using cart.js availability rules
-      var rawFreeGiftOptions =
+      const rawFreeGiftOptions =
         rawFreeGift && typeof rawFreeGift === "object" && Array.isArray(rawFreeGift.options)
           ? rawFreeGift.options.slice(0, MAX_LIST_ITEMS)
           : [];
-      var resolvedFreeGiftOptions = rawFreeGiftOptions.reduce(function (acc, rawId) {
+      const resolvedFreeGiftOptions = rawFreeGiftOptions.reduce((acc, rawId) => {
         if (typeof rawId !== "string") return acc;
-        var optId = rawId.trim();
+        const optId = rawId.trim();
         if (!optId) return acc;
-        var product = Object.prototype.hasOwnProperty.call(catalogState.productsById, optId)
+        const product = Object.prototype.hasOwnProperty.call(catalogState.productsById, optId)
           ? catalogState.productsById[optId]
           : null;
         if (product && typeof product === "object") {
-          var isComingSoon = Boolean(product.comingSoon);
-          var isOutOfStock = product.inStock === false || product.stock === 0;
-          var isAvailable = !isComingSoon && !isOutOfStock;
-          var unavailableReason = isComingSoon ? "coming-soon" : isOutOfStock ? "out-of-stock" : "";
-          var statusBadge = isComingSoon ? "Coming soon" : isOutOfStock ? "Out of stock" : "";
-          var ingredientsList = Array.isArray(product.ingredients)
+          const isComingSoon = Boolean(product.comingSoon);
+          const isOutOfStock = product.inStock === false || product.stock === 0;
+          const isAvailable = !isComingSoon && !isOutOfStock;
+          const unavailableReason = isComingSoon
+            ? "coming-soon"
+            : isOutOfStock
+              ? "out-of-stock"
+              : "";
+          const statusBadge = isComingSoon ? "Coming soon" : isOutOfStock ? "Out of stock" : "";
+          const ingredientsList = Array.isArray(product.ingredients)
             ? product.ingredients
                 .slice(0, MAX_INGREDIENTS)
-                .map(function (item) {
+                .map((item) => {
                   if (typeof item === "string") return item.trim();
                   if (item && typeof item === "object" && typeof item.name === "string") {
                     return item.name.trim();
@@ -2420,10 +2415,10 @@
                 })
                 .filter(Boolean)
             : [];
-          var allergensList = Array.isArray(product.allergens)
+          const allergensList = Array.isArray(product.allergens)
             ? product.allergens
                 .slice(0, MAX_ALLERGENS)
-                .map(function (a) {
+                .map((a) => {
                   return typeof a === "string" ? a.trim() : "";
                 })
                 .filter(Boolean)
@@ -2432,8 +2427,8 @@
             id: optId,
             name: safeString(product.name, optId),
             available: isAvailable,
-            unavailableReason: unavailableReason,
-            statusBadge: statusBadge,
+            unavailableReason,
+            statusBadge,
             ingredients: ingredientsList,
             ingredientsNote: safeString(product.ingredientsNote, ""),
             allergens: allergensList,
@@ -2455,48 +2450,48 @@
         return acc;
       }, []);
 
-      var availableFreeGiftOptions = resolvedFreeGiftOptions.filter(function (o) {
+      const availableFreeGiftOptions = resolvedFreeGiftOptions.filter((o) => {
         return o.available;
       });
-      var unavailableFreeGiftOptions = hasLoadedProducts
-        ? resolvedFreeGiftOptions.filter(function (o) {
+      const unavailableFreeGiftOptions = hasLoadedProducts
+        ? resolvedFreeGiftOptions.filter((o) => {
             return !o.available;
           })
         : [];
-      var freeGiftHasIssues = !freeGiftDisabled && unavailableFreeGiftOptions.length > 0;
+      const freeGiftHasIssues = !freeGiftDisabled && unavailableFreeGiftOptions.length > 0;
 
-      var bundleEntries = bundles.map(function (b) {
-        var pricing = computeBundlePreviewPrice(b);
-        var members = resolveBundlePreviewMembers(b, hasLoadedProducts);
-        var unavailableMembers = hasLoadedProducts
-          ? members.filter(function (m) {
+      const bundleEntries = bundles.map((b) => {
+        const pricing = computeBundlePreviewPrice(b);
+        const members = resolveBundlePreviewMembers(b, hasLoadedProducts);
+        const unavailableMembers = hasLoadedProducts
+          ? members.filter((m) => {
               return !m.available;
             })
           : [];
-        var hasMissingMember = unavailableMembers.some(function (m) {
+        const hasMissingMember = unavailableMembers.some((m) => {
           return m.missing;
         });
         return {
           bundle: b,
-          pricing: pricing,
-          members: members,
-          unavailableMembers: unavailableMembers,
-          hasMissingMember: hasMissingMember,
+          pricing,
+          members,
+          unavailableMembers,
+          hasMissingMember,
           isBlocked: unavailableMembers.length > 0
         };
       });
-      var hiddenBundleCount = bundleEntries.filter(function (entry) {
+      const hiddenBundleCount = bundleEntries.filter((entry) => {
         return entry.isBlocked;
       }).length;
 
-      var stateSelectedGiftId =
+      const stateSelectedGiftId =
         this.state && typeof this.state.selectedFreeGiftId === "string"
           ? this.state.selectedFreeGiftId
           : null;
-      var activeFreeGiftOption = null;
+      let activeFreeGiftOption = null;
       if (resolvedFreeGiftOptions.length > 0) {
         if (stateSelectedGiftId) {
-          for (var sgi = 0; sgi < resolvedFreeGiftOptions.length; sgi++) {
+          for (let sgi = 0; sgi < resolvedFreeGiftOptions.length; sgi++) {
             if (resolvedFreeGiftOptions[sgi].id === stateSelectedGiftId) {
               activeFreeGiftOption = resolvedFreeGiftOptions[sgi];
               break;
@@ -2510,19 +2505,19 @@
               : resolvedFreeGiftOptions[0];
         }
       }
-      var freeGiftIngredientsOpen =
+      const freeGiftIngredientsOpen =
         this.state && typeof this.state.freeGiftIngredientsOpen === "boolean"
           ? this.state.freeGiftIngredientsOpen
           : true;
-      var activeGiftIngredientsText =
+      const activeGiftIngredientsText =
         activeFreeGiftOption && activeFreeGiftOption.ingredients.length > 0
           ? activeFreeGiftOption.ingredients.join(", ")
           : "";
-      var activeGiftIngredientsNote =
+      const activeGiftIngredientsNote =
         activeFreeGiftOption && activeFreeGiftOption.ingredientsNote
           ? activeFreeGiftOption.ingredientsNote
           : "";
-      var freeGiftPillClass = "cms-stat-pill";
+      let freeGiftPillClass = "cms-stat-pill";
       if (freeGiftDisabled) {
         freeGiftPillClass += " is-muted";
       } else if (freeGiftHasIssues) {
@@ -2594,7 +2589,7 @@
                       type: "checkbox",
                       className: "cms-gift-wrap-checkbox",
                       checked: giftWrapChecked,
-                      onChange: function (e) {
+                      onChange: (e) => {
                         self.setState({
                           giftWrapChecked: Boolean(e && e.target && e.target.checked)
                         });
@@ -2633,9 +2628,9 @@
             milestones.length > 0
               ? hDiv(
                   "cms-milestone-list",
-                  milestones.map(function (m, idx) {
-                    var thresh = Number(m.threshold);
-                    var threshStr =
+                  milestones.map((m, idx) => {
+                    const thresh = Number(m.threshold);
+                    const threshStr =
                       isFinite(thresh) && thresh >= 0 ? "$" + thresh.toFixed(0) : "$0";
                     return hDiv(
                       { className: "cms-milestone-item", key: idx },
@@ -2688,11 +2683,11 @@
                             role: "group",
                             "aria-label": "Choose free salve formula"
                           },
-                          resolvedFreeGiftOptions.map(function (opt, idx) {
-                            var isSelected =
+                          resolvedFreeGiftOptions.map((opt, idx) => {
+                            const isSelected =
                               activeFreeGiftOption && activeFreeGiftOption.id === opt.id;
-                            var isUnavailable = hasLoadedProducts && !opt.available;
-                            var chipClass =
+                            const isUnavailable = hasLoadedProducts && !opt.available;
+                            const chipClass =
                               "cms-free-gift-chip" +
                               (isSelected ? " is-active" : "") +
                               (isUnavailable ? " is-unavailable" : "");
@@ -2703,7 +2698,7 @@
                                 key: opt.id + "-" + idx,
                                 className: chipClass,
                                 "aria-pressed": isSelected ? "true" : "false",
-                                onClick: function () {
+                                onClick: () => {
                                   self.setState({ selectedFreeGiftId: opt.id });
                                 }
                               },
@@ -2717,7 +2712,7 @@
                         activeFreeGiftOption && activeFreeGiftOption.allergens.length > 0
                           ? hDiv(
                               "cms-free-gift-allergens",
-                              activeFreeGiftOption.allergens.map(function (code, aIdx) {
+                              activeFreeGiftOption.allergens.map((code, aIdx) => {
                                 return hSpan(
                                   {
                                     className: "cms-free-gift-allergen",
@@ -2738,7 +2733,7 @@
                                   type: "button",
                                   className: "cms-free-gift-ingredients-toggle",
                                   "aria-expanded": freeGiftIngredientsOpen ? "true" : "false",
-                                  onClick: function () {
+                                  onClick: () => {
                                     self.setState({
                                       freeGiftIngredientsOpen: !freeGiftIngredientsOpen
                                     });
@@ -2784,8 +2779,8 @@
                                   ? "1 free gift option is hidden from shoppers"
                                   : unavailableFreeGiftOptions.length +
                                     " free gift options are hidden from shoppers",
-                              unavailableFreeGiftOptions.map(function (opt, uIdx) {
-                                var reasonText =
+                              unavailableFreeGiftOptions.map((opt, uIdx) => {
+                                const reasonText =
                                   opt.unavailableReason === "coming-soon"
                                     ? "marked Coming soon"
                                     : opt.unavailableReason === "out-of-stock"
@@ -2835,8 +2830,8 @@
             sales.length > 0
               ? hDiv(
                   "cms-chip-list",
-                  sales.map(function (s, idx) {
-                    var pct = Math.max(0, Math.min(99, Number(s.percentOff) || 0));
+                  sales.map((s, idx) => {
+                    const pct = Math.max(0, Math.min(99, Number(s.percentOff) || 0));
                     return hSpan(
                       { className: "cms-badge-sale-chip", key: idx },
                       safeString(s.label, pct + "% Off") +
@@ -2855,20 +2850,20 @@
                   h("h4", { className: "cms-pdp-heading" }, "Volume Pricing"),
                   hDiv(
                     "cms-chip-list",
-                    volumePricing.map(function (v, idx) {
-                      var enabled = v.enabled !== false;
-                      var dealName = safeString(v.name, "Multi-Buy");
-                      var dealLabel = safeString(v.label, "");
-                      var catLabel = resolveCategoryLabel(v.category, localCategoriesById);
-                      var variant = safeString(v.qualifyingVariant, "");
-                      var minQty = parseInt(v.minQuantity, 10);
-                      var minQtyStr = isFinite(minQty) && minQty > 0 ? minQty + "+" : "";
-                      var unitPriceNum = Number(v.unitPrice);
-                      var unitPriceStr =
+                    volumePricing.map((v, idx) => {
+                      const enabled = v.enabled !== false;
+                      const dealName = safeString(v.name, "Multi-Buy");
+                      const dealLabel = safeString(v.label, "");
+                      const catLabel = resolveCategoryLabel(v.category, localCategoriesById);
+                      const variant = safeString(v.qualifyingVariant, "");
+                      const minQty = parseInt(v.minQuantity, 10);
+                      const minQtyStr = isFinite(minQty) && minQty > 0 ? minQty + "+" : "";
+                      const unitPriceNum = Number(v.unitPrice);
+                      const unitPriceStr =
                         isFinite(unitPriceNum) && unitPriceNum > 0
                           ? "$" + unitPriceNum.toFixed(2)
                           : "";
-                      var detailParts = [catLabel];
+                      const detailParts = [catLabel];
                       if (variant) detailParts.push(variant);
                       if (minQtyStr && unitPriceStr) {
                         detailParts.push(minQtyStr + " @ " + unitPriceStr + " ea");
@@ -2899,7 +2894,7 @@
             { eyebrow: "Shop Filter Chips", subtitle: "Categories (" + categories.length + ")" },
             hDiv(
               "cms-chip-list",
-              categories.map(function (c, idx) {
+              categories.map((c, idx) => {
                 return hSpan(
                   { className: "cms-filter-chip", key: idx },
                   safeString(c.label, safeString(c.id, "Category"))
@@ -2912,9 +2907,9 @@
                   h("h4", { className: "cms-pdp-heading" }, "Shop by Vibe / Concern"),
                   hDiv(
                     "cms-chip-list",
-                    concerns.map(function (c, idx) {
-                      var icon = safeString(c.icon);
-                      var label = safeString(c.name, safeString(c.id, "Concern"));
+                    concerns.map((c, idx) => {
+                      const icon = safeString(c.icon);
+                      const label = safeString(c.name, safeString(c.id, "Concern"));
                       return hSpan(
                         { className: "cms-filter-chip", key: idx },
                         (icon ? icon + " " : "") + label
@@ -2940,31 +2935,31 @@
                 },
                 hDiv(
                   "cms-card-grid",
-                  bundleEntries.map(function (entry, idx) {
-                    var b = entry.bundle;
-                    var bundlePricing = entry.pricing;
-                    var priceStr =
+                  bundleEntries.map((entry, idx) => {
+                    const b = entry.bundle;
+                    const bundlePricing = entry.pricing;
+                    const priceStr =
                       bundlePricing && bundlePricing.price !== null
                         ? "$" + bundlePricing.price.toFixed(2)
                         : "";
-                    var savingsPercent =
+                    const savingsPercent =
                       bundlePricing && bundlePricing.savingsPercent > 0
                         ? bundlePricing.savingsPercent
                         : 0;
-                    var prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
-                    var bundleConcerns = Array.isArray(b.concerns)
+                    const prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
+                    const bundleConcerns = Array.isArray(b.concerns)
                       ? b.concerns
-                          .filter(function (cid) {
+                          .filter((cid) => {
                             return typeof cid === "string" && cid.trim().length > 0;
                           })
                           .slice(0, MAX_TAG_PILLS)
                       : [];
-                    var isBlocked = entry.isBlocked;
-                    var missingSavingsOmitted =
+                    const isBlocked = entry.isBlocked;
+                    const missingSavingsOmitted =
                       entry.hasMissingMember &&
                       (!bundlePricing ||
                         (bundlePricing.fullPrice === null && !(bundlePricing.savingsPercent > 0)));
-                    var alertCopy =
+                    const alertCopy =
                       "The live shop automatically hides any gift set with a missing, draft, coming-soon, or sold-out product." +
                       (missingSavingsOmitted
                         ? " Savings percentage is also omitted until every member product exists in the catalog."
@@ -2989,8 +2984,8 @@
                       entry.members.length > 0
                         ? hDiv(
                             "cms-bundle-members",
-                            entry.members.map(function (member, mIdx) {
-                              var memberUnavailable = hasLoadedProducts && !member.available;
+                            entry.members.map((member, mIdx) => {
+                              const memberUnavailable = hasLoadedProducts && !member.available;
                               return hSpan(
                                 {
                                   className:
@@ -3009,7 +3004,7 @@
                       bundleConcerns.length > 0
                         ? hDiv(
                             "cms-chip-list cms-bundle-concerns",
-                            bundleConcerns.map(function (cid, cIdx) {
+                            bundleConcerns.map((cid, cIdx) => {
                               return hSpan(
                                 {
                                   className: "cms-filter-chip cms-vibe-chip",
@@ -3029,7 +3024,7 @@
                               (entry.unavailableMembers.length === 1
                                 ? " unavailable item)"
                                 : " unavailable items)"),
-                            entry.unavailableMembers.map(function (member, uIdx) {
+                            entry.unavailableMembers.map((member, uIdx) => {
                               return h(
                                 "li",
                                 { key: member.id + "-" + uIdx },
@@ -3055,12 +3050,10 @@
                 h(
                   "ol",
                   { className: "cms-product-order-list" },
-                  productOrder.map(function (pid, idx) {
-                    var linkedProduct = resolveProductById(pid);
-                    var displayName =
-                      linkedProduct &&
-                      typeof linkedProduct.name === "string" &&
-                      linkedProduct.name.trim()
+                  productOrder.map((pid, idx) => {
+                    const linkedProduct = resolveProductById(pid);
+                    const displayName =
+                      typeof linkedProduct?.name === "string" && linkedProduct.name.trim()
                         ? linkedProduct.name.trim()
                         : hasLoadedProducts
                           ? "Missing product (" + pid + ")"
@@ -3082,8 +3075,8 @@
                 { eyebrow: "Help & Policies", subtitle: "FAQ (" + faq.length + ")" },
                 hDiv(
                   "cms-faq-list",
-                  faq.map(function (item, idx) {
-                    var faqCategory = safeString(item.category, "General");
+                  faq.map((item, idx) => {
+                    const faqCategory = safeString(item.category, "General");
                     return h(
                       "details",
                       { className: "cms-faq-item", key: idx },
@@ -3118,21 +3111,21 @@
 
   function diagnosePreviewWorkshopTicket(ev) {
     if (!ev || typeof ev !== "object") return null;
-    var priceGiven =
+    const priceGiven =
       typeof ev.price === "number" || (typeof ev.price === "string" && ev.price.trim() !== "");
-    var priceNum = Number(ev.price);
-    var validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
+    const priceNum = Number(ev.price);
+    const validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
 
-    var spotsGiven = sharedWorkshopUtils.workshopSpotsGiven(ev.spots);
-    var spotsNum = Number(ev.spots);
-    var validSpots =
+    const spotsGiven = sharedWorkshopUtils.workshopSpotsGiven(ev.spots);
+    const spotsNum = Number(ev.spots);
+    const validSpots =
       spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
 
-    var rawUrl = typeof ev.ticketUrl === "string" ? ev.ticketUrl.trim() : "";
-    var hasUrl = rawUrl !== "";
-    var safeUrl = hasUrl ? sanitizeLinkUrl(rawUrl) : "";
+    const rawUrl = typeof ev.ticketUrl === "string" ? ev.ticketUrl.trim() : "";
+    const hasUrl = rawUrl !== "";
+    const safeUrl = hasUrl ? sanitizeLinkUrl(rawUrl) : "";
 
-    var errorParts = [];
+    const errorParts = [];
     if (priceGiven && !validPrice) {
       errorParts.push(
         "Ticket price must be greater than 0 to enable on-site checkout. Enter a positive price or leave it blank."
@@ -3180,24 +3173,24 @@
   }
 
   function formatPreviewEventStartTime(isoDate) {
-    var m = /T(\d{2}):(\d{2})/.exec(String(isoDate || ""));
+    const m = /T(\d{2}):(\d{2})/.exec(String(isoDate || ""));
     if (!m) return "";
-    var hour = parseInt(m[1], 10);
-    var minute = m[2];
+    const hour = parseInt(m[1], 10);
+    const minute = m[2];
     if (isNaN(hour)) return "";
-    var suffix = hour >= 12 ? "pm" : "am";
-    var display = hour % 12;
+    const suffix = hour >= 12 ? "pm" : "am";
+    let display = hour % 12;
     if (display === 0) display = 12;
     return display + (minute === "00" ? "" : ":" + minute) + suffix;
   }
 
   function formatPreviewEventDateLabel(ev) {
-    var startDate = safeString(ev && ev.date);
-    var endDate = safeString(ev && ev.endDate);
-    var rawDateLabel = safeString(ev && ev.dateLabel);
+    const startDate = safeString(ev && ev.date);
+    const endDate = safeString(ev && ev.endDate);
+    const rawDateLabel = safeString(ev && ev.dateLabel);
     if (rawDateLabel) {
       if (/\d\s*(?:am|pm)/i.test(rawDateLabel)) return rawDateLabel;
-      var startTime = formatPreviewEventStartTime(startDate);
+      const startTime = formatPreviewEventStartTime(startDate);
       return startTime ? rawDateLabel + " · from " + startTime : rawDateLabel;
     }
     if (startDate) {
@@ -3214,63 +3207,63 @@
       return rawNow;
     }
     if (typeof rawNow === "string" && rawNow.trim()) {
-      var parsed = Date.parse(rawNow.trim());
+      const parsed = Date.parse(rawNow.trim());
       if (isFinite(parsed)) return parsed;
     }
     return Date.now();
   }
 
   function getPreviewTodayInEastern(nowMs) {
-    if (sharedUtils && typeof sharedUtils.todayInEastern === "function") {
+    if (typeof sharedUtils?.todayInEastern === "function") {
       return sharedUtils.todayInEastern(nowMs);
     }
-    var t = isFinite(nowMs) ? nowMs : Date.now();
-    var y = Number(new Date(t).toISOString().slice(0, 4));
-    var d = new Date(Date.UTC(y, 2, 7)).getUTCDay();
-    var offsetHours = t >= Date.UTC(y, 2, 14 - d, 7) && t < Date.UTC(y, 10, 7 - d, 6) ? 4 : 5;
+    const t = isFinite(nowMs) ? nowMs : Date.now();
+    const y = Number(new Date(t).toISOString().slice(0, 4));
+    const d = new Date(Date.UTC(y, 2, 7)).getUTCDay();
+    const offsetHours = t >= Date.UTC(y, 2, 14 - d, 7) && t < Date.UTC(y, 10, 7 - d, 6) ? 4 : 5;
     return new Date(t - offsetHours * 36e5).toISOString().slice(0, 10);
   }
 
   function extractPreviewEventIsoDay(rawDate) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(safeString(rawDate));
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(safeString(rawDate));
     if (!m) return "";
-    var y = Number(m[1]);
-    var mo = Number(m[2]);
-    var day = Number(m[3]);
+    const y = Number(m[1]);
+    const mo = Number(m[2]);
+    const day = Number(m[3]);
     if (mo < 1 || mo > 12 || day < 1) return "";
-    var maxDay =
+    const maxDay =
       mo === 2 ? (y % 4 || (!(y % 100) && y % 400) ? 28 : 29) : 30 + ((mo + (mo > 7 ? 1 : 0)) & 1);
     if (day > maxDay) return "";
     return m[1] + "-" + m[2] + "-" + m[3];
   }
 
   function parsePreviewEventSortMs(rawDate) {
-    var raw = safeString(rawDate);
+    const raw = safeString(rawDate);
     if (!extractPreviewEventIsoDay(raw)) return null;
-    var ms = new Date(raw).getTime();
+    const ms = new Date(raw).getTime();
     return isFinite(ms) ? ms : null;
   }
 
   // Mirrors labelClockMinutes / labelStartClock / labelEndClock / eventStartMs /
   // eventEndMs / eventIsOver in assets/js/main.js for Eastern-time closing cutoffs.
   function previewLabelClockMinutes(label) {
-    var text = String(label || "");
-    var TOKEN =
+    const text = String(label || "");
+    const TOKEN =
       /(^|[^\d:])(?:\b(?:12\s*)?(noon|midnight)\b|(\d{1,2})(?::([0-5]\d))?(?!\d)(?:\s*([ap])\.?\s?m(?![a-z])\.?|([ap])(?![a-z]))?)/gi;
-    var SEP = /^\s*(?:-|–|—|\/|to|till?|['’]til|until|thru|through)\s*$/i;
-    var tokens = [];
-    var m;
+    const SEP = /^\s*(?:-|–|—|\/|to|till?|['’]til|until|thru|through)\s*$/i;
+    const tokens = [];
+    let m;
     while ((m = TOKEN.exec(text))) {
-      var t = { at: m.index + m[1].length, end: TOKEN.lastIndex, value: null, endValue: null };
+      const t = { at: m.index + m[1].length, end: TOKEN.lastIndex, value: null, endValue: null };
       if (m[2]) {
-        var isNoon = m[2].toLowerCase() === "noon";
+        const isNoon = m[2].toLowerCase() === "noon";
         t.value = isNoon ? 720 : 0;
         t.endValue = isNoon ? 720 : 1440;
         t.kind = "fixed";
       } else {
-        var h = parseInt(m[3], 10);
-        var min = m[4] ? parseInt(m[4], 10) : 0;
-        var mer = (m[5] || m[6] || "").toLowerCase();
+        const h = parseInt(m[3], 10);
+        const min = m[4] ? parseInt(m[4], 10) : 0;
+        const mer = (m[5] || m[6] || "").toLowerCase();
         if (mer) {
           if (h < 1 || h > 12) continue;
           t.value = t.endValue = ((h % 12) + (mer === "p" ? 12 : 0)) * 60 + min;
@@ -3293,56 +3286,56 @@
       tokens.push(t);
     }
     function borrow(tok, endValue) {
-      var pm = ((tok.h % 12) + 12) * 60 + tok.min;
+      const pm = ((tok.h % 12) + 12) * 60 + tok.min;
       return pm < endValue ? pm : (tok.h % 12) * 60 + tok.min;
     }
-    for (var i = 0; i + 1 < tokens.length; i++) {
-      var a = tokens[i];
-      var b = tokens[i + 1];
+    for (let i = 0; i + 1 < tokens.length; i++) {
+      const a = tokens[i];
+      const b = tokens[i + 1];
       if (a.value !== null || b.value === null) continue;
       if (!SEP.test(text.slice(a.end, b.at))) continue;
       a.value = b.kind === "h24" ? a.h * 60 + a.min : borrow(a, b.endValue);
     }
-    for (var j = tokens.length - 1; j >= 0; j--) {
-      var c = tokens[j];
+    for (let j = tokens.length - 1; j >= 0; j--) {
+      const c = tokens[j];
       if (c.kind !== "bare" || c.value !== null) continue;
-      var next = null;
-      for (var k = j + 1; k < tokens.length && !next; k++) {
+      let next = null;
+      for (let k = j + 1; k < tokens.length && !next; k++) {
         if (tokens[k].value !== null) next = tokens[k];
       }
       if (!next || next.kind === "h24") c.value = c.h * 60 + c.min;
       else c.value = borrow(c, next.endValue !== null ? next.endValue : next.value);
     }
-    var minutes = [];
-    for (var n = 0; n < tokens.length; n++) {
+    const minutes = [];
+    for (let n = 0; n < tokens.length; n++) {
       if (tokens[n].value !== null) minutes.push(tokens[n].value);
     }
     return minutes;
   }
 
   function previewLabelStartClock(label) {
-    var mins = previewLabelClockMinutes(label);
+    const mins = previewLabelClockMinutes(label);
     return mins.length ? { hour: Math.floor(mins[0] / 60), minute: mins[0] % 60 } : null;
   }
 
   function previewLabelEndClock(label) {
-    var mins = previewLabelClockMinutes(label);
+    const mins = previewLabelClockMinutes(label);
     if (mins.length < 2) return null;
-    var last = mins[mins.length - 1];
+    const last = mins[mins.length - 1];
     return { hour: Math.floor(last / 60), minute: last % 60 };
   }
 
   function getPreviewEasternOffsetForDate(dateObj) {
     try {
-      var parts = new Intl.DateTimeFormat("en-US", {
+      const parts = new Intl.DateTimeFormat("en-US", {
         timeZone: "America/New_York",
         timeZoneName: "shortOffset"
       }).formatToParts(dateObj);
-      var tzPart = parts.find(function (p) {
+      const tzPart = parts.find((p) => {
         return p.type === "timeZoneName";
       });
-      var raw = tzPart ? tzPart.value : "";
-      var m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
+      const raw = tzPart ? tzPart.value : "";
+      const m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
       if (!m) return null;
       return m[1] + m[2].padStart(2, "0") + ":" + (m[3] || "00");
     } catch {
@@ -3351,20 +3344,20 @@
   }
 
   function previewEventStartMs(evt) {
-    var date = String(evt.date || "");
-    var day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    const date = String(evt.date || "");
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
     if (!day) return new Date(date).getTime();
-    var hour = 9;
-    var minute = 0;
-    var clock = previewLabelStartClock(evt.dateLabel);
+    let hour = 9;
+    let minute = 0;
+    const clock = previewLabelStartClock(evt.dateLabel);
     if (clock) {
       hour = clock.hour;
       minute = clock.minute;
     }
-    var y = Number(day[1]);
-    var m = Number(day[2]);
-    var d = Number(day[3]);
-    var offset = getPreviewEasternOffsetForDate(new Date(Date.UTC(y, m - 1, d, 12)));
+    const y = Number(day[1]);
+    const m = Number(day[2]);
+    const d = Number(day[3]);
+    const offset = getPreviewEasternOffsetForDate(new Date(Date.UTC(y, m - 1, d, 12)));
     if (!offset) return new Date(y, m - 1, d, hour, minute, 0).getTime();
     return new Date(
       date +
@@ -3378,8 +3371,8 @@
   }
 
   function previewEventEndMs(evt) {
-    var clock = previewLabelEndClock(evt && evt.dateLabel);
-    var lastDay = extractPreviewEventIsoDay(
+    const clock = previewLabelEndClock(evt && evt.dateLabel);
+    const lastDay = extractPreviewEventIsoDay(
       safeString(evt && evt.endDate) || safeString(evt && evt.date)
     );
     if (!clock || !lastDay) return null;
@@ -3394,30 +3387,30 @@
   }
 
   function previewEventIsOver(evt, nowMs) {
-    var end = previewEventEndMs(evt);
+    const end = previewEventEndMs(evt);
     return end !== null && end < nowMs;
   }
 
   function isPreviewEventExpired(ev, todayStr, nowMs) {
-    var rawCutoff = safeString(ev && ev.endDate) || safeString(ev && ev.date);
-    var cutoffDay = extractPreviewEventIsoDay(rawCutoff);
+    const rawCutoff = safeString(ev && ev.endDate) || safeString(ev && ev.date);
+    const cutoffDay = extractPreviewEventIsoDay(rawCutoff);
     if (!cutoffDay) return false;
     return cutoffDay < todayStr || previewEventIsOver(ev, nowMs);
   }
 
   function sortPreviewEvents(items, direction, getEv) {
-    var epochFallback = Date.UTC(1970, 0, 1);
+    const epochFallback = Date.UTC(1970, 0, 1);
     return items
-      .map(function (item, idx) {
-        var ev = getEv ? getEv(item) : item;
-        var parsed = parsePreviewEventSortMs(ev && ev.date);
+      .map((item, idx) => {
+        const ev = getEv ? getEv(item) : item;
+        const parsed = parsePreviewEventSortMs(ev && ev.date);
         return {
-          item: item,
-          idx: idx,
+          item,
+          idx,
           ms: direction === "desc" ? (parsed !== null ? parsed : epochFallback) : parsed
         };
       })
-      .sort(function (a, b) {
+      .sort((a, b) => {
         if (direction === "desc") {
           if (b.ms !== a.ms) return b.ms - a.ms;
           return a.idx - b.idx;
@@ -3430,56 +3423,56 @@
         if (b.ms !== null) return 1;
         return a.idx - b.idx;
       })
-      .map(function (x) {
+      .map((x) => {
         return x.item;
       });
   }
 
   function renderEventCard(ev, idx, kind, getAsset, autoArchivedFrom) {
-    var emoji = safeString(ev.emoji);
-    var name = safeString(ev.name, "Untitled Event");
-    var dateLabel = formatPreviewEventDateLabel(ev);
-    var typeLabel = safeString(
+    const emoji = safeString(ev.emoji);
+    const name = safeString(ev.name, "Untitled Event");
+    const dateLabel = formatPreviewEventDateLabel(ev);
+    const typeLabel = safeString(
       ev.type,
       kind === "workshop" || autoArchivedFrom === "workshop" ? "Workshop" : "Market"
     );
-    var venue = safeString(ev.venue);
-    var location = safeString(ev.location);
-    var address = safeString(ev.address);
-    var zip = safeString(ev.zip);
-    var includeZip = Boolean(zip && location.indexOf(zip) === -1 && address.indexOf(zip) === -1);
-    var locationWithZip = location ? (includeZip ? location + " " + zip : location) : "";
-    var placeParts = [venue, locationWithZip].filter(Boolean);
+    const venue = safeString(ev.venue);
+    const location = safeString(ev.location);
+    const address = safeString(ev.address);
+    const zip = safeString(ev.zip);
+    const includeZip = Boolean(zip && !location.includes(zip) && !address.includes(zip));
+    const locationWithZip = location ? (includeZip ? location + " " + zip : location) : "";
+    const placeParts = [venue, locationWithZip].filter(Boolean);
     if (!locationWithZip && includeZip && !address) {
       placeParts.push(zip);
     }
-    var addressWithZip = address
+    const addressWithZip = address
       ? !locationWithZip && includeZip
         ? address + " " + zip
         : address
       : "";
-    var placeText =
+    const placeText =
       placeParts.join(" · ") +
       (addressWithZip
         ? placeParts.length > 0
           ? " (" + addressWithZip + ")"
           : addressWithZip
         : "");
-    var note = safeString(ev.note);
-    var goodToKnow = safeString(ev.goodToKnow);
-    var includes = Array.isArray(ev.includes)
+    const note = safeString(ev.note);
+    const goodToKnow = safeString(ev.goodToKnow);
+    const includes = Array.isArray(ev.includes)
       ? ev.includes
-          .filter(function (x) {
+          .filter((x) => {
             return typeof x === "string" && x.trim();
           })
           .slice(0, 12)
       : [];
 
-    var rawImage = safeString(ev.image);
-    var safeSeoImageUrl = rawImage ? resolveAssetUrl(getAsset, rawImage) : "";
-    var hasValidSeoImage = Boolean(safeSeoImageUrl && safeSeoImageUrl !== PLACEHOLDER_IMAGE);
-    var imageAlt = safeString(ev.imageAlt);
-    var seoImageNoteEl = hasValidSeoImage
+    const rawImage = safeString(ev.image);
+    const safeSeoImageUrl = rawImage ? resolveAssetUrl(getAsset, rawImage) : "";
+    const hasValidSeoImage = Boolean(safeSeoImageUrl && safeSeoImageUrl !== PLACEHOLDER_IMAGE);
+    const imageAlt = safeString(ev.imageAlt);
+    const seoImageNoteEl = hasValidSeoImage
       ? hP(
           "cms-event-seo-note",
           "Google Search image attached · Not shown on live card" +
@@ -3487,27 +3480,27 @@
         )
       : null;
 
-    var autoArchivedText =
+    const autoArchivedText =
       autoArchivedFrom === "workshop"
         ? "Auto-archived on live site · Still in Workshops list"
         : autoArchivedFrom === "upcoming"
           ? "Auto-archived on live site · Still in Upcoming list"
           : "";
-    var autoArchivedNoteEl = autoArchivedText
+    const autoArchivedNoteEl = autoArchivedText
       ? hP({ className: "cms-event-auto-archived-note", role: "status" }, autoArchivedText)
       : null;
 
-    var ticket = kind === "workshop" ? classifyPreviewWorkshopTicket(ev) : null;
-    var priceBadgeText = ticket
+    const ticket = kind === "workshop" ? classifyPreviewWorkshopTicket(ev) : null;
+    const priceBadgeText = ticket
       ? ticket.priceText
-      : (function () {
-          var p = Number(ev.price);
+      : (() => {
+          const p = Number(ev.price);
           return isFinite(p) && p > 0 ? "$" + p.toFixed(0) : "";
         })();
 
-    var ticketNoticeEl = null;
-    var ticketCtaEl = null;
-    var ticketDiagnosticEl = null;
+    let ticketNoticeEl = null;
+    let ticketCtaEl = null;
+    let ticketDiagnosticEl = null;
     if (kind === "workshop") {
       if (ticket.state === "sold-out") {
         ticketNoticeEl = hP("cms-event-spots is-sold-out", "Sold out");
@@ -3543,7 +3536,7 @@
         ticketNoticeEl = hP("cms-event-spots", "Tickets coming soon");
       }
 
-      var ticketDiag = diagnosePreviewWorkshopTicket(ev);
+      const ticketDiag = diagnosePreviewWorkshopTicket(ev);
       if (ticketDiag) {
         ticketDiagnosticEl = hDiv(
           {
@@ -3578,7 +3571,7 @@
         ? h(
             "ul",
             { className: "cms-event-includes" },
-            includes.map(function (inc, i) {
+            includes.map((inc, i) => {
               return h("li", { key: i }, inc.trim());
             })
           )
@@ -3592,66 +3585,66 @@
     );
   }
 
-  var EventsPreview = createPreviewClass({
+  const EventsPreview = createPreviewClass({
     render: function () {
-      var data = resolveEntryData(this.props);
-      var getAsset = this.props && this.props.getAsset;
-      var nowMs = resolvePreviewNowMs(this.props && this.props.now);
-      var todayStr = getPreviewTodayInEastern(nowMs);
+      const data = resolveEntryData(this.props);
+      const getAsset = this.props && this.props.getAsset;
+      const nowMs = resolvePreviewNowMs(this.props && this.props.now);
+      const todayStr = getPreviewTodayInEastern(nowMs);
 
-      var rawUpcoming = Array.isArray(data.upcoming)
+      const rawUpcoming = Array.isArray(data.upcoming)
         ? data.upcoming
-            .filter(function (e) {
+            .filter((e) => {
               return e && typeof e === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
-      var rawWorkshops = Array.isArray(data.workshops)
+      const rawWorkshops = Array.isArray(data.workshops)
         ? data.workshops
-            .filter(function (e) {
+            .filter((e) => {
               return e && typeof e === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
-      var rawPast = Array.isArray(data.past)
+      const rawPast = Array.isArray(data.past)
         ? data.past
-            .filter(function (e) {
+            .filter((e) => {
               return e && typeof e === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      var activeUpcoming = [];
-      var activeWorkshops = [];
-      var pastItems = [];
+      const activeUpcoming = [];
+      const activeWorkshops = [];
+      const pastItems = [];
 
-      rawUpcoming.forEach(function (ev) {
+      rawUpcoming.forEach((ev) => {
         if (isPreviewEventExpired(ev, todayStr, nowMs)) {
-          pastItems.push({ ev: ev, autoArchivedFrom: "upcoming" });
+          pastItems.push({ ev, autoArchivedFrom: "upcoming" });
         } else {
           activeUpcoming.push(ev);
         }
       });
 
-      rawWorkshops.forEach(function (ev) {
+      rawWorkshops.forEach((ev) => {
         if (isPreviewEventExpired(ev, todayStr, nowMs)) {
-          pastItems.push({ ev: ev, autoArchivedFrom: "workshop" });
+          pastItems.push({ ev, autoArchivedFrom: "workshop" });
         } else {
           activeWorkshops.push(ev);
         }
       });
 
-      rawPast.forEach(function (ev) {
-        pastItems.push({ ev: ev, autoArchivedFrom: null });
+      rawPast.forEach((ev) => {
+        pastItems.push({ ev, autoArchivedFrom: null });
       });
 
-      var upcoming = sortPreviewEvents(activeUpcoming, "asc");
-      var workshops = sortPreviewEvents(activeWorkshops, "asc");
-      var past = sortPreviewEvents(pastItems, "desc", function (item) {
+      const upcoming = sortPreviewEvents(activeUpcoming, "asc");
+      const workshops = sortPreviewEvents(activeWorkshops, "asc");
+      const past = sortPreviewEvents(pastItems, "desc", (item) => {
         return item.ev;
       });
 
-      var showUpcomingSection = upcoming.length > 0 || workshops.length === 0;
+      const showUpcomingSection = upcoming.length > 0 || workshops.length === 0;
 
       return renderPreviewShell(
         this,
@@ -3667,7 +3660,7 @@
                 upcoming.length > 0
                   ? hDiv(
                       "cms-card-grid",
-                      upcoming.map(function (ev, idx) {
+                      upcoming.map((ev, idx) => {
                         return renderEventCard(ev, idx, "upcoming", getAsset);
                       })
                     )
@@ -3686,7 +3679,7 @@
                 },
                 hDiv(
                   "cms-card-grid",
-                  workshops.map(function (ev, idx) {
+                  workshops.map((ev, idx) => {
                     return renderEventCard(ev, idx, "workshop", getAsset);
                   })
                 )
@@ -3698,7 +3691,7 @@
                 { eyebrow: "Archive", subtitle: "Past Events (" + past.length + ")" },
                 hDiv(
                   "cms-card-grid",
-                  past.slice(0, 12).map(function (item, idx) {
+                  past.slice(0, 12).map((item, idx) => {
                     return renderEventCard(item.ev, idx, "past", getAsset, item.autoArchivedFrom);
                   })
                 ),
@@ -3723,45 +3716,45 @@
   // 5. ReviewsPreview (assets/data/site-reviews.json)
   // =========================================================================
 
-  var PREVIEW_REVIEW_MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  const PREVIEW_REVIEW_MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
 
   function formatPreviewReviewDate(iso) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(safeString(iso));
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(safeString(iso));
     if (!m) return "";
-    var y = +m[1];
-    var mo = +m[2];
-    var day = +m[3];
-    var max = mo - 2 ? 30 + ((mo + (mo > 7)) & 1) : y % 4 || (!(y % 100) && y % 400) ? 28 : 29;
+    const y = +m[1];
+    const mo = +m[2];
+    const day = +m[3];
+    const max = mo - 2 ? 30 + ((mo + (mo > 7)) & 1) : y % 4 || (!(y % 100) && y % 400) ? 28 : 29;
     if (!mo || mo > 12 || !day || day > max) return "";
     return PREVIEW_REVIEW_MONTHS.slice(mo * 3 - 3, mo * 3) + " " + m[1];
   }
 
-  var ReviewsPreview = createPreviewClass({
+  const ReviewsPreview = createPreviewClass({
     subscribeCatalog: true,
 
     render: function () {
-      var self = this;
-      var data = resolveEntryData(this.props);
+      const self = this;
+      const data = resolveEntryData(this.props);
 
-      var allReviews = Array.isArray(data.reviews)
-        ? data.reviews.filter(function (r) {
+      const allReviews = Array.isArray(data.reviews)
+        ? data.reviews.filter((r) => {
             return r && typeof r === "object";
           })
         : [];
 
-      var sum = 0;
-      allReviews.forEach(function (r) {
+      let sum = 0;
+      allReviews.forEach((r) => {
         sum += clampRating(r.rating);
       });
-      var avg = allReviews.length > 0 ? sum / allReviews.length : 5;
+      const avg = allReviews.length > 0 ? sum / allReviews.length : 5;
 
-      var sortedReviews = allReviews.slice().sort(function (a, b) {
-        var bDate = safeString(b.date);
-        var aDate = safeString(a.date);
+      const sortedReviews = allReviews.slice().sort((a, b) => {
+        const bDate = safeString(b.date);
+        const aDate = safeString(a.date);
         return bDate < aDate ? -1 : bDate > aDate ? 1 : 0;
       });
-      var visibleReviews = sortedReviews.slice(0, MAX_LIST_ITEMS);
-      var hiddenCount = allReviews.length - visibleReviews.length;
+      const visibleReviews = sortedReviews.slice(0, MAX_LIST_ITEMS);
+      const hiddenCount = allReviews.length - visibleReviews.length;
 
       return renderPreviewShell(
         this,
@@ -3784,16 +3777,16 @@
             visibleReviews.length > 0
               ? hDiv(
                   "cms-card-grid",
-                  visibleReviews.map(function (r, idx) {
-                    var reviewer = safeString(r.name, "Anonymous");
-                    var text = safeString(r.text, "");
-                    var dateStr = formatPreviewReviewDate(r.date);
-                    var ownerReply = safeString(r.ownerReply);
-                    var prodId = safeString(r.productId);
-                    var linkedProd = prodId ? resolveProductById(prodId) : null;
-                    var prodLabel =
-                      linkedProd && typeof linkedProd.name === "string" ? linkedProd.name : prodId;
-                    var isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
+                  visibleReviews.map((r, idx) => {
+                    const reviewer = safeString(r.name, "Anonymous");
+                    const text = safeString(r.text, "");
+                    const dateStr = formatPreviewReviewDate(r.date);
+                    const ownerReply = safeString(r.ownerReply);
+                    const prodId = safeString(r.productId);
+                    const linkedProd = prodId ? resolveProductById(prodId) : null;
+                    const prodLabel =
+                      typeof linkedProd?.name === "string" ? linkedProd.name : prodId;
+                    const isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
 
                     return h(
                       "article",
@@ -3816,22 +3809,22 @@
                                 margin: "8px 0"
                               }
                             },
-                            r.photos.slice(0, 3).map(function (item, pIdx) {
-                              var src =
+                            r.photos.slice(0, 3).map((item, pIdx) => {
+                              const src =
                                 typeof item === "string"
                                   ? item.trim()
                                   : item && typeof item === "object"
                                     ? safeString(item.photo || item.src || item.image)
                                     : "";
                               if (!src) return null;
-                              var alt =
+                              const alt =
                                 item && typeof item === "object"
                                   ? safeString(item.alt, "Customer review photo " + (pIdx + 1))
                                   : "Customer review photo " + (pIdx + 1);
                               return h("img", {
                                 key: pIdx,
                                 src: resolveAssetUrl(self.props && self.props.getAsset, src),
-                                alt: alt,
+                                alt,
                                 style: {
                                   width: "56px",
                                   height: "56px",
@@ -3881,7 +3874,7 @@
   // 6. ContentPreview (assets/data/content.json)
   // =========================================================================
 
-  var CONTENT_SECTIONS = [
+  const CONTENT_SECTIONS = [
     { id: "site", label: "Site" },
     { id: "home", label: "Home" },
     { id: "about", label: "About" },
@@ -3895,7 +3888,7 @@
     { id: "legal", label: "Legal" }
   ];
 
-  var SITE_FLAG_GROUPS = [
+  const SITE_FLAG_GROUPS = [
     {
       title: "Shop & Catalog",
       flags: [
@@ -3940,7 +3933,7 @@
     }
   ];
 
-  var SITE_AUTOMATION_EMAILS = [
+  const SITE_AUTOMATION_EMAILS = [
     { key: "orderConfirmationIntro", label: "Order confirmation email" },
     { key: "shipNoticeIntro", label: "Shipping & tracking email" },
     { key: "usageGuideIntro", label: "Post-delivery 'how to use it' email" },
@@ -3958,9 +3951,9 @@
     { key: "orderLinkIntro", label: "Order history login link email" }
   ];
 
-  var ANNOUNCEMENT_ACCENTS = ["default", "whiskey", "moss", "lavender", "rust"];
+  const ANNOUNCEMENT_ACCENTS = ["default", "whiskey", "moss", "lavender", "rust"];
 
-  var SOCIAL_PLATFORM_LABELS = {
+  const SOCIAL_PLATFORM_LABELS = {
     instagram: "Instagram",
     tiktok: "TikTok",
     facebook: "Facebook",
@@ -3969,16 +3962,16 @@
     youtube: "YouTube"
   };
 
-  var LOYALTY_SAMPLE_PRICE = 24;
-  var USAGE_GUIDE_DEFAULT_DAYS = 4;
-  var USAGE_GUIDE_MAX_DAYS = 60;
-  var REPLENISHMENT_MIN_DAYS = 7;
-  var REPLENISHMENT_MAX_DAYS = 180;
+  const LOYALTY_SAMPLE_PRICE = 24;
+  const USAGE_GUIDE_DEFAULT_DAYS = 4;
+  const USAGE_GUIDE_MAX_DAYS = 60;
+  const REPLENISHMENT_MIN_DAYS = 7;
+  const REPLENISHMENT_MAX_DAYS = 180;
 
   function formatSocialPlatformLabel(key) {
-    var raw = safeString(key);
+    const raw = safeString(key);
     if (!raw) return "";
-    var lower = raw.toLowerCase();
+    const lower = raw.toLowerCase();
     if (Object.prototype.hasOwnProperty.call(SOCIAL_PLATFORM_LABELS, lower)) {
       return SOCIAL_PLATFORM_LABELS[lower];
     }
@@ -3986,32 +3979,32 @@
   }
 
   function splitCopyParagraphs(raw) {
-    var text = safeString(raw);
+    const text = safeString(raw);
     if (!text) return [];
     return text
       .replace(/\r\n?/g, "\n")
       .split(/\n\s*\n/)
-      .map(function (para) {
+      .map((para) => {
         return para.trim();
       })
       .filter(Boolean);
   }
 
   function renderCopyParagraphs(raw, fieldName) {
-    var paragraphs = splitCopyParagraphs(raw);
+    const paragraphs = splitCopyParagraphs(raw);
     if (paragraphs.length === 0) return null;
-    var props = { className: "cms-copy-paragraphs" };
+    const props = { className: "cms-copy-paragraphs" };
     if (fieldName) props["data-copy-field"] = fieldName;
     return hDiv(
       props,
-      paragraphs.map(function (para, idx) {
+      paragraphs.map((para, idx) => {
         return hP({ className: "cms-pdp-copy", key: idx }, para);
       })
     );
   }
 
   function resolveSiteLoyalty(site) {
-    return sharedUtils.getLoyaltyConfig({ site: site });
+    return sharedUtils.getLoyaltyConfig({ site });
   }
 
   function formatLoyaltySample(price, loyalty) {
@@ -4027,30 +4020,30 @@
   }
 
   function resolveUsageGuideSchedule(site) {
-    var enabled = site.enableUsageGuideEmails !== false;
-    var raw = site.usageGuideDelayDays;
-    var days = USAGE_GUIDE_DEFAULT_DAYS;
+    const enabled = site.enableUsageGuideEmails !== false;
+    const raw = site.usageGuideDelayDays;
+    let days = USAGE_GUIDE_DEFAULT_DAYS;
     if (raw !== "" && raw !== null && raw !== undefined && typeof raw !== "boolean") {
-      var parsed = Number(raw);
+      const parsed = Number(raw);
       if (isFinite(parsed) && parsed >= 0) {
         days = Math.min(parsed, USAGE_GUIDE_MAX_DAYS);
       }
     }
-    var dayWord = days === 1 ? "day" : "days";
+    const dayWord = days === 1 ? "day" : "days";
     return {
-      enabled: enabled,
-      days: days,
+      enabled,
+      days,
       summary: days + " " + dayWord + " after shipping"
     };
   }
 
   function resolveReplenishmentSchedule(site) {
-    var enabled = site.enableReplenishmentEmails !== false;
-    var raw = site.replenishmentDelayDays;
-    var usingCategoryDefaults = true;
-    var days = null;
+    const enabled = site.enableReplenishmentEmails !== false;
+    const raw = site.replenishmentDelayDays;
+    let usingCategoryDefaults = true;
+    let days = null;
     if (raw !== "" && raw !== null && raw !== undefined && typeof raw !== "boolean") {
-      var parsed = Number(raw);
+      const parsed = Number(raw);
       if (isFinite(parsed) && parsed > 0) {
         days = Math.min(
           Math.max(Math.round(parsed), REPLENISHMENT_MIN_DAYS),
@@ -4060,9 +4053,9 @@
       }
     }
     return {
-      enabled: enabled,
-      usingCategoryDefaults: usingCategoryDefaults,
-      days: days,
+      enabled,
+      usingCategoryDefaults,
+      days,
       summary: usingCategoryDefaults
         ? "Category defaults (30d soaks · 40d salves · 45d body & ritual)"
         : days + " days after shipping"
@@ -4093,8 +4086,8 @@
 
   function normalizeAnnouncementAccent(raw) {
     if (typeof raw !== "string") return "default";
-    var val = raw.trim().toLowerCase();
-    return ANNOUNCEMENT_ACCENTS.indexOf(val) !== -1 ? val : "default";
+    const val = raw.trim().toLowerCase();
+    return ANNOUNCEMENT_ACCENTS.includes(val) ? val : "default";
   }
 
   function safeObj(val) {
@@ -4106,40 +4099,40 @@
   }
 
   function renderContentSiteSection(site, getAsset) {
-    var announcement = safeObj(site.announcement);
-    var seasonal = safeObj(site.seasonalNotice);
-    var ritual = safeObj(site.ritualDefaults);
-    var social = safeObj(site.social);
-    var automations = safeObj(site.automations);
-    var socialLabels = Object.keys(social)
-      .filter(function (k) {
+    const announcement = safeObj(site.announcement);
+    const seasonal = safeObj(site.seasonalNotice);
+    const ritual = safeObj(site.ritualDefaults);
+    const social = safeObj(site.social);
+    const automations = safeObj(site.automations);
+    const socialLabels = Object.keys(social)
+      .filter((k) => {
         return typeof social[k] === "string" && social[k].trim();
       })
       .slice(0, 12)
       .map(formatSocialPlatformLabel)
       .filter(Boolean);
 
-    var loyalty = resolveSiteLoyalty(site);
-    var loyaltySample = formatLoyaltySample(LOYALTY_SAMPLE_PRICE, loyalty);
-    var loyaltySingularText = loyalty.emoji + " Earn 1 " + loyalty.singular;
-    var loyaltyRateNote =
+    const loyalty = resolveSiteLoyalty(site);
+    const loyaltySample = formatLoyaltySample(LOYALTY_SAMPLE_PRICE, loyalty);
+    const loyaltySingularText = loyalty.emoji + " Earn 1 " + loyalty.singular;
+    const loyaltyRateNote =
       loyalty.rate +
       (loyalty.rate === 1 ? " pt" : " pts") +
       " per $1 · Singular: " +
       loyaltySingularText;
 
-    var dispatchCutoff = resolveSiteDispatchCutoff(site);
-    var dispatchCountdownOn = site.enableDispatchCountdown === true;
+    const dispatchCutoff = resolveSiteDispatchCutoff(site);
+    const dispatchCountdownOn = site.enableDispatchCountdown === true;
 
-    var promoEnabled = site.enablePromoCodes !== false;
-    var promoPrompt = resolveSitePromoPrompt(site);
+    const promoEnabled = site.enablePromoCodes !== false;
+    const promoPrompt = resolveSitePromoPrompt(site);
 
-    var usageGuideSchedule = resolveUsageGuideSchedule(site);
-    var replenishmentSchedule = resolveReplenishmentSchedule(site);
+    const usageGuideSchedule = resolveUsageGuideSchedule(site);
+    const replenishmentSchedule = resolveReplenishmentSchedule(site);
 
-    var announcementAccent = normalizeAnnouncementAccent(announcement.accent);
-    var announcementLink = sanitizeLinkUrl(announcement.link);
-    var announcementProps = {
+    const announcementAccent = normalizeAnnouncementAccent(announcement.accent);
+    const announcementLink = sanitizeLinkUrl(announcement.link);
+    const announcementProps = {
       className:
         "cms-banner-bar cms-banner-announcement" +
         (announcementAccent !== "default" ? " announcement-accent-" + announcementAccent : "")
@@ -4148,19 +4141,19 @@
       announcementProps["data-banner-accent"] = announcementAccent;
     }
 
-    var seasonalLink = sanitizeLinkUrl(seasonal.link);
-    var showInHeader = Boolean(seasonal.showInHeader);
-    var showInCart = Boolean(seasonal.showInCart);
+    const seasonalLink = sanitizeLinkUrl(seasonal.link);
+    const showInHeader = Boolean(seasonal.showInHeader);
+    const showInCart = Boolean(seasonal.showInCart);
 
-    var logoImg =
+    const logoImg =
       typeof site.logoDesktop === "string" && site.logoDesktop.trim()
         ? resolveAssetUrl(getAsset, site.logoDesktop.trim())
         : null;
-    var logoMobileImg =
+    const logoMobileImg =
       typeof site.logoMobile === "string" && site.logoMobile.trim()
         ? resolveAssetUrl(getAsset, site.logoMobile.trim())
         : null;
-    var ogImg =
+    const ogImg =
       typeof site.ogImage === "string" && site.ogImage.trim()
         ? resolveAssetUrl(getAsset, site.ogImage.trim())
         : null;
@@ -4441,14 +4434,14 @@
         { eyebrow: "Storefront Feature Switches", subtitle: "Active & Inactive Features" },
         hDiv(
           "cms-flag-groups",
-          SITE_FLAG_GROUPS.map(function (group, gIdx) {
+          SITE_FLAG_GROUPS.map((group, gIdx) => {
             return hDiv(
               { className: "cms-flag-group", key: gIdx },
               hDiv("cms-flag-group-title", group.title),
               hDiv(
                 "cms-chip-list",
-                group.flags.map(function (f) {
-                  var on = isSiteFlagOn(site, f);
+                group.flags.map((f) => {
+                  const on = isSiteFlagOn(site, f);
                   return hSpan(
                     {
                       className: "cms-stat-pill" + (on ? "" : " is-muted"),
@@ -4472,9 +4465,9 @@
         },
         hDiv(
           "cms-card-grid",
-          SITE_AUTOMATION_EMAILS.map(function (item) {
-            var copy = safeString(automations[item.key]);
-            var isCustom = copy.length > 0;
+          SITE_AUTOMATION_EMAILS.map((item) => {
+            const copy = safeString(automations[item.key]);
+            const isCustom = copy.length > 0;
             return hDiv(
               {
                 className: "cms-mini-card",
@@ -4494,28 +4487,28 @@
   }
 
   function renderContentHomeSection(home, getAsset) {
-    var heroTitle = safeString(home.heroTitle, "Self-Care For The Black Sheep & Bold Hearts");
-    var heroText = safeString(home.heroText, "");
-    var heroImg =
+    const heroTitle = safeString(home.heroTitle, "Self-Care For The Black Sheep & Bold Hearts");
+    const heroText = safeString(home.heroText, "");
+    const heroImg =
       typeof home.heroImage === "string" && home.heroImage.trim()
         ? resolveAssetUrl(getAsset, home.heroImage.trim())
         : null;
-    var featureImg =
+    const featureImg =
       typeof home.featureImage === "string" && home.featureImage.trim()
         ? resolveAssetUrl(getAsset, home.featureImage.trim())
         : null;
-    var badgesObj = safeObj(home.badges);
-    var trustBadges = [];
-    for (var bIdx = 1; bIdx <= 4; bIdx++) {
-      var bTitle = safeString(badgesObj["badge" + bIdx + "Title"]);
-      var bText = safeString(badgesObj["badge" + bIdx + "Text"]);
+    const badgesObj = safeObj(home.badges);
+    const trustBadges = [];
+    for (let bIdx = 1; bIdx <= 4; bIdx++) {
+      const bTitle = safeString(badgesObj["badge" + bIdx + "Title"]);
+      const bText = safeString(badgesObj["badge" + bIdx + "Text"]);
       if (bTitle || bText) trustBadges.push({ title: bTitle, text: bText });
     }
-    var featured = safeObj(home.featured);
-    var story = safeObj(home.story);
-    var reviews = safeObj(home.reviews);
-    var community = safeObj(home.community);
-    var findUs = safeObj(home.findUs);
+    const featured = safeObj(home.featured);
+    const story = safeObj(home.story);
+    const reviews = safeObj(home.reviews);
+    const community = safeObj(home.community);
+    const findUs = safeObj(home.findUs);
 
     return hDiv(
       { className: "cms-content-group", "data-content-section": "home" },
@@ -4537,7 +4530,7 @@
         trustBadges.length > 0
           ? hDiv(
               "cms-card-grid",
-              trustBadges.map(function (b, idx) {
+              trustBadges.map((b, idx) => {
                 return hDiv(
                   { className: "cms-mini-card", key: idx },
                   h("strong", null, b.title),
@@ -4580,12 +4573,12 @@
                 { label: "Community", obj: community },
                 { label: "Find Us", obj: findUs }
               ]
-                .filter(function (s) {
+                .filter((s) => {
                   return (
                     safeString(s.obj.title) || safeString(s.obj.eyebrow) || safeString(s.obj.text)
                   );
                 })
-                .map(function (s, idx) {
+                .map((s, idx) => {
                   return hDiv(
                     { className: "cms-mini-card", key: idx },
                     hDiv("cms-mini-card-meta", safeString(s.obj.eyebrow, s.label)),
@@ -4600,16 +4593,16 @@
   }
 
   function renderContentAboutSection(about, getAsset) {
-    var bioImg =
+    const bioImg =
       typeof about.bioImage === "string" && about.bioImage.trim()
         ? resolveAssetUrl(getAsset, about.bioImage.trim())
         : null;
-    var secImg =
+    const secImg =
       typeof about.secondaryImage === "string" && about.secondaryImage.trim()
         ? resolveAssetUrl(getAsset, about.secondaryImage.trim())
         : null;
-    var community = safeObj(about.community);
-    var closing = safeObj(about.closing);
+    const community = safeObj(about.community);
+    const closing = safeObj(about.closing);
 
     return renderSectionCard(
       {
@@ -4676,26 +4669,26 @@
   }
 
   function renderContentShopSection(shop, getAsset) {
-    var sections = safeObj(shop.sections);
-    var filterUi = safeObj(shop.filterUi);
-    var safetyNotes = safeObj(shop.safetyNotes);
-    var giftImg =
+    const sections = safeObj(shop.sections);
+    const filterUi = safeObj(shop.filterUi);
+    const safetyNotes = safeObj(shop.safetyNotes);
+    const giftImg =
       typeof shop.giftCardImage === "string" && shop.giftCardImage.trim()
         ? resolveAssetUrl(getAsset, shop.giftCardImage.trim())
         : null;
-    var filterLabels = Object.keys(filterUi)
-      .map(function (k) {
+    const filterLabels = Object.keys(filterUi)
+      .map((k) => {
         return safeString(filterUi[k]);
       })
       .filter(Boolean)
       .slice(0, MAX_LIST_ITEMS);
-    var safetyList = Object.keys(safetyNotes)
-      .map(function (k) {
+    const safetyList = Object.keys(safetyNotes)
+      .map((k) => {
         return safeString(safetyNotes[k]);
       })
       .filter(Boolean)
       .slice(0, MAX_LIST_ITEMS);
-    var sectionCards = [
+    const sectionCards = [
       { title: safeString(sections.giftSetsTitle), text: "" },
       { title: safeString(sections.customTitle), text: safeString(sections.customText) },
       { title: safeString(sections.reviewsTitle), text: "" },
@@ -4709,7 +4702,7 @@
         text: safeString(sections.faqText),
         eyebrow: safeString(sections.faqEyebrow)
       }
-    ].filter(function (c) {
+    ].filter((c) => {
       return c.title || c.text;
     });
 
@@ -4731,7 +4724,7 @@
       sectionCards.length > 0
         ? hDiv(
             "cms-card-grid",
-            sectionCards.map(function (c, idx) {
+            sectionCards.map((c, idx) => {
               return hDiv(
                 { className: "cms-mini-card", key: idx },
                 c.eyebrow ? hDiv("cms-mini-card-meta", c.eyebrow) : null,
@@ -4747,7 +4740,7 @@
             hDiv("cms-flag-group-title", "Filter & Sort UI Labels"),
             hDiv(
               "cms-chip-list",
-              filterLabels.map(function (lbl, idx) {
+              filterLabels.map((lbl, idx) => {
                 return hSpan({ className: "cms-filter-chip", key: idx }, lbl);
               })
             )
@@ -4760,7 +4753,7 @@
             h(
               "ul",
               { className: "cms-event-includes" },
-              safetyList.map(function (note, idx) {
+              safetyList.map((note, idx) => {
                 return h("li", { key: idx }, note);
               })
             )
@@ -4770,13 +4763,13 @@
   }
 
   function renderContentEventsSection(events) {
-    var sections = safeObj(events.sections);
-    var items = [
+    const sections = safeObj(events.sections);
+    const items = [
       { title: safeString(sections.upcomingTitle), text: "" },
       { title: safeString(sections.workshopsTitle), text: safeString(sections.workshopsIntro) },
       { title: safeString(sections.recentTitle), text: "" },
       { title: safeString(sections.followTitle), text: safeString(sections.followText) }
-    ].filter(function (c) {
+    ].filter((c) => {
       return c.title || c.text;
     });
 
@@ -4790,7 +4783,7 @@
       items.length > 0
         ? hDiv(
             "cms-card-grid",
-            items.map(function (c, idx) {
+            items.map((c, idx) => {
               return hDiv(
                 { className: "cms-mini-card", key: idx },
                 c.title ? h("strong", null, c.title) : null,
@@ -4831,24 +4824,24 @@
   }
 
   function renderContentContactSection(contact, getAsset) {
-    var sections = safeObj(contact.sections);
-    var contactImg =
+    const sections = safeObj(contact.sections);
+    const contactImg =
       typeof contact.image === "string" && contact.image.trim()
         ? resolveAssetUrl(getAsset, contact.image.trim())
         : null;
-    var contactEmail = safeString(contact.email);
-    var namePlaceholder = safeString(contact.namePlaceholder, "Your name or handle");
-    var emailPlaceholder = safeString(contact.emailPlaceholder, "you@email.com");
-    var messagePlaceholder = safeString(
+    const contactEmail = safeString(contact.email);
+    const namePlaceholder = safeString(contact.namePlaceholder, "Your name or handle");
+    const emailPlaceholder = safeString(contact.emailPlaceholder, "you@email.com");
+    const messagePlaceholder = safeString(
       contact.messagePlaceholder,
       "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?"
     );
-    var directTitle = safeString(sections.directTitle);
-    var findTitle = safeString(sections.findTitle);
-    var findText1 = safeString(sections.findText1);
-    var findText2 = safeString(sections.findText2);
-    var closingTitle = safeString(sections.closingTitle);
-    var closingText = safeString(sections.closingText);
+    const directTitle = safeString(sections.directTitle);
+    const findTitle = safeString(sections.findTitle);
+    const findText1 = safeString(sections.findText1);
+    const findText2 = safeString(sections.findText2);
+    const closingTitle = safeString(sections.closingTitle);
+    const closingText = safeString(sections.closingText);
 
     return renderSectionCard(
       {
@@ -4927,9 +4920,9 @@
   }
 
   function renderContentJournalSection(journal, site) {
-    var siteObj = safeObj(site);
-    var journalOn = isSiteFlagOn(siteObj, { key: "enableJournal", defaultOn: false });
-    var disabledBannerEl = !journalOn
+    const siteObj = safeObj(site);
+    const journalOn = isSiteFlagOn(siteObj, { key: "enableJournal", defaultOn: false });
+    const disabledBannerEl = !journalOn
       ? hDiv(
           { className: "cms-banner-bar cms-banner-draft", role: "status" },
           h("strong", null, "Journal is turned off — "),
@@ -4937,7 +4930,7 @@
         )
       : null;
 
-    var navLabels = [
+    const navLabels = [
       safeString(journal.backLabel),
       safeString(journal.newerLabel),
       safeString(journal.olderLabel)
@@ -4954,7 +4947,7 @@
       navLabels.length > 0
         ? hDiv(
             "cms-chip-list",
-            navLabels.map(function (lbl, idx) {
+            navLabels.map((lbl, idx) => {
               return hSpan({ className: "cms-journal-tag", key: idx }, lbl);
             })
           )
@@ -4964,7 +4957,7 @@
 
   // Static allowlist of vDOM SVG icon descriptors matching SEARCH_CHIP_ICONS in
   // scripts/build-site-data.js and assets/js/main.js (zero dangerouslySetInnerHTML).
-  var SEARCH_CHIP_ICON_SPECS = {
+  const SEARCH_CHIP_ICON_SPECS = {
     moon: [["path", { d: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" }]],
     waves: [
       ["path", { d: "M2 6c2 0 3-1.5 5-1.5S10 6 12 6s3-1.5 5-1.5S20 6 22 6" }],
@@ -4999,13 +4992,13 @@
   };
 
   function resolveSearchChipIconKey(rawIcon) {
-    var key = safeString(rawIcon, "");
+    const key = safeString(rawIcon, "");
     return key && Object.hasOwn(SEARCH_CHIP_ICON_SPECS, key) ? key : "sparkle";
   }
 
   function renderSearchChipIcon(rawIcon) {
-    var iconKey = resolveSearchChipIconKey(rawIcon);
-    var shapes = SEARCH_CHIP_ICON_SPECS[iconKey];
+    const iconKey = resolveSearchChipIconKey(rawIcon);
+    const shapes = SEARCH_CHIP_ICON_SPECS[iconKey];
     return h(
       "svg",
       {
@@ -5021,23 +5014,23 @@
         strokeLinecap: "round",
         strokeLinejoin: "round"
       },
-      shapes.map(function (shape, idx) {
+      shapes.map((shape, idx) => {
         return h(shape[0], Object.assign({ key: idx }, shape[1]));
       })
     );
   }
 
   function renderContentSearchSection(search) {
-    var chips = Array.isArray(search.popularChips)
+    const chips = Array.isArray(search.popularChips)
       ? search.popularChips
-          .filter(function (c) {
+          .filter((c) => {
             return c && typeof c === "object" && safeString(c.label);
           })
           .slice(0, MAX_LIST_ITEMS)
       : [];
-    var synonymRows = [];
+    const synonymRows = [];
     if (Array.isArray(search.extraSynonyms)) {
-      search.extraSynonyms.slice(0, MAX_LIST_ITEMS).forEach(function (s, idx) {
+      search.extraSynonyms.slice(0, MAX_LIST_ITEMS).forEach((s, idx) => {
         if (typeof s === "string" && s.trim()) {
           synonymRows.push(
             hDiv(
@@ -5048,11 +5041,11 @@
           return;
         }
         if (!s || typeof s !== "object") return;
-        var synKey = safeString(s.key);
-        var terms = Array.isArray(s.terms)
+        const synKey = safeString(s.key);
+        const terms = Array.isArray(s.terms)
           ? s.terms
               .slice(0, MAX_LIST_ITEMS)
-              .map(function (t) {
+              .map((t) => {
                 if (typeof t === "string") return t.trim();
                 if (t && typeof t === "object") return safeString(t.term);
                 return "";
@@ -5080,8 +5073,8 @@
       chips.length > 0
         ? hDiv(
             "cms-chip-list",
-            chips.map(function (c, idx) {
-              var q = safeString(c.query);
+            chips.map((c, idx) => {
+              const q = safeString(c.query);
               return hSpan(
                 { className: "cms-filter-chip cms-search-chip", key: idx },
                 renderSearchChipIcon(c.icon),
@@ -5105,9 +5098,9 @@
   }
 
   function renderContentLegalSection(legal) {
-    var privacy = safeObj(legal.privacy);
-    var terms = safeObj(legal.terms);
-    var policies = safeObj(legal.policies);
+    const privacy = safeObj(legal.privacy);
+    const terms = safeObj(legal.terms);
+    const policies = safeObj(legal.policies);
 
     return renderSectionCard(
       {
@@ -5121,8 +5114,8 @@
           { name: "Privacy Policy", obj: privacy },
           { name: "Terms & Conditions", obj: terms },
           { name: "Store Policies", obj: policies }
-        ].map(function (item, idx) {
-          var updated = safeString(item.obj.lastUpdated);
+        ].map((item, idx) => {
+          const updated = safeString(item.obj.lastUpdated);
           return hDiv(
             { className: "cms-mini-card", key: idx },
             h("strong", null, item.name),
@@ -5134,23 +5127,23 @@
     );
   }
 
-  var ContentPreview = createPreviewClass({
+  const ContentPreview = createPreviewClass({
     initialState: { activeSection: "all" },
 
     render: function () {
-      var self = this;
-      var data = resolveEntryData(this.props);
-      var getAsset = this.props && this.props.getAsset;
-      var activeSection =
+      const self = this;
+      const data = resolveEntryData(this.props);
+      const getAsset = this.props && this.props.getAsset;
+      const activeSection =
         this.state && typeof this.state.activeSection === "string"
           ? this.state.activeSection
           : "all";
 
-      var show = function (id) {
+      const show = (id) => {
         return activeSection === "all" || activeSection === id;
       };
 
-      var tabItems = [{ id: "all", label: "All" }].concat(CONTENT_SECTIONS);
+      const tabItems = [{ id: "all", label: "All" }].concat(CONTENT_SECTIONS);
 
       return renderPreviewShell(
         this,
@@ -5161,8 +5154,8 @@
             role: "group",
             "aria-label": "Site Settings section filter"
           },
-          tabItems.map(function (tab) {
-            var isActive = activeSection === tab.id;
+          tabItems.map((tab) => {
+            const isActive = activeSection === tab.id;
             return h(
               "button",
               {
@@ -5171,7 +5164,7 @@
                 className: "cms-section-tab" + (isActive ? " is-active" : ""),
                 "aria-pressed": isActive ? "true" : "false",
                 "data-section-tab": tab.id,
-                onClick: function () {
+                onClick: () => {
                   self.setState({ activeSection: tab.id });
                 }
               },
@@ -5203,22 +5196,22 @@
   // 7. QuizPreview (assets/data/quiz.json)
   // =========================================================================
 
-  var QuizPreview = createPreviewClass({
+  const QuizPreview = createPreviewClass({
     subscribeCatalog: true,
 
     render: function () {
-      var data = resolveEntryData(this.props);
+      const data = resolveEntryData(this.props);
 
-      var eyebrow = safeString(data.eyebrow, "Apothecary Matchmaker");
-      var title = safeString(data.title, "Find Your Custom Self-Care Match");
-      var subtitle = safeString(data.subtitle, "");
-      var buttonText = safeString(data.buttonText, "Take the Quiz");
-      var modalTitle = safeString(data.modalTitle, "Your Questions");
-      var modalSubtitle = safeString(data.modalSubtitle, "");
+      const eyebrow = safeString(data.eyebrow, "Apothecary Matchmaker");
+      const title = safeString(data.title, "Find Your Custom Self-Care Match");
+      const subtitle = safeString(data.subtitle, "");
+      const buttonText = safeString(data.buttonText, "Take the Quiz");
+      const modalTitle = safeString(data.modalTitle, "Your Questions");
+      const modalSubtitle = safeString(data.modalSubtitle, "");
 
-      var questions = Array.isArray(data.questions)
+      const questions = Array.isArray(data.questions)
         ? data.questions
-            .filter(function (q) {
+            .filter((q) => {
               return q && typeof q === "object";
             })
             .slice(0, MAX_QUIZ_QUESTIONS)
@@ -5231,7 +5224,7 @@
           "cms-singleton-preview",
           // Intro Banner
           renderSectionCard(
-            { className: "cms-quiz-banner", eyebrow: eyebrow, title: title },
+            { className: "cms-quiz-banner", eyebrow, title },
             subtitle ? hP("cms-pdp-copy", subtitle) : null,
             hSpan("btn btn-primary btn-sm cms-preview-inert-btn", buttonText)
           ),
@@ -5241,18 +5234,18 @@
             { eyebrow: "Quiz Modal Steps", subtitle: modalTitle },
             modalSubtitle ? hP("cms-muted-note", modalSubtitle) : null,
             questions.length > 0
-              ? questions.map(function (q, qIdx) {
-                  var opts = Array.isArray(q.options)
+              ? questions.map((q, qIdx) => {
+                  const opts = Array.isArray(q.options)
                     ? q.options
-                        .filter(function (o) {
+                        .filter((o) => {
                           return o && typeof o === "object";
                         })
                         .slice(0, MAX_QUIZ_OPTIONS)
                     : [];
-                  var stepSubtitle = safeString(q.subtitle);
-                  var isMulti = safeString(q.type) === "multi";
-                  var isOptional = Boolean(q.optional || isMulti);
-                  var stepBadges = [];
+                  const stepSubtitle = safeString(q.subtitle);
+                  const isMulti = safeString(q.type) === "multi";
+                  const isOptional = Boolean(q.optional || isMulti);
+                  const stepBadges = [];
                   if (isMulti) {
                     stepBadges.push(
                       hSpan(
@@ -5287,61 +5280,59 @@
                     stepSubtitle ? hP("cms-muted-note cms-quiz-step-subtitle", stepSubtitle) : null,
                     hDiv(
                       "cms-card-grid",
-                      opts.map(function (opt, oIdx) {
-                        var recProdIds = Array.isArray(opt.recommendedProductIds)
+                      opts.map((opt, oIdx) => {
+                        const recProdIds = Array.isArray(opt.recommendedProductIds)
                           ? opt.recommendedProductIds
-                              .map(function (id) {
+                              .map((id) => {
                                 return safeString(id);
                               })
                               .filter(Boolean)
                           : [];
-                        var recBundleIds = Array.isArray(opt.recommendedBundleIds)
+                        const recBundleIds = Array.isArray(opt.recommendedBundleIds)
                           ? opt.recommendedBundleIds
-                              .map(function (id) {
+                              .map((id) => {
                                 return safeString(id);
                               })
                               .filter(Boolean)
                           : [];
-                        var recProdCount = recProdIds.length;
-                        var recBundleCount = recBundleIds.length;
-                        var recProdNames = recProdIds.slice(0, 20).map(function (id) {
-                          var prod = resolveProductById(id);
-                          return prod && typeof prod.name === "string" && prod.name.trim()
+                        const recProdCount = recProdIds.length;
+                        const recBundleCount = recBundleIds.length;
+                        const recProdNames = recProdIds.slice(0, 20).map((id) => {
+                          const prod = resolveProductById(id);
+                          return typeof prod?.name === "string" && prod.name.trim()
                             ? prod.name.trim()
                             : id;
                         });
-                        var recBundleNames = recBundleIds.slice(0, 20).map(function (id) {
-                          var bundle = resolveBundleById(id);
-                          return bundle && typeof bundle.name === "string" && bundle.name.trim()
+                        const recBundleNames = recBundleIds.slice(0, 20).map((id) => {
+                          const bundle = resolveBundleById(id);
+                          return typeof bundle?.name === "string" && bundle.name.trim()
                             ? bundle.name.trim()
                             : id;
                         });
-                        var hasWeight =
+                        const hasWeight =
                           typeof opt.scoreWeight === "number" && isFinite(opt.scoreWeight);
-                        var weightText = hasWeight
+                        const weightText = hasWeight
                           ? "Weight: " + opt.scoreWeight
                           : "Weight: 5 (default)";
-                        var shopConcernId = safeString(opt.shopConcern);
-                        var shopConcernObj = shopConcernId
+                        const shopConcernId = safeString(opt.shopConcern);
+                        const shopConcernObj = shopConcernId
                           ? resolveConcernById(shopConcernId)
                           : null;
-                        var shopConcernLabel =
-                          shopConcernObj &&
-                          typeof shopConcernObj.name === "string" &&
-                          shopConcernObj.name.trim()
+                        const shopConcernLabel =
+                          typeof shopConcernObj?.name === "string" && shopConcernObj.name.trim()
                             ? shopConcernObj.name.trim()
                             : shopConcernId;
-                        var optCategoryIds = Array.isArray(opt.categories)
+                        const optCategoryIds = Array.isArray(opt.categories)
                           ? opt.categories
-                              .map(function (id) {
+                              .map((id) => {
                                 return safeString(id);
                               })
                               .filter(Boolean)
                               .slice(0, MAX_TAG_PILLS)
                           : [];
-                        var optIcon = safeString(opt.icon);
-                        var isExclusive = Boolean(opt.exclusive);
-                        var ruleChips = [];
+                        const optIcon = safeString(opt.icon);
+                        const isExclusive = Boolean(opt.exclusive);
+                        const ruleChips = [];
                         if (!isMulti) {
                           ruleChips.push(
                             hSpan({ className: "cms-stat-pill", key: "weight" }, weightText)
@@ -5355,7 +5346,7 @@
                             )
                           );
                         }
-                        optCategoryIds.forEach(function (catId, cIdx) {
+                        optCategoryIds.forEach((catId, cIdx) => {
                           ruleChips.push(
                             hSpan(
                               { className: "cms-stat-pill", key: "cat-" + cIdx },
@@ -5379,7 +5370,7 @@
                             )
                           );
                         }
-                        var optionBody = hDiv(
+                        const optionBody = hDiv(
                           "cms-quiz-option-body",
                           h(
                             "strong",
@@ -5461,16 +5452,16 @@
   // 8. SocialFeedPreview (assets/data/social-feed.json)
   // =========================================================================
 
-  var SocialFeedPreview = createPreviewClass({
+  const SocialFeedPreview = createPreviewClass({
     subscribeCatalog: true,
 
     render: function () {
-      var data = resolveEntryData(this.props);
-      var getAsset = this.props && this.props.getAsset;
+      const data = resolveEntryData(this.props);
+      const getAsset = this.props && this.props.getAsset;
 
-      var posts = Array.isArray(data.posts)
+      const posts = Array.isArray(data.posts)
         ? data.posts
-            .filter(function (p) {
+            .filter((p) => {
               return p && typeof p === "object";
             })
             .slice(0, MAX_SOCIAL_POSTS)
@@ -5489,31 +5480,31 @@
             posts.length > 0
               ? hDiv(
                   "cms-social-grid",
-                  posts.map(function (post, idx) {
-                    var imgUrl = resolveAssetUrl(getAsset, post.image);
-                    var caption = safeString(post.caption, "");
-                    var handle = safeString(post.handle, "@yallternativeliving");
-                    var prodId = safeString(post.productId, "");
-                    var linkedProd = prodId ? resolveProductById(prodId) : null;
-                    var catalogProdName =
-                      linkedProd && typeof linkedProd.name === "string" && linkedProd.name.trim()
+                  posts.map((post, idx) => {
+                    const imgUrl = resolveAssetUrl(getAsset, post.image);
+                    const caption = safeString(post.caption, "");
+                    const handle = safeString(post.handle, "@yallternativeliving");
+                    const prodId = safeString(post.productId, "");
+                    const linkedProd = prodId ? resolveProductById(prodId) : null;
+                    const catalogProdName =
+                      typeof linkedProd?.name === "string" && linkedProd.name.trim()
                         ? linkedProd.name.trim()
                         : "";
-                    var prodDisplayName = safeString(post.productName, "") || catalogProdName;
-                    var prodName = prodDisplayName || prodId;
-                    var rawUrl = safeString(post.url, "");
-                    var postLink =
-                      sharedUtils && typeof sharedUtils.instagramPermalink === "function"
+                    const prodDisplayName = safeString(post.productName, "") || catalogProdName;
+                    const prodName = prodDisplayName || prodId;
+                    const rawUrl = safeString(post.url, "");
+                    const postLink =
+                      typeof sharedUtils?.instagramPermalink === "function"
                         ? sharedUtils.instagramPermalink(rawUrl)
                         : "";
-                    var hasInvalidUrl = Boolean(rawUrl && !postLink);
-                    var isReel = Boolean(
+                    const hasInvalidUrl = Boolean(rawUrl && !postLink);
+                    const isReel = Boolean(
                       post.isReel ||
                       post.mediaType === "VIDEO" ||
                       (postLink && /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(postLink))
                     );
-                    var badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
-                    var badgeNode = postLink
+                    const badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
+                    const badgeNode = postLink
                       ? hDiv(
                           {
                             className: "cms-social-badge",
@@ -5555,7 +5546,7 @@
                         )
                       : null;
 
-                    var actionLinkNode = null;
+                    let actionLinkNode = null;
                     if (postLink) {
                       actionLinkNode = h(
                         "a",
@@ -5578,16 +5569,16 @@
                       );
                     }
 
-                    var invalidUrlNotice = hasInvalidUrl
+                    const invalidUrlNotice = hasInvalidUrl
                       ? hDiv(
                           { className: "cms-social-url-warning", role: "alert" },
                           "Invalid Instagram link: storefront hides the badge and View Post link. Use an https://instagram.com /p/, /reel/, or /tv/ URL, or leave blank."
                         )
                       : null;
 
-                    var customImageAlt = safeString(post.imageAlt, "");
-                    var fallbackAltText = safeString(post.altText, "");
-                    var imgAlt =
+                    const customImageAlt = safeString(post.imageAlt, "");
+                    const fallbackAltText = safeString(post.altText, "");
+                    const imgAlt =
                       customImageAlt ||
                       fallbackAltText ||
                       (caption
@@ -5632,7 +5623,7 @@
   // Registration & Exports
   // =========================================================================
 
-  var ALL_PREVIEWS = {
+  const ALL_PREVIEWS = {
     products: ProductPreview,
     journal: JournalPreview,
     storeConfig: StoreConfigPreview,
@@ -5644,36 +5635,36 @@
   };
 
   if (root.CMS && typeof root.CMS.registerPreviewTemplate === "function") {
-    Object.keys(ALL_PREVIEWS).forEach(function (name) {
+    Object.keys(ALL_PREVIEWS).forEach((name) => {
       root.CMS.registerPreviewTemplate(name, ALL_PREVIEWS[name]);
     });
   }
 
   root.YL_CMS_PREVIEWS = Object.assign({}, ALL_PREVIEWS, {
-    setCatalogData: setCatalogData,
-    resetCatalogData: resetCatalogData,
-    sanitizeImageUrl: sanitizeImageUrl,
-    sanitizeLinkUrl: sanitizeLinkUrl
+    setCatalogData,
+    resetCatalogData,
+    sanitizeImageUrl,
+    sanitizeLinkUrl
   });
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
-      ProductPreview: ProductPreview,
-      JournalPreview: JournalPreview,
-      StoreConfigPreview: StoreConfigPreview,
-      EventsPreview: EventsPreview,
-      ReviewsPreview: ReviewsPreview,
-      ContentPreview: ContentPreview,
-      QuizPreview: QuizPreview,
-      SocialFeedPreview: SocialFeedPreview,
-      ALL_PREVIEWS: ALL_PREVIEWS,
-      CATEGORY_MAP: CATEGORY_MAP,
-      TAG_MAP: TAG_MAP,
-      SEARCH_CHIP_ICON_SPECS: SEARCH_CHIP_ICON_SPECS,
-      sanitizeImageUrl: sanitizeImageUrl,
-      sanitizeLinkUrl: sanitizeLinkUrl,
-      setCatalogData: setCatalogData,
-      resetCatalogData: resetCatalogData
+      ProductPreview,
+      JournalPreview,
+      StoreConfigPreview,
+      EventsPreview,
+      ReviewsPreview,
+      ContentPreview,
+      QuizPreview,
+      SocialFeedPreview,
+      ALL_PREVIEWS,
+      CATEGORY_MAP,
+      TAG_MAP,
+      SEARCH_CHIP_ICON_SPECS,
+      sanitizeImageUrl,
+      sanitizeLinkUrl,
+      setCatalogData,
+      resetCatalogData
     };
   }
 })();

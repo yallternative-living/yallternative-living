@@ -37,14 +37,14 @@
 (function () {
   "use strict";
 
-  var GROUP_LABEL = "Sections";
-  var ISOLATE = /[⁨⁩]/g; // Sveltia wraps interpolated names in FSI/PDI marks
-  var REVIEW_PROMPT_TEXT =
+  const GROUP_LABEL = "Sections";
+  const ISOLATE = /[⁨⁩]/g; // Sveltia wraps interpolated names in FSI/PDI marks
+  const REVIEW_PROMPT_TEXT =
     "Your changes have been saved as a draft. Send the entry for review so someone can look at it and publish it?";
-  var REVIEW_PROMPT_REPLACEMENT =
+  const REVIEW_PROMPT_REPLACEMENT =
     "Saved! Changes wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' to push live right away.";
-  var PRE_SAVE_BLOCKED_PREFIX = "Save blocked — ";
-  var adminSession = (function () {
+  const PRE_SAVE_BLOCKED_PREFIX = "Save blocked — ";
+  const adminSession = (() => {
     if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
       return window.YL_ADMIN_SESSION;
     }
@@ -57,33 +57,33 @@
     }
     return null;
   })();
-  var AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
-  var DEFAULT_REPO = "yallternative-living/yallternative-living";
-  var DEFAULT_BRANCH = "main";
-  var PUBLISH_WORKFLOW_FILE = "cms-publish.yml";
-  var PUBLISH_NOW_EVENT = "cms-publish-now";
-  var EDIT_SAVED_EVENT = "cms-edit-saved";
-  var GITHUB_API_DEFAULT = "https://api.github.com";
-  var PRODUCTION_HOSTS = ["yallternativeliving.com", "www.yallternativeliving.com"];
-  var IDLE_POLL_MS = 45000;
-  var ACTIVE_POLL_MS = 15000;
-  var SUCCESS_BANNER_MS = 15000;
-  var AUTO_DISPATCH_DELAY_MS = 10000;
-  var DISPATCH_TIMEOUT_MS = 6 * 60 * 1000;
-  var FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
-  var WAITING_STATUS_MESSAGE =
+  const AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
+  const DEFAULT_REPO = "yallternative-living/yallternative-living";
+  const DEFAULT_BRANCH = "main";
+  const PUBLISH_WORKFLOW_FILE = "cms-publish.yml";
+  const PUBLISH_NOW_EVENT = "cms-publish-now";
+  const EDIT_SAVED_EVENT = "cms-edit-saved";
+  const GITHUB_API_DEFAULT = "https://api.github.com";
+  const PRODUCTION_HOSTS = ["yallternativeliving.com", "www.yallternativeliving.com"];
+  const IDLE_POLL_MS = 45000;
+  const ACTIVE_POLL_MS = 15000;
+  const SUCCESS_BANNER_MS = 15000;
+  const AUTO_DISPATCH_DELAY_MS = 10000;
+  const DISPATCH_TIMEOUT_MS = 6 * 60 * 1000;
+  const FAILED_RUN_WINDOW_MS = 24 * 60 * 60 * 1000;
+  const WAITING_STATUS_MESSAGE =
     "Waiting 3 min to batch saved edits — tap Publish Now to publish right away.";
-  var DEFAULT_FAILED_PUBLISH_MESSAGE =
+  const DEFAULT_FAILED_PUBLISH_MESSAGE =
     "Automated site check stopped this publish. Open View details to see the log, then fix and save again.";
-  var EXPIRED_SESSION_MESSAGE =
+  const EXPIRED_SESSION_MESSAGE =
     "Your GitHub sign-in expired. Click Session expired to sign in again.";
 
-  var SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL =
+  const SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL =
     "Edit products, journal posts, markets, reviews, and site settings.";
-  var SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL =
+  const SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL =
     "Edit products, markets, reviews, and site settings.";
 
-  var TOOLTIP_BY_LABEL = {
+  const TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
     "Shop & Pages": SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL,
     "Photos & Media": "Upload, browse, or remove product and page photos.",
@@ -106,16 +106,16 @@
     Administration: "Rarely touched settings like Social Feed Backup."
   };
 
-  var labels = {};
-  var repoSlug = DEFAULT_REPO;
+  const labels = {};
+  let repoSlug = DEFAULT_REPO;
   /* site.enableJournal from content.json. While the Journal is switched off
      (section 6 -> Switches & branding), its sidebar entry is hidden so
      the list shows only what is live; nothing is deleted -- turning the
      switch back on brings the entry back on the next load. `null` until the
      file has been read, which leaves the entry visible. */
-  var journalEnabled = null;
+  let journalEnabled = null;
 
-  var JARGON_REPLACEMENTS = {
+  const JARGON_REPLACEMENTS = {
     "Edit Slug": "Edit Web Address",
     "Edit slug": "Edit web address",
     Slug: "Web Address",
@@ -141,15 +141,15 @@
     "You can generate a token on the": "Need a backup key? Create one on your"
   };
 
-  var NAV_JARGON_REPLACEMENTS = {
+  const NAV_JARGON_REPLACEMENTS = {
     Assets: "Photos & Media",
     Contents: "Shop & Pages"
   };
 
   function replaceJargonInText(rawText, options) {
     if (!rawText || typeof rawText !== "string") return rawText;
-    var clean = rawText.replace(ISOLATE, "").trim();
-    var map = Object.hasOwn(JARGON_REPLACEMENTS, clean)
+    const clean = rawText.replace(ISOLATE, "").trim();
+    const map = Object.hasOwn(JARGON_REPLACEMENTS, clean)
       ? JARGON_REPLACEMENTS
       : (!options || options.allowNav !== false) && Object.hasOwn(NAV_JARGON_REPLACEMENTS, clean)
         ? NAV_JARGON_REPLACEMENTS
@@ -170,14 +170,14 @@
    * never touched.
    */
   function dismissSendForReviewDialog(root) {
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return false;
-    var dialogs = scope.querySelectorAll('dialog, [role="alertdialog"], [role="dialog"]');
-    var dismissed = false;
-    for (var i = 0; i < dialogs.length; i++) {
-      var dlg = dialogs[i];
-      var isNativeDialog = dlg.tagName && dlg.tagName.toUpperCase() === "DIALOG";
-      var isOpen = isNativeDialog
+    const dialogs = scope.querySelectorAll('dialog, [role="alertdialog"], [role="dialog"]');
+    let dismissed = false;
+    for (let i = 0; i < dialogs.length; i++) {
+      const dlg = dialogs[i];
+      const isNativeDialog = dlg.tagName && dlg.tagName.toUpperCase() === "DIALOG";
+      const isOpen = isNativeDialog
         ? Boolean(dlg.open || dlg.hasAttribute("open"))
         : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
       if (!isOpen) {
@@ -189,18 +189,15 @@
         }
         continue;
       }
-      var text = (dlg.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
-      if (
-        text.indexOf(REVIEW_PROMPT_TEXT) === -1 &&
-        text.indexOf(REVIEW_PROMPT_REPLACEMENT) === -1
-      ) {
+      const text = (dlg.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+      if (!text.includes(REVIEW_PROMPT_TEXT) && !text.includes(REVIEW_PROMPT_REPLACEMENT)) {
         continue;
       }
       if (dlg.dataset && dlg.dataset.ylReviewDismissed === "1") continue;
-      var buttons = dlg.querySelectorAll("button");
-      var cancelBtn = null;
-      for (var b = 0; b < buttons.length; b++) {
-        var btnText = (buttons[b].textContent || "").replace(ISOLATE, "").trim();
+      const buttons = dlg.querySelectorAll("button");
+      let cancelBtn = null;
+      for (let b = 0; b < buttons.length; b++) {
+        const btnText = (buttons[b].textContent || "").replace(ISOLATE, "").trim();
         if (btnText === "Later") {
           cancelBtn = buttons[b];
           break;
@@ -255,15 +252,15 @@
 
   function isElementInsideOpenDialog(el) {
     if (!el || typeof el.closest !== "function") return false;
-    var dlg = el.closest('dialog, [role="alertdialog"], [role="dialog"]');
+    const dlg = el.closest('dialog, [role="alertdialog"], [role="dialog"]');
     if (!dlg) return false;
-    var isNativeDialog = dlg.tagName && String(dlg.tagName).toUpperCase() === "DIALOG";
+    const isNativeDialog = dlg.tagName && String(dlg.tagName).toUpperCase() === "DIALOG";
     if (isNativeDialog) {
       return Boolean(
         dlg.open || (typeof dlg.hasAttribute === "function" && dlg.hasAttribute("open"))
       );
     }
-    var ariaHidden =
+    const ariaHidden =
       typeof dlg.getAttribute === "function" ? dlg.getAttribute("aria-hidden") : null;
     return ariaHidden !== "true" && dlg.hidden !== true;
   }
@@ -304,8 +301,8 @@
 
   function captureBannerReturnFocus(banner, state, docFallback) {
     if (!state) return null;
-    var doc = resolveBannerDocument(banner, docFallback);
-    var activeEl = doc ? doc.activeElement : null;
+    const doc = resolveBannerDocument(banner, docFallback);
+    const activeEl = doc ? doc.activeElement : null;
     if (isRestorableFocusTarget(activeEl, banner, doc)) {
       state.returnFocusEl = activeEl;
       return activeEl;
@@ -323,7 +320,7 @@
 
   function tryFocusElement(el, doc) {
     if (!el || typeof el.focus !== "function") return false;
-    var isRealDomNode = typeof Node !== "undefined" && el instanceof Node;
+    const isRealDomNode = typeof Node !== "undefined" && el instanceof Node;
     try {
       el.focus({ preventScroll: true });
       if (
@@ -360,18 +357,18 @@
   }
 
   function restoreValidationBannerFocus(banner, candidateEl, docFallback) {
-    var doc = resolveBannerDocument(banner, docFallback);
+    const doc = resolveBannerDocument(banner, docFallback);
     if (isRestorableFocusTarget(candidateEl, banner, doc)) {
       if (tryFocusElement(candidateEl, doc)) return candidateEl;
     }
     if (!doc) return null;
 
-    var saveBtn = findEditorSaveButton(doc);
+    const saveBtn = findEditorSaveButton(doc);
     if (isRestorableFocusTarget(saveBtn, banner, doc)) {
       if (tryFocusElement(saveBtn, doc)) return saveBtn;
     }
 
-    var publishBtn =
+    const publishBtn =
       (typeof doc.getElementById === "function" ? doc.getElementById("publish-now-btn") : null) ||
       (typeof doc.querySelector === "function" ? doc.querySelector("#publish-now-btn") : null);
     if (isRestorableFocusTarget(publishBtn, banner, doc)) {
@@ -379,20 +376,20 @@
     }
 
     if (typeof doc.querySelectorAll === "function") {
-      var fields = doc.querySelectorAll(
+      const fields = doc.querySelectorAll(
         'input:not([type="hidden"]), textarea, select, [contenteditable="true"]'
       );
-      for (var i = 0; i < fields.length; i++) {
-        var field = fields[i];
+      for (let i = 0; i < fields.length; i++) {
+        const field = fields[i];
         if (isFallbackExcludedContainer(field)) continue;
         if (isRestorableFocusTarget(field, banner, doc)) {
           if (tryFocusElement(field, doc)) return field;
         }
       }
 
-      var headings = doc.querySelectorAll("h1, h2");
-      for (var h = 0; h < headings.length; h++) {
-        var heading = headings[h];
+      const headings = doc.querySelectorAll("h1, h2");
+      for (let h = 0; h < headings.length; h++) {
+        const heading = headings[h];
         if (isFallbackExcludedContainer(heading)) continue;
         if (!isRestorableFocusTarget(heading, banner, doc)) continue;
         if (
@@ -408,7 +405,7 @@
     return null;
   }
 
-  var postDismissFocusGuardCleanup = null;
+  let postDismissFocusGuardCleanup = null;
 
   function armPostDismissBannerFocusGuard(banner) {
     if (typeof postDismissFocusGuardCleanup === "function") {
@@ -422,7 +419,7 @@
     ) {
       return;
     }
-    var timer = null;
+    let timer = null;
     function disarm() {
       if (timer !== null && typeof clearTimeout === "function") {
         clearTimeout(timer);
@@ -436,7 +433,7 @@
       }
     }
     function onFocusIn(event) {
-      var target = event && event.target;
+      const target = event && event.target;
       if (!preSaveBannerState.active || banner.hidden) {
         disarm();
         return;
@@ -470,15 +467,15 @@
    * save errors are never suppressed.
    */
   function dismissPreSaveErrorDialog(root) {
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return false;
-    var dialogs = scope.querySelectorAll('dialog, [role="alertdialog"], [role="dialog"]');
-    var dismissed = false;
-    var hasOpenDialog = false;
-    for (var i = 0; i < dialogs.length; i++) {
-      var dlg = dialogs[i];
-      var isNativeDialog = dlg.tagName && dlg.tagName.toUpperCase() === "DIALOG";
-      var isOpen = isNativeDialog
+    const dialogs = scope.querySelectorAll('dialog, [role="alertdialog"], [role="dialog"]');
+    let dismissed = false;
+    let hasOpenDialog = false;
+    for (let i = 0; i < dialogs.length; i++) {
+      const dlg = dialogs[i];
+      const isNativeDialog = dlg.tagName && dlg.tagName.toUpperCase() === "DIALOG";
+      const isOpen = isNativeDialog
         ? Boolean(dlg.open || dlg.hasAttribute("open"))
         : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
       if (!isOpen) {
@@ -493,13 +490,13 @@
       hasOpenDialog = true;
       if (!preSaveBannerState.suppressErrorDialog) continue;
       if (dlg.id === "unsaved-guard-dialog") continue;
-      var text = (dlg.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
-      if (text.indexOf(PRE_SAVE_BLOCKED_PREFIX) === -1) continue;
+      const text = (dlg.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+      if (!text.includes(PRE_SAVE_BLOCKED_PREFIX)) continue;
       if (dlg.dataset && dlg.dataset.ylPreSaveErrorDismissed === "1") continue;
-      var buttons = dlg.querySelectorAll("button");
-      var okBtn = null;
-      for (var b = 0; b < buttons.length; b++) {
-        var btnText = (buttons[b].textContent || "")
+      const buttons = dlg.querySelectorAll("button");
+      let okBtn = null;
+      for (let b = 0; b < buttons.length; b++) {
+        const btnText = (buttons[b].textContent || "")
           .replace(ISOLATE, "")
           .replace(/\s+/g, " ")
           .trim();
@@ -515,7 +512,7 @@
       preSaveBannerState.pendingBannerFocus = true;
       okBtn.click();
       dismissed = true;
-      var stillOpenAfterClick = isNativeDialog
+      const stillOpenAfterClick = isNativeDialog
         ? Boolean(dlg.open || dlg.hasAttribute("open"))
         : dlg.getAttribute("aria-hidden") !== "true" && dlg.hidden !== true;
       if (!stillOpenAfterClick) {
@@ -523,7 +520,7 @@
       }
     }
     if (dismissed || (preSaveBannerState.pendingBannerFocus && !hasOpenDialog)) {
-      var banner =
+      const banner =
         (typeof scope.getElementById === "function"
           ? scope.getElementById("cms-validation-banner")
           : null) ||
@@ -540,7 +537,7 @@
           armPostDismissBannerFocusGuard(banner);
         }
         if (!hasOpenDialog && typeof requestAnimationFrame === "function") {
-          requestAnimationFrame(function () {
+          requestAnimationFrame(() => {
             if (preSaveBannerState.active && !banner.hidden) {
               focusValidationBanner(banner);
             }
@@ -561,27 +558,25 @@
   }
 
   function applyHelpfulTooltips(root, options) {
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
-    var enabled =
-      options && typeof options.journalEnabled === "boolean"
-        ? options.journalEnabled
-        : journalEnabled;
-    var controls = scope.querySelectorAll(
+    const enabled =
+      typeof options?.journalEnabled === "boolean" ? options.journalEnabled : journalEnabled;
+    const controls = scope.querySelectorAll(
       'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
     );
-    var applied = 0;
-    for (var i = 0; i < controls.length; i++) {
-      var el = controls[i];
+    let applied = 0;
+    for (let i = 0; i < controls.length; i++) {
+      const el = controls[i];
       if (el.id === "fulfillment-toggle" || el.id === "publish-now-btn") continue;
-      var rawLabel = (el.getAttribute("aria-label") || el.textContent || "")
+      const rawLabel = (el.getAttribute("aria-label") || el.textContent || "")
         .replace(ISOLATE, "")
         .replace(/\s+/g, " ")
         .trim();
       if (!rawLabel || !Object.prototype.hasOwnProperty.call(TOOLTIP_BY_LABEL, rawLabel)) continue;
-      var tip = resolveTooltipForLabel(rawLabel, enabled);
-      var existing = el.getAttribute("title");
-      var isManagedShopAndPagesTip =
+      const tip = resolveTooltipForLabel(rawLabel, enabled);
+      const existing = el.getAttribute("title");
+      const isManagedShopAndPagesTip =
         rawLabel === "Shop & Pages" &&
         (existing === SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL ||
           existing === SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL);
@@ -600,35 +595,35 @@
   }
 
   function parseRepoConfig(text) {
-    var result = { repo: DEFAULT_REPO, branch: DEFAULT_BRANCH };
+    const result = { repo: DEFAULT_REPO, branch: DEFAULT_BRANCH };
     if (typeof text !== "string" || !text) return result;
-    var repoMatch = text.match(/^\s{2}repo:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\s*$/m);
-    if (repoMatch && repoMatch[1] && repoMatch[1].indexOf("..") === -1) {
+    const repoMatch = text.match(/^\s{2}repo:\s*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\s*$/m);
+    if (repoMatch && repoMatch[1] && !repoMatch[1].includes("..")) {
       result.repo = repoMatch[1];
     }
-    var branchMatch = text.match(/^\s{2}branch:\s*([A-Za-z0-9_./-]+)\s*$/m);
-    if (branchMatch && branchMatch[1] && branchMatch[1].indexOf("..") === -1) {
+    const branchMatch = text.match(/^\s{2}branch:\s*([A-Za-z0-9_./-]+)\s*$/m);
+    if (branchMatch && branchMatch[1] && !branchMatch[1].includes("..")) {
       result.branch = branchMatch[1];
     }
     return result;
   }
 
   function isProductionHost(win) {
-    var w = win || (typeof window !== "undefined" ? window : null);
-    var host =
+    const w = win || (typeof window !== "undefined" ? window : null);
+    const host =
       w && w.location && typeof w.location.hostname === "string" ? w.location.hostname : "";
-    return PRODUCTION_HOSTS.indexOf(host) !== -1;
+    return PRODUCTION_HOSTS.includes(host);
   }
 
   function isLocalhost(win) {
-    var w = win || (typeof window !== "undefined" ? window : null);
-    var host =
+    const w = win || (typeof window !== "undefined" ? window : null);
+    const host =
       w && w.location && typeof w.location.hostname === "string" ? w.location.hostname : "";
     return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
   }
 
   function canUseGitHubApi(win) {
-    var w = win || (typeof window !== "undefined" ? window : null);
+    const w = win || (typeof window !== "undefined" ? window : null);
     if (!w) return false;
     if (
       isLocalhost(w) &&
@@ -637,17 +632,17 @@
     ) {
       return true;
     }
-    var isAutomated = Boolean(w.navigator && w.navigator.webdriver === true);
+    const isAutomated = Boolean(w.navigator && w.navigator.webdriver === true);
     return isProductionHost(w) && !isAutomated;
   }
 
   function resolveGitHubApiBase(win) {
-    var w = win || (typeof window !== "undefined" ? window : null);
+    const w = win || (typeof window !== "undefined" ? window : null);
     /* Red-team: never allow a global override to redirect GitHub Bearer tokens
        off api.github.com on production hosts -- only allow loopback test mocks
        on localhost. */
     if (w && isLocalhost(w) && typeof w.__YL_GITHUB_API_BASE__ === "string") {
-      var override = w.__YL_GITHUB_API_BASE__.trim();
+      const override = w.__YL_GITHUB_API_BASE__.trim();
       if (/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:\/|$)/.test(override)) {
         return override.replace(/\/+$/, "");
       }
@@ -661,23 +656,23 @@
 
   function summarizePendingRefs(refs) {
     if (!Array.isArray(refs)) return { count: 0, branches: [] };
-    var branches = [];
-    for (var i = 0; i < refs.length; i++) {
-      var refName = refs[i] && typeof refs[i].ref === "string" ? refs[i].ref : "";
-      if (refName.indexOf("refs/heads/cms/") === 0) {
+    const branches = [];
+    for (let i = 0; i < refs.length; i++) {
+      const refName = refs[i] && typeof refs[i].ref === "string" ? refs[i].ref : "";
+      if (refName.startsWith("refs/heads/cms/")) {
         branches.push(refName.slice("refs/heads/".length));
       }
     }
-    return { count: branches.length, branches: branches };
+    return { count: branches.length, branches };
   }
 
   function fingerprintPendingRefs(refs) {
     if (!Array.isArray(refs)) return "";
-    var entries = [];
-    for (var i = 0; i < refs.length; i++) {
-      var refName = refs[i] && typeof refs[i].ref === "string" ? refs[i].ref : "";
-      if (refName.indexOf("refs/heads/cms/") !== 0) continue;
-      var sha =
+    const entries = [];
+    for (let i = 0; i < refs.length; i++) {
+      const refName = refs[i] && typeof refs[i].ref === "string" ? refs[i].ref : "";
+      if (!refName.startsWith("refs/heads/cms/")) continue;
+      const sha =
         refs[i].object && typeof refs[i].object.sha === "string" ? refs[i].object.sha.trim() : "";
       entries.push(refName.slice("refs/heads/".length) + "@" + sha);
     }
@@ -705,7 +700,7 @@
 
   function isImmediatePublishRun(run) {
     if (!run || typeof run !== "object") return false;
-    var label = String(run.display_title || "") + " " + String(run.name || "");
+    const label = String(run.display_title || "") + " " + String(run.name || "");
     return /\bimmediate\b|cms-publish-now/i.test(label);
   }
 
@@ -718,14 +713,14 @@
       return "publishing";
     }
     if (Array.isArray(jobs) && jobs.length > 0) {
-      var debounceActive = false;
-      for (var i = 0; i < jobs.length; i++) {
-        var job = jobs[i];
+      let debounceActive = false;
+      for (let i = 0; i < jobs.length; i++) {
+        const job = jobs[i];
         if (!job) continue;
-        var name = String(job.name || "");
-        var status = String(job.status || "");
-        var isDebounce = /debounce/i.test(name);
-        var isPublish = !isDebounce && /batch|publish/i.test(name);
+        const name = String(job.name || "");
+        const status = String(job.status || "");
+        const isDebounce = /debounce/i.test(name);
+        const isPublish = !isDebounce && /batch|publish/i.test(name);
         if (isPublish && (status === "in_progress" || status === "completed")) {
           return "publishing";
         }
@@ -739,17 +734,17 @@
   }
 
   function formatCmsBranchLabel(rawBranch) {
-    var clean = String(rawBranch || "")
+    const clean = String(rawBranch || "")
       .trim()
       .replace(/^origin\//, "")
       .replace(/^cms\//, "");
     if (!clean) return "";
-    var parts = clean.split("/");
+    const parts = clean.split("/");
     return parts[parts.length - 1] || clean;
   }
 
   function truncateText(text, maxLen) {
-    var s = String(text || "")
+    const s = String(text || "")
       .replace(/\s+/g, " ")
       .trim();
     if (s.length <= maxLen) return s;
@@ -758,30 +753,30 @@
 
   function parsePublishAnnotations(annotations) {
     if (!Array.isArray(annotations) || !annotations.length) return "";
-    var failures = [];
-    for (var i = 0; i < annotations.length; i++) {
-      var ann = annotations[i];
+    const failures = [];
+    for (let i = 0; i < annotations.length; i++) {
+      const ann = annotations[i];
       if (!ann || typeof ann.message !== "string" || !ann.message.trim()) continue;
       if (ann.annotation_level === "failure") failures.push(ann);
     }
     if (!failures.length) {
-      for (var j = 0; j < annotations.length; j++) {
-        var anyAnn = annotations[j];
-        if (anyAnn && typeof anyAnn.message === "string" && anyAnn.message.trim()) {
+      for (let j = 0; j < annotations.length; j++) {
+        const anyAnn = annotations[j];
+        if (typeof anyAnn?.message === "string" && anyAnn.message.trim()) {
           failures.push(anyAnn);
         }
       }
     }
     if (!failures.length) return "";
 
-    var specific = [];
-    var batchFailures = [];
-    var summaryAnn = null;
-    var other = [];
-    for (var k = 0; k < failures.length; k++) {
-      var item = failures[k];
-      var title = String(item.title || "").trim();
-      var msg = String(item.message || "")
+    const specific = [];
+    const batchFailures = [];
+    let summaryAnn = null;
+    const other = [];
+    for (let k = 0; k < failures.length; k++) {
+      const item = failures[k];
+      const title = String(item.title || "").trim();
+      const msg = String(item.message || "")
         .replace(/\s+/g, " ")
         .trim();
       if (/^Process completed with exit code \d+\.?$/i.test(msg)) continue;
@@ -796,7 +791,7 @@
       }
     }
 
-    var POST_MERGE_GATE_GUIDANCE = {
+    const POST_MERGE_GATE_GUIDANCE = {
       "text-layout gate": {
         label: "text layout check",
         fix: "Shorten or adjust the wording and save again."
@@ -823,28 +818,28 @@
     }
 
     function formatSpecificBranchAnnotation(ann) {
-      var title = String(ann.title || "").trim();
-      var msg = String(ann.message || "")
+      const title = String(ann.title || "").trim();
+      const msg = String(ann.message || "")
         .replace(/\s+/g, " ")
         .trim();
-      var branchMatch = msg.match(/^(\S+)\s+was NOT merged\b/i);
-      var entry = branchMatch ? formatCmsBranchLabel(branchMatch[1]) : "";
-      var subject = entry ? 'Publish stopped for "' + entry + '"' : "Publish stopped";
+      const branchMatch = msg.match(/^(\S+)\s+was NOT merged\b/i);
+      const entry = branchMatch ? formatCmsBranchLabel(branchMatch[1]) : "";
+      const subject = entry ? 'Publish stopped for "' + entry + '"' : "Publish stopped";
 
       if (title === "CMS branch failed content QA") {
-        var qaMatch = msg.match(/content QA failed \((.+?)\)\.\s*Other valid CMS branches/i);
-        var reason = qaMatch ? qaMatch[1] : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
+        const qaMatch = msg.match(/content QA failed \((.+?)\)\.\s*Other valid CMS branches/i);
+        const reason = qaMatch ? qaMatch[1] : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
         return (
           subject + ": " + truncateText(cleanGateReason(reason), 200) + ". Fix it and save again."
         );
       }
-      var postMergeMatch = title.match(/^CMS branch failed (.+)$/i);
+      const postMergeMatch = title.match(/^CMS branch failed (.+)$/i);
       if (postMergeMatch) {
-        var gateKey = postMergeMatch[1].trim().toLowerCase();
-        var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
+        const gateKey = postMergeMatch[1].trim().toLowerCase();
+        const gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
         if (gateInfo) {
-          var detailMatch = msg.match(/failed \((.+?)\)\.\s*Other valid CMS branches/i);
-          var gateReason = detailMatch
+          const detailMatch = msg.match(/failed \((.+?)\)\.\s*Other valid CMS branches/i);
+          const gateReason = detailMatch
             ? detailMatch[1]
             : msg.replace(/^\S+\s+was NOT merged:\s*/i, "");
           return (
@@ -877,23 +872,23 @@
     }
 
     function formatBatchFailureAnnotation(ann) {
-      var title = String(ann.title || "").trim();
-      var msg = String(ann.message || "")
+      const title = String(ann.title || "").trim();
+      const msg = String(ann.message || "")
         .replace(/\s+/g, " ")
         .trim();
-      var gateMatch = title.match(/^CMS batch failed (.+)$/i);
-      var gateKey = gateMatch ? gateMatch[1].trim().toLowerCase() : "";
-      var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey] || {
+      const gateMatch = title.match(/^CMS batch failed (.+)$/i);
+      const gateKey = gateMatch ? gateMatch[1].trim().toLowerCase() : "";
+      const gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey] || {
         label: gateKey || "automated site check",
         fix: "Fix the affected drafts and save again."
       };
-      var detailMatch = msg.match(/failed \((.+?)\)\./i);
-      var reason = detailMatch ? cleanGateReason(detailMatch[1]) : cleanGateReason(msg);
-      var branchesMatch = msg.match(/\bBranches:\s*([^.]+)\.?$/i);
-      var names = branchesMatch
+      const detailMatch = msg.match(/failed \((.+?)\)\./i);
+      const reason = detailMatch ? cleanGateReason(detailMatch[1]) : cleanGateReason(msg);
+      const branchesMatch = msg.match(/\bBranches:\s*([^.]+)\.?$/i);
+      const names = branchesMatch
         ? branchesMatch[1].trim().split(/\s+/).map(formatCmsBranchLabel).filter(Boolean)
         : [];
-      var subject = names.length
+      const subject = names.length
         ? 'Publish stopped for "' + names.join('", "') + '"'
         : "Publish stopped";
       return (
@@ -907,12 +902,12 @@
     }
 
     function formatDirectGateAnnotation(ann) {
-      var title = String(ann.title || "").trim();
-      var msg = cleanGateReason(ann.message);
-      var directMatch = title.match(/^(.+?)\s+failed$/i);
+      const title = String(ann.title || "").trim();
+      const msg = cleanGateReason(ann.message);
+      const directMatch = title.match(/^(.+?)\s+failed$/i);
       if (directMatch) {
-        var gateKey = directMatch[1].trim().toLowerCase();
-        var gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
+        const gateKey = directMatch[1].trim().toLowerCase();
+        const gateInfo = POST_MERGE_GATE_GUIDANCE[gateKey];
         if (gateInfo) {
           return (
             "Publish stopped: " +
@@ -924,12 +919,12 @@
           );
         }
       }
-      var otherMsg = truncateText(msg, 200);
+      const otherMsg = truncateText(msg, 200);
       return title ? title + ": " + otherMsg : otherMsg;
     }
 
     if (specific.length > 0) {
-      var primary = formatSpecificBranchAnnotation(specific[0]);
+      const primary = formatSpecificBranchAnnotation(specific[0]);
       if (specific.length > 1) {
         return primary + " (+ " + (specific.length - 1) + " more)";
       }
@@ -945,12 +940,12 @@
     }
 
     if (summaryAnn) {
-      var sumMsg = String(summaryAnn.message || "")
+      const sumMsg = String(summaryAnn.message || "")
         .replace(/\s+/g, " ")
         .trim();
-      var listMatch = sumMsg.match(/^Not merged:\s*([^.]+)\./i);
+      const listMatch = sumMsg.match(/^Not merged:\s*([^.]+)\./i);
       if (listMatch && listMatch[1]) {
-        var names = listMatch[1].trim().split(/\s+/).map(formatCmsBranchLabel).filter(Boolean);
+        const names = listMatch[1].trim().split(/\s+/).map(formatCmsBranchLabel).filter(Boolean);
         if (names.length) {
           return (
             'Publish stopped for "' +
@@ -967,7 +962,7 @@
 
   function isBlockingFailedRun(run, nowMs) {
     if (!run || run.status !== "completed") return false;
-    var conclusion = typeof run.conclusion === "string" ? run.conclusion : "";
+    const conclusion = typeof run.conclusion === "string" ? run.conclusion : "";
     if (
       !conclusion ||
       conclusion === "success" ||
@@ -976,17 +971,17 @@
     ) {
       return false;
     }
-    var ts = Date.parse(run.updated_at || run.created_at || "");
+    const ts = Date.parse(run.updated_at || run.created_at || "");
     if (!Number.isFinite(ts)) return false;
-    var now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
+    const now = typeof nowMs === "number" && Number.isFinite(nowMs) ? nowMs : Date.now();
     return now - ts <= FAILED_RUN_WINDOW_MS;
   }
 
   function isSafeGitHubRunUrl(url, repo) {
     if (typeof url !== "string") return false;
-    var cleanRepo = repo || DEFAULT_REPO;
-    var prefix = "https://github.com/" + cleanRepo + "/actions/runs/";
-    if (url.indexOf(prefix) !== 0) return false;
+    const cleanRepo = repo || DEFAULT_REPO;
+    const prefix = "https://github.com/" + cleanRepo + "/actions/runs/";
+    if (!url.startsWith(prefix)) return false;
     return /^\d+$/.test(url.slice(prefix.length));
   }
 
@@ -998,9 +993,9 @@
    * while always running `.github/workflows/cms-publish.yml` from `main`.
    */
   function buildDispatchRequest(apiBase, repo, token, eventType) {
-    var base = String(apiBase || GITHUB_API_DEFAULT).replace(/\/+$/, "");
-    var cleanRepo = repo || DEFAULT_REPO;
-    var cleanEvent = eventType === EDIT_SAVED_EVENT ? EDIT_SAVED_EVENT : PUBLISH_NOW_EVENT;
+    const base = String(apiBase || GITHUB_API_DEFAULT).replace(/\/+$/, "");
+    const cleanRepo = repo || DEFAULT_REPO;
+    const cleanEvent = eventType === EDIT_SAVED_EVENT ? EDIT_SAVED_EVENT : PUBLISH_NOW_EVENT;
     return {
       url: base + "/repos/" + cleanRepo + "/dispatches",
       init: {
@@ -1038,7 +1033,7 @@
   }
 
   function resolvePublishNowViewState(hash) {
-    var h = typeof hash === "string" ? hash.trim() : "";
+    const h = typeof hash === "string" ? hash.trim() : "";
     if (/^#\/workflow(?:\/|$)/.test(h)) return "workflow";
     return resolveCmsViewState(h);
   }
@@ -1055,27 +1050,29 @@
 
   function renameJargon() {
     if (typeof document === "undefined") return;
-    var targets = document.querySelectorAll(
+    const targets = document.querySelectorAll(
       'button, [role="menuitem"], [role="button"], dialog, [role="alertdialog"], [role="dialog"], dialog p, dialog div, [role="alertdialog"] p, [role="alertdialog"] div, [role="alertdialog"] a, [role="dialog"] p, [role="dialog"] div, label, header, h1, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
     );
-    for (var i = 0; i < targets.length; i++) {
-      var el = targets[i];
-      var isNavChrome = Boolean(el.closest && el.closest('nav, [role="toolbar"], header, h1, h2'));
-      var opts = { allowNav: isNavChrome };
-      for (var n = el.firstChild; n; n = n.nextSibling) {
+    for (let i = 0; i < targets.length; i++) {
+      const el = targets[i];
+      const isNavChrome = Boolean(
+        el.closest && el.closest('nav, [role="toolbar"], header, h1, h2')
+      );
+      const opts = { allowNav: isNavChrome };
+      for (let n = el.firstChild; n; n = n.nextSibling) {
         if (n.nodeType === 3 && n.textContent) {
-          var updated = replaceJargonInText(n.textContent, opts);
+          const updated = replaceJargonInText(n.textContent, opts);
           if (updated !== n.textContent) n.textContent = updated;
         }
       }
-      var aria = el.getAttribute("aria-label");
+      const aria = el.getAttribute("aria-label");
       if (aria) {
-        var updatedAria = replaceJargonInText(aria, opts);
+        const updatedAria = replaceJargonInText(aria, opts);
         if (updatedAria !== aria) el.setAttribute("aria-label", updatedAria);
       }
-      var title = el.getAttribute("title");
+      const title = el.getAttribute("title");
       if (title) {
-        var updatedTitle = replaceJargonInText(title, opts);
+        const updatedTitle = replaceJargonInText(title, opts);
         if (updatedTitle !== title) el.setAttribute("title", updatedTitle);
       }
     }
@@ -1084,20 +1081,20 @@
   /* Top-level section labels (2-space "- name:" items under singletons: /
      collections:). Deeper fields are indented further, so they never match. */
   function loadLabels() {
-    var link = document.querySelector('link[rel="cms-config-url"]');
-    var url = (link && link.getAttribute("href")) || "config.yml";
+    const link = document.querySelector('link[rel="cms-config-url"]');
+    const url = (link && link.getAttribute("href")) || "config.yml";
     return fetch(url, { cache: "no-store" })
-      .then(function (r) {
+      .then((r) => {
         return r.ok ? r.text() : "";
       })
-      .then(function (text) {
-        var re = /\n {2}- name: ([\w-]+)\n(?: {4}[^\n]*\n)*? {4}label: "?([^"\n]*?)"?\n/g;
-        var m;
+      .then((text) => {
+        const re = /\n {2}- name: ([\w-]+)\n(?: {4}[^\n]*\n)*? {4}label: "?([^"\n]*?)"?\n/g;
+        let m;
         while ((m = re.exec(text))) labels[m[1]] = m[2];
-        var parsedRepo = parseRepoConfig(text);
+        const parsedRepo = parseRepoConfig(text);
         repoSlug = parsedRepo.repo;
       })
-      .catch(function () {
+      .catch(() => {
         /* no labels: the header keeps Sveltia's wording */
       });
   }
@@ -1105,17 +1102,16 @@
   function loadJournalSwitch() {
     /* content.json sits beside the site, not beside the config, so resolve
        from the page origin -- /admin/ and the preview harness both work. */
-    var url = new URL("/assets/data/content.json", location.href).toString();
+    const url = new URL("/assets/data/content.json", location.href).toString();
     return fetch(url, { cache: "no-store" })
-      .then(function (r) {
+      .then((r) => {
         return r.ok ? r.json() : null;
       })
-      .then(function (data) {
-        var site = data && data.site;
-        journalEnabled =
-          site && typeof site.enableJournal === "boolean" ? site.enableJournal : null;
+      .then((data) => {
+        const site = data && data.site;
+        journalEnabled = typeof site?.enableJournal === "boolean" ? site.enableJournal : null;
       })
-      .catch(function () {
+      .catch(() => {
         journalEnabled = null;
       });
   }
@@ -1128,19 +1124,19 @@
      forced redirect away from Journal is not safe to do here. No-op if a
      future Sveltia changes its markup. */
   function hideJournalWhenOff(root, enabledOverride) {
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
-    var enabled = typeof enabledOverride === "boolean" ? enabledOverride : journalEnabled;
-    var label = labels.journal || "Journal";
-    var options = scope.querySelectorAll(
+    const enabled = typeof enabledOverride === "boolean" ? enabledOverride : journalEnabled;
+    const label = labels.journal || "Journal";
+    const options = scope.querySelectorAll(
       'div[role="treeitem"][data-label], button[role="option"][data-label]'
     );
-    var matched = 0;
-    for (var i = 0; i < options.length; i++) {
-      var opt = options[i];
-      var raw = opt.getAttribute("data-label");
+    let matched = 0;
+    for (let i = 0; i < options.length; i++) {
+      const opt = options[i];
+      const raw = opt.getAttribute("data-label");
       if (!raw || raw.replace(ISOLATE, "").trim() !== label) continue;
-      var item = (typeof opt.closest === "function" && opt.closest(".option")) || opt;
+      const item = (typeof opt.closest === "function" && opt.closest(".option")) || opt;
       if (!item || !item.style) continue;
       matched += 1;
       if (enabled === false) {
@@ -1153,7 +1149,7 @@
   }
 
   function currentSingletonLabel() {
-    var m = /#\/collections\/_singletons\/entries\/([\w-]+)/.exec(location.hash);
+    const m = /#\/collections\/_singletons\/entries\/([\w-]+)/.exec(location.hash);
     return m && labels[m[1]] ? labels[m[1]] : null;
   }
 
@@ -1180,7 +1176,7 @@
    *   Now, and banner stacks clear the bottom tab bar on mobile.
    */
   function resolveCmsViewState(hash) {
-    var h = typeof hash === "string" ? hash.trim() : "";
+    const h = typeof hash === "string" ? hash.trim() : "";
     if (!h || h === "#" || h === "#/" || h === "#fulfillment" || /^#\/collections\/?$/.test(h)) {
       return "home";
     }
@@ -1195,47 +1191,47 @@
 
   function syncFulfillmentLink() {
     if (typeof document === "undefined" || typeof location === "undefined") return;
-    [".fulfillment-link", ".admin-help-link"].forEach(function (selector) {
-      var link = document.querySelector(selector);
+    [".fulfillment-link", ".admin-help-link"].forEach((selector) => {
+      const link = document.querySelector(selector);
       if (!link) return;
-      var state = resolveCmsViewState(location.hash);
+      const state = resolveCmsViewState(location.hash);
       if (link.getAttribute("data-cms-view") !== state) {
         link.setAttribute("data-cms-view", state);
       }
     });
-    var publishView = resolvePublishNowViewState(location.hash);
-    var overlayDock = document.querySelector(".cms-overlay-dock");
+    const publishView = resolvePublishNowViewState(location.hash);
+    const overlayDock = document.querySelector(".cms-overlay-dock");
     if (overlayDock && overlayDock.getAttribute("data-cms-view") !== publishView) {
       overlayDock.setAttribute("data-cms-view", publishView);
     }
-    var publishControl = document.getElementById("publish-now-control");
+    const publishControl = document.getElementById("publish-now-control");
     if (publishControl && publishControl.getAttribute("data-cms-view") !== publishView) {
       publishControl.setAttribute("data-cms-view", publishView);
     }
-    var bannerStack = document.querySelector(".cms-banner-stack");
+    const bannerStack = document.querySelector(".cms-banner-stack");
     if (bannerStack && bannerStack.getAttribute("data-cms-view") !== publishView) {
       bannerStack.setAttribute("data-cms-view", publishView);
     }
   }
 
   function computeKeyboardOffset(win) {
-    var targetWin = win || (typeof window !== "undefined" ? window : null);
+    const targetWin = win || (typeof window !== "undefined" ? window : null);
     if (!targetWin || !targetWin.visualViewport) return 0;
-    var vv = targetWin.visualViewport;
-    var scale = Number(vv.scale);
+    const vv = targetWin.visualViewport;
+    const scale = Number(vv.scale);
     if (Number.isFinite(scale) && scale > 1.05) return 0;
-    var layoutHeight = Number(targetWin.innerHeight);
-    var viewportHeight = Number(vv.height);
-    var offsetTop = Number(vv.offsetTop) || 0;
+    const layoutHeight = Number(targetWin.innerHeight);
+    const viewportHeight = Number(vv.height);
+    const offsetTop = Number(vv.offsetTop) || 0;
     if (!Number.isFinite(layoutHeight) || !Number.isFinite(viewportHeight)) return 0;
-    var inset = Math.round(layoutHeight - viewportHeight - offsetTop);
+    const inset = Math.round(layoutHeight - viewportHeight - offsetTop);
     return inset > 0 ? inset : 0;
   }
 
   function syncKeyboardOffset(win, doc) {
-    var targetWin = win || (typeof window !== "undefined" ? window : null);
-    var targetDoc = doc || (typeof document !== "undefined" ? document : null);
-    var offset = computeKeyboardOffset(targetWin);
+    const targetWin = win || (typeof window !== "undefined" ? window : null);
+    const targetDoc = doc || (typeof document !== "undefined" ? document : null);
+    const offset = computeKeyboardOffset(targetWin);
     if (
       targetDoc &&
       targetDoc.documentElement &&
@@ -1248,8 +1244,8 @@
   }
 
   function initKeyboardOffsetListener(win, doc) {
-    var targetWin = win || (typeof window !== "undefined" ? window : null);
-    var targetDoc = doc || (typeof document !== "undefined" ? document : null);
+    const targetWin = win || (typeof window !== "undefined" ? window : null);
+    const targetDoc = doc || (typeof document !== "undefined" ? document : null);
     syncKeyboardOffset(targetWin, targetDoc);
     if (
       !targetWin ||
@@ -1258,8 +1254,8 @@
     ) {
       return null;
     }
-    var vv = targetWin.visualViewport;
-    var onViewportChange = function () {
+    const vv = targetWin.visualViewport;
+    const onViewportChange = () => {
       syncKeyboardOffset(targetWin, targetDoc);
     };
     vv.addEventListener("resize", onViewportChange);
@@ -1275,7 +1271,7 @@
   /* ========================================================================
      Immediate Publish ("Publish Now") & Auto-Batch Dispatch controller
      ======================================================================== */
-  var publishState = {
+  const publishState = {
     mode: "idle", // "idle" | "ready" | "waiting" | "dispatching" | "publishing" | "success" | "error" | "expired"
     pendingCount: 0,
     pendingFingerprint: "",
@@ -1297,7 +1293,7 @@
   };
 
   function readLastAutoDispatchedFp(storage) {
-    var store = storage;
+    let store = storage;
     if (!store) {
       try {
         store = typeof window !== "undefined" ? window.localStorage : null;
@@ -1314,7 +1310,7 @@
   }
 
   function writeLastAutoDispatchedFp(fp, storage) {
-    var store = storage;
+    let store = storage;
     if (!store) {
       try {
         store = typeof window !== "undefined" ? window.localStorage : null;
@@ -1351,7 +1347,7 @@
       publishState.successTimer = null;
     }
     clearAutoDispatchTimer();
-    for (var i = 0; i < publishState.postSaveTimers.length; i++) {
+    for (let i = 0; i < publishState.postSaveTimers.length; i++) {
       clearTimeout(publishState.postSaveTimers[i]);
     }
     publishState.postSaveTimers = [];
@@ -1362,7 +1358,7 @@
   }
 
   function enterExpiredSessionMode(token, options) {
-    var opts = options || {};
+    const opts = options || {};
     clearPublishTimers();
     publishState.mode = "expired";
     publishState.expiredToken = token || "";
@@ -1389,14 +1385,14 @@
 
   function renderPublishControl() {
     if (typeof document === "undefined") return;
-    var wrap = document.getElementById("publish-now-control");
-    var btn = document.getElementById("publish-now-btn");
-    var labelEl = document.getElementById("publish-now-label");
-    var badgeEl = document.getElementById("publish-now-badge");
-    var statusEl = document.getElementById("publish-now-status");
+    const wrap = document.getElementById("publish-now-control");
+    const btn = document.getElementById("publish-now-btn");
+    const labelEl = document.getElementById("publish-now-label");
+    const badgeEl = document.getElementById("publish-now-badge");
+    const statusEl = document.getElementById("publish-now-status");
     if (!wrap || !btn || !labelEl || !badgeEl || !statusEl) return;
 
-    var token = readSveltiaToken();
+    const token = readSveltiaToken();
     if ((!token && publishState.mode !== "expired") || publishState.mode === "idle") {
       wrap.hidden = true;
       statusEl.hidden = true;
@@ -1407,8 +1403,8 @@
     wrap.hidden = false;
     btn.setAttribute("data-state", publishState.mode);
 
-    var count = publishState.pendingCount;
-    var editWord = count === 1 ? "saved edit" : "saved edits";
+    const count = publishState.pendingCount;
+    const editWord = count === 1 ? "saved edit" : "saved edits";
 
     if (publishState.mode === "dispatching") {
       btn.disabled = true;
@@ -1427,8 +1423,8 @@
       );
     } else if (publishState.mode === "publishing") {
       btn.disabled = true;
-      var activeCount = count > 0 ? count : publishState.dispatchedCount;
-      var activeWord = activeCount === 1 ? "edit" : "edits";
+      const activeCount = count > 0 ? count : publishState.dispatchedCount;
+      const activeWord = activeCount === 1 ? "edit" : "edits";
       labelEl.textContent =
         activeCount > 0 ? "Publishing " + activeCount + " " + activeWord + "…" : "Publishing…";
       badgeEl.hidden = true;
@@ -1478,7 +1474,7 @@
         publishState.failedRunUrl &&
         isSafeGitHubRunUrl(publishState.failedRunUrl, repoSlug)
       ) {
-        var link = document.createElement("a");
+        const link = document.createElement("a");
         link.className = "publish-now-status__link";
         link.href = publishState.failedRunUrl;
         link.target = "_blank";
@@ -1506,13 +1502,13 @@
       publishState.pollTimer = null;
     }
     if (!canUseGitHubApi(window) || !readSveltiaToken() || publishState.mode === "expired") return;
-    var delay =
+    const delay =
       publishState.mode === "publishing" ||
       publishState.mode === "dispatching" ||
       publishState.mode === "waiting"
         ? ACTIVE_POLL_MS
         : IDLE_POLL_MS;
-    publishState.pollTimer = setTimeout(function () {
+    publishState.pollTimer = setTimeout(() => {
       publishState.pollTimer = null;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         scheduleNextPublishPoll();
@@ -1527,9 +1523,9 @@
     /* Reset any pending 10s grace timer so rapid consecutive saves measure
        their grace window from the LAST save rather than firing mid-commit. */
     clearAutoDispatchTimer();
-    var delays = [1200, 3500, 7500];
-    for (var i = 0; i < delays.length; i++) {
-      var id = setTimeout(function () {
+    const delays = [1200, 3500, 7500];
+    for (let i = 0; i < delays.length; i++) {
+      const id = setTimeout(() => {
         refreshPublishStatus();
       }, delays[i]);
       publishState.postSaveTimers.push(id);
@@ -1539,9 +1535,9 @@
   function triggerAutoBatchDispatch(keepalive) {
     clearAutoDispatchTimer();
     if (typeof window === "undefined" || !canUseGitHubApi(window)) return Promise.resolve(false);
-    var token = readSveltiaToken();
+    const token = readSveltiaToken();
     if (!token) return Promise.resolve(false);
-    var fp = publishState.pendingFingerprint;
+    const fp = publishState.pendingFingerprint;
     if (
       !shouldAutoDispatchSave({
         saveTriggered: publishState.saveTriggered,
@@ -1556,12 +1552,17 @@
     }
     writeLastAutoDispatchedFp(fp);
     publishState.saveTriggered = false;
-    var req = buildDispatchRequest(resolveGitHubApiBase(window), repoSlug, token, EDIT_SAVED_EVENT);
+    const req = buildDispatchRequest(
+      resolveGitHubApiBase(window),
+      repoSlug,
+      token,
+      EDIT_SAVED_EVENT
+    );
     if (keepalive) {
       req.init.keepalive = true;
     }
     return fetch(req.url, req.init)
-      .then(function (res) {
+      .then((res) => {
         if (res.ok || res.status === 204) {
           publishState.mode = "waiting";
           publishState.dispatchedAt = Date.now();
@@ -1582,7 +1583,7 @@
         }
         return false;
       })
-      .catch(function () {
+      .catch(() => {
         /* Network blip: allow a future save/poll to try again */
         writeLastAutoDispatchedFp("");
         if (publishState.pendingCount > 0) {
@@ -1594,7 +1595,7 @@
 
   function scheduleAutoBatchDispatch() {
     if (publishState.autoDispatchTimer) return;
-    publishState.autoDispatchTimer = setTimeout(function () {
+    publishState.autoDispatchTimer = setTimeout(() => {
       publishState.autoDispatchTimer = null;
       triggerAutoBatchDispatch(false);
     }, AUTO_DISPATCH_DELAY_MS);
@@ -1609,14 +1610,14 @@
         Authorization: "Bearer " + token,
         "X-GitHub-Api-Version": "2022-11-28"
       }
-    }).then(function (res) {
+    }).then((res) => {
       if (!res.ok) return { ok: false, status: res.status, data: null };
       return res
         .json()
-        .then(function (data) {
-          return { ok: true, status: res.status, data: data };
+        .then((data) => {
+          return { ok: true, status: res.status, data };
         })
-        .catch(function () {
+        .catch(() => {
           return { ok: false, status: res.status, data: null };
         });
     });
@@ -1624,13 +1625,13 @@
 
   function fetchRunJobs(apiBase, repo, runId, token) {
     if (!runId) return Promise.resolve([]);
-    var jobsUrl =
+    const jobsUrl =
       apiBase + "/repos/" + repo + "/actions/runs/" + encodeURIComponent(String(runId)) + "/jobs";
     return githubGetJson(jobsUrl, token)
-      .then(function (res) {
+      .then((res) => {
         return res.ok && res.data && Array.isArray(res.data.jobs) ? res.data.jobs : [];
       })
-      .catch(function () {
+      .catch(() => {
         return [];
       });
   }
@@ -1641,14 +1642,14 @@
       return Promise.resolve(publishState.failedAnnotationMessage);
     }
     return fetchRunJobs(apiBase, repo, runId, token)
-      .then(function (jobs) {
+      .then((jobs) => {
         if (!jobs.length) return "";
-        var targetJobs = jobs.filter(function (j) {
+        let targetJobs = jobs.filter((j) => {
           return j && j.conclusion === "failure";
         });
         if (!targetJobs.length) targetJobs = jobs;
-        var requests = targetJobs.slice(0, 3).map(function (job) {
-          var annUrl =
+        const requests = targetJobs.slice(0, 3).map((job) => {
+          const annUrl =
             apiBase +
             "/repos/" +
             repo +
@@ -1656,19 +1657,19 @@
             encodeURIComponent(String(job.id)) +
             "/annotations";
           return githubGetJson(annUrl, token)
-            .then(function (res) {
+            .then((res) => {
               return res.ok && Array.isArray(res.data) ? res.data : [];
             })
-            .catch(function () {
+            .catch(() => {
               return [];
             });
         });
-        return Promise.all(requests).then(function (lists) {
-          var combined = [];
-          for (var i = 0; i < lists.length; i++) {
+        return Promise.all(requests).then((lists) => {
+          let combined = [];
+          for (let i = 0; i < lists.length; i++) {
             combined = combined.concat(lists[i]);
           }
-          var parsed = parsePublishAnnotations(combined);
+          const parsed = parsePublishAnnotations(combined);
           if (parsed) {
             publishState.failedRunId = runId;
             publishState.failedAnnotationMessage = parsed;
@@ -1676,14 +1677,14 @@
           return parsed;
         });
       })
-      .catch(function () {
+      .catch(() => {
         return "";
       });
   }
 
   function refreshPublishStatus() {
     if (typeof window === "undefined" || !canUseGitHubApi(window)) return Promise.resolve();
-    var token = readSveltiaToken();
+    const token = readSveltiaToken();
     if (!token) {
       clearPublishTimers();
       publishState.mode = "idle";
@@ -1706,10 +1707,10 @@
     if (publishState.inFlight) return Promise.resolve();
 
     publishState.inFlight = true;
-    var seq = ++publishState.pollSeq;
-    var apiBase = resolveGitHubApiBase(window);
-    var refsUrl = apiBase + "/repos/" + repoSlug + "/git/matching-refs/heads/cms/";
-    var runsUrl =
+    const seq = ++publishState.pollSeq;
+    const apiBase = resolveGitHubApiBase(window);
+    const refsUrl = apiBase + "/repos/" + repoSlug + "/git/matching-refs/heads/cms/";
+    const runsUrl =
       apiBase +
       "/repos/" +
       repoSlug +
@@ -1718,18 +1719,18 @@
       "/runs?per_page=3";
 
     return Promise.all([githubGetJson(refsUrl, token), githubGetJson(runsUrl, token)])
-      .then(function (results) {
+      .then((results) => {
         if (seq !== publishState.pollSeq) return;
-        var refsRes = results[0];
-        var runsRes = results[1];
+        const refsRes = results[0];
+        const runsRes = results[1];
         if (!refsRes.ok || runsRes.status === 401) {
           if (refsRes.status === 401 || runsRes.status === 401) {
             enterExpiredSessionMode(token);
           }
           return;
         }
-        var summary = summarizePendingRefs(refsRes.data);
-        var fp = fingerprintPendingRefs(refsRes.data);
+        const summary = summarizePendingRefs(refsRes.data);
+        const fp = fingerprintPendingRefs(refsRes.data);
         publishState.pendingCount = summary.count;
         publishState.pendingFingerprint = fp;
 
@@ -1761,15 +1762,15 @@
           }
         }
 
-        var runs =
+        const runs =
           runsRes.ok && runsRes.data && Array.isArray(runsRes.data.workflow_runs)
             ? runsRes.data.workflow_runs
             : [];
-        var activeRun = null;
-        var recentFinishedRun = null;
-        var latestCompletedRun = null;
-        for (var i = 0; i < runs.length; i++) {
-          var run = runs[i];
+        let activeRun = null;
+        let recentFinishedRun = null;
+        let latestCompletedRun = null;
+        for (let i = 0; i < runs.length; i++) {
+          const run = runs[i];
           if (!run) continue;
           if (!activeRun && isActiveRunStatus(run.status)) {
             activeRun = run;
@@ -1794,9 +1795,9 @@
             publishState.mode === "waiting")
         ) {
           clearAutoDispatchTimer();
-          return fetchRunJobs(apiBase, repoSlug, activeRun.id, token).then(function (jobs) {
+          return fetchRunJobs(apiBase, repoSlug, activeRun.id, token).then((jobs) => {
             if (seq !== publishState.pollSeq) return;
-            var activeMode = classifyActiveRunMode(jobs, publishState.mode, activeRun);
+            const activeMode = classifyActiveRunMode(jobs, publishState.mode, activeRun);
             publishState.mode = activeMode;
             publishState.failedRunUrl = "";
             publishState.statusMessage =
@@ -1811,7 +1812,7 @@
             invalidateValidationContext();
             latestPendingRefs = [];
             latestPendingRefsAt = Date.now();
-            loadValidationContext().catch(function () {});
+            loadValidationContext().catch(() => {});
             publishState.mode = "success";
             publishState.dispatchedAt = 0;
             publishState.dispatchedCount = 0;
@@ -1822,7 +1823,7 @@
               "Your edits were merged and are deploying to yallternativeliving.com (~1 min).";
             publishState.statusTone = "success";
             if (publishState.successTimer) clearTimeout(publishState.successTimer);
-            publishState.successTimer = setTimeout(function () {
+            publishState.successTimer = setTimeout(() => {
               publishState.successTimer = null;
               if (publishState.mode === "success") {
                 publishState.mode = publishState.pendingCount > 0 ? "ready" : "idle";
@@ -1839,7 +1840,7 @@
             recentFinishedRun.conclusion !== "skipped"
           ) {
             return fetchRunFailureMessage(apiBase, repoSlug, recentFinishedRun.id, token).then(
-              function (annotationMsg) {
+              (annotationMsg) => {
                 if (seq !== publishState.pollSeq) return;
                 publishState.mode = "error";
                 publishState.dispatchedAt = 0;
@@ -1876,12 +1877,12 @@
             publishState.statusTone = "";
           }
         } else if (summary.count > 0) {
-          var isFreshSave = Boolean(
+          const isFreshSave = Boolean(
             publishState.saveTriggered && fp && fp !== readLastAutoDispatchedFp()
           );
           if (!publishState.saveTriggered && isBlockingFailedRun(latestCompletedRun)) {
             return fetchRunFailureMessage(apiBase, repoSlug, latestCompletedRun.id, token).then(
-              function (annotationMsg) {
+              (annotationMsg) => {
                 if (seq !== publishState.pollSeq) return;
                 publishState.mode = "error";
                 publishState.failedRunUrl = isSafeGitHubRunUrl(
@@ -1922,10 +1923,10 @@
         }
         renderPublishControl();
       })
-      .catch(function () {
+      .catch(() => {
         /* Network blip: leave existing UI intact and retry on next poll */
       })
-      .then(function () {
+      .then(() => {
         publishState.inFlight = false;
         scheduleNextPublishPoll();
       });
@@ -1940,7 +1941,7 @@
     if (publishState.mode === "dispatching" || publishState.mode === "publishing") {
       return Promise.resolve(false);
     }
-    var token = readSveltiaToken();
+    const token = readSveltiaToken();
     if (!token) {
       enterExpiredSessionMode("");
       return Promise.resolve(false);
@@ -1959,14 +1960,14 @@
     publishState.statusTone = "";
     renderPublishControl();
 
-    var req = buildDispatchRequest(
+    const req = buildDispatchRequest(
       resolveGitHubApiBase(window),
       repoSlug,
       token,
       PUBLISH_NOW_EVENT
     );
     return fetch(req.url, req.init)
-      .then(function (res) {
+      .then((res) => {
         if (res.ok || res.status === 204) {
           publishState.mode = "publishing";
           publishState.dispatchedAt = Date.now();
@@ -1987,7 +1988,7 @@
         renderPublishControl();
         return false;
       })
-      .catch(function () {
+      .catch(() => {
         publishState.mode = "error";
         publishState.statusMessage = classifyPublishError(0);
         publishState.statusTone = "error";
@@ -1998,7 +1999,7 @@
 
   function isEditorSaveAction(target) {
     if (!target || typeof target.closest !== "function") return false;
-    var clicked = target.closest('button, [role="menuitem"]');
+    const clicked = target.closest('button, [role="menuitem"]');
     if (!clicked || clicked.disabled) return false;
     if (
       typeof clicked.getAttribute === "function" &&
@@ -2012,9 +2013,9 @@
       return false;
     }
     if (!isEntryEditorRoute()) return false;
-    var text = (clicked.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
-    var role = typeof clicked.getAttribute === "function" ? clicked.getAttribute("role") : "";
-    var isMenuItem =
+    const text = (clicked.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+    const role = typeof clicked.getAttribute === "function" ? clicked.getAttribute("role") : "";
+    const isMenuItem =
       role === "menuitem" || Boolean(clicked.closest && clicked.closest('[role="menuitem"]'));
     if (isMenuItem) {
       return /^Save(?:\s|$)/i.test(text);
@@ -2024,18 +2025,18 @@
 
   function initPublishNow() {
     if (typeof document === "undefined" || typeof window === "undefined") return;
-    var btn = document.getElementById("publish-now-btn");
+    const btn = document.getElementById("publish-now-btn");
     if (!btn) return;
-    btn.addEventListener("click", function () {
+    btn.addEventListener("click", () => {
       triggerImmediatePublish();
     });
-    document.addEventListener("click", function (ev) {
+    document.addEventListener("click", (ev) => {
       if (isEditorSaveAction(ev && ev.target)) {
         publishState.saveTriggered = true;
         schedulePostSaveRefresh();
       }
     });
-    document.addEventListener("keydown", function (ev) {
+    document.addEventListener("keydown", (ev) => {
       if ((ev.metaKey || ev.ctrlKey) && !ev.altKey && String(ev.key || "").toLowerCase() === "s") {
         if (isEntryEditorRoute()) {
           publishState.saveTriggered = true;
@@ -2043,29 +2044,29 @@
         }
       }
     });
-    window.addEventListener("storage", function (ev) {
-      var userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
+    window.addEventListener("storage", (ev) => {
+      const userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
       if (!ev || ev.key === null || (userStorageKey && ev.key === userStorageKey)) {
         refreshPublishStatus();
       }
     });
     if (adminSession) {
       adminSession.onSessionExpired(
-        function (ev) {
-          var detail = ev && ev.detail ? ev.detail : {};
+        (ev) => {
+          const detail = ev && ev.detail ? ev.detail : {};
           enterExpiredSessionMode(detail.token || readSveltiaToken() || "", { fromEvent: true });
         },
         null,
         "cms-labels"
       );
     }
-    window.addEventListener("hashchange", function () {
-      var view = resolvePublishNowViewState(location.hash);
+    window.addEventListener("hashchange", () => {
+      const view = resolvePublishNowViewState(location.hash);
       if (view !== "editor") {
         refreshPublishStatus();
       }
     });
-    document.addEventListener("visibilitychange", function () {
+    document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") {
         if (publishState.autoDispatchTimer) {
           triggerAutoBatchDispatch(true);
@@ -2074,7 +2075,7 @@
         refreshPublishStatus();
       }
     });
-    window.addEventListener("pagehide", function () {
+    window.addEventListener("pagehide", () => {
       if (publishState.autoDispatchTimer) {
         triggerAutoBatchDispatch(true);
       }
@@ -2086,19 +2087,19 @@
      Unsaved-changes navigation guard (Back arrow, Escape, browser Back/Forward,
      and tab reload/close)
      ======================================================================== */
-  var SAVE_AND_LEAVE_TIMEOUT_MS = 15000;
-  var bypassUnsavedGuard = false;
-  var bypassHashNavActive = false;
-  var bypassHashNavTimer = null;
-  var suppressNextHashChange = false;
-  var suppressHashChangeTimer = null;
-  var postSaveListenerRegistered = false;
-  var pendingExit = null;
-  var pendingSaveAndLeave = null;
-  var trackedEditorHash = "";
-  var trackedEditorDirty = false;
-  var newEntryUserEdited = false;
-  var unsavedGuardTriggerEl = null;
+  const SAVE_AND_LEAVE_TIMEOUT_MS = 15000;
+  let bypassUnsavedGuard = false;
+  let bypassHashNavActive = false;
+  let bypassHashNavTimer = null;
+  let suppressNextHashChange = false;
+  let suppressHashChangeTimer = null;
+  let postSaveListenerRegistered = false;
+  let pendingExit = null;
+  let pendingSaveAndLeave = null;
+  let trackedEditorHash = "";
+  let trackedEditorDirty = false;
+  let newEntryUserEdited = false;
+  let unsavedGuardTriggerEl = null;
 
   function getCurrentRouteHash() {
     return typeof location !== "undefined" && typeof location.hash === "string"
@@ -2107,17 +2108,17 @@
   }
 
   function isEntryEditorRoute(hash) {
-    var h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    const h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     return /^#\/collections\/.+\/(?:entries\/.+|new)(?:$|\?)/.test(h);
   }
 
   function isNewEntryEditorRoute(hash) {
-    var h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    const h = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     return /^#\/collections\/[^/?#]+\/new(?:$|\?)/.test(h);
   }
 
   function recordNewEntryUserEdit(hash) {
-    var routeHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    const routeHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     if (!isNewEntryEditorRoute(routeHash)) return false;
     if (trackedEditorHash && trackedEditorHash !== routeHash) {
       trackedEditorHash = routeHash;
@@ -2142,21 +2143,20 @@
   }
 
   function isNewEntryEditClickTarget(target) {
-    var el = resolveElementTarget(target);
+    const el = resolveElementTarget(target);
     if (!el || typeof el.closest !== "function") return false;
     if (isIgnoredGuardChrome(el)) return false;
 
-    var interactiveControl = el.closest(
+    const interactiveControl = el.closest(
       '[role="switch"], [role="checkbox"], [role="radio"], [role="option"]'
     );
     if (interactiveControl) {
-      var controlToolbar =
+      const controlToolbar =
         typeof interactiveControl.closest === "function"
           ? interactiveControl.closest('[role="toolbar"]')
           : null;
       if (
-        controlToolbar &&
-        typeof controlToolbar.querySelector === "function" &&
+        typeof controlToolbar?.querySelector === "function" &&
         controlToolbar.querySelector('button[aria-label="Cancel Editing"]')
       ) {
         return false;
@@ -2164,10 +2164,10 @@
       return true;
     }
 
-    var btn = el.closest("button");
+    const btn = el.closest("button");
     if (!btn) return false;
     if (btn.id === "unsaved-guard-save" || btn.id === "publish-now-btn") return false;
-    var ariaLabel =
+    const ariaLabel =
       typeof btn.getAttribute === "function"
         ? String(btn.getAttribute("aria-label") || "").trim()
         : "";
@@ -2181,7 +2181,7 @@
     ) {
       return false;
     }
-    var btnText = (btn.textContent || "").replace(ISOLATE, "").trim();
+    const btnText = (btn.textContent || "").replace(ISOLATE, "").trim();
     if (btnText === "Save") return false;
     if (
       typeof btn.closest === "function" &&
@@ -2189,10 +2189,9 @@
     ) {
       return false;
     }
-    var toolbar = typeof btn.closest === "function" ? btn.closest('[role="toolbar"]') : null;
+    const toolbar = typeof btn.closest === "function" ? btn.closest('[role="toolbar"]') : null;
     if (
-      toolbar &&
-      typeof toolbar.querySelector === "function" &&
+      typeof toolbar?.querySelector === "function" &&
       toolbar.querySelector('button[aria-label="Cancel Editing"]')
     ) {
       return false;
@@ -2211,14 +2210,14 @@
   }
 
   function findEditorSaveButton(root) {
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return null;
-    var buttons = scope.querySelectorAll("button");
-    for (var i = 0; i < buttons.length; i++) {
-      var btn = buttons[i];
+    const buttons = scope.querySelectorAll("button");
+    for (let i = 0; i < buttons.length; i++) {
+      const btn = buttons[i];
       if (btn.id === "unsaved-guard-save" || btn.id === "publish-now-btn") continue;
       if (btn.closest && btn.closest("#unsaved-guard-dialog, #fulfillment-workspace")) continue;
-      var text = (btn.textContent || "").replace(ISOLATE, "").trim();
+      const text = (btn.textContent || "").replace(ISOLATE, "").trim();
       if (text !== "Save") continue;
       return btn;
     }
@@ -2226,7 +2225,7 @@
   }
 
   function findEditorBackButton(root) {
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelector !== "function") return null;
     return scope.querySelector('button[aria-label="Cancel Editing"]');
   }
@@ -2239,7 +2238,7 @@
   }
 
   function hasUnsavedEditorChanges(root, hash) {
-    var routeHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    const routeHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     if (!isEntryEditorRoute(routeHash)) return false;
     if (isNewEntryEditorRoute(routeHash) && !newEntryUserEdited) return false;
     return isSaveButtonDirty(findEditorSaveButton(root));
@@ -2302,7 +2301,7 @@
       clearTimeout(bypassHashNavTimer);
     }
     if (typeof setTimeout === "function") {
-      bypassHashNavTimer = setTimeout(function () {
+      bypassHashNavTimer = setTimeout(() => {
         bypassHashNavTimer = null;
         bypassHashNavActive = false;
         if (holdUnsavedGuard) {
@@ -2313,13 +2312,13 @@
   }
 
   function syncTrackedEditorState(hash, root) {
-    var currentHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    const currentHash = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     if (isEntryEditorRoute(currentHash)) {
       if (trackedEditorHash && trackedEditorHash !== currentHash) {
         newEntryUserEdited = false;
       }
       trackedEditorHash = currentHash;
-      var saveBtn = findEditorSaveButton(root);
+      const saveBtn = findEditorSaveButton(root);
       if (saveBtn) {
         trackedEditorDirty =
           (!isNewEntryEditorRoute(currentHash) || newEntryUserEdited) && isSaveButtonDirty(saveBtn);
@@ -2339,11 +2338,11 @@
 
   function shouldInterceptHashNavigation(nextHash, root) {
     if (bypassUnsavedGuard || bypassHashNavActive) return false;
-    var destination = typeof nextHash === "string" ? nextHash.trim() : getCurrentRouteHash();
+    const destination = typeof nextHash === "string" ? nextHash.trim() : getCurrentRouteHash();
     if (!trackedEditorHash || !isEntryEditorRoute(trackedEditorHash)) return false;
     if (destination === trackedEditorHash) return false;
     if (isNewEntryEditorRoute(trackedEditorHash) && !newEntryUserEdited) return false;
-    var saveBtn = findEditorSaveButton(root);
+    const saveBtn = findEditorSaveButton(root);
     if (saveBtn) {
       return isSaveButtonDirty(saveBtn);
     }
@@ -2351,8 +2350,8 @@
   }
 
   function executePendingExit(target, options) {
-    var opts = options || {};
-    var normalized = normalizePendingExit(target, opts.root);
+    const opts = options || {};
+    const normalized = normalizePendingExit(target, opts.root);
     clearPendingSaveAndLeave();
     pendingExit = null;
 
@@ -2369,7 +2368,7 @@
       return true;
     }
 
-    var targetBack = normalized.button || findEditorBackButton(opts.root);
+    const targetBack = normalized.button || findEditorBackButton(opts.root);
     if (!targetBack || typeof targetBack.click !== "function") return false;
     trackedEditorDirty = false;
     newEntryUserEdited = false;
@@ -2385,9 +2384,9 @@
 
   function completePendingSaveAndLeave(options) {
     if (!pendingSaveAndLeave) return false;
-    var opts = options || {};
-    var state = pendingSaveAndLeave;
-    var activeHash =
+    const opts = options || {};
+    const state = pendingSaveAndLeave;
+    const activeHash =
       typeof opts.currentHash === "string" ? opts.currentHash.trim() : getCurrentRouteHash();
     if (state.editorHash && activeHash && activeHash !== state.editorHash) {
       clearPendingSaveAndLeave();
@@ -2398,11 +2397,11 @@
   }
 
   function armPendingSaveAndLeave(exitTarget, editorHash, editorSave, options) {
-    var opts = options || {};
+    const opts = options || {};
     clearPendingSaveAndLeave();
-    var normalizedExit = normalizePendingExit(exitTarget, opts.root);
-    var routeHash = typeof editorHash === "string" ? editorHash.trim() : getCurrentRouteHash();
-    var state = {
+    const normalizedExit = normalizePendingExit(exitTarget, opts.root);
+    const routeHash = typeof editorHash === "string" ? editorHash.trim() : getCurrentRouteHash();
+    const state = {
       exit: normalizedExit,
       editorHash: routeHash,
       timerId: null,
@@ -2410,24 +2409,24 @@
     };
     pendingSaveAndLeave = state;
 
-    var timeoutMs =
+    const timeoutMs =
       typeof opts.timeoutMs === "number" && opts.timeoutMs > 0
         ? opts.timeoutMs
         : SAVE_AND_LEAVE_TIMEOUT_MS;
     if (typeof setTimeout === "function") {
-      state.timerId = setTimeout(function () {
+      state.timerId = setTimeout(() => {
         if (pendingSaveAndLeave === state) {
           clearPendingSaveAndLeave();
         }
       }, timeoutMs);
     }
 
-    var useCmsPostSave =
+    const useCmsPostSave =
       typeof opts.hasCmsPostSave === "boolean" ? opts.hasCmsPostSave : postSaveListenerRegistered;
-    var ObserverCtor =
+    const ObserverCtor =
       opts.MutationObserver || (typeof MutationObserver !== "undefined" ? MutationObserver : null);
     if (!useCmsPostSave && editorSave && ObserverCtor) {
-      var observer = new ObserverCtor(function () {
+      const observer = new ObserverCtor(() => {
         if (pendingSaveAndLeave !== state) return;
         if (!isSaveButtonDirty(editorSave)) {
           completePendingSaveAndLeave(opts);
@@ -2451,15 +2450,15 @@
 
   function getUnsavedGuardState() {
     return {
-      bypassUnsavedGuard: bypassUnsavedGuard,
-      bypassHashNavActive: bypassHashNavActive,
-      postSaveListenerRegistered: postSaveListenerRegistered,
-      pendingExit: pendingExit,
-      pendingSaveAndLeave: pendingSaveAndLeave,
-      trackedEditorHash: trackedEditorHash,
-      trackedEditorDirty: trackedEditorDirty,
-      newEntryUserEdited: newEntryUserEdited,
-      unsavedGuardTriggerEl: unsavedGuardTriggerEl
+      bypassUnsavedGuard,
+      bypassHashNavActive,
+      postSaveListenerRegistered,
+      pendingExit,
+      pendingSaveAndLeave,
+      trackedEditorHash,
+      trackedEditorDirty,
+      newEntryUserEdited,
+      unsavedGuardTriggerEl
     };
   }
 
@@ -2505,14 +2504,14 @@
       return false;
     }
     if (typeof el.getBoundingClientRect === "function") {
-      var rect = el.getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
       if (rect && rect.width === 0 && rect.height === 0) return false;
     }
     return true;
   }
 
   function restoreUnsavedGuardFocus() {
-    var target = unsavedGuardTriggerEl;
+    const target = unsavedGuardTriggerEl;
     unsavedGuardTriggerEl = null;
     if (!isRestorableUnsavedGuardTarget(target)) return false;
     try {
@@ -2524,12 +2523,12 @@
   }
 
   function closeUnsavedGuardDialog(options) {
-    var shouldRestore = !(options && options.restoreFocus === false);
+    const shouldRestore = !(options && options.restoreFocus === false);
     if (!shouldRestore) {
       unsavedGuardTriggerEl = null;
     }
     if (typeof document === "undefined") return;
-    var dlg = document.getElementById("unsaved-guard-dialog");
+    const dlg = document.getElementById("unsaved-guard-dialog");
     if (!dlg) {
       if (shouldRestore) restoreUnsavedGuardFocus();
       return;
@@ -2546,11 +2545,11 @@
 
   function openUnsavedGuardDialog(target) {
     if (typeof document === "undefined") return false;
-    var dlg = document.getElementById("unsaved-guard-dialog");
+    const dlg = document.getElementById("unsaved-guard-dialog");
     if (!dlg) return false;
     if (!dlg.open) {
-      var active = document.activeElement;
-      var insideDialog = active && typeof dlg.contains === "function" && dlg.contains(active);
+      const active = document.activeElement;
+      const insideDialog = active && typeof dlg.contains === "function" && dlg.contains(active);
       if (
         active &&
         active !== document.body &&
@@ -2578,27 +2577,27 @@
         dlg.setAttribute("open", "");
       }
     }
-    var saveAction = document.getElementById("unsaved-guard-save");
-    if (saveAction && typeof saveAction.focus === "function") saveAction.focus();
+    const saveAction = document.getElementById("unsaved-guard-save");
+    if (typeof saveAction?.focus === "function") saveAction.focus();
     return true;
   }
 
   function initUnsavedGuard() {
     if (typeof document === "undefined" || typeof window === "undefined") return;
-    var dlg = document.getElementById("unsaved-guard-dialog");
-    var saveAction = document.getElementById("unsaved-guard-save");
-    var stayAction = document.getElementById("unsaved-guard-stay");
-    var leaveAction = document.getElementById("unsaved-guard-leave");
+    const dlg = document.getElementById("unsaved-guard-dialog");
+    const saveAction = document.getElementById("unsaved-guard-save");
+    const stayAction = document.getElementById("unsaved-guard-stay");
+    const leaveAction = document.getElementById("unsaved-guard-leave");
     if (!dlg || !saveAction || !stayAction || !leaveAction) return;
 
     syncTrackedEditorState();
 
-    var triggeringSaveAndLeave = false;
-    saveAction.addEventListener("click", function () {
-      var exitTarget = pendingExit || normalizePendingExit(findEditorBackButton());
-      var currentHash = getCurrentRouteHash();
+    let triggeringSaveAndLeave = false;
+    saveAction.addEventListener("click", () => {
+      const exitTarget = pendingExit || normalizePendingExit(findEditorBackButton());
+      const currentHash = getCurrentRouteHash();
       closeUnsavedGuardDialog({ restoreFocus: false });
-      var editorSave = findEditorSaveButton();
+      const editorSave = findEditorSaveButton();
       if (editorSave && isSaveButtonDirty(editorSave)) {
         armPendingSaveAndLeave(exitTarget, currentHash, editorSave);
         triggeringSaveAndLeave = true;
@@ -2613,29 +2612,29 @@
       }
     });
 
-    stayAction.addEventListener("click", function () {
+    stayAction.addEventListener("click", () => {
       closeUnsavedGuardDialog();
       clearPendingSaveAndLeave();
       pendingExit = null;
     });
 
-    dlg.addEventListener("cancel", function () {
+    dlg.addEventListener("cancel", () => {
       clearPendingSaveAndLeave();
       pendingExit = null;
     });
 
-    dlg.addEventListener("close", function () {
+    dlg.addEventListener("close", () => {
       restoreUnsavedGuardFocus();
     });
 
-    leaveAction.addEventListener("click", function () {
-      var targetExit = pendingExit || normalizePendingExit(findEditorBackButton());
+    leaveAction.addEventListener("click", () => {
+      const targetExit = pendingExit || normalizePendingExit(findEditorBackButton());
       closeUnsavedGuardDialog({ restoreFocus: false });
       executePendingExit(targetExit);
     });
 
     function onEditorActivity(ev) {
-      var target = resolveElementTarget(ev && ev.target);
+      const target = resolveElementTarget(ev && ev.target);
       if (isIgnoredGuardChrome(target)) {
         return;
       }
@@ -2652,9 +2651,9 @@
     document.addEventListener("cut", onEditorActivity, true);
     document.addEventListener(
       "click",
-      function (ev) {
+      (ev) => {
         if (triggeringSaveAndLeave) return;
-        var target = ev && ev.target;
+        const target = ev && ev.target;
         if (isNewEntryEditorRoute() && isNewEntryEditClickTarget(target)) {
           recordNewEntryUserEdit();
           if (pendingSaveAndLeave) {
@@ -2663,11 +2662,11 @@
           syncTrackedEditorState();
         }
         if (!pendingSaveAndLeave) return;
-        var btn = target && typeof target.closest === "function" ? target.closest("button") : null;
+        const btn = typeof target?.closest === "function" ? target.closest("button") : null;
         if (!btn || (typeof btn.closest === "function" && btn.closest("#unsaved-guard-dialog"))) {
           return;
         }
-        var editorSave = findEditorSaveButton();
+        const editorSave = findEditorSaveButton();
         if (editorSave && (btn === editorSave || editorSave.contains(btn))) {
           clearPendingSaveAndLeave();
           pendingExit = null;
@@ -2677,7 +2676,7 @@
     );
     document.addEventListener(
       "keydown",
-      function (ev) {
+      (ev) => {
         if (
           !triggeringSaveAndLeave &&
           pendingSaveAndLeave &&
@@ -2703,10 +2702,10 @@
         return;
       }
 
-      var destinationHash = getCurrentRouteHash();
+      const destinationHash = getCurrentRouteHash();
 
       if (shouldInterceptHashNavigation(destinationHash)) {
-        var editorHashToRestore = trackedEditorHash;
+        const editorHashToRestore = trackedEditorHash;
         if (typeof ev.preventDefault === "function") ev.preventDefault();
         if (typeof ev.stopPropagation === "function") ev.stopPropagation();
         if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
@@ -2716,7 +2715,7 @@
             clearTimeout(suppressHashChangeTimer);
           }
           if (typeof setTimeout === "function") {
-            suppressHashChangeTimer = setTimeout(function () {
+            suppressHashChangeTimer = setTimeout(() => {
               suppressHashChangeTimer = null;
               suppressNextHashChange = false;
             }, 50);
@@ -2755,11 +2754,11 @@
        onclick handler navigates away silently. */
     document.addEventListener(
       "click",
-      function (ev) {
+      (ev) => {
         if (bypassUnsavedGuard) return;
-        var target = ev.target;
-        var backBtn =
-          target && typeof target.closest === "function"
+        const target = ev.target;
+        const backBtn =
+          typeof target?.closest === "function"
             ? target.closest('button[aria-label="Cancel Editing"]')
             : null;
         if (!backBtn) return;
@@ -2776,10 +2775,10 @@
        when no modal or popup menu is currently open. */
     document.addEventListener(
       "keydown",
-      function (ev) {
+      (ev) => {
         if (bypassUnsavedGuard || ev.key !== "Escape") return;
         if (!hasUnsavedEditorChanges()) return;
-        var openOverlay = document.querySelector(
+        const openOverlay = document.querySelector(
           'dialog[open], [role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), [role="menu"]'
         );
         if (openOverlay) return;
@@ -2791,7 +2790,7 @@
       true
     );
 
-    window.addEventListener("beforeunload", function (ev) {
+    window.addEventListener("beforeunload", (ev) => {
       if (bypassUnsavedGuard || !hasUnsavedEditorChanges()) return;
       ev.preventDefault();
       ev.returnValue = "";
@@ -2799,7 +2798,7 @@
   }
 
   function isProductEditorRoute(hash) {
-    var h =
+    const h =
       typeof hash === "string"
         ? hash.trim()
         : typeof location !== "undefined" && typeof location.hash === "string"
@@ -2818,86 +2817,86 @@
    */
   function inspectProductVariantInputs(root, hash) {
     if (!isProductEditorRoute(hash)) return "";
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return "";
 
-    var deltaInputs = [];
-    var labelInputs = [];
-    var stockInputs = [];
-    var seenDelta = [];
-    var seenLabel = [];
-    var seenStock = [];
+    const deltaInputs = [];
+    const labelInputs = [];
+    const stockInputs = [];
+    const seenDelta = [];
+    const seenLabel = [];
+    const seenStock = [];
 
     function pushUnique(arr, seen, el) {
-      if (!el || seen.indexOf(el) !== -1) return;
+      if (!el || seen.includes(el)) return;
       if (el.closest && el.closest("#fulfillment-workspace, #unsaved-guard-dialog")) return;
       seen.push(el);
       arr.push(el);
     }
 
-    var keyedDeltas = scope.querySelectorAll(
+    const keyedDeltas = scope.querySelectorAll(
       '[data-key-path*="variants.options."][data-key-path$=".priceDelta"] input'
     );
-    for (var i = 0; i < keyedDeltas.length; i++) {
+    for (let i = 0; i < keyedDeltas.length; i++) {
       pushUnique(deltaInputs, seenDelta, keyedDeltas[i]);
     }
-    var keyedLabels = scope.querySelectorAll(
+    const keyedLabels = scope.querySelectorAll(
       '[data-key-path*="variants.options."][data-key-path$=".label"] input'
     );
-    for (var j = 0; j < keyedLabels.length; j++) {
+    for (let j = 0; j < keyedLabels.length; j++) {
       pushUnique(labelInputs, seenLabel, keyedLabels[j]);
     }
 
-    var keyedStocks = scope.querySelectorAll(
+    const keyedStocks = scope.querySelectorAll(
       '[data-key-path*="variants.options."][data-key-path$=".stock"] input'
     );
-    for (var q = 0; q < keyedStocks.length; q++) {
+    for (let q = 0; q < keyedStocks.length; q++) {
       pushUnique(stockInputs, seenStock, keyedStocks[q]);
     }
 
-    var needFallbackDelta = !deltaInputs.length;
-    var needFallbackLabel = !labelInputs.length;
-    var needFallbackStock = !stockInputs.length;
+    const needFallbackDelta = !deltaInputs.length;
+    const needFallbackLabel = !labelInputs.length;
+    const needFallbackStock = !stockInputs.length;
     if (needFallbackDelta || needFallbackLabel || needFallbackStock) {
-      var sections = scope.querySelectorAll('section, [role="group"], .field');
-      for (var s = 0; s < sections.length; s++) {
-        var sec = sections[s];
+      const sections = scope.querySelectorAll('section, [role="group"], .field');
+      for (let s = 0; s < sections.length; s++) {
+        const sec = sections[s];
         if (!sec || (sec.closest && sec.closest("#fulfillment-workspace, #unsaved-guard-dialog"))) {
           continue;
         }
-        var titleEl =
+        const titleEl =
           sec.querySelector && (sec.querySelector("h4, label") || sec.querySelector("header"));
-        var labelText = titleEl
+        const labelText = titleEl
           ? (titleEl.textContent || "")
               .replace(ISOLATE, "")
               .replace(/\s*(?:\*|Required)\s*$/i, "")
               .trim()
           : "";
         if (needFallbackDelta && labelText === "Price difference") {
-          var numInput = sec.querySelector && sec.querySelector('input[type="number"], input');
+          const numInput = sec.querySelector && sec.querySelector('input[type="number"], input');
           pushUnique(deltaInputs, seenDelta, numInput);
         } else if (needFallbackLabel && labelText === "Option name") {
-          var txtInput = sec.querySelector && sec.querySelector('input[type="text"], input');
+          const txtInput = sec.querySelector && sec.querySelector('input[type="text"], input');
           pushUnique(labelInputs, seenLabel, txtInput);
         } else if (needFallbackStock && labelText === "Stock count for this option") {
-          var stockInput = sec.querySelector && sec.querySelector('input[type="number"], input');
+          const stockInput = sec.querySelector && sec.querySelector('input[type="number"], input');
           pushUnique(stockInputs, seenStock, stockInput);
         }
       }
     }
 
-    for (var k = 0; k < labelInputs.length; k++) {
-      var optName = String(labelInputs[k].value || "");
+    for (let k = 0; k < labelInputs.length; k++) {
+      const optName = String(labelInputs[k].value || "");
       if (/[[\]|]/.test(optName)) {
         return "Variants check: Option names can't contain [ ] or | — those characters break the cart.";
       }
     }
 
     if (deltaInputs.length > 0) {
-      var hasZero = false;
-      for (var d = 0; d < deltaInputs.length; d++) {
-        var raw = String(deltaInputs[d].value == null ? "" : deltaInputs[d].value).trim();
-        var num = raw === "" ? 0 : Number(raw);
+      let hasZero = false;
+      for (let d = 0; d < deltaInputs.length; d++) {
+        const raw = String(deltaInputs[d].value == null ? "" : deltaInputs[d].value).trim();
+        const num = raw === "" ? 0 : Number(raw);
         if (Number.isFinite(num) && num === 0) {
           hasZero = true;
           break;
@@ -2912,10 +2911,10 @@
        (workers/state/stock-units.js); a count on some of them is refused by
        qa-check.js, so say so here, while the owner is still typing. */
     if (stockInputs.length > 1) {
-      var filled = 0;
-      for (var n = 0; n < stockInputs.length; n++) {
-        var stockRaw = stockInputs[n].value;
-        if (String(stockRaw == null ? "" : stockRaw).trim() !== "") filled++;
+      let filled = 0;
+      for (let n = 0; n < stockInputs.length; n++) {
+        const stockRaw = stockInputs[n].value;
+        if (String(stockRaw ?? "").trim() !== "") filled++;
       }
       if (filled > 0 && filled < stockInputs.length) {
         return "Variants check: Give every option its own Stock count, or leave them all blank. A count on only some options can't publish.";
@@ -2925,9 +2924,9 @@
     return "";
   }
 
-  var CLAIMS_SCAN_DEBOUNCE_MS = 180;
-  var claimsScanTimer = null;
-  var claimsBannerState = {
+  const CLAIMS_SCAN_DEBOUNCE_MS = 180;
+  let claimsScanTimer = null;
+  const claimsBannerState = {
     dismissedWarning: "",
     dismissedRoute: "",
     renderedWarning: "",
@@ -2949,7 +2948,7 @@
     return null;
   }
 
-  var PRESCRIPTION_BLOCK_RE = /prescription/i;
+  const PRESCRIPTION_BLOCK_RE = /prescription/i;
 
   function getSearchQueryPolicy() {
     if (typeof window !== "undefined" && window.SearchQueryPolicy) {
@@ -2967,39 +2966,39 @@
 
   function isSearchExtraSynonymsKeyPath(keyPath) {
     if (!keyPath || typeof keyPath !== "string") return false;
-    return keyPath === "search.extraSynonyms" || keyPath.indexOf("search.extraSynonyms.") === 0;
+    return keyPath === "search.extraSynonyms" || keyPath.startsWith("search.extraSynonyms.");
   }
 
   function findSearchQueryPolicyBlockingTerms(text, keyPath) {
     if (!text || typeof text !== "string" || !isSearchExtraSynonymsKeyPath(keyPath)) return [];
-    var policy = getSearchQueryPolicy();
+    const policy = getSearchQueryPolicy();
     if (!policy) return [];
-    var matchBest =
+    const matchBest =
       typeof policy.bestHit === "function"
         ? policy.bestHit
         : typeof policy.firstHit === "function"
           ? policy.firstHit
           : null;
     if (!matchBest) return [];
-    var medicalTerms = Array.isArray(policy.MEDICAL_QUERY_TERMS)
+    const medicalTerms = Array.isArray(policy.MEDICAL_QUERY_TERMS)
       ? policy.MEDICAL_QUERY_TERMS
       : null;
-    var substantiationTerms = Array.isArray(policy.QUERY_SIDE_SUBSTANTIATION_WORDS)
+    const substantiationTerms = Array.isArray(policy.QUERY_SIDE_SUBSTANTIATION_WORDS)
       ? policy.QUERY_SIDE_SUBSTANTIATION_WORDS
       : Array.isArray(policy.SUBSTANTIATION_WORDS)
         ? policy.SUBSTANTIATION_WORDS
         : null;
-    var normalizedSpace = text.replace(/[_.-]+/g, " ");
-    var normalizedCompact = text.replace(/[-.]+/g, "");
-    var candidates = [text];
-    if (candidates.indexOf(normalizedSpace) === -1) candidates.push(normalizedSpace);
-    if (candidates.indexOf(normalizedCompact) === -1) candidates.push(normalizedCompact);
-    var hits = [];
+    const normalizedSpace = text.replace(/[_.-]+/g, " ");
+    const normalizedCompact = text.replace(/[-.]+/g, "");
+    const candidates = [text];
+    if (!candidates.includes(normalizedSpace)) candidates.push(normalizedSpace);
+    if (!candidates.includes(normalizedCompact)) candidates.push(normalizedCompact);
+    const hits = [];
     function collectFrom(list) {
       if (!list) return;
-      for (var i = 0; i < candidates.length; i++) {
-        var hit = matchBest(candidates[i], list);
-        if (hit && hit.term && hits.indexOf(hit.term) === -1) {
+      for (let i = 0; i < candidates.length; i++) {
+        const hit = matchBest(candidates[i], list);
+        if (hit && hit.term && !hits.includes(hit.term)) {
           hits.push(hit.term);
         }
       }
@@ -3011,15 +3010,15 @@
 
   function findClaimTermsInText(text) {
     if (!text || typeof text !== "string") return [];
-    var rules = getCopyClaimsRules();
+    const rules = getCopyClaimsRules();
     if (!rules || typeof rules.findLiveClaimMatches !== "function") return [];
     return rules.findLiveClaimMatches(text);
   }
 
-  var NON_COPY_CONTAINER_SELECTOR =
+  const NON_COPY_CONTAINER_SELECTOR =
     '#fulfillment-workspace, #unsaved-guard-dialog, .cms-banner-stack, dialog, [role="dialog"], [role="alertdialog"], [role="search"]';
 
-  var NON_COPY_INPUT_TYPES = {
+  const NON_COPY_INPUT_TYPES = {
     hidden: true,
     number: true,
     date: true,
@@ -3043,20 +3042,20 @@
     password: true
   };
 
-  var NON_COPY_KEY_LEAF_RE =
+  const NON_COPY_KEY_LEAF_RE =
     /^(?:id|slug|sku|skus|squareSku|squareSkus|mpn|url|href|link|image|images|photo|photos|video|videos|src|path|file|icon|email|handle|code|color|hex|date|startDate|endDate|publishedAt|time|month|year|price|originalPrice|priceDelta|stock|rating|count|step|order|weight|sortOrder|priority|hash|checksum|key)$|(?:Id|Slug|Url|URL|Href|Link|Image|Photo|Src|Path|File|Email|Sku|SKU|Color|Hex|Hash|Checksum)$/;
 
-  var COPY_KEY_ALLOW_RE = /(?:Alt|estimatedBatchDate)$/;
+  const COPY_KEY_ALLOW_RE = /(?:Alt|estimatedBatchDate)$/;
 
   function extractKeyPath(el) {
     if (!el) return "";
     if (typeof el.getAttribute === "function") {
-      var direct = el.getAttribute("data-key-path");
+      const direct = el.getAttribute("data-key-path");
       if (direct) return String(direct).trim();
     }
     if (typeof el.closest === "function") {
-      var carrier = el.closest("[data-key-path]");
-      if (carrier && typeof carrier.getAttribute === "function") {
+      const carrier = el.closest("[data-key-path]");
+      if (typeof carrier?.getAttribute === "function") {
         return String(carrier.getAttribute("data-key-path") || "").trim();
       }
     }
@@ -3066,14 +3065,14 @@
   function isNonCopyKeyPath(keyPath) {
     if (!keyPath || typeof keyPath !== "string") return false;
     if (isSearchExtraSynonymsKeyPath(keyPath)) return false;
-    var parts = keyPath.split(".").filter(function (part) {
+    const parts = keyPath.split(".").filter((part) => {
       return part !== "" && !/^\d+$/.test(part);
     });
     if (!parts.length) return false;
-    var leaf = parts[parts.length - 1];
+    const leaf = parts[parts.length - 1];
     if (COPY_KEY_ALLOW_RE.test(leaf)) return false;
     if (NON_COPY_KEY_LEAF_RE.test(leaf)) return true;
-    for (var i = 0; i < parts.length - 1; i++) {
+    for (let i = 0; i < parts.length - 1; i++) {
       if (parts[i] === "squareSkus") return true;
     }
     return false;
@@ -3095,7 +3094,7 @@
       el instanceof Element
     ) {
       try {
-        var style = window.getComputedStyle(el);
+        const style = window.getComputedStyle(el);
         if (style && (style.display === "none" || style.visibility === "hidden")) {
           return true;
         }
@@ -3114,8 +3113,8 @@
     if (isElementHidden(el)) return true;
     if (el.disabled || el.readOnly) return true;
 
-    var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
-    var role =
+    const tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+    const role =
       typeof el.getAttribute === "function"
         ? String(el.getAttribute("role") || "").toLowerCase()
         : "";
@@ -3124,15 +3123,15 @@
     }
 
     if (tag === "INPUT") {
-      var inputType =
+      const inputType =
         (typeof el.getAttribute === "function" ? el.getAttribute("type") : null) || el.type || "";
-      var normalizedType = String(inputType).toLowerCase().trim();
+      const normalizedType = String(inputType).toLowerCase().trim();
       if (normalizedType && NON_COPY_INPUT_TYPES[normalizedType]) {
         return true;
       }
     }
 
-    var resolvedKeyPath = typeof keyPath === "string" ? keyPath : extractKeyPath(el);
+    const resolvedKeyPath = typeof keyPath === "string" ? keyPath : extractKeyPath(el);
     if (resolvedKeyPath && isNonCopyKeyPath(resolvedKeyPath)) {
       return true;
     }
@@ -3142,7 +3141,7 @@
 
   function readControlText(el) {
     if (!el) return "";
-    var tag = el.tagName ? String(el.tagName).toUpperCase() : "";
+    const tag = el.tagName ? String(el.tagName).toUpperCase() : "";
     if (tag === "INPUT" || tag === "TEXTAREA" || typeof el.value === "string") {
       return String(el.value || "");
     }
@@ -3166,12 +3165,12 @@
 
   function humanizeKeyPath(keyPath) {
     if (!keyPath || typeof keyPath !== "string") return "";
-    var parts = keyPath.split(".").filter(function (part) {
+    const parts = keyPath.split(".").filter((part) => {
       return part !== "" && !/^\d+$/.test(part);
     });
     if (!parts.length) return "";
-    var leaf = parts[parts.length - 1];
-    var spaced = leaf
+    const leaf = parts[parts.length - 1];
+    const spaced = leaf
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
       .replace(/[_-]+/g, " ")
       .trim();
@@ -3179,49 +3178,49 @@
     return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
   }
 
-  var GENERIC_CONTROL_LABEL_RE =
+  const GENERIC_CONTROL_LABEL_RE =
     /^(?:text\s*editor|rich\s*text\s*editor|markdown\s*editor|editor)$/i;
 
   function resolveControlLabel(el, scope) {
     if (!el) return "";
-    var root = scope || (typeof document !== "undefined" ? document : null);
+    const root = scope || (typeof document !== "undefined" ? document : null);
 
     if (typeof el.getAttribute === "function") {
-      var ariaLabel = cleanFieldLabel(el.getAttribute("aria-label") || "");
+      const ariaLabel = cleanFieldLabel(el.getAttribute("aria-label") || "");
       if (ariaLabel && !GENERIC_CONTROL_LABEL_RE.test(ariaLabel)) {
         return ariaLabel;
       }
-      var labelledBy = el.getAttribute("aria-labelledby");
+      const labelledBy = el.getAttribute("aria-labelledby");
       if (labelledBy && root && typeof root.getElementById === "function") {
-        var ids = String(labelledBy).trim().split(/\s+/);
-        var parts = [];
-        for (var i = 0; i < ids.length; i++) {
-          var ref = root.getElementById(ids[i]);
-          var refText = ref ? cleanFieldLabel(ref.textContent || "") : "";
+        const ids = String(labelledBy).trim().split(/\s+/);
+        const parts = [];
+        for (let i = 0; i < ids.length; i++) {
+          const ref = root.getElementById(ids[i]);
+          const refText = ref ? cleanFieldLabel(ref.textContent || "") : "";
           if (refText) parts.push(refText);
         }
         if (parts.length) return parts.join(" ");
       }
-      var id = el.id || el.getAttribute("id");
+      const id = el.id || el.getAttribute("id");
       if (id && root && typeof root.querySelector === "function") {
-        var escapedId = String(id).replace(/["\\]/g, "\\$&");
-        var explicitLabel = root.querySelector('label[for="' + escapedId + '"]');
-        var explicitText = explicitLabel ? cleanFieldLabel(explicitLabel.textContent || "") : "";
+        const escapedId = String(id).replace(/["\\]/g, "\\$&");
+        const explicitLabel = root.querySelector('label[for="' + escapedId + '"]');
+        const explicitText = explicitLabel ? cleanFieldLabel(explicitLabel.textContent || "") : "";
         if (explicitText) return explicitText;
       }
     }
 
     if (typeof el.closest === "function") {
-      var container =
+      const container =
         el.closest("[data-key-path]") || el.closest('section, [role="group"], .field');
-      if (container && typeof container.querySelector === "function") {
-        var titleEl = container.querySelector("h4, label") || container.querySelector("header");
-        var titleText = titleEl ? cleanFieldLabel(titleEl.textContent || "") : "";
+      if (typeof container?.querySelector === "function") {
+        const titleEl = container.querySelector("h4, label") || container.querySelector("header");
+        const titleText = titleEl ? cleanFieldLabel(titleEl.textContent || "") : "";
         if (titleText) return titleText;
       }
     }
 
-    var keyPath = extractKeyPath(el);
+    const keyPath = extractKeyPath(el);
     return keyPath ? humanizeKeyPath(keyPath) : "";
   }
 
@@ -3236,20 +3235,20 @@
    */
   function analyzeEditorClaimInputs(root, hash) {
     if (!isEntryEditorRoute(hash)) return null;
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return null;
-    var rules = getCopyClaimsRules();
-    var looksLikeCopy =
-      rules && typeof rules.looksLikeCopy === "function"
+    const rules = getCopyClaimsRules();
+    const looksLikeCopy =
+      typeof rules?.looksLikeCopy === "function"
         ? rules.looksLikeCopy
-        : function (v) {
+        : (v) => {
             return String(v || "").trim().length >= 2;
           };
 
-    var fields = [];
-    var seen = [];
+    const fields = [];
+    const seen = [];
     function pushField(el) {
-      if (!el || seen.indexOf(el) !== -1) return;
+      if (!el || seen.includes(el)) return;
       if (
         el.parentElement &&
         typeof el.parentElement.closest === "function" &&
@@ -3257,65 +3256,65 @@
       ) {
         return;
       }
-      var keyPath = extractKeyPath(el);
+      const keyPath = extractKeyPath(el);
       if (isNonCopyControl(el, keyPath)) return;
       seen.push(el);
       fields.push(el);
     }
 
-    var controls = scope.querySelectorAll(
+    const controls = scope.querySelectorAll(
       'input, textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]'
     );
-    for (var i = 0; i < controls.length; i++) {
+    for (let i = 0; i < controls.length; i++) {
       pushField(controls[i]);
     }
 
     if (!fields.length) {
-      var legacyKeyed = scope.querySelectorAll(
+      const legacyKeyed = scope.querySelectorAll(
         '[data-key-path="name"] input, [data-key-path="blurb"] textarea, [data-key-path="blurb"] input'
       );
-      for (var k = 0; k < legacyKeyed.length; k++) {
+      for (let k = 0; k < legacyKeyed.length; k++) {
         pushField(legacyKeyed[k]);
       }
     }
 
-    var blockingHits = [];
-    var advisoryHits = [];
-    var blockingFieldLabels = [];
-    var fieldLabels = [];
+    const blockingHits = [];
+    const advisoryHits = [];
+    const blockingFieldLabels = [];
+    const fieldLabels = [];
     function pushUniqueTerm(list, term) {
-      var lower = String(term || "").toLowerCase();
+      const lower = String(term || "").toLowerCase();
       if (!lower) return;
-      for (var u = 0; u < list.length; u++) {
+      for (let u = 0; u < list.length; u++) {
         if (String(list[u]).toLowerCase() === lower) return;
       }
       list.push(term);
     }
 
-    for (var f = 0; f < fields.length; f++) {
-      var control = fields[f];
-      var val = readControlText(control);
+    for (let f = 0; f < fields.length; f++) {
+      const control = fields[f];
+      const val = readControlText(control);
       if (!val || typeof val !== "string" || !val.trim()) continue;
-      var keyPath = extractKeyPath(control);
-      var isExtraSynonym = isSearchExtraSynonymsKeyPath(keyPath);
-      var policyBlocking = isExtraSynonym ? findSearchQueryPolicyBlockingTerms(val, keyPath) : [];
-      var matched = looksLikeCopy(val) ? findClaimTermsInText(val) : [];
+      const keyPath = extractKeyPath(control);
+      const isExtraSynonym = isSearchExtraSynonymsKeyPath(keyPath);
+      const policyBlocking = isExtraSynonym ? findSearchQueryPolicyBlockingTerms(val, keyPath) : [];
+      const matched = looksLikeCopy(val) ? findClaimTermsInText(val) : [];
       // Match validatePrescriptionCopy(), which skips content.search.extraSynonyms
       // so live blocking parity matches validateSearchExtraSynonyms() exactly.
-      var hasPrescription = !isExtraSynonym && PRESCRIPTION_BLOCK_RE.test(val);
+      const hasPrescription = !isExtraSynonym && PRESCRIPTION_BLOCK_RE.test(val);
       if (!policyBlocking.length && !matched.length && !hasPrescription) continue;
 
-      var fieldHadBlocking = policyBlocking.length > 0 || hasPrescription;
-      var fieldHadPrescriptionHit = false;
-      for (var p = 0; p < policyBlocking.length; p++) {
+      let fieldHadBlocking = policyBlocking.length > 0 || hasPrescription;
+      let fieldHadPrescriptionHit = false;
+      for (let p = 0; p < policyBlocking.length; p++) {
         pushUniqueTerm(blockingHits, policyBlocking[p]);
         if (PRESCRIPTION_BLOCK_RE.test(policyBlocking[p])) {
           fieldHadPrescriptionHit = true;
         }
       }
-      for (var m = 0; m < matched.length; m++) {
-        var term = matched[m];
-        var isTermBlocking = isExtraSynonym
+      for (let m = 0; m < matched.length; m++) {
+        const term = matched[m];
+        const isTermBlocking = isExtraSynonym
           ? findSearchQueryPolicyBlockingTerms(term, keyPath).length > 0
           : PRESCRIPTION_BLOCK_RE.test(term);
         if (isTermBlocking) {
@@ -3329,40 +3328,40 @@
         }
       }
       if (hasPrescription && !fieldHadPrescriptionHit) {
-        var rxMatch = val.match(PRESCRIPTION_BLOCK_RE);
+        const rxMatch = val.match(PRESCRIPTION_BLOCK_RE);
         if (rxMatch && rxMatch[0]) {
           pushUniqueTerm(blockingHits, rxMatch[0]);
         }
       }
 
-      var label = resolveControlLabel(control, scope);
-      if (label && fieldLabels.indexOf(label) === -1) {
+      const label = resolveControlLabel(control, scope);
+      if (label && !fieldLabels.includes(label)) {
         fieldLabels.push(label);
       }
-      if (fieldHadBlocking && label && blockingFieldLabels.indexOf(label) === -1) {
+      if (fieldHadBlocking && label && !blockingFieldLabels.includes(label)) {
         blockingFieldLabels.push(label);
       }
     }
 
-    var hasBlocking = blockingHits.length > 0;
-    var activeHits = hasBlocking ? blockingHits : advisoryHits;
+    const hasBlocking = blockingHits.length > 0;
+    const activeHits = hasBlocking ? blockingHits : advisoryHits;
     if (!activeHits.length) return null;
 
-    var activeFieldLabels = hasBlocking ? blockingFieldLabels : fieldLabels;
-    var shownTerms = activeHits.slice(0, 4).map(function (t) {
+    const activeFieldLabels = hasBlocking ? blockingFieldLabels : fieldLabels;
+    const shownTerms = activeHits.slice(0, 4).map((t) => {
       return '"' + t + '"';
     });
-    var moreTerms = activeHits.length > 4 ? " (+ " + (activeHits.length - 4) + " more)" : "";
+    const moreTerms = activeHits.length > 4 ? " (+ " + (activeHits.length - 4) + " more)" : "";
 
-    var fieldClause = "";
+    let fieldClause = "";
     if (activeFieldLabels.length) {
-      var shownFields = activeFieldLabels.slice(0, 4);
-      var moreFields =
+      const shownFields = activeFieldLabels.slice(0, 4);
+      const moreFields =
         activeFieldLabels.length > 4 ? " (+ " + (activeFieldLabels.length - 4) + " more)" : "";
       fieldClause = " in " + shownFields.join(", ") + moreFields;
     }
 
-    var message = hasBlocking
+    const message = hasBlocking
       ? PRE_SAVE_BLOCKED_PREFIX +
         "restricted wording: " +
         shownTerms.join(", ") +
@@ -3376,16 +3375,16 @@
         " can read as a health or bug-repellent claim. Describe what it is, how it looks, smells, or feels instead.";
 
     return {
-      message: message,
-      hasBlocking: hasBlocking,
-      blockingHits: blockingHits,
-      advisoryHits: advisoryHits,
+      message,
+      hasBlocking,
+      blockingHits,
+      advisoryHits,
       fieldLabels: activeFieldLabels
     };
   }
 
   function inspectEditorClaimInputs(root, hash) {
-    var analysis = analyzeEditorClaimInputs(root, hash);
+    const analysis = analyzeEditorClaimInputs(root, hash);
     return analysis ? analysis.message : "";
   }
 
@@ -3399,7 +3398,7 @@
       if (isBlocking) banner.classList.remove("cms-validation-banner--warn");
       else banner.classList.add("cms-validation-banner--warn");
     } else if (typeof banner.className === "string") {
-      var classes = banner.className.split(/\s+/).filter(function (c) {
+      const classes = banner.className.split(/\s+/).filter((c) => {
         return c && c !== "cms-validation-banner--warn";
       });
       if (!isBlocking) classes.push("cms-validation-banner--warn");
@@ -3416,19 +3415,19 @@
       clearTimeout(claimsScanTimer);
       claimsScanTimer = null;
     }
-    var scope = root || (typeof document !== "undefined" ? document : null);
+    const scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.getElementById !== "function") return;
-    var banner = scope.getElementById("cms-claims-banner");
+    const banner = scope.getElementById("cms-claims-banner");
     if (!banner) return;
-    var route = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
+    const route = typeof hash === "string" ? hash.trim() : getCurrentRouteHash();
     if (claimsBannerState.dismissedRoute && claimsBannerState.dismissedRoute !== route) {
       claimsBannerState.dismissedWarning = "";
       claimsBannerState.dismissedRoute = "";
       claimsBannerState.returnFocusEl = null;
     }
-    var analysis = analyzeEditorClaimInputs(scope, hash);
-    var warning = analysis ? analysis.message : "";
-    var isBlocking = Boolean(analysis && analysis.hasBlocking);
+    const analysis = analyzeEditorClaimInputs(scope, hash);
+    const warning = analysis ? analysis.message : "";
+    const isBlocking = Boolean(analysis && analysis.hasBlocking);
     if (!warning) {
       claimsBannerState.dismissedWarning = "";
       claimsBannerState.dismissedRoute = "";
@@ -3458,10 +3457,10 @@
     }
     captureBannerReturnFocus(banner, claimsBannerState, scope);
 
-    var canBuildDom =
+    const canBuildDom =
       typeof scope.createElement === "function" && typeof banner.appendChild === "function";
     if (canBuildDom) {
-      var hasRenderedChildren =
+      const hasRenderedChildren =
         banner.childNodes && typeof banner.childNodes.length === "number"
           ? banner.childNodes.length > 0
           : true;
@@ -3472,15 +3471,15 @@
         !hasRenderedChildren
       ) {
         banner.textContent = "";
-        var header = scope.createElement("div");
+        const header = scope.createElement("div");
         header.className = "cms-error-card__header";
 
-        var textEl = scope.createElement("p");
+        const textEl = scope.createElement("p");
         textEl.className = "cms-claims-banner__text";
         textEl.textContent = warning;
         header.appendChild(textEl);
 
-        var dismissBtn = scope.createElement("button");
+        const dismissBtn = scope.createElement("button");
         dismissBtn.type = "button";
         dismissBtn.className = "cms-error-card__dismiss";
         dismissBtn.textContent = "Dismiss";
@@ -3491,15 +3490,15 @@
           );
         }
         if (typeof dismissBtn.addEventListener === "function") {
-          dismissBtn.addEventListener("focus", function (ev) {
-            var related = ev && ev.relatedTarget ? ev.relatedTarget : null;
-            var doc = resolveBannerDocument(banner, scope);
+          dismissBtn.addEventListener("focus", (ev) => {
+            const related = ev && ev.relatedTarget ? ev.relatedTarget : null;
+            const doc = resolveBannerDocument(banner, scope);
             if (isRestorableFocusTarget(related, banner, doc)) {
               claimsBannerState.returnFocusEl = related;
             }
           });
-          dismissBtn.addEventListener("click", function () {
-            var returnTarget = claimsBannerState.returnFocusEl;
+          dismissBtn.addEventListener("click", () => {
+            const returnTarget = claimsBannerState.returnFocusEl;
             claimsBannerState.dismissedWarning = claimsBannerState.renderedWarning || warning;
             claimsBannerState.dismissedRoute = claimsBannerState.renderedRoute || route;
             claimsBannerState.returnFocusEl = null;
@@ -3531,14 +3530,14 @@
       clearTimeout(claimsScanTimer);
       claimsScanTimer = null;
     }
-    var wait = typeof delayMs === "number" && delayMs >= 0 ? delayMs : CLAIMS_SCAN_DEBOUNCE_MS;
-    claimsScanTimer = setTimeout(function () {
+    const wait = typeof delayMs === "number" && delayMs >= 0 ? delayMs : CLAIMS_SCAN_DEBOUNCE_MS;
+    claimsScanTimer = setTimeout(() => {
       claimsScanTimer = null;
       syncClaimsWarningBanner(root, hash);
     }, wait);
   }
 
-  var preSaveBannerState = {
+  const preSaveBannerState = {
     active: false,
     route: "",
     suppressErrorDialog: false,
@@ -3577,33 +3576,33 @@
       return value.map(toPlainValue);
     }
     if (typeof value.forEach === "function" && typeof value.get === "function") {
-      var isIndexed = typeof value.size === "number" && typeof value.push === "function";
+      const isIndexed = typeof value.size === "number" && typeof value.push === "function";
       if (isIndexed) {
-        var list = [];
-        value.forEach(function (v) {
+        const list = [];
+        value.forEach((v) => {
           list.push(toPlainValue(v));
         });
         return list;
       }
-      var obj = {};
-      value.forEach(function (v, k) {
+      const obj = {};
+      value.forEach((v, k) => {
         obj[k] = toPlainValue(v);
       });
       return obj;
     }
     if (Object.prototype.toString.call(value) !== "[object Object]") return value;
-    var out = {};
-    var keys = Object.keys(value);
-    for (var i = 0; i < keys.length; i++) {
+    const out = {};
+    const keys = Object.keys(value);
+    for (let i = 0; i < keys.length; i++) {
       out[keys[i]] = toPlainValue(value[keys[i]]);
     }
     return out;
   }
 
   function resolvePreSaveTarget(event, hash) {
-    var entry = event && event.entry;
-    var collection = "";
-    var slug = "";
+    const entry = event && event.entry;
+    let collection = "";
+    let slug = "";
     if (entry) {
       collection = String(
         typeof entry.get === "function" ? entry.get("collection") || "" : entry.collection || ""
@@ -3636,7 +3635,7 @@
     ) {
       return collection;
     }
-    var h =
+    const h =
       typeof hash === "string"
         ? hash.trim()
         : typeof location !== "undefined" && typeof location.hash === "string"
@@ -3644,14 +3643,14 @@
           : "";
     if (/^#\/collections\/products\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "products";
     if (/^#\/collections\/journal\/(?:entries\/.+|new)(?:$|\?)/.test(h)) return "journal";
-    var sngMatch = /^#\/collections\/_singletons\/entries\/([A-Za-z0-9_-]+)/.exec(h);
+    const sngMatch = /^#\/collections\/_singletons\/entries\/([A-Za-z0-9_-]+)/.exec(h);
     if (sngMatch) return sngMatch[1];
     return "";
   }
 
-  var PENDING_PRODUCT_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
-  var PENDING_JOURNAL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-  var PENDING_SINGLETON_FILES = {
+  const PENDING_PRODUCT_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+  const PENDING_JOURNAL_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+  const PENDING_SINGLETON_FILES = {
     storeConfig: "assets/data/catalog-config.json",
     reviews: "assets/data/site-reviews.json",
     content: "assets/data/content.json",
@@ -3673,38 +3672,38 @@
     };
   }
 
-  var cachedValidationContext = null;
-  var validationContextPromise = null;
-  var cachedLivePayloads = null;
-  var livePayloadsPromise = null;
-  var pendingBranchOverlay = createEmptyValidationOverlay();
-  var pendingBranchFingerprint = "";
-  var pendingBranchSyncIncomplete = false;
-  var pendingBranchPayloadCache = {};
-  var latestPendingRefs = null;
-  var latestPendingRefsAt = 0;
-  var sessionValidationOverlay = createEmptyValidationOverlay();
-  var validationContextGen = 0;
+  let cachedValidationContext = null;
+  let validationContextPromise = null;
+  let cachedLivePayloads = null;
+  let livePayloadsPromise = null;
+  let pendingBranchOverlay = createEmptyValidationOverlay();
+  let pendingBranchFingerprint = "";
+  let pendingBranchSyncIncomplete = false;
+  let pendingBranchPayloadCache = {};
+  let latestPendingRefs = null;
+  let latestPendingRefsAt = 0;
+  let sessionValidationOverlay = createEmptyValidationOverlay();
+  let validationContextGen = 0;
 
   function resolvePendingBranchTarget(branchName) {
     if (typeof branchName !== "string") return null;
-    var clean = branchName.trim().replace(/^refs\/heads\//, "");
-    if (clean.indexOf("cms/") !== 0) return null;
-    var rest = clean.slice("cms/".length);
-    if (!rest || rest.indexOf("..") !== -1) return null;
+    const clean = branchName.trim().replace(/^refs\/heads\//, "");
+    if (!clean.startsWith("cms/")) return null;
+    const rest = clean.slice("cms/".length);
+    if (!rest || rest.includes("..")) return null;
 
-    if (rest.indexOf("products/") === 0) {
-      var slug = rest.slice("products/".length);
+    if (rest.startsWith("products/")) {
+      const slug = rest.slice("products/".length);
       if (!PENDING_PRODUCT_SLUG_RE.test(slug)) return null;
       return {
         kind: "products",
-        slug: slug,
+        slug,
         path: "assets/data/products/" + slug + ".json"
       };
     }
 
-    if (rest.indexOf("journal/") === 0) {
-      var journalSlug = rest.slice("journal/".length);
+    if (rest.startsWith("journal/")) {
+      const journalSlug = rest.slice("journal/".length);
       if (!PENDING_JOURNAL_SLUG_RE.test(journalSlug)) return null;
       return {
         kind: "journal",
@@ -3713,12 +3712,12 @@
       };
     }
 
-    var singletonName = "";
-    if (rest.indexOf("_singletons/") === 0) {
+    let singletonName = "";
+    if (rest.startsWith("_singletons/")) {
       singletonName = rest.slice("_singletons/".length);
-    } else if (rest.indexOf("singletons/") === 0) {
+    } else if (rest.startsWith("singletons/")) {
       singletonName = rest.slice("singletons/".length);
-    } else if (rest.indexOf("/") === -1) {
+    } else if (!rest.includes("/")) {
       singletonName = rest;
     }
 
@@ -3737,11 +3736,11 @@
 
   function decodeBase64Utf8(rawBase64) {
     if (typeof rawBase64 !== "string") return "";
-    var clean = rawBase64.replace(/\s+/g, "");
+    const clean = rawBase64.replace(/\s+/g, "");
     if (!clean) return "";
-    var binary = atob(clean);
-    var bytes = new Uint8Array(binary.length);
-    for (var i = 0; i < binary.length; i++) {
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
     return new TextDecoder("utf-8").decode(bytes);
@@ -3750,9 +3749,9 @@
   function parseGitHubContentsJson(contentsData, target) {
     if (!contentsData || typeof contentsData !== "object") return null;
     if (typeof contentsData.content !== "string") return null;
-    var text;
+    let text;
     try {
-      var enc =
+      const enc =
         typeof contentsData.encoding === "string" ? contentsData.encoding.toLowerCase() : "base64";
       text =
         enc === "utf-8" || enc === "utf8"
@@ -3762,7 +3761,7 @@
       return null;
     }
     if (!text || !text.trim()) return null;
-    var parsed;
+    let parsed;
     try {
       parsed = JSON.parse(text);
     } catch (e) {
@@ -3786,17 +3785,17 @@
   }
 
   function fetchPendingBranchPayload(apiBase, repo, branchName, sha, target, token) {
-    var cacheKey = branchName + "@" + (sha || "");
+    const cacheKey = branchName + "@" + (sha || "");
     if (sha && Object.prototype.hasOwnProperty.call(pendingBranchPayloadCache, cacheKey)) {
       return Promise.resolve(pendingBranchPayloadCache[cacheKey]);
     }
-    var refParam = encodeURIComponent(sha || branchName);
-    var url = apiBase + "/repos/" + repo + "/contents/" + target.path + "?ref=" + refParam;
+    const refParam = encodeURIComponent(sha || branchName);
+    const url = apiBase + "/repos/" + repo + "/contents/" + target.path + "?ref=" + refParam;
     return githubGetJson(url, token)
-      .then(function (res) {
+      .then((res) => {
         if (!res || !res.ok) {
           if (res && res.status === 404) {
-            var missingEntry = {
+            const missingEntry = {
               kind: target.kind,
               slug: target.slug,
               deleted: target.kind === "products" || target.kind === "journal",
@@ -3814,8 +3813,8 @@
             failed: true
           };
         }
-        var parsed = parseGitHubContentsJson(res.data, target);
-        var entry = {
+        const parsed = parseGitHubContentsJson(res.data, target);
+        const entry = {
           kind: target.kind,
           slug: target.slug,
           deleted: false,
@@ -3825,7 +3824,7 @@
         if (sha) pendingBranchPayloadCache[cacheKey] = entry;
         return entry;
       })
-      .catch(function () {
+      .catch(() => {
         return {
           kind: target.kind,
           slug: target.slug,
@@ -3837,7 +3836,7 @@
   }
 
   function mergePayloadsWithOverlays(livePayloads, pendingOverlay, sessionOverlay) {
-    var live = livePayloads || {
+    const live = livePayloads || {
       productsJson: null,
       configJson: null,
       reviewsJson: null,
@@ -3845,35 +3844,35 @@
       extraPayloads: null,
       offline: true
     };
-    var pending = pendingOverlay || createEmptyValidationOverlay();
-    var session = sessionOverlay || createEmptyValidationOverlay();
+    const pending = pendingOverlay || createEmptyValidationOverlay();
+    const session = sessionOverlay || createEmptyValidationOverlay();
 
-    var baseProducts =
+    const baseProducts =
       live.productsJson && Array.isArray(live.productsJson.products)
         ? live.productsJson.products
         : [];
-    var mergedProducts = [];
-    var indexById = {};
+    const mergedProducts = [];
+    const indexById = {};
 
-    for (var i = 0; i < baseProducts.length; i++) {
-      var prod = baseProducts[i];
+    for (let i = 0; i < baseProducts.length; i++) {
+      const prod = baseProducts[i];
       if (!prod) continue;
       if (prod.id) indexById[prod.id] = mergedProducts.length;
       mergedProducts.push(prod);
     }
 
-    var liveExtra =
+    const liveExtra =
       live.extraPayloads && typeof live.extraPayloads === "object" ? live.extraPayloads : null;
-    var rawLiveDrafts = liveExtra ? liveExtra.draftProductRefsJson : null;
-    var baseDrafts =
+    const rawLiveDrafts = liveExtra ? liveExtra.draftProductRefsJson : null;
+    const baseDrafts =
       rawLiveDrafts && Array.isArray(rawLiveDrafts.drafts)
         ? rawLiveDrafts.drafts
         : Array.isArray(rawLiveDrafts)
           ? rawLiveDrafts
           : [];
-    var mergedDraftsById = {};
-    for (var d = 0; d < baseDrafts.length; d++) {
-      var draftProd = baseDrafts[d];
+    const mergedDraftsById = {};
+    for (let d = 0; d < baseDrafts.length; d++) {
+      const draftProd = baseDrafts[d];
       if (draftProd && draftProd.id) {
         mergedDraftsById[draftProd.id] = draftProd;
       }
@@ -3897,25 +3896,25 @@
     function applyProductOverlay(overlay) {
       if (!overlay || typeof overlay !== "object") return;
       if (overlay.deletedProductIds && typeof overlay.deletedProductIds === "object") {
-        var deletedIds = Object.keys(overlay.deletedProductIds);
-        for (var delIdx = 0; delIdx < deletedIds.length; delIdx++) {
-          var delId = deletedIds[delIdx];
+        const deletedIds = Object.keys(overlay.deletedProductIds);
+        for (let delIdx = 0; delIdx < deletedIds.length; delIdx++) {
+          const delId = deletedIds[delIdx];
           if (!overlay.deletedProductIds[delId]) continue;
           removeLiveProduct(delId);
           delete mergedDraftsById[delId];
         }
       }
-      var map = overlay.productsById;
+      const map = overlay.productsById;
       if (!map || typeof map !== "object") return;
-      var ids = Object.keys(map);
-      for (var k = 0; k < ids.length; k++) {
-        var id = ids[k];
-        var item = map[id];
+      const ids = Object.keys(map);
+      for (let k = 0; k < ids.length; k++) {
+        const id = ids[k];
+        const item = map[id];
         if (!item || typeof item !== "object") continue;
         if (item.draft === true) {
           removeLiveProduct(id);
           mergedDraftsById[id] = {
-            id: id,
+            id,
             name: item.name || id
           };
         } else {
@@ -3928,28 +3927,28 @@
     applyProductOverlay(pending);
     applyProductOverlay(session);
 
-    var finalProducts = [];
-    for (var p = 0; p < mergedProducts.length; p++) {
+    const finalProducts = [];
+    for (let p = 0; p < mergedProducts.length; p++) {
       if (mergedProducts[p]) finalProducts.push(mergedProducts[p]);
     }
 
-    var mergedDrafts = [];
-    var draftIds = Object.keys(mergedDraftsById);
-    for (var m = 0; m < draftIds.length; m++) {
+    const mergedDrafts = [];
+    const draftIds = Object.keys(mergedDraftsById);
+    for (let m = 0; m < draftIds.length; m++) {
       mergedDrafts.push(mergedDraftsById[draftIds[m]]);
     }
 
-    var rawLiveJournal = liveExtra ? liveExtra.journalRefsJson : null;
-    var baseJournalPosts =
+    const rawLiveJournal = liveExtra ? liveExtra.journalRefsJson : null;
+    const baseJournalPosts =
       rawLiveJournal && Array.isArray(rawLiveJournal.posts)
         ? rawLiveJournal.posts
         : Array.isArray(rawLiveJournal)
           ? rawLiveJournal
           : [];
-    var mergedJournalPosts = [];
-    var journalIndexById = {};
-    for (var jIdx = 0; jIdx < baseJournalPosts.length; jIdx++) {
-      var jPost = baseJournalPosts[jIdx];
+    const mergedJournalPosts = [];
+    const journalIndexById = {};
+    for (let jIdx = 0; jIdx < baseJournalPosts.length; jIdx++) {
+      const jPost = baseJournalPosts[jIdx];
       if (!jPost) continue;
       if (jPost.id) journalIndexById[jPost.id] = mergedJournalPosts.length;
       mergedJournalPosts.push(jPost);
@@ -3973,19 +3972,19 @@
     function applyJournalOverlay(overlay) {
       if (!overlay || typeof overlay !== "object") return;
       if (overlay.deletedJournalIds && typeof overlay.deletedJournalIds === "object") {
-        var delJIds = Object.keys(overlay.deletedJournalIds);
-        for (var dj = 0; dj < delJIds.length; dj++) {
-          var delJId = delJIds[dj];
+        const delJIds = Object.keys(overlay.deletedJournalIds);
+        for (let dj = 0; dj < delJIds.length; dj++) {
+          const delJId = delJIds[dj];
           if (!overlay.deletedJournalIds[delJId]) continue;
           removeLiveJournalPost(delJId);
         }
       }
-      var jMap = overlay.journalPostsById;
+      const jMap = overlay.journalPostsById;
       if (!jMap || typeof jMap !== "object") return;
-      var jIds = Object.keys(jMap);
-      for (var jk = 0; jk < jIds.length; jk++) {
-        var jId = jIds[jk];
-        var jItem = jMap[jId];
+      const jIds = Object.keys(jMap);
+      for (let jk = 0; jk < jIds.length; jk++) {
+        const jId = jIds[jk];
+        const jItem = jMap[jId];
         if (!jItem || typeof jItem !== "object") continue;
         if (jItem.draft === true) {
           removeLiveJournalPost(jId);
@@ -3998,23 +3997,23 @@
     applyJournalOverlay(pending);
     applyJournalOverlay(session);
 
-    var finalJournalPosts = [];
-    for (var jp = 0; jp < mergedJournalPosts.length; jp++) {
+    const finalJournalPosts = [];
+    for (let jp = 0; jp < mergedJournalPosts.length; jp++) {
       if (mergedJournalPosts[jp]) finalJournalPosts.push(mergedJournalPosts[jp]);
     }
 
-    var mergedProductsJson = live.productsJson
+    const mergedProductsJson = live.productsJson
       ? Object.assign({}, live.productsJson, { products: finalProducts })
       : finalProducts.length > 0
         ? { products: finalProducts }
         : null;
-    var mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
-    var mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
-    var mergedContentJson = session.content || pending.content || live.contentJson;
-    var mergedQuizJson = session.quiz || pending.quiz || (liveExtra ? liveExtra.quizJson : null);
-    var mergedSocialFeedJson =
+    const mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
+    const mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
+    const mergedContentJson = session.content || pending.content || live.contentJson;
+    const mergedQuizJson = session.quiz || pending.quiz || (liveExtra ? liveExtra.quizJson : null);
+    const mergedSocialFeedJson =
       session.socialFeed || pending.socialFeed || (liveExtra ? liveExtra.socialFeedJson : null);
-    var mergedExtraPayloads = liveExtra
+    const mergedExtraPayloads = liveExtra
       ? Object.assign({}, liveExtra, {
           quizJson: mergedQuizJson,
           socialFeedJson: mergedSocialFeedJson,
@@ -4052,14 +4051,14 @@
     ) {
       return false;
     }
-    var categories = Array.isArray(ctx.categories) ? ctx.categories : [];
-    var concerns = Array.isArray(ctx.concerns) ? ctx.concerns : [];
-    var sales = Array.isArray(ctx.sales) ? ctx.sales : [];
-    var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
-    var products = Array.isArray(ctx.products) ? ctx.products : [];
-    var hasVolumePricing = Array.isArray(ctx.volumePricing);
-    var volumePricing = hasVolumePricing ? ctx.volumePricing : [];
-    var hasSite = Boolean(ctx.site && typeof ctx.site === "object");
+    const categories = Array.isArray(ctx.categories) ? ctx.categories : [];
+    const concerns = Array.isArray(ctx.concerns) ? ctx.concerns : [];
+    const sales = Array.isArray(ctx.sales) ? ctx.sales : [];
+    const bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
+    const products = Array.isArray(ctx.products) ? ctx.products : [];
+    const hasVolumePricing = Array.isArray(ctx.volumePricing);
+    const volumePricing = hasVolumePricing ? ctx.volumePricing : [];
+    const hasSite = Boolean(ctx.site && typeof ctx.site === "object");
     if (
       ctx.liveDataUnavailable &&
       !products.length &&
@@ -4072,12 +4071,12 @@
     ) {
       return false;
     }
-    var payload = {
-      categories: categories,
-      concerns: concerns,
-      sales: sales,
-      bundles: bundles,
-      products: products
+    const payload = {
+      categories,
+      concerns,
+      sales,
+      bundles,
+      products
     };
     if (hasVolumePricing) payload.volumePricing = volumePricing;
     if (hasSite) payload.content = { site: ctx.site };
@@ -4097,9 +4096,9 @@
   }
 
   function syncPendingBranchOverlayFromRefs(refs, options) {
-    var opts = options || {};
-    var gen = validationContextGen;
-    var fp = fingerprintPendingRefs(refs);
+    const opts = options || {};
+    const gen = validationContextGen;
+    const fp = fingerprintPendingRefs(refs);
     if (!fp) {
       pendingBranchFingerprint = "";
       pendingBranchSyncIncomplete = false;
@@ -4112,34 +4111,34 @@
       return Promise.resolve(pendingBranchOverlay);
     }
 
-    var apiBase =
+    const apiBase =
       opts.apiBase ||
       (typeof window !== "undefined" ? resolveGitHubApiBase(window) : GITHUB_API_DEFAULT);
-    var repo = opts.repo || repoSlug;
-    var token = opts.token || readSveltiaToken();
+    const repo = opts.repo || repoSlug;
+    const token = opts.token || readSveltiaToken();
     if (!token) return Promise.resolve(pendingBranchOverlay);
 
-    var activeKeys = {};
-    var tasks = [];
-    for (var i = 0; i < refs.length; i++) {
-      var refObj = refs[i];
-      var refName = refObj && typeof refObj.ref === "string" ? refObj.ref : "";
-      if (refName.indexOf("refs/heads/cms/") !== 0) continue;
-      var branchName = refName.slice("refs/heads/".length);
-      var target = resolvePendingBranchTarget(branchName);
+    const activeKeys = {};
+    const tasks = [];
+    for (let i = 0; i < refs.length; i++) {
+      const refObj = refs[i];
+      const refName = typeof refObj?.ref === "string" ? refObj.ref : "";
+      if (!refName.startsWith("refs/heads/cms/")) continue;
+      const branchName = refName.slice("refs/heads/".length);
+      const target = resolvePendingBranchTarget(branchName);
       if (!target) continue;
-      var sha =
+      const sha =
         refObj.object && typeof refObj.object.sha === "string" ? refObj.object.sha.trim() : "";
       if (sha) activeKeys[branchName + "@" + sha] = true;
       tasks.push(fetchPendingBranchPayload(apiBase, repo, branchName, sha, target, token));
     }
 
-    return Promise.all(tasks).then(function (entries) {
+    return Promise.all(tasks).then((entries) => {
       if (gen !== validationContextGen) return pendingBranchOverlay;
-      var nextOverlay = createEmptyValidationOverlay();
-      var hadTransientFailure = false;
-      for (var j = 0; j < entries.length; j++) {
-        var entry = entries[j];
+      const nextOverlay = createEmptyValidationOverlay();
+      let hadTransientFailure = false;
+      for (let j = 0; j < entries.length; j++) {
+        const entry = entries[j];
         if (!entry || entry.failed) {
           hadTransientFailure = true;
           continue;
@@ -4154,7 +4153,7 @@
           if (entry.deleted && entry.slug) {
             nextOverlay.deletedJournalIds[entry.slug] = true;
           } else if (entry.data && (entry.data.id || entry.slug)) {
-            var journalEntryId = entry.data.id || entry.slug;
+            const journalEntryId = entry.data.id || entry.slug;
             nextOverlay.journalPostsById[journalEntryId] = entry.data.id
               ? entry.data
               : Object.assign({}, entry.data, { id: journalEntryId });
@@ -4167,8 +4166,8 @@
           else if (entry.kind === "socialFeed") nextOverlay.socialFeed = entry.data;
         }
       }
-      var cachedKeys = Object.keys(pendingBranchPayloadCache);
-      for (var c = 0; c < cachedKeys.length; c++) {
+      const cachedKeys = Object.keys(pendingBranchPayloadCache);
+      for (let c = 0; c < cachedKeys.length; c++) {
         if (!activeKeys[cachedKeys[c]]) {
           delete pendingBranchPayloadCache[cachedKeys[c]];
         }
@@ -4188,35 +4187,35 @@
     if (typeof fetch !== "function") {
       return Promise.resolve(pendingBranchOverlay);
     }
-    var token = readSveltiaToken();
+    const token = readSveltiaToken();
     if (!token) {
       return Promise.resolve(pendingBranchOverlay);
     }
-    var apiBase = resolveGitHubApiBase(window);
+    const apiBase = resolveGitHubApiBase(window);
     if (latestPendingRefs && Date.now() - latestPendingRefsAt < 60000) {
       return syncPendingBranchOverlayFromRefs(latestPendingRefs, {
-        apiBase: apiBase,
+        apiBase,
         repo: repoSlug,
-        token: token
-      }).catch(function () {
+        token
+      }).catch(() => {
         return pendingBranchOverlay;
       });
     }
-    var refsUrl = apiBase + "/repos/" + repoSlug + "/git/matching-refs/heads/cms/";
+    const refsUrl = apiBase + "/repos/" + repoSlug + "/git/matching-refs/heads/cms/";
     return githubGetJson(refsUrl, token)
-      .then(function (refsRes) {
+      .then((refsRes) => {
         if (!refsRes || !refsRes.ok || !Array.isArray(refsRes.data)) {
           return pendingBranchOverlay;
         }
         latestPendingRefs = refsRes.data;
         latestPendingRefsAt = Date.now();
         return syncPendingBranchOverlayFromRefs(refsRes.data, {
-          apiBase: apiBase,
+          apiBase,
           repo: repoSlug,
-          token: token
+          token
         });
       })
-      .catch(function () {
+      .catch(() => {
         return pendingBranchOverlay;
       });
   }
@@ -4229,7 +4228,7 @@
         delete sessionValidationOverlay.deletedProductIds[plainData.id.trim()];
       }
     } else if (target === "journal") {
-      var journalId =
+      const journalId =
         typeof plainData.id === "string" && plainData.id.trim()
           ? plainData.id.trim()
           : typeof plainData.title === "string" && plainData.title.trim()
@@ -4280,145 +4279,145 @@
     contentJson,
     extraPayloads
   ) {
-    var extra = extraPayloads && typeof extraPayloads === "object" ? extraPayloads : {};
-    var products =
+    const extra = extraPayloads && typeof extraPayloads === "object" ? extraPayloads : {};
+    const products =
       productsJson && Array.isArray(productsJson.products) ? productsJson.products : [];
-    var productsById = {};
-    for (var i = 0; i < products.length; i++) {
+    const productsById = {};
+    for (let i = 0; i < products.length; i++) {
       if (products[i] && products[i].id) productsById[products[i].id] = products[i];
     }
-    var bundles =
+    const bundles =
       (configJson && Array.isArray(configJson.bundles) ? configJson.bundles : null) ||
       (productsJson && Array.isArray(productsJson.bundles) ? productsJson.bundles : []);
-    var bundlesById = {};
-    for (var b = 0; b < bundles.length; b++) {
+    const bundlesById = {};
+    for (let b = 0; b < bundles.length; b++) {
       if (bundles[b] && bundles[b].id) bundlesById[bundles[b].id] = bundles[b];
     }
-    var categories =
+    const categories =
       (configJson && Array.isArray(configJson.categories) ? configJson.categories : null) ||
       (productsJson && Array.isArray(productsJson.categories) ? productsJson.categories : []);
-    var sales =
+    const sales =
       (configJson && Array.isArray(configJson.sales) ? configJson.sales : null) ||
       (productsJson && Array.isArray(productsJson.sales) ? productsJson.sales : []);
-    var volumePricing =
+    const volumePricing =
       (configJson && Array.isArray(configJson.volumePricing) ? configJson.volumePricing : null) ||
       (productsJson && Array.isArray(productsJson.volumePricing)
         ? productsJson.volumePricing
         : null);
-    var site =
+    const site =
       contentJson && contentJson.site && typeof contentJson.site === "object"
         ? contentJson.site
         : null;
-    var categoriesById = {};
-    var categoryIds = [];
-    for (var c = 0; c < categories.length; c++) {
+    const categoriesById = {};
+    const categoryIds = [];
+    for (let c = 0; c < categories.length; c++) {
       if (categories[c] && categories[c].id) {
         categoriesById[categories[c].id] = categories[c];
         categoryIds.push(categories[c].id);
       }
     }
-    var concerns =
+    const concerns =
       (configJson && Array.isArray(configJson.concerns) ? configJson.concerns : null) ||
       (productsJson && Array.isArray(productsJson.concerns) ? productsJson.concerns : []);
-    var concernsById = {};
-    for (var v = 0; v < concerns.length; v++) {
+    const concernsById = {};
+    for (let v = 0; v < concerns.length; v++) {
       if (concerns[v] && concerns[v].id) concernsById[concerns[v].id] = concerns[v];
     }
-    var productOrder =
+    const productOrder =
       configJson && Array.isArray(configJson.productOrder) ? configJson.productOrder : [];
-    var siteReviews =
+    const siteReviews =
       reviewsJson && Array.isArray(reviewsJson.reviews)
         ? reviewsJson.reviews
         : Array.isArray(reviewsJson)
           ? reviewsJson
           : [];
-    var reviewedProductIds = {};
-    for (var r = 0; r < siteReviews.length; r++) {
+    const reviewedProductIds = {};
+    for (let r = 0; r < siteReviews.length; r++) {
       if (siteReviews[r] && siteReviews[r].productId) {
         reviewedProductIds[siteReviews[r].productId] = true;
       }
     }
-    var rawFreeGift =
+    const rawFreeGift =
       configJson && configJson.shop && configJson.shop.freeGift !== undefined
         ? configJson.shop.freeGift
         : productsJson && productsJson.shop && productsJson.shop.freeGift !== undefined
           ? productsJson.shop.freeGift
           : null;
-    var freeGift =
+    const freeGift =
       rawFreeGift && typeof rawFreeGift === "object" && !Array.isArray(rawFreeGift)
         ? rawFreeGift
         : null;
-    var rawThreshold =
+    const rawThreshold =
       configJson && configJson.shop && configJson.shop.freeShippingThreshold !== undefined
         ? configJson.shop.freeShippingThreshold
         : productsJson && productsJson.shop && productsJson.shop.freeShippingThreshold !== undefined
           ? productsJson.shop.freeShippingThreshold
           : null;
-    var parsedThreshold =
+    const parsedThreshold =
       rawThreshold === null || rawThreshold === undefined || rawThreshold === ""
         ? null
         : Number(rawThreshold);
-    var freeShippingThreshold =
+    const freeShippingThreshold =
       parsedThreshold !== null && isFinite(parsedThreshold) ? Math.max(parsedThreshold, 0) : null;
-    var announcementText =
+    const announcementText =
       contentJson &&
       contentJson.site &&
       contentJson.site.announcement &&
       typeof contentJson.site.announcement.text === "string"
         ? contentJson.site.announcement.text
         : null;
-    var quizJson = extra.quizJson && typeof extra.quizJson === "object" ? extra.quizJson : null;
-    var journalRefsJson = extra.journalRefsJson;
-    var journalPosts =
+    const quizJson = extra.quizJson && typeof extra.quizJson === "object" ? extra.quizJson : null;
+    const journalRefsJson = extra.journalRefsJson;
+    const journalPosts =
       journalRefsJson && Array.isArray(journalRefsJson.posts)
         ? journalRefsJson.posts
         : Array.isArray(journalRefsJson)
           ? journalRefsJson
           : [];
-    var socialFeedJson = extra.socialFeedJson;
-    var socialFeedPosts =
+    const socialFeedJson = extra.socialFeedJson;
+    const socialFeedPosts =
       socialFeedJson && Array.isArray(socialFeedJson.posts)
         ? socialFeedJson.posts
         : Array.isArray(socialFeedJson)
           ? socialFeedJson
           : [];
-    var draftProductRefsJson = extra.draftProductRefsJson;
-    var draftProducts =
+    const draftProductRefsJson = extra.draftProductRefsJson;
+    const draftProducts =
       draftProductRefsJson && Array.isArray(draftProductRefsJson.drafts)
         ? draftProductRefsJson.drafts
         : Array.isArray(draftProductRefsJson)
           ? draftProductRefsJson
           : [];
-    var draftProductsById = {};
-    for (var d = 0; d < draftProducts.length; d++) {
+    const draftProductsById = {};
+    for (let d = 0; d < draftProducts.length; d++) {
       if (draftProducts[d] && draftProducts[d].id) {
         draftProductsById[draftProducts[d].id] = draftProducts[d];
       }
     }
     return {
-      products: products,
-      productsById: productsById,
-      draftProductsById: draftProductsById,
-      bundles: bundles,
-      bundlesById: bundlesById,
-      categories: categories,
-      sales: sales,
-      volumePricing: volumePricing,
-      site: site,
-      categoriesById: categoriesById,
-      categoryIds: categoryIds,
-      concerns: concerns,
-      concernsById: concernsById,
-      productOrder: productOrder,
-      siteReviews: siteReviews,
-      reviewedProductIds: reviewedProductIds,
+      products,
+      productsById,
+      draftProductsById,
+      bundles,
+      bundlesById,
+      categories,
+      sales,
+      volumePricing,
+      site,
+      categoriesById,
+      categoryIds,
+      concerns,
+      concernsById,
+      productOrder,
+      siteReviews,
+      reviewedProductIds,
       quiz: quizJson,
-      journalPosts: journalPosts,
-      socialFeedPosts: socialFeedPosts,
+      journalPosts,
+      socialFeedPosts,
       etsyListingIds: null,
-      freeGift: freeGift,
-      freeShippingThreshold: freeShippingThreshold,
-      announcementText: announcementText,
+      freeGift,
+      freeShippingThreshold,
+      announcementText,
       liveDataUnavailable: Boolean(offline)
     };
   }
@@ -4426,18 +4425,18 @@
   function loadLiveValidationPayloads() {
     if (cachedLivePayloads) return Promise.resolve(cachedLivePayloads);
     if (livePayloadsPromise) return livePayloadsPromise;
-    var gen = validationContextGen;
-    var anyFailed = false;
+    const gen = validationContextGen;
+    let anyFailed = false;
     function fetchJsonSafe(url, optional) {
       return fetch(url, { cache: "no-store" })
-        .then(function (res) {
+        .then((res) => {
           if (!res || !res.ok) {
             if (!optional) anyFailed = true;
             return null;
           }
           return res.json();
         })
-        .catch(function () {
+        .catch(() => {
           if (!optional) anyFailed = true;
           return null;
         });
@@ -4451,8 +4450,8 @@
       fetchJsonSafe("/assets/data/journal-refs.json"),
       fetchJsonSafe("/assets/data/social-feed.json"),
       fetchJsonSafe("/assets/data/product-draft-refs.json", true)
-    ]).then(function (results) {
-      var payloads = {
+    ]).then((results) => {
+      const payloads = {
         productsJson: results[0],
         configJson: results[1],
         reviewsJson: results[2],
@@ -4479,13 +4478,13 @@
       return Promise.resolve(cachedValidationContext);
     }
     if (validationContextPromise) return validationContextPromise;
-    var gen = validationContextGen;
+    const gen = validationContextGen;
     validationContextPromise = Promise.all([
       loadLiveValidationPayloads(),
       loadPendingBranchOverlay()
-    ]).then(function (results) {
-      var livePayloads = results[0];
-      var ctx = mergePayloadsWithOverlays(
+    ]).then((results) => {
+      const livePayloads = results[0];
+      const ctx = mergePayloadsWithOverlays(
         livePayloads,
         pendingBranchOverlay,
         sessionValidationOverlay
@@ -4506,9 +4505,9 @@
    */
   function renderValidationBanner(banner, issues, options) {
     if (!banner) return;
-    var opts = options || {};
-    var list = Array.isArray(issues) ? issues : [];
-    var doc = banner.ownerDocument || (typeof document !== "undefined" ? document : null);
+    const opts = options || {};
+    const list = Array.isArray(issues) ? issues : [];
+    const doc = banner.ownerDocument || (typeof document !== "undefined" ? document : null);
 
     while (banner.firstChild) banner.removeChild(banner.firstChild);
 
@@ -4518,7 +4517,7 @@
       return;
     }
 
-    var isWarningOnly = list.every(function (item) {
+    const isWarningOnly = list.every((item) => {
       return item && item.severity !== "error";
     });
     if (banner.classList) {
@@ -4528,7 +4527,7 @@
 
     if (!doc || typeof doc.createElement !== "function") {
       banner.textContent = list
-        .map(function (item) {
+        .map((item) => {
           return item.field + ": " + item.message + (item.fix ? " " + item.fix : "");
         })
         .join(" ");
@@ -4536,10 +4535,10 @@
       return;
     }
 
-    var header = doc.createElement("div");
+    const header = doc.createElement("div");
     header.className = "cms-error-card__header";
 
-    var title = doc.createElement("p");
+    const title = doc.createElement("p");
     title.className = "cms-error-card__title";
     if (opts.title) {
       title.textContent = opts.title;
@@ -4557,13 +4556,13 @@
     header.appendChild(title);
 
     if (opts.dismissible) {
-      var dismissBtn = doc.createElement("button");
+      const dismissBtn = doc.createElement("button");
       dismissBtn.type = "button";
       dismissBtn.className = "cms-error-card__dismiss";
       dismissBtn.textContent = "Dismiss";
       dismissBtn.setAttribute("aria-label", "Dismiss validation message");
-      dismissBtn.addEventListener("click", function () {
-        var returnTarget = preSaveBannerState.returnFocusEl;
+      dismissBtn.addEventListener("click", () => {
+        const returnTarget = preSaveBannerState.returnFocusEl;
         if (typeof postDismissFocusGuardCleanup === "function") {
           postDismissFocusGuardCleanup();
           postDismissFocusGuardCleanup = null;
@@ -4579,28 +4578,28 @@
     }
     banner.appendChild(header);
 
-    var ul = doc.createElement("ul");
+    const ul = doc.createElement("ul");
     ul.className = "cms-error-card__list";
 
-    for (var i = 0; i < list.length; i++) {
-      var issue = list[i] || {};
-      var li = doc.createElement("li");
+    for (let i = 0; i < list.length; i++) {
+      const issue = list[i] || {};
+      const li = doc.createElement("li");
       li.className = "cms-error-card__item";
 
       if (issue.field) {
-        var fieldBadge = doc.createElement("span");
+        const fieldBadge = doc.createElement("span");
         fieldBadge.className = "cms-error-card__field";
         fieldBadge.textContent = issue.field;
         li.appendChild(fieldBadge);
       }
 
-      var msg = doc.createElement("p");
+      const msg = doc.createElement("p");
       msg.className = "cms-error-card__msg";
       msg.textContent = issue.message || "";
       li.appendChild(msg);
 
       if (issue.fix) {
-        var fix = doc.createElement("p");
+        const fix = doc.createElement("p");
         fix.className = "cms-error-card__fix";
         fix.textContent = "How to fix: " + issue.fix;
         li.appendChild(fix);
@@ -4623,16 +4622,16 @@
   }
 
   function syncVariantValidationBanner(root, hash) {
-    var doc =
-      root && typeof root.getElementById === "function"
+    const doc =
+      typeof root?.getElementById === "function"
         ? root
         : typeof document !== "undefined"
           ? document
           : null;
     if (!doc) return;
-    var banner = doc.getElementById("cms-validation-banner");
+    const banner = doc.getElementById("cms-validation-banner");
     if (!banner) return;
-    var currentHash =
+    const currentHash =
       typeof hash === "string"
         ? hash
         : typeof location !== "undefined"
@@ -4645,7 +4644,7 @@
       preSaveBannerState.pendingBannerFocus = false;
       preSaveBannerState.returnFocusEl = null;
     }
-    var warning = inspectProductVariantInputs(doc);
+    const warning = inspectProductVariantInputs(doc);
     if (warning) {
       renderValidationBanner(
         banner,
@@ -4679,10 +4678,10 @@
     renameJargon();
     applyHelpfulTooltips();
     if (typeof document === "undefined") return;
-    var spans = document.querySelectorAll("span.truncated-text");
-    for (var i = 0; i < spans.length; i++) {
-      var span = spans[i];
-      var text = span.textContent.replace(ISOLATE, "").trim();
+    const spans = document.querySelectorAll("span.truncated-text");
+    for (let i = 0; i < spans.length; i++) {
+      const span = spans[i];
+      const text = span.textContent.replace(ISOLATE, "").trim();
       if (
         text === "Files" &&
         span.parentElement &&
@@ -4690,15 +4689,15 @@
       ) {
         setText(span, GROUP_LABEL);
       } else if (/^(Creating|Editing) Files$/.test(text) && span.closest("h2")) {
-        var label = currentSingletonLabel();
+        const label = currentSingletonLabel();
         if (label) setText(span, text.replace("Files", label));
       } else if (/^Files › /.test(text) && span.closest("h2")) {
         /* The editor breadcrumb is one string, "Files › 6. ⚙️ Site Settings"
            (with Sveltia's isolate marks around each part): same group name
            as the sidebar heading, so the same rename, leading word only. */
-        for (var n = span.firstChild; n; n = n.nextSibling) {
+        for (let n = span.firstChild; n; n = n.nextSibling) {
           if (n.nodeType === 3 && /Files/.test(n.textContent)) {
-            var next = n.textContent.replace(/^(⁨?)Files(⁩?)/, "$1" + GROUP_LABEL + "$2");
+            const next = n.textContent.replace(/^(⁨?)Files(⁩?)/, "$1" + GROUP_LABEL + "$2");
             if (next !== n.textContent) n.textContent = next;
             break;
           }
@@ -4709,7 +4708,7 @@
 
   function setText(span, value) {
     /* Write into the existing text node so Svelte's own reference stays valid. */
-    for (var n = span.firstChild; n; n = n.nextSibling) {
+    for (let n = span.firstChild; n; n = n.nextSibling) {
       if (n.nodeType === 3 && n.textContent.trim()) {
         if (n.textContent !== value) n.textContent = value;
         return;
@@ -4717,7 +4716,7 @@
     }
   }
 
-  var scheduled = false;
+  let scheduled = false;
   function schedule() {
     /* Dismiss synchronously before the next paint so neither the pre-save
        error modal nor the review prompt flashes when Sveltia opens it. */
@@ -4725,16 +4724,16 @@
     dismissSendForReviewDialog();
     if (scheduled) return;
     scheduled = true;
-    requestAnimationFrame(function () {
+    requestAnimationFrame(() => {
       scheduled = false;
       rename();
       syncTrackedEditorState();
     });
   }
 
-  var SKIP_DECIMAL_KEYS_RE =
+  const SKIP_DECIMAL_KEYS_RE =
     /(?:^|[_-])(?:id|slug|url|href|image|images|photo|photos|video|email|src|path|icon|file|handle|sku|code|color|hex|date|time|month|year|key|hash|checksum)$|(?:Id|Slug|Url|URL|Href|Image|Images|Photo|Photos|Video|Email|Src|Path|Icon|File|Handle|Sku|SKU|Code|Color|Hex|Hash|Checksum)$/;
-  var LEADING_ZERO_DECIMAL_RE =
+  const LEADING_ZERO_DECIMAL_RE =
     /(^|[^A-Za-z0-9._/@-])\.(\d+)(?=\s*(?:fl\.?\s*oz\.?|oz\.?|ounces?|ml|grams?|g|kg|mg|lbs?|pounds?|inches?|in|cm|mm|%|°)(?:$|[\s),.;:!?"'’”]))/gi;
 
   /**
@@ -4743,13 +4742,13 @@
    * already-prefixed decimals ("1.5 oz", "0.5 oz") untouched.
    */
   function normalizeLeadingZeroDecimals(text) {
-    if (!text || typeof text !== "string" || text.indexOf(".") === -1) return text;
+    if (!text || typeof text !== "string" || !text.includes(".")) return text;
     return text.replace(LEADING_ZERO_DECIMAL_RE, "$10.$2");
   }
 
   function shouldSkipDecimalField(keyName, value) {
     if (keyName && SKIP_DECIMAL_KEYS_RE.test(keyName)) return true;
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     return /^(?:https?:\/\/|mailto:|\/|assets\/|data:)/i.test(trimmed);
   }
 
@@ -4764,9 +4763,9 @@
     }
     if (!value || typeof value !== "object") return value;
     if (Array.isArray(value)) {
-      var nextArr = null;
-      for (var i = 0; i < value.length; i++) {
-        var nextItem = normalizeDecimalsInValue(value[i], keyName);
+      let nextArr = null;
+      for (let i = 0; i < value.length; i++) {
+        const nextItem = normalizeDecimalsInValue(value[i], keyName);
         if (nextItem !== value[i]) {
           if (!nextArr) nextArr = value.slice();
           nextArr[i] = nextItem;
@@ -4776,10 +4775,10 @@
     }
     // Immutable.js Map, OrderedMap, or List
     if (typeof value.forEach === "function" && typeof value.set === "function") {
-      var out = value;
-      var changed = false;
-      value.forEach(function (v, k) {
-        var nextVal = normalizeDecimalsInValue(v, typeof k === "string" ? k : keyName);
+      let out = value;
+      let changed = false;
+      value.forEach((v, k) => {
+        const nextVal = normalizeDecimalsInValue(v, typeof k === "string" ? k : keyName);
         if (nextVal !== v) {
           out = out.set(k, nextVal);
           changed = true;
@@ -4788,11 +4787,11 @@
       return changed ? out : value;
     }
     if (Object.prototype.toString.call(value) !== "[object Object]") return value;
-    var keys = Object.keys(value);
-    var nextObj = null;
-    for (var j = 0; j < keys.length; j++) {
-      var key = keys[j];
-      var nextProp = normalizeDecimalsInValue(value[key], key);
+    const keys = Object.keys(value);
+    let nextObj = null;
+    for (let j = 0; j < keys.length; j++) {
+      const key = keys[j];
+      const nextProp = normalizeDecimalsInValue(value[key], key);
       if (nextProp !== value[key]) {
         if (!nextObj) nextObj = Object.assign({}, value);
         nextObj[key] = nextProp;
@@ -4812,9 +4811,9 @@
   }
 
   function generateUniqueId(existingSet, rawName, fallbackPrefix, index) {
-    var base = slugify(rawName) || fallbackPrefix + "-" + (index + 1);
-    var candidate = base;
-    var counter = 2;
+    const base = slugify(rawName) || fallbackPrefix + "-" + (index + 1);
+    let candidate = base;
+    let counter = 2;
     while (existingSet.has(candidate)) {
       candidate = base + "-" + counter;
       counter++;
@@ -4851,15 +4850,15 @@
 
   function setField(obj, key, val) {
     if (isImmutableCollection(obj)) return obj.set(key, val);
-    var copy = Object.assign({}, obj);
+    const copy = Object.assign({}, obj);
     copy[key] = val;
     return copy;
   }
 
   function getListItems(list) {
     if (Array.isArray(list)) return list;
-    var items = [];
-    list.forEach(function (item) {
+    const items = [];
+    list.forEach((item) => {
       items.push(item);
     });
     return items;
@@ -4867,12 +4866,12 @@
 
   function updateListItems(list, mapper) {
     if (!isListLike(list)) return list;
-    var items = getListItems(list);
-    var changed = false;
+    const items = getListItems(list);
+    let changed = false;
     if (Array.isArray(list)) {
-      var nextArr = null;
-      for (var i = 0; i < items.length; i++) {
-        var nextItem = mapper(items[i], i, items);
+      let nextArr = null;
+      for (let i = 0; i < items.length; i++) {
+        const nextItem = mapper(items[i], i, items);
         if (nextItem !== items[i]) {
           if (!nextArr) nextArr = items.slice();
           nextArr[i] = nextItem;
@@ -4881,9 +4880,9 @@
       }
       return changed ? nextArr : list;
     }
-    var out = list;
-    for (var j = 0; j < items.length; j++) {
-      var updated = mapper(items[j], j, items);
+    let out = list;
+    for (let j = 0; j < items.length; j++) {
+      const updated = mapper(items[j], j, items);
       if (updated !== items[j]) {
         out = out.set(j, updated);
         changed = true;
@@ -4894,18 +4893,18 @@
 
   function ensureListAutoIds(list, idKey, sourceFn, fallbackPrefix) {
     if (!isListLike(list)) return list;
-    var items = getListItems(list);
-    var used = new Set();
-    var keeperIndexById = new Map();
-    var keeperMatchesById = new Map();
-    for (var i = 0; i < items.length; i++) {
+    const items = getListItems(list);
+    const used = new Set();
+    const keeperIndexById = new Map();
+    const keeperMatchesById = new Map();
+    for (let i = 0; i < items.length; i++) {
       if (!isRecordLike(items[i])) continue;
-      var existing = getField(items[i], idKey);
+      const existing = getField(items[i], idKey);
       if (typeof existing !== "string") continue;
-      var trimmed = existing.trim();
+      const trimmed = existing.trim();
       if (!trimmed) continue;
       used.add(trimmed);
-      var matchesSlug = slugify(sourceFn(items[i], i)) === trimmed;
+      const matchesSlug = slugify(sourceFn(items[i], i)) === trimmed;
       if (!keeperIndexById.has(trimmed)) {
         keeperIndexById.set(trimmed, i);
         keeperMatchesById.set(trimmed, matchesSlug);
@@ -4914,11 +4913,11 @@
         keeperMatchesById.set(trimmed, true);
       }
     }
-    var kept = new Set();
-    return updateListItems(list, function (item, idx) {
+    const kept = new Set();
+    return updateListItems(list, (item, idx) => {
       if (!isRecordLike(item)) return item;
-      var current = getField(item, idKey);
-      var trimmedCurrent = typeof current === "string" ? current.trim() : "";
+      const current = getField(item, idKey);
+      const trimmedCurrent = typeof current === "string" ? current.trim() : "";
       if (
         trimmedCurrent &&
         keeperIndexById.get(trimmedCurrent) === idx &&
@@ -4927,7 +4926,7 @@
         kept.add(trimmedCurrent);
         return item;
       }
-      var nextId = generateUniqueId(used, sourceFn(item, idx), fallbackPrefix, idx);
+      const nextId = generateUniqueId(used, sourceFn(item, idx), fallbackPrefix, idx);
       kept.add(nextId);
       return setField(item, idKey, nextId);
     });
@@ -4935,34 +4934,34 @@
 
   function ensureQuizAutoIds(questionsList) {
     if (!isListLike(questionsList)) return questionsList;
-    var questions = getListItems(questionsList);
-    var usedQuestionIds = new Set();
-    var usedQuestionNames = new Set();
-    for (var i = 0; i < questions.length; i++) {
-      var qId = getField(questions[i], "id");
-      var qName = getField(questions[i], "name");
+    const questions = getListItems(questionsList);
+    const usedQuestionIds = new Set();
+    const usedQuestionNames = new Set();
+    for (let i = 0; i < questions.length; i++) {
+      const qId = getField(questions[i], "id");
+      const qName = getField(questions[i], "name");
       if (typeof qId === "string" && qId.trim()) usedQuestionIds.add(qId.trim());
       if (typeof qName === "string" && qName.trim()) usedQuestionNames.add(qName.trim());
     }
-    return updateListItems(questionsList, function (q, qIdx) {
+    return updateListItems(questionsList, (q, qIdx) => {
       if (!isRecordLike(q)) return q;
-      var nextQ = q;
-      var idVal = getField(nextQ, "id");
+      let nextQ = q;
+      let idVal = getField(nextQ, "id");
       if (!(typeof idVal === "string" && idVal.trim())) {
         idVal = generateUniqueId(usedQuestionIds, getField(nextQ, "title"), "question", qIdx);
         nextQ = setField(nextQ, "id", idVal);
       }
-      var nameVal = getField(nextQ, "name");
+      let nameVal = getField(nextQ, "name");
       if (!(typeof nameVal === "string" && nameVal.trim())) {
         nameVal = generateUniqueId(usedQuestionNames, "quiz-" + idVal, "quiz-question", qIdx);
         nextQ = setField(nextQ, "name", nameVal);
       }
-      var options = getField(nextQ, "options");
+      const options = getField(nextQ, "options");
       if (isListLike(options)) {
-        var nextOptions = ensureListAutoIds(
+        const nextOptions = ensureListAutoIds(
           options,
           "value",
-          function (opt) {
+          (opt) => {
             return getField(opt, "label");
           },
           "option"
@@ -4984,14 +4983,14 @@
    */
   function ensureAutoIdsInValue(data) {
     if (!isRecordLike(data)) return data;
-    var out = data;
+    let out = data;
 
-    var volumePricing = getField(out, "volumePricing");
+    const volumePricing = getField(out, "volumePricing");
     if (isListLike(volumePricing)) {
-      var nextVolume = ensureListAutoIds(
+      const nextVolume = ensureListAutoIds(
         volumePricing,
         "id",
-        function (rule) {
+        (rule) => {
           return getField(rule, "name") || getField(rule, "label");
         },
         "deal"
@@ -5001,12 +5000,12 @@
       }
     }
 
-    var categories = getField(out, "categories");
+    const categories = getField(out, "categories");
     if (isListLike(categories)) {
-      var nextCategories = ensureListAutoIds(
+      const nextCategories = ensureListAutoIds(
         categories,
         "id",
-        function (cat) {
+        (cat) => {
           return getField(cat, "label");
         },
         "category"
@@ -5016,12 +5015,12 @@
       }
     }
 
-    var concerns = getField(out, "concerns");
+    const concerns = getField(out, "concerns");
     if (isListLike(concerns)) {
-      var nextConcerns = ensureListAutoIds(
+      const nextConcerns = ensureListAutoIds(
         concerns,
         "id",
-        function (concern) {
+        (concern) => {
           return getField(concern, "name");
         },
         "concern"
@@ -5031,12 +5030,12 @@
       }
     }
 
-    var bundles = getField(out, "bundles");
+    const bundles = getField(out, "bundles");
     if (isListLike(bundles)) {
-      var nextBundles = ensureListAutoIds(
+      const nextBundles = ensureListAutoIds(
         bundles,
         "id",
-        function (bundle) {
+        (bundle) => {
           return getField(bundle, "name");
         },
         "bundle"
@@ -5046,14 +5045,14 @@
       }
     }
 
-    var posts = getField(out, "posts");
+    const posts = getField(out, "posts");
     if (isListLike(posts)) {
-      var nextPosts = ensureListAutoIds(
+      const nextPosts = ensureListAutoIds(
         posts,
         "id",
-        function (post) {
-          var caption = getField(post, "caption");
-          var snippet = typeof caption === "string" ? caption.slice(0, 30) : "";
+        (post) => {
+          const caption = getField(post, "caption");
+          const snippet = typeof caption === "string" ? caption.slice(0, 30) : "";
           return snippet || getField(post, "productName");
         },
         "social"
@@ -5063,9 +5062,9 @@
       }
     }
 
-    var questions = getField(out, "questions");
+    const questions = getField(out, "questions");
     if (isListLike(questions)) {
-      var nextQuestions = ensureQuizAutoIds(questions);
+      const nextQuestions = ensureQuizAutoIds(questions);
       if (nextQuestions !== questions) {
         out = setField(out, "questions", nextQuestions);
       }
@@ -5092,17 +5091,17 @@
    */
   function normalizeOzLabelsInValue(data) {
     if (!isRecordLike(data)) return data;
-    var out = data;
+    let out = data;
 
-    var variants = getField(out, "variants");
+    const variants = getField(out, "variants");
     if (isRecordLike(variants)) {
-      var options = getField(variants, "options");
+      const options = getField(variants, "options");
       if (isListLike(options)) {
-        var nextOptions = updateListItems(options, function (opt) {
+        const nextOptions = updateListItems(options, (opt) => {
           if (!isRecordLike(opt)) return opt;
-          var label = getField(opt, "label");
+          const label = getField(opt, "label");
           if (typeof label !== "string") return opt;
-          var normalized = normalizeOzLabel(label);
+          const normalized = normalizeOzLabel(label);
           return normalized !== label ? setField(opt, "label", normalized) : opt;
         });
         if (nextOptions !== options) {
@@ -5111,13 +5110,13 @@
       }
     }
 
-    var volumePricing = getField(out, "volumePricing");
+    const volumePricing = getField(out, "volumePricing");
     if (isListLike(volumePricing)) {
-      var nextVolume = updateListItems(volumePricing, function (rule) {
+      const nextVolume = updateListItems(volumePricing, (rule) => {
         if (!isRecordLike(rule)) return rule;
-        var qv = getField(rule, "qualifyingVariant");
+        const qv = getField(rule, "qualifyingVariant");
         if (typeof qv !== "string") return rule;
-        var normalized = normalizeOzLabel(qv);
+        const normalized = normalizeOzLabel(qv);
         return normalized !== qv ? setField(rule, "qualifyingVariant", normalized) : rule;
       });
       if (nextVolume !== volumePricing) {
@@ -5130,11 +5129,11 @@
 
   function handlePreSaveNormalizeDecimals(event) {
     try {
-      var entry = event && event.entry;
+      const entry = event && event.entry;
       if (!entry) return;
-      var data = typeof entry.get === "function" ? entry.get("data") : entry.data;
+      const data = typeof entry.get === "function" ? entry.get("data") : entry.data;
       if (!data) return;
-      var nextData = normalizeDecimalsInValue(data, "");
+      let nextData = normalizeDecimalsInValue(data, "");
       nextData = ensureAutoIdsInValue(nextData);
       nextData = normalizeOzLabelsInValue(nextData);
       if (nextData !== data) return nextData;
@@ -5146,13 +5145,13 @@
   }
 
   function runPreSaveValidation(target, plainData, ctx, bannerEl, routeHash) {
-    var rules = getValidationRules();
+    const rules = getValidationRules();
     if (!rules || typeof rules.validateEntry !== "function") return;
-    var result = rules.validateEntry(target, plainData, ctx);
-    var banner =
+    const result = rules.validateEntry(target, plainData, ctx);
+    const banner =
       bannerEl ||
       (typeof document !== "undefined" ? document.getElementById("cms-validation-banner") : null);
-    var route =
+    const route =
       typeof routeHash === "string"
         ? routeHash
         : typeof location !== "undefined"
@@ -5170,12 +5169,12 @@
         renderValidationBanner(banner, result.errors, { dismissible: true });
         focusValidationBanner(banner);
       }
-      var summary = result.errors
-        .map(function (err) {
+      const summary = result.errors
+        .map((err) => {
           return (err.field ? err.field + ": " : "") + err.message;
         })
         .join(" | ");
-      var error = new Error(PRE_SAVE_BLOCKED_PREFIX + summary);
+      const error = new Error(PRE_SAVE_BLOCKED_PREFIX + summary);
       error.validationIssues = result.errors;
       throw error;
     }
@@ -5207,19 +5206,19 @@
    * pipelines validate normalized, auto-ID-populated data.
    */
   function handlePreSaveValidate(event, options) {
-    var opts = options || {};
-    var entry = event && event.entry;
+    const opts = options || {};
+    const entry = event && event.entry;
     if (!entry) return;
-    var target = resolvePreSaveTarget(event, opts.hash);
+    const target = resolvePreSaveTarget(event, opts.hash);
     if (!target) return;
 
-    var rawData = typeof entry.get === "function" ? entry.get("data") : entry.data;
+    const rawData = typeof entry.get === "function" ? entry.get("data") : entry.data;
     if (!rawData) return;
 
-    var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
+    let plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
     plainData = ensureAutoIdsInValue(plainData);
     plainData = normalizeOzLabelsInValue(plainData);
-    var isNewProd = target === "products" && isNewProductEntry(entry);
+    const isNewProd = target === "products" && isNewProductEntry(entry);
     if (
       !isNewProd &&
       (target === "products" || target === "journal") &&
@@ -5227,7 +5226,7 @@
       typeof plainData === "object" &&
       !plainData.id
     ) {
-      var slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
+      const slug = typeof entry.get === "function" ? entry.get("slug") : entry.slug;
       if (slug && typeof slug === "string" && slug.trim()) {
         plainData = Object.assign({}, plainData, { id: slug.trim() });
       }
@@ -5235,8 +5234,8 @@
 
     function applyNewProductIdForValidation(dataObj, ctx) {
       if (!isNewProd || !dataObj || typeof dataObj !== "object") return dataObj;
-      var derived = slugifyProductId(dataObj.name);
-      var safeId = derived && !isExistingProductId(ctx, derived) ? derived : "";
+      const derived = slugifyProductId(dataObj.name);
+      const safeId = derived && !isExistingProductId(ctx, derived) ? derived : "";
       return Object.assign({}, dataObj, { id: safeId });
     }
 
@@ -5250,20 +5249,20 @@
       );
     }
     if (cachedValidationContext && !pendingBranchSyncIncomplete) {
-      var validatedData = applyNewProductIdForValidation(plainData, cachedValidationContext);
+      const validatedData = applyNewProductIdForValidation(plainData, cachedValidationContext);
       runPreSaveValidation(target, validatedData, cachedValidationContext, opts.banner, opts.hash);
       recordSessionSave(target, plainData);
       return;
     }
-    return loadValidationContext().then(function (ctx) {
-      var validatedData = applyNewProductIdForValidation(plainData, ctx);
+    return loadValidationContext().then((ctx) => {
+      const validatedData = applyNewProductIdForValidation(plainData, ctx);
       runPreSaveValidation(target, validatedData, ctx, opts.banner, opts.hash);
       recordSessionSave(target, plainData);
     });
   }
 
   function registerDecimalNormalizer(cms) {
-    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    const api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerEventListener !== "function") return false;
     api.registerEventListener({
       name: "preSave",
@@ -5272,7 +5271,7 @@
     return true;
   }
 
-  var PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
+  const PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 
   function getEntryProp(obj, key) {
     if (!obj || typeof obj !== "object") return undefined;
@@ -5285,8 +5284,8 @@
    */
   function slugifyProductId(name) {
     if (!name || typeof name !== "string") return "";
-    var normalized = typeof name.normalize === "function" ? name.normalize("NFKD") : name;
-    var slug = normalized
+    const normalized = typeof name.normalize === "function" ? name.normalize("NFKD") : name;
+    const slug = normalized
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase()
       .trim()
@@ -5300,13 +5299,13 @@
 
   function isNewProductEntry(entry) {
     if (!entry) return false;
-    var collection = getEntryProp(entry, "collection");
+    const collection = getEntryProp(entry, "collection");
     if (collection !== "products") return false;
-    var newRecord = getEntryProp(entry, "newRecord");
+    const newRecord = getEntryProp(entry, "newRecord");
     if (newRecord === true) return true;
     if (newRecord === false) return false;
-    var slug = getEntryProp(entry, "slug");
-    var entryPath = getEntryProp(entry, "path");
+    const slug = getEntryProp(entry, "slug");
+    const entryPath = getEntryProp(entry, "path");
     return (
       (!slug || (typeof slug === "string" && !slug.trim())) &&
       (!entryPath || (typeof entryPath === "string" && !entryPath.trim()))
@@ -5315,22 +5314,22 @@
 
   function isExistingProductId(ctx, candidateId) {
     if (!candidateId || !ctx || typeof ctx !== "object") return false;
-    var id = String(candidateId).trim();
+    const id = String(candidateId).trim();
     if (!id) return false;
     if (ctx.productsById && Object.prototype.hasOwnProperty.call(ctx.productsById, id)) {
       return true;
     }
-    if (Array.isArray(ctx.productIds) && ctx.productIds.indexOf(id) !== -1) {
+    if (Array.isArray(ctx.productIds) && ctx.productIds.includes(id)) {
       return true;
     }
     if (Array.isArray(ctx.serpEntries)) {
-      for (var i = 0; i < ctx.serpEntries.length; i++) {
-        var s = ctx.serpEntries[i];
+      for (let i = 0; i < ctx.serpEntries.length; i++) {
+        const s = ctx.serpEntries[i];
         if (s && (s.kind === "product" || s.kind === "products") && s.id === id) return true;
       }
     }
     if (Array.isArray(ctx.products)) {
-      for (var j = 0; j < ctx.products.length; j++) {
+      for (let j = 0; j < ctx.products.length; j++) {
         if (ctx.products[j] && ctx.products[j].id === id) return true;
       }
     }
@@ -5352,14 +5351,14 @@
    */
   function handlePreSaveSyncProductId(event) {
     try {
-      var entry = event && event.entry;
+      const entry = event && event.entry;
       if (!isNewProductEntry(entry)) return;
-      var data = getEntryProp(entry, "data");
+      const data = getEntryProp(entry, "data");
       if (!data) return;
-      var name = getEntryProp(data, "name");
-      var derivedId = slugifyProductId(name);
-      var currentId = getEntryProp(data, "id");
-      var nextId = derivedId || "";
+      const name = getEntryProp(data, "name");
+      const derivedId = slugifyProductId(name);
+      const currentId = getEntryProp(data, "id");
+      const nextId = derivedId || "";
       if ((currentId || "") === nextId) return;
       if (typeof data.set === "function") {
         return data.set("id", nextId);
@@ -5375,7 +5374,7 @@
   }
 
   function registerProductIdSync(cms) {
-    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    const api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerEventListener !== "function") return false;
     api.registerEventListener({
       name: "preSave",
@@ -5385,7 +5384,7 @@
   }
 
   function registerPreSaveValidator(cms) {
-    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    const api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerEventListener !== "function") return false;
     api.registerEventListener({
       name: "preSave",
@@ -5404,13 +5403,13 @@
    * (Sveltia's whole-entry keyPath) so Sveltia never warns about unknown fields.
    */
   function formatValidatorFieldErrors(errors, target) {
-    var map = {};
+    const map = {};
     if (!Array.isArray(errors) || errors.length === 0) return map;
-    for (var i = 0; i < errors.length; i++) {
-      var issue = errors[i];
+    for (let i = 0; i < errors.length; i++) {
+      const issue = errors[i];
       if (!issue || !issue.message) continue;
-      var rawPath = typeof issue.fieldPath === "string" ? issue.fieldPath.trim() : "";
-      var keyPath = rawPath.replace(/\[(\d+)\]/g, ".$1").replace(/^\.+/, "");
+      const rawPath = typeof issue.fieldPath === "string" ? issue.fieldPath.trim() : "";
+      let keyPath = rawPath.replace(/\[(\d+)\]/g, ".$1").replace(/^\.+/, "");
       if (target === "products" && /^bundles\.\d+\.price$/.test(keyPath)) {
         keyPath = "price";
       } else if (
@@ -5421,10 +5420,10 @@
       ) {
         keyPath = "";
       }
-      var text = issue.fix ? issue.message + " " + issue.fix : issue.message;
+      const text = issue.fix ? issue.message + " " + issue.fix : issue.message;
       if (!map[keyPath]) {
         map[keyPath] = [text];
-      } else if (map[keyPath].indexOf(text) === -1) {
+      } else if (!map[keyPath].includes(text)) {
         map[keyPath].push(text);
       }
     }
@@ -5441,11 +5440,11 @@
    * so auto-tidied values like "2oz" never trigger false inline errors.
    */
   async function handleCmsValidator(params) {
-    var opts = params || {};
+    const opts = params || {};
     if (opts.signal && opts.signal.aborted) return undefined;
-    var rules = getValidationRules();
+    const rules = getValidationRules();
     if (!rules || typeof rules.validateEntry !== "function") return undefined;
-    var target =
+    const target =
       opts.collection === "_singletons"
         ? typeof opts.file === "string" && opts.file.trim()
           ? opts.file.trim()
@@ -5455,7 +5454,7 @@
           : null;
     if (!target || !opts.data || typeof opts.data !== "object") return undefined;
 
-    var ctx;
+    let ctx;
     if (opts.context) {
       ctx = opts.context;
     } else if (cachedValidationContext && !pendingBranchSyncIncomplete) {
@@ -5469,15 +5468,15 @@
       if (opts.signal && opts.signal.aborted) return undefined;
     }
 
-    var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
+    let plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
     plainData = ensureAutoIdsInValue(plainData);
     plainData = normalizeOzLabelsInValue(plainData);
-    var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
-    var isNewProduct =
+    const hasSlug = typeof opts.slug === "string" && opts.slug.trim();
+    const isNewProduct =
       target === "products" && (opts.isNew === true || (opts.isNew !== false && !hasSlug));
     if (isNewProduct && plainData && typeof plainData === "object") {
-      var derivedId = slugifyProductId(plainData.name);
-      var safeNewId = derivedId && !isExistingProductId(ctx, derivedId) ? derivedId : "";
+      const derivedId = slugifyProductId(plainData.name);
+      const safeNewId = derivedId && !isExistingProductId(ctx, derivedId) ? derivedId : "";
       plainData = Object.assign({}, plainData, { id: safeNewId });
     } else if (
       (target === "products" || target === "journal") &&
@@ -5489,16 +5488,16 @@
       plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
     }
 
-    var result = rules.validateEntry(target, plainData, ctx);
+    const result = rules.validateEntry(target, plainData, ctx);
     if (!result || !Array.isArray(result.errors) || result.errors.length === 0) {
       return undefined;
     }
-    var fieldErrors = formatValidatorFieldErrors(result.errors, target);
+    const fieldErrors = formatValidatorFieldErrors(result.errors, target);
     return Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined;
   }
 
   function registerCmsFieldValidator(cms) {
-    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    const api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerValidator !== "function") return false;
     api.registerValidator({
       validate: handleCmsValidator
@@ -5507,7 +5506,7 @@
   }
 
   function registerPostSaveLeaveHandler(cms) {
-    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    const api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerEventListener !== "function") return false;
     api.registerEventListener({
       name: "postSave",
@@ -5517,9 +5516,9 @@
     return true;
   }
 
-  var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0, viewport-fit=cover";
-  var ZOOM_BLOCK_RE = /\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i;
-  var VIEWPORT_FIT_RE = /^viewport-fit\s*=/i;
+  const SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0, viewport-fit=cover";
+  const ZOOM_BLOCK_RE = /\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i;
+  const VIEWPORT_FIT_RE = /^viewport-fit\s*=/i;
 
   /**
    * Strips zoom-blocking directives (`maximum-scale=...`, `user-scalable=no`)
@@ -5528,14 +5527,14 @@
    * iOS safe-area insets. Returns the input unchanged when already zoom-safe.
    */
   function sanitizeViewportContent(content) {
-    var raw = typeof content === "string" ? content.trim() : "";
+    const raw = typeof content === "string" ? content.trim() : "";
     if (!raw) return SAFE_VIEWPORT_CONTENT;
     if (!ZOOM_BLOCK_RE.test(raw)) return raw;
-    var parts = raw.split(",");
-    var kept = [];
-    var hasViewportFit = false;
-    for (var i = 0; i < parts.length; i++) {
-      var token = parts[i].trim();
+    const parts = raw.split(",");
+    const kept = [];
+    let hasViewportFit = false;
+    for (let i = 0; i < parts.length; i++) {
+      const token = parts[i].trim();
       if (!token || ZOOM_BLOCK_RE.test(token)) continue;
       if (VIEWPORT_FIT_RE.test(token)) hasViewportFit = true;
       kept.push(token);
@@ -5546,14 +5545,14 @@
   }
 
   function restoreZoomableViewport(root) {
-    var scope = root || (typeof document !== "undefined" ? document.head || document : null);
+    const scope = root || (typeof document !== "undefined" ? document.head || document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
-    var metas = scope.querySelectorAll('meta[name="viewport"]');
-    var updated = 0;
-    for (var i = 0; i < metas.length; i++) {
-      var meta = metas[i];
-      var current = meta.getAttribute ? meta.getAttribute("content") || "" : "";
-      var next = sanitizeViewportContent(current);
+    const metas = scope.querySelectorAll('meta[name="viewport"]');
+    let updated = 0;
+    for (let i = 0; i < metas.length; i++) {
+      const meta = metas[i];
+      const current = meta.getAttribute ? meta.getAttribute("content") || "" : "";
+      const next = sanitizeViewportContent(current);
       if (next !== current && typeof meta.setAttribute === "function") {
         meta.setAttribute("content", next);
         updated += 1;
@@ -5563,11 +5562,11 @@
   }
 
   function observeViewportMeta(head) {
-    var targetHead = head || (typeof document !== "undefined" ? document.head : null);
+    const targetHead = head || (typeof document !== "undefined" ? document.head : null);
     if (!targetHead) return null;
     restoreZoomableViewport(targetHead);
     if (typeof MutationObserver === "undefined") return null;
-    var observer = new MutationObserver(function () {
+    const observer = new MutationObserver(() => {
       restoreZoomableViewport(targetHead);
     });
     observer.observe(targetHead, {
@@ -5590,7 +5589,7 @@
     syncFulfillmentLink();
     window.addEventListener("hashchange", syncFulfillmentLink);
     initKeyboardOffsetListener();
-    Promise.all([loadLabels(), loadJournalSwitch()]).then(function () {
+    Promise.all([loadLabels(), loadJournalSwitch()]).then(() => {
       rename();
       initPublishNow();
       initUnsavedGuard();
@@ -5602,7 +5601,7 @@
         attributeFilter: ["open"]
       });
       window.addEventListener("hashchange", schedule);
-      window.addEventListener("hashchange", function () {
+      window.addEventListener("hashchange", () => {
         if (!isEntryEditorRoute()) {
           syncClaimsWarningBanner();
         } else {
@@ -5615,14 +5614,14 @@
       document.addEventListener("change", syncVariantValidationBanner, true);
       document.addEventListener(
         "input",
-        function () {
+        () => {
           scheduleClaimsWarningBanner();
         },
         true
       );
       document.addEventListener(
         "change",
-        function () {
+        () => {
           scheduleClaimsWarningBanner();
         },
         true
@@ -5632,114 +5631,114 @@
 
   if (typeof module !== "undefined" && module.exports) {
     module.exports = {
-      replaceJargonInText: replaceJargonInText,
-      renameJargon: renameJargon,
-      applyHelpfulTooltips: applyHelpfulTooltips,
-      hideJournalWhenOff: hideJournalWhenOff,
-      dismissSendForReviewDialog: dismissSendForReviewDialog,
-      dismissPreSaveErrorDialog: dismissPreSaveErrorDialog,
-      focusValidationBanner: focusValidationBanner,
-      restoreValidationBannerFocus: restoreValidationBannerFocus,
-      clearPreSaveBannerOnEdit: clearPreSaveBannerOnEdit,
-      syncVariantValidationBanner: syncVariantValidationBanner,
-      preSaveBannerState: preSaveBannerState,
-      PRE_SAVE_BLOCKED_PREFIX: PRE_SAVE_BLOCKED_PREFIX,
-      resolveCmsViewState: resolveCmsViewState,
-      resolvePublishNowViewState: resolvePublishNowViewState,
-      syncFulfillmentLink: syncFulfillmentLink,
-      computeKeyboardOffset: computeKeyboardOffset,
-      syncKeyboardOffset: syncKeyboardOffset,
-      initKeyboardOffsetListener: initKeyboardOffsetListener,
-      isEntryEditorRoute: isEntryEditorRoute,
-      isNewEntryEditorRoute: isNewEntryEditorRoute,
-      recordNewEntryUserEdit: recordNewEntryUserEdit,
-      isNewEntryEditClickTarget: isNewEntryEditClickTarget,
-      isProductEditorRoute: isProductEditorRoute,
-      inspectProductVariantInputs: inspectProductVariantInputs,
-      findClaimTermsInText: findClaimTermsInText,
-      inspectEditorClaimInputs: inspectEditorClaimInputs,
-      inspectProductClaimInputs: inspectProductClaimInputs,
-      syncClaimsWarningBanner: syncClaimsWarningBanner,
-      scheduleClaimsWarningBanner: scheduleClaimsWarningBanner,
-      isNonCopyControl: isNonCopyControl,
-      resolveControlLabel: resolveControlLabel,
-      CLAIMS_SCAN_DEBOUNCE_MS: CLAIMS_SCAN_DEBOUNCE_MS,
-      toPlainValue: toPlainValue,
-      resolvePreSaveTarget: resolvePreSaveTarget,
-      resolvePendingBranchTarget: resolvePendingBranchTarget,
-      buildValidationContextFromPayloads: buildValidationContextFromPayloads,
-      loadValidationContext: loadValidationContext,
-      syncPendingBranchOverlayFromRefs: syncPendingBranchOverlayFromRefs,
-      recordSessionSave: recordSessionSave,
-      invalidateValidationContext: invalidateValidationContext,
+      replaceJargonInText,
+      renameJargon,
+      applyHelpfulTooltips,
+      hideJournalWhenOff,
+      dismissSendForReviewDialog,
+      dismissPreSaveErrorDialog,
+      focusValidationBanner,
+      restoreValidationBannerFocus,
+      clearPreSaveBannerOnEdit,
+      syncVariantValidationBanner,
+      preSaveBannerState,
+      PRE_SAVE_BLOCKED_PREFIX,
+      resolveCmsViewState,
+      resolvePublishNowViewState,
+      syncFulfillmentLink,
+      computeKeyboardOffset,
+      syncKeyboardOffset,
+      initKeyboardOffsetListener,
+      isEntryEditorRoute,
+      isNewEntryEditorRoute,
+      recordNewEntryUserEdit,
+      isNewEntryEditClickTarget,
+      isProductEditorRoute,
+      inspectProductVariantInputs,
+      findClaimTermsInText,
+      inspectEditorClaimInputs,
+      inspectProductClaimInputs,
+      syncClaimsWarningBanner,
+      scheduleClaimsWarningBanner,
+      isNonCopyControl,
+      resolveControlLabel,
+      CLAIMS_SCAN_DEBOUNCE_MS,
+      toPlainValue,
+      resolvePreSaveTarget,
+      resolvePendingBranchTarget,
+      buildValidationContextFromPayloads,
+      loadValidationContext,
+      syncPendingBranchOverlayFromRefs,
+      recordSessionSave,
+      invalidateValidationContext,
       resetValidationContextCache: invalidateValidationContext,
-      renderValidationBanner: renderValidationBanner,
-      normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
-      normalizeDecimalsInValue: normalizeDecimalsInValue,
-      ensureAutoIdsInValue: ensureAutoIdsInValue,
-      normalizeOzLabel: normalizeOzLabel,
-      normalizeOzLabelsInValue: normalizeOzLabelsInValue,
-      handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
-      handlePreSaveValidate: handlePreSaveValidate,
-      formatValidatorFieldErrors: formatValidatorFieldErrors,
-      handleCmsValidator: handleCmsValidator,
-      registerCmsFieldValidator: registerCmsFieldValidator,
-      registerDecimalNormalizer: registerDecimalNormalizer,
-      slugifyProductId: slugifyProductId,
-      handlePreSaveSyncProductId: handlePreSaveSyncProductId,
-      registerProductIdSync: registerProductIdSync,
-      registerPreSaveValidator: registerPreSaveValidator,
-      registerPostSaveLeaveHandler: registerPostSaveLeaveHandler,
-      hasUnsavedEditorChanges: hasUnsavedEditorChanges,
-      normalizePendingExit: normalizePendingExit,
-      armPendingSaveAndLeave: armPendingSaveAndLeave,
-      clearPendingSaveAndLeave: clearPendingSaveAndLeave,
-      completePendingSaveAndLeave: completePendingSaveAndLeave,
-      handlePostSaveLeave: handlePostSaveLeave,
-      executePendingExit: executePendingExit,
-      syncTrackedEditorState: syncTrackedEditorState,
-      shouldInterceptHashNavigation: shouldInterceptHashNavigation,
-      getUnsavedGuardState: getUnsavedGuardState,
-      resetUnsavedGuardState: resetUnsavedGuardState,
-      openUnsavedGuardDialog: openUnsavedGuardDialog,
-      closeUnsavedGuardDialog: closeUnsavedGuardDialog,
-      sanitizeViewportContent: sanitizeViewportContent,
-      restoreZoomableViewport: restoreZoomableViewport,
-      observeViewportMeta: observeViewportMeta,
-      parseRepoConfig: parseRepoConfig,
-      canUseGitHubApi: canUseGitHubApi,
-      resolveGitHubApiBase: resolveGitHubApiBase,
-      readSveltiaToken: readSveltiaToken,
-      summarizePendingRefs: summarizePendingRefs,
-      fingerprintPendingRefs: fingerprintPendingRefs,
-      shouldAutoDispatchSave: shouldAutoDispatchSave,
-      isImmediatePublishRun: isImmediatePublishRun,
-      classifyActiveRunMode: classifyActiveRunMode,
-      formatCmsBranchLabel: formatCmsBranchLabel,
-      parsePublishAnnotations: parsePublishAnnotations,
-      isBlockingFailedRun: isBlockingFailedRun,
-      isSafeGitHubRunUrl: isSafeGitHubRunUrl,
-      buildDispatchRequest: buildDispatchRequest,
-      classifyPublishError: classifyPublishError,
-      publishState: publishState,
-      triggerAutoBatchDispatch: triggerAutoBatchDispatch,
-      triggerImmediatePublish: triggerImmediatePublish,
-      renderPublishControl: renderPublishControl,
-      refreshPublishStatus: refreshPublishStatus,
-      initPublishNow: initPublishNow,
-      handleExpiredSessionSignIn: handleExpiredSessionSignIn,
-      enterExpiredSessionMode: enterExpiredSessionMode,
-      clearStaleSveltiaSession: clearStaleSveltiaSession,
-      clearPublishTimers: clearPublishTimers,
-      PUBLISH_NOW_EVENT: PUBLISH_NOW_EVENT,
-      EDIT_SAVED_EVENT: EDIT_SAVED_EVENT,
-      WAITING_STATUS_MESSAGE: WAITING_STATUS_MESSAGE,
-      DEFAULT_FAILED_PUBLISH_MESSAGE: DEFAULT_FAILED_PUBLISH_MESSAGE,
-      EXPIRED_SESSION_MESSAGE: EXPIRED_SESSION_MESSAGE,
-      GROUP_LABEL: GROUP_LABEL,
-      REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
-      REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT,
-      TOOLTIP_BY_LABEL: TOOLTIP_BY_LABEL
+      renderValidationBanner,
+      normalizeLeadingZeroDecimals,
+      normalizeDecimalsInValue,
+      ensureAutoIdsInValue,
+      normalizeOzLabel,
+      normalizeOzLabelsInValue,
+      handlePreSaveNormalizeDecimals,
+      handlePreSaveValidate,
+      formatValidatorFieldErrors,
+      handleCmsValidator,
+      registerCmsFieldValidator,
+      registerDecimalNormalizer,
+      slugifyProductId,
+      handlePreSaveSyncProductId,
+      registerProductIdSync,
+      registerPreSaveValidator,
+      registerPostSaveLeaveHandler,
+      hasUnsavedEditorChanges,
+      normalizePendingExit,
+      armPendingSaveAndLeave,
+      clearPendingSaveAndLeave,
+      completePendingSaveAndLeave,
+      handlePostSaveLeave,
+      executePendingExit,
+      syncTrackedEditorState,
+      shouldInterceptHashNavigation,
+      getUnsavedGuardState,
+      resetUnsavedGuardState,
+      openUnsavedGuardDialog,
+      closeUnsavedGuardDialog,
+      sanitizeViewportContent,
+      restoreZoomableViewport,
+      observeViewportMeta,
+      parseRepoConfig,
+      canUseGitHubApi,
+      resolveGitHubApiBase,
+      readSveltiaToken,
+      summarizePendingRefs,
+      fingerprintPendingRefs,
+      shouldAutoDispatchSave,
+      isImmediatePublishRun,
+      classifyActiveRunMode,
+      formatCmsBranchLabel,
+      parsePublishAnnotations,
+      isBlockingFailedRun,
+      isSafeGitHubRunUrl,
+      buildDispatchRequest,
+      classifyPublishError,
+      publishState,
+      triggerAutoBatchDispatch,
+      triggerImmediatePublish,
+      renderPublishControl,
+      refreshPublishStatus,
+      initPublishNow,
+      handleExpiredSessionSignIn,
+      enterExpiredSessionMode,
+      clearStaleSveltiaSession,
+      clearPublishTimers,
+      PUBLISH_NOW_EVENT,
+      EDIT_SAVED_EVENT,
+      WAITING_STATUS_MESSAGE,
+      DEFAULT_FAILED_PUBLISH_MESSAGE,
+      EXPIRED_SESSION_MESSAGE,
+      GROUP_LABEL,
+      REVIEW_PROMPT_TEXT,
+      REVIEW_PROMPT_REPLACEMENT,
+      TOOLTIP_BY_LABEL
     };
   }
 })();

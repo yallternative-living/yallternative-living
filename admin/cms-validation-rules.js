@@ -31,48 +31,48 @@
     }
   }
 
-  var sharedUtils = loadModule("YL_UTILS", "../assets/js/storefront-utils.js");
-  var cardUtils = loadModule("YL_CARD_UTILS", "../assets/js/product-card-utils.js");
-  var workshopUtils = loadModule("YL_WORKSHOP_UTILS", "../assets/js/workshop-utils.js");
-  var searchQueryPolicy = loadModule("SearchQueryPolicy", "./search-query-policy.js");
+  const sharedUtils = loadModule("YL_UTILS", "../assets/js/storefront-utils.js");
+  const cardUtils = loadModule("YL_CARD_UTILS", "../assets/js/product-card-utils.js");
+  const workshopUtils = loadModule("YL_WORKSHOP_UTILS", "../assets/js/workshop-utils.js");
+  const searchQueryPolicy = loadModule("SearchQueryPolicy", "./search-query-policy.js");
 
   function safeLinkUrl(url) {
-    if (sharedUtils && typeof sharedUtils.safeLinkUrl === "function") {
+    if (typeof sharedUtils?.safeLinkUrl === "function") {
       return sharedUtils.safeLinkUrl(url);
     }
     // eslint-disable-next-line no-control-regex
-    var s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
-    var m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+    const s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
+    const m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
     return !s || (m && !/^(https?|mailto)$/i.test(m[1])) ? "" : s;
   }
 
   function workshopSpotsGiven(v) {
-    if (workshopUtils && typeof workshopUtils.workshopSpotsGiven === "function") {
+    if (typeof workshopUtils?.workshopSpotsGiven === "function") {
       return workshopUtils.workshopSpotsGiven(v);
     }
     return typeof v === "number" || (typeof v === "string" && v.trim() !== "");
   }
 
   function workshopSellsOnSite(w) {
-    if (workshopUtils && typeof workshopUtils.workshopSellsOnSite === "function") {
+    if (typeof workshopUtils?.workshopSellsOnSite === "function") {
       return workshopUtils.workshopSellsOnSite(w);
     }
     if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
       return false;
     }
-    var p = +w.price;
-    var s = +w.spots;
+    const p = +w.price;
+    const s = +w.spots;
     return workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
   }
 
   function instagramPermalink(url) {
-    if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
+    if (typeof sharedUtils?.instagramPermalink === "function") {
       return sharedUtils.instagramPermalink(url);
     }
-    if (cardUtils && typeof cardUtils.instagramPermalink === "function") {
+    if (typeof cardUtils?.instagramPermalink === "function") {
       return cardUtils.instagramPermalink(url);
     }
-    var cleaned = url ? String(url).trim() : "";
+    const cleaned = url ? String(url).trim() : "";
     return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
       cleaned
     )
@@ -80,15 +80,15 @@
       : "";
   }
 
-  var ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-  var OZ_LABEL_RE = /(\d)(\s*)(oz)\b/gi;
-  var FORBIDDEN_VARIANT_CHARS_RE = /[[\]|]/;
-  var GIFT_CARD_OPTION_LABEL_RE = /^Preset \$\d+(?:\.\d{1,2})?$/;
-  var ETSY_LISTING_RE = /\/listing\/(\d+)(?:\/|$)/;
+  const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const OZ_LABEL_RE = /(\d)(\s*)(oz)\b/gi;
+  const FORBIDDEN_VARIANT_CHARS_RE = /[[\]|]/;
+  const GIFT_CARD_OPTION_LABEL_RE = /^Preset \$\d+(?:\.\d{1,2})?$/;
+  const ETSY_LISTING_RE = /\/listing\/(\d+)(?:\/|$)/;
 
   /* Words refused anywhere in search.extraSynonyms because they read as a
      medical or treatment claim. Shared with scripts/build-site-data.js. */
-  var SEARCH_SYNONYM_BANNED = [
+  const SEARCH_SYNONYM_BANNED = [
     "wound",
     "infection",
     "psoriasis",
@@ -102,27 +102,27 @@
     "medical"
   ];
 
-  var BUNDLE_DISCOUNT_MIN_PCT = 5;
-  var BUNDLE_DISCOUNT_MAX_PCT = 20;
-  var SERP_TITLE_MAX = 60;
-  var SERP_DESC_MAX = 155;
-  var INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
-  var ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
+  const BUNDLE_DISCOUNT_MIN_PCT = 5;
+  const BUNDLE_DISCOUNT_MAX_PCT = 20;
+  const SERP_TITLE_MAX = 60;
+  const SERP_DESC_MAX = 155;
+  const INGREDIENTS_EXEMPT_CATEGORIES = ["apparel", "gift-cards"];
+  const ALLOWED_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"];
 
-  var VEGAN_BEESWAX_RE = /\bbeeswax\b|\bcera\s+alba\b/i;
-  var VEGAN_LANOLIN_RE = /\blanolin\b/i;
-  var METHYLISOTHIAZOLINONE_RE = /methylisothiazolinone/i;
-  var PURE_ESSENTIAL_OILS_RE = /pure\s+essential\s+oils/i;
-  var SYNTHETIC_PRESERVATIVE_RE = /germall|preservative|phenoxyethanol|diazolidinyl|urea/i;
-  var PET_SAFETY_CLAIM_RE = /safe (?:around|for) pets|pet[- ]safe|safe around cats/i;
-  var QUIZ_PRESCRIPTION_RE = /prescription/i;
-  var SHIPPING_FAQ_QUESTION_RE = /ship|processing/i;
-  var SHIPPING_FAQ_DEFERRAL_RE = /check the (?:specific )?product (?:description|page)/i;
-  var SHIPPING_FAQ_OVER_DOLLAR_RE = /(?:orders?|shipping)[^<.]{0,40}\bover \$\d/i;
-  var ANNOUNCEMENT_OVER_DOLLAR_RE = /over \$\d/i;
-  var FREE_SHIPPING_PROMISE_RE = /orders of \$(\d+(?:\.\d+)?) or more/gi;
+  const VEGAN_BEESWAX_RE = /\bbeeswax\b|\bcera\s+alba\b/i;
+  const VEGAN_LANOLIN_RE = /\blanolin\b/i;
+  const METHYLISOTHIAZOLINONE_RE = /methylisothiazolinone/i;
+  const PURE_ESSENTIAL_OILS_RE = /pure\s+essential\s+oils/i;
+  const SYNTHETIC_PRESERVATIVE_RE = /germall|preservative|phenoxyethanol|diazolidinyl|urea/i;
+  const PET_SAFETY_CLAIM_RE = /safe (?:around|for) pets|pet[- ]safe|safe around cats/i;
+  const QUIZ_PRESCRIPTION_RE = /prescription/i;
+  const SHIPPING_FAQ_QUESTION_RE = /ship|processing/i;
+  const SHIPPING_FAQ_DEFERRAL_RE = /check the (?:specific )?product (?:description|page)/i;
+  const SHIPPING_FAQ_OVER_DOLLAR_RE = /(?:orders?|shipping)[^<.]{0,40}\bover \$\d/i;
+  const ANNOUNCEMENT_OVER_DOLLAR_RE = /over \$\d/i;
+  const FREE_SHIPPING_PROMISE_RE = /orders of \$(\d+(?:\.\d+)?) or more/gi;
 
-  var SITE_SOCIAL_CHANNELS = {
+  const SITE_SOCIAL_CHANNELS = {
     instagram: "Instagram",
     tiktok: "TikTok",
     facebook: "Facebook",
@@ -133,12 +133,12 @@
 
   function makeIssue(ruleId, severity, field, fieldPath, message, fix) {
     return {
-      ruleId: ruleId,
-      severity: severity,
-      field: field,
-      fieldPath: fieldPath,
-      message: message,
-      fix: fix
+      ruleId,
+      severity,
+      field,
+      fieldPath,
+      message,
+      fix
     };
   }
 
@@ -147,8 +147,8 @@
    * "2  oz", "2 OZ"). Canonical form is "N oz" (single space, lowercase unit).
    */
   function malformedOzFragments(label) {
-    var bad = [];
-    var m;
+    const bad = [];
+    let m;
     OZ_LABEL_RE.lastIndex = 0;
     while ((m = OZ_LABEL_RE.exec(String(label)))) {
       if (m[2] !== " " || m[3] !== "oz") bad.push(m[0]);
@@ -176,7 +176,7 @@
   }
 
   function normalizeSquareSku(value) {
-    return String(value == null ? "" : value)
+    return String(value ?? "")
       .trim()
       .toLowerCase()
       .replace(/\s+/g, " ");
@@ -188,29 +188,29 @@
    * referenced product ID is missing from productsMap.
    */
   function bundlePricing(bundle, productsMap) {
-    var map = productsMap || {};
+    const map = productsMap || {};
     if (!bundle || !Array.isArray(bundle.productIds)) return null;
-    var missing = bundle.productIds.filter(function (id) {
+    const missing = bundle.productIds.filter((id) => {
       return !map[id];
     });
     if (missing.length) return null;
-    var fullPrice = bundle.productIds.reduce(function (sum, id) {
-      var prod = map[id];
-      var original = prod.originalPrice || prod.price;
+    const fullPrice = bundle.productIds.reduce((sum, id) => {
+      const prod = map[id];
+      const original = prod.originalPrice || prod.price;
       return sum + original;
     }, 0);
-    var fixed = bundle.price;
-    var bundlePrice =
+    const fixed = bundle.price;
+    const bundlePrice =
       typeof fixed === "number" && Number.isFinite(fixed) && fixed > 0
         ? Math.round(fixed * 100) / 100
         : Math.round(fullPrice * (1 - (bundle.discountPercent || 0) / 100) * 100) / 100;
-    return { fullPrice: fullPrice, bundlePrice: bundlePrice };
+    return { fullPrice, bundlePrice };
   }
 
   function formatDisplayValue(value) {
     if (value === null || value === undefined) return "blank";
     if (typeof value === "string") {
-      var trimmed = value.trim();
+      const trimmed = value.trim();
       return trimmed ? '"' + trimmed + '"' : "blank";
     }
     if (typeof value === "number") {
@@ -234,9 +234,9 @@
    * Rule 1: Positive product price.
    */
   function validateProductPrice(product) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object") return issues;
-    var price = product.price;
+    const price = product.price;
     if (typeof price !== "number" || !Number.isFinite(price) || !(price > 0)) {
       issues.push(
         makeIssue(
@@ -257,9 +257,9 @@
    * base priceDelta === 0, and all-or-none per-option stock counts.
    */
   function validateProductVariants(product) {
-    var issues = [];
+    const issues = [];
     if (!product || !product.variants) return issues;
-    var v = product.variants;
+    const v = product.variants;
     if (typeof v !== "object") {
       issues.push(
         makeIssue(
@@ -301,16 +301,16 @@
       return issues;
     }
 
-    var seenLabels = {};
-    var hasZeroDelta = false;
-    var countedOptions = [];
-    var productId = typeof product.id === "string" ? product.id.trim() : "";
-    var isGiftCard = productId === "yallternative-gift-card" || product.category === "gift-cards";
+    const seenLabels = {};
+    let hasZeroDelta = false;
+    const countedOptions = [];
+    const productId = typeof product.id === "string" ? product.id.trim() : "";
+    const isGiftCard = productId === "yallternative-gift-card" || product.category === "gift-cards";
 
-    for (var i = 0; i < v.options.length; i++) {
-      var o = v.options[i] || {};
-      var optPath = "variants.options." + i;
-      var optLabel = typeof o.label === "string" ? o.label : "";
+    for (let i = 0; i < v.options.length; i++) {
+      const o = v.options[i] || {};
+      const optPath = "variants.options." + i;
+      const optLabel = typeof o.label === "string" ? o.label : "";
 
       if (typeof o.label !== "string" || !o.label.trim()) {
         issues.push(
@@ -352,7 +352,7 @@
         }
 
         if (/\d\s*oz\b/i.test(optLabel)) {
-          var badOz = malformedOzFragments(optLabel);
+          const badOz = malformedOzFragments(optLabel);
           if (badOz.length) {
             issues.push(
               makeIssue(
@@ -480,10 +480,10 @@
         )
       );
     } else if (countedOptions.length > 0) {
-      var keys = v.options.map(function (opt) {
+      const keys = v.options.map((opt) => {
         return optionStockKey(opt && opt.label);
       });
-      var badKey = keys.some(function (k, idx) {
+      const badKey = keys.some((k, idx) => {
         return !k || keys.indexOf(k) !== idx;
       });
       if (badKey) {
@@ -509,9 +509,9 @@
    * Rule 5: Product sale.price < price with non-empty sale.label.
    */
   function validateProductSale(product) {
-    var issues = [];
+    const issues = [];
     if (!product || !product.sale) return issues;
-    var s = product.sale;
+    const s = product.sale;
     if (typeof s !== "object") {
       issues.push(
         makeIssue(
@@ -526,7 +526,7 @@
       return issues;
     }
 
-    var regularPrice = typeof product.price === "number" ? product.price : NaN;
+    const regularPrice = typeof product.price === "number" ? product.price : NaN;
     if (
       typeof s.price !== "number" ||
       !Number.isFinite(s.price) ||
@@ -570,12 +570,12 @@
    * backing source (Etsy listing URL/snapshot OR site review).
    */
   function validateProductRating(product, context) {
-    var issues = [];
+    const issues = [];
     if (!product || product.rating == null) return issues;
-    var r = product.rating;
-    var ctx = context || {};
+    const r = product.rating;
+    const ctx = context || {};
 
-    var rangeOk =
+    const rangeOk =
       r &&
       typeof r === "object" &&
       typeof r.value === "number" &&
@@ -602,28 +602,28 @@
 
     // Backing source check (runs when review/snapshot context is provided or
     // when liveDataUnavailable signals an offline browser check).
-    var hasContext =
+    const hasContext =
       ctx.reviewedProductIds != null ||
       ctx.siteReviews != null ||
       ctx.etsyListingIds != null ||
       ctx.liveDataUnavailable;
     if (!hasContext) return issues;
 
-    var listingMatch = ETSY_LISTING_RE.exec(String(product.etsyUrl || ""));
-    var hasEtsyListing =
+    const listingMatch = ETSY_LISTING_RE.exec(String(product.etsyUrl || ""));
+    const hasEtsyListing =
       ctx.etsyListingIds != null
         ? !!(listingMatch && ctx.etsyListingIds[listingMatch[1]])
         : !!listingMatch;
 
-    var reviewedMap = ctx.reviewedProductIds || null;
+    let reviewedMap = ctx.reviewedProductIds || null;
     if (!reviewedMap && Array.isArray(ctx.siteReviews)) {
       reviewedMap = {};
-      for (var i = 0; i < ctx.siteReviews.length; i++) {
-        var rev = ctx.siteReviews[i];
+      for (let i = 0; i < ctx.siteReviews.length; i++) {
+        const rev = ctx.siteReviews[i];
         if (rev && rev.productId) reviewedMap[rev.productId] = true;
       }
     }
-    var hasSiteReview = !!(reviewedMap && product.id && reviewedMap[product.id]);
+    const hasSiteReview = !!(reviewedMap && product.id && reviewedMap[product.id]);
 
     if (!hasEtsyListing && !hasSiteReview) {
       if (ctx.liveDataUnavailable) {
@@ -673,12 +673,12 @@
    * and may be omitted or blank.
    */
   function validatePairsWithProduct(product, context) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object") {
       return issues;
     }
-    var ctx = context || {};
-    var id = product.id || "unknown";
+    const ctx = context || {};
+    const id = product.id || "unknown";
 
     if (product.pairsWith !== undefined && product.pairsWith !== null) {
       if (!Array.isArray(product.pairsWith)) {
@@ -693,8 +693,8 @@
           )
         );
       } else {
-        for (var i = 0; i < product.pairsWith.length; i++) {
-          var pairedId = product.pairsWith[i];
+        for (let i = 0; i < product.pairsWith.length; i++) {
+          const pairedId = product.pairsWith[i];
           if (typeof pairedId !== "string" || !pairedId.trim()) {
             issues.push(
               makeIssue(
@@ -720,9 +720,9 @@
               )
             );
           } else if (ctx.productsById && !ctx.productsById[pairedId]) {
-            var draftPaired = getDraftProduct(ctx, pairedId);
+            const draftPaired = getDraftProduct(ctx, pairedId);
             if (draftPaired) {
-              var draftPairedLabel = draftPaired.name || pairedId;
+              const draftPairedLabel = draftPaired.name || pairedId;
               issues.push(
                 makeIssue(
                   "pairs-with-draft-product",
@@ -793,15 +793,15 @@
    * non-whitespace strings.
    */
   function validateProductEstimatedBatchDate(product) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object") {
       return issues;
     }
-    var val = product.estimatedBatchDate;
+    const val = product.estimatedBatchDate;
     if (val === undefined || val === null || val === "") {
       return issues;
     }
-    var id = product.id || "unknown";
+    const id = product.id || "unknown";
     if (typeof val !== "string" || !val.trim()) {
       issues.push(
         makeIssue(
@@ -825,7 +825,7 @@
    * When enabled is false (or omitted), text may be omitted or blank.
    */
   function validateSeasonalNotice(seasonalNotice) {
-    var issues = [];
+    const issues = [];
     if (seasonalNotice === undefined || seasonalNotice === null) {
       return issues;
     }
@@ -953,7 +953,7 @@
    * must be a string starting with https://.
    */
   function validateSiteSocial(social) {
-    var issues = [];
+    const issues = [];
     if (social === undefined || social === null) {
       return issues;
     }
@@ -970,14 +970,14 @@
       );
       return issues;
     }
-    var keys = Object.keys(social);
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i];
-      var val = social[key];
+    const keys = Object.keys(social);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      const val = social[key];
       if (val === undefined || val === null || val === "") {
         continue;
       }
-      var label = SITE_SOCIAL_CHANNELS[key] || key;
+      const label = SITE_SOCIAL_CHANNELS[key] || key;
       if (
         typeof val !== "string" ||
         !val.startsWith("https://") ||
@@ -1006,7 +1006,7 @@
    * Rule 6: Category sales (percentOff 1..99, non-empty label, valid category).
    */
   function validateCategorySales(sales, categoryIds) {
-    var issues = [];
+    const issues = [];
     if (!sales) return issues;
     if (!Array.isArray(sales)) {
       issues.push(
@@ -1022,11 +1022,11 @@
       return issues;
     }
 
-    var hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
-    for (var i = 0; i < sales.length; i++) {
-      var s = sales[i] || {};
-      var prefix = "Category sale #" + (i + 1);
-      if (hasCats && categoryIds.indexOf(s.category) === -1) {
+    const hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
+    for (let i = 0; i < sales.length; i++) {
+      const s = sales[i] || {};
+      const prefix = "Category sale #" + (i + 1);
+      if (hasCats && !categoryIds.includes(s.category)) {
         issues.push(
           makeIssue(
             "category-sale-category",
@@ -1079,7 +1079,7 @@
    * product's price is already <= rule.unitPrice.
    */
   function validateVolumePricing(volRules, categoryIds, products) {
-    var issues = [];
+    const issues = [];
     if (!volRules) return issues;
     if (!Array.isArray(volRules)) {
       issues.push(
@@ -1095,13 +1095,13 @@
       return issues;
     }
 
-    var hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
-    var seenRuleIds = {};
+    const hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
+    const seenRuleIds = {};
 
-    for (var idx = 0; idx < volRules.length; idx++) {
-      var r = volRules[idx] || {};
-      var tag = r.id || "#" + (idx + 1);
-      var pathPrefix = "volumePricing." + idx;
+    for (let idx = 0; idx < volRules.length; idx++) {
+      const r = volRules[idx] || {};
+      const tag = r.id || "#" + (idx + 1);
+      const pathPrefix = "volumePricing." + idx;
 
       if (!r.id || typeof r.id !== "string" || !r.id.trim()) {
         issues.push(
@@ -1142,7 +1142,7 @@
         );
       }
 
-      if (hasCats && (!r.category || categoryIds.indexOf(r.category) === -1)) {
+      if (hasCats && (!r.category || !categoryIds.includes(r.category))) {
         issues.push(
           makeIssue(
             "volume-pricing-category",
@@ -1212,7 +1212,7 @@
       }
 
       if (r.qualifyingVariant) {
-        var qvStr = String(r.qualifyingVariant);
+        const qvStr = String(r.qualifyingVariant);
         if (FORBIDDEN_VARIANT_CHARS_RE.test(qvStr)) {
           issues.push(
             makeIssue(
@@ -1226,7 +1226,7 @@
           );
         }
         if (/\d\s*oz\b/i.test(qvStr)) {
-          var badRuleOz = malformedOzFragments(qvStr);
+          const badRuleOz = malformedOzFragments(qvStr);
           if (badRuleOz.length) {
             issues.push(
               makeIssue(
@@ -1253,22 +1253,22 @@
         Number.isFinite(r.unitPrice) &&
         Array.isArray(products)
       ) {
-        var normQ = String(r.qualifyingVariant || "")
+        const normQ = String(r.qualifyingVariant || "")
           .trim()
           .toLowerCase()
           .replace(/\s+/g, "");
-        for (var pIdx = 0; pIdx < products.length; pIdx++) {
-          var p = products[pIdx];
+        for (let pIdx = 0; pIdx < products.length; pIdx++) {
+          const p = products[pIdx];
           if (!p || p.category !== r.category) continue;
-          var qualifies = true;
+          let qualifies = true;
           if (normQ) {
-            var options = (p.variants && p.variants.options) || [];
+            const options = (p.variants && p.variants.options) || [];
             if (options.length) {
-              qualifies = options.some(function (opt) {
+              qualifies = options.some((opt) => {
                 return String(opt.label).trim().toLowerCase().replace(/\s+/g, "") === normQ;
               });
             } else {
-              var text = (
+              const text = (
                 String(p.name || "") +
                 " " +
                 String(p.blurb || "") +
@@ -1277,7 +1277,7 @@
               )
                 .toLowerCase()
                 .replace(/\s+/g, "");
-              qualifies = text.indexOf(normQ) !== -1;
+              qualifies = text.includes(normQ);
             }
           }
           if (!qualifies) continue;
@@ -1326,16 +1326,16 @@
     if (product.inStock === false) return false;
     if (typeof product.stock === "number" && product.stock <= 0) return false;
     if (product.id === "yallternative-gift-card") return false;
-    var options =
+    const options =
       product.variants && Array.isArray(product.variants.options) ? product.variants.options : [];
     if (options.length > 0) {
-      var hasOpenOption = options.some(function (opt) {
-        return opt && typeof opt.label === "string" && opt.label.trim() && !opt.soldOut;
+      const hasOpenOption = options.some((opt) => {
+        return typeof opt?.label === "string" && opt.label.trim() && !opt.soldOut;
       });
       if (!hasOpenOption) return false;
     }
-    var cats = Array.isArray(eligibleCategories) ? eligibleCategories : [];
-    if (cats.length > 0 && cats.indexOf(product.category) === -1) return false;
+    const cats = Array.isArray(eligibleCategories) ? eligibleCategories : [];
+    if (cats.length > 0 && !cats.includes(product.category)) return false;
     return true;
   }
 
@@ -1345,12 +1345,12 @@
    */
   function countEligibleCustomBoxProducts(products, customBox) {
     if (!Array.isArray(products)) return 0;
-    var cats =
+    const cats =
       customBox && typeof customBox === "object" && Array.isArray(customBox.eligibleCategories)
         ? customBox.eligibleCategories
         : [];
-    var count = 0;
-    for (var i = 0; i < products.length; i++) {
+    let count = 0;
+    for (let i = 0; i < products.length; i++) {
       if (isCustomBoxEligibleProduct(products[i], cats)) count++;
     }
     return count;
@@ -1365,9 +1365,9 @@
    *   data is available (non-blocking warning when live product data is unavailable)
    */
   function validateCustomBox(customBox, categoryIds, products, options) {
-    var issues = [];
+    const issues = [];
     if (customBox === null || customBox === undefined) return issues;
-    var opts = options || {};
+    const opts = options || {};
 
     if (typeof customBox !== "object" || Array.isArray(customBox)) {
       issues.push(
@@ -1383,11 +1383,11 @@
       return issues;
     }
 
-    var minItems = customBox.minItems;
-    var maxItems = customBox.maxItems;
-    var minValid =
+    const minItems = customBox.minItems;
+    const maxItems = customBox.maxItems;
+    const minValid =
       typeof minItems === "number" && Number.isInteger(minItems) && minItems >= 2 && minItems <= 20;
-    var maxValid =
+    const maxValid =
       typeof maxItems === "number" && Number.isInteger(maxItems) && maxItems >= 2 && maxItems <= 20;
 
     if (!minValid) {
@@ -1433,7 +1433,7 @@
       );
     }
 
-    var discount = customBox.discountPercent;
+    const discount = customBox.discountPercent;
     if (
       typeof discount !== "number" ||
       !Number.isFinite(discount) ||
@@ -1452,8 +1452,8 @@
       );
     }
 
-    var rawCats = customBox.eligibleCategories;
-    var hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
+    const rawCats = customBox.eligibleCategories;
+    const hasCats = Array.isArray(categoryIds) && categoryIds.length > 0;
     if (rawCats !== undefined && rawCats !== null && !Array.isArray(rawCats)) {
       issues.push(
         makeIssue(
@@ -1466,13 +1466,13 @@
         )
       );
     } else if (Array.isArray(rawCats) && hasCats) {
-      var unknownCats = [];
-      var seenUnknown = {};
-      for (var cIdx = 0; cIdx < rawCats.length; cIdx++) {
-        var catVal = rawCats[cIdx];
-        var catKey = typeof catVal === "string" ? catVal.trim() : String(catVal);
-        if (typeof catVal !== "string" || !catKey || categoryIds.indexOf(catVal) === -1) {
-          var label = catKey || "(blank)";
+      const unknownCats = [];
+      const seenUnknown = {};
+      for (let cIdx = 0; cIdx < rawCats.length; cIdx++) {
+        const catVal = rawCats[cIdx];
+        const catKey = typeof catVal === "string" ? catVal.trim() : String(catVal);
+        if (typeof catVal !== "string" || !catKey || !categoryIds.includes(catVal)) {
+          const label = catKey || "(blank)";
           if (!seenUnknown[label]) {
             seenUnknown[label] = true;
             unknownCats.push(label);
@@ -1498,7 +1498,7 @@
 
     if (minValid) {
       if (opts.liveDataUnavailable) {
-        var unverifiedCount = Array.isArray(products)
+        const unverifiedCount = Array.isArray(products)
           ? countEligibleCustomBoxProducts(products, customBox)
           : 0;
         if (!Array.isArray(products) || unverifiedCount < minItems) {
@@ -1518,7 +1518,7 @@
           );
         }
       } else if (Array.isArray(products)) {
-        var eligibleCount = countEligibleCustomBoxProducts(products, customBox);
+        const eligibleCount = countEligibleCustomBoxProducts(products, customBox);
         if (eligibleCount < minItems) {
           issues.push(
             makeIssue(
@@ -1549,7 +1549,7 @@
    * via admin/search-query-policy.js).
    */
   function validateSearchExtraSynonyms(extra) {
-    var issues = [];
+    const issues = [];
     if (extra === undefined || extra === null) return issues;
     if (!Array.isArray(extra)) {
       issues.push(
@@ -1565,33 +1565,33 @@
       return issues;
     }
 
-    var medicalTerms =
+    const medicalTerms =
       searchQueryPolicy && Array.isArray(searchQueryPolicy.MEDICAL_QUERY_TERMS)
         ? searchQueryPolicy.MEDICAL_QUERY_TERMS
         : null;
-    var substantiationTerms =
+    const substantiationTerms =
       searchQueryPolicy && Array.isArray(searchQueryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS)
         ? searchQueryPolicy.QUERY_SIDE_SUBSTANTIATION_WORDS
         : null;
-    var matchBest =
-      searchQueryPolicy && typeof searchQueryPolicy.bestHit === "function"
+    const matchBest =
+      typeof searchQueryPolicy?.bestHit === "function"
         ? searchQueryPolicy.bestHit
-        : searchQueryPolicy && typeof searchQueryPolicy.firstHit === "function"
+        : typeof searchQueryPolicy?.firstHit === "function"
           ? searchQueryPolicy.firstHit
           : null;
 
     function findPolicyHit(texts, list) {
       if (!matchBest || !list) return null;
-      for (var tIdx = 0; tIdx < texts.length; tIdx++) {
-        var hit = matchBest(texts[tIdx], list);
+      for (let tIdx = 0; tIdx < texts.length; tIdx++) {
+        const hit = matchBest(texts[tIdx], list);
         if (hit) return hit;
       }
       return null;
     }
 
-    for (var i = 0; i < extra.length; i++) {
-      var entry = extra[i];
-      var pathPrefix = "search.extraSynonyms." + i;
+    for (let i = 0; i < extra.length; i++) {
+      const entry = extra[i];
+      const pathPrefix = "search.extraSynonyms." + i;
       if (!entry || typeof entry.key !== "string") {
         issues.push(
           makeIssue(
@@ -1606,7 +1606,7 @@
         continue;
       }
 
-      var key = normalizeSynonymKey(entry.key);
+      const key = normalizeSynonymKey(entry.key);
       if (!key) {
         issues.push(
           makeIssue(
@@ -1621,11 +1621,11 @@
         continue;
       }
 
-      var terms = (Array.isArray(entry.terms) ? entry.terms : [])
-        .filter(function (t) {
+      const terms = (Array.isArray(entry.terms) ? entry.terms : [])
+        .filter((t) => {
           return typeof t === "string" && t.trim();
         })
-        .map(function (t) {
+        .map((t) => {
           return t.trim().toLowerCase().slice(0, 60);
         });
 
@@ -1643,12 +1643,12 @@
         continue;
       }
 
-      var rawKeyDisplay = entry.key.trim();
-      var rawKeyText = rawKeyDisplay.replace(/_/g, " ");
-      var normKeyText = key.replace(/_/g, " ");
-      var keyTexts = rawKeyText === normKeyText ? [rawKeyText] : [rawKeyText, normKeyText];
+      const rawKeyDisplay = entry.key.trim();
+      const rawKeyText = rawKeyDisplay.replace(/_/g, " ");
+      const normKeyText = key.replace(/_/g, " ");
+      const keyTexts = rawKeyText === normKeyText ? [rawKeyText] : [rawKeyText, normKeyText];
 
-      var subjects = [
+      const subjects = [
         {
           display: rawKeyDisplay,
           texts: keyTexts,
@@ -1656,7 +1656,7 @@
           fieldPath: pathPrefix + ".key"
         }
       ];
-      for (var termIdx = 0; termIdx < terms.length; termIdx++) {
+      for (let termIdx = 0; termIdx < terms.length; termIdx++) {
         subjects.push({
           display: terms[termIdx],
           texts: [terms[termIdx]],
@@ -1665,10 +1665,10 @@
         });
       }
 
-      for (var sIdx = 0; sIdx < subjects.length; sIdx++) {
-        var subject = subjects[sIdx];
+      for (let sIdx = 0; sIdx < subjects.length; sIdx++) {
+        const subject = subjects[sIdx];
         if (medicalTerms && substantiationTerms && matchBest) {
-          var medHit = findPolicyHit(subject.texts, medicalTerms);
+          const medHit = findPolicyHit(subject.texts, medicalTerms);
           if (medHit) {
             issues.push(
               makeIssue(
@@ -1690,7 +1690,7 @@
             );
           }
 
-          var subHit = findPolicyHit(subject.texts, substantiationTerms);
+          const subHit = findPolicyHit(subject.texts, substantiationTerms);
           if (subHit) {
             issues.push(
               makeIssue(
@@ -1712,13 +1712,13 @@
             );
           }
         } else {
-          var words = subject.texts[0]
+          const words = subject.texts[0]
             .toLowerCase()
             .split(/[^a-z0-9']+/)
             .filter(Boolean);
-          for (var wIdx = 0; wIdx < words.length; wIdx++) {
-            var word = words[wIdx];
-            if (SEARCH_SYNONYM_BANNED.indexOf(word) !== -1) {
+          for (let wIdx = 0; wIdx < words.length; wIdx++) {
+            const word = words[wIdx];
+            if (SEARCH_SYNONYM_BANNED.includes(word)) {
               issues.push(
                 makeIssue(
                   "search-synonyms-banned-term",
@@ -1750,15 +1750,15 @@
    * Rule 10: Event and workshop endDate >= date.
    */
   function validateEventDateRanges(events) {
-    var issues = [];
+    const issues = [];
     if (!events || typeof events !== "object") return issues;
 
     function checkEvent(evt, kind, listKey, idx) {
       if (!evt || typeof evt !== "object") return;
-      var start = String(evt.date || "");
-      var end = String(evt.endDate || "");
+      const start = String(evt.date || "");
+      const end = String(evt.endDate || "");
       if (!ISO_DAY_RE.test(start) || !ISO_DAY_RE.test(end) || end >= start) return;
-      var label = evt.name || evt.id || "(no name)";
+      const label = evt.name || evt.id || "(no name)";
       issues.push(
         makeIssue(
           "event-date-order",
@@ -1783,13 +1783,13 @@
       );
     }
 
-    var upcoming = Array.isArray(events.upcoming) ? events.upcoming : [];
-    for (var i = 0; i < upcoming.length; i++) {
-      var ev = upcoming[i];
+    const upcoming = Array.isArray(events.upcoming) ? events.upcoming : [];
+    for (let i = 0; i < upcoming.length; i++) {
+      const ev = upcoming[i];
       checkEvent(ev, ev && ev.kind === "workshop" ? "workshop" : "event", "upcoming", i);
     }
-    var workshops = Array.isArray(events.workshops) ? events.workshops : [];
-    for (var j = 0; j < workshops.length; j++) {
+    const workshops = Array.isArray(events.workshops) ? events.workshops : [];
+    for (let j = 0; j < workshops.length; j++) {
       checkEvent(workshops[j], "workshop", "workshops", j);
     }
 
@@ -1801,27 +1801,27 @@
    * override diagnostics (aligned with assets/js/workshop-utils.js).
    */
   function validateWorkshopTicketing(events) {
-    var issues = [];
+    const issues = [];
     if (!events || typeof events !== "object") return issues;
 
     function checkWorkshop(w, listKey, idx) {
       if (!w || typeof w !== "object") return;
-      var label = w.name || w.id || "(no name)";
-      var pathPrefix = listKey + "." + idx;
+      const label = w.name || w.id || "(no name)";
+      const pathPrefix = listKey + "." + idx;
 
-      var priceGiven =
+      const priceGiven =
         typeof w.price === "number" || (typeof w.price === "string" && w.price.trim() !== "");
-      var priceNum = Number(w.price);
-      var validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
+      const priceNum = Number(w.price);
+      const validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
 
-      var spotsGiven = workshopSpotsGiven(w.spots);
-      var spotsNum = Number(w.spots);
-      var validSpots =
+      const spotsGiven = workshopSpotsGiven(w.spots);
+      const spotsNum = Number(w.spots);
+      const validSpots =
         spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
 
-      var rawUrl = typeof w.ticketUrl === "string" ? w.ticketUrl.trim() : "";
-      var hasUrl = rawUrl !== "";
-      var safeUrl = hasUrl ? safeLinkUrl(rawUrl) : "";
+      const rawUrl = typeof w.ticketUrl === "string" ? w.ticketUrl.trim() : "";
+      const hasUrl = rawUrl !== "";
+      const safeUrl = hasUrl ? safeLinkUrl(rawUrl) : "";
 
       if (priceGiven && !validPrice) {
         issues.push(
@@ -1921,13 +1921,13 @@
       }
     }
 
-    var workshops = Array.isArray(events.workshops) ? events.workshops : [];
-    for (var i = 0; i < workshops.length; i++) {
+    const workshops = Array.isArray(events.workshops) ? events.workshops : [];
+    for (let i = 0; i < workshops.length; i++) {
       checkWorkshop(workshops[i], "workshops", i);
     }
 
-    var upcoming = Array.isArray(events.upcoming) ? events.upcoming : [];
-    for (var j = 0; j < upcoming.length; j++) {
+    const upcoming = Array.isArray(events.upcoming) ? events.upcoming : [];
+    for (let j = 0; j < upcoming.length; j++) {
       if (upcoming[j] && upcoming[j].kind === "workshop") {
         checkWorkshop(upcoming[j], "upcoming", j);
       }
@@ -1940,7 +1940,7 @@
    * Rule 12a: Bundle schema, dangling productIds, and bundlePrice < fullPrice.
    */
   function validateBundles(bundles, context) {
-    var issues = [];
+    const issues = [];
     if (!bundles) return issues;
     if (!Array.isArray(bundles)) {
       issues.push(
@@ -1956,14 +1956,14 @@
       return issues;
     }
 
-    var ctx = context || {};
-    var productsMap = ctx.productsById || null;
-    var seenIds = {};
+    const ctx = context || {};
+    const productsMap = ctx.productsById || null;
+    const seenIds = {};
 
-    for (var i = 0; i < bundles.length; i++) {
-      var b = bundles[i] || {};
-      var label = b.name || b.id || "Bundle #" + (i + 1);
-      var pathPrefix = "bundles." + i;
+    for (let i = 0; i < bundles.length; i++) {
+      const b = bundles[i] || {};
+      const label = b.name || b.id || "Bundle #" + (i + 1);
+      const pathPrefix = "bundles." + i;
 
       if (b.id) {
         if (typeof b.id !== "string") {
@@ -2042,13 +2042,13 @@
           )
         );
       } else if (productsMap) {
-        var missingIds = b.productIds.filter(function (pid) {
+        const missingIds = b.productIds.filter((pid) => {
           return !productsMap[pid];
         });
         if (missingIds.length) {
-          var draftedIds = [];
-          var unknownIds = [];
-          for (var m = 0; m < missingIds.length; m++) {
+          const draftedIds = [];
+          const unknownIds = [];
+          for (let m = 0; m < missingIds.length; m++) {
             if (getDraftProduct(ctx, missingIds[m])) {
               draftedIds.push(missingIds[m]);
             } else {
@@ -2072,8 +2072,8 @@
             );
           }
           if (draftedIds.length) {
-            var draftedLabels = draftedIds.map(function (pid) {
-              var draftEntry = getDraftProduct(ctx, pid);
+            const draftedLabels = draftedIds.map((pid) => {
+              const draftEntry = getDraftProduct(ctx, pid);
               return draftEntry && draftEntry.name ? draftEntry.name + " (" + pid + ")" : pid;
             });
             issues.push(
@@ -2092,7 +2092,7 @@
             );
           }
         } else {
-          var pricing = bundlePricing(b, productsMap);
+          const pricing = bundlePricing(b, productsMap);
           if (pricing) {
             if (!(pricing.bundlePrice < pricing.fullPrice)) {
               issues.push(
@@ -2112,7 +2112,7 @@
                 )
               );
             } else if (ctx.includeBundleDiscountWarnings) {
-              var pct = ((pricing.fullPrice - pricing.bundlePrice) / pricing.fullPrice) * 100;
+              const pct = ((pricing.fullPrice - pricing.bundlePrice) / pricing.fullPrice) * 100;
               if (pct < BUNDLE_DISCOUNT_MIN_PCT || pct > BUNDLE_DISCOUNT_MAX_PCT) {
                 issues.push(
                   makeIssue(
@@ -2184,13 +2184,13 @@
    *   exceeds SERP_TITLE_MAX, because the build will truncate it at 60 characters.
    */
   function validateSerpTitle(opts) {
-    var issues = [];
+    const issues = [];
     if (!opts || typeof opts !== "object") return issues;
-    var primaryRaw = opts.primaryTitle;
-    var seoRaw = opts.seoTitle;
-    var hasSeoTitleField = Boolean(opts.hasSeoTitleField);
-    var primary = primaryRaw == null ? "" : String(primaryRaw).replace(/\s+/g, " ").trim();
-    var seo = seoRaw == null ? "" : String(seoRaw).replace(/\s+/g, " ").trim();
+    const primaryRaw = opts.primaryTitle;
+    const seoRaw = opts.seoTitle;
+    const hasSeoTitleField = Boolean(opts.hasSeoTitleField);
+    const primary = primaryRaw == null ? "" : String(primaryRaw).replace(/\s+/g, " ").trim();
+    const seo = seoRaw == null ? "" : String(seoRaw).replace(/\s+/g, " ").trim();
 
     if (hasSeoTitleField && seo) {
       if (seo.length > SERP_TITLE_MAX) {
@@ -2214,7 +2214,7 @@
     }
 
     if (primary.length > SERP_TITLE_MAX) {
-      var fixText = hasSeoTitleField
+      const fixText = hasSeoTitleField
         ? "Shorten " +
           (opts.primaryField || "the title") +
           " to " +
@@ -2254,14 +2254,14 @@
    * produces the exact same <=155-char word-boundary meta description as the build.
    */
   function truncateForMeta(text, maxLen) {
-    var limit = maxLen || SERP_DESC_MAX;
-    var clean = String(text == null ? "" : text)
+    const limit = maxLen || SERP_DESC_MAX;
+    const clean = String(text ?? "")
       .replace(/\s+/g, " ")
       .trim();
     if (clean.length <= limit) return clean;
-    var slice = clean.slice(0, limit - 1);
-    var lastSpace = slice.lastIndexOf(" ");
-    var base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
+    const slice = clean.slice(0, limit - 1);
+    const lastSpace = slice.lastIndexOf(" ");
+    const base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
     return base.replace(/[\s,;:.!?-]+$/, "") + "\u2026";
   }
 
@@ -2270,33 +2270,33 @@
    * resolves the exact same <title> string checked by scripts/qa-check.js.
    */
   function resolveSerpTitle(primaryTitle, seoTitle) {
-    var override = String(seoTitle == null ? "" : seoTitle)
+    const override = String(seoTitle ?? "")
       .replace(/\s+/g, " ")
       .trim();
     if (override) {
-      return override.indexOf("|") !== -1
+      return override.includes("|")
         ? truncateForMeta(override, SERP_TITLE_MAX)
         : resolveSerpTitle(override);
     }
-    var clean = String(primaryTitle == null ? "" : primaryTitle)
+    const clean = String(primaryTitle ?? "")
       .replace(/\s+/g, " ")
       .trim();
     if (!clean) return "";
     if (/y'?allternative/i.test(clean)) return truncateForMeta(clean, SERP_TITLE_MAX);
-    var full = clean + " | Y'allternative Living";
+    const full = clean + " | Y'allternative Living";
     if (full.length <= SERP_TITLE_MAX) return full;
-    var shortTitle = clean + " | Y'allternative";
+    const shortTitle = clean + " | Y'allternative";
     return shortTitle.length <= SERP_TITLE_MAX
       ? shortTitle
       : truncateForMeta(clean, SERP_TITLE_MAX);
   }
 
   function resolveSerpDescription(explicitDesc, fallbackDesc) {
-    var explicit = String(explicitDesc == null ? "" : explicitDesc)
+    const explicit = String(explicitDesc ?? "")
       .replace(/\s+/g, " ")
       .trim();
     if (explicit) return truncateForMeta(explicit, SERP_DESC_MAX);
-    var fallback = String(fallbackDesc == null ? "" : fallbackDesc)
+    const fallback = String(fallbackDesc ?? "")
       .replace(/\s+/g, " ")
       .trim();
     return fallback ? truncateForMeta(fallback, SERP_DESC_MAX) : "";
@@ -2311,16 +2311,16 @@
    *   build will truncate it at 155 characters).
    */
   function validateSerpDescription(opts) {
-    var issues = [];
+    const issues = [];
     if (!opts || typeof opts !== "object") return issues;
-    var explicitRaw = opts.explicitDescription;
-    var fallbackRaw = opts.fallbackDescription;
-    var explicit = explicitRaw == null ? "" : String(explicitRaw).replace(/\s+/g, " ").trim();
-    var fallback = fallbackRaw == null ? "" : String(fallbackRaw).replace(/\s+/g, " ").trim();
-    var explicitField = opts.explicitField || "Search & share blurb";
-    var explicitFieldPath = opts.explicitFieldPath || "description";
-    var fallbackField = opts.fallbackField || "Product description";
-    var fallbackFieldPath = opts.fallbackFieldPath || "blurb";
+    const explicitRaw = opts.explicitDescription;
+    const fallbackRaw = opts.fallbackDescription;
+    const explicit = explicitRaw == null ? "" : String(explicitRaw).replace(/\s+/g, " ").trim();
+    const fallback = fallbackRaw == null ? "" : String(fallbackRaw).replace(/\s+/g, " ").trim();
+    const explicitField = opts.explicitField || "Search & share blurb";
+    const explicitFieldPath = opts.explicitFieldPath || "description";
+    const fallbackField = opts.fallbackField || "Product description";
+    const fallbackFieldPath = opts.fallbackFieldPath || "blurb";
 
     if (explicit) {
       if (explicit.length > SERP_DESC_MAX) {
@@ -2381,51 +2381,51 @@
    * matches another published entry in the validation context.
    */
   function validateSerpUniqueness(opts, context) {
-    var issues = [];
+    const issues = [];
     if (!opts || typeof opts !== "object") return issues;
     if (opts.draft === true) return issues;
-    var ctx = context || {};
+    const ctx = context || {};
     if (ctx.liveDataUnavailable === true) return issues;
 
-    var entryKind = opts.kind || "products";
-    var entryId = opts.id == null ? "" : String(opts.id).trim();
-    var resolvedTitle = resolveSerpTitle(opts.primaryTitle, opts.seoTitle);
-    var resolvedDesc = resolveSerpDescription(opts.explicitDescription, opts.fallbackDescription);
+    const entryKind = opts.kind || "products";
+    const entryId = opts.id == null ? "" : String(opts.id).trim();
+    const resolvedTitle = resolveSerpTitle(opts.primaryTitle, opts.seoTitle);
+    const resolvedDesc = resolveSerpDescription(opts.explicitDescription, opts.fallbackDescription);
     if (!resolvedTitle && !resolvedDesc) return issues;
 
-    var hasExplicitSeoTitle = Boolean(
+    const hasExplicitSeoTitle = Boolean(
       opts.seoTitle != null && String(opts.seoTitle).replace(/\s+/g, " ").trim()
     );
-    var hasExplicitDesc = Boolean(
+    const hasExplicitDesc = Boolean(
       opts.explicitDescription != null &&
       String(opts.explicitDescription).replace(/\s+/g, " ").trim()
     );
 
-    var siblingProducts = Array.isArray(ctx.products)
+    const siblingProducts = Array.isArray(ctx.products)
       ? ctx.products
       : ctx.productsById && typeof ctx.productsById === "object"
-        ? Object.keys(ctx.productsById).map(function (k) {
+        ? Object.keys(ctx.productsById).map((k) => {
             return ctx.productsById[k];
           })
         : [];
-    var siblingJournalPosts = Array.isArray(ctx.journalPosts) ? ctx.journalPosts : [];
+    const siblingJournalPosts = Array.isArray(ctx.journalPosts) ? ctx.journalPosts : [];
 
-    var titleConflict = null;
-    var descConflict = null;
+    let titleConflict = null;
+    let descConflict = null;
 
     function checkSibling(sibKind, sib) {
       if (!sib || typeof sib !== "object" || sib.draft === true) return;
-      var sibId = sib.id == null ? "" : String(sib.id).trim();
+      const sibId = sib.id == null ? "" : String(sib.id).trim();
       if (sibKind === entryKind && entryId && sibId && sibId === entryId) return;
 
-      var sibLabel =
+      const sibLabel =
         sibKind === "products"
           ? sib.name || sibId || "(untitled product)"
           : sib.title || sibId || "(untitled journal post)";
-      var sibTypeName = sibKind === "products" ? "product" : "journal post";
+      const sibTypeName = sibKind === "products" ? "product" : "journal post";
 
       if (!titleConflict && resolvedTitle) {
-        var sibTitle =
+        const sibTitle =
           sibKind === "products"
             ? resolveSerpTitle(sib.name, sib.seoTitle)
             : resolveSerpTitle(sib.title, sib.seoTitle);
@@ -2440,7 +2440,7 @@
       }
 
       if (!descConflict && resolvedDesc) {
-        var sibDesc =
+        const sibDesc =
           sibKind === "products"
             ? resolveSerpDescription(sib.description, sib.blurb)
             : resolveSerpDescription(sib.seoDescription, sib.excerpt || sib.summary);
@@ -2455,25 +2455,25 @@
       }
     }
 
-    for (var i = 0; i < siblingProducts.length; i++) {
+    for (let i = 0; i < siblingProducts.length; i++) {
       checkSibling("products", siblingProducts[i]);
       if (titleConflict && descConflict) break;
     }
     if (!titleConflict || !descConflict) {
-      for (var j = 0; j < siblingJournalPosts.length; j++) {
+      for (let j = 0; j < siblingJournalPosts.length; j++) {
         checkSibling("journal", siblingJournalPosts[j]);
         if (titleConflict && descConflict) break;
       }
     }
 
     if (titleConflict) {
-      var titleConflictRef = titleConflict.id
+      const titleConflictRef = titleConflict.id
         ? titleConflict.typeName + ' "' + titleConflict.label + '" (' + titleConflict.id + ")"
         : titleConflict.typeName + ' "' + titleConflict.label + '"';
-      var titleField = hasExplicitSeoTitle
+      const titleField = hasExplicitSeoTitle
         ? opts.seoField || "Google / tab title (optional)"
         : opts.primaryField || "Title";
-      var titleFieldPath = hasExplicitSeoTitle
+      const titleFieldPath = hasExplicitSeoTitle
         ? opts.seoFieldPath || "seoTitle"
         : opts.primaryFieldPath || "title";
       issues.push(
@@ -2491,13 +2491,13 @@
     }
 
     if (descConflict) {
-      var descConflictRef = descConflict.id
+      const descConflictRef = descConflict.id
         ? descConflict.typeName + ' "' + descConflict.label + '" (' + descConflict.id + ")"
         : descConflict.typeName + ' "' + descConflict.label + '"';
-      var descField = hasExplicitDesc
+      const descField = hasExplicitDesc
         ? opts.explicitField || "Search & share blurb"
         : opts.fallbackField || "Product description";
-      var descFieldPath = hasExplicitDesc
+      const descFieldPath = hasExplicitDesc
         ? opts.explicitFieldPath || "description"
         : opts.fallbackFieldPath || "blurb";
       issues.push(
@@ -2533,15 +2533,15 @@
    * limits, and cross-entry SERP uniqueness.
    */
   function validateJournalPost(post, context) {
-    var issues = [];
+    let issues = [];
     if (!post || typeof post !== "object") return issues;
-    var hasExcerpt = Boolean(
+    const hasExcerpt = Boolean(
       post.excerpt != null && String(post.excerpt).replace(/\s+/g, " ").trim()
     );
-    var journalFallbackDesc = hasExcerpt ? post.excerpt : post.summary;
-    var journalFallbackField = hasExcerpt ? "Short teaser" : "Summary";
-    var journalFallbackFieldPath = hasExcerpt ? "excerpt" : "summary";
-    var ctx = context || {};
+    const journalFallbackDesc = hasExcerpt ? post.excerpt : post.summary;
+    const journalFallbackField = hasExcerpt ? "Short teaser" : "Summary";
+    const journalFallbackFieldPath = hasExcerpt ? "excerpt" : "summary";
+    const ctx = context || {};
     issues = issues
       .concat(
         validateSerpTitle({
@@ -2593,9 +2593,9 @@
         )
       );
     if (post.featuredProductId && ctx.productsById && !ctx.productsById[post.featuredProductId]) {
-      var draftFeatured = getDraftProduct(ctx, post.featuredProductId);
+      const draftFeatured = getDraftProduct(ctx, post.featuredProductId);
       if (draftFeatured) {
-        var draftFeaturedLabel = draftFeatured.name || post.featuredProductId;
+        const draftFeaturedLabel = draftFeatured.name || post.featuredProductId;
         issues.push(
           makeIssue(
             "journal-draft-product",
@@ -2638,9 +2638,9 @@
    * Rule 12c: Quiz referential integrity (products, bundles, categories, concerns).
    */
   function validateQuizReferences(quiz, context) {
-    var issues = [];
+    const issues = [];
     if (!quiz) return issues;
-    var questions = quiz.questions || quiz.steps || [];
+    const questions = quiz.questions || quiz.steps || [];
     if (!Array.isArray(questions)) {
       issues.push(
         makeIssue(
@@ -2655,21 +2655,21 @@
       return issues;
     }
 
-    var ctx = context || {};
-    var pMap = ctx.productsById || {};
-    var dMap = ctx.draftProductsById || {};
-    var cMap = ctx.categoriesById || {};
-    var bMap = ctx.bundlesById || {};
-    var vMap = ctx.concernsById || {};
-    var refSeverity = ctx.liveDataUnavailable ? "warning" : "error";
-    var hasProducts =
+    const ctx = context || {};
+    const pMap = ctx.productsById || {};
+    const dMap = ctx.draftProductsById || {};
+    const cMap = ctx.categoriesById || {};
+    const bMap = ctx.bundlesById || {};
+    const vMap = ctx.concernsById || {};
+    const refSeverity = ctx.liveDataUnavailable ? "warning" : "error";
+    const hasProducts =
       Object.keys(pMap).length > 0 || Object.keys(bMap).length > 0 || Object.keys(dMap).length > 0;
-    var hasBundles = Object.keys(bMap).length > 0;
-    var hasCategories = Object.keys(cMap).length > 0;
-    var hasConcerns = Object.keys(vMap).length > 0;
+    const hasBundles = Object.keys(bMap).length > 0;
+    const hasCategories = Object.keys(cMap).length > 0;
+    const hasConcerns = Object.keys(vMap).length > 0;
 
-    for (var qIdx = 0; qIdx < questions.length; qIdx++) {
-      var q = questions[qIdx];
+    for (let qIdx = 0; qIdx < questions.length; qIdx++) {
+      const q = questions[qIdx];
       if (!q || typeof q !== "object") {
         issues.push(
           makeIssue(
@@ -2683,7 +2683,7 @@
         );
         continue;
       }
-      var options = q.options || [];
+      const options = q.options || [];
       if (!Array.isArray(options)) {
         issues.push(
           makeIssue(
@@ -2697,9 +2697,9 @@
         );
         continue;
       }
-      for (var optIdx = 0; optIdx < options.length; optIdx++) {
-        var opt = options[optIdx];
-        var optPath = "questions." + qIdx + ".options." + optIdx;
+      for (let optIdx = 0; optIdx < options.length; optIdx++) {
+        const opt = options[optIdx];
+        const optPath = "questions." + qIdx + ".options." + optIdx;
         if (!opt || typeof opt !== "object") {
           issues.push(
             makeIssue(
@@ -2723,7 +2723,7 @@
             !Number.isFinite(opt.scoreWeight) ||
             opt.scoreWeight <= 0)
         ) {
-          var rawWeight =
+          const rawWeight =
             opt.scoreWeight === undefined
               ? "missing"
               : typeof opt.scoreWeight === "string"
@@ -2747,12 +2747,12 @@
           );
         }
         if (Array.isArray(opt.recommendedProductIds) && (hasProducts || ctx.strictRefs)) {
-          for (var rp = 0; rp < opt.recommendedProductIds.length; rp++) {
-            var pid = opt.recommendedProductIds[rp];
+          for (let rp = 0; rp < opt.recommendedProductIds.length; rp++) {
+            const pid = opt.recommendedProductIds[rp];
             if (!pMap[pid] && !bMap[pid]) {
-              var draftQuizProd = getDraftProduct(ctx, pid);
+              const draftQuizProd = getDraftProduct(ctx, pid);
               if (draftQuizProd) {
-                var draftQuizLabel = draftQuizProd.name || pid;
+                const draftQuizLabel = draftQuizProd.name || pid;
                 issues.push(
                   makeIssue(
                     "quiz-draft-product",
@@ -2799,8 +2799,8 @@
           }
         }
         if (Array.isArray(opt.recommendedBundleIds) && (hasBundles || ctx.strictRefs)) {
-          for (var rb = 0; rb < opt.recommendedBundleIds.length; rb++) {
-            var bid = opt.recommendedBundleIds[rb];
+          for (let rb = 0; rb < opt.recommendedBundleIds.length; rb++) {
+            const bid = opt.recommendedBundleIds[rb];
             if (!bMap[bid]) {
               issues.push(
                 makeIssue(
@@ -2822,8 +2822,8 @@
           }
         }
         if (Array.isArray(opt.categories) && hasCategories) {
-          for (var rc = 0; rc < opt.categories.length; rc++) {
-            var cat = opt.categories[rc];
+          for (let rc = 0; rc < opt.categories.length; rc++) {
+            const cat = opt.categories[rc];
             if (!cMap[cat]) {
               issues.push(
                 makeIssue(
@@ -2847,8 +2847,8 @@
           }
         }
         if (Array.isArray(opt.concerns) && hasConcerns) {
-          for (var rv = 0; rv < opt.concerns.length; rv++) {
-            var con = opt.concerns[rv];
+          for (let rv = 0; rv < opt.concerns.length; rv++) {
+            const con = opt.concerns[rv];
             if (!vMap[con]) {
               issues.push(
                 makeIssue(
@@ -2869,7 +2869,7 @@
             }
           }
         }
-        var shopConcern = opt.shopConcern;
+        const shopConcern = opt.shopConcern;
         if (shopConcern != null && shopConcern !== "") {
           if (typeof shopConcern !== "string" || (hasConcerns && !vMap[shopConcern])) {
             issues.push(
@@ -2899,7 +2899,7 @@
   function extractIngredientsText(product) {
     if (!product || !Array.isArray(product.ingredients)) return "";
     return product.ingredients
-      .map(function (item) {
+      .map((item) => {
         return typeof item === "string" ? item : (item && item.name) || "";
       })
       .join(" ");
@@ -2907,16 +2907,16 @@
 
   function resolveFreeShippingThreshold(raw) {
     if (raw === null || raw === undefined || raw === "") return null;
-    var num = Number(raw);
+    const num = Number(raw);
     if (!isFinite(num)) return null;
     return Math.max(num, 0);
   }
 
   function extractPromisedThresholds(text) {
-    var amounts = [];
+    const amounts = [];
     if (typeof text !== "string" || !text) return amounts;
     FREE_SHIPPING_PROMISE_RE.lastIndex = 0;
-    var m;
+    let m;
     while ((m = FREE_SHIPPING_PROMISE_RE.exec(text))) {
       amounts.push(Number(m[1]));
     }
@@ -2929,9 +2929,9 @@
    */
   function hasUnbalancedParentheses(text) {
     if (typeof text !== "string") return false;
-    var depth = 0;
-    for (var i = 0; i < text.length; i++) {
-      var ch = text.charAt(i);
+    let depth = 0;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text.charAt(i);
       if (ch === "(") {
         depth += 1;
       } else if (ch === ")") {
@@ -2947,14 +2947,14 @@
    * format/type validation for ingredients, ingredientsLabel, and ingredientsNote.
    */
   function validateProductIngredients(product) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object") return issues;
 
-    var cat = String(product.category || "")
+    const cat = String(product.category || "")
       .trim()
       .toLowerCase();
-    var isExempt = INGREDIENTS_EXEMPT_CATEGORIES.indexOf(cat) !== -1;
-    var ingredients = product.ingredients;
+    const isExempt = INGREDIENTS_EXEMPT_CATEGORIES.includes(cat);
+    const ingredients = product.ingredients;
 
     if (ingredients === undefined || ingredients === null) {
       if (!isExempt) {
@@ -2994,7 +2994,7 @@
         );
       }
     } else {
-      var allNonEmptyStrings = ingredients.every(function (item) {
+      const allNonEmptyStrings = ingredients.every((item) => {
         return typeof item === "string" && item.trim().length > 0;
       });
       if (!allNonEmptyStrings) {
@@ -3009,8 +3009,8 @@
           )
         );
       }
-      var unbalancedItems = [];
-      for (var i = 0; i < ingredients.length; i++) {
+      const unbalancedItems = [];
+      for (let i = 0; i < ingredients.length; i++) {
         if (typeof ingredients[i] === "string" && hasUnbalancedParentheses(ingredients[i])) {
           unbalancedItems.push(ingredients[i].trim());
         }
@@ -3024,7 +3024,7 @@
             "ingredients",
             "Ingredient entries have unbalanced parentheses (" +
               unbalancedItems
-                .map(function (item) {
+                .map((item) => {
                   return '"' + item + '"';
                 })
                 .join(", ") +
@@ -3069,31 +3069,31 @@
    * in ingredients or allergens.
    */
   function validateProductVeganConflict(product, options) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object") return issues;
 
-    var tags = Array.isArray(product.tags) ? product.tags : [];
-    var isVegan = tags.some(function (t) {
+    const tags = Array.isArray(product.tags) ? product.tags : [];
+    const isVegan = tags.some((t) => {
       return typeof t === "string" && t.trim().toLowerCase() === "vegan";
     });
     if (!isVegan) return issues;
 
-    var ingredientsText = extractIngredientsText(product);
-    var opts = options || {};
-    var allergenList = [];
+    const ingredientsText = extractIngredientsText(product);
+    const opts = options || {};
+    let allergenList = [];
     if (Array.isArray(product.allergens)) {
       allergenList = allergenList.concat(product.allergens);
     }
     if (Array.isArray(opts.compiledAllergens)) {
       allergenList = allergenList.concat(opts.compiledAllergens);
     }
-    var allergensText = allergenList
-      .map(function (a) {
+    const allergensText = allergenList
+      .map((a) => {
         return typeof a === "string" ? a : "";
       })
       .join(" ");
 
-    var conflicts = [];
+    const conflicts = [];
     if (VEGAN_BEESWAX_RE.test(ingredientsText) || VEGAN_BEESWAX_RE.test(allergensText)) {
       conflicts.push("beeswax");
     }
@@ -3126,21 +3126,21 @@
    * disclosure, preserved-formula purity overclaims, and pet-safety claims.
    */
   function validateProductComplianceCopy(product) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object") return issues;
 
-    var ingredientsText = extractIngredientsText(product);
-    var usageGuide =
+    const ingredientsText = extractIngredientsText(product);
+    const usageGuide =
       product.usageGuide && typeof product.usageGuide === "object" ? product.usageGuide : {};
-    var patchTest = typeof usageGuide.patchTest === "string" ? usageGuide.patchTest : "";
-    var howToApply = typeof usageGuide.howToApply === "string" ? usageGuide.howToApply : "";
-    var blurb = typeof product.blurb === "string" ? product.blurb : "";
-    var ingredientsNote =
+    const patchTest = typeof usageGuide.patchTest === "string" ? usageGuide.patchTest : "";
+    const howToApply = typeof usageGuide.howToApply === "string" ? usageGuide.howToApply : "";
+    const blurb = typeof product.blurb === "string" ? product.blurb : "";
+    const ingredientsNote =
       typeof product.ingredientsNote === "string" ? product.ingredientsNote : "";
 
     // M2: methylisothiazolinone disclosure in safety copy
     if (METHYLISOTHIAZOLINONE_RE.test(ingredientsText)) {
-      var safetyCopy = [patchTest, ingredientsNote].join(" ");
+      const safetyCopy = [patchTest, ingredientsNote].join(" ");
       if (!METHYLISOTHIAZOLINONE_RE.test(safetyCopy)) {
         issues.push(
           makeIssue(
@@ -3156,7 +3156,7 @@
     }
 
     // M3: "pure essential oils" overclaim on a preserved formula
-    var purityCopy = [patchTest, blurb, ingredientsNote].join(" ");
+    const purityCopy = [patchTest, blurb, ingredientsNote].join(" ");
     if (
       PURE_ESSENTIAL_OILS_RE.test(purityCopy) &&
       SYNTHETIC_PRESERVATIVE_RE.test(ingredientsText)
@@ -3174,7 +3174,7 @@
     }
 
     // M4: affirmative pet-safety claims
-    var petCopy = [blurb, ingredientsNote, howToApply].join(" ");
+    const petCopy = [blurb, ingredientsNote, howToApply].join(" ");
     if (PET_SAFETY_CLAIM_RE.test(petCopy)) {
       issues.push(
         makeIssue(
@@ -3195,7 +3195,7 @@
    * Rule 16 (M1): Quiz copy must not use the word "prescription".
    */
   function validateQuizCopy(quiz) {
-    var issues = [];
+    const issues = [];
     if (!quiz || typeof quiz !== "object") return issues;
 
     if (typeof quiz.subtitle === "string" && QUIZ_PRESCRIPTION_RE.test(quiz.subtitle)) {
@@ -3231,7 +3231,7 @@
    * Rule 16b: Store FAQ structure, whitespace, and duplicate validation.
    */
   function validateStoreFaq(faqList) {
-    var issues = [];
+    const issues = [];
     if (!Array.isArray(faqList)) return issues;
 
     if (faqList.length === 0) {
@@ -3248,18 +3248,18 @@
       return issues;
     }
 
-    var seenQuestions = Object.create(null);
+    const seenQuestions = Object.create(null);
 
-    for (var i = 0; i < faqList.length; i++) {
-      var item = faqList[i];
-      var isObj = Boolean(item && typeof item === "object");
-      var rawQuestion = isObj && typeof item.question === "string" ? item.question : "";
-      var trimmedQuestion = rawQuestion.trim();
-      var rawAnswer = isObj && typeof item.answer === "string" ? item.answer : "";
-      var trimmedAnswer = rawAnswer.trim();
-      var cardLabel = trimmedQuestion ? 'FAQ -> "' + trimmedQuestion + '"' : "FAQ #" + (i + 1);
-      var questionPath = "faq." + i + ".question";
-      var answerPath = "faq." + i + ".answer";
+    for (let i = 0; i < faqList.length; i++) {
+      const item = faqList[i];
+      const isObj = Boolean(item && typeof item === "object");
+      const rawQuestion = isObj && typeof item.question === "string" ? item.question : "";
+      const trimmedQuestion = rawQuestion.trim();
+      const rawAnswer = isObj && typeof item.answer === "string" ? item.answer : "";
+      const trimmedAnswer = rawAnswer.trim();
+      const cardLabel = trimmedQuestion ? 'FAQ -> "' + trimmedQuestion + '"' : "FAQ #" + (i + 1);
+      const questionPath = "faq." + i + ".question";
+      const answerPath = "faq." + i + ".answer";
 
       if (!isObj || typeof item.question !== "string" || !trimmedQuestion) {
         issues.push(
@@ -3286,7 +3286,7 @@
           );
         }
 
-        var normKey = trimmedQuestion.toLowerCase();
+        const normKey = trimmedQuestion.toLowerCase();
         if (seenQuestions[normKey] !== undefined) {
           issues.push(
             makeIssue(
@@ -3328,17 +3328,17 @@
    * Rule 17 (M5, L11, threshold parity): Shipping FAQ copy validation.
    */
   function validateShippingFaq(faqList, threshold) {
-    var issues = [];
+    const issues = [];
     if (!Array.isArray(faqList)) return issues;
-    var activeThreshold = resolveFreeShippingThreshold(threshold);
+    const activeThreshold = resolveFreeShippingThreshold(threshold);
 
-    for (var i = 0; i < faqList.length; i++) {
-      var item = faqList[i];
+    for (let i = 0; i < faqList.length; i++) {
+      const item = faqList[i];
       if (!item || typeof item !== "object") continue;
-      var question = typeof item.question === "string" ? item.question : "";
-      var answer = typeof item.answer === "string" ? item.answer : "";
-      var label = question ? 'FAQ -> "' + question + '"' : "FAQ #" + (i + 1);
-      var answerPath = "faq." + i + ".answer";
+      const question = typeof item.question === "string" ? item.question : "";
+      const answer = typeof item.answer === "string" ? item.answer : "";
+      const label = question ? 'FAQ -> "' + question + '"' : "FAQ #" + (i + 1);
+      const answerPath = "faq." + i + ".answer";
 
       if (SHIPPING_FAQ_QUESTION_RE.test(question) && SHIPPING_FAQ_DEFERRAL_RE.test(answer)) {
         issues.push(
@@ -3367,8 +3367,8 @@
       }
 
       if (activeThreshold !== null) {
-        var promised = extractPromisedThresholds(answer);
-        for (var p = 0; p < promised.length; p++) {
+        const promised = extractPromisedThresholds(answer);
+        for (let p = 0; p < promised.length; p++) {
           if (!(activeThreshold > 0) || promised[p] !== activeThreshold) {
             issues.push(
               makeIssue(
@@ -3398,15 +3398,15 @@
    * Rule 17b: Store Settings shipping FAQ + non-blocking stale-announcement warning.
    */
   function validateShippingCopy(configData, context) {
-    var issues = [];
+    let issues = [];
     if (!configData || typeof configData !== "object") return issues;
-    var ctx = context || {};
+    const ctx = context || {};
 
-    var rawThreshold =
+    const rawThreshold =
       configData.shop && configData.shop.freeShippingThreshold !== undefined
         ? configData.shop.freeShippingThreshold
         : ctx.freeShippingThreshold;
-    var activeThreshold = resolveFreeShippingThreshold(rawThreshold);
+    const activeThreshold = resolveFreeShippingThreshold(rawThreshold);
 
     issues = issues.concat(validateShippingFaq(configData.faq, activeThreshold));
 
@@ -3416,8 +3416,8 @@
       typeof ctx.announcementText === "string" &&
       ctx.announcementText.trim()
     ) {
-      var bannerPromised = extractPromisedThresholds(ctx.announcementText);
-      for (var i = 0; i < bannerPromised.length; i++) {
+      const bannerPromised = extractPromisedThresholds(ctx.announcementText);
+      for (let i = 0; i < bannerPromised.length; i++) {
         if (!(activeThreshold > 0) || bannerPromised[i] !== activeThreshold) {
           issues.push(
             makeIssue(
@@ -3447,9 +3447,9 @@
    * Rule 17c: Site Content announcement bar shipping wording & threshold parity.
    */
   function validateAnnouncementCopy(announcement, context) {
-    var issues = [];
+    const issues = [];
     if (!announcement || typeof announcement !== "object") return issues;
-    var text = typeof announcement.text === "string" ? announcement.text : "";
+    const text = typeof announcement.text === "string" ? announcement.text : "";
     if (!text.trim()) return issues;
 
     if (ANNOUNCEMENT_OVER_DOLLAR_RE.test(text)) {
@@ -3465,13 +3465,13 @@
       );
     }
 
-    var ctx = context || {};
-    var activeThreshold = !ctx.liveDataUnavailable
+    const ctx = context || {};
+    const activeThreshold = !ctx.liveDataUnavailable
       ? resolveFreeShippingThreshold(ctx.freeShippingThreshold)
       : null;
     if (activeThreshold !== null) {
-      var promised = extractPromisedThresholds(text);
-      for (var i = 0; i < promised.length; i++) {
+      const promised = extractPromisedThresholds(text);
+      for (let i = 0; i < promised.length; i++) {
         if (!(activeThreshold > 0) || promised[i] !== activeThreshold) {
           issues.push(
             makeIssue(
@@ -3506,10 +3506,10 @@
    * the build automatically hides and later restores them.
    */
   function validateProductDraftReferences(product, context) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object" || product.draft !== true) return issues;
-    var id = typeof product.id === "string" ? product.id.trim() : "";
-    var productLabel = product.name || id || "this product";
+    const id = typeof product.id === "string" ? product.id.trim() : "";
+    const productLabel = product.name || id || "this product";
 
     if (id === "yallternative-gift-card" || product.category === "gift-cards") {
       issues.push(
@@ -3527,7 +3527,7 @@
 
     if (!id) return issues;
 
-    var ctx = context || {};
+    const ctx = context || {};
 
     if (ctx.liveDataUnavailable) {
       issues.push(
@@ -3545,12 +3545,12 @@
     }
 
     // 1. Other published products' pairsWith
-    var products = Array.isArray(ctx.products) ? ctx.products : [];
-    for (var p = 0; p < products.length; p++) {
-      var other = products[p];
+    const products = Array.isArray(ctx.products) ? ctx.products : [];
+    for (let p = 0; p < products.length; p++) {
+      const other = products[p];
       if (!other || !other.id || other.id === id || other.draft === true) continue;
-      if (Array.isArray(other.pairsWith) && other.pairsWith.indexOf(id) !== -1) {
-        var otherLabel = other.name || other.id;
+      if (Array.isArray(other.pairsWith) && other.pairsWith.includes(id)) {
+        const otherLabel = other.name || other.id;
         issues.push(
           makeIssue(
             "product-draft-referenced-pairs-with",
@@ -3573,12 +3573,12 @@
     }
 
     // 2. catalog-config.json bundles
-    var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
-    for (var b = 0; b < bundles.length; b++) {
-      var bundle = bundles[b];
+    const bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
+    for (let b = 0; b < bundles.length; b++) {
+      const bundle = bundles[b];
       if (!bundle || !Array.isArray(bundle.productIds)) continue;
-      if (bundle.productIds.indexOf(id) !== -1) {
-        var bundleLabel = bundle.name || bundle.id || "Gift Bundle #" + (b + 1);
+      if (bundle.productIds.includes(id)) {
+        const bundleLabel = bundle.name || bundle.id || "Gift Bundle #" + (b + 1);
         issues.push(
           makeIssue(
             "product-draft-referenced-bundle",
@@ -3597,18 +3597,18 @@
     }
 
     // 3. quiz.json options
-    var quiz = ctx.quiz && typeof ctx.quiz === "object" ? ctx.quiz : null;
-    var questions = quiz ? quiz.questions || quiz.steps || [] : [];
+    const quiz = ctx.quiz && typeof ctx.quiz === "object" ? ctx.quiz : null;
+    const questions = quiz ? quiz.questions || quiz.steps || [] : [];
     if (Array.isArray(questions)) {
-      for (var qIdx = 0; qIdx < questions.length; qIdx++) {
-        var q = questions[qIdx];
+      for (let qIdx = 0; qIdx < questions.length; qIdx++) {
+        const q = questions[qIdx];
         if (!q || !Array.isArray(q.options)) continue;
-        var qLabel = q.title || q.id || "Question #" + (qIdx + 1);
-        for (var oIdx = 0; oIdx < q.options.length; oIdx++) {
-          var opt = q.options[oIdx];
+        const qLabel = q.title || q.id || "Question #" + (qIdx + 1);
+        for (let oIdx = 0; oIdx < q.options.length; oIdx++) {
+          const opt = q.options[oIdx];
           if (!opt || !Array.isArray(opt.recommendedProductIds)) continue;
-          if (opt.recommendedProductIds.indexOf(id) !== -1) {
-            var optLabel = opt.label || opt.value || "Option #" + (oIdx + 1);
+          if (opt.recommendedProductIds.includes(id)) {
+            const optLabel = opt.label || opt.value || "Option #" + (oIdx + 1);
             issues.push(
               makeIssue(
                 "product-draft-referenced-quiz",
@@ -3631,11 +3631,11 @@
     }
 
     // 4. site-reviews.json reviews
-    var reviews = Array.isArray(ctx.siteReviews) ? ctx.siteReviews : [];
-    for (var r = 0; r < reviews.length; r++) {
-      var rev = reviews[r];
+    const reviews = Array.isArray(ctx.siteReviews) ? ctx.siteReviews : [];
+    for (let r = 0; r < reviews.length; r++) {
+      const rev = reviews[r];
       if (!rev || rev.productId !== id) continue;
-      var reviewer = rev.name || rev.author || rev.id || "Customer review #" + (r + 1);
+      const reviewer = rev.name || rev.author || rev.id || "Customer review #" + (r + 1);
       issues.push(
         makeIssue(
           "product-draft-referenced-review",
@@ -3649,11 +3649,11 @@
     }
 
     // 5. Published journal posts (featuredProductId)
-    var journalPosts = Array.isArray(ctx.journalPosts) ? ctx.journalPosts : [];
-    for (var j = 0; j < journalPosts.length; j++) {
-      var post = journalPosts[j];
+    const journalPosts = Array.isArray(ctx.journalPosts) ? ctx.journalPosts : [];
+    for (let j = 0; j < journalPosts.length; j++) {
+      const post = journalPosts[j];
       if (!post || post.draft === true || post.featuredProductId !== id) continue;
-      var postLabel = post.title || post.id || "Journal post #" + (j + 1);
+      const postLabel = post.title || post.id || "Journal post #" + (j + 1);
       issues.push(
         makeIssue(
           "product-draft-referenced-journal",
@@ -3667,8 +3667,8 @@
     }
 
     // 6. catalog-config.json productOrder
-    var productOrder = Array.isArray(ctx.productOrder) ? ctx.productOrder : [];
-    if (productOrder.indexOf(id) !== -1) {
+    const productOrder = Array.isArray(ctx.productOrder) ? ctx.productOrder : [];
+    if (productOrder.includes(id)) {
       issues.push(
         makeIssue(
           "product-draft-referenced-order",
@@ -3682,11 +3682,11 @@
     }
 
     // 7. social-feed.json posts
-    var socialPosts = Array.isArray(ctx.socialFeedPosts) ? ctx.socialFeedPosts : [];
-    for (var s = 0; s < socialPosts.length; s++) {
-      var sp = socialPosts[s];
+    const socialPosts = Array.isArray(ctx.socialFeedPosts) ? ctx.socialFeedPosts : [];
+    for (let s = 0; s < socialPosts.length; s++) {
+      const sp = socialPosts[s];
       if (!sp || sp.productId !== id) continue;
-      var spLabel = sp.id || sp.productName || "Social post #" + (s + 1);
+      const spLabel = sp.id || sp.productName || "Social post #" + (s + 1);
       issues.push(
         makeIssue(
           "product-draft-referenced-social-feed",
@@ -3700,44 +3700,44 @@
     }
 
     // 8. catalog-config.json shop.freeGift.options
-    var freeGift =
+    const freeGift =
       ctx.freeGift && typeof ctx.freeGift === "object" && !Array.isArray(ctx.freeGift)
         ? ctx.freeGift
         : null;
     if (freeGift && freeGift.enabled !== false) {
-      var rawFgThreshold = freeGift.threshold;
-      var fgThreshold =
+      const rawFgThreshold = freeGift.threshold;
+      const fgThreshold =
         rawFgThreshold === null || rawFgThreshold === undefined || rawFgThreshold === ""
           ? NaN
           : Number(rawFgThreshold);
       if (Number.isFinite(fgThreshold) && fgThreshold > 0 && Array.isArray(freeGift.options)) {
-        var fgOptions = [];
-        for (var fgIdx = 0; fgIdx < freeGift.options.length; fgIdx++) {
-          var fgOpt =
+        const fgOptions = [];
+        for (let fgIdx = 0; fgIdx < freeGift.options.length; fgIdx++) {
+          const fgOpt =
             typeof freeGift.options[fgIdx] === "string" ? freeGift.options[fgIdx].trim() : "";
-          if (fgOpt && fgOptions.indexOf(fgOpt) === -1) {
+          if (fgOpt && !fgOptions.includes(fgOpt)) {
             fgOptions.push(fgOpt);
           }
         }
-        if (fgOptions.indexOf(id) !== -1) {
-          var otherFgIds = fgOptions.filter(function (optId) {
+        if (fgOptions.includes(id)) {
+          const otherFgIds = fgOptions.filter((optId) => {
             return optId !== id;
           });
-          var fgLookup = {};
+          const fgLookup = {};
           if (ctx.productsById && typeof ctx.productsById === "object") {
-            var mapKeys = Object.keys(ctx.productsById);
-            for (var mk = 0; mk < mapKeys.length; mk++) {
+            const mapKeys = Object.keys(ctx.productsById);
+            for (let mk = 0; mk < mapKeys.length; mk++) {
               fgLookup[mapKeys[mk]] = ctx.productsById[mapKeys[mk]];
             }
           }
-          for (var fp = 0; fp < products.length; fp++) {
+          for (let fp = 0; fp < products.length; fp++) {
             if (products[fp] && products[fp].id) {
               fgLookup[products[fp].id] = products[fp];
             }
           }
-          var remainingAvailable = 0;
-          for (var oi = 0; oi < otherFgIds.length; oi++) {
-            var otherProd = fgLookup[otherFgIds[oi]];
+          let remainingAvailable = 0;
+          for (let oi = 0; oi < otherFgIds.length; oi++) {
+            const otherProd = fgLookup[otherFgIds[oi]];
             if (
               otherProd &&
               otherProd.draft !== true &&
@@ -3748,7 +3748,7 @@
               remainingAvailable++;
             }
           }
-          var leavesZeroOptions =
+          const leavesZeroOptions =
             otherFgIds.length === 0 || (!ctx.liveDataUnavailable && remainingAvailable === 0);
           issues.push(
             makeIssue(
@@ -3785,7 +3785,7 @@
    * bundle duplicates are blocked before publish.
    */
   function validateProductSquareSkus(product, context) {
-    var issues = [];
+    const issues = [];
     if (!product || typeof product !== "object" || product.squareSkus === undefined) {
       return issues;
     }
@@ -3808,31 +3808,31 @@
       return issues;
     }
 
-    var ctx = context || {};
-    var selfId = typeof product.id === "string" ? product.id.trim() : "";
-    var selfIdNorm = selfId ? normalizeSquareSku(selfId) : "";
-    var otherIdsNorm = {};
-    var otherAliasOwner = {};
+    const ctx = context || {};
+    const selfId = typeof product.id === "string" ? product.id.trim() : "";
+    const selfIdNorm = selfId ? normalizeSquareSku(selfId) : "";
+    const otherIdsNorm = {};
+    const otherAliasOwner = {};
 
     function registerCatalogEntry(entry, fallbackId) {
       if (!entry || typeof entry !== "object" || entry.draft === true) return;
-      var entryId =
+      const entryId =
         typeof entry.id === "string" && entry.id.trim()
           ? entry.id.trim()
           : typeof fallbackId === "string" && fallbackId.trim()
             ? fallbackId.trim()
             : "";
       if (!entryId) return;
-      var entryIdNorm = normalizeSquareSku(entryId);
+      const entryIdNorm = normalizeSquareSku(entryId);
       if (selfIdNorm && entryIdNorm === selfIdNorm) return;
       if (!otherIdsNorm[entryIdNorm]) {
         otherIdsNorm[entryIdNorm] = entryId;
       }
       if (Array.isArray(entry.squareSkus)) {
-        for (var j = 0; j < entry.squareSkus.length; j++) {
-          var otherRaw = entry.squareSkus[j];
+        for (let j = 0; j < entry.squareSkus.length; j++) {
+          const otherRaw = entry.squareSkus[j];
           if (typeof otherRaw !== "string" || !otherRaw.trim()) continue;
-          var otherSku = normalizeSquareSku(otherRaw);
+          const otherSku = normalizeSquareSku(otherRaw);
           if (!otherAliasOwner[otherSku]) {
             otherAliasOwner[otherSku] = entryId;
           }
@@ -3842,31 +3842,31 @@
 
     if (!ctx.liveDataUnavailable) {
       if (Array.isArray(ctx.products)) {
-        for (var pIdx = 0; pIdx < ctx.products.length; pIdx++) {
+        for (let pIdx = 0; pIdx < ctx.products.length; pIdx++) {
           registerCatalogEntry(ctx.products[pIdx]);
         }
       }
       if (ctx.productsById && typeof ctx.productsById === "object") {
-        var productKeys = Object.keys(ctx.productsById);
-        for (var pk = 0; pk < productKeys.length; pk++) {
+        const productKeys = Object.keys(ctx.productsById);
+        for (let pk = 0; pk < productKeys.length; pk++) {
           registerCatalogEntry(ctx.productsById[productKeys[pk]], productKeys[pk]);
         }
       }
       if (Array.isArray(ctx.bundles)) {
-        for (var bIdx = 0; bIdx < ctx.bundles.length; bIdx++) {
+        for (let bIdx = 0; bIdx < ctx.bundles.length; bIdx++) {
           registerCatalogEntry(ctx.bundles[bIdx]);
         }
       }
       if (ctx.bundlesById && typeof ctx.bundlesById === "object") {
-        var bundleKeys = Object.keys(ctx.bundlesById);
-        for (var bk = 0; bk < bundleKeys.length; bk++) {
+        const bundleKeys = Object.keys(ctx.bundlesById);
+        for (let bk = 0; bk < bundleKeys.length; bk++) {
           registerCatalogEntry(ctx.bundlesById[bundleKeys[bk]], bundleKeys[bk]);
         }
       }
     }
 
-    for (var i = 0; i < product.squareSkus.length; i++) {
-      var raw = product.squareSkus[i];
+    for (let i = 0; i < product.squareSkus.length; i++) {
+      const raw = product.squareSkus[i];
       if (typeof raw !== "string" || !raw.trim()) {
         issues.push(
           makeIssue(
@@ -3883,8 +3883,8 @@
 
       if (ctx.liveDataUnavailable) continue;
 
-      var sku = normalizeSquareSku(raw);
-      var head = sku.split(/[/:|\s]/)[0];
+      const sku = normalizeSquareSku(raw);
+      const head = sku.split(/[/:|\s]/)[0];
 
       if (otherIdsNorm[sku]) {
         issues.push(
@@ -3940,8 +3940,8 @@
    * inbound reference notices.
    */
   function validateProduct(product, context) {
-    var ctx = context || {};
-    var issues = []
+    const ctx = context || {};
+    const issues = []
       .concat(validateProductPrice(product))
       .concat(validateProductVariants(product))
       .concat(validateProductSquareSkus(product, ctx))
@@ -4013,18 +4013,18 @@
       Array.isArray(ctx.bundles) &&
       ctx.productsById
     ) {
-      var updatedMap = Object.assign({}, ctx.productsById);
+      const updatedMap = Object.assign({}, ctx.productsById);
       updatedMap[product.id] = product;
-      var affectedBundles = ctx.bundles.filter(function (b) {
-        return b && Array.isArray(b.productIds) && b.productIds.indexOf(product.id) !== -1;
+      const affectedBundles = ctx.bundles.filter((b) => {
+        return b && Array.isArray(b.productIds) && b.productIds.includes(product.id);
       });
       if (affectedBundles.length) {
-        var bundleIssues = validateBundles(affectedBundles, {
+        const bundleIssues = validateBundles(affectedBundles, {
           productsById: updatedMap,
           draftProductsById: ctx.draftProductsById,
           liveDataUnavailable: ctx.liveDataUnavailable
         });
-        for (var i = 0; i < bundleIssues.length; i++) {
+        for (let i = 0; i < bundleIssues.length; i++) {
           if (bundleIssues[i].ruleId === "bundle-price-inversion") {
             issues.push(bundleIssues[i]);
           }
@@ -4045,7 +4045,7 @@
    * "Add gift wrapping".
    */
   function validateGiftWrap(giftWrap) {
-    var issues = [];
+    const issues = [];
     if (giftWrap === null || giftWrap === undefined) return issues;
 
     if (typeof giftWrap !== "object" || Array.isArray(giftWrap)) {
@@ -4079,8 +4079,8 @@
       );
     }
 
-    var rawPrice = giftWrap.price;
-    var parsedPrice = Number(rawPrice);
+    const rawPrice = giftWrap.price;
+    const parsedPrice = Number(rawPrice);
     if (rawPrice == null || (typeof rawPrice === "string" && !rawPrice.trim())) {
       pushGiftWrapPriceError(
         "Gift wrap price is required when gift wrapping is enabled — a blank price hides gift wrapping in the cart drawer and Stripe Checkout."
@@ -4099,7 +4099,7 @@
       pushGiftWrapPriceError("Gift wrap price cannot exceed $100.00.");
     }
 
-    var rawLabel = giftWrap.label;
+    const rawLabel = giftWrap.label;
     if (typeof rawLabel !== "string" || !rawLabel.trim()) {
       issues.push(
         makeIssue(
@@ -4122,8 +4122,8 @@
   }
 
   function formatTaxonomyGroupCount(count, singular, plural, names) {
-    var label = count + " " + (count === 1 ? singular : plural);
-    var formattedNames = formatTaxonomyNameList(names);
+    const label = count + " " + (count === 1 ? singular : plural);
+    const formattedNames = formatTaxonomyNameList(names);
     return formattedNames ? label + " (" + formattedNames + ")" : label;
   }
 
@@ -4135,12 +4135,12 @@
   }
 
   function formatTaxonomyEntityLabel(id, lookupMap, fallbackPrefix) {
-    var existing =
+    const existing =
       lookupMap && Object.prototype.hasOwnProperty.call(lookupMap, id) ? lookupMap[id] : null;
-    var displayName =
-      existing && typeof existing.label === "string" && existing.label.trim()
+    const displayName =
+      typeof existing?.label === "string" && existing.label.trim()
         ? existing.label.trim()
-        : existing && typeof existing.name === "string" && existing.name.trim()
+        : typeof existing?.name === "string" && existing.name.trim()
           ? existing.name.trim()
           : "";
     if (displayName && displayName !== id) {
@@ -4155,30 +4155,30 @@
    * Non-blocking ("warning") so intentional catalog restructures can still save.
    */
   function validateStoreConfigTaxonomyReferences(configData, context) {
-    var issues = [];
+    const issues = [];
     if (!configData || typeof configData !== "object") return issues;
-    var ctx = context || {};
+    const ctx = context || {};
     if (ctx.liveDataUnavailable) return issues;
 
-    var hasCategories = Array.isArray(configData.categories);
-    var hasConcerns = Array.isArray(configData.concerns);
+    const hasCategories = Array.isArray(configData.categories);
+    const hasConcerns = Array.isArray(configData.concerns);
     if (!hasCategories && !hasConcerns) return issues;
 
-    var products = Array.isArray(ctx.products) ? ctx.products : [];
-    var bundles = Array.isArray(configData.bundles) ? configData.bundles : [];
-    var quiz = ctx.quiz && typeof ctx.quiz === "object" ? ctx.quiz : null;
-    var questions = quiz ? quiz.questions || quiz.steps || [] : [];
+    const products = Array.isArray(ctx.products) ? ctx.products : [];
+    const bundles = Array.isArray(configData.bundles) ? configData.bundles : [];
+    const quiz = ctx.quiz && typeof ctx.quiz === "object" ? ctx.quiz : null;
+    const questions = quiz ? quiz.questions || quiz.steps || [] : [];
 
     if (hasCategories) {
-      var activeCategoryMap = {};
-      for (var c = 0; c < configData.categories.length; c++) {
-        var catEntry = configData.categories[c];
-        var catId = catEntry && typeof catEntry.id === "string" ? catEntry.id.trim() : "";
+      const activeCategoryMap = {};
+      for (let c = 0; c < configData.categories.length; c++) {
+        const catEntry = configData.categories[c];
+        const catId = typeof catEntry?.id === "string" ? catEntry.id.trim() : "";
         if (catId) activeCategoryMap[catId] = true;
       }
 
-      var missingCategoryOrder = [];
-      var missingCategoryRefs = {};
+      const missingCategoryOrder = [];
+      const missingCategoryRefs = {};
       function getCategoryBucket(id) {
         if (!Object.prototype.hasOwnProperty.call(missingCategoryRefs, id)) {
           missingCategoryOrder.push(id);
@@ -4192,13 +4192,13 @@
         return missingCategoryRefs[id];
       }
 
-      for (var p = 0; p < products.length; p++) {
-        var prod = products[p];
+      for (let p = 0; p < products.length; p++) {
+        const prod = products[p];
         if (!prod || typeof prod !== "object" || prod.draft === true) continue;
-        var prodCat = typeof prod.category === "string" ? prod.category.trim() : "";
+        const prodCat = typeof prod.category === "string" ? prod.category.trim() : "";
         if (!prodCat || activeCategoryMap[prodCat]) continue;
-        var prodBucket = getCategoryBucket(prodCat);
-        var prodKey = prod.id ? String(prod.id) : "#" + p;
+        const prodBucket = getCategoryBucket(prodCat);
+        const prodKey = prod.id ? String(prod.id) : "#" + p;
         if (!prodBucket.productKeys[prodKey]) {
           prodBucket.productKeys[prodKey] = true;
           prodBucket.products.push(prod.name || prod.id || "Product #" + (p + 1));
@@ -4206,18 +4206,19 @@
       }
 
       if (Array.isArray(questions)) {
-        for (var qIdx = 0; qIdx < questions.length; qIdx++) {
-          var q = questions[qIdx];
+        for (let qIdx = 0; qIdx < questions.length; qIdx++) {
+          const q = questions[qIdx];
           if (!q || !Array.isArray(q.options)) continue;
-          for (var oIdx = 0; oIdx < q.options.length; oIdx++) {
-            var opt = q.options[oIdx];
+          for (let oIdx = 0; oIdx < q.options.length; oIdx++) {
+            const opt = q.options[oIdx];
             if (!opt || !Array.isArray(opt.categories)) continue;
-            var optLabel = opt.label || opt.value || "Option #" + (oIdx + 1);
-            var optKey = qIdx + ":" + oIdx;
-            for (var oc = 0; oc < opt.categories.length; oc++) {
-              var optCat = typeof opt.categories[oc] === "string" ? opt.categories[oc].trim() : "";
+            const optLabel = opt.label || opt.value || "Option #" + (oIdx + 1);
+            const optKey = qIdx + ":" + oIdx;
+            for (let oc = 0; oc < opt.categories.length; oc++) {
+              const optCat =
+                typeof opt.categories[oc] === "string" ? opt.categories[oc].trim() : "";
               if (!optCat || activeCategoryMap[optCat]) continue;
-              var qBucket = getCategoryBucket(optCat);
+              const qBucket = getCategoryBucket(optCat);
               if (!qBucket.quizKeys[optKey]) {
                 qBucket.quizKeys[optKey] = true;
                 qBucket.quizAnswers.push(optLabel);
@@ -4227,11 +4228,11 @@
         }
       }
 
-      for (var mc = 0; mc < missingCategoryOrder.length; mc++) {
-        var missingCatId = missingCategoryOrder[mc];
-        var catRefs = missingCategoryRefs[missingCatId];
-        var catParts = [];
-        var catFixTargets = [];
+      for (let mc = 0; mc < missingCategoryOrder.length; mc++) {
+        const missingCatId = missingCategoryOrder[mc];
+        const catRefs = missingCategoryRefs[missingCatId];
+        const catParts = [];
+        const catFixTargets = [];
         if (catRefs.products.length) {
           catParts.push(
             formatTaxonomyGroupCount(
@@ -4275,16 +4276,15 @@
     }
 
     if (hasConcerns) {
-      var activeConcernMap = {};
-      for (var v = 0; v < configData.concerns.length; v++) {
-        var concernEntry = configData.concerns[v];
-        var concernId =
-          concernEntry && typeof concernEntry.id === "string" ? concernEntry.id.trim() : "";
+      const activeConcernMap = {};
+      for (let v = 0; v < configData.concerns.length; v++) {
+        const concernEntry = configData.concerns[v];
+        const concernId = typeof concernEntry?.id === "string" ? concernEntry.id.trim() : "";
         if (concernId) activeConcernMap[concernId] = true;
       }
 
-      var missingConcernOrder = [];
-      var missingConcernRefs = {};
+      const missingConcernOrder = [];
+      const missingConcernRefs = {};
       function getConcernBucket(id) {
         if (!Object.prototype.hasOwnProperty.call(missingConcernRefs, id)) {
           missingConcernOrder.push(id);
@@ -4300,16 +4300,17 @@
         return missingConcernRefs[id];
       }
 
-      for (var cp = 0; cp < products.length; cp++) {
-        var cProd = products[cp];
+      for (let cp = 0; cp < products.length; cp++) {
+        const cProd = products[cp];
         if (!cProd || typeof cProd !== "object" || cProd.draft === true) continue;
         if (!Array.isArray(cProd.concerns)) continue;
-        var cProdKey = cProd.id ? String(cProd.id) : "#" + cp;
-        var cProdLabel = cProd.name || cProd.id || "Product #" + (cp + 1);
-        for (var pc = 0; pc < cProd.concerns.length; pc++) {
-          var prodConcern = typeof cProd.concerns[pc] === "string" ? cProd.concerns[pc].trim() : "";
+        const cProdKey = cProd.id ? String(cProd.id) : "#" + cp;
+        const cProdLabel = cProd.name || cProd.id || "Product #" + (cp + 1);
+        for (let pc = 0; pc < cProd.concerns.length; pc++) {
+          const prodConcern =
+            typeof cProd.concerns[pc] === "string" ? cProd.concerns[pc].trim() : "";
           if (!prodConcern || activeConcernMap[prodConcern]) continue;
-          var cpBucket = getConcernBucket(prodConcern);
+          const cpBucket = getConcernBucket(prodConcern);
           if (!cpBucket.productKeys[cProdKey]) {
             cpBucket.productKeys[cProdKey] = true;
             cpBucket.products.push(cProdLabel);
@@ -4317,16 +4318,16 @@
         }
       }
 
-      for (var b = 0; b < bundles.length; b++) {
-        var bundle = bundles[b];
+      for (let b = 0; b < bundles.length; b++) {
+        const bundle = bundles[b];
         if (!bundle || typeof bundle !== "object" || !Array.isArray(bundle.concerns)) continue;
-        var bKey = bundle.id ? String(bundle.id) : "#" + b;
-        var bLabel = bundle.name || bundle.id || "Gift Bundle #" + (b + 1);
-        for (var bc = 0; bc < bundle.concerns.length; bc++) {
-          var bundleConcern =
+        const bKey = bundle.id ? String(bundle.id) : "#" + b;
+        const bLabel = bundle.name || bundle.id || "Gift Bundle #" + (b + 1);
+        for (let bc = 0; bc < bundle.concerns.length; bc++) {
+          const bundleConcern =
             typeof bundle.concerns[bc] === "string" ? bundle.concerns[bc].trim() : "";
           if (!bundleConcern || activeConcernMap[bundleConcern]) continue;
-          var bBucket = getConcernBucket(bundleConcern);
+          const bBucket = getConcernBucket(bundleConcern);
           if (!bBucket.bundleKeys[bKey]) {
             bBucket.bundleKeys[bKey] = true;
             bBucket.bundles.push(bLabel);
@@ -4335,21 +4336,21 @@
       }
 
       if (Array.isArray(questions)) {
-        for (var cqIdx = 0; cqIdx < questions.length; cqIdx++) {
-          var cq = questions[cqIdx];
+        for (let cqIdx = 0; cqIdx < questions.length; cqIdx++) {
+          const cq = questions[cqIdx];
           if (!cq || !Array.isArray(cq.options)) continue;
-          for (var coIdx = 0; coIdx < cq.options.length; coIdx++) {
-            var cOpt = cq.options[coIdx];
+          for (let coIdx = 0; coIdx < cq.options.length; coIdx++) {
+            const cOpt = cq.options[coIdx];
             if (!cOpt || typeof cOpt !== "object") continue;
-            var cOptLabel = cOpt.label || cOpt.value || "Option #" + (coIdx + 1);
-            var cOptKey = cqIdx + ":" + coIdx;
+            const cOptLabel = cOpt.label || cOpt.value || "Option #" + (coIdx + 1);
+            const cOptKey = cqIdx + ":" + coIdx;
 
             if (Array.isArray(cOpt.concerns)) {
-              for (var ov = 0; ov < cOpt.concerns.length; ov++) {
-                var optConcern =
+              for (let ov = 0; ov < cOpt.concerns.length; ov++) {
+                const optConcern =
                   typeof cOpt.concerns[ov] === "string" ? cOpt.concerns[ov].trim() : "";
                 if (!optConcern || activeConcernMap[optConcern]) continue;
-                var ovBucket = getConcernBucket(optConcern);
+                const ovBucket = getConcernBucket(optConcern);
                 if (!ovBucket.quizKeys[cOptKey]) {
                   ovBucket.quizKeys[cOptKey] = true;
                   ovBucket.quizAnswers.push(cOptLabel);
@@ -4357,9 +4358,9 @@
               }
             }
 
-            var shopConcern = typeof cOpt.shopConcern === "string" ? cOpt.shopConcern.trim() : "";
+            const shopConcern = typeof cOpt.shopConcern === "string" ? cOpt.shopConcern.trim() : "";
             if (shopConcern && !activeConcernMap[shopConcern]) {
-              var scBucket = getConcernBucket(shopConcern);
+              const scBucket = getConcernBucket(shopConcern);
               if (!scBucket.quizKeys[cOptKey]) {
                 scBucket.quizKeys[cOptKey] = true;
                 scBucket.quizAnswers.push(cOptLabel);
@@ -4369,11 +4370,11 @@
         }
       }
 
-      for (var mv = 0; mv < missingConcernOrder.length; mv++) {
-        var missingConcernId = missingConcernOrder[mv];
-        var concernRefs = missingConcernRefs[missingConcernId];
-        var concernParts = [];
-        var concernFixTargets = [];
+      for (let mv = 0; mv < missingConcernOrder.length; mv++) {
+        const missingConcernId = missingConcernOrder[mv];
+        const concernRefs = missingConcernRefs[missingConcernId];
+        const concernParts = [];
+        const concernFixTargets = [];
         if (concernRefs.products.length) {
           concernParts.push(
             formatTaxonomyGroupCount(
@@ -4440,7 +4441,7 @@
    * that cart.js / workers/checkout.js silently drop.
    */
   function validateFreeGift(freeGift, context) {
-    var issues = [];
+    const issues = [];
     if (freeGift === null || freeGift === undefined || freeGift === false) return issues;
 
     if (typeof freeGift !== "object" || Array.isArray(freeGift)) {
@@ -4461,14 +4462,14 @@
       return issues;
     }
 
-    var ctx = context || {};
-    var rawThreshold = freeGift.threshold;
-    var isBlankThreshold =
+    const ctx = context || {};
+    const rawThreshold = freeGift.threshold;
+    const isBlankThreshold =
       rawThreshold === null ||
       rawThreshold === undefined ||
       (typeof rawThreshold === "string" && !rawThreshold.trim());
-    var thresholdValid = false;
-    var parsedThreshold = NaN;
+    let thresholdValid = false;
+    let parsedThreshold = NaN;
 
     if (isBlankThreshold || typeof rawThreshold === "boolean" || typeof rawThreshold === "object") {
       issues.push(
@@ -4537,7 +4538,7 @@
       return issues;
     }
 
-    var rawName = freeGift.name;
+    const rawName = freeGift.name;
     if (typeof rawName !== "string" || !rawName.trim()) {
       issues.push(
         makeIssue(
@@ -4564,13 +4565,13 @@
           )
         );
       } else if (freeGift.options.length > 0) {
-        var seenOptionIds = {};
-        var uniqueOptionIds = [];
-        var hasMalformedOption = false;
+        const seenOptionIds = {};
+        const uniqueOptionIds = [];
+        let hasMalformedOption = false;
 
-        for (var i = 0; i < freeGift.options.length; i++) {
-          var rawOpt = freeGift.options[i];
-          var optId = typeof rawOpt === "string" ? rawOpt.trim() : "";
+        for (let i = 0; i < freeGift.options.length; i++) {
+          const rawOpt = freeGift.options[i];
+          const optId = typeof rawOpt === "string" ? rawOpt.trim() : "";
           if (!optId) {
             hasMalformedOption = true;
             issues.push(
@@ -4603,37 +4604,37 @@
         }
 
         // Skip cross-file product lookups gracefully when offline or catalog data wasn't loaded.
-        var hasCatalogData =
+        const hasCatalogData =
           !ctx.liveDataUnavailable &&
           ((ctx.productsById && typeof ctx.productsById === "object") ||
             Array.isArray(ctx.products));
 
         if (hasCatalogData) {
-          var productsMap = {};
+          const productsMap = {};
           if (ctx.productsById && typeof ctx.productsById === "object") {
-            var pKeys = Object.keys(ctx.productsById);
-            for (var pk = 0; pk < pKeys.length; pk++) {
+            const pKeys = Object.keys(ctx.productsById);
+            for (let pk = 0; pk < pKeys.length; pk++) {
               productsMap[pKeys[pk]] = ctx.productsById[pKeys[pk]];
             }
           }
           if (Array.isArray(ctx.products)) {
-            for (var pi = 0; pi < ctx.products.length; pi++) {
-              var prodEntry = ctx.products[pi];
+            for (let pi = 0; pi < ctx.products.length; pi++) {
+              const prodEntry = ctx.products[pi];
               if (prodEntry && prodEntry.id && !productsMap[prodEntry.id]) {
                 productsMap[prodEntry.id] = prodEntry;
               }
             }
           }
 
-          var availableCount = 0;
-          for (var u = 0; u < uniqueOptionIds.length; u++) {
-            var id = uniqueOptionIds[u];
-            var prod = productsMap[id];
-            var draftProd = getDraftProduct(ctx, id);
+          let availableCount = 0;
+          for (let u = 0; u < uniqueOptionIds.length; u++) {
+            const id = uniqueOptionIds[u];
+            const prod = productsMap[id];
+            const draftProd = getDraftProduct(ctx, id);
 
             if ((prod && prod.draft === true) || (!prod && draftProd)) {
-              var draftEntry = prod && prod.draft === true ? prod : draftProd;
-              var draftLabel =
+              const draftEntry = prod && prod.draft === true ? prod : draftProd;
+              const draftLabel =
                 draftEntry && draftEntry.name ? draftEntry.name + " (" + id + ")" : id;
               issues.push(
                 makeIssue(
@@ -4659,9 +4660,9 @@
                 )
               );
             } else {
-              var prodLabel = prod.name ? prod.name + " (" + id + ")" : id;
-              var isComingSoon = Boolean(prod.comingSoon);
-              var isOutOfStock =
+              const prodLabel = prod.name ? prod.name + " (" + id + ")" : id;
+              const isComingSoon = Boolean(prod.comingSoon);
+              const isOutOfStock =
                 prod.inStock === false || (typeof prod.stock === "number" && prod.stock <= 0);
               if (isComingSoon) {
                 issues.push(
@@ -4718,11 +4719,11 @@
    * Validates the storeConfig singleton (assets/data/catalog-config.json).
    */
   function validateStoreConfig(configData, context) {
-    var ctx = context || {};
-    var data = configData || {};
-    var categoryIds = Array.isArray(data.categories)
+    const ctx = context || {};
+    const data = configData || {};
+    const categoryIds = Array.isArray(data.categories)
       ? data.categories
-          .map(function (c) {
+          .map((c) => {
             return c && c.id;
           })
           .filter(Boolean)
@@ -4763,12 +4764,12 @@
    */
   function validateContent(contentData, context) {
     if (!contentData || typeof contentData !== "object") return [];
-    var issues = [];
-    var search = contentData.search;
+    let issues = [];
+    const search = contentData.search;
     if (search && typeof search === "object") {
       issues = issues.concat(validateSearchExtraSynonyms(search.extraSynonyms));
     }
-    var site = contentData.site;
+    const site = contentData.site;
     if (site && typeof site === "object") {
       issues = issues
         .concat(validateSeasonalNotice(site.seasonalNotice))
@@ -4777,7 +4778,7 @@
         issues = issues.concat(validateAnnouncementCopy(site.announcement, context));
       }
     }
-    var journal = contentData.journal;
+    const journal = contentData.journal;
     if (journal && typeof journal === "object") {
       issues = issues.concat(
         validateSerpTitle({
@@ -4801,27 +4802,27 @@
    * - Non-empty date failing ISO_DAY_RE -> error (review-date-format)
    */
   function validateReviews(reviewsData, context) {
-    var issues = [];
+    const issues = [];
     if (!reviewsData || typeof reviewsData !== "object") return issues;
-    var ctx = context || {};
-    var list = Array.isArray(reviewsData)
+    const ctx = context || {};
+    const list = Array.isArray(reviewsData)
       ? reviewsData
       : Array.isArray(reviewsData.reviews)
         ? reviewsData.reviews
         : [];
 
-    for (var i = 0; i < list.length; i++) {
-      var r = list[i];
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
       if (!r || typeof r !== "object") continue;
-      var label = r.name || r.id || "#" + (i + 1);
-      var pathPrefix = "reviews." + i;
+      const label = r.name || r.id || "#" + (i + 1);
+      const pathPrefix = "reviews." + i;
 
       if (!isBlankValue(r.productId) && ctx.productsById) {
-        var pid = String(r.productId).trim();
+        const pid = String(r.productId).trim();
         if (!ctx.productsById[pid]) {
-          var draftProd = getDraftProduct(ctx, pid);
+          const draftProd = getDraftProduct(ctx, pid);
           if (draftProd) {
-            var draftLabel = draftProd.name || pid;
+            const draftLabel = draftProd.name || pid;
             issues.push(
               makeIssue(
                 "review-draft-product",
@@ -4899,19 +4900,19 @@
    * Rule 12d: Social Feed Backup URL permalink and productId referential integrity.
    */
   function validateSocialFeed(socialFeed, context) {
-    var issues = [];
+    const issues = [];
     if (!socialFeed || typeof socialFeed !== "object") return issues;
-    var posts = Array.isArray(socialFeed.posts)
+    const posts = Array.isArray(socialFeed.posts)
       ? socialFeed.posts
       : Array.isArray(socialFeed)
         ? socialFeed
         : [];
-    var ctx = context || {};
+    const ctx = context || {};
 
-    for (var i = 0; i < posts.length; i++) {
-      var post = posts[i];
+    for (let i = 0; i < posts.length; i++) {
+      const post = posts[i];
       if (!post || typeof post !== "object") continue;
-      var postLabel = post.id || post.productName || "Social post #" + (i + 1);
+      const postLabel = post.id || post.productName || "Social post #" + (i + 1);
 
       if (!isBlankValue(post.url) && !instagramPermalink(post.url)) {
         issues.push(
@@ -4930,11 +4931,11 @@
         );
       }
 
-      var pid = typeof post.productId === "string" ? post.productId.trim() : "";
+      const pid = typeof post.productId === "string" ? post.productId.trim() : "";
       if (pid && ctx.productsById && !ctx.productsById[pid]) {
-        var draftProduct = getDraftProduct(ctx, pid);
+        const draftProduct = getDraftProduct(ctx, pid);
         if (draftProduct) {
-          var draftLabel = draftProduct.name || pid;
+          const draftLabel = draftProduct.name || pid;
           issues.push(
             makeIssue(
               "social-feed-draft-product",
@@ -4986,8 +4987,8 @@
    */
   function validateImagePath(value, fieldLabel, fieldPath) {
     if (isBlankValue(value)) return [];
-    var label = fieldLabel || "Photo";
-    var fPath = fieldPath || "image";
+    const label = fieldLabel || "Photo";
+    const fPath = fieldPath || "image";
     if (typeof value !== "string") {
       return [
         makeIssue(
@@ -5002,20 +5003,20 @@
       ];
     }
 
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     if (!trimmed) return [];
 
-    var rel = trimmed.charAt(0) === "/" ? trimmed.slice(1) : trimmed;
-    var hasValidPrefix = trimmed.indexOf("//") !== 0 && rel.indexOf("assets/img/") === 0;
-    var filename = hasValidPrefix ? rel.slice("assets/img/".length) : "";
-    var hasUnsafeChars =
+    const rel = trimmed.charAt(0) === "/" ? trimmed.slice(1) : trimmed;
+    const hasValidPrefix = !trimmed.startsWith("//") && rel.startsWith("assets/img/");
+    const filename = hasValidPrefix ? rel.slice("assets/img/".length) : "";
+    const hasUnsafeChars =
       !filename ||
       filename === "." ||
       filename === ".." ||
-      filename.indexOf("/") !== -1 ||
-      filename.indexOf("\\") !== -1 ||
-      filename.indexOf("?") !== -1 ||
-      filename.indexOf("#") !== -1 ||
+      filename.includes("/") ||
+      filename.includes("\\") ||
+      filename.includes("?") ||
+      filename.includes("#") ||
       /[^\x20-\x7e]/.test(filename);
 
     if (!hasValidPrefix || hasUnsafeChars) {
@@ -5034,8 +5035,8 @@
       ];
     }
 
-    var dotIdx = filename.lastIndexOf(".");
-    var ext = dotIdx > 0 ? filename.slice(dotIdx) : "";
+    const dotIdx = filename.lastIndexOf(".");
+    const ext = dotIdx > 0 ? filename.slice(dotIdx) : "";
     if (/^\.(heic|heif)$/i.test(ext)) {
       return [
         makeIssue(
@@ -5051,10 +5052,10 @@
         )
       ];
     }
-    if (ALLOWED_IMAGE_EXTENSIONS.indexOf(ext) !== -1) {
+    if (ALLOWED_IMAGE_EXTENSIONS.includes(ext)) {
       return [];
     }
-    if (ALLOWED_IMAGE_EXTENSIONS.indexOf(ext.toLowerCase()) !== -1) {
+    if (ALLOWED_IMAGE_EXTENSIONS.includes(ext.toLowerCase())) {
       return [
         makeIssue(
           "media-image-extension-case",
@@ -5091,12 +5092,12 @@
    * outside /assets/img/ are blocked immediately in /admin.
    */
   function validateEntryImages(target, data) {
-    var issues = [];
+    const issues = [];
     if (!data || typeof data !== "object") return issues;
 
     function pushImage(val, label, fieldPath) {
-      var found = validateImagePath(val, label, fieldPath);
-      for (var k = 0; k < found.length; k++) {
+      const found = validateImagePath(val, label, fieldPath);
+      for (let k = 0; k < found.length; k++) {
         issues.push(found[k]);
       }
     }
@@ -5104,8 +5105,8 @@
     if (target === "products" || target === "product") {
       pushImage(data.image, "Main photo", "image");
       if (Array.isArray(data.images)) {
-        for (var pIdx = 0; pIdx < data.images.length; pIdx++) {
-          var gItem = data.images[pIdx];
+        for (let pIdx = 0; pIdx < data.images.length; pIdx++) {
+          const gItem = data.images[pIdx];
           if (gItem && typeof gItem === "object") {
             pushImage(gItem.photo, "Gallery photo #" + (pIdx + 1), "images." + pIdx + ".photo");
           } else if (typeof gItem === "string") {
@@ -5117,10 +5118,10 @@
       pushImage(data.image, "Featured photo", "image");
     } else if (target === "events") {
       if (Array.isArray(data.upcoming)) {
-        for (var uIdx = 0; uIdx < data.upcoming.length; uIdx++) {
-          var ev = data.upcoming[uIdx];
+        for (let uIdx = 0; uIdx < data.upcoming.length; uIdx++) {
+          const ev = data.upcoming[uIdx];
           if (!ev || typeof ev !== "object") continue;
-          var evLabel = ev.title || ev.name || "Event #" + (uIdx + 1);
+          const evLabel = ev.title || ev.name || "Event #" + (uIdx + 1);
           pushImage(
             ev.image,
             'Event "' + evLabel + '" -> Event image',
@@ -5129,10 +5130,10 @@
         }
       }
       if (Array.isArray(data.workshops)) {
-        for (var wIdx = 0; wIdx < data.workshops.length; wIdx++) {
-          var ws = data.workshops[wIdx];
+        for (let wIdx = 0; wIdx < data.workshops.length; wIdx++) {
+          const ws = data.workshops[wIdx];
           if (!ws || typeof ws !== "object") continue;
-          var wsLabel = ws.title || ws.name || "Workshop #" + (wIdx + 1);
+          const wsLabel = ws.title || ws.name || "Workshop #" + (wIdx + 1);
           pushImage(
             ws.image,
             'Workshop "' + wsLabel + '" -> Ticket image',
@@ -5141,14 +5142,14 @@
         }
       }
     } else if (target === "reviews") {
-      var revList = Array.isArray(data) ? data : Array.isArray(data.reviews) ? data.reviews : [];
-      for (var rIdx = 0; rIdx < revList.length; rIdx++) {
-        var rev = revList[rIdx];
+      const revList = Array.isArray(data) ? data : Array.isArray(data.reviews) ? data.reviews : [];
+      for (let rIdx = 0; rIdx < revList.length; rIdx++) {
+        const rev = revList[rIdx];
         if (!rev || typeof rev !== "object" || !Array.isArray(rev.photos)) continue;
-        var revLabel = rev.name || rev.id || "#" + (rIdx + 1);
-        for (var rpIdx = 0; rpIdx < rev.photos.length; rpIdx++) {
-          var rp = rev.photos[rpIdx];
-          var rpVal = rp && typeof rp === "object" ? rp.photo : rp;
+        const revLabel = rev.name || rev.id || "#" + (rIdx + 1);
+        for (let rpIdx = 0; rpIdx < rev.photos.length; rpIdx++) {
+          const rp = rev.photos[rpIdx];
+          const rpVal = rp && typeof rp === "object" ? rp.photo : rp;
           pushImage(
             rpVal,
             'Review "' + revLabel + '" -> Photo #' + (rpIdx + 1),
@@ -5177,11 +5178,11 @@
         pushImage(data.contact.image, "Contact photo", "contact.image");
       }
     } else if (target === "socialFeed") {
-      var postList = Array.isArray(data) ? data : Array.isArray(data.posts) ? data.posts : [];
-      for (var sIdx = 0; sIdx < postList.length; sIdx++) {
-        var sp = postList[sIdx];
+      const postList = Array.isArray(data) ? data : Array.isArray(data.posts) ? data.posts : [];
+      for (let sIdx = 0; sIdx < postList.length; sIdx++) {
+        const sp = postList[sIdx];
         if (!sp || typeof sp !== "object") continue;
-        var spLabel = sp.id || sp.productName || "Social post #" + (sIdx + 1);
+        const spLabel = sp.id || sp.productName || "Social post #" + (sIdx + 1);
         pushImage(sp.image, 'Social post "' + spLabel + '" -> Photo', "posts." + sIdx + ".image");
       }
     }
@@ -5189,7 +5190,7 @@
     return issues;
   }
 
-  var PRESCRIPTION_CHECK_TARGETS = {
+  const PRESCRIPTION_CHECK_TARGETS = {
     content: true,
     storeConfig: true,
     events: true,
@@ -5201,7 +5202,7 @@
     product: true
   };
 
-  var PRESCRIPTION_LABEL_OVERRIDES = {
+  const PRESCRIPTION_LABEL_OVERRIDES = {
     faq: "FAQ",
     seo: "SEO",
     seoTitle: "Google / tab title",
@@ -5223,7 +5224,7 @@
     if (Object.prototype.hasOwnProperty.call(PRESCRIPTION_LABEL_OVERRIDES, key)) {
       return PRESCRIPTION_LABEL_OVERRIDES[key];
     }
-    var spaced = String(key)
+    const spaced = String(key)
       .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
       .replace(/[_-]+/g, " ")
       .replace(/\s+/g, " ")
@@ -5248,7 +5249,7 @@
    * validateSearchExtraSynonyms) so existing rules never emit duplicate errors.
    */
   function validatePrescriptionCopy(target, data) {
-    var issues = [];
+    const issues = [];
     if (!target || !PRESCRIPTION_CHECK_TARGETS[target]) return issues;
     if (!data || typeof data !== "object") return issues;
 
@@ -5258,7 +5259,7 @@
       }
       if (
         target === "content" &&
-        (fieldPath === "search.extraSynonyms" || fieldPath.indexOf("search.extraSynonyms.") === 0)
+        (fieldPath === "search.extraSynonyms" || fieldPath.startsWith("search.extraSynonyms."))
       ) {
         return true;
       }
@@ -5267,12 +5268,12 @@
 
     function walk(node, pathParts, labelParts) {
       if (node === null || node === undefined) return;
-      var fieldPath = pathParts.join(".");
+      const fieldPath = pathParts.join(".");
       if (fieldPath && shouldSkipPath(fieldPath)) return;
 
       if (typeof node === "string") {
         if (QUIZ_PRESCRIPTION_RE.test(node)) {
-          var fieldLabel = formatPrescriptionFieldLabel(labelParts);
+          const fieldLabel = formatPrescriptionFieldLabel(labelParts);
           issues.push(
             makeIssue(
               "copy-prescription-word",
@@ -5291,11 +5292,11 @@
       }
 
       if (Array.isArray(node)) {
-        for (var i = 0; i < node.length; i++) {
-          var item = node[i];
-          var itemPath = pathParts.concat([String(i)]);
-          var itemLabelParts = labelParts.slice();
-          var itemIndexTag = "#" + (i + 1);
+        for (let i = 0; i < node.length; i++) {
+          const item = node[i];
+          const itemPath = pathParts.concat([String(i)]);
+          const itemLabelParts = labelParts.slice();
+          const itemIndexTag = "#" + (i + 1);
           if (itemLabelParts.length > 0) {
             itemLabelParts[itemLabelParts.length - 1] =
               itemLabelParts[itemLabelParts.length - 1] + " " + itemIndexTag;
@@ -5308,9 +5309,9 @@
       }
 
       if (typeof node === "object") {
-        var keys = Object.keys(node);
-        for (var k = 0; k < keys.length; k++) {
-          var key = keys[k];
+        const keys = Object.keys(node);
+        for (let k = 0; k < keys.length; k++) {
+          const key = keys[k];
           walk(node[key], pathParts.concat([key]), labelParts.concat([humanizeFieldKey(key)]));
         }
       }
@@ -5338,7 +5339,7 @@
    * @param {Object} [context] - Optional cross-file context ({ products, productsById, draftProductsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
   function validateEntry(target, data, context) {
-    var issues = [];
+    let issues = [];
     if (target === "products" || target === "product") {
       issues = validateProduct(data, context);
     } else if (target === "storeConfig") {
@@ -5360,85 +5361,85 @@
     issues = issues.concat(validateEntryImages(target, data));
     issues = issues.concat(validatePrescriptionCopy(target, data));
 
-    var errors = issues.filter(function (item) {
+    const errors = issues.filter((item) => {
       return item.severity === "error";
     });
-    var warnings = issues.filter(function (item) {
+    const warnings = issues.filter((item) => {
       return item.severity !== "error";
     });
     return {
       valid: errors.length === 0,
-      errors: errors,
-      warnings: warnings,
-      issues: issues
+      errors,
+      warnings,
+      issues
     };
   }
 
-  var api = {
-    ISO_DAY_RE: ISO_DAY_RE,
-    OZ_LABEL_RE: OZ_LABEL_RE,
-    FORBIDDEN_VARIANT_CHARS_RE: FORBIDDEN_VARIANT_CHARS_RE,
-    GIFT_CARD_OPTION_LABEL_RE: GIFT_CARD_OPTION_LABEL_RE,
-    SEARCH_SYNONYM_BANNED: SEARCH_SYNONYM_BANNED,
-    BUNDLE_DISCOUNT_MIN_PCT: BUNDLE_DISCOUNT_MIN_PCT,
-    BUNDLE_DISCOUNT_MAX_PCT: BUNDLE_DISCOUNT_MAX_PCT,
-    SERP_TITLE_MAX: SERP_TITLE_MAX,
-    SERP_DESC_MAX: SERP_DESC_MAX,
-    INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
-    ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
-    malformedOzFragments: malformedOzFragments,
-    formatDisplayValue: formatDisplayValue,
-    optionStockKey: optionStockKey,
-    normalizeSynonymKey: normalizeSynonymKey,
-    normalizeSquareSku: normalizeSquareSku,
-    bundlePricing: bundlePricing,
-    validateProductPrice: validateProductPrice,
-    validateProductVariants: validateProductVariants,
-    validateProductSquareSkus: validateProductSquareSkus,
-    validateProductSale: validateProductSale,
-    validateProductRating: validateProductRating,
-    validatePairsWithProduct: validatePairsWithProduct,
-    validateProductEstimatedBatchDate: validateProductEstimatedBatchDate,
-    validateSeasonalNotice: validateSeasonalNotice,
-    validateSiteSocial: validateSiteSocial,
-    validateProductIngredients: validateProductIngredients,
-    validateProductVeganConflict: validateProductVeganConflict,
-    validateProductComplianceCopy: validateProductComplianceCopy,
-    validateCategorySales: validateCategorySales,
-    validateVolumePricing: validateVolumePricing,
-    isCustomBoxEligibleProduct: isCustomBoxEligibleProduct,
-    countEligibleCustomBoxProducts: countEligibleCustomBoxProducts,
-    validateCustomBox: validateCustomBox,
-    validateFreeGift: validateFreeGift,
-    validateGiftWrap: validateGiftWrap,
-    validateSearchExtraSynonyms: validateSearchExtraSynonyms,
-    validateEventDateRanges: validateEventDateRanges,
-    validateWorkshopTicketing: validateWorkshopTicketing,
-    validateBundles: validateBundles,
-    validateJournalPost: validateJournalPost,
-    validateSocialFeed: validateSocialFeed,
-    validateQuizCopy: validateQuizCopy,
-    validateQuizReferences: validateQuizReferences,
-    validateProductDraftReferences: validateProductDraftReferences,
-    validateStoreFaq: validateStoreFaq,
-    validateShippingFaq: validateShippingFaq,
-    validateShippingCopy: validateShippingCopy,
-    validateAnnouncementCopy: validateAnnouncementCopy,
-    truncateForMeta: truncateForMeta,
-    resolveSerpTitle: resolveSerpTitle,
-    resolveSerpDescription: resolveSerpDescription,
-    validateSerpTitle: validateSerpTitle,
-    validateSerpDescription: validateSerpDescription,
-    validateSerpUniqueness: validateSerpUniqueness,
-    validateProduct: validateProduct,
-    validateStoreConfigTaxonomyReferences: validateStoreConfigTaxonomyReferences,
-    validateStoreConfig: validateStoreConfig,
-    validateContent: validateContent,
-    validateReviews: validateReviews,
-    validateImagePath: validateImagePath,
-    validateEntryImages: validateEntryImages,
-    validatePrescriptionCopy: validatePrescriptionCopy,
-    validateEntry: validateEntry
+  const api = {
+    ISO_DAY_RE,
+    OZ_LABEL_RE,
+    FORBIDDEN_VARIANT_CHARS_RE,
+    GIFT_CARD_OPTION_LABEL_RE,
+    SEARCH_SYNONYM_BANNED,
+    BUNDLE_DISCOUNT_MIN_PCT,
+    BUNDLE_DISCOUNT_MAX_PCT,
+    SERP_TITLE_MAX,
+    SERP_DESC_MAX,
+    INGREDIENTS_EXEMPT_CATEGORIES,
+    ALLOWED_IMAGE_EXTENSIONS,
+    malformedOzFragments,
+    formatDisplayValue,
+    optionStockKey,
+    normalizeSynonymKey,
+    normalizeSquareSku,
+    bundlePricing,
+    validateProductPrice,
+    validateProductVariants,
+    validateProductSquareSkus,
+    validateProductSale,
+    validateProductRating,
+    validatePairsWithProduct,
+    validateProductEstimatedBatchDate,
+    validateSeasonalNotice,
+    validateSiteSocial,
+    validateProductIngredients,
+    validateProductVeganConflict,
+    validateProductComplianceCopy,
+    validateCategorySales,
+    validateVolumePricing,
+    isCustomBoxEligibleProduct,
+    countEligibleCustomBoxProducts,
+    validateCustomBox,
+    validateFreeGift,
+    validateGiftWrap,
+    validateSearchExtraSynonyms,
+    validateEventDateRanges,
+    validateWorkshopTicketing,
+    validateBundles,
+    validateJournalPost,
+    validateSocialFeed,
+    validateQuizCopy,
+    validateQuizReferences,
+    validateProductDraftReferences,
+    validateStoreFaq,
+    validateShippingFaq,
+    validateShippingCopy,
+    validateAnnouncementCopy,
+    truncateForMeta,
+    resolveSerpTitle,
+    resolveSerpDescription,
+    validateSerpTitle,
+    validateSerpDescription,
+    validateSerpUniqueness,
+    validateProduct,
+    validateStoreConfigTaxonomyReferences,
+    validateStoreConfig,
+    validateContent,
+    validateReviews,
+    validateImagePath,
+    validateEntryImages,
+    validatePrescriptionCopy,
+    validateEntry
   };
 
   if (typeof module !== "undefined" && module.exports) {

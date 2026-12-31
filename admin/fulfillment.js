@@ -31,13 +31,13 @@
 (function () {
   "use strict";
 
-  var sharedFulfillment =
+  const sharedFulfillment =
     (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require("../assets/js/order-fulfillment.js")
       : {});
 
-  var CSV_HEADERS = [
+  const CSV_HEADERS = [
     "Date",
     "Order ID",
     "Status",
@@ -47,14 +47,14 @@
     "Tracking URL"
   ];
 
-  var STATUS_LABELS = {
+  const STATUS_LABELS = {
     shipped: "Mark Shipped",
     delivered: "Mark Delivered",
     fulfilled: "Mark Fulfilled"
   };
 
   function escapeHtml(str) {
-    return String(str == null ? "" : str)
+    return String(str ?? "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -64,7 +64,7 @@
 
   function safeHttpUrl(value) {
     if (typeof value !== "string") return "";
-    var trimmed = value.trim();
+    const trimmed = value.trim();
     if (!/^https?:\/\//i.test(trimmed)) return "";
     return typeof sharedFulfillment.safeHttpUrl === "function"
       ? sharedFulfillment.safeHttpUrl(trimmed)
@@ -72,10 +72,10 @@
   }
 
   function timestampToDate(raw) {
-    var n = Number(raw);
+    const n = Number(raw);
     if (!Number.isFinite(n) || n <= 0) return null;
-    var ms = n > 1e12 ? n : n * 1000;
-    var d = new Date(ms);
+    const ms = n > 1e12 ? n : n * 1000;
+    const d = new Date(ms);
     return Number.isNaN(d.getTime()) ? null : d;
   }
 
@@ -86,20 +86,20 @@
    * multiplying milliseconds by 1000 into year 57,876.
    */
   function formatOrderDate(raw) {
-    var d = timestampToDate(raw);
+    const d = timestampToDate(raw);
     return d ? d.toLocaleDateString() : "";
   }
 
   function formatOrderIsoDate(raw) {
-    var d = timestampToDate(raw);
+    const d = timestampToDate(raw);
     if (!d) return "";
     return d.toISOString().slice(0, 10);
   }
 
   function formatOrderAmount(amountCents, currency) {
-    var cents = Number(amountCents);
+    const cents = Number(amountCents);
     if (!Number.isFinite(cents)) return "$?";
-    var code =
+    const code =
       typeof currency === "string" && /^[a-zA-Z]{3}$/.test(currency.trim())
         ? currency.trim().toUpperCase()
         : "USD";
@@ -109,7 +109,7 @@
   }
 
   function formatUsdPlain(amountCents) {
-    var cents = Number(amountCents);
+    const cents = Number(amountCents);
     if (!Number.isFinite(cents)) return "";
     return (cents / 100).toFixed(2);
   }
@@ -142,14 +142,14 @@
   }
 
   function normalizeOrderStatus(status) {
-    var s = String(status || "processing")
+    const s = String(status || "processing")
       .trim()
       .toLowerCase();
     return s || "processing";
   }
 
   function statusDisplayLabel(status) {
-    var s = normalizeOrderStatus(status);
+    const s = normalizeOrderStatus(status);
     if (s === "shipped") return "Shipped";
     if (s === "delivered") return "Delivered";
     if (s === "fulfilled") return "Fulfilled";
@@ -160,7 +160,7 @@
   }
 
   function statusTone(status) {
-    var s = normalizeOrderStatus(status);
+    const s = normalizeOrderStatus(status);
     if (s === "shipped" || s === "delivered" || s === "fulfilled") return "shipped";
     if (s === "refunded" || s === "partially_refunded") return "refunded";
     if (s === "disputed" || s === "chargeback") return "disputed";
@@ -168,11 +168,11 @@
   }
 
   function matchesStatusFilter(status, filter) {
-    var f = String(filter || "all")
+    const f = String(filter || "all")
       .trim()
       .toLowerCase();
     if (!f || f === "all") return true;
-    var tone = statusTone(status);
+    const tone = statusTone(status);
     return tone === f;
   }
 
@@ -194,7 +194,7 @@
       return { ok: true, items: [] };
     }
     try {
-      var parsed = JSON.parse(order.line_items_json);
+      const parsed = JSON.parse(order.line_items_json);
       if (!Array.isArray(parsed)) return { ok: false, items: [] };
       return { ok: true, items: parsed };
     } catch (e) {
@@ -206,13 +206,13 @@
     if (!addr) return "";
     if (typeof addr === "string") return addr.trim();
     if (typeof addr !== "object") return "";
-    var lines = [];
+    const lines = [];
     if (addr.line1) lines.push(String(addr.line1).trim());
     if (addr.line2) lines.push(String(addr.line2).trim());
-    var cityState = [];
+    const cityState = [];
     if (addr.city) cityState.push(String(addr.city).trim());
     if (addr.state) cityState.push(String(addr.state).trim());
-    var locality = cityState.join(", ");
+    let locality = cityState.join(", ");
     if (addr.postal_code) {
       locality = locality
         ? locality + " " + String(addr.postal_code).trim()
@@ -232,7 +232,7 @@
    * quote `'`.
    */
   function sanitizeCsvCell(value) {
-    var str = value == null ? "" : String(value);
+    let str = value == null ? "" : String(value);
     if (/^[\t\r=+\-@]/.test(str) || /^[ ]+[=+\-@]/.test(str)) {
       str = "'" + str;
     }
@@ -243,14 +243,14 @@
   }
 
   function formatItemsForCsv(order) {
-    var parsed = parseOrderItems(order);
+    const parsed = parseOrderItems(order);
     if (!parsed.ok || !parsed.items.length) return "";
     return parsed.items
-      .map(function (item) {
-        var qty = Number(item && item.quantity);
-        var qtyStr = Number.isFinite(qty) && qty > 0 ? String(Math.round(qty)) + "x " : "";
-        var name = item && item.name != null ? String(item.name).trim() : "Item";
-        var variant =
+      .map((item) => {
+        const qty = Number(item && item.quantity);
+        const qtyStr = Number.isFinite(qty) && qty > 0 ? String(Math.round(qty)) + "x " : "";
+        const name = item && item.name != null ? String(item.name).trim() : "Item";
+        const variant =
           item && item.variant && String(item.variant).trim()
             ? " (" + String(item.variant).trim() + ")"
             : "";
@@ -266,14 +266,14 @@
    * Columns: Date, Order ID, Status, Customer, Items, Total USD, Tracking URL
    */
   function ordersToCsv(orders) {
-    var list = Array.isArray(orders) ? orders : [];
-    var rows = [CSV_HEADERS.map(sanitizeCsvCell).join(",")];
-    for (var i = 0; i < list.length; i++) {
-      var order = list[i] || {};
-      var email = orderEmail(order);
-      var name = orderCustomerName(order);
-      var customer = name && email ? name + " <" + email + ">" : name || email || "";
-      var row = [
+    const list = Array.isArray(orders) ? orders : [];
+    const rows = [CSV_HEADERS.map(sanitizeCsvCell).join(",")];
+    for (let i = 0; i < list.length; i++) {
+      const order = list[i] || {};
+      const email = orderEmail(order);
+      const name = orderCustomerName(order);
+      const customer = name && email ? name + " <" + email + ">" : name || email || "";
+      const row = [
         formatOrderIsoDate(order.created),
         String(order.session_id || order.payment_intent || ""),
         statusDisplayLabel(order.status),
@@ -291,30 +291,30 @@
    * Builds the escaped HTML for the print-only `#packing-slip-sheet` container.
    */
   function buildPackingSlipHtml(order) {
-    var safeOrder = order && typeof order === "object" ? order : {};
-    var sessionId = String(safeOrder.session_id || "").trim();
-    var shortId = shortOrderRef(sessionId) || String(safeOrder.payment_intent || "Order");
-    var date = formatOrderDate(safeOrder.created) || "—";
-    var email = orderEmail(safeOrder);
-    var customerName = orderCustomerName(safeOrder);
-    var pickupMarket =
+    const safeOrder = order && typeof order === "object" ? order : {};
+    const sessionId = String(safeOrder.session_id || "").trim();
+    const shortId = shortOrderRef(sessionId) || String(safeOrder.payment_intent || "Order");
+    const date = formatOrderDate(safeOrder.created) || "—";
+    const email = orderEmail(safeOrder);
+    const customerName = orderCustomerName(safeOrder);
+    const pickupMarket =
       typeof safeOrder.pickup_market === "string" ? safeOrder.pickup_market.trim() : "";
-    var shippingAddress = formatShippingAddress(safeOrder.shipping_address);
-    var giftNote = typeof safeOrder.gift_note === "string" ? safeOrder.gift_note.trim() : "";
-    var parsed = parseOrderItems(safeOrder);
-    var items = parsed.ok ? parsed.items : [];
-    var totalUnits = 0;
+    const shippingAddress = formatShippingAddress(safeOrder.shipping_address);
+    const giftNote = typeof safeOrder.gift_note === "string" ? safeOrder.gift_note.trim() : "";
+    const parsed = parseOrderItems(safeOrder);
+    const items = parsed.ok ? parsed.items : [];
+    let totalUnits = 0;
 
-    var rowsHtml = items.length
+    const rowsHtml = items.length
       ? items
-          .map(function (item) {
-            var name = escapeHtml(item && item.name != null ? item.name : "Item");
-            var variant =
+          .map((item) => {
+            const name = escapeHtml(item && item.name != null ? item.name : "Item");
+            const variant =
               item && item.variant && String(item.variant).trim()
                 ? escapeHtml(String(item.variant).trim())
                 : "—";
-            var qty = Number(item && item.quantity);
-            var qtyNum = Number.isFinite(qty) && qty > 0 ? Math.round(qty) : 1;
+            const qty = Number(item && item.quantity);
+            const qtyNum = Number.isFinite(qty) && qty > 0 ? Math.round(qty) : 1;
             totalUnits += qtyNum;
             return (
               "<tr>" +
@@ -333,8 +333,8 @@
           .join("")
       : '<tr><td colspan="3">No line items recorded on this order.</td></tr>';
 
-    var badgeText = pickupMarket ? "Local Pickup · " + pickupMarket : "Ship to Customer";
-    var destinationHtml;
+    const badgeText = pickupMarket ? "Local Pickup · " + pickupMarket : "Ship to Customer";
+    let destinationHtml;
     if (pickupMarket) {
       destinationHtml = "<p><strong>Pickup market:</strong> " + escapeHtml(pickupMarket) + "</p>";
     } else if (shippingAddress) {
@@ -343,7 +343,7 @@
       destinationHtml = "<p>See Stripe order details for shipping address.</p>";
     }
 
-    var giftHtml = giftNote
+    const giftHtml = giftNote
       ? '<div class="slip-gift-note">' +
         "<h2>Gift Note</h2>" +
         "<p>" +
@@ -402,23 +402,23 @@
   }
 
   function extractInventoryPayload(data) {
-    var items = [];
+    let items = [];
     if (data && Array.isArray(data.inventory)) {
       items = data.inventory;
     } else if (data && Array.isArray(data.items)) {
       items = data.items;
     }
-    var restockSummary = data && Array.isArray(data.restockSummary) ? data.restockSummary : [];
-    return { items: items, restockSummary: restockSummary };
+    const restockSummary = data && Array.isArray(data.restockSummary) ? data.restockSummary : [];
+    return { items, restockSummary };
   }
 
   function matchesInventoryFilter(item, filter) {
-    var f = String(filter || "all").toLowerCase();
+    const f = String(filter || "all").toLowerCase();
     if (f === "all") return true;
-    var available = Number.isFinite(Number(item && item.available))
+    const available = Number.isFinite(Number(item && item.available))
       ? Math.max(0, Math.round(Number(item.available)))
       : 0;
-    var waiting = Number.isFinite(Number(item && item.restockWaiting))
+    const waiting = Number.isFinite(Number(item && item.restockWaiting))
       ? Math.max(0, Math.round(Number(item.restockWaiting)))
       : 0;
     if (f === "out") return available <= 0;
@@ -428,60 +428,60 @@
   }
 
   function sortInventoryItems(items, lowStockFirst) {
-    var copy = Array.isArray(items) ? items.slice() : [];
-    copy.sort(function (a, b) {
+    const copy = Array.isArray(items) ? items.slice() : [];
+    copy.sort((a, b) => {
       if (lowStockFirst) {
-        var availA = Number.isFinite(Number(a && a.available)) ? Number(a.available) : 0;
-        var availB = Number.isFinite(Number(b && b.available)) ? Number(b.available) : 0;
+        const availA = Number.isFinite(Number(a && a.available)) ? Number(a.available) : 0;
+        const availB = Number.isFinite(Number(b && b.available)) ? Number(b.available) : 0;
         if (availA !== availB) return availA - availB;
-        var waitA = Number.isFinite(Number(a && a.restockWaiting)) ? Number(a.restockWaiting) : 0;
-        var waitB = Number.isFinite(Number(b && b.restockWaiting)) ? Number(b.restockWaiting) : 0;
+        const waitA = Number.isFinite(Number(a && a.restockWaiting)) ? Number(a.restockWaiting) : 0;
+        const waitB = Number.isFinite(Number(b && b.restockWaiting)) ? Number(b.restockWaiting) : 0;
         if (waitA !== waitB) return waitB - waitA;
       }
-      var nameA = String((a && (a.name || a.productId)) || "").toLowerCase();
-      var nameB = String((b && (b.name || b.productId)) || "").toLowerCase();
+      const nameA = String((a && (a.name || a.productId)) || "").toLowerCase();
+      const nameB = String((b && (b.name || b.productId)) || "").toLowerCase();
       return nameA.localeCompare(nameB);
     });
     return copy;
   }
 
   function clampStockDelta(currentValue, delta) {
-    var parsed = Number(currentValue);
-    var base = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
-    var step = Number.isFinite(Number(delta)) ? Math.round(Number(delta)) : 0;
+    const parsed = Number(currentValue);
+    const base = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
+    const step = Number.isFinite(Number(delta)) ? Math.round(Number(delta)) : 0;
     return Math.min(10000, Math.max(0, base + step));
   }
 
   function buildMarketPrepSheetHtml(items, options) {
-    var opts = options || {};
-    var sorted = sortInventoryItems(items, true);
-    var printedDate =
+    const opts = options || {};
+    const sorted = sortInventoryItems(items, true);
+    const printedDate =
       typeof opts.dateLabel === "string" && opts.dateLabel
         ? opts.dateLabel
         : new Date().toLocaleDateString();
-    var lowCount = 0;
-    var waitlistTotal = 0;
-    for (var i = 0; i < sorted.length; i++) {
-      var av = Number.isFinite(Number(sorted[i] && sorted[i].available))
+    let lowCount = 0;
+    let waitlistTotal = 0;
+    for (let i = 0; i < sorted.length; i++) {
+      const av = Number.isFinite(Number(sorted[i] && sorted[i].available))
         ? Math.max(0, Math.round(Number(sorted[i].available)))
         : 0;
-      var wt = Number.isFinite(Number(sorted[i] && sorted[i].restockWaiting))
+      const wt = Number.isFinite(Number(sorted[i] && sorted[i].restockWaiting))
         ? Math.max(0, Math.round(Number(sorted[i].restockWaiting)))
         : 0;
       if (av <= 5) lowCount += 1;
       waitlistTotal += wt;
     }
 
-    var rowsHtml = sorted
-      .map(function (item) {
-        var name = String((item && (item.name || item.productId)) || "Product");
-        var available = Number.isFinite(Number(item && item.available))
+    const rowsHtml = sorted
+      .map((item) => {
+        const name = String((item && (item.name || item.productId)) || "Product");
+        const available = Number.isFinite(Number(item && item.available))
           ? Math.max(0, Math.round(Number(item.available)))
           : 0;
-        var waiting = Number.isFinite(Number(item && item.restockWaiting))
+        const waiting = Number.isFinite(Number(item && item.restockWaiting))
           ? Math.max(0, Math.round(Number(item.restockWaiting)))
           : 0;
-        var statusTag = available === 0 ? "SOLD OUT" : available <= 5 ? "LOW" : "OK";
+        const statusTag = available === 0 ? "SOLD OUT" : available <= 5 ? "LOW" : "OK";
         return (
           "<tr>" +
           "<td><strong>" +
@@ -537,15 +537,15 @@
   }
 
   function stripControlChars(value) {
-    var str = String(value == null ? "" : value);
+    const str = String(value ?? "");
     // eslint-disable-next-line no-control-regex
     return str.replace(/[\x00-\x1F\x7F]+/g, " ").trim();
   }
 
   function easternTodayIso(nowMs) {
-    var d = typeof nowMs === "number" && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
+    const d = typeof nowMs === "number" && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
     try {
-      var formatted = new Intl.DateTimeFormat("en-CA", {
+      const formatted = new Intl.DateTimeFormat("en-CA", {
         timeZone: "America/New_York",
         year: "numeric",
         month: "2-digit",
@@ -559,28 +559,28 @@
   }
 
   function buildMarketSocialPost(eventsData, todayIso) {
-    var today =
+    const today =
       typeof todayIso === "string" && /^\d{4}-\d{2}-\d{2}$/.test(todayIso)
         ? todayIso
         : easternTodayIso();
-    var rawUpcoming = eventsData && Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];
-    var rawWorkshops =
+    const rawUpcoming = eventsData && Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];
+    const rawWorkshops =
       eventsData && Array.isArray(eventsData.workshops) ? eventsData.workshops : [];
 
-    var seen = {};
-    var combined = [];
-    rawUpcoming.concat(rawWorkshops).forEach(function (ev) {
+    const seen = {};
+    const combined = [];
+    rawUpcoming.concat(rawWorkshops).forEach((ev) => {
       if (!ev || typeof ev !== "object") return;
-      var dateStr = String(ev.date || "").slice(0, 10);
-      var endStr = String(ev.endDate || ev.date || "").slice(0, 10);
+      const dateStr = String(ev.date || "").slice(0, 10);
+      const endStr = String(ev.endDate || ev.date || "").slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || endStr < today) return;
-      var key = String(ev.id || ev.name + "|" + dateStr);
+      const key = String(ev.id || ev.name + "|" + dateStr);
       if (seen[key]) return;
       seen[key] = true;
       combined.push(ev);
     });
 
-    combined.sort(function (a, b) {
+    combined.sort((a, b) => {
       return String(a.date || "").localeCompare(String(b.date || ""));
     });
 
@@ -588,20 +588,20 @@
       return { count: 0, text: "" };
     }
 
-    var lines = [
+    const lines = [
       "Come see Y'allternative Living in person! Here's where you can find our handmade small-batch self-care, salves, soaks & gifts:",
       ""
     ];
 
-    combined.forEach(function (ev) {
-      var emoji = stripControlChars(ev.emoji || "✨");
-      var name = stripControlChars(ev.name || "Pop-Up Market");
-      var when = stripControlChars(ev.dateLabel || ev.date || "");
-      var whereParts = [ev.venue, ev.address, ev.location].map(stripControlChars).filter(Boolean);
+    combined.forEach((ev) => {
+      const emoji = stripControlChars(ev.emoji || "✨");
+      const name = stripControlChars(ev.name || "Pop-Up Market");
+      const when = stripControlChars(ev.dateLabel || ev.date || "");
+      const whereParts = [ev.venue, ev.address, ev.location].map(stripControlChars).filter(Boolean);
       lines.push(emoji + " " + name);
       if (when) lines.push("📅 " + when);
       if (whereParts.length) lines.push("📍 " + whereParts.join(" · "));
-      var ticketLink = safeHttpUrl(ev.ticketUrl || ev.url || "");
+      const ticketLink = safeHttpUrl(ev.ticketUrl || ev.url || "");
       if (ticketLink) {
         lines.push((ev.ticketUrl ? "🎟️ Tickets: " : "🔗 Info: ") + ticketLink);
       }
@@ -615,45 +615,45 @@
   }
 
   function inventoryStatusLabel(available) {
-    var n = Number(available);
+    const n = Number(available);
     if (!Number.isFinite(n) || n <= 0) return "Sold out";
     if (n <= 5) return "Low";
     return "In stock";
   }
 
   function formatInventoryAvailableBadge(available) {
-    var n = Number.isFinite(Number(available)) ? Math.max(0, Math.round(Number(available))) : 0;
+    const n = Number.isFinite(Number(available)) ? Math.max(0, Math.round(Number(available))) : 0;
     return String(n) + " · " + inventoryStatusLabel(n);
   }
 
-  var exportedHelpers = {
-    CSV_HEADERS: CSV_HEADERS,
-    escapeHtml: escapeHtml,
-    safeHttpUrl: safeHttpUrl,
-    formatOrderDate: formatOrderDate,
-    formatOrderIsoDate: formatOrderIsoDate,
-    formatOrderAmount: formatOrderAmount,
-    formatUsdPlain: formatUsdPlain,
-    shortOrderRef: shortOrderRef,
-    orderEmail: orderEmail,
-    normalizeOrderStatus: normalizeOrderStatus,
-    statusDisplayLabel: statusDisplayLabel,
-    statusTone: statusTone,
-    matchesStatusFilter: matchesStatusFilter,
-    parseOrderItems: parseOrderItems,
-    formatShippingAddress: formatShippingAddress,
-    sanitizeCsvCell: sanitizeCsvCell,
-    ordersToCsv: ordersToCsv,
-    buildPackingSlipHtml: buildPackingSlipHtml,
-    extractInventoryPayload: extractInventoryPayload,
-    matchesInventoryFilter: matchesInventoryFilter,
-    sortInventoryItems: sortInventoryItems,
-    clampStockDelta: clampStockDelta,
-    inventoryStatusLabel: inventoryStatusLabel,
-    formatInventoryAvailableBadge: formatInventoryAvailableBadge,
-    buildMarketPrepSheetHtml: buildMarketPrepSheetHtml,
-    easternTodayIso: easternTodayIso,
-    buildMarketSocialPost: buildMarketSocialPost
+  const exportedHelpers = {
+    CSV_HEADERS,
+    escapeHtml,
+    safeHttpUrl,
+    formatOrderDate,
+    formatOrderIsoDate,
+    formatOrderAmount,
+    formatUsdPlain,
+    shortOrderRef,
+    orderEmail,
+    normalizeOrderStatus,
+    statusDisplayLabel,
+    statusTone,
+    matchesStatusFilter,
+    parseOrderItems,
+    formatShippingAddress,
+    sanitizeCsvCell,
+    ordersToCsv,
+    buildPackingSlipHtml,
+    extractInventoryPayload,
+    matchesInventoryFilter,
+    sortInventoryItems,
+    clampStockDelta,
+    inventoryStatusLabel,
+    formatInventoryAvailableBadge,
+    buildMarketPrepSheetHtml,
+    easternTodayIso,
+    buildMarketSocialPost
   };
 
   if (typeof module !== "undefined" && module.exports) {
@@ -675,110 +675,110 @@
     return;
   }
 
-  var container = document.getElementById("app");
+  const container = document.getElementById("app");
   if (!container) return;
 
-  var workspace = document.getElementById("fulfillment-workspace");
-  var toggleBtn = document.getElementById("fulfillment-toggle");
-  var badgeEl = document.getElementById("fulfillment-badge");
-  var summaryEl = document.getElementById("fulfillment-workspace-summary");
-  var refreshBtn = document.getElementById("fulfillment-refresh");
-  var closeBtn = document.getElementById("fulfillment-close");
-  var liveEl = document.getElementById("fulfillment-status-live");
-  var filterBar = document.getElementById("fulfillment-filter-bar");
-  var filterInput = document.getElementById("fulfillment-filter");
-  var filterCountEl = document.getElementById("fulfillment-filter-count");
-  var statusChipsWrap = document.getElementById("fulfillment-status-chips");
-  var inventoryChipsWrap = document.getElementById("inventory-filter-chips");
-  var inventorySortLowBtn = document.getElementById("inventory-sort-low");
-  var inventoryPrintPrepBtn = document.getElementById("inventory-print-prep");
-  var copyMarketsBtn = document.getElementById("fulfillment-copy-markets");
-  var actionsMenuEl = document.getElementById("fulfillment-actions-menu");
-  var moreMenuBtn = document.getElementById("fulfillment-more-btn");
-  var secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
-  var exportCsvBtn = document.getElementById("fulfillment-export-csv");
-  var packingSlipEl = document.getElementById("packing-slip-sheet");
-  var tabButtons = workspace ? Array.from(workspace.querySelectorAll('[role="tab"]')) : [];
-  var chipButtons = statusChipsWrap
+  const workspace = document.getElementById("fulfillment-workspace");
+  const toggleBtn = document.getElementById("fulfillment-toggle");
+  const badgeEl = document.getElementById("fulfillment-badge");
+  const summaryEl = document.getElementById("fulfillment-workspace-summary");
+  const refreshBtn = document.getElementById("fulfillment-refresh");
+  const closeBtn = document.getElementById("fulfillment-close");
+  const liveEl = document.getElementById("fulfillment-status-live");
+  const filterBar = document.getElementById("fulfillment-filter-bar");
+  const filterInput = document.getElementById("fulfillment-filter");
+  const filterCountEl = document.getElementById("fulfillment-filter-count");
+  const statusChipsWrap = document.getElementById("fulfillment-status-chips");
+  const inventoryChipsWrap = document.getElementById("inventory-filter-chips");
+  const inventorySortLowBtn = document.getElementById("inventory-sort-low");
+  const inventoryPrintPrepBtn = document.getElementById("inventory-print-prep");
+  const copyMarketsBtn = document.getElementById("fulfillment-copy-markets");
+  const actionsMenuEl = document.getElementById("fulfillment-actions-menu");
+  const moreMenuBtn = document.getElementById("fulfillment-more-btn");
+  const secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
+  const exportCsvBtn = document.getElementById("fulfillment-export-csv");
+  const packingSlipEl = document.getElementById("packing-slip-sheet");
+  const tabButtons = workspace ? Array.from(workspace.querySelectorAll('[role="tab"]')) : [];
+  const chipButtons = statusChipsWrap
     ? Array.from(statusChipsWrap.querySelectorAll("[data-status-filter]"))
     : [];
-  var inventoryChipButtons = inventoryChipsWrap
+  const inventoryChipButtons = inventoryChipsWrap
     ? Array.from(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
     : [];
 
-  var adminSession = window.YL_ADMIN_SESSION || null;
+  const adminSession = window.YL_ADMIN_SESSION || null;
 
-  var SIGN_IN_LINK =
+  const SIGN_IN_LINK =
     '<a href="/admin/" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-close>Go to CMS Sign-In</a>';
 
-  var SIGN_IN_AGAIN_BUTTON =
+  const SIGN_IN_AGAIN_BUTTON =
     '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-reset-session="expired">Sign In Again</button>';
 
-  var SWITCH_ACCOUNT_BUTTON =
+  const SWITCH_ACCOUNT_BUTTON =
     '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-reset-session="forbidden">Switch Account / Sign In</button>';
 
-  var EMPTY_UNFULFILLED_STATE =
+  const EMPTY_UNFULFILLED_STATE =
     '<div class="empty-state" tabindex="-1"><h2>All caught up!</h2>' +
     "<p>There are no orders waiting to be fulfilled.</p></div>";
 
-  var EMPTY_ALL_ORDERS_STATE =
+  const EMPTY_ALL_ORDERS_STATE =
     '<div class="empty-state" tabindex="-1"><h2>No orders yet</h2>' +
     "<p>Completed storefront orders will appear here once they arrive.</p></div>";
 
-  var EMPTY_INVENTORY_STATE =
+  const EMPTY_INVENTORY_STATE =
     '<div class="empty-state" tabindex="-1"><h2>No tracked inventory items</h2>' +
     "<p>Products with stock counts configured will appear here.</p></div>";
 
   // Plain-English copy: a shop owner reads this page, not a developer. The
   // Worker's own {error} text is developer-facing, so these replace it for the
   // statuses we understand (401 / 403 / 429).
-  var SIGNED_OUT_HEADING = "Sign in to view orders";
-  var SIGNED_OUT_TEXT =
+  const SIGNED_OUT_HEADING = "Sign in to view orders";
+  const SIGNED_OUT_TEXT =
     "Orders & Fulfillment uses the same GitHub sign-in as the CMS. " +
     "Sign in at /admin/, then open this panel or click Check again.";
 
-  var EXPIRED_HEADING = "Your sign-in has expired";
-  var EXPIRED_TEXT =
+  const EXPIRED_HEADING = "Your sign-in has expired";
+  const EXPIRED_TEXT =
     "Your GitHub sign-in has expired or you have been signed out. " +
     "Sign in to the CMS again, then come back to this panel.";
 
-  var NO_ACCESS_HEADING = "This account cannot manage orders";
-  var NO_ACCESS_TEXT =
+  const NO_ACCESS_HEADING = "This account cannot manage orders";
+  const NO_ACCESS_TEXT =
     "This GitHub account does not have permission to manage this shop's orders. " +
     "Sign in with the GitHub account that owns the shop, then try again.";
 
-  var BUSY_TEXT = "That was a lot of requests at once. Wait about a minute, then try again.";
+  const BUSY_TEXT = "That was a lot of requests at once. Wait about a minute, then try again.";
 
-  var GENERIC_TEXT = "Something went wrong. Please try again.";
+  const GENERIC_TEXT = "Something went wrong. Please try again.";
 
-  var TRACKING_HINT_ERROR =
+  const TRACKING_HINT_ERROR =
     "Paste the full tracking link starting with https:// (not just a bare tracking number), or leave it blank.";
 
-  var FOCUSABLE_SELECTOR =
+  const FOCUSABLE_SELECTOR =
     'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-  var isOpen = false;
-  var activeTab = "unfulfilled";
-  var activeStatusFilter = "all";
-  var cardErrorSeq = 0;
-  var inventoryFeedbackSeq = 0;
-  var activeInventoryFilter = "all";
-  var sortInventoryLowFirst = false;
-  var pendingCount = null;
-  var pendingTruncated = false;
-  var lastObservedToken = null;
-  var isLoading = false;
-  var lastLoadedAt = null;
-  var cachedOrders = { unfulfilled: [], all: [] };
-  var cachedInventory = { items: [], restockSummary: [] };
+  let isOpen = false;
+  let activeTab = "unfulfilled";
+  let activeStatusFilter = "all";
+  let cardErrorSeq = 0;
+  let inventoryFeedbackSeq = 0;
+  let activeInventoryFilter = "all";
+  let sortInventoryLowFirst = false;
+  let pendingCount = null;
+  let pendingTruncated = false;
+  let lastObservedToken = null;
+  let isLoading = false;
+  let lastLoadedAt = null;
+  let cachedOrders = { unfulfilled: [], all: [] };
+  let cachedInventory = { items: [], restockSummary: [] };
   // Monotonic generation counter + AbortController so stale in-flight fetches
   // or pending card-removal timers can never overwrite a newer Refresh or
   // re-paint customer PII after sign-out.
-  var fetchSeq = 0;
-  var activeController = null;
-  var activePrintCleanup = null;
-  var previousFocusEl = null;
-  var inertNodes = [];
+  let fetchSeq = 0;
+  let activeController = null;
+  let activePrintCleanup = null;
+  let previousFocusEl = null;
+  let inertNodes = [];
 
   /**
    * The GitHub token Sveltia CMS stored when the owner signed in at /admin/.
@@ -834,10 +834,10 @@
    * picked up immediately without reloading.
    */
   function getAuthHeaders(extra) {
-    var token = readGitHubToken();
-    var headers = { Authorization: "Bearer " + (token || "") };
+    const token = readGitHubToken();
+    const headers = { Authorization: "Bearer " + (token || "") };
     if (extra) {
-      Object.keys(extra).forEach(function (key) {
+      Object.keys(extra).forEach((key) => {
         headers[key] = extra[key];
       });
     }
@@ -884,8 +884,8 @@
   }
 
   function updateToolbarAndSummary(tab, count, truncated) {
-    var suffix = updatedSuffixText();
-    var validCount = typeof count === "number" && count >= 0 ? count : null;
+    const suffix = updatedSuffixText();
+    const validCount = typeof count === "number" && count >= 0 ? count : null;
 
     if (tab === "unfulfilled") {
       updateBadgeUI(validCount, truncated);
@@ -914,7 +914,7 @@
     }
 
     if (filterBar) {
-      var showBar = false;
+      let showBar = false;
       if (validCount !== null) {
         if (tab === "all" || tab === "inventory") {
           showBar = validCount >= 1;
@@ -971,7 +971,7 @@
   }
 
   function orderSearchText(order, emailText, shortId, sessionId) {
-    var parts = [
+    const parts = [
       emailText,
       orderCustomerName(order),
       shortId,
@@ -979,10 +979,10 @@
       statusDisplayLabel(order && order.status)
     ];
     if (order && order.pickup_market) parts.push(String(order.pickup_market));
-    var parsed = parseOrderItems(order);
+    const parsed = parseOrderItems(order);
     if (parsed.ok) {
-      for (var i = 0; i < parsed.items.length; i++) {
-        var item = parsed.items[i];
+      for (let i = 0; i < parsed.items.length; i++) {
+        const item = parsed.items[i];
         if (item && item.name) parts.push(String(item.name));
         if (item && item.variant) parts.push(String(item.variant));
       }
@@ -991,41 +991,41 @@
   }
 
   function getFilteredAllOrders() {
-    var list = cachedOrders.all || [];
-    var q = filterInput ? filterInput.value.trim().toLowerCase() : "";
-    return list.filter(function (order) {
+    const list = cachedOrders.all || [];
+    const q = filterInput ? filterInput.value.trim().toLowerCase() : "";
+    return list.filter((order) => {
       if (!matchesStatusFilter(order && order.status, activeStatusFilter)) return false;
       if (!q) return true;
-      var sessionId = String((order && order.session_id) || "");
-      var shortId = shortOrderRef(sessionId);
-      var emailText = orderEmail(order) || "(unknown)";
-      return orderSearchText(order, emailText, shortId, sessionId).toLowerCase().indexOf(q) !== -1;
+      const sessionId = String((order && order.session_id) || "");
+      const shortId = shortOrderRef(sessionId);
+      const emailText = orderEmail(order) || "(unknown)";
+      return orderSearchText(order, emailText, shortId, sessionId).toLowerCase().includes(q);
     });
   }
 
   function applyActiveFilter() {
     if (!container) return;
-    var q = filterInput ? filterInput.value.trim().toLowerCase() : "";
+    const q = filterInput ? filterInput.value.trim().toLowerCase() : "";
 
     if (activeTab === "inventory") {
-      var rows = container.querySelectorAll(".inventory-row");
-      var visibleRows = 0;
-      for (var r = 0; r < rows.length; r++) {
-        var row = rows[r];
-        var rowHay = (row.getAttribute("data-search") || "").toLowerCase();
-        var rowAvail = Number(row.getAttribute("data-available") || "0");
-        var rowWait = Number(row.getAttribute("data-waitlist") || "0");
-        var filterOk = matchesInventoryFilter(
+      const rows = container.querySelectorAll(".inventory-row");
+      let visibleRows = 0;
+      for (let r = 0; r < rows.length; r++) {
+        const row = rows[r];
+        const rowHay = (row.getAttribute("data-search") || "").toLowerCase();
+        const rowAvail = Number(row.getAttribute("data-available") || "0");
+        const rowWait = Number(row.getAttribute("data-waitlist") || "0");
+        const filterOk = matchesInventoryFilter(
           { available: rowAvail, restockWaiting: rowWait },
           activeInventoryFilter
         );
-        var textOkInv = !q || rowHay.indexOf(q) !== -1;
-        var rowMatch = filterOk && textOkInv;
+        const textOkInv = !q || rowHay.includes(q);
+        const rowMatch = filterOk && textOkInv;
         row.hidden = !rowMatch;
         if (rowMatch) visibleRows += 1;
       }
-      var emptyInvEl = container.querySelector(".fulfillment-filter-empty");
-      var invFilterActive = Boolean(q || activeInventoryFilter !== "all");
+      let emptyInvEl = container.querySelector(".fulfillment-filter-empty");
+      const invFilterActive = Boolean(q || activeInventoryFilter !== "all");
       if (invFilterActive && rows.length > 0 && visibleRows === 0) {
         if (!emptyInvEl) {
           emptyInvEl = document.createElement("div");
@@ -1046,21 +1046,21 @@
       return;
     }
 
-    var cards = container.querySelectorAll(".card");
-    var visible = 0;
-    for (var i = 0; i < cards.length; i++) {
-      var card = cards[i];
-      var hay = (card.getAttribute("data-search") || "").toLowerCase();
-      var cardStatus = card.getAttribute("data-status") || "processing";
-      var statusOk = activeTab !== "all" || matchesStatusFilter(cardStatus, activeStatusFilter);
-      var textOk = !q || hay.indexOf(q) !== -1;
-      var match = statusOk && textOk;
+    const cards = container.querySelectorAll(".card");
+    let visible = 0;
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const hay = (card.getAttribute("data-search") || "").toLowerCase();
+      const cardStatus = card.getAttribute("data-status") || "processing";
+      const statusOk = activeTab !== "all" || matchesStatusFilter(cardStatus, activeStatusFilter);
+      const textOk = !q || hay.includes(q);
+      const match = statusOk && textOk;
       card.hidden = !match;
       if (match) visible += 1;
     }
 
-    var emptyFilterEl = container.querySelector(".fulfillment-filter-empty");
-    var filterActive = Boolean(q || (activeTab === "all" && activeStatusFilter !== "all"));
+    let emptyFilterEl = container.querySelector(".fulfillment-filter-empty");
+    const filterActive = Boolean(q || (activeTab === "all" && activeStatusFilter !== "all"));
     if (filterActive && cards.length > 0 && visible === 0) {
       if (!emptyFilterEl) {
         emptyFilterEl = document.createElement("div");
@@ -1096,7 +1096,7 @@
   function syncUrlParam(open) {
     if (typeof history === "undefined" || !history.replaceState) return;
     try {
-      var url = new URL(window.location.href);
+      const url = new URL(window.location.href);
       if (open) {
         url.searchParams.set("panel", "fulfillment");
         if (url.hash === "#fulfillment") url.hash = "";
@@ -1112,9 +1112,9 @@
 
   function syncInertBackgroundChildren() {
     if (!isOpen || !workspace || !document.body) return;
-    var children = document.body.children;
-    for (var i = 0; i < children.length; i++) {
-      var el = children[i];
+    const children = document.body.children;
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i];
       if (
         el === workspace ||
         el === packingSlipEl ||
@@ -1123,8 +1123,8 @@
       ) {
         continue;
       }
-      var alreadyTracked = false;
-      for (var k = 0; k < inertNodes.length; k++) {
+      let alreadyTracked = false;
+      for (let k = 0; k < inertNodes.length; k++) {
         if (inertNodes[k].el === el) {
           alreadyTracked = true;
           break;
@@ -1132,7 +1132,7 @@
       }
       if (alreadyTracked) continue;
       inertNodes.push({
-        el: el,
+        el,
         hadInert: Boolean(el.inert),
         prevAriaHidden: el.getAttribute("aria-hidden")
       });
@@ -1147,8 +1147,8 @@
       inertNodes = [];
       syncInertBackgroundChildren();
     } else {
-      for (var j = 0; j < inertNodes.length; j++) {
-        var item = inertNodes[j];
+      for (let j = 0; j < inertNodes.length; j++) {
+        const item = inertNodes[j];
         item.el.inert = item.hadInert;
         if (item.prevAriaHidden === null) {
           item.el.removeAttribute("aria-hidden");
@@ -1164,7 +1164,7 @@
     if (!el || typeof el.focus !== "function") return false;
     if (el.hidden || el.inert) return false;
     try {
-      var style = window.getComputedStyle(el);
+      const style = window.getComputedStyle(el);
       if (style && (style.display === "none" || style.visibility === "hidden")) return false;
     } catch (e) {
       /* ignore */
@@ -1174,18 +1174,18 @@
 
   function getWorkspaceFocusables() {
     if (!workspace) return [];
-    var all = workspace.querySelectorAll(FOCUSABLE_SELECTOR);
-    var visible = [];
-    for (var i = 0; i < all.length; i++) {
+    const all = workspace.querySelectorAll(FOCUSABLE_SELECTOR);
+    const visible = [];
+    for (let i = 0; i < all.length; i++) {
       if (isElementVisible(all[i])) visible.push(all[i]);
     }
     return visible;
   }
 
   function syncTabUI() {
-    for (var i = 0; i < tabButtons.length; i++) {
-      var btn = tabButtons[i];
-      var selected = btn.getAttribute("data-tab") === activeTab;
+    for (let i = 0; i < tabButtons.length; i++) {
+      const btn = tabButtons[i];
+      const selected = btn.getAttribute("data-tab") === activeTab;
       btn.setAttribute("aria-selected", selected ? "true" : "false");
       btn.setAttribute("tabindex", selected ? "0" : "-1");
       if (selected && container && btn.id) {
@@ -1195,9 +1195,9 @@
   }
 
   function syncStatusChipUI() {
-    for (var i = 0; i < chipButtons.length; i++) {
-      var chip = chipButtons[i];
-      var isCurrent = chip.getAttribute("data-status-filter") === activeStatusFilter;
+    for (let i = 0; i < chipButtons.length; i++) {
+      const chip = chipButtons[i];
+      const isCurrent = chip.getAttribute("data-status-filter") === activeStatusFilter;
       chip.setAttribute("aria-pressed", isCurrent ? "true" : "false");
     }
   }
@@ -1208,7 +1208,7 @@
 
   function setHeaderMenuOpen(open, restoreFocus) {
     if (!actionsMenuEl || !moreMenuBtn) return;
-    var next = Boolean(open);
+    const next = Boolean(open);
     actionsMenuEl.classList.toggle("is-open", next);
     moreMenuBtn.setAttribute("aria-expanded", next ? "true" : "false");
     if (!next && restoreFocus && isElementVisible(moreMenuBtn)) {
@@ -1228,7 +1228,7 @@
     setLiveMessage("");
     syncTabUI();
     if (shouldFocus) {
-      for (var i = 0; i < tabButtons.length; i++) {
+      for (let i = 0; i < tabButtons.length; i++) {
         if (tabButtons[i].getAttribute("data-tab") === activeTab) {
           tabButtons[i].focus();
           break;
@@ -1270,15 +1270,15 @@
   }
 
   function wireRetry(handler) {
-    var retry = document.getElementById("retry-btn");
+    const retry = document.getElementById("retry-btn");
     if (retry) retry.addEventListener("click", handler);
   }
 
   function wireCloseLinks(root) {
     if (!root || !workspace) return;
-    var closers = root.querySelectorAll("[data-fulfillment-close]");
-    for (var i = 0; i < closers.length; i++) {
-      closers[i].addEventListener("click", function (event) {
+    const closers = root.querySelectorAll("[data-fulfillment-close]");
+    for (let i = 0; i < closers.length; i++) {
+      closers[i].addEventListener("click", (event) => {
         event.preventDefault();
         closeWorkspace();
       });
@@ -1287,9 +1287,9 @@
 
   function wireSessionResetButtons(root) {
     if (!root) return;
-    var buttons = root.querySelectorAll("[data-fulfillment-reset-session]");
-    for (var i = 0; i < buttons.length; i++) {
-      buttons[i].addEventListener("click", function (event) {
+    const buttons = root.querySelectorAll("[data-fulfillment-reset-session]");
+    for (let i = 0; i < buttons.length; i++) {
+      buttons[i].addEventListener("click", (event) => {
         event.preventDefault();
         handleSessionReset();
       });
@@ -1302,8 +1302,8 @@
    * expired (401) and forbidden (403) wipe PII, clear the stale token, and reload /admin/.
    */
   function showSignInNeeded(heading, message, options) {
-    var mode = (options && options.mode) || "signed-out";
-    var primaryAction = SIGN_IN_LINK;
+    const mode = (options && options.mode) || "signed-out";
+    let primaryAction = SIGN_IN_LINK;
     if (mode === "expired") {
       primaryAction = SIGN_IN_AGAIN_BUTTON;
     } else if (mode === "forbidden") {
@@ -1340,13 +1340,13 @@
   function errorFrom(res) {
     return res
       .json()
-      .catch(function () {
+      .catch(() => {
         return {};
       })
-      .then(function (data) {
-        var message =
+      .then((data) => {
+        const message =
           data && data.error ? String(data.error) : "Request failed (" + res.status + ")";
-        var err = new Error(message);
+        const err = new Error(message);
         err.status = res.status;
         err.data = data && typeof data === "object" ? data : {};
         return err;
@@ -1359,7 +1359,7 @@
    * everything else (503 included) get the error box with Retry.
    */
   function showFailure(err) {
-    var status = err && err.status;
+    const status = err && err.status;
     if (status === 401) {
       notifyAdminSessionExpired(401, readGitHubToken());
       showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
@@ -1374,7 +1374,7 @@
 
   /** The same mapping, worded for inline per-card feedback. */
   function failureMessage(err) {
-    var status = err && err.status;
+    const status = err && err.status;
     if (status === 401) return EXPIRED_TEXT;
     if (status === 403) return NO_ACCESS_TEXT;
     if (status === 429) return BUSY_TEXT;
@@ -1388,9 +1388,9 @@
    */
   function renderInlineFailure(targetEl, err) {
     if (!targetEl) return;
-    var status = err && err.status;
+    const status = err && err.status;
     targetEl.textContent = "";
-    var msgSpan = document.createElement("span");
+    const msgSpan = document.createElement("span");
     msgSpan.className = "fulfillment-inline-error-text";
     msgSpan.textContent = failureMessage(err);
     targetEl.appendChild(msgSpan);
@@ -1398,12 +1398,12 @@
       if (status === 401) {
         notifyAdminSessionExpired(401, readGitHubToken());
       }
-      var btn = document.createElement("button");
+      const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "fulfillment-btn fulfillment-btn--primary fulfillment-inline-recovery-btn";
       btn.setAttribute("data-fulfillment-reset-session", status === 403 ? "forbidden" : "expired");
       btn.textContent = status === 403 ? "Switch Account / Sign In" : "Sign In Again";
-      btn.addEventListener("click", function (event) {
+      btn.addEventListener("click", (event) => {
         event.preventDefault();
         handleSessionReset();
       });
@@ -1413,15 +1413,15 @@
   }
 
   function itemsHtml(order) {
-    var parsed = parseOrderItems(order);
+    const parsed = parseOrderItems(order);
     if (!parsed.ok) return "<li><em>Could not parse items</em></li>";
     if (!parsed.items.length) return "<li><em>No line items recorded</em></li>";
     return parsed.items
-      .map(function (item) {
-        var name = escapeHtml(item && item.name != null ? item.name : "");
-        var variant = item && item.variant ? " (" + escapeHtml(item.variant) + ")" : "";
-        var qty = Number(item && item.quantity);
-        var qtyText = Number.isFinite(qty) ? escapeHtml(String(qty)) : "?";
+      .map((item) => {
+        const name = escapeHtml(item && item.name != null ? item.name : "");
+        const variant = item && item.variant ? " (" + escapeHtml(item.variant) + ")" : "";
+        const qty = Number(item && item.quantity);
+        const qtyText = Number.isFinite(qty) ? escapeHtml(String(qty)) : "?";
         return (
           "<li>" +
           '<span class="item-name">' +
@@ -1440,10 +1440,10 @@
   function copyTextToClipboard(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       return navigator.clipboard.writeText(text).then(
-        function () {
+        () => {
           return true;
         },
-        function () {
+        () => {
           return false;
         }
       );
@@ -1459,9 +1459,9 @@
     packingSlipEl.innerHTML = html;
     packingSlipEl.hidden = false;
 
-    var cleaned = false;
-    var printMediaQuery = null;
-    var mediaListenerAttached = false;
+    let cleaned = false;
+    let printMediaQuery = null;
+    let mediaListenerAttached = false;
 
     function onPrintMediaChange(event) {
       if (event && !event.matches) {
@@ -1493,7 +1493,7 @@
     if (typeof window.matchMedia === "function") {
       try {
         printMediaQuery = window.matchMedia("print");
-        if (printMediaQuery && typeof printMediaQuery.addEventListener === "function") {
+        if (typeof printMediaQuery?.addEventListener === "function") {
           printMediaQuery.addEventListener("change", onPrintMediaChange);
           mediaListenerAttached = true;
         }
@@ -1518,21 +1518,21 @@
   }
 
   function triggerCsvDownload() {
-    var rows = getFilteredAllOrders();
+    const rows = getFilteredAllOrders();
     if (!rows.length) return;
-    var csv = ordersToCsv(rows);
-    var today = new Date().toISOString().slice(0, 10);
-    var filename = "yallternative-orders-" + today + ".csv";
-    var blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement("a");
+    const csv = ordersToCsv(rows);
+    const today = new Date().toISOString().slice(0, 10);
+    const filename = "yallternative-orders-" + today + ".csv";
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
     link.setAttribute("href", url);
     link.setAttribute("download", filename);
     link.style.display = "none";
     document.body.appendChild(link);
     link.click();
     link.remove();
-    setTimeout(function () {
+    setTimeout(() => {
       URL.revokeObjectURL(url);
     }, 1000);
     setLiveMessage(
@@ -1546,7 +1546,7 @@
   }
 
   function holdRequestLabel(changeRequest) {
-    var cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
+    const cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
     if (cr.request_type === "cancel_order") return "Cancellation requested";
     if (cr.request_type === "edit_address") return "Address update requested";
     if (cr.request_type === "transfer_seat") return "Seat transfer requested";
@@ -1555,10 +1555,10 @@
 
   function syncCachedOrderHold(sessionId, held, changeRequest) {
     if (!sessionId) return;
-    ["unfulfilled", "all"].forEach(function (bucket) {
-      var list = cachedOrders[bucket];
+    ["unfulfilled", "all"].forEach((bucket) => {
+      const list = cachedOrders[bucket];
       if (!Array.isArray(list)) return;
-      for (var i = 0; i < list.length; i++) {
+      for (let i = 0; i < list.length; i++) {
         if (list[i] && String(list[i].session_id || "") === sessionId) {
           list[i].fulfillment_hold = Boolean(held);
           list[i].change_request = held ? changeRequest || null : null;
@@ -1569,10 +1569,10 @@
 
   function setFormHoldLocked(form, locked) {
     if (!form) return;
-    var isLocked = Boolean(locked);
-    var trackingInput = form.querySelector('input[name="tracking"]');
-    var select = form.querySelector('select[name="status"]');
-    var submitBtn = form.querySelector('button[type="submit"]');
+    const isLocked = Boolean(locked);
+    const trackingInput = form.querySelector('input[name="tracking"]');
+    const select = form.querySelector('select[name="status"]');
+    const submitBtn = form.querySelector('button[type="submit"]');
     if (trackingInput) trackingInput.disabled = isLocked;
     if (select) select.disabled = isLocked;
     if (submitBtn) submitBtn.disabled = isLocked;
@@ -1587,19 +1587,19 @@
   }
 
   function buildHoldBannerElement(order, sessionId, card, form, cardError) {
-    var cr =
+    const cr =
       order && order.change_request && typeof order.change_request === "object"
         ? order.change_request
         : {};
-    var crId = cr.id ? String(cr.id) : "";
-    var crLabel = holdRequestLabel(cr);
-    var crRef = crId ? " (" + escapeHtml(crId) + ")" : "";
+    const crId = cr.id ? String(cr.id) : "";
+    const crLabel = holdRequestLabel(cr);
+    const crRef = crId ? " (" + escapeHtml(crId) + ")" : "";
 
-    var banner = document.createElement("div");
+    const banner = document.createElement("div");
     banner.className = "order-gift-note order-fulfillment-hold";
     banner.setAttribute("role", "status");
 
-    var actionsHtml = crId
+    const actionsHtml = crId
       ? '<div class="order-hold-actions">' +
         '<button type="button" class="fulfillment-btn fulfillment-btn--primary order-hold-btn" data-hold-action="resolved">Mark Resolved</button>' +
         '<button type="button" class="fulfillment-btn fulfillment-btn--ghost order-hold-btn" data-hold-action="rejected">Decline Request</button>' +
@@ -1613,7 +1613,7 @@
         "</div>"
       : "";
 
-    var isSeatTransfer = cr.request_type === "transfer_seat";
+    const isSeatTransfer = cr.request_type === "transfer_seat";
     banner.innerHTML =
       '<div class="order-hold-message">' +
       (isSeatTransfer
@@ -1630,14 +1630,14 @@
 
     if (!crId) return banner;
 
-    var actionsWrap = banner.querySelector(".order-hold-actions");
-    var confirmWrap = banner.querySelector(".order-hold-confirm");
-    var confirmText = banner.querySelector(".order-hold-confirm-text");
-    var confirmBtn = banner.querySelector(".order-hold-confirm-btn");
-    var cancelBtn = banner.querySelector(".order-hold-cancel-btn");
-    var actionBtns = banner.querySelectorAll(".order-hold-btn");
-    var pendingAction = "";
-    var lastTriggerBtn = null;
+    const actionsWrap = banner.querySelector(".order-hold-actions");
+    const confirmWrap = banner.querySelector(".order-hold-confirm");
+    const confirmText = banner.querySelector(".order-hold-confirm-text");
+    const confirmBtn = banner.querySelector(".order-hold-confirm-btn");
+    const cancelBtn = banner.querySelector(".order-hold-cancel-btn");
+    const actionBtns = banner.querySelectorAll(".order-hold-btn");
+    let pendingAction = "";
+    let lastTriggerBtn = null;
 
     function unlockCardAfterResolution(statusWord, alreadyClosed) {
       order.fulfillment_hold = false;
@@ -1659,17 +1659,17 @@
               ". Shipping unlocked."
       );
       if (form) {
-        var nextFocus =
+        const nextFocus =
           form.querySelector('input[name="tracking"]') ||
           form.querySelector('button[type="submit"]');
-        if (nextFocus && typeof nextFocus.focus === "function") {
+        if (typeof nextFocus?.focus === "function") {
           nextFocus.focus();
         }
       }
     }
 
-    Array.from(actionBtns).forEach(function (btn) {
-      btn.addEventListener("click", function () {
+    Array.from(actionBtns).forEach((btn) => {
+      btn.addEventListener("click", () => {
         pendingAction = btn.getAttribute("data-hold-action") || "";
         lastTriggerBtn = btn;
         if (!pendingAction) return;
@@ -1681,28 +1681,28 @@
         }
         if (actionsWrap) actionsWrap.hidden = true;
         if (confirmWrap) confirmWrap.hidden = false;
-        if (confirmBtn && typeof confirmBtn.focus === "function") {
+        if (typeof confirmBtn?.focus === "function") {
           confirmBtn.focus();
         }
       });
     });
 
     if (cancelBtn) {
-      cancelBtn.addEventListener("click", function () {
+      cancelBtn.addEventListener("click", () => {
         pendingAction = "";
         if (confirmWrap) confirmWrap.hidden = true;
         if (actionsWrap) actionsWrap.hidden = false;
-        if (lastTriggerBtn && typeof lastTriggerBtn.focus === "function") {
+        if (typeof lastTriggerBtn?.focus === "function") {
           lastTriggerBtn.focus();
         }
       });
     }
 
     if (confirmBtn) {
-      confirmBtn.addEventListener("click", function () {
+      confirmBtn.addEventListener("click", () => {
         if (!pendingAction) return;
-        var chosenAction = pendingAction;
-        var renderSeq = fetchSeq;
+        const chosenAction = pendingAction;
+        const renderSeq = fetchSeq;
         if (cardError) {
           cardError.textContent = "";
           cardError.hidden = true;
@@ -1711,7 +1711,7 @@
         confirmBtn.textContent = "Saving...";
         if (cancelBtn) cancelBtn.disabled = true;
 
-        var payload = { id: crId, status: chosenAction };
+        const payload = { id: crId, status: chosenAction };
         if (sessionId) payload.session_id = sessionId;
 
         fetch("/api/fulfillment/change-request", {
@@ -1719,21 +1719,21 @@
           headers: getAuthHeaders({ "Content-Type": "application/json" }),
           body: JSON.stringify(payload)
         })
-          .then(function (res) {
+          .then((res) => {
             if (!res.ok) {
-              return errorFrom(res).then(function (err) {
+              return errorFrom(res).then((err) => {
                 throw err;
               });
             }
-            return res.json().catch(function () {
+            return res.json().catch(() => {
               return {};
             });
           })
-          .then(function () {
+          .then(() => {
             if (renderSeq !== fetchSeq || !readGitHubToken()) return;
             unlockCardAfterResolution(chosenAction, false);
           })
-          .catch(function (err) {
+          .catch((err) => {
             if (renderSeq !== fetchSeq || !readGitHubToken()) return;
             if (err && err.status === 409 && err.data && err.data.code === "already_closed") {
               unlockCardAfterResolution(chosenAction, true);
@@ -1753,7 +1753,7 @@
   }
 
   function applyCardHoldState(card, form, order, sessionId, cardError, changeRequest) {
-    var cr =
+    const cr =
       changeRequest && typeof changeRequest === "object"
         ? changeRequest
         : order && order.change_request && typeof order.change_request === "object"
@@ -1764,10 +1764,10 @@
     syncCachedOrderHold(sessionId, true, cr);
     setFormHoldLocked(form, true);
     if (!card) return;
-    var cardBody = card.querySelector(".card-body");
+    const cardBody = card.querySelector(".card-body");
     if (!cardBody) return;
-    var existingBanner = cardBody.querySelector(".order-fulfillment-hold");
-    var newBanner = buildHoldBannerElement(order, sessionId, card, form, cardError);
+    const existingBanner = cardBody.querySelector(".order-fulfillment-hold");
+    const newBanner = buildHoldBannerElement(order, sessionId, card, form, cardError);
     if (existingBanner) {
       existingBanner.replaceWith(newBanner);
     } else {
@@ -1776,29 +1776,29 @@
   }
 
   function renderOrder(order, options) {
-    var showStatusBadge = Boolean(options && options.showStatusBadge);
-    var date = formatOrderDate(order.created);
-    var amountFormatted = formatOrderAmount(order.amount_total, order.currency);
-    var sessionId = String(order.session_id || "");
-    var shortId = shortOrderRef(sessionId);
-    var rawEmail = orderEmail(order);
-    var emailText = rawEmail || "(unknown)";
-    var customerName = orderCustomerName(order);
-    var canCopyEmail = Boolean(rawEmail && rawEmail.indexOf("@") !== -1);
-    var status = normalizeOrderStatus(order.status);
-    var tone = statusTone(status);
-    var trackingUrl = orderTrackingUrl(order);
-    var pickupMarket = typeof order.pickup_market === "string" ? order.pickup_market.trim() : "";
-    var giftNote = typeof order.gift_note === "string" ? order.gift_note.trim() : "";
-    var canFulfill = tone === "processing";
-    var isHeld = Boolean(order.fulfillment_hold);
+    const showStatusBadge = Boolean(options && options.showStatusBadge);
+    const date = formatOrderDate(order.created);
+    const amountFormatted = formatOrderAmount(order.amount_total, order.currency);
+    const sessionId = String(order.session_id || "");
+    const shortId = shortOrderRef(sessionId);
+    const rawEmail = orderEmail(order);
+    const emailText = rawEmail || "(unknown)";
+    const customerName = orderCustomerName(order);
+    const canCopyEmail = Boolean(rawEmail && rawEmail.includes("@"));
+    const status = normalizeOrderStatus(order.status);
+    const tone = statusTone(status);
+    const trackingUrl = orderTrackingUrl(order);
+    const pickupMarket = typeof order.pickup_market === "string" ? order.pickup_market.trim() : "";
+    const giftNote = typeof order.gift_note === "string" ? order.gift_note.trim() : "";
+    const canFulfill = tone === "processing";
+    const isHeld = Boolean(order.fulfillment_hold);
 
-    var card = document.createElement("div");
+    const card = document.createElement("div");
     card.className = "card";
     card.setAttribute("data-search", orderSearchText(order, emailText, shortId, sessionId));
     card.setAttribute("data-status", status);
 
-    var contextBits = [];
+    const contextBits = [];
     if (customerName) {
       contextBits.push("<span>" + escapeHtml(customerName) + "</span>");
     }
@@ -1810,21 +1810,21 @@
       contextBits.push('<span class="order-delivery-pill">Ship to Customer</span>');
     }
 
-    var contextHtml = contextBits.length
+    const contextHtml = contextBits.length
       ? '<div class="order-context-row">' + contextBits.join("") + "</div>"
       : "";
 
-    var giftHtml = giftNote
+    const giftHtml = giftNote
       ? '<div class="order-gift-note"><strong>Gift note:</strong> ' +
         escapeHtml(giftNote) +
         "</div>"
       : "";
 
-    var fulfillmentAreaHtml = "";
+    let fulfillmentAreaHtml = "";
     if (canFulfill) {
-      var disabledAttr = isHeld ? " disabled" : "";
-      var formClass = isHeld ? "fulfillment-form fulfillment-form--held" : "fulfillment-form";
-      var formAria = isHeld ? ' aria-disabled="true"' : "";
+      const disabledAttr = isHeld ? " disabled" : "";
+      const formClass = isHeld ? "fulfillment-form fulfillment-form--held" : "fulfillment-form";
+      const formAria = isHeld ? ' aria-disabled="true"' : "";
       fulfillmentAreaHtml =
         '<form class="' +
         formClass +
@@ -1856,7 +1856,7 @@
         "</a></div>";
     }
 
-    var cardErrorId = "card-error-" + String(++cardErrorSeq);
+    const cardErrorId = "card-error-" + String(++cardErrorSeq);
 
     card.innerHTML =
       '<div class="card-header">' +
@@ -1897,19 +1897,19 @@
       '" class="card-error" role="alert" hidden></div>' +
       "</div>";
 
-    var copyBtn = card.querySelector(".btn-copy-email");
+    const copyBtn = card.querySelector(".btn-copy-email");
     if (copyBtn && canCopyEmail) {
-      var copyResetTimer = null;
-      copyBtn.addEventListener("click", function () {
+      let copyResetTimer = null;
+      copyBtn.addEventListener("click", () => {
         if (copyResetTimer) clearTimeout(copyResetTimer);
-        copyTextToClipboard(emailText).then(function (ok) {
+        copyTextToClipboard(emailText).then((ok) => {
           copyBtn.textContent = ok ? "Copied!" : "Copy failed";
           setLiveMessage(
             ok
               ? "Copied customer email " + emailText + " to clipboard."
               : "Could not copy customer email to clipboard."
           );
-          copyResetTimer = setTimeout(function () {
+          copyResetTimer = setTimeout(() => {
             copyResetTimer = null;
             copyBtn.textContent = "Copy";
           }, 2000);
@@ -1917,14 +1917,14 @@
       });
     }
 
-    var form = card.querySelector("form");
-    var trackingInput = card.querySelector('input[name="tracking"]');
-    var select = card.querySelector('select[name="status"]');
-    var submitBtn = card.querySelector('button[type="submit"]');
-    var cardError = card.querySelector(".card-error");
+    const form = card.querySelector("form");
+    const trackingInput = card.querySelector('input[name="tracking"]');
+    const select = card.querySelector('select[name="status"]');
+    const submitBtn = card.querySelector('button[type="submit"]');
+    const cardError = card.querySelector(".card-error");
 
     if (isHeld) {
-      var cardBody = card.querySelector(".card-body");
+      const cardBody = card.querySelector(".card-body");
       if (cardBody) {
         cardBody.insertBefore(
           buildHoldBannerElement(order, sessionId, card, form, cardError),
@@ -1933,16 +1933,16 @@
       }
     }
 
-    var printSlipBtn = card.querySelector(".btn-print-slip");
+    const printSlipBtn = card.querySelector(".btn-print-slip");
     if (printSlipBtn) {
-      printSlipBtn.addEventListener("click", function () {
+      printSlipBtn.addEventListener("click", () => {
         if (order.fulfillment_hold) {
-          var cr =
+          const cr =
             order.change_request && typeof order.change_request === "object"
               ? order.change_request
               : {};
-          var crRef = cr.id ? " (" + String(cr.id) + ")" : "";
-          var holdWarn =
+          const crRef = cr.id ? " (" + String(cr.id) + ")" : "";
+          const holdWarn =
             "HOLD ACTIVE: " +
             holdRequestLabel(cr) +
             crRef +
@@ -1952,8 +1952,8 @@
             cardError.hidden = false;
           }
           setLiveMessage(holdWarn);
-          var holdBtn = card.querySelector(".order-hold-btn");
-          if (holdBtn && typeof holdBtn.focus === "function") {
+          const holdBtn = card.querySelector(".order-hold-btn");
+          if (typeof holdBtn?.focus === "function") {
             holdBtn.focus();
           }
           return;
@@ -1963,8 +1963,8 @@
     }
 
     if (trackingInput) {
-      trackingInput.addEventListener("input", function () {
-        var val = trackingInput.value ? trackingInput.value.trim() : "";
+      trackingInput.addEventListener("input", () => {
+        const val = trackingInput.value ? trackingInput.value.trim() : "";
         if (!val || /^https?:\/\//i.test(val)) {
           trackingInput.removeAttribute("aria-invalid");
           trackingInput.removeAttribute("aria-describedby");
@@ -1977,13 +1977,13 @@
     }
 
     if (select && submitBtn) {
-      select.addEventListener("change", function () {
+      select.addEventListener("change", () => {
         submitBtn.textContent = STATUS_LABELS[select.value] || "Mark Shipped";
       });
     }
 
     if (form) {
-      form.addEventListener("submit", function (event) {
+      form.addEventListener("submit", (event) => {
         event.preventDefault();
         if (trackingInput) {
           trackingInput.removeAttribute("aria-invalid");
@@ -2007,8 +2007,8 @@
 
   function findCardPrimaryControl(cardEl) {
     if (!cardEl || typeof cardEl.querySelectorAll !== "function") return null;
-    var candidates = cardEl.querySelectorAll(FOCUSABLE_SELECTOR);
-    for (var i = 0; i < candidates.length; i++) {
+    const candidates = cardEl.querySelectorAll(FOCUSABLE_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
       if (isElementVisible(candidates[i])) return candidates[i];
     }
     return (
@@ -2021,18 +2021,18 @@
 
   function resolveNextCardFocusTarget(removedCard) {
     if (!container || !removedCard) return null;
-    var cards = Array.from(container.querySelectorAll(".card"));
-    var idx = cards.indexOf(removedCard);
+    const cards = Array.from(container.querySelectorAll(".card"));
+    const idx = cards.indexOf(removedCard);
     if (idx === -1) return null;
-    for (var i = idx + 1; i < cards.length; i++) {
+    for (let i = idx + 1; i < cards.length; i++) {
       if (!cards[i].hidden) {
-        var nextCtrl = findCardPrimaryControl(cards[i]);
+        const nextCtrl = findCardPrimaryControl(cards[i]);
         if (nextCtrl) return nextCtrl;
       }
     }
-    for (var j = idx - 1; j >= 0; j--) {
+    for (let j = idx - 1; j >= 0; j--) {
       if (!cards[j].hidden) {
-        var prevCtrl = findCardPrimaryControl(cards[j]);
+        const prevCtrl = findCardPrimaryControl(cards[j]);
         if (prevCtrl) return prevCtrl;
       }
     }
@@ -2041,8 +2041,8 @@
 
   function focusEmptyStateFallback() {
     if (!container) return;
-    var emptyEl = container.querySelector(".empty-state");
-    if (emptyEl && typeof emptyEl.focus === "function") {
+    const emptyEl = container.querySelector(".empty-state");
+    if (typeof emptyEl?.focus === "function") {
       if (!emptyEl.hasAttribute("tabindex")) {
         emptyEl.setAttribute("tabindex", "-1");
       }
@@ -2055,19 +2055,19 @@
   }
 
   function submitOrder(form, order, paymentIntent, sessionId, cardError) {
-    var button = form.querySelector('button[type="submit"]');
-    var input = form.querySelector('input[name="tracking"]');
-    var select = form.querySelector('select[name="status"]');
-    var tracking = input ? input.value.trim() : "";
-    var chosenStatus = select && STATUS_LABELS[select.value] ? select.value : "shipped";
+    const button = form.querySelector('button[type="submit"]');
+    const input = form.querySelector('input[name="tracking"]');
+    const select = form.querySelector('select[name="status"]');
+    const tracking = input ? input.value.trim() : "";
+    const chosenStatus = select && STATUS_LABELS[select.value] ? select.value : "shipped";
 
     if (order && order.fulfillment_hold) {
-      var heldCr =
+      const heldCr =
         order.change_request && typeof order.change_request === "object"
           ? order.change_request
           : {};
-      var heldRef = heldCr.id ? " (" + String(heldCr.id) + ")" : "";
-      var heldMsg =
+      const heldRef = heldCr.id ? " (" + String(heldCr.id) + ")" : "";
+      const heldMsg =
         "Order is on hold: " +
         holdRequestLabel(heldCr) +
         heldRef +
@@ -2101,7 +2101,7 @@
       input.removeAttribute("aria-describedby");
     }
 
-    var payload = {
+    const payload = {
       tracking_url: tracking,
       status: chosenStatus
     };
@@ -2111,8 +2111,8 @@
       payload.session_id = sessionId;
     }
 
-    var renderSeq = fetchSeq;
-    var submittedTab = activeTab;
+    const renderSeq = fetchSeq;
+    const submittedTab = activeTab;
     button.disabled = true;
     button.textContent = "Saving...";
 
@@ -2121,15 +2121,15 @@
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload)
     })
-      .then(function (res) {
+      .then((res) => {
         if (!res.ok) {
-          return errorFrom(res).then(function (err) {
+          return errorFrom(res).then((err) => {
             throw err;
           });
         }
         // Ignore DOM updates if user refreshed, switched tabs, or signed out while saving.
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
-        var card = form.closest(".card");
+        const card = form.closest(".card");
         order.status = chosenStatus;
         if (tracking) order.tracking_url = tracking;
 
@@ -2145,21 +2145,21 @@
           if (pendingCount && pendingCount > 0) {
             updateBadgeUI(pendingCount - 1, pendingTruncated);
           }
-          var allNextTarget = resolveNextCardFocusTarget(card);
-          var replacement = null;
+          const allNextTarget = resolveNextCardFocusTarget(card);
+          let replacement = null;
           if (card) {
             replacement = renderOrder(order, { showStatusBadge: true });
             card.replaceWith(replacement);
           }
           applyActiveFilter();
           if (replacement && !replacement.hidden) {
-            var repCtrl = findCardPrimaryControl(replacement);
-            if (repCtrl && typeof repCtrl.focus === "function") {
+            const repCtrl = findCardPrimaryControl(replacement);
+            if (typeof repCtrl?.focus === "function") {
               repCtrl.focus();
               return;
             }
           }
-          if (allNextTarget && typeof allNextTarget.focus === "function") {
+          if (typeof allNextTarget?.focus === "function") {
             allNextTarget.focus();
           } else {
             focusEmptyStateFallback();
@@ -2168,21 +2168,21 @@
         }
 
         if (card) card.style.opacity = "0.45";
-        setTimeout(function () {
+        setTimeout(() => {
           if (renderSeq !== fetchSeq || !readGitHubToken()) return;
-          var nextFocusTarget = resolveNextCardFocusTarget(card);
+          const nextFocusTarget = resolveNextCardFocusTarget(card);
           if (card) card.remove();
-          cachedOrders.unfulfilled = cachedOrders.unfulfilled.filter(function (o) {
+          cachedOrders.unfulfilled = cachedOrders.unfulfilled.filter((o) => {
             return o !== order;
           });
-          var remaining = container.querySelectorAll(".card").length;
+          const remaining = container.querySelectorAll(".card").length;
           updateToolbarAndSummary("unfulfilled", remaining, false);
           if (remaining === 0) {
             container.innerHTML = EMPTY_UNFULFILLED_STATE;
             focusEmptyStateFallback();
           } else {
             applyActiveFilter();
-            if (nextFocusTarget && typeof nextFocusTarget.focus === "function") {
+            if (typeof nextFocusTarget?.focus === "function") {
               nextFocusTarget.focus();
             } else {
               focusEmptyStateFallback();
@@ -2190,7 +2190,7 @@
           }
         }, 250);
       })
-      .catch(function (err) {
+      .catch((err) => {
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
         if (
           err &&
@@ -2198,14 +2198,14 @@
           err.data &&
           (err.data.change_request || err.data.code === "fulfillment_hold")
         ) {
-          var heldCard = form.closest(".card");
-          var crData =
+          const heldCard = form.closest(".card");
+          const crData =
             err.data.change_request && typeof err.data.change_request === "object"
               ? err.data.change_request
               : {};
           applyCardHoldState(heldCard, form, order, sessionId, cardError, crData);
           button.textContent = STATUS_LABELS[chosenStatus] || "Mark Shipped";
-          if (crData.id && (!err.message || err.message.indexOf(String(crData.id)) === -1)) {
+          if (crData.id && (!err.message || !err.message.includes(String(crData.id)))) {
             err.message =
               (err.message || "Order is on hold.") + " (Ref: " + String(crData.id) + ")";
           }
@@ -2224,15 +2224,15 @@
   }
 
   function inventoryBadgeClass(available) {
-    var n = Number(available);
+    const n = Number(available);
     if (!Number.isFinite(n) || n <= 0) return "inventory-count--out";
     if (n <= 5) return "inventory-count--low";
     return "inventory-count--ok";
   }
 
   function renderInventoryTable(items, restockSummary) {
-    var summaryList = Array.isArray(restockSummary) ? restockSummary : [];
-    var untrackedWaiters = summaryList.filter(function (s) {
+    const summaryList = Array.isArray(restockSummary) ? restockSummary : [];
+    const untrackedWaiters = summaryList.filter((s) => {
       return s && !s.tracked && Number(s.waiting) > 0;
     });
 
@@ -2241,14 +2241,14 @@
       return;
     }
 
-    var sortedItems = sortInventoryItems(items, sortInventoryLowFirst);
+    const sortedItems = sortInventoryItems(items, sortInventoryLowFirst);
 
-    var fragment = document.createDocumentFragment();
+    const fragment = document.createDocumentFragment();
     if (untrackedWaiters.length) {
-      var banner = document.createElement("div");
+      const banner = document.createElement("div");
       banner.className = "inventory-waitlist-banner";
-      var labelList = untrackedWaiters
-        .map(function (s) {
+      const labelList = untrackedWaiters
+        .map((s) => {
           return String(s.name || s.productId) + " (" + Number(s.waiting) + " waiting)";
         })
         .join(", ");
@@ -2257,7 +2257,7 @@
     }
 
     if (!sortedItems.length) {
-      var emptyDiv = document.createElement("div");
+      const emptyDiv = document.createElement("div");
       emptyDiv.innerHTML = EMPTY_INVENTORY_STATE;
       fragment.appendChild(emptyDiv);
       container.innerHTML = "";
@@ -2265,10 +2265,10 @@
       return;
     }
 
-    var wrap = document.createElement("div");
+    const wrap = document.createElement("div");
     wrap.className = "inventory-table-wrap";
 
-    var table = document.createElement("table");
+    const table = document.createElement("table");
     table.className = "inventory-table";
     table.setAttribute("role", "table");
     table.innerHTML =
@@ -2283,27 +2283,27 @@
       "</tr></thead>" +
       '<tbody role="rowgroup"></tbody>';
 
-    var tbody = table.querySelector("tbody");
+    const tbody = table.querySelector("tbody");
 
-    sortedItems.forEach(function (item) {
-      var productId = String((item && item.productId) || "");
-      var name = String((item && item.name) || productId || "Product");
-      var onHand = Number.isFinite(Number(item && item.onHand))
+    sortedItems.forEach((item) => {
+      const productId = String((item && item.productId) || "");
+      const name = String((item && item.name) || productId || "Product");
+      const onHand = Number.isFinite(Number(item && item.onHand))
         ? Math.max(0, Math.round(Number(item.onHand)))
         : 0;
-      var reserved = Number.isFinite(Number(item && item.reserved))
+      const reserved = Number.isFinite(Number(item && item.reserved))
         ? Math.max(0, Math.round(Number(item.reserved)))
         : 0;
-      var available = Number.isFinite(Number(item && item.available))
+      const available = Number.isFinite(Number(item && item.available))
         ? Math.max(0, Math.round(Number(item.available)))
         : Math.max(0, onHand - reserved);
-      var restockWaiting = Number.isFinite(Number(item && item.restockWaiting))
+      const restockWaiting = Number.isFinite(Number(item && item.restockWaiting))
         ? Math.max(0, Math.round(Number(item.restockWaiting)))
         : 0;
-      var updated = item && item.updatedAt ? formatOrderDate(item.updatedAt) : "—";
-      var feedbackId = "inventory-feedback-" + String(++inventoryFeedbackSeq);
+      const updated = item && item.updatedAt ? formatOrderDate(item.updatedAt) : "—";
+      const feedbackId = "inventory-feedback-" + String(++inventoryFeedbackSeq);
 
-      var tr = document.createElement("tr");
+      const tr = document.createElement("tr");
       tr.className = "inventory-row";
       tr.setAttribute("role", "row");
       tr.setAttribute("data-search", name + " " + productId);
@@ -2358,19 +2358,19 @@
         escapeHtml(updated) +
         "</td>";
 
-      var form = tr.querySelector("form");
-      var input = tr.querySelector('input[name="onHand"]');
-      var saveBtn = tr.querySelector(".inventory-save-btn");
-      var stepBtns = Array.from(tr.querySelectorAll(".inventory-step-btn"));
-      var feedbackEl = tr.querySelector(".inventory-row-feedback");
-      var availableBadge = tr.querySelector(".inventory-available-badge");
-      var updatedCell = tr.querySelector(".inventory-updated");
+      const form = tr.querySelector("form");
+      const input = tr.querySelector('input[name="onHand"]');
+      const saveBtn = tr.querySelector(".inventory-save-btn");
+      const stepBtns = Array.from(tr.querySelectorAll(".inventory-step-btn"));
+      const feedbackEl = tr.querySelector(".inventory-row-feedback");
+      const availableBadge = tr.querySelector(".inventory-available-badge");
+      const updatedCell = tr.querySelector(".inventory-updated");
 
       if (input) {
-        input.addEventListener("input", function () {
+        input.addEventListener("input", () => {
           if (input.getAttribute("aria-invalid") !== "true") return;
-          var val = String(input.value).trim();
-          var parsed = Number(val);
+          const val = String(input.value).trim();
+          const parsed = Number(val);
           if (/^\d+$/.test(val) && Number.isInteger(parsed) && parsed >= 0 && parsed <= 10000) {
             input.removeAttribute("aria-invalid");
             input.removeAttribute("aria-describedby");
@@ -2384,11 +2384,11 @@
         });
       }
 
-      stepBtns.forEach(function (stepBtn) {
-        stepBtn.addEventListener("click", function () {
-          var delta = Number(stepBtn.getAttribute("data-step") || "0");
-          var prevVal = String(input.value);
-          var baseVal = /^\d+$/.test(prevVal.trim())
+      stepBtns.forEach((stepBtn) => {
+        stepBtn.addEventListener("click", () => {
+          const delta = Number(stepBtn.getAttribute("data-step") || "0");
+          const prevVal = String(input.value);
+          const baseVal = /^\d+$/.test(prevVal.trim())
             ? Number(prevVal)
             : Number(item && item.onHand) || 0;
           input.value = String(clampStockDelta(baseVal, delta));
@@ -2408,7 +2408,7 @@
         });
       });
 
-      form.addEventListener("submit", function (event) {
+      form.addEventListener("submit", (event) => {
         event.preventDefault();
         saveInventoryRow(
           item,
@@ -2446,7 +2446,7 @@
     rowEl,
     rollbackValue
   ) {
-    var raw = input ? String(input.value).trim() : "";
+    const raw = input ? String(input.value).trim() : "";
     if (!/^\d+$/.test(raw)) {
       if (feedbackEl) {
         feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
@@ -2464,7 +2464,7 @@
       }
       return;
     }
-    var nextOnHand = Number(raw);
+    const nextOnHand = Number(raw);
     if (!Number.isInteger(nextOnHand) || nextOnHand < 0 || nextOnHand > 10000) {
       if (feedbackEl) {
         feedbackEl.className = "inventory-row-feedback inventory-row-feedback--error";
@@ -2488,18 +2488,18 @@
       input.removeAttribute("aria-describedby");
     }
 
-    var previousAvailable = Number.isFinite(Number(item && item.available))
+    const previousAvailable = Number.isFinite(Number(item && item.available))
       ? Number(item.available)
       : 0;
-    var restockWaiting = Number.isFinite(Number(item && item.restockWaiting))
+    const restockWaiting = Number.isFinite(Number(item && item.restockWaiting))
       ? Math.max(0, Math.round(Number(item.restockWaiting)))
       : 0;
 
-    var renderSeq = fetchSeq;
+    const renderSeq = fetchSeq;
     saveBtn.disabled = true;
     input.disabled = true;
     if (Array.isArray(stepBtns)) {
-      stepBtns.forEach(function (b) {
+      stepBtns.forEach((b) => {
         b.disabled = true;
       });
     }
@@ -2514,22 +2514,22 @@
     fetch("/api/fulfillment/inventory", {
       method: "POST",
       headers: getAuthHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({ productId: productId, onHand: nextOnHand })
+      body: JSON.stringify({ productId, onHand: nextOnHand })
     })
-      .then(function (res) {
+      .then((res) => {
         if (!res.ok) {
-          return errorFrom(res).then(function (err) {
+          return errorFrom(res).then((err) => {
             throw err;
           });
         }
         return res.json();
       })
-      .then(function (data) {
+      .then((data) => {
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
-        var savedOnHand =
+        const savedOnHand =
           data && Number.isFinite(Number(data.onHand)) ? Number(data.onHand) : nextOnHand;
-        var reserved = Number.isFinite(Number(item && item.reserved)) ? Number(item.reserved) : 0;
-        var savedAvailable =
+        const reserved = Number.isFinite(Number(item && item.reserved)) ? Number(item.reserved) : 0;
+        const savedAvailable =
           data && Number.isFinite(Number(data.available))
             ? Number(data.available)
             : Math.max(0, savedOnHand - reserved);
@@ -2561,7 +2561,7 @@
           "Updated " + name + " to " + savedOnHand + " on hand (" + savedAvailable + " available)."
         );
       })
-      .catch(function (err) {
+      .catch((err) => {
         if (renderSeq !== fetchSeq || !readGitHubToken()) return;
         if (typeof rollbackValue === "string" && input) {
           input.value = rollbackValue;
@@ -2573,12 +2573,12 @@
           renderInlineFailure(feedbackEl, err);
         }
       })
-      .finally(function () {
+      .finally(() => {
         if (renderSeq === fetchSeq) {
           saveBtn.disabled = false;
           input.disabled = false;
           if (Array.isArray(stepBtns)) {
-            stepBtns.forEach(function (b) {
+            stepBtns.forEach((b) => {
               b.disabled = false;
             });
           }
@@ -2588,30 +2588,30 @@
   }
 
   function runScopedFetch(url, scope, onData, options) {
-    var silent = Boolean(options && options.silent);
+    const silent = Boolean(options && options.silent);
     if (isLoading && silent) return;
     abortActiveFetch();
-    var seq = fetchSeq;
+    const seq = fetchSeq;
     isLoading = true;
     if (refreshBtn) refreshBtn.disabled = true;
 
     activeController = new AbortController();
     fetch(url, { headers: getAuthHeaders(), signal: activeController.signal })
-      .then(function (res) {
+      .then((res) => {
         if (!res || seq !== fetchSeq || !readGitHubToken()) return null;
         if (!res.ok) {
-          return errorFrom(res).then(function (err) {
+          return errorFrom(res).then((err) => {
             throw err;
           });
         }
         return res.json();
       })
-      .then(function (data) {
+      .then((data) => {
         if (!data || seq !== fetchSeq || !readGitHubToken()) return;
         lastLoadedAt = new Date();
         onData(data, silent);
       })
-      .catch(function (err) {
+      .catch((err) => {
         if (seq !== fetchSeq || (err && err.name === "AbortError")) return;
         if (!readGitHubToken()) {
           updateBadgeUI(null, false);
@@ -2628,7 +2628,7 @@
         }
         showFailure(err);
       })
-      .finally(function () {
+      .finally(() => {
         if (seq === fetchSeq) {
           isLoading = false;
           activeController = null;
@@ -2643,8 +2643,8 @@
         ? "/api/unfulfilled-orders"
         : "/api/fulfillment/orders?scope=" + encodeURIComponent(scope),
       scope,
-      function (data, silent) {
-        var orders = Array.isArray(data.orders) ? data.orders : [];
+      (data, silent) => {
+        const orders = Array.isArray(data.orders) ? data.orders : [];
         cachedOrders[scope === "all" ? "all" : "unfulfilled"] = orders;
         updateToolbarAndSummary(scope, orders.length, Boolean(data.truncated));
         if (!isOpen && silent) return;
@@ -2653,7 +2653,7 @@
           return;
         }
         container.innerHTML = "";
-        orders.forEach(function (order) {
+        orders.forEach((order) => {
           container.appendChild(renderOrder(order, { showStatusBadge: scope === "all" }));
         });
         applyActiveFilter();
@@ -2663,8 +2663,8 @@
   }
 
   function fetchInventory() {
-    runScopedFetch("/api/fulfillment/inventory", "inventory", function (data) {
-      var payload = extractInventoryPayload(data);
+    runScopedFetch("/api/fulfillment/inventory", "inventory", (data) => {
+      const payload = extractInventoryPayload(data);
       cachedInventory = payload;
       updateToolbarAndSummary("inventory", payload.items.length, false);
       renderInventoryTable(payload.items, payload.restockSummary);
@@ -2682,7 +2682,7 @@
    * No token means no request at all -- just the sign-in state.
    */
   function start() {
-    var token = readGitHubToken();
+    const token = readGitHubToken();
     lastObservedToken = token;
     syncToggleVisibility(Boolean(token));
     if (!token) {
@@ -2709,7 +2709,7 @@
    * rendered customer orders so order PII never stays on screen after sign-out.
    */
   function syncAuthState() {
-    var currentToken = readGitHubToken();
+    const currentToken = readGitHubToken();
     syncToggleVisibility(Boolean(currentToken));
     if (currentToken === lastObservedToken) return;
     lastObservedToken = currentToken;
@@ -2728,7 +2728,7 @@
   }
 
   if (toggleBtn && workspace) {
-    toggleBtn.addEventListener("click", function () {
+    toggleBtn.addEventListener("click", () => {
       if (isOpen) {
         closeWorkspace();
       } else {
@@ -2739,7 +2739,7 @@
     wireCloseLinks(workspace);
 
     if (refreshBtn) {
-      refreshBtn.addEventListener("click", function () {
+      refreshBtn.addEventListener("click", () => {
         setLiveMessage("");
         start();
       });
@@ -2753,17 +2753,17 @@
       exportCsvBtn.addEventListener("click", triggerCsvDownload);
     }
 
-    for (var t = 0; t < tabButtons.length; t++) {
-      (function (btn, index) {
-        btn.addEventListener("click", function () {
-          var next = btn.getAttribute("data-tab");
+    for (let t = 0; t < tabButtons.length; t++) {
+      ((btn, index) => {
+        btn.addEventListener("click", () => {
+          const next = btn.getAttribute("data-tab");
           if (next && next !== activeTab) {
             switchTab(next, false);
           }
         });
-        btn.addEventListener("keydown", function (event) {
+        btn.addEventListener("keydown", (event) => {
           if (!tabButtons.length) return;
-          var targetIndex = -1;
+          let targetIndex = -1;
           if (event.key === "ArrowRight") {
             targetIndex = (index + 1) % tabButtons.length;
           } else if (event.key === "ArrowLeft") {
@@ -2775,17 +2775,17 @@
           }
           if (targetIndex !== -1) {
             event.preventDefault();
-            var targetTab = tabButtons[targetIndex].getAttribute("data-tab");
+            const targetTab = tabButtons[targetIndex].getAttribute("data-tab");
             switchTab(targetTab, true);
           }
         });
       })(tabButtons[t], t);
     }
 
-    for (var c = 0; c < chipButtons.length; c++) {
-      (function (chip) {
-        chip.addEventListener("click", function () {
-          var nextFilter = chip.getAttribute("data-status-filter") || "all";
+    for (let c = 0; c < chipButtons.length; c++) {
+      ((chip) => {
+        chip.addEventListener("click", () => {
+          const nextFilter = chip.getAttribute("data-status-filter") || "all";
           activeStatusFilter = nextFilter;
           syncStatusChipUI();
           applyActiveFilter();
@@ -2793,13 +2793,13 @@
       })(chipButtons[c]);
     }
 
-    for (var ic = 0; ic < inventoryChipButtons.length; ic++) {
-      (function (chip) {
-        chip.addEventListener("click", function () {
+    for (let ic = 0; ic < inventoryChipButtons.length; ic++) {
+      ((chip) => {
+        chip.addEventListener("click", () => {
           activeInventoryFilter = chip.getAttribute("data-inventory-filter") || "all";
-          for (var k = 0; k < inventoryChipButtons.length; k++) {
-            var btn = inventoryChipButtons[k];
-            var active =
+          for (let k = 0; k < inventoryChipButtons.length; k++) {
+            const btn = inventoryChipButtons[k];
+            const active =
               (btn.getAttribute("data-inventory-filter") || "all") === activeInventoryFilter;
             btn.setAttribute("aria-pressed", active ? "true" : "false");
           }
@@ -2809,7 +2809,7 @@
     }
 
     if (inventorySortLowBtn) {
-      inventorySortLowBtn.addEventListener("click", function () {
+      inventorySortLowBtn.addEventListener("click", () => {
         sortInventoryLowFirst = !sortInventoryLowFirst;
         inventorySortLowBtn.setAttribute("aria-pressed", sortInventoryLowFirst ? "true" : "false");
         if (activeTab === "inventory" && cachedInventory.items.length) {
@@ -2820,34 +2820,34 @@
     }
 
     if (inventoryPrintPrepBtn) {
-      inventoryPrintPrepBtn.addEventListener("click", function () {
+      inventoryPrintPrepBtn.addEventListener("click", () => {
         if (!packingSlipEl || !cachedInventory.items.length) return;
         printSheetHtml(buildMarketPrepSheetHtml(cachedInventory.items));
       });
     }
 
     if (copyMarketsBtn) {
-      copyMarketsBtn.addEventListener("click", function () {
+      copyMarketsBtn.addEventListener("click", () => {
         copyMarketsBtn.disabled = true;
         fetch("/assets/data/events.json", { cache: "no-store" })
-          .then(function (res) {
+          .then((res) => {
             if (!res.ok) throw new Error("Could not load events.");
             return res.json();
           })
-          .then(function (data) {
-            var built = buildMarketSocialPost(data);
+          .then((data) => {
+            const built = buildMarketSocialPost(data);
             if (!built.count || !built.text) {
               setLiveMessage(
                 "No upcoming markets on the calendar yet — add one under Markets & Pop-Ups first."
               );
               return;
             }
-            var successMsg =
+            const successMsg =
               "Copied upcoming market schedule (" +
               built.count +
               (built.count === 1 ? " event" : " events") +
               ") to clipboard.";
-            return copyTextToClipboard(built.text).then(function (copied) {
+            return copyTextToClipboard(built.text).then((copied) => {
               if (copied) {
                 setLiveMessage(successMsg);
               } else {
@@ -2857,24 +2857,24 @@
               }
             });
           })
-          .catch(function () {
+          .catch(() => {
             setLiveMessage("Couldn't copy market schedule right now — try again.");
           })
-          .finally(function () {
+          .finally(() => {
             copyMarketsBtn.disabled = false;
           });
       });
     }
 
     if (moreMenuBtn && actionsMenuEl) {
-      moreMenuBtn.addEventListener("click", function (event) {
+      moreMenuBtn.addEventListener("click", (event) => {
         event.stopPropagation();
         setHeaderMenuOpen(!isHeaderMenuOpen(), false);
       });
     }
 
     if (secondaryActionsEl) {
-      secondaryActionsEl.addEventListener("click", function (event) {
+      secondaryActionsEl.addEventListener("click", (event) => {
         if (!event || !event.target || !event.target.closest("button, a")) return;
         if (isHeaderMenuOpen()) {
           setHeaderMenuOpen(false, true);
@@ -2882,14 +2882,14 @@
       });
     }
 
-    document.addEventListener("click", function (event) {
+    document.addEventListener("click", (event) => {
       if (!isHeaderMenuOpen()) return;
       if (actionsMenuEl && !actionsMenuEl.contains(event.target)) {
         setHeaderMenuOpen(false, false);
       }
     });
 
-    document.addEventListener("keydown", function (event) {
+    document.addEventListener("keydown", (event) => {
       if (!isOpen) return;
       if (event.key === "Escape") {
         if (isHeaderMenuOpen()) {
@@ -2902,10 +2902,10 @@
         return;
       }
       if (event.key === "Tab") {
-        var focusables = getWorkspaceFocusables();
+        const focusables = getWorkspaceFocusables();
         if (!focusables.length) return;
-        var first = focusables[0];
-        var last = focusables[focusables.length - 1];
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
         if (event.shiftKey) {
           if (document.activeElement === first || !workspace.contains(document.activeElement)) {
             event.preventDefault();
@@ -2922,15 +2922,15 @@
     // catch same-tab Sveltia transitions via window focus / visibilitychange
     // plus a lightly debounced observer (500ms) so typing in the CMS editor
     // never runs synchronous localStorage.getItem + JSON.parse per keystroke.
-    window.addEventListener("storage", function (event) {
-      var userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
+    window.addEventListener("storage", (event) => {
+      const userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
       if (!event || !event.key || (userStorageKey && event.key === userStorageKey)) {
         syncAuthState();
       }
     });
     if (adminSession) {
       adminSession.onSessionExpired(
-        function () {
+        () => {
           wipeWorkspacePii();
           syncToggleVisibility(Boolean(readGitHubToken()));
           if (isOpen) {
@@ -2942,15 +2942,15 @@
       );
     }
     window.addEventListener("focus", syncAuthState);
-    document.addEventListener("visibilitychange", function () {
+    document.addEventListener("visibilitychange", () => {
       if (!document.hidden) syncAuthState();
     });
 
-    var authCheckTimer = null;
-    var observer = new MutationObserver(function () {
+    let authCheckTimer = null;
+    const observer = new MutationObserver(() => {
       if (isOpen) syncInertBackgroundChildren();
       if (authCheckTimer !== null) return;
-      authCheckTimer = setTimeout(function () {
+      authCheckTimer = setTimeout(() => {
         authCheckTimer = null;
         syncAuthState();
       }, 500);
@@ -2959,13 +2959,13 @@
 
     // Open automatically if arriving via ?panel=fulfillment (e.g. redirected
     // from /admin/fulfillment.html) or #fulfillment.
-    var params;
+    let params;
     try {
       params = new URLSearchParams(window.location.search);
     } catch (e) {
       params = null;
     }
-    var shouldAutoOpen =
+    const shouldAutoOpen =
       (params && params.get("panel") === "fulfillment") || window.location.hash === "#fulfillment";
 
     lastObservedToken = readGitHubToken();
