@@ -48,6 +48,22 @@ eq(cart.clampQty(3, 5), 3, "clampQty under per-product cap");
 eq(cart.clampQty(9, 5), 5, "clampQty over per-product cap");
 eq(cart.clampQty(999, 5), 5, "clampQty per-product cap wins over hard ceiling");
 eq(cart.clampQty(999, 500), 99, "clampQty hard ceiling wins when cap is looser");
+// Shared clampQty behavior between cart.js and buildBuyNowPayload (cart-checkout.js)
+[
+  [2.9, undefined, 2, "fractional number"],
+  ["3.7", undefined, 3, "fractional string"],
+  ["abc", undefined, 1, "non-numeric string"],
+  ["4px", undefined, 4, "leading-integer string"],
+  [999, "5", 5, "numeric string cap"],
+  [999, 500, 99, "cap above MAX_QTY"]
+].forEach(([qty, maxQty, expected, desc]) => {
+  eq(cart.clampQty(qty, maxQty), expected, `clampQty (${desc})`);
+  eq(
+    cart.buildBuyNowPayload({ id: "bath-tea", qty, maxQty }).items[0].qty,
+    expected,
+    `buildBuyNowPayload clamps qty identically to clampQty (${desc})`
+  );
+});
 
 /* startQtyFromAttr: parses & clamps a product page's data-item-quantity
    attribute (addItemFromButton's starting qty for a brand new line). A
