@@ -1422,6 +1422,219 @@ async function run() {
         await qContext.close();
       }
     }
+
+    /* ---- 10. Orders mobile touch targets & select font size (EN/ES, dark/light) ---- */
+    console.log(
+      "\n[10] Orders mobile touch targets & select font size (EN/ES, dark/light, desktop)"
+    );
+    const mockLegacyOrders = {
+      orders: [
+        {
+          sessionId: "cs_test_legacy_mobile",
+          placedAt: 1757400000,
+          amountTotalCents: 6800,
+          currency: "usd",
+          status: "shipped",
+          trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
+          items: [
+            {
+              name: "Moonshine Apothecary Candle (8 oz)",
+              quantity: 2,
+              unitCents: 3400,
+              productId: "frankincense-salve",
+              variant: "8 oz",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+      claims: [],
+      sessionToken: "v1.mock-orders-session-token.sig",
+      claimToken: "v1.mock-claim-session-token.sig"
+    };
+    const tinyPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==",
+      "base64"
+    );
+    const ordersScenarios = [
+      {
+        label: "320x568 en dark",
+        vp: { name: "mobile-320x568", width: 320, height: 568, isMobile: true, hasTouch: true },
+        lang: "en",
+        theme: "dark",
+        photoName: "very-long-unbroken-camera-photo-filename-20261231-broken-jar.png"
+      },
+      {
+        label: "390x844 en dark",
+        vp: { name: "mobile-390x844", width: 390, height: 844, isMobile: true, hasTouch: true },
+        lang: "en",
+        theme: "dark",
+        photoName: "broken-jar.png"
+      },
+      {
+        label: "390x844 es light",
+        vp: { name: "mobile-390x844", width: 390, height: 844, isMobile: true, hasTouch: true },
+        lang: "es",
+        theme: "light",
+        photoName: "frasco-roto-evidencia.png"
+      },
+      {
+        label: "844x390 landscape es dark",
+        vp: { name: "mobile-844x390", width: 844, height: 390, isMobile: true, hasTouch: true },
+        lang: "es",
+        theme: "dark",
+        photoName: "evidencia-paquete.png"
+      },
+      {
+        label: "320x568 en light",
+        vp: { name: "mobile-320x568", width: 320, height: 568, isMobile: true, hasTouch: true },
+        lang: "en",
+        theme: "light",
+        photoName: "broken-jar.png"
+      },
+      {
+        label: "desktop 1280x800 en dark",
+        desktop: true,
+        lang: "en",
+        theme: "dark",
+        photoName: "broken-jar.png"
+      }
+    ];
+
+    for (const sc of ordersScenarios) {
+      const ctxOpts = sc.desktop
+        ? {
+            viewport: { width: 1280, height: 800 },
+            deviceScaleFactor: 1,
+            isMobile: false,
+            hasTouch: false
+          }
+        : playwrightMobileContextOptions(sc.vp);
+      const oContext = await browser.newContext(ctxOpts);
+      await oContext.addInitScript(
+        ({ theme, lang }) => {
+          try {
+            window.localStorage.setItem("yl-theme", theme);
+            window.localStorage.setItem("yl-lang", lang);
+          } catch (_err) {
+            // Ignore storage errors
+          }
+          if (document.documentElement) {
+            document.documentElement.setAttribute("data-theme", theme);
+          }
+        },
+        { theme: sc.theme, lang: sc.lang }
+      );
+      const oPage = await oContext.newPage();
+      await oPage.route("**/*", (route) => {
+        const url = route.request().url();
+        if (url === `${baseUrl}/sw.js`) return route.abort("blockedbyclient");
+        if (url.startsWith(`${baseUrl}/api/orders`)) {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            headers: { "Cache-Control": "no-store" },
+            body: JSON.stringify(mockLegacyOrders)
+          });
+        }
+        if (url.startsWith(`${baseUrl}/api/`)) {
+          return route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: true })
+          });
+        }
+        if (url.startsWith(baseUrl) || url.startsWith("data:") || url.startsWith("blob:")) {
+          return route.continue();
+        }
+        return route.abort("blockedbyclient");
+      });
+      try {
+        await oPage.goto(`${baseUrl}/orders.html?token=tok_mobile_touch_test`, {
+          waitUntil: "networkidle",
+          timeout: 45000
+        });
+        await oPage.waitForSelector(".orders-totals-load-btn", { timeout: 15000 });
+        if (sc.lang === "es") {
+          await oPage
+            .waitForFunction(
+              () => {
+                const btn = document.querySelector(".orders-totals-load-btn");
+                return btn && !/Show itemized breakdown/i.test(btn.textContent || "");
+              },
+              { timeout: 10000 }
+            )
+            .catch(() => {});
+        }
+        await oPage.evaluate(() => document.fonts && document.fonts.ready);
+
+        const loadHeight = await oPage.evaluate(() => {
+          const btn = document.querySelector(".orders-totals-load-btn");
+          return btn ? Math.round(btn.getBoundingClientRect().height * 10) / 10 : 0;
+        });
+        const cardOv = await measureHorizontalOverflow(oPage);
+
+        await oPage.click(".orders-claim-btn");
+        await oPage.waitForSelector("#ordersClaimDialog[open]", { timeout: 10000 });
+        await oPage.setInputFiles("#ordersClaimPhotos", {
+          name: sc.photoName,
+          mimeType: "image/png",
+          buffer: tinyPng
+        });
+        await oPage.waitForSelector(".orders-claim-photo-remove", { timeout: 10000 });
+
+        const claimMetrics = await oPage.evaluate(() => {
+          const sel = document.querySelector(".orders-claim-item-qty select");
+          const rm = document.querySelector(".orders-claim-photo-remove");
+          const dlg = document.getElementById("ordersClaimDialog");
+          if (!sel || !rm || !dlg) return null;
+          const rmRect = rm.getBoundingClientRect();
+          return {
+            selectFontSize: parseFloat(window.getComputedStyle(sel).fontSize),
+            removeHeight: Math.round(rmRect.height * 10) / 10,
+            removeRight: Math.round(rmRect.right * 10) / 10,
+            dialogOverflowPx: Math.round((dlg.scrollWidth - dlg.clientWidth) * 10) / 10,
+            innerWidth: window.innerWidth
+          };
+        });
+        const drawerOv = await measureHorizontalOverflow(oPage);
+
+        if (sc.desktop) {
+          check(
+            `Orders [${sc.label}] preserves compact desktop controls (<44px buttons, <16px select)`,
+            Boolean(
+              loadHeight < 44 &&
+              claimMetrics &&
+              claimMetrics.selectFontSize < 16 &&
+              claimMetrics.removeHeight < 44
+            ),
+            JSON.stringify({ loadHeight, claimMetrics })
+          );
+        } else {
+          check(
+            `Orders [${sc.label}] .orders-totals-load-btn >= 44px with zero overflow`,
+            loadHeight >= 44 && !cardOv.hasOverflow,
+            JSON.stringify({ loadHeight, cardOv })
+          );
+          check(
+            `Orders [${sc.label}] .orders-claim-item-qty select >= 16px and .orders-claim-photo-remove >= 44px without overflow`,
+            Boolean(
+              claimMetrics &&
+              claimMetrics.selectFontSize >= 16 &&
+              claimMetrics.removeHeight >= 44 &&
+              claimMetrics.removeRight <= claimMetrics.innerWidth + 1 &&
+              claimMetrics.dialogOverflowPx <= 1 &&
+              !drawerOv.hasOverflow
+            ),
+            JSON.stringify({ claimMetrics, drawerOv })
+          );
+        }
+      } finally {
+        await oContext.close();
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

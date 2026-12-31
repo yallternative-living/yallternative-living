@@ -33,6 +33,7 @@ function check(desc, ok, extra = "") {
 
 async function openWishlistPage(browser, base, viewport, itemCount, opts = {}) {
   const compareCount = Number(opts.compareCount) || 0;
+  const lang = opts.lang || "";
   const page = await browser.newPage();
   let width;
   let height;
@@ -46,9 +47,9 @@ async function openWishlistPage(browser, base, viewport, itemCount, opts = {}) {
     await page.setViewport({
       width,
       height,
-      deviceScaleFactor: 1,
-      isMobile: false,
-      hasTouch: false
+      deviceScaleFactor: Number(viewport.deviceScaleFactor) || 1,
+      isMobile: Boolean(viewport.isMobile),
+      hasTouch: Boolean(viewport.hasTouch)
     });
   }
   await page.setRequestInterception(true);
@@ -84,7 +85,7 @@ async function openWishlistPage(browser, base, viewport, itemCount, opts = {}) {
 
   // Seed in-stock products dynamically from the live catalog so CMS edits never break this suite.
   const seeded = await page.evaluate(
-    (count, cmpCount) => {
+    (count, cmpCount, initialLang) => {
       const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
       const eligible = products.filter(
         (p) =>
@@ -100,6 +101,9 @@ async function openWishlistPage(browser, base, viewport, itemCount, opts = {}) {
       const compareChosen = eligible.slice(0, cmpCount).map((p) => p.id);
       localStorage.clear();
       sessionStorage.clear();
+      if (initialLang) {
+        localStorage.setItem("yl-lang", initialLang);
+      }
       if (chosen.length) {
         localStorage.setItem("yl-wishlist", JSON.stringify(chosen));
       }
@@ -109,7 +113,8 @@ async function openWishlistPage(browser, base, viewport, itemCount, opts = {}) {
       return { wishlist: chosen.length, compare: compareChosen.length };
     },
     itemCount,
-    compareCount
+    compareCount,
+    lang
   );
 
   if (itemCount > 0) {
@@ -129,6 +134,11 @@ async function openWishlistPage(browser, base, viewport, itemCount, opts = {}) {
 
   // Reload so main.js hydrates wishCache from localStorage, then open #wishDrawer.
   await page.reload({ waitUntil: "networkidle2", timeout: 45000 });
+  if (lang === "es") {
+    await page.waitForFunction(() => document.documentElement.getAttribute("lang") === "es", {
+      timeout: 15000
+    });
+  }
   if (compareCount > 0) {
     await page.waitForFunction(
       () => {
@@ -156,6 +166,7 @@ async function measureWishlist(page) {
   return page.evaluate(() => {
     const drawer = document.getElementById("wishDrawer");
     const head = drawer && drawer.querySelector(".wish-drawer-head");
+    const title = head && head.querySelector("h3");
     const body = drawer && drawer.querySelector(".wish-drawer-body");
     const foot = drawer && drawer.querySelector(".wish-drawer-foot");
     const closeBtn = document.getElementById("wishClose");
@@ -184,6 +195,8 @@ async function measureWishlist(page) {
       drawer: rect(drawer),
       drawerOverflowX: drawer ? drawer.scrollWidth - drawer.clientWidth : 0,
       head: rect(head),
+      title: rect(title),
+      titleText: title ? title.textContent.trim() : "",
       body: rect(body),
       foot: rect(foot),
       footHidden: foot ? foot.hidden : null,
@@ -647,6 +660,51 @@ async function run() {
         );
       }
       check(`${tag}: zero page errors`, pageErrors.length === 0, JSON.stringify(pageErrors));
+      await page.close();
+    }
+
+    // 8. Narrow 320x568 Spanish viewport keeps 44x44px close button with zero heading overlap
+    {
+      const tag = "320x568 [es]";
+      const page = await openWishlistPage(
+        browser,
+        base,
+        { width: 320, height: 568, deviceScaleFactor: 2, isMobile: true, hasTouch: true },
+        2,
+        { lang: "es" }
+      );
+      const m = await measureWishlist(page);
+      const headingOverlapsClose =
+        !!(m.title && m.closeBtn) &&
+        m.title.left < m.closeBtn.right - 0.5 &&
+        m.title.right > m.closeBtn.left + 0.5 &&
+        m.title.top < m.closeBtn.bottom - 0.5 &&
+        m.title.bottom > m.closeBtn.top + 0.5;
+      check(
+        `${tag}: Spanish drawer heading renders`,
+        m.titleText === "Guardado para más tarde",
+        JSON.stringify({ titleText: m.titleText })
+      );
+      check(
+        `${tag}: .wish-drawer-close keeps full 44x44px touch target (${m.closeBtn && m.closeBtn.w}x${m.closeBtn && m.closeBtn.h}px)`,
+        !!(m.closeBtn && m.closeBtn.w >= 44 && m.closeBtn.h >= 44),
+        JSON.stringify(m.closeBtn)
+      );
+      check(
+        `${tag}: heading and .wish-drawer-close do not overlap and maintain horizontal gap`,
+        !!(
+          m.title &&
+          m.closeBtn &&
+          !headingOverlapsClose &&
+          m.closeBtn.left >= m.title.right + 7 &&
+          m.closeBtn.right <= m.drawer.right + 1
+        ),
+        JSON.stringify({ title: m.title, close: m.closeBtn, drawer: m.drawer })
+      );
+      check(
+        `${tag}: zero horizontal overflow inside #wishDrawer (overflow=${m.drawerOverflowX}px)`,
+        m.drawerOverflowX <= 1
+      );
       await page.close();
     }
   } finally {

@@ -986,6 +986,15 @@ async function testMobileViewport(browser, base) {
     touch.ok,
     JSON.stringify(touch.results)
   );
+  const loyaltyTouch390 = await inspectTouchControls(page, ["#thankYouLoyaltyLink"], {
+    minHeight: 44,
+    minWidth: 44
+  });
+  check(
+    "[mobile 390x844] Check balance loyalty link has at least 44px touch target height",
+    loyaltyTouch390.ok,
+    JSON.stringify(loyaltyTouch390.results)
+  );
   await page.close();
 
   const se = await openPage(browser, base, {
@@ -1015,7 +1024,128 @@ async function testMobileViewport(browser, base) {
     seTouch.ok,
     JSON.stringify(seTouch.results)
   );
+  const loyaltyTouch375 = await inspectTouchControls(se.page, ["#thankYouLoyaltyLink"], {
+    minHeight: 44,
+    minWidth: 44
+  });
+  check(
+    "[mobile 375x667] Check balance loyalty link has at least 44px touch target height",
+    loyaltyTouch375.ok,
+    JSON.stringify(loyaltyTouch375.results)
+  );
   await se.page.close();
+
+  const landscapeCases = [
+    { name: "667x375", width: 667, height: 375 },
+    { name: "844x390", width: 844, height: 390 }
+  ];
+  const modes = [
+    { lang: "en", fulfillment: "pickup", ledeKey: "thankYou.ledePickup" },
+    { lang: "en", fulfillment: "ship", ledeKey: "thankYou.ledeShip" },
+    { lang: "es", fulfillment: "pickup", ledeKey: "thankYou.ledePickup" },
+    { lang: "es", fulfillment: "ship", ledeKey: "thankYou.ledeShip" }
+  ];
+  for (const vp of landscapeCases) {
+    for (const mode of modes) {
+      const label = `[mobile ${vp.name} ${mode.lang.toUpperCase()} ${mode.fulfillment}]`;
+      const res = await openPage(browser, base, {
+        mobile: vp,
+        lang: mode.lang === "es" ? "es" : "",
+        respond: () => ({
+          status: 200,
+          body: summary({ fulfillment: mode.fulfillment, amountTotalCents: 4200 })
+        })
+      });
+      await res.page.waitForFunction(
+        () =>
+          document.getElementById("thankYouTimeline") &&
+          !document.getElementById("thankYouTimeline").hidden
+      );
+      if (mode.lang === "es") {
+        await res.page.waitForFunction(
+          (want) => document.getElementById("thankYouLede").textContent.trim() === want,
+          { timeout: 30000 },
+          ES[mode.ledeKey]
+        );
+      }
+      const vpOverflow = await measureHorizontalOverflow(res.page);
+      check(
+        `${label} has zero viewport horizontal overflow`,
+        !vpOverflow.hasOverflow,
+        JSON.stringify(vpOverflow)
+      );
+      const timelineBox = await res.page.evaluate(() => {
+        const card = document.getElementById("thankYouCard");
+        const timeline = document.getElementById("thankYouTimeline");
+        const cardRect = card.getBoundingClientRect();
+        const timelineRect = timeline.getBoundingClientRect();
+        const cardStyle = window.getComputedStyle(card);
+        const padLeft = parseFloat(cardStyle.paddingLeft) || 0;
+        const padRight = parseFloat(cardStyle.paddingRight) || 0;
+        const cardInnerLeft = cardRect.left + padLeft;
+        const cardInnerRight = cardRect.right - padRight;
+        return {
+          timelineScrollWidth: timeline.scrollWidth,
+          timelineClientWidth: timeline.clientWidth,
+          cardScrollWidth: card.scrollWidth,
+          cardClientWidth: card.clientWidth,
+          timelineLeft: Math.round(timelineRect.left * 10) / 10,
+          cardInnerLeft: Math.round(cardInnerLeft * 10) / 10,
+          timelineRight: Math.round(timelineRect.right * 10) / 10,
+          cardInnerRight: Math.round(cardInnerRight * 10) / 10,
+          overflowsCard:
+            timeline.scrollWidth > timeline.clientWidth + 1 ||
+            card.scrollWidth > card.clientWidth + 1 ||
+            timelineRect.right > cardInnerRight + 1 ||
+            timelineRect.left < cardInnerLeft - 1
+        };
+      });
+      check(
+        `${label} #thankYouTimeline stays inside .thank-you-card with zero card overflow`,
+        !timelineBox.overflowsCard,
+        JSON.stringify(timelineBox)
+      );
+      const loyaltyTouch = await inspectTouchControls(res.page, ["#thankYouLoyaltyLink"], {
+        minHeight: 44,
+        minWidth: 44
+      });
+      check(
+        `${label} a#thankYouLoyaltyLink is at least 44px tall`,
+        loyaltyTouch.ok,
+        JSON.stringify(loyaltyTouch.results)
+      );
+      await res.page.close();
+    }
+  }
+
+  const narrow = await openPage(browser, base, {
+    mobile: { name: "mobile-320x568", width: 320, height: 568 },
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "ship", amountTotalCents: 4200 })
+    })
+  });
+  await narrow.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  const narrowOverflow = await measureHorizontalOverflow(narrow.page);
+  check(
+    "[mobile 320x568] loyalty row wraps cleanly with zero horizontal overflow",
+    !narrowOverflow.hasOverflow,
+    JSON.stringify(narrowOverflow)
+  );
+  const narrowLoyaltyTouch = await inspectTouchControls(narrow.page, ["#thankYouLoyaltyLink"], {
+    minHeight: 44,
+    minWidth: 44
+  });
+  check(
+    "[mobile 320x568] a#thankYouLoyaltyLink is at least 44px tall and fits viewport",
+    narrowLoyaltyTouch.ok,
+    JSON.stringify(narrowLoyaltyTouch.results)
+  );
+  await narrow.page.close();
 }
 
 async function testPrintMedia(browser, base) {

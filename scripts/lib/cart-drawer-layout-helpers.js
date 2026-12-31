@@ -3025,7 +3025,8 @@ async function testWorkshopTicketLineGeometry(browser, base) {
     { w: 1440, h: 900, thumbW: 60, gap: 14, label: "1440x900 desktop" },
     { w: 768, h: 1024, thumbW: 60, gap: 14, label: "768x1024 tablet" },
     { w: 390, h: 844, thumbW: 52, gap: 10, label: "390x844 mobile" },
-    { w: 320, h: 568, thumbW: 52, gap: 10, label: "320x568 narrow mobile" }
+    { w: 320, h: 568, thumbW: 52, gap: 10, label: "320x568 narrow mobile" },
+    { w: 667, h: 375, thumbW: 52, gap: 10, label: "667x375 landscape mobile" }
   ];
   for (const c of cases) {
     const tag = `workshop ticket geometry (${c.label})`;
@@ -3075,7 +3076,14 @@ async function testWorkshopTicketLineGeometry(browser, base) {
           name: "Sip, Sparkle & Create: A Yuletide Gathering",
           price: 60,
           image: "assets/img/logo.png",
-          qty: 2
+          qty: 3
+        });
+        window.YLCart.addItem({
+          id: "campfire-hand-salve",
+          name: "Campfire Hand Salve",
+          price: 18,
+          image: "assets/img/logo.png",
+          qty: 1
         });
         window.YLCart.open();
       });
@@ -3090,13 +3098,25 @@ async function testWorkshopTicketLineGeometry(browser, base) {
         const thumb = line.querySelector(".yl-cart-thumb");
         const details = line.querySelector(".yl-cart-details");
         const roster = line.querySelector(".yl-cart-roster");
-        if (!thumb || !details || !roster) {
-          return { missing: true, hasThumb: !!thumb, hasDetails: !!details, hasRoster: !!roster };
+        const summary = roster ? roster.querySelector("summary.yl-cart-roster-more-toggle") : null;
+        const nextLine = line.nextElementSibling;
+        const nextRemove = nextLine ? nextLine.querySelector(".yl-cart-remove") : null;
+        if (!thumb || !details || !roster || !summary || !nextRemove) {
+          return {
+            missing: true,
+            hasThumb: !!thumb,
+            hasDetails: !!details,
+            hasRoster: !!roster,
+            hasSummary: !!summary,
+            hasNextRemove: !!nextRemove
+          };
         }
         const lr = line.getBoundingClientRect();
         const tr = thumb.getBoundingClientRect();
         const dr = details.getBoundingClientRect();
         const rr = roster.getBoundingClientRect();
+        const sr = summary.getBoundingClientRect();
+        const nrr = nextRemove.getBoundingClientRect();
         const round1 = (v) => Math.round(v * 10) / 10;
         return {
           lineWidth: round1(lr.width),
@@ -3109,11 +3129,20 @@ async function testWorkshopTicketLineGeometry(browser, base) {
           detailsBottom: round1(dr.bottom),
           detailsWidth: round1(dr.width),
           rosterTop: round1(rr.top),
-          rosterWidth: round1(rr.width)
+          rosterWidth: round1(rr.width),
+          summaryWidth: round1(sr.width),
+          summaryHeight: round1(sr.height),
+          nextRemoveWidth: round1(nrr.width),
+          nextRemoveHeight: round1(nrr.height),
+          collapsedGap: round1(nrr.top - sr.bottom)
         };
       });
       if (m.missing) {
-        check(`${tag}: ticket line, thumb, details, and roster exist`, false, JSON.stringify(m));
+        check(
+          `${tag}: ticket line, thumb, details, roster, more-toggle, and next remove button exist`,
+          false,
+          JSON.stringify(m)
+        );
       } else {
         check(
           `${tag}: thumbnail keeps ${c.thumbW}px width (${m.thumbWidth}px)`,
@@ -3137,6 +3166,74 @@ async function testWorkshopTicketLineGeometry(browser, base) {
           m.rosterTop >= m.detailsBottom - 1 && Math.abs(m.rosterWidth - m.lineWidth) <= 2,
           JSON.stringify(m)
         );
+        check(
+          `${tag}: collapsed more-toggle (${m.summaryWidth}x${m.summaryHeight}px) and next remove (${m.nextRemoveWidth}x${m.nextRemoveHeight}px) stay >= 44x44px`,
+          m.summaryWidth >= 44 &&
+            m.summaryHeight >= 44 &&
+            m.nextRemoveWidth >= 44 &&
+            m.nextRemoveHeight >= 44,
+          JSON.stringify(m)
+        );
+        check(
+          `${tag}: collapsed more-toggle clears next line remove button by >= 8px (${m.collapsedGap}px)`,
+          m.collapsedGap >= 8,
+          JSON.stringify(m)
+        );
+        await page.evaluate(() => {
+          const toggle = document.querySelector(
+            "#yl-cart-items .yl-cart-line--ticket summary.yl-cart-roster-more-toggle"
+          );
+          if (toggle) toggle.click();
+        });
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        );
+        const exp = await page.evaluate(() => {
+          const line = document.querySelector("#yl-cart-items .yl-cart-line--ticket");
+          const detailsEl = line ? line.querySelector("details.yl-cart-roster-more") : null;
+          const inputs = line
+            ? line.querySelectorAll('input[data-cart-action="attendee-allergies"]')
+            : [];
+          const lastAllergy = inputs.length ? inputs[inputs.length - 1] : null;
+          const nextLine = line ? line.nextElementSibling : null;
+          const nextRemove = nextLine ? nextLine.querySelector(".yl-cart-remove") : null;
+          if (!detailsEl || !detailsEl.open || !lastAllergy || !nextRemove) {
+            return {
+              missing: true,
+              open: !!(detailsEl && detailsEl.open),
+              allergyCount: inputs.length,
+              hasNextRemove: !!nextRemove
+            };
+          }
+          const ar = lastAllergy.getBoundingClientRect();
+          const nrr = nextRemove.getBoundingClientRect();
+          const round1 = (v) => Math.round(v * 10) / 10;
+          return {
+            allergyWidth: round1(ar.width),
+            allergyHeight: round1(ar.height),
+            nextRemoveWidth: round1(nrr.width),
+            nextRemoveHeight: round1(nrr.height),
+            expandedGap: round1(nrr.top - ar.bottom)
+          };
+        });
+        if (exp.missing) {
+          check(
+            `${tag}: expanded roster last seat allergy input and next remove button exist`,
+            false,
+            JSON.stringify(exp)
+          );
+        } else {
+          check(
+            `${tag}: expanded next remove (${exp.nextRemoveWidth}x${exp.nextRemoveHeight}px) stays >= 44x44px`,
+            exp.nextRemoveWidth >= 44 && exp.nextRemoveHeight >= 44,
+            JSON.stringify(exp)
+          );
+          check(
+            `${tag}: expanded last seat allergy input clears next line remove button by >= 8px (${exp.expandedGap}px)`,
+            exp.expandedGap >= 8,
+            JSON.stringify(exp)
+          );
+        }
       }
     } finally {
       await closePageAndContext(page);

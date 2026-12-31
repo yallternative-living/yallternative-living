@@ -506,7 +506,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.thank-you-timeline .timeline-text {
+  min-width: 0;
 }
 .thank-you-timeline .timeline-marker {
   width: 30px;
@@ -545,7 +549,7 @@
   display: block;
 }
 .thank-you-timeline .timeline-line {
-  flex: 1 1 auto;
+  flex: 1 1 12px;
   height: 2px;
   background: var(--hide);
   margin: 0 6px;
@@ -582,7 +586,8 @@
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
-  .thank-you-home-link {
+  .thank-you-home-link,
+  .thank-you-loyalty-link {
     display: inline-flex;
     align-items: center;
     justify-content: center;

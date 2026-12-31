@@ -479,13 +479,16 @@ drops, by reason:
   every run recorded above is `--provider mock`. What a real model actually
   proposes, and therefore the true drop rate, is unmeasured. The filters are
   proved; the model's taste is not.
-- **The workflow has never executed.** `.github/workflows/search-enrich.yml` is
-  unverified in CI: the `queue: max` concurrency, the rebase-and-retry push
-  (originally designed when the retired `i18n-bot` also fired on `products.json`
-  pushes; `i18n-bot.yml` was retired on 2026-10-23), and whether a bot push
-  triggers downstream deploys (Cloudflare Workers static assets are now deployed
-  explicitly via `npm run deploy` or `.github/workflows/cms-publish.yml`) are all first-run questions. Run it
-  once with `dry_run: true` and read the artifact before trusting it.
+- **Downstream deploy coordination.** `.github/workflows/search-enrich.yml`
+  checks `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` after pushing a
+  non-dry-run enrichment commit to `main`, runs
+  `node scripts/deploy-site.js --build-only`, and deploys `yallternative-site`
+  via `cloudflare/wrangler-action` (skipping cleanly with a warning if secrets
+  are absent). Regular post-QA pushes to `main` are deployed by
+  `.github/workflows/deploy.yml` (which skips bot pushes from
+  `cms-publish.yml` and `search-enrich.yml` so they do not double-deploy), and
+  `dry_run: true` remains available to inspect the workflow artifact without
+  pushing or deploying.
 - **Search quality is not gated.** Nothing fails if the bot writes twelve words
   nobody would ever type. The gate is that it writes nothing dangerous.
 
@@ -639,7 +642,9 @@ at run time, never hard-coded, so changing it in the CMS changes it here.
 
 | Name                 | Kind     | Default                                | What it does                                                                                                                                                       |
 | -------------------- | -------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GEMINI_API_KEY`     | secret   | none                                   | The second pass. Absent, the run is deterministic-only and says so.                                                                                                |
+| `LLM_PROVIDER`       | env      | `vertex` (in workflow)                 | Active second-pass provider in `.github/workflows/claims-review.yml` (`vertex` primary; set `gemini` to fall back to `GEMINI_API_KEY`).                            |
+| `VERTEX_API_KEY`     | secret   | none                                   | Primary second-pass secret for `LLM_PROVIDER: vertex`. Absent (with no fallback), the run is deterministic-only and says so.                                       |
+| `GEMINI_API_KEY`     | secret   | none                                   | Fallback second-pass secret when `LLM_PROVIDER=gemini`. Absent, the run is deterministic-only and says so.                                                         |
 | `CLAIMS_MODELS`      | env/var  | `gemini-3.8-flash,gemini-flash-latest` | Pinned id first, rolling alias last. Re-pinning is this one line.                                                                                                  |
 | `CLAIMS_MAX_CALLS`   | env      | `6`                                    | One call plus the shared client's retries.                                                                                                                         |
 | `COPY_CLAIMS_TABLE`  | env      | none                                   | Path to a JSON overlay for the word lists.                                                                                                                         |
@@ -706,8 +711,11 @@ green in a clean worktree at HEAD with these files added.
 ## What this one does NOT do
 
 - **It never edits her copy, and it never blocks a deploy.** Deploys do not
-  wait on this workflow, the workflow never pushes, and the review step is
-  `|| true`.
+  wait on this workflow and the workflow never pushes. In
+  `.github/workflows/claims-review.yml`, exit codes `0` and `1` are normal
+  review outcomes, while any other unexpected exit code or a missing
+  `$SUMMARY_JSON` fails the step non-zero so real CLI or runtime errors surface
+  instead of silently reporting zero findings.
 - **It does not re-audit the catalogue.** Only what changed. The standing
   compliance review is a document, not a bot, and the pending decisions are
   hers.
@@ -1295,6 +1303,8 @@ English.
    `github-actions[bot]`.
 6. **Verify the deploy actually served that commit** (historically this was a
    Netlify webhook check; on Cloudflare Workers with Static Assets, deploys are
-   run explicitly by `scripts/deploy-site.js` or `cms-publish.yml` and verified
-   against `https://yallternativeliving.com/_version.txt`).
+   run by `.github/workflows/deploy.yml` after `QA checks` passes on `main`,
+   `.github/workflows/cms-publish.yml`, `.github/workflows/search-enrich.yml`,
+   or locally via `scripts/deploy-site.js`, and verified against
+   `https://yallternativeliving.com/_version.txt`).
 7. Only after step 6 should anyone treat the pipeline as unattended.

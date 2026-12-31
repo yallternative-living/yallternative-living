@@ -123,7 +123,9 @@ const liveChecks = [
   ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity],
   ["Checkout module attribution parity", docParity.checkCheckoutModuleAttributionParity],
   ["Lazy-module frontend docs parity", docParity.checkLazyModuleDocsParity],
-  ["Test and CI runner docs parity", docParity.checkTestAndCiRunnerDocsParity]
+  ["Test and CI runner docs parity", docParity.checkTestAndCiRunnerDocsParity],
+  ["Guides contract parity", docParity.checkGuidesContractParity],
+  ["Deploy and CI docs parity", docParity.checkDeployAndCiDocsParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -1468,12 +1470,22 @@ test("detects undocumented and stale exports in gift-card-deliveries.js vs worke
   });
 });
 
-test("detects refund, async-hold, and cart-recovery drift in docs/STATE-LAYER.md", () => {
+test("detects refund, async-hold, cart-recovery, and hosted-recovery drift in docs/STATE-LAYER.md", () => {
   const seedStateLayerFixture = (dir) => {
     copyRel(dir, "docs/STATE-LAYER.md");
     copyRel(dir, "workers/routes/stripe-webhook.js");
     copyRel(dir, "workers/routes/retention-emails.js");
+    copyRel(dir, "workers/checkout.js");
   };
+
+  // Positive control: clean fixture passes
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.strictEqual(c.oks.length, 1);
+  });
 
   // 1) Reintroduced retired min(applied, refunded) claim
   withTempDir((dir) => {
@@ -1573,6 +1585,120 @@ test("detects refund, async-hold, and cart-recovery drift in docs/STATE-LAYER.md
           f.includes("docs/STATE-LAYER.md")
       ),
       "failure must name retention-emails.js, fallback URL, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 5) Reintroduced false allow_promotion_codes claim in docs/STATE-LAYER.md
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const before = fs.readFileSync(docPath, "utf8");
+    const mutated = before.replace(
+      "`workers/checkout.js` never sends `allow_promotion_codes`",
+      "`allow_promotion_codes` stays on the hosted page"
+    );
+    assert.notStrictEqual(mutated, before, "allow_promotion_codes mutator must modify doc");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for stale allow_promotion_codes claim");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes("allow_promotion_codes") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name workers/checkout.js, allow_promotion_codes, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 6) Stale 6-condition hosted recovery count and omitted allowHostedRecovery conditions
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const before = fs.readFileSync(docPath, "utf8");
+    const mutated = before
+      .replace("all 9 `allowHostedRecovery` conditions", "all six conditions")
+      .replace("allPromoMetas.length === 0", "removedPromoCheck")
+      .replace("!appliedGiftCardCouponId", "removedGiftCardCouponCheck")
+      .replace("activeGiftCardRedemptions.length === 0", "removedGiftCardRedemptionCheck");
+    assert.notStrictEqual(mutated, before, "allowHostedRecovery mutator must modify doc");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length >= 4, "expected failures for stale count and 3 omitted conditions");
+    for (const token of [
+      "all six conditions",
+      "allPromoMetas.length === 0",
+      "!appliedGiftCardCouponId",
+      "activeGiftCardRedemptions.length === 0"
+    ]) {
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("workers/checkout.js") &&
+            f.includes(token) &&
+            f.includes("docs/STATE-LAYER.md")
+        ),
+        `failure must name workers/checkout.js, ${token}, and docs/STATE-LAYER.md: ${c.fails.join("; ")}`
+      );
+    }
+  });
+
+  // 7) Non-vacuous source extraction guards for workers/checkout.js
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const checkoutFile = path.join(dir, "workers/checkout.js");
+    const before = fs.readFileSync(checkoutFile, "utf8");
+    const mutated = before.replace("const allowHostedRecovery =", "const removedRecoveryGuard =");
+    assert.notStrictEqual(mutated, before, "vacuous allowHostedRecovery mutator must modify file");
+    fs.writeFileSync(checkoutFile, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when allowHostedRecovery is missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes("allowHostedRecovery") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "vacuous failure must name workers/checkout.js, allowHostedRecovery, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const checkoutFile = path.join(dir, "workers/checkout.js");
+    const before = fs.readFileSync(checkoutFile, "utf8");
+    const mutated = before.replace(
+      'params.append("after_expiration[recovery][enabled]", "true");',
+      'params.append("after_expiration[recovery][enabled]", "true");\n        params.append("allow_promotion_codes", "true");'
+    );
+    assert.notStrictEqual(mutated, before, "vacuous promo-code mutator must modify file");
+    fs.writeFileSync(checkoutFile, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when allow_promotion_codes is added to source");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes("allow_promotion_codes") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name workers/checkout.js, allow_promotion_codes, and docs/STATE-LAYER.md: " +
         c.fails.join("; ")
     );
   });
@@ -3045,6 +3171,8 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     "workers/routes/restock.js",
     "workers/routes/analytics.js",
     "workers/routes/stripe-webhook.js",
+    "workers/routes/health.js",
+    "workers/routes/review-helpfulness.js",
     "workers/README.md",
     "workers/state/README.md",
     "docs/STATE-LAYER.md",
@@ -3120,8 +3248,45 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     {
       name: "stale 2-route / 1-table order history in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) => s.replace("All 5 routes answer `503`", "Both routes answer 503"),
+      mutate: (s) => s.replace("All 7 routes answer `503`", "Both routes answer 503"),
       expectedTokens: ["workers/routes/orders.js", "workers/README.md"]
+    },
+    {
+      name: "stale All 5 routes and omitted receipt-totals/restock-cancel 404 gate in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "All 7 routes answer `503` when `STATE_DB` or\n`MAGIC_LINK_SECRET` is missing. Five routes (`request-link`, `GET /api/orders`,\n`email-preferences`, `receipt-totals`, and `restock-cancel`) answer `404`",
+          "All 5 routes answer `503` when `STATE_DB` or\n`MAGIC_LINK_SECRET` is missing. `request-link`, `GET /api/orders`, and\n`email-preferences` answer `404`"
+        ),
+      expectedTokens: [
+        "workers/routes/orders.js",
+        "workers/README.md",
+        "receipt-totals",
+        "restock-cancel"
+      ]
+    },
+    {
+      name: "omitted schema v28 orders columns in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(/amount_subtotal/g, "removed_subtotal").replace(/order_note/g, "removed_note"),
+      expectedTokens: ["workers/schema.sql", "workers/README.md", "amount_subtotal", "order_note"]
+    },
+    {
+      name: "stale six routes and omitted restock-cancel in docs/STATE-LAYER.md section 4.10",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "— and seven routes (`POST /api/orders/request-link`,\n`POST /api/orders/request-code`, `POST /api/orders/verify-code`,\n`GET /api/orders`, `POST /api/orders/receipt-totals`,\n`POST /api/orders/email-preferences`, and `POST /api/orders/restock-cancel` in",
+          "— and six routes (`POST /api/orders/request-link`,\n`POST /api/orders/request-code`, `POST /api/orders/verify-code`,\n`GET /api/orders`, `POST /api/orders/receipt-totals`, and\n`POST /api/orders/email-preferences` in"
+        ),
+      expectedTokens: [
+        "workers/routes/orders.js",
+        "docs/STATE-LAYER.md",
+        "six routes",
+        "/api/orders/restock-cancel"
+      ]
     },
     {
       name: "omitted order_auth_codes in docs/STATE-LAYER.md section 4.10",
@@ -3217,6 +3382,46 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
         "workers/routes/restock.js",
         "workers/README.md",
         "restock-<product id>-<hash>"
+      ]
+    },
+    {
+      name: "stale SELECT 1 on GET/HEAD /api/health in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          '| `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |',
+          "| `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT 1` on `STATE_DB`, DO binding check, Turnstile flag; `no-store`) |"
+        ),
+      expectedTokens: ["workers/routes/health.js", "workers/README.md", "SELECT 1", "schema_behind"]
+    },
+    {
+      name: "stale 8 daily maintenance sweeps in Owner Alerts table of workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "the 9 daily maintenance sweeps gated by `retention-sweeps`",
+          "the 8 daily maintenance sweeps gated by `retention-sweeps`"
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "9 daily maintenance sweeps"]
+    },
+    {
+      name: "omitted purgePastWorkshopAttendeePii in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace("purgePastWorkshopAttendeePii", "removedWorkshopSweep"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "purgePastWorkshopAttendeePii"]
+    },
+    {
+      name: "omitted REVIEW_VOTE_SALT in Optional secrets of workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "npx wrangler secret put REVIEW_VOTE_SALT              # optional -- salts anonymized voter hashes in /api/reviews/helpfulness (falls back to MAGIC_LINK_SECRET when unset)\n",
+          ""
+        ),
+      expectedTokens: [
+        "workers/routes/review-helpfulness.js",
+        "workers/README.md",
+        "REVIEW_VOTE_SALT"
       ]
     }
   ];
@@ -3319,6 +3524,41 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
           "analytics: UMAMI_WEBSITE_ID is not set"
         ),
       expectedToken: "workers/routes/stripe-webhook.js"
+    },
+    {
+      name: "missing schema_behind check in workers/routes/health.js",
+      file: "workers/routes/health.js",
+      mutate: (s) => s.replace(/"schema_behind"/g, '"legacy_ok"'),
+      expectedToken: "workers/routes/health.js"
+    },
+    {
+      name: "missing handleOrdersRestockCancel handler in workers/routes/orders.js",
+      file: "workers/routes/orders.js",
+      mutate: (s) =>
+        s.replace(
+          "export async function handleOrdersRestockCancel",
+          "export async function removedRestockCancel"
+        ),
+      expectedToken: "workers/routes/orders.js"
+    },
+    {
+      name: "missing v28 amount_subtotal column in workers/schema.sql",
+      file: "workers/schema.sql",
+      mutate: (s) => s.replace("amount_subtotal   INTEGER,", ""),
+      expectedToken: "workers/schema.sql"
+    },
+    {
+      name: "missing purgePastWorkshopAttendeePii in workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (s) => s.replace(/purgePastWorkshopAttendeePii/g, "removedWorkshopPurge"),
+      expectedToken: "workers/checkout.js"
+    },
+    {
+      name: "missing REVIEW_VOTE_SALT fallback in workers/routes/review-helpfulness.js",
+      file: "workers/routes/review-helpfulness.js",
+      mutate: (s) =>
+        s.replace("env.REVIEW_VOTE_SALT || env.MAGIC_LINK_SECRET", "env.MAGIC_LINK_SECRET"),
+      expectedToken: "workers/routes/review-helpfulness.js"
     }
   ];
 
@@ -4455,8 +4695,8 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
         "`assets/js/shop-tools.js` (the quiz and the box builder"
       )
       .replace(
-        "Across `scripts/*.browser.test.js`, 14 `*.browser.test.js` suites",
-        "Every other browser suite here drives Puppeteer. 14 `*.browser.test.js` suites"
+        "Across `scripts/*.browser.test.js`, 16 `*.browser.test.js` suites",
+        "Every other browser suite here drives Puppeteer. 16 `*.browser.test.js` suites"
       );
     assert.notStrictEqual(mutated, src, "AGENTS.md mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");
@@ -5191,7 +5431,7 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
     const file = path.join(dir, "AGENTS.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "Across `scripts/*.browser.test.js`, 14 `*.browser.test.js` suites require `playwright` directly",
+      "Across `scripts/*.browser.test.js`, 16 `*.browser.test.js` suites require `playwright` directly",
       "Across `scripts/*.browser.test.js`, twelve `*.browser.test.js` suites require `playwright` directly"
     );
     assert.notStrictEqual(mutated, src, "AGENTS.md Playwright count mutator must apply");
@@ -5310,7 +5550,520 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 37 parity checks and exits 0", () => {
+test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts and vacuous extractions", () => {
+  // 1) Live repository passes cleanly
+  const live = makeCollector();
+  docParity.checkGuidesContractParity(ROOT, live);
+  assert.strictEqual(
+    live.fails.length,
+    0,
+    "expected live repo checkGuidesContractParity to pass: " + live.fails.join("; ")
+  );
+  assert.strictEqual(live.oks.length, 1, "expected 1 ok from checkGuidesContractParity");
+  assert.ok(
+    live.oks[0].includes("Guides contract parity"),
+    "expected Guides contract parity ok label: " + live.oks[0]
+  );
+
+  const fixtureFiles = [
+    "docs/ANALYTICS.md",
+    "docs/DEVELOPMENT.md",
+    "docs/EDITING-GUIDE.md",
+    "admin/config.yml",
+    "site-worker/index.js",
+    "scripts/lib/analytics-proxy.js",
+    "workers/routes/analytics.js",
+    "package.json",
+    "index.html",
+    "assets/js/main.js",
+    "workers/state/orders.js",
+    "assets/js/orders.js",
+    "_redirects"
+  ];
+
+  function seedGuidesFixture(dir) {
+    fixtureFiles.forEach((rel) => {
+      writeRel(dir, rel, fs.readFileSync(path.join(ROOT, rel), "utf8"));
+    });
+  }
+
+  // 2) Negative drift fixtures for all 8 contracts
+  const driftCases = [
+    {
+      name: "Contract 1: ANALYTICS.md claims umamiWebsiteId is editable in /admin -> Site Settings",
+      file: "docs/ANALYTICS.md",
+      mutate: (s) =>
+        s.replace(
+          /the repository configuration \([\s\S]*?Site Settings UI\)/,
+          "the CMS (`/admin` → Site Settings → `umamiWebsiteId`)"
+        ),
+      expectedTokens: ["admin/config.yml", "docs/ANALYTICS.md", "umamiWebsiteId"]
+    },
+    {
+      name: "Contract 2: ANALYTICS.md claims 24-hour disk-cache TTL",
+      file: "docs/ANALYTICS.md",
+      mutate: (s) => s.replace("1-hour (`max-age=3600`)", "24-hour"),
+      expectedTokens: ["site-worker/index.js", "docs/ANALYTICS.md", "24-hour disk-cache"]
+    },
+    {
+      name: "Contract 3: ANALYTICS.md omits workers/routes/analytics.js in Umami host migration",
+      file: "docs/ANALYTICS.md",
+      mutate: (s) =>
+        s.replace(
+          /then update all \*\*three\*\* files:[\s\S]*?events\),/,
+          "then update **both** `UMAMI_SEND_ORIGIN`/`UMAMI_SEND_URL` in `scripts/lib/analytics-proxy.js` and `site-worker/index.js`,"
+        ),
+      expectedTokens: ["workers/routes/analytics.js", "docs/ANALYTICS.md", "update **both**"]
+    },
+    {
+      name: "Contract 4: DEVELOPMENT.md omits site-worker/ and site-worker/**/*.js from lint/format scope",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s
+          .replace("admin/, site-worker/, workers/", "admin/, workers/")
+          .replace(
+            "`admin/**/*.js`, `site-worker/**/*.js`, `workers/**/*.js`",
+            "`admin/**/*.js`, `workers/**/*.js`"
+          ),
+      expectedTokens: ["package.json", "docs/DEVELOPMENT.md", "site-worker"]
+    },
+    {
+      name: "Contract 5: DEVELOPMENT.md header nav boilerplate labels about.html as Our Story",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          '<li><a href="about.html">About</a></li>',
+          '<li><a href="about.html">Our Story</a></li>'
+        ),
+      expectedTokens: ["index.html", "docs/DEVELOPMENT.md", "Our Story"]
+    },
+    {
+      name: "Contract 6: DEVELOPMENT.md claims product cards render Etsy listing links",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "and does not render a secondary Etsy listing link",
+          'plus a small secondary **"or view the listing on Etsy ↗"** link'
+        ),
+      expectedTokens: ["assets/js/main.js", "docs/DEVELOPMENT.md", "or view the listing on Etsy"]
+    },
+    {
+      name: "Contract 7: DEVELOPMENT.md claims Reorder skips custom boxes and gift sets",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          /Alongside standard products, Reorder reconstructs[\s\S]*?and the page says so\./,
+          "Gift cards, build-your-own boxes and gift sets with per-member choices are listed but not re-added; sold-out options are skipped and the page says so."
+        ),
+      expectedTokens: ["workers/state/orders.js", "assets/js/orders.js", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "Contract 8: EDITING-GUIDE.md claims Your Orders switch hides links on order-status page",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (s) =>
+        s.replace(
+          "off hides the links to it in the footer and on the thank-you page,",
+          "off hides the links to it in the footer, on the thank-you page and on the order-status page,"
+        ),
+      expectedTokens: ["_redirects", "docs/EDITING-GUIDE.md", "order-status page"]
+    }
+  ];
+
+  driftCases.forEach(({ name, file, mutate, expectedTokens }) => {
+    withTempDir((dir) => {
+      seedGuidesFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `drift mutator for "${name}" must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkGuidesContractParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for "${name}"`);
+      assert.strictEqual(c.oks.length, 0, `drifted fixture for "${name}" must not emit ok`);
+      const joined = c.fails.join(" | ");
+      expectedTokens.forEach((tok) => {
+        assert.ok(
+          joined.includes(tok),
+          `failure for "${name}" must mention "${tok}", got: ${joined}`
+        );
+      });
+    });
+  });
+
+  // 3) Vacuous-extraction guards for all 8 source contracts
+  const vacuousCases = [
+    {
+      name: "Vacuous 1: admin/config.yml missing hidden umamiWebsiteId",
+      file: "admin/config.yml",
+      mutate: () => "collections: []\n",
+      expectedToken: "admin/config.yml"
+    },
+    {
+      name: "Vacuous 2: site-worker/index.js missing cacheTtl / max-age",
+      file: "site-worker/index.js",
+      mutate: (s) => s.replace("cacheTtl: 3600", "/* removed */"),
+      expectedToken: "site-worker/index.js"
+    },
+    {
+      name: "Vacuous 3: workers/routes/analytics.js missing UMAMI_SEND_URL",
+      file: "workers/routes/analytics.js",
+      mutate: () => "export const ORDER_PAID_EVENT = 'Order Paid';\n",
+      expectedToken: "workers/routes/analytics.js"
+    },
+    {
+      name: "Vacuous 4: package.json missing site-worker in lint/format scripts",
+      file: "package.json",
+      mutate: (s) => {
+        const pkg = JSON.parse(s);
+        pkg.scripts.lint = "eslint scripts";
+        return JSON.stringify(pkg, null, 2);
+      },
+      expectedToken: "package.json"
+    },
+    {
+      name: "Vacuous 5: index.html missing #navLinks about.html link",
+      file: "index.html",
+      mutate: () => "<html><body></body></html>\n",
+      expectedToken: "index.html"
+    },
+    {
+      name: "Vacuous 6: assets/js/main.js missing addToCartHTML / cardHTML",
+      file: "assets/js/main.js",
+      mutate: () => "/* refactored */\n",
+      expectedToken: "assets/js/main.js"
+    },
+    {
+      name: "Vacuous 7a: workers/state/orders.js missing REORDERABLE_KINDS",
+      file: "workers/state/orders.js",
+      mutate: () => "export const MAX_ORDERS_LISTED = 25;\n",
+      expectedToken: "workers/state/orders.js"
+    },
+    {
+      name: "Vacuous 7b: assets/js/orders.js missing cartLinesFor kit rebuilders",
+      file: "assets/js/orders.js",
+      mutate: () => "/* refactored */\n",
+      expectedToken: "assets/js/orders.js"
+    },
+    {
+      name: "Vacuous 8: _redirects missing /order-status 301 rules",
+      file: "_redirects",
+      mutate: () => "/ /index.html 200\n",
+      expectedToken: "_redirects"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedGuidesFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for "${name}" must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkGuidesContractParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for "${name}"`);
+      assert.strictEqual(c.oks.length, 0, `vacuous extraction for "${name}" must not emit ok`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `vacuous failure for "${name}" must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift and vacuous extraction", () => {
+  function seedDeployCiDocsFixture(dir) {
+    [
+      ".github/workflows/deploy.yml",
+      ".github/workflows/claims-review.yml",
+      ".github/workflows/search-enrich.yml",
+      ".github/workflows/daily-build-hook.yml",
+      "scripts/run-unit-tests.js",
+      "workers/README.md",
+      "docs/SETUP-GUIDE.md",
+      "TEST_INFRA.md",
+      "AGENTS.md",
+      "docs/TODO.md"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(
+      c.oks.some((o) => o.includes("Deploy and CI docs parity")),
+      "expected passing assertion"
+    );
+  });
+
+  // Drift 1 (workers/README.md claims Workers Builds is configured, omits deploy.yml, dismisses wrangler-action)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(/\.github\/workflows\/deploy\.yml/g, "manual-only")
+      .replace(
+        "### Option A, Cloudflare Workers Builds (dashboard-only optional alternative)",
+        "### Option A, Cloudflare Workers Builds (dashboard-only, open beta), **this is the configured path**"
+      )
+      .replace(
+        "or use Option B (`npm run deploy:worker`)",
+        "(a third option, not written up here, overkill for a single small Worker) or use Option B (`npm run deploy:worker`)"
+      );
+    assert.notStrictEqual(mutated, src, "workers/README.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/deploy.yml") &&
+          f.includes("workers/README.md") &&
+          f.includes("configured path")
+      ),
+      "expected workers/README.md configured path drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/deploy.yml") &&
+          f.includes("workers/README.md") &&
+          f.includes("overkill")
+      ),
+      "expected workers/README.md wrangler-action dismissal failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 2 (docs/SETUP-GUIDE.md Step 2E omits .github/workflows/deploy.yml)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "docs/SETUP-GUIDE.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(".github/workflows/deploy.yml", ".github/workflows/removed.yml");
+    assert.notStrictEqual(mutated, src, "docs/SETUP-GUIDE.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes(".github/workflows/deploy.yml") && f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "expected docs/SETUP-GUIDE.md deploy.yml drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3 (TEST_INFRA.md reintroduces search-enrich never-executed claim & omits deploy.yml/search-enrich.yml in step 6)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace("- **Downstream deploy coordination.**", "- **The workflow has never executed.**")
+      .replace(
+        "run by `.github/workflows/deploy.yml` after `QA checks` passes on `main`,\n   `.github/workflows/cms-publish.yml`, `.github/workflows/search-enrich.yml`,",
+        "run explicitly by `cms-publish.yml`,"
+      );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md search-enrich/deploy mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/search-enrich.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("never executed")
+      ),
+      "expected TEST_INFRA.md never-executed drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/deploy.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("deploy.yml")
+      ),
+      "expected TEST_INFRA.md final deploy verification drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 4 (TEST_INFRA.md claims-review omits VERTEX_API_KEY/SUMMARY_JSON and reintroduces || true)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(/VERTEX_API_KEY/g, "LEGACY_API_KEY")
+      .replace(/\$SUMMARY_JSON/g, "missing-summary")
+      .replace(
+        "In\n  `.github/workflows/claims-review.yml`, exit codes `0` and `1` are normal",
+        "and the review step is `|| true`. Exit codes `0` and `1` are normal"
+      );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md claims-review mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/claims-review.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("VERTEX_API_KEY")
+      ),
+      "expected TEST_INFRA.md VERTEX_API_KEY drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/claims-review.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("|| true")
+      ),
+      "expected TEST_INFRA.md || true drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/claims-review.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("$SUMMARY_JSON")
+      ),
+      "expected TEST_INFRA.md $SUMMARY_JSON drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 5 (AGENTS.md Step 11 reverts to isolated express-checkout.test.js and omits HEAVY_FIRST)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "AGENTS.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "scheduling `express-checkout.test.js` and `build-site-data.test.js` in the parallel `HEAVY_FIRST` pool",
+      "plus isolated `express-checkout.test.js` and `build-site-data.test.js`"
+    );
+    assert.notStrictEqual(mutated, src, "AGENTS.md HEAVY_FIRST mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/run-unit-tests.js") &&
+          f.includes("AGENTS.md") &&
+          f.includes("HEAVY_FIRST")
+      ),
+      "expected AGENTS.md HEAVY_FIRST drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/run-unit-tests.js") &&
+          f.includes("AGENTS.md") &&
+          f.includes("isolated express-checkout.test.js")
+      ),
+      "expected AGENTS.md isolated express-checkout.test.js drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 6 (docs/TODO.md reverts Event Rollover Deploy (Dormant) to Event Rollover Build Hook (Dormant))
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "docs/TODO.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "Event Rollover Deploy (Dormant)",
+      "Event Rollover Build Hook (Dormant)"
+    );
+    assert.notStrictEqual(mutated, src, "docs/TODO.md workflow name mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/daily-build-hook.yml") &&
+          f.includes("docs/TODO.md") &&
+          f.includes("Event Rollover Deploy (Dormant)")
+      ),
+      "expected docs/TODO.md workflow name drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 1: .github/workflows/deploy.yml emptied
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/deploy.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/deploy.yml")),
+      "expected vacuous deploy.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 2: .github/workflows/claims-review.yml emptied
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/claims-review.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/claims-review.yml")),
+      "expected vacuous claims-review.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 3: .github/workflows/search-enrich.yml emptied
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/search-enrich.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/search-enrich.yml")),
+      "expected vacuous search-enrich.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 4: .github/workflows/daily-build-hook.yml missing name
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/daily-build-hook.yml", "on:\n  workflow_dispatch:\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/daily-build-hook.yml")),
+      "expected vacuous daily-build-hook.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 5: scripts/run-unit-tests.js missing FIXED_GATES/HEAVY_FIRST
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, "scripts/run-unit-tests.js", "/* refactored without pools */\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("scripts/run-unit-tests.js") && f.includes("HEAVY_FIRST")),
+      "expected vacuous run-unit-tests.js failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 39 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -5355,7 +6108,9 @@ test("node scripts/qa-check.js --hygiene-only runs all 37 parity checks and exit
       res.stdout.includes("Frontend module and test stack parity") &&
       res.stdout.includes("Checkout module attribution parity") &&
       res.stdout.includes("Lazy-module frontend docs parity") &&
-      res.stdout.includes("Test and CI runner docs parity"),
+      res.stdout.includes("Test and CI runner docs parity") &&
+      res.stdout.includes("Guides contract parity") &&
+      res.stdout.includes("Deploy and CI docs parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

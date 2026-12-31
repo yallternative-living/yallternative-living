@@ -554,12 +554,15 @@ section {
      past the viewport), Portuguese and Spanish 379/385px, and the PDP
      "add all" and custom-box buttons lost 17-25px of label -- price digits
      included -- with no ellipsis to say so (audit 2026-09-04). 480px covers
-     every phone width the site serves; `max-width: 100%` keeps a wrapped
-     label inside its column rather than merely inside its own box. */
-  @media (max-width: 480px) {
+     every phone width the site serves; `(max-height: 500px)` and `(pointer: coarse)`
+     extend the same wrapping to landscape phones and touch viewports;
+     `max-width: 100%` keeps a wrapped label inside its column rather than merely
+     inside its own box. */
+  @media (max-width: 480px), (max-height: 500px), (pointer: coarse) {
     white-space: normal;
     text-wrap: balance;
     text-align: center; /* flex centres the text block; this centres its lines */
+    line-height: 1.25;
     max-width: 100%;
   }
 

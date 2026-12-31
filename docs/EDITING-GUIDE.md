@@ -442,10 +442,9 @@ the same words whether or not that email has ever ordered, so nobody can type
 someone else's address into it to find out if they shop here.
 
 **One switch (Site Settings → Switches & branding → Shop · Show the Your Orders
-page):** off hides the links to it in the footer, on the thank-you page and on
-the order-status page, and the page itself shows an "email us" note instead of
-the form. Orders keep being recorded either way, so switching it back on shows
-everything.
+page):** off hides the links to it in the footer and on the thank-you page, and
+the page itself shows an "email us" note instead of the form. Orders keep being
+recorded either way, so switching it back on shows everything.
 
 **Points:** if **Show Customer Rewards Points** is on, the page also shows the
 customer's Alt-Points balance and how far they are from the next reward code.

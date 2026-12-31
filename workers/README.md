@@ -58,7 +58,7 @@ live behind the same router:
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
 | `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
-| `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT 1` on `STATE_DB`, DO binding check, Turnstile flag; `no-store`) |
+| `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
 | `GET /api/merchant-feed.xml`          | Google Merchant Center RSS 2.0 product feed with per-variant items and live D1 availability |
@@ -142,16 +142,7 @@ which method is best for _Steven doing it_, not about avoiding a
 terminal for someone who was never going to run these commands
 regardless.
 
-**Option A (Workers Builds) is what this repo is now set up for**, see the
-committed `workers/wrangler.toml`. The reasoning below is left intact because
-it is still the honest trade-off: Option B was written up as the safer default
-for this specific file, it's the long-established, well-tested path, and
-this Worker touches Stripe secret keys and real payments, where
-favoring the most mature deploy method over the newest one is the right
-trade-off. Option A is documented as a legitimate alternative, not a
-downgrade, reach for it if you'd genuinely rather never run
-`wrangler deploy` again after initial setup, just go in with eyes open
-about its beta status.
+**`.github/workflows/deploy.yml` (GitHub Actions + `cloudflare/wrangler-action`) is the active automated production deploy path for this repo.** After `QA checks` passes on `main`, it deploys `yallternative-checkout` (`workers/`, whenever `workers/` changed since live `_version.txt`, after running the D1 schema check), `yallternative-site` (root `wrangler.toml`), and `yallternative-cms-auth` (`cms-auth/`, whenever `cms-auth/` changed), then verifies live `_version.txt`, `sw.js`, minified CSS, and `/api/health`. Option B (Wrangler CLI / `npm run deploy:worker`) remains the manual/local fallback, and Option A (Cloudflare Workers Builds) is documented below only as an optional dashboard-only alternative — not the configured path.
 
 ### Option B, Wrangler CLI (fallback: well-tested, long track record)
 
@@ -180,21 +171,23 @@ about its beta status.
    worth knowing going in, since that's the main thing Option A trades
    away the beta risk to avoid.
 
-### Option A, Cloudflare Workers Builds (dashboard-only, open beta), **this is the configured path**
+### Option A, Cloudflare Workers Builds (dashboard-only optional alternative)
 
-> **Step 1 is already done.** `workers/wrangler.toml` is committed, and
+> **Not the active deploy path.** Automated production deploys run through
+> `.github/workflows/deploy.yml` via `cloudflare/wrangler-action` after
+> `QA checks` passes on `main`. `workers/wrangler.toml` is committed, and
 > `npx wrangler deploy --dry-run` builds it clean (`workers/checkout.js`
 > entry plus `workers/checkout-internals.js` and modular route/state imports,
-> `SITE_ORIGIN` and state bindings configured). Everything left is dashboard
-> clicking, steps 2-4 below.
+> `SITE_ORIGIN` and state bindings configured). Only use the dashboard steps
+> below if you intentionally switch from GitHub Actions to Cloudflare Workers
+> Builds; do not enable both without scoping watch paths to avoid duplicate
+> auto-deploys.
 
 Cloudflare's own git-integration feature (Workers Builds) can auto-deploy
-on pushes to `main` (local-first `npm run deploy:worker` is the primary path
-now that the storefront itself lives on Cloudflare Workers Static Assets). It
-supports a subdirectory root (`workers/`). Two things worth knowing:
-Cloudflare's docs historically labeled Workers Builds "open beta", and dashboard
-watch paths must be scoped so unrelated storefront edits do not trigger
-unnecessary Worker builds.
+on pushes to `main` from a subdirectory root (`workers/`). Two things worth
+knowing: Cloudflare's docs historically labeled Workers Builds "open beta",
+and dashboard watch paths must be scoped so unrelated storefront edits do not
+trigger unnecessary Worker builds.
 
 1. ~~Create and commit `workers/wrangler.toml`.~~ **Done** — inspect
    `workers/wrangler.toml` directly as the single Wrangler configuration
@@ -250,15 +243,18 @@ unnecessary Worker builds.
 
 > **Storefront and checkout now share Cloudflare Workers.** The static
 > storefront (`yallternative-site` in root `wrangler.toml`) serves static
-> assets for free and unlimited requests, deployed automatically from `main`
-> via `.github/workflows/deploy.yml` after `QA checks` passes (deploying
-> `yallternative-checkout` before `yallternative-site` whenever `workers/`
-> changed since live `_version.txt`), automatically for `/admin` saves via
-> `.github/workflows/cms-publish.yml`, and locally via `npm run deploy`
-> (`npm run deploy:worker` to also deploy `workers/`).
-> Netlify is retired and `netlify.toml` has been deleted. If Cloudflare Workers
-> Builds git integration remains enabled for `workers/`, keep step 6 above
-> configured (production branch `main` only, watch path `workers/*`).
+> assets for free and unlimited requests. Automated production deploys run
+> through `.github/workflows/deploy.yml` via `cloudflare/wrangler-action` after
+> `QA checks` passes on `main` (deploying `yallternative-checkout` before
+> `yallternative-site` whenever `workers/` changed since live `_version.txt`,
+> plus `yallternative-cms-auth` when `cms-auth/` changed), while
+> `.github/workflows/cms-publish.yml` deploys `/admin` saves,
+> `.github/workflows/search-enrich.yml` deploys search enrichment commits, and
+> `npm run deploy` / `npm run deploy:worker` remain available for manual local
+> deploys. Netlify is retired and `netlify.toml` has been deleted. If
+> Cloudflare Workers Builds git integration remains enabled for `workers/`,
+> keep step 6 above configured (production branch `main` only, watch path
+> `workers/*`) or disable it so it does not duplicate `.github/workflows/deploy.yml`.
 
 If anything in Cloudflare's dashboard doesn't match this (menu names
 move around), fall back to Option B.
@@ -268,16 +264,21 @@ move around), fall back to Option B.
 Cloudflare's own best-practices docs are explicit that manual `wrangler
 deploy` from someone's laptop shouldn't be the long-term answer, some
 form of CI/CD should own it. **`.github/workflows/deploy.yml` now fills that
-role**: after `QA checks` passes on `main`, it deploys `yallternative-checkout`
-whenever `workers/` changed since live `_version.txt` (before deploying
-`yallternative-site`), deploys `yallternative-cms-auth` when `cms-auth/`
-changed, verifies live `_version.txt` / `sw.js` / minified CSS / `/api/health`,
-and pings IndexNow. Keep Option A (Workers Builds) scoped to `main` and
-`workers/*` if left enabled, or use Option B (`npm run deploy:worker`) for
-manual deploys. For isolated test-mode validation, `workers/wrangler.toml`
-also defines a configured `[env.staging]` environment (`yallternative-checkout-staging`,
-deployed manually via `npx wrangler deploy --env staging` with `crons = []` and
-separate Stripe test-mode secrets; see section 7 below).
+role** via GitHub Actions + `cloudflare/wrangler-action` (using
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the `main`-only
+`main-publish` environment): after `QA checks` passes on `main`, it deploys
+`yallternative-checkout` whenever `workers/` changed since live `_version.txt`
+(before deploying `yallternative-site`), deploys `yallternative-cms-auth` when
+`cms-auth/` changed, verifies live `_version.txt` / `sw.js` / minified CSS /
+`/api/health`, and pings IndexNow — alongside `.github/workflows/cms-publish.yml`
+and `.github/workflows/search-enrich.yml`. Keep Option A (Workers Builds)
+scoped to `main` and `workers/*` if left enabled as a dashboard-only
+alternative, or use Option B (`npm run deploy:worker`) for manual/emergency
+deploys. For isolated test-mode validation, `workers/wrangler.toml` also
+defines a configured `[env.staging]` environment
+(`yallternative-checkout-staging`, deployed manually via
+`npx wrangler deploy --env staging` with `crons = []` and separate Stripe
+test-mode secrets; see section 7 below).
 
 Either option: that's the whole client-side contract, `assets/js/cart.js`
 already POSTs `{ items: [{ id, qty, variant }] }` here and redirects the
@@ -435,12 +436,12 @@ by a signed token, all 503 without `STATE_DB`):
 **Nothing new to set up.** It runs on the bindings the retention layer already
 needs: `MAGIC_LINK_SECRET` signs tokens and hashes codes, `STATE_DB` stores
 order history and sign-in challenges, and `RESEND_API_KEY` delivers the emailed
-links and 6-digit codes. All 5 routes answer `503` when `STATE_DB` or
-`MAGIC_LINK_SECRET` is missing. `request-link`, `GET /api/orders`, and
-`email-preferences` answer `404` when `site.enableOrderHistory` is `false`,
-while the inline code routes (`request-code` and `verify-code`) answer `404`
-only when both `site.enableOrderHistory` and `site.enableLoyaltyPoints` are
-`false`.
+links and 6-digit codes. All 7 routes answer `503` when `STATE_DB` or
+`MAGIC_LINK_SECRET` is missing. Five routes (`request-link`, `GET /api/orders`,
+`email-preferences`, `receipt-totals`, and `restock-cancel`) answer `404` when
+`site.enableOrderHistory` is `false`, while the inline code routes
+(`request-code` and `verify-code`) answer `404` only when both
+`site.enableOrderHistory` and `site.enableLoyaltyPoints` are `false`.
 
 | Route                           | Body / query | Notes                                                                                                                                                                                                                                                                                                              |
 | ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -462,11 +463,15 @@ it from the address bar on load (`assets/js/orders.js`). 24 hours, one use,
 burned after the list is read so an error mid-request does not spend it.
 
 **Storage** uses two tables in `workers/schema.sql` (`workers/state/orders.js`):
-`orders` (schema v9, extended in v15 with `shipped_at` and `delivery` and in
-v23 with `is_gift_order` and `hide_prices`: `session_id`, `email_hash`,
-`payment_intent`, `created`, `amount_total`, `currency`, `status`,
+`orders` (schema v9, extended in v15 with `shipped_at` and `delivery`, in v23
+with `is_gift_order` and `hide_prices`, and in v28 with itemized receipt
+columns `amount_subtotal`, `amount_discount`, `discount_code`,
+`gift_card_applied`, `amount_shipping`, `amount_tax`, and `order_note` — 21
+columns total: `session_id`, `email_hash`, `payment_intent`, `created`,
+`amount_total`, `amount_subtotal`, `amount_discount`, `discount_code`,
+`gift_card_applied`, `amount_shipping`, `amount_tax`, `currency`, `status`,
 `line_items_json`, `tracking_url`, `shipped_at`, `delivery`, `is_gift_order`,
-`hide_prices`, `updated_at`) and `order_auth_codes` (schema v24: `email_hash`,
+`hide_prices`, `order_note`, `updated_at`) and `order_auth_codes` (schema v24: `email_hash`,
 `code_hash`, `attempts`, `expires_at`, `created_at`, swept daily by
 `sweepExpiredOrderAuthCodes`). `orders` is written once per paid
 session by the webhook's `persistOrder` step, `INSERT OR IGNORE`, so a
@@ -843,7 +848,7 @@ logged only.
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
 | `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not verify the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
-| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 8 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
+| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 9 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
 | `checkout.js` `scheduled`            | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
 | `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
 | `routes/stripe-webhook.js` gift cards | `gift-card-missing-recipient:<session id>:<unit key>` | A paid gift card lacked a recipient (and buyer) email or valid amount and could not be issued automatically. |
@@ -1035,6 +1040,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY          # optional -- enables Clou
 npx wrangler secret put KIT_API_KEY                   # optional -- Kit v4 API key for /api/newsletter-signup and active-subscriber check in /api/welcome-code (falls back to public form with KIT_FORM_ID when unset)
 npx wrangler secret put KIT_WEBHOOK_SECRET            # optional -- authenticates POST /api/kit-webhook for double opt-in (route answers 404 when unset)
 npx wrangler secret put GITHUB_CLIENT_SECRET          # optional -- pairs with GITHUB_CLIENT_ID (var or secret) to restrict fulfillment dashboard auth to CMS OAuth app tokens only (set both or neither; id alone fails closed with 503)
+npx wrangler secret put REVIEW_VOTE_SALT              # optional -- salts anonymized voter hashes in /api/reviews/helpfulness (falls back to MAGIC_LINK_SECRET when unset)
 ```
 
 > Note on Turnstile and GitHub OAuth app pinning: `TURNSTILE_SECRET` is a

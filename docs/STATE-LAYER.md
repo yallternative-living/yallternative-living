@@ -114,9 +114,11 @@ rather than bill. Operational tables are bounded by daily-gated sweepers:
 `sweepOldEvents` prunes `webhook_events` after its 30-day default
 (`DEFAULT_SWEEP_DAYS = 30` in `workers/state/webhook-events.js`),
 `sweepBurnedTokens` removes expired `burned_tokens`,
-`sweepExpiredOrderAuthCodes` removes expired `order_auth_codes`, and 90-day
+`sweepExpiredOrderAuthCodes` removes expired `order_auth_codes`, 90-day
 retention sweeps bound `analytics_sends`, known admin tokens, `order_emails`,
-`email_queue`, and `square_sales`. Customer and regulatory records (`orders`, `adverse_events`, and
+`email_queue`, and `square_sales`, and the `workshop-attendees sweep`
+(`purgePastWorkshopAttendeePii`) purges guest PII and allergy notes 30 days
+after each workshop date passes. Customer and regulatory records (`orders`, `adverse_events`, and
 `gift_card_deliveries`) are intentionally not swept.
 
 ## 4. What is wired to what
@@ -207,9 +209,11 @@ tests / mocks), else `"unknown"`.
 
 **Stripe promotion codes are out of the gift-card path entirely.** There is no
 rollover, no per-card promotion code, and the webhook never inspects
-`session.discounts`. `allow_promotion_codes` stays on the hosted page for
-MARKETING codes, and only when no gift card is applied, Stripe will not accept a
-session carrying both `discounts` and `allow_promotion_codes` anyway.
+`session.discounts`. `workers/checkout.js` never sends `allow_promotion_codes`
+to Stripe; every promo or loyalty code is validated in `/api/checkout` against
+D1 reservation, revocation, and first-order checks and applied server-side via
+`discounts[0][promotion_code]` (or folded into the ephemeral gift-card coupon
+via `discounts[0][coupon]`).
 
 **Codes.** `YALL-XXXX-XXXX-XXXX`: 12 symbols over Crockford base32 (no I/L/O/U),
 so 32^12 ≈ 1.15e18. 32 divides 256, so a byte maps to a symbol with no modulo
@@ -281,8 +285,10 @@ not a subsystem.
 (21 steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 daily-gated maintenance sweeps (`sweepOldEvents` at 30 days,
 `sweepBurnedTokens` for expired tokens, `sweepExpiredOrderAuthCodes` for
-expired `order_auth_codes`, and 90-day sweeps for `analytics_sends`,
-known admin tokens, `order_emails`, `email_queue`, and `square_sales`), the
+expired `order_auth_codes`, 90-day sweeps for `analytics_sends`,
+known admin tokens, `order_emails`, `email_queue`, and `square_sales`, and the
+`workshop-attendees sweep` via `purgePastWorkshopAttendeePii` 30 days after
+past workshops), the
 hourly `inventory_holds` sweep (`sweepStaleHolds`), and then the scheduled
 domain jobs: Square POS reconciliation (`runSquareReconcile`), ship-notice sweep
 (`runShipNoticeSweep`), birthday club (`runBirthdayClub`), restock alerts
@@ -312,7 +318,7 @@ volume, and the template says "good, bad, or 'it's fine, I guess'" on purpose.
 
 | Trigger                                                      | What happens                                                                                                                                                                          |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/api/checkout` creates a session                             | enables Stripe hosted recovery (`after_expiration[recovery][enabled]=true`, `allow_promotion_codes=true`) **only** when all six conditions hold: not embedded (`!isEmbedded`), no tracked inventory holds (`!checkoutHolds.length`), no workshop ticket line (`!cartHasTicketLine`), not local pickup (`!isPickup`), no purchased gift-card line (`!cartHasGiftCardLine`), and no redeemed gift-card code (`rawGiftCardListPrecheck.length === 0`); when tracked inventory holds exist (and none of the gift-card/ticket/pickup exclusions apply), writes `metadata.recovery_cart` for storefront recovery instead. Also sets `consent_collection[promotions]=auto`, `consent_collection[terms_of_service]=required` + linked terms text, and `retention_product_ids` / `retention_categories` in metadata |
+| `/api/checkout` creates a session                             | enables Stripe hosted recovery (`after_expiration[recovery][enabled]=true`; `workers/checkout.js` never sends `allow_promotion_codes`) **only** when all 9 `allowHostedRecovery` conditions hold: not embedded (`!isEmbedded`), no tracked inventory holds (`!checkoutHolds.length`), no workshop ticket line (`!cartHasTicketLine`), not local pickup (`!isPickup`), no purchased gift-card line (`!cartHasGiftCardLine`), no prechecked gift-card codes (`rawGiftCardListPrecheck.length === 0`), no promo/loyalty codes (`allPromoMetas.length === 0`), no applied gift-card coupon (`!appliedGiftCardCouponId`), and no active gift-card redemptions (`activeGiftCardRedemptions.length === 0`); when tracked inventory holds exist (and none of the gift-card/ticket/pickup exclusions apply), writes `metadata.recovery_cart` for storefront recovery instead. Also sets `consent_collection[promotions]=auto`, `consent_collection[terms_of_service]=required` + linked terms text, and `retention_product_ids` / `retention_categories` in metadata |
 | `checkout.session.completed`                                  | one `order_signals` row; queue "how to use your …" and a review request, both counted from DISPATCH, assumed 3 days out, then +4 days (CMS-adjustable) and +7 days (apparel, gift cards) or +12 days (everything else, mixed orders included). A gift-card-only order assumes no dispatch delay |
 | cron, hourly (`runShipNoticeSweep`)                          | list the last 45 days of PaymentIntents; for each one whose `fulfillment_status` reads shipped and is not yet in `order_emails`, send the ship notice, then re-anchor both queued rows on the real dispatch moment. No Stripe event fires for a metadata edit |
 | `checkout.session.completed`                                  | credit points on `amount_subtotal` (goods, not postage) at the CMS rate, keyed on the order id; if the balance reaches `LOYALTY_REDEEM_THRESHOLD`, debit it atomically, mint a single-use code and queue the email |
@@ -451,10 +457,10 @@ itemized financial breakdown columns `amount_subtotal`, `amount_discount`,
 `discount_code`, `gift_card_applied`, `amount_shipping`, `amount_tax`, and
 `order_note` in schema v28)
 and `order_auth_codes` (schema v24, swept daily by `sweepExpiredOrderAuthCodes`)
-— and six routes (`POST /api/orders/request-link`,
+— and seven routes (`POST /api/orders/request-link`,
 `POST /api/orders/request-code`, `POST /api/orders/verify-code`,
-`GET /api/orders`, `POST /api/orders/receipt-totals`, and
-`POST /api/orders/email-preferences` in
+`GET /api/orders`, `POST /api/orders/receipt-totals`,
+`POST /api/orders/email-preferences`, and `POST /api/orders/restock-cancel` in
 `workers/routes/orders.js`).
 
 | Table    | Holds                                                                                              | Idempotency                                   |
@@ -606,9 +612,10 @@ architecture context:
   The hourly `scheduled()` handler in `workers/checkout.js` runs 21 steps:
   daily-gated maintenance sweeps (30-day default `webhook_events` sweep via
   `sweepOldEvents`, expired `burned_tokens` sweep, expired `order_auth_codes`
-  sweep via `sweepExpiredOrderAuthCodes`, and 90-day retention sweeps for
+  sweep via `sweepExpiredOrderAuthCodes`, 90-day retention sweeps for
   `analytics_sends`, known admin tokens, `order_emails`, `email_queue`, and
-  `square_sales`), hourly stale `inventory_holds` sweeps, Square POS
+  `square_sales`, and the `workshop-attendees sweep` via
+  `purgePastWorkshopAttendeePii`), hourly stale `inventory_holds` sweeps, Square POS
   reconciliation, the ship-notice sweep, birthday club, restock/low-stock checks,
   order digest, market reminders, workshop reminders (`runWorkshopReminders`),
   monthly reaction export, scheduled gift card deliveries, and the email-queue
