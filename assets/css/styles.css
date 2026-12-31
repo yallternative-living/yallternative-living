@@ -4026,6 +4026,10 @@ hr.rule {
   & picture {
     display: block;
   }
+  & img {
+    width: 100%;
+    height: auto;
+  }
   /* about.html links each story photo to the product it shows. */
   & > a {
     display: block;
