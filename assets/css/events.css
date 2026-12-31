@@ -351,7 +351,18 @@
   position: absolute;
   inset: -4px;
 }
-@media (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
+  .event-share-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .event-share-btn::after {
+    inset: 0;
+  }
+  .event-card .card-cat,
+  .event-card .card-body h3 {
+    padding-right: 52px;
+  }
   .event-directions-links .event-map-link {
     display: inline-flex;
     align-items: center;
