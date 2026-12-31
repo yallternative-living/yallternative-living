@@ -88,6 +88,11 @@
     return utils.money(Math.max(0, Number(dollars) || 0));
   }
 
+  function cartPromoSubtotal(ctx) {
+    if (ctx && typeof ctx.promoGoodsSubtotal === "function") return ctx.promoGoodsSubtotal();
+    return ctx && typeof ctx.subtotal === "function" ? ctx.subtotal(ctx.state.items) : 0;
+  }
+
   function buildBannerModel(ctx) {
     if (!ctx || ctx.siteConf().enablePromoCodes === false) return null;
     var tr =
@@ -100,7 +105,7 @@
     var applied = s.appliedPromo;
     var pending = ctx.pendingPromo();
     var isGC = buyingGC(s.items);
-    var sub = ctx.subtotal(s.items);
+    var sub = cartPromoSubtotal(ctx);
     var subCents = Math.max(0, Math.round((Number(sub) || 0) * 100));
 
     if (applied && applied.code) {
@@ -615,7 +620,7 @@
       .checkPromoCode(code, s.items)
       .then(function (data) {
         if (ctx.applyPromoCode(data)) {
-          var off = ctx.promoDiscountFor(s.appliedPromo, ctx.subtotal(s.items));
+          var off = ctx.promoDiscountFor(s.appliedPromo, cartPromoSubtotal(ctx));
           var appliedSpec =
             off > 0
               ? [
@@ -740,10 +745,12 @@
       ? Math.max(0, Math.round(Number(applied.minimumAmountCents) || 0))
       : pendingMin();
     if (localMinCents > 0 && subCents > 0 && subCents < localMinCents) {
+      var localMinData = { minimumAmountCents: localMinCents };
       return Promise.resolve({
         discountCode: null,
-        notice: ctx.promoCopy("minimum_not_met", { minimumAmountCents: localMinCents }),
+        notice: ctx.promoCopy("minimum_not_met", localMinData),
         reason: "minimum_not_met",
+        rawData: localMinData,
         code: code,
         source: source,
         requiresConfirmation: true
@@ -809,6 +816,7 @@
               s.appliedPromo = null;
               if (typeof ctx.clearSig === "function") ctx.clearSig();
               ctx.save();
+              if (typeof ctx.render === "function") ctx.render();
               sync(ctx);
             }
             if (ctx.isFatalPromoReason(reason) || reason === "first_order_only") {

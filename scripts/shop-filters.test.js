@@ -53,7 +53,7 @@ const MEDICAL_QUERY_ROUTER_SRC = fs.readFileSync(
 );
 const MAIN_JS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/main.js"), "utf8");
 
-function buildShopMarkup(extraTagButtonsHtml = "") {
+function buildShopMarkup(extraTagButtonsHtml = "", bundlesListInnerHtml = "") {
   return `
     <main>
       <div class="shop-controls" id="shopControls">
@@ -148,8 +148,8 @@ function buildShopMarkup(extraTagButtonsHtml = "") {
       <div id="shop-catalog"></div>
       <div id="shopGrid" class="grid grid-3 stagger"></div>
 
-      <section class="bundles-section">
-        <div id="bundlesList" class="grid grid-3"></div>
+      <section class="bundles-section" id="gift-sets">
+        <div id="bundlesList" class="grid grid-3">${bundlesListInnerHtml}</div>
       </section>
     </main>
   `;
@@ -175,7 +175,10 @@ function createShopEnv(options = {}) {
     options.mutateContent(content);
   }
 
-  doc.body.innerHTML = buildShopMarkup(options.extraTagButtonsHtml || "");
+  doc.body.innerHTML = buildShopMarkup(
+    options.extraTagButtonsHtml || "",
+    options.bundlesListInnerHtml || ""
+  );
 
   win.YL_PRODUCTS = catalog;
   win.YL_CONTENT = content;
@@ -200,6 +203,9 @@ function createShopEnv(options = {}) {
     removeListener: () => {}
   });
   win.scrollTo = () => {};
+  if (typeof options.beforeBoot === "function") {
+    options.beforeBoot(win, doc);
+  }
 
   const context = vm.createContext(win);
   vm.runInContext(STOREFRONT_UTILS_SRC, context, { filename: "assets/js/storefront-utils.js" });
@@ -875,6 +881,118 @@ test("Gift-sets section under All view also honors In-Stock Only", () => {
     assert.ok(
       sectionIds.includes("starter-self-care-set"),
       "available bundle should remain visible in All view when ?inStock=1 is active"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+test("Deferred scroll hydration detaches hashchange listener so allergen exclusions survive #gift-sets navigation", () => {
+  const activeHashListeners = new Set();
+  const ioInstances = [];
+  const env = createShopEnv({
+    bundlesListInnerHtml: '<template><article class="card bundle-card"></article></template>',
+    beforeBoot(win) {
+      const origAdd = win.addEventListener.bind(win);
+      const origRemove = win.removeEventListener.bind(win);
+      win.addEventListener = (type, listener, opts) => {
+        if (type === "hashchange") activeHashListeners.add(listener);
+        return origAdd(type, listener, opts);
+      };
+      win.removeEventListener = (type, listener, opts) => {
+        if (type === "hashchange") activeHashListeners.delete(listener);
+        return origRemove(type, listener, opts);
+      };
+      win.IntersectionObserver = class FakeIntersectionObserver {
+        constructor(cb) {
+          this.cb = cb;
+          this.disconnected = false;
+          this.observed = [];
+          ioInstances.push(this);
+        }
+        observe(el) {
+          this.observed.push(el);
+        }
+        disconnect() {
+          this.disconnected = true;
+        }
+        triggerIntersect() {
+          this.cb([{ isIntersecting: true }]);
+        }
+      };
+    }
+  });
+  try {
+    // Initially deferred: template still present, deferred bundle hashchange listener attached
+    assert.strictEqual(
+      env.getSectionBundleIds().length,
+      0,
+      "bundles should stay deferred inside <template> before scroll hydration"
+    );
+    const hashListenersBeforeHydration = activeHashListeners.size;
+    assert.strictEqual(
+      hashListenersBeforeHydration,
+      2,
+      "shop-filters and deferred bundle hydration should attach 2 total hashchange listeners"
+    );
+
+    const bundleObserver = ioInstances.find((io) =>
+      io.observed.some((el) => el && el.id === "gift-sets")
+    );
+    assert.ok(bundleObserver, "observeNear should attach an IntersectionObserver for #gift-sets");
+
+    // Simulate scrolling near #gift-sets
+    bundleObserver.triggerIntersect();
+
+    assert.strictEqual(bundleObserver.disconnected, true, "scroll observer must be disconnected");
+    assert.strictEqual(
+      activeHashListeners.size,
+      hashListenersBeforeHydration - 1,
+      "deferred bundle hashchange listener must be removed after scroll hydration"
+    );
+    assert.strictEqual(
+      env.getSectionBundleIds().length,
+      env.catalog.bundles.length,
+      "scroll hydration should render all fixture bundles"
+    );
+
+    // Enable No Beeswax allergen filter
+    const beeswaxBtn = env.doc.querySelector(
+      '#allergenFilterRow [data-exclude-allergen="beeswax"]'
+    );
+    beeswaxBtn.click();
+
+    const filteredIds = env.getSectionBundleIds();
+    assert.ok(
+      !filteredIds.includes("starter-self-care-set"),
+      "beeswax bundle starter-self-care-set must be excluded"
+    );
+    assert.ok(
+      filteredIds.includes("pride-set"),
+      "beeswax-free bundle pride-set should remain visible"
+    );
+    const chipsBeforeHash = env.getActiveChips().map((c) => c.label);
+    assert.deepStrictEqual(chipsBeforeHash, ["No Beeswax"]);
+
+    // Navigate to #gift-sets (matching the footer /shop.html#gift-sets link):
+    // shop-filters switches to the Gift Sets category while keeping No Beeswax active,
+    // and #bundlesList must not be overwritten by a leaked deferred hashchange listener.
+    env.win.location.hash = "#gift-sets";
+    env.win.dispatchEvent(new env.win.Event("hashchange"));
+    assert.deepStrictEqual(
+      env.getSectionBundleIds(),
+      filteredIds,
+      "navigating to #gift-sets must not restore excluded beeswax bundles in #bundlesList"
+    );
+    assert.deepStrictEqual(
+      env.getGridBundleIds(),
+      filteredIds,
+      "navigating to #gift-sets must keep beeswax bundles excluded in #shopGrid"
+    );
+    const chipsAfterGiftSets = env.getActiveChips().map((c) => c.label);
+    assert.ok(
+      chipsAfterGiftSets.includes("No Beeswax"),
+      "No Beeswax chip must remain active after #gift-sets navigation"
     );
   } finally {
     env.close();
