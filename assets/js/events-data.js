@@ -43,7 +43,7 @@ window.YL_EVENTS = {
       "zip": "28209",
       "address": "4544 South Blvd H",
       "emoji": "🔮",
-      "note": "21+ queer market — find our inside spot."
+      "note": "21+ queer market — find my inside spot."
     },
     {
       "id": "asheville-tattoo-oddities-expo-2027-04-17",
@@ -100,7 +100,7 @@ window.YL_EVENTS = {
       "venue": "Moore Park",
       "emoji": "🕯️",
       "url": "https://www.friarsgatefestival.com/",
-      "note": "Find us at Booth #611."
+      "note": "Find me at Booth #611."
     },
     {
       "id": "oddities-art-market-columbia-2027-07-10",
@@ -404,7 +404,7 @@ window.YL_EVENTS = {
       "name": "Landrum Farmers Market",
       "type": "Farmers Market",
       "location": "Landrum, SC",
-      "note": "Popping up locally with fresh-made salves, soaks, and our flagship screen-printed apparel."
+      "note": "Popping up locally with fresh-made salves, soaks, and flagship screen-printed apparel."
     }
   ]
 };

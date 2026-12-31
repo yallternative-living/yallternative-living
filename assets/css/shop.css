@@ -1448,10 +1448,11 @@ body.shop-sheet-open {
     }
     & p.shop-lede {
       margin: 0;
-      font-size: 0.92rem;
+      font-size: 0.96rem;
       line-height: 1.5;
-      max-width: var(--prose-measure);
+      max-width: 1200px;
       color: var(--paper-dim);
+      text-wrap: balance;
     }
   }
   .shop-hero-layout {
@@ -1466,7 +1467,7 @@ body.shop-sheet-open {
     align-items: flex-start;
     text-align: left;
     min-width: 0;
-    max-width: var(--prose-measure);
+    max-width: 1200px;
   }
 }
 /* Phones: the intro is two lines until "More" is tapped, the hero and the

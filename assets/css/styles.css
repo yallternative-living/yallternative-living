@@ -27,7 +27,7 @@
   --hide: #4a3a2e; /* border / rule (raised contrast) */
   --control-border: #857364; /* interactive control border (>= 3:1 AA) */
   --paper: #f3ead9; /* warm off-white text */
-  --paper-dim: #cfc0a8; /* muted body text on dark */
+  --paper-dim: #dfd4c2; /* high-contrast muted body text on dark */
   --whiskey: #d69b5c; /* amber accent */
   --whiskey-dim: #8a5c30;
   --rose: #c65a6d; /* dusty rose / wine accent (NOT for text!) */
@@ -88,7 +88,7 @@
   --hide: #c4a880; /* border / rule (raised contrast) */
   --control-border: #877052; /* interactive control border (>= 3:1 AA) */
   --paper: #221a14; /* near-black warm text */
-  --paper-dim: #5b4d3d; /* muted body text on light */
+  --paper-dim: #4a3e31; /* high-contrast muted body text on light */
   /* #a8631f (the original "darkened for AA contrast" amber) still fell
      short at the small text sizes .eyebrow/.card-cat actually use --
      4.3:1 vs the 4.5:1 AA floor. #93571b cleared 4.5:1 against flat --ink
@@ -137,7 +137,7 @@
     --hide: #c4a880;
     --control-border: #877052;
     --paper: #221a14;
-    --paper-dim: #5b4d3d;
+    --paper-dim: #4a3e31;
     --whiskey: #7f4a13;
     --whiskey-dim: #7a4816;
     --rose: #9c2f45;
@@ -1359,10 +1359,11 @@ section {
   }
   & .lede {
     font-size: 1.125rem;
-    line-height: 1.68;
-    max-width: 50ch;
+    line-height: 1.6;
+    max-width: 58ch;
     margin-bottom: 32px;
     color: var(--paper-dim);
+    text-wrap: balance;
   }
 
   @container (max-width: 1050px) {
@@ -1682,7 +1683,7 @@ section {
    its intro above a symmetric grid, which is the templated look we're
    deliberately avoiding here. */
 .section-head {
-  max-width: 960px;
+  max-width: 1080px;
   margin: 0 0 48px;
   text-align: left;
 
@@ -1692,7 +1693,8 @@ section {
   }
 
   & > p {
-    max-width: var(--prose-measure);
+    max-width: 86ch;
+    text-wrap: pretty;
   }
 
   &.center {
@@ -2637,28 +2639,17 @@ section {
   }
   & p,
   & .lede {
-    max-width: var(--prose-measure);
+    max-width: 86ch;
     margin: 0 auto 28px;
+    text-align: center;
+    text-wrap: balance;
   }
 }
 
-/* Centred sections keep their centred headings, but a paragraph that wraps
-   reads left. Centred prose is fine for one line; at two or more, every line
-   starts somewhere different and the eye has to find each one -- the
-   thank-you lede, the CTA bands and the review prompt were all doing it at
-   desktop widths (audit 2026-09-03: 19 paragraphs across 12 pages, two to
-   six lines each).
-
-   `width: fit-content` is what makes one rule serve both cases without
-   knowing the line count: a paragraph that fits on one line shrinks to its
-   text and `margin-inline: auto` centres the block, so it still LOOKS
-   centred; one that wraps grows to its max-width and its lines share a left
-   edge inside that centred column. No JS, no per-page classes. */
-.cta-band p,
-.tight-hero .lede,
-.tight-hero p.muted,
-.thank-you-lede,
-.welcome-footnote,
+/* Centred editorial prose paragraphs (short notes / organizer invite) keep
+   shared left edges once they wrap, while hero ledes, CTA bands, and status
+   subtitles stay centred and balanced so 1-2 line intros never orphan a stub
+   word off to the left of a centred heading and button row. */
 .review-prompt-card p,
 .events-invite-organizer,
 .hero-order-status .lede {
@@ -2667,25 +2658,15 @@ section {
   text-align: start;
 }
 
-/* 404, welcome and thank-you inherit `.hero .lede`'s 78ch measure (built
-   for the two-line home-page lede) via `& .lede` above -- wildly wide for
-   these pages' much shorter one-to-two-sentence ledes, which is why a short
-   one orphaned a trailing word or two onto its own line (rendered audit:
-   404.html's "...maybe a link's just a little rusty." wrapped [952, 88]px
-   from 1024px up; thank-you.html's lede wrapped [805, 802, 89]px at 900px).
-   ~60ch keeps these short paragraphs to two lines that actually look
-   balanced. Equal specificity to `.hero .lede` (two classes each, via
-   `.tight-hero .lede`) -- wins on source order alone, since this is later.
-
-   `text-wrap: balance`, not the global `p { text-wrap: pretty }`: pretty
-   only avoids the single-word-orphan worst case, and the thank-you lede (two
-   full sentences) still needs 3 lines at 60ch -- pretty's own best split
-   still left one at 195px against a 753px widest (26%). balance actively
-   evens every line's length instead of just dodging the worst break, so
-   whatever line count the measure forces comes out close to even. */
+/* 404, welcome and thank-you ledes use balanced centring across a generous
+   measure so short status copy sits neatly beneath its centred headline. */
 .tight-hero .lede,
-.thank-you-lede {
-  max-width: 60ch;
+.tight-hero p.muted,
+.thank-you-lede,
+.welcome-footnote {
+  max-width: 72ch;
+  margin-inline: auto;
+  text-align: center;
   text-wrap: balance;
 }
 
@@ -2884,7 +2865,7 @@ section {
   font-size: var(--font-size-micro);
   color: var(--paper-dim);
   margin: 0 0 16px;
-  max-width: var(--prose-measure);
+  max-width: 100%;
 }
 
 .footer-bottom {
@@ -3023,7 +3004,7 @@ section {
     & > p {
       margin: 0;
       font-size: 0.9rem;
-      max-width: var(--prose-measure);
+      max-width: 78ch;
     }
   }
 
@@ -3701,13 +3682,16 @@ section {
      specificity so it already wins on max-width) so body copy actually
      uses the open space, consistently across every page-hero. */
   & .container > * {
-    max-width: 960px;
+    max-width: 1120px;
   }
-  /* Shared 68ch prose measure: keeps hero ledes comfortable on desktop. */
+  /* Generous hero lede measure with balanced breaks so inner-page banners
+     use their open width cleanly without stub orphans or narrow 3-line stacks. */
   & p:not(.breadcrumb) {
-    max-width: var(--prose-measure);
+    max-width: 90ch;
     margin: 14px 0 0;
-    font-size: 1.05rem;
+    font-size: 1.06rem;
+    line-height: 1.55;
+    text-wrap: balance;
   }
 
   /* h1 carries a bottom margin to clear the lede paragraph under it. On a
@@ -4320,35 +4304,36 @@ hr.rule {
    near the top of this file plus the inline font-family the card used. */
 .countdown-card-link {
   color: inherit;
-  text-decoration: underline;
-  text-decoration-color: var(--whiskey);
-  text-underline-offset: 4px;
+  text-decoration: none;
   display: inline-block;
-  padding-block: 8px;
-  margin-block: -8px;
+  padding-block: 6px;
+  margin-block: -6px;
+  transition: color 0.16s ease;
 
   &:hover,
   &:focus-visible {
     color: var(--whiskey);
+    text-decoration: underline;
+    text-decoration-color: var(--whiskey);
+    text-underline-offset: 4px;
   }
 }
 @media (max-width: 1024px), (pointer: coarse) {
   .countdown-card-link {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     min-height: 44px;
     padding-block: 10px;
     margin-block: -10px;
   }
 }
 .countdown-card-title {
-  margin: 0.4rem 0 0.6rem;
+  margin: 0.25rem 0 0.5rem;
   font-family: var(--font-heading);
-  font-size: clamp(1.05rem, 2.5vw, 1.35rem);
+  font-size: clamp(1.3rem, 2.5vw, 1.8rem);
   font-weight: 400;
-  letter-spacing: 0.02em;
-  line-height: 1.15;
+  letter-spacing: 0.015em;
+  line-height: 1.18;
   color: var(--paper);
   text-wrap: balance;
   overflow-wrap: break-word;

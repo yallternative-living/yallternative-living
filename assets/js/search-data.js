@@ -383,7 +383,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-0",
       "question": "Where do you ship from?",
-      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there once we've set it. If we ever can't ship inside that window, we'll email you a new date, and you can take it or cancel for a full refund.",
+      "answer": "Straight out of Landrum, SC. Most orders ship in 1–3 business days. Anything still waiting on a batch is marked Coming Soon on its product page, with the batch date right there once I've set it. If I ever can't ship inside that window, I'll email you a new date, and you can take it or cancel for a full refund.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-0"
@@ -399,7 +399,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-2",
       "question": "How will I know when my order ships, and how do I check on it?",
-      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When your box ships you'll get an \"on its way\" email, with tracking when the carrier gives us one. No account needed: visit Your Orders for a one-time email link to all your past orders (expires in 24 hours), or check one order with your receipt code and checkout email. Spotted a typo before it ships? Open Your Orders and click Cancel or edit address on any unshipped order to hold packing right away.",
+      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When your box ships you'll get an \"on its way\" email, with tracking as soon as the carrier issues one. No account needed: visit Your Orders for a one-time email link to all your past orders (expires in 24 hours), or check one order with your receipt code and checkout email. Spotted a typo before it ships? Open Your Orders and click Cancel or edit address on any unshipped order to hold packing right away.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-2"
@@ -407,7 +407,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-3",
       "question": "Can I pick up my order at a market instead?",
-      "answer": "Sure can. In your cart, check Local Market Pick-up (Free) and choose one of our upcoming markets. Shipping drops to nothing, we skip the address form, and your order will be waiting at the booth. The list comes straight from our events page, so if a market isn't on it yet, we can't do pickup there.",
+      "answer": "Sure can. In your cart, check Local Market Pick-up (Free) and choose an upcoming market. Shipping drops to nothing, checkout skips the address form, and your order will be waiting at the booth. The list comes straight from the events page, so if a market isn't on it yet, pickup isn't available there.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-3"
@@ -415,7 +415,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-4",
       "question": "How do Alt-Points rewards work?",
-      "answer": "You earn 1 Alt-Point per whole dollar on paid orders—no account needed. Points track automatically by checkout email; at 100 Alt-Points, we email you a single-use $5 off reward code. Check your balance anytime on Your Orders with a one-time email link.",
+      "answer": "You earn 1 Alt-Point per whole dollar on paid orders—no account needed. Points track automatically by checkout email; at 100 Alt-Points, a single-use $5 off reward code is emailed automatically. Check your balance anytime on Your Orders with a one-time email link.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-4"
@@ -423,7 +423,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-5",
       "question": "Where can I meet you in person?",
-      "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out our events page or follow our socials so you know exactly where and when we'll be set up next.",
+      "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out the events page or follow my socials so you know exactly where and when I'll be set up next.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-5"
@@ -431,7 +431,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-6",
       "question": "What's your return policy?",
-      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged within 14 days of delivery on Your Orders (or email orders@yallternativeliving.com with your order number; you cover exchange postage unless we goofed). Arrived broken or wrong? Submit a claim with photos on Your Orders (or email orders@yallternativeliving.com) within 7 days for a replacement or refund. Full details live on our shipping & returns page.",
+      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged within 14 days of delivery on Your Orders (or email orders@yallternativeliving.com with your order number; you cover exchange postage unless I goofed). Arrived broken or wrong? Submit a claim with photos on Your Orders (or email orders@yallternativeliving.com) within 7 days for a replacement or refund. Full details live on the shipping & returns page.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-6"
@@ -439,7 +439,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-7",
       "question": "How do refunds work?",
-      "answer": "Refunds go back to your original payment method, usually within 5–10 business days after we confirm the issue. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email us and we'll restore the gift-card share by hand.",
+      "answer": "Refunds go back to your original payment method, usually within 5–10 business days after I confirm the issue. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email me and I'll restore the gift-card share by hand.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-7"
@@ -447,7 +447,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-8",
       "question": "How do I pay, and is sales tax added?",
-      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is calculated by Stripe and shown before you pay. Everything's in US dollars—no account needed.",
+      "answer": "Checkout happens on Stripe's secure page, so your card number never touches this site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is calculated by Stripe and shown before you pay. Everything's in US dollars—no account needed.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-8"
@@ -455,7 +455,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-9",
       "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join our newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
+      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join the newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-9"
@@ -487,7 +487,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-13",
       "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page once we've set it. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock to get an email when it's back—unsubscribe anytime.",
+      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page once I've set it. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock to get an email when it's back—unsubscribe anytime.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-13"
@@ -503,7 +503,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-15",
       "question": "Something didn't agree with my skin. What do I do?",
-      "answer": "Stop using it, and tell us on the Report a Reaction page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.",
+      "answer": "Stop using it, and tell me on the Report a Reaction page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-15"
@@ -511,7 +511,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-16",
       "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Yes! Our Y'allternative Miracle Balm has no essential oils or added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed on each product page.",
+      "answer": "Yes! Y'allternative Miracle Balm has no essential oils or added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of my other salves, soaks, and sprays use essential oils, and every ingredient is listed on each product page.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-16"
@@ -527,7 +527,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-18",
       "question": "How do gift sets and the Build-Your-Own Box work?",
-      "answer": "Gift sets are fixed pairings we put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the shop page: pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.",
+      "answer": "Gift sets are fixed pairings I put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the shop page: pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-18"
@@ -535,7 +535,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-19",
       "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
-      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Live sizes appear on each product's picker (greyed out means out of stock). Wash cold, inside-out, tumble dry low or hang dry, and don't iron over the print. Unworn apparel can be exchanged within 14 days of delivery on Your Orders (or email us your order number).",
+      "answer": "The Unisex T-Shirt is soft ring-spun cotton with my rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Live sizes appear on each product's picker (greyed out means out of stock). Wash cold, inside-out, tumble dry low or hang dry, and don't iron over the print. Unworn apparel can be exchanged within 14 days of delivery on Your Orders (or email me your order number).",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-19"
@@ -543,7 +543,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-20",
       "question": "Who writes the reviews, and how do I leave one?",
-      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on our Etsy shop and copied here unedited, and the Verified Buyer badge means we matched a review to an order. Anyone who's tried our goods can leave one on the reviews page or on any product page—no account needed. Savanna reads every review before posting it, and your email address always stays private.",
+      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on my Etsy shop and copied here unedited, and the Verified Buyer badge means I matched a review to an order. Anyone who's tried my goods can leave one on the reviews page or on any product page—no account needed. I read every review before posting it, and your email address always stays private.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-20"
@@ -551,7 +551,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-21",
       "question": "How do I get the welcome code, and what's the Birthday Club?",
-      "answer": "Drop your email in the Join The List box at the bottom of any page and confirm it from the email we send; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Give us the month and day and we'll email you a $5 code on your birthday.",
+      "answer": "Drop your email in the Join The List box at the bottom of any page and confirm the link that lands in your inbox; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Share your birth month and day to get a $5 code on your birthday.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-21"
@@ -567,7 +567,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-23",
       "question": "Can I shop in another language or currency?",
-      "answer": "The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout, and gift cards are in US dollars, and we only ship within the US for now.",
+      "answer": "The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout, and gift cards are in US dollars, and orders currently ship within the US only.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-23"
@@ -575,7 +575,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-24",
       "question": "Can I get something custom or in bulk?",
-      "answer": "Yep. Gifts, market swag, wedding favors, and wholesale orders for your shop are all welcome. Start with our wholesale & custom order form or email wholesale@yallternativeliving.com directly. Sharing your business or event name, estimated quantity, target date, and products of interest helps us put a quote together faster. We usually write back within two business days.",
+      "answer": "Yep. Gifts, market swag, wedding favors, and wholesale orders for your shop are all welcome. Start with the wholesale & custom order form or email wholesale@yallternativeliving.com directly. Sharing your business or event name, estimated quantity, target date, and products of interest helps me put a quote together faster. I usually write back within two business days.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-24"

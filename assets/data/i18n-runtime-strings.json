@@ -1162,10 +1162,10 @@
     },
     {
       "key": "cart.skipShipping",
-      "text": "Skip shipping & collect at our next market booth",
+      "text": "Skip shipping & pick up at an upcoming market booth",
       "source": "assets/js/cart-drawer.js",
       "verify": [
-        "Skip shipping & collect at our next market booth"
+        "Skip shipping & pick up at an upcoming market booth"
       ]
     },
     {
@@ -1551,10 +1551,10 @@
     },
     {
       "key": "events.hostEventCta",
-      "text": "Run a market, fair, or Pride event and want us at your table?",
+      "text": "Run a market, fair, or Pride event and want me at your table?",
       "source": "assets/js/events-engine.js",
       "verify": [
-        "Run a market, fair, or Pride event and want us at your table?"
+        "Run a market, fair, or Pride event and want me at your table?"
       ],
       "note": "eventInviteOrganizerHTML(), rendered inside the off-season empty card"
     },
@@ -1569,10 +1569,10 @@
     },
     {
       "key": "events.inviteUs",
-      "text": "Invite us",
+      "text": "Invite me",
       "source": "assets/js/events-engine.js",
       "verify": [
-        "data-i18n=\"events.inviteUs\">Invite us<"
+        "data-i18n=\"events.inviteUs\">Invite me<"
       ],
       "note": "eventInviteOrganizerHTML() mailto link label"
     },
