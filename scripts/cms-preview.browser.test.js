@@ -2895,10 +2895,47 @@ async function run() {
         const variantGroup = card.querySelector(".variant-pill-group");
         const variantLabel = card.querySelector(".variant-select-label");
         const variantPills = Array.from(card.querySelectorAll(".pdp-variant-option"));
+        const unitEls = Array.from(card.querySelectorAll(".pdp-variant-unit"));
+        const savingsEls = Array.from(card.querySelectorAll(".pdp-variant-savings"));
         const actionBtn = card.querySelector(".card-foot-row > .btn");
 
+        const resolveRgba = (colorStr) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1;
+          canvas.height = 1;
+          const ctx = canvas.getContext("2d");
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillStyle = colorStr;
+          ctx.fillRect(0, 0, 1, 1);
+          const d = ctx.getImageData(0, 0, 1, 1).data;
+          return [d[0], d[1], d[2], d[3] / 255];
+        };
+        const compositeOver = (fg, bg) => {
+          const a = fg[3];
+          return [
+            Math.round(fg[0] * a + bg[0] * (1 - a)),
+            Math.round(fg[1] * a + bg[1] * (1 - a)),
+            Math.round(fg[2] * a + bg[2] * (1 - a)),
+            1
+          ];
+        };
+        const relLum = (rgb) => {
+          const lin = (c) => {
+            const s = c / 255;
+            return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          };
+          return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+        };
+        const contrastRatio = (fg, bg) => {
+          const l1 = relLum(fg);
+          const l2 = relLum(bg);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        };
+
         const mediaRect = media.getBoundingClientRect();
+        const cardRect = card.getBoundingClientRect();
         const cardCs = window.getComputedStyle(card);
+        const cardBgRgba = resolveRgba(cardCs.backgroundColor);
         const mediaCs = window.getComputedStyle(media);
         const bodyCs = window.getComputedStyle(body);
         const eyebrowCs = window.getComputedStyle(eyebrow);
@@ -2909,6 +2946,29 @@ async function run() {
         const variantGroupCs = window.getComputedStyle(variantGroup);
         const variantLabelCs = window.getComputedStyle(variantLabel);
         const firstPillCs = window.getComputedStyle(variantPills[0]);
+
+        const unitContrasts = unitEls.map((el) => {
+          const pill = el.closest(".pdp-variant-option");
+          const pillBg = compositeOver(
+            resolveRgba(window.getComputedStyle(pill).backgroundColor),
+            cardBgRgba
+          );
+          const fg = compositeOver(resolveRgba(window.getComputedStyle(el).color), pillBg);
+          return contrastRatio(fg, pillBg);
+        });
+        const savingsContrasts = savingsEls.map((el) => {
+          const pill = el.closest(".pdp-variant-option");
+          const pillBg = compositeOver(
+            resolveRgba(window.getComputedStyle(pill).backgroundColor),
+            cardBgRgba
+          );
+          const badgeBg = compositeOver(
+            resolveRgba(window.getComputedStyle(el).backgroundColor),
+            pillBg
+          );
+          const fg = compositeOver(resolveRgba(window.getComputedStyle(el).color), badgeBg);
+          return contrastRatio(fg, badgeBg);
+        });
 
         return {
           wrapMaxWidth: window.getComputedStyle(wrap).maxWidth,
@@ -2936,7 +2996,19 @@ async function run() {
           variantPillPadding: firstPillCs.padding,
           variantPillSizes: variantPills.map((p) => {
             const r = p.getBoundingClientRect();
-            return { width: r.width, height: r.height };
+            return {
+              width: r.width,
+              height: r.height,
+              overflowsCard: r.right > cardRect.right + 1
+            };
+          }),
+          unitTexts: unitEls.map((el) => el.textContent.trim()),
+          savingsTexts: savingsEls.map((el) => el.textContent.trim()),
+          unitContrasts,
+          savingsContrasts,
+          badgeOverflow: [...unitEls, ...savingsEls].some((el) => {
+            const pill = el.closest(".pdp-variant-option");
+            return el.getBoundingClientRect().right > pill.getBoundingClientRect().right + 1;
           }),
           actionBtnSize: {
             width: actionBtn.getBoundingClientRect().width,
@@ -2949,8 +3021,14 @@ async function run() {
       const dark = measure();
       productDom.setAttribute("data-preview-theme", "light");
       await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      if (typeof productDom.getAnimations === "function") {
+        productDom.getAnimations({ subtree: true }).forEach((a) => a.finish());
+      }
       const light = measure();
       productDom.setAttribute("data-preview-theme", "dark");
+      if (typeof productDom.getAnimations === "function") {
+        productDom.getAnimations({ subtree: true }).forEach((a) => a.finish());
+      }
 
       return { dark, light };
     });
@@ -2980,7 +3058,15 @@ async function run() {
         m.variantLabelMarginBottom !== 3 ||
         m.variantPillPadding !== "4px 11px" ||
         m.variantPillSizes.length < 2 ||
-        m.variantPillSizes.some((s) => s.width < 43.5 || s.height < 43.5) ||
+        m.variantPillSizes.some((s) => s.width < 43.5 || s.height < 43.5 || s.overflowsCard) ||
+        m.unitTexts.length !== 2 ||
+        m.unitTexts[0] !== "$17.00 per oz" ||
+        m.unitTexts[1] !== "$12.00 per oz" ||
+        m.savingsTexts.length !== 1 ||
+        m.savingsTexts[0] !== "Save 29%" ||
+        m.unitContrasts.some((c) => c < 4.5) ||
+        m.savingsContrasts.some((c) => c < 4.5) ||
+        m.badgeOverflow ||
         m.actionBtnSize.height < 43.5
       ) {
         throw new Error(
@@ -3011,7 +3097,11 @@ async function run() {
         const themeBtns = Array.from(host.querySelectorAll(".cms-preview-theme-btn"));
         const summary = card.querySelector(".card-ingredients summary");
         const pills = Array.from(card.querySelectorAll(".pdp-variant-option"));
+        const unitAndSavingsBadges = Array.from(
+          card.querySelectorAll(".pdp-variant-unit, .pdp-variant-savings")
+        );
         const actionBtn = card.querySelector(".card-foot-row > .btn");
+        const cardRect = card.getBoundingClientRect();
         const summaryRect = summary.getBoundingClientRect();
         const actionRect = actionBtn.getBoundingClientRect();
         return {
@@ -3026,12 +3116,23 @@ async function run() {
           summaryWidth: summaryRect.width,
           pillSizes: pills.map((p) => {
             const r = p.getBoundingClientRect();
-            return { width: r.width, height: r.height };
+            return {
+              width: r.width,
+              height: r.height,
+              overflowsCard: r.right > cardRect.right + 1
+            };
+          }),
+          badgeCount: unitAndSavingsBadges.length,
+          badgeOverflow: unitAndSavingsBadges.some((el) => {
+            const pill = el.closest(".pdp-variant-option");
+            const r = el.getBoundingClientRect();
+            const pr = pill.getBoundingClientRect();
+            return r.right > pr.right + 1 || r.left < pr.left - 1;
           }),
           actionWidth: actionRect.width,
           actionHeight: actionRect.height,
           hostOverflowX: host.scrollWidth > host.clientWidth + 1,
-          cardOverflowRight: card.getBoundingClientRect().right > host.clientWidth + 1
+          cardOverflowRight: cardRect.right > host.clientWidth + 1
         };
       });
 
@@ -3048,7 +3149,9 @@ async function run() {
         m.themeBtnSizes.some((s) => s.width < 43.5 || s.height < 43.5) ||
         m.summaryHeight < 43.5 ||
         m.summaryWidth < 43.5 ||
-        m.pillSizes.some((s) => s.width < 43.5 || s.height < 43.5) ||
+        m.pillSizes.some((s) => s.width < 43.5 || s.height < 43.5 || s.overflowsCard) ||
+        m.badgeCount < 3 ||
+        m.badgeOverflow ||
         m.actionWidth < 43.5 ||
         m.actionHeight < 43.5 ||
         m.hostOverflowX ||
