@@ -957,7 +957,7 @@
     {
       "key": "cart.promoDisabled",
       "text": "Promo codes aren't available right now.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Promo codes aren't available right now."
       ]
@@ -965,7 +965,7 @@
     {
       "key": "cart.promoEnterCode",
       "text": "Please enter a promo code.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Please enter a promo code."
       ]
@@ -973,7 +973,7 @@
     {
       "key": "cart.promoExpired",
       "text": "That code has expired or has already been used.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code has expired or has already been used."
       ]
@@ -981,7 +981,7 @@
     {
       "key": "cart.promoFirstOrder",
       "text": "first order only",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "first order only"
       ]
@@ -989,7 +989,7 @@
     {
       "key": "cart.promoGiftCardPurchase",
       "text": "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
       ],
@@ -998,7 +998,7 @@
     {
       "key": "cart.promoLooksLikeGiftCard",
       "text": "That looks like a gift card. Enter it in the gift card box instead.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That looks like a gift card. Enter it in the gift card box instead."
       ]
@@ -1006,7 +1006,7 @@
     {
       "key": "cart.promoMalformed",
       "text": "Codes are letters and numbers only, up to 40 characters.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Codes are letters and numbers only, up to 40 characters."
       ]
@@ -1014,7 +1014,7 @@
     {
       "key": "cart.promoNotApplicable",
       "text": "That code doesn't apply to anything in this cart.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code doesn't apply to anything in this cart."
       ]
@@ -1030,7 +1030,7 @@
     {
       "key": "cart.promoRejected",
       "text": "That code couldn't be applied to this order.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code couldn't be applied to this order."
       ]
@@ -1038,7 +1038,7 @@
     {
       "key": "cart.promoRemove",
       "text": "Remove promo code",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Remove promo code"
       ]
@@ -1079,7 +1079,7 @@
     {
       "key": "cart.promoUnknown",
       "text": "That code isn't valid.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code isn't valid."
       ]
@@ -5759,7 +5759,7 @@
     {
       "key": "tpl.promoAmountOff",
       "text": "{amount} off",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoAmountOff"
       ],
@@ -5826,7 +5826,7 @@
     {
       "key": "tpl.promoMinimum",
       "text": "This code needs a subtotal of at least {amount}.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoMinimum"
       ],
@@ -5835,7 +5835,7 @@
     {
       "key": "tpl.promoPercentOff",
       "text": "{percent}% off",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoPercentOff"
       ],

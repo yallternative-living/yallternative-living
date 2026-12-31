@@ -1702,19 +1702,11 @@
   var syncDockHeight = () => drawerCtrl?.syncDockHeight?.();
   var focusedFooterId = () => drawerCtrl?.focusedFooterId?.() || "";
   var promoCopy = (reason, verdict) => {
-    var dm = getDrawer() || root.YL_CART_DRAWER;
-    if (dm && isFn(dm.promoCopy)) return dm.promoCopy(reason, verdict);
+    var pb = root.YL_PROMO_BANNER || cjsReq("./promo-banner.js");
+    if (pb && isFn(pb.promoCopy)) return pb.promoCopy(reason, verdict);
     var fb = verdict && isStr(verdict.error) ? verdict.error : "";
     return (
       fb || tr("cart.promoUnavailable", "Codes can't be checked right now. Try again in a moment.")
-    );
-  };
-  var promoGiftCardPurchaseNotice = () => {
-    var dm = getDrawer() || root.YL_CART_DRAWER;
-    if (dm && isFn(dm.promoGiftCardPurchaseNotice)) return dm.promoGiftCardPurchaseNotice();
-    return tr(
-      "cart.promoGiftCardPurchase",
-      "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
     );
   };
   var showCartLoadError = (msg) => {
@@ -3134,7 +3126,6 @@
       siteConf,
       subtotal,
       promoGoodsSubtotal: () => cartTotals().goodsSubtotal,
-      promoGiftCardPurchaseNotice,
       tr,
       save,
       render,
@@ -3159,7 +3150,6 @@
       promoDiscountFor,
       promoReasonClass,
       isFatalPromoReason,
-      promoCopy,
       focusIsIn,
       focusedFooterId,
       restoreFooterFocus,

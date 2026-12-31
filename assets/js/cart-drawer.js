@@ -28,7 +28,6 @@
     pickupLabelFor,
     tr,
     GIFT_CARD_ID,
-    GIFT_CARD_THROTTLED,
     MAX_GIFT_CARDS,
     TICKET_ID_PREFIX
   } = utils;
@@ -37,6 +36,7 @@
   var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var cartMilestones = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js") || {};
+  var getPromoMod = () => root.YL_PROMO_BANNER || cjsReq("./promo-banner.js");
 
   var promoCodePromptFor = (s) =>
     (isStr(s?.promoCodePrompt) ? s.promoCodePrompt.trim() : "") || "Add promo code";
@@ -103,64 +103,6 @@
     );
   };
 
-  /* ---------------- Promo codes (drawer) ---------------- */
-
-  var PROMO_UNAVAILABLE = "Codes can't be checked right now. Try again in a moment.";
-
-  /* The sentence for a Worker reason, in the shopper's language. The Worker
-     sends its own English in `error`; the dictionary entry for the reason is
-     preferred so the sentence translates, and the Worker's text is the
-     fallback for a reason this build does not know. */
-  var PROMO_COPY_MAP = {
-    unknown: ["cart.promoUnknown", "That code isn't valid."],
-    expired: ["cart.promoExpired", "That code has expired or has already been used."],
-    not_applicable: [
-      "cart.promoNotApplicable",
-      "That code doesn't apply to anything in this cart."
-    ],
-    malformed: ["cart.promoMalformed", "Codes are letters and numbers only, up to 40 characters."],
-    gift_card: [
-      "cart.promoLooksLikeGiftCard",
-      "That looks like a gift card. Enter it in the gift card box instead."
-    ],
-    disabled: ["cart.promoDisabled", "Promo codes aren't available right now."],
-    rate_limited: ["cart.promoThrottled", GIFT_CARD_THROTTLED],
-    rejected: ["cart.promoRejected", "That code couldn't be applied to this order."]
-  };
-
-  var promoCopy = (reason, verdict) => {
-    var fallback = verdict && isStr(verdict.error) ? verdict.error : "";
-    if (reason === "minimum_not_met") {
-      var minCents = verdict && Number(verdict.minimumAmountCents);
-      if (Number.isFinite(minCents) && minCents > 0) {
-        var amount = money(minCents / 100);
-        return tr(
-          "tpl.promoMinimum",
-          { amount: amount },
-          fallback || "This code needs a subtotal of at least " + amount + "."
-        );
-      }
-      return fallback || tr("cart.promoRejected", "That code couldn't be applied to this order.");
-    }
-    if (reason === "gift_card_purchase") return promoGiftCardPurchaseNotice();
-    if (reason === "cart_invalid") {
-      return fallback || tr("cart.promoUnavailable", PROMO_UNAVAILABLE);
-    }
-    var pair = PROMO_COPY_MAP[reason];
-    return pair
-      ? tr(pair[0], fallback || pair[1])
-      : tr("cart.promoUnavailable", fallback || PROMO_UNAVAILABLE);
-  };
-  /* Codes never discount the shop's own gift cards (workers/routes/promo-
-     preview.js explains the arbitrage). Not CMS-editable: it states a rule
-     the Worker enforces, not a preference. */
-  var promoGiftCardPurchaseNotice = () => {
-    return tr(
-      "cart.promoGiftCardPurchase",
-      "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
-    );
-  };
-
   /* Generate a shareable link that encodes the current cart state. */
   var generateShareCartUrl = (...a) => cartMilestones()?.generateShareCartUrl?.(...a) ?? "";
 
@@ -175,7 +117,6 @@
       subtotal,
       physicalSubtotal,
       catalogEntry,
-      buyingGiftCard,
       removePromo,
       applyLoyaltyReward,
       removeLoyaltyReward,
@@ -1765,9 +1706,39 @@
           : "";
       var giftCardHTML = '<div class="yl-cart-giftcard-wrap">' + gcRowsHTML + gcFormHTML + "</div>";
 
-      var promoHTML = enablePromoCodes
-        ? promoSectionHTML(siteCfg, promoDiscount, codeFormHTML)
-        : "";
+      var pb = enablePromoCodes ? getPromoMod() : null;
+      var promoHTML = "";
+      if (enablePromoCodes) {
+        var tagIcon = cartSvg("tag", 14);
+        var prompt = promoCodePromptFor(siteCfg);
+        if (pb?.promoSectionHTML) {
+          promoHTML = pb.promoSectionHTML({
+            state,
+            promoDiscount,
+            codeFormHTML,
+            pendingPromo: ctx.pendingPromo,
+            buyingCard: buyingGC,
+            subtotal,
+            appliedBannerHTML,
+            tagIcon,
+            prompt
+          });
+        } else {
+          promoHTML =
+            '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap">' +
+            '<button type="button" class="yl-cart-giftcard-toggle yl-cart-promo-toggle" aria-expanded="false">' +
+            tagIcon +
+            " " +
+            escapeHtml(prompt) +
+            "</button></div>";
+          if (state.appliedPromo || ctx.pendingPromo() || state.promoOpen) {
+            utils.loadModule("promo-banner", "YL_PROMO_BANNER").then(
+              () => render(),
+              () => {}
+            );
+          }
+        }
+      }
       var codesHTML = '<div class="yl-cart-codes">' + giftCardHTML + promoHTML + "</div>";
 
       var gcDiscountLinesHTML = gcShares
@@ -2035,7 +2006,31 @@
       bindCodeInput(gcInput, gcApplyBtn, "giftCardDraft", doApplyGC);
       bindGcRemove(footEl, GC_TOGGLE, false);
 
-      bindPromoControls();
+      if (pb?.bindPromoControls) {
+        pb.bindPromoControls({
+          footEl,
+          footQuery,
+          onFoot,
+          state,
+          render,
+          restoreFooterFocus,
+          ctx,
+          bindCodeInput,
+          removePromo
+        });
+      } else if (enablePromoCodes) {
+        onFoot(".yl-cart-promo-toggle", "click", () => {
+          utils.loadModule("promo-banner", "YL_PROMO_BANNER").then(
+            () => {
+              state.promoOpen = true;
+              state.promoError = "";
+              render();
+              restoreFooterFocus(".yl-cart-promo-input");
+            },
+            () => {}
+          );
+        });
+      }
       if (lvCtx && root.YL_LOYALTY_DRAWER) root.YL_LOYALTY_DRAWER.bind(footEl, lvCtx);
       onFoot(".yl-cart-loyalty-signin", "click", (e) => {
         var btn = e.currentTarget;
@@ -2447,123 +2442,6 @@
       ctx.applyPendingPromo();
     };
 
-    var promoSectionHTML = (siteCfg, promoDiscount, codeFormHTML) => {
-      var prompt = promoCodePromptFor(siteCfg);
-      var tagIcon = cartSvg("tag", 14);
-      var promo = state.appliedPromo;
-      var staged = !promo ? ctx.pendingPromo() : "";
-      var buyingCard = buyingGiftCard();
-      var html = '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap">';
-      if (promo || staged) {
-        var pb = root.YL_PROMO_BANNER;
-        var minCents = promo ? promo.minimumAmountCents : pb ? pb.pendingMin() : 0;
-        var detail = buyingCard
-          ? promoGiftCardPurchaseNotice()
-          : !promo
-            ? pb
-              ? pb.stagedDetail(minCents, Math.round(subtotal(state.items) * 100), tr)
-              : ""
-            : minCents > 0 && !(promoDiscount > 0)
-              ? tr(
-                  "tpl.promoMinimum",
-                  { amount: money(minCents / 100) },
-                  "This code needs a subtotal of at least " + money(minCents / 100) + "."
-                )
-              : (promo.kind === "percent"
-                  ? tr(
-                      "tpl.promoPercentOff",
-                      { percent: promo.percentOff },
-                      promo.percentOff + "% off"
-                    )
-                  : tr(
-                      "tpl.promoAmountOff",
-                      { amount: money(promo.amountOffCents / 100) },
-                      money(promo.amountOffCents / 100) + " off"
-                    )) +
-                (promo.firstTimeOnly ? " · " + tr("cart.promoFirstOrder", "first order only") : "");
-        html += appliedBannerHTML(
-          " yl-cart-promo-applied" + (buyingCard || !promo ? " yl-cart-promo-idle" : ""),
-          "tag",
-          promo ? promo.code : staged,
-          buyingCard || !promo ? " yl-cart-promo-notice" : " yl-cart-promo-terms",
-          escapeHtml(detail),
-          "",
-          " yl-cart-promo-remove",
-          "",
-          escapeHtml(tr("cart.promoRemove", "Remove promo code")),
-          escapeHtml(tr("cart.remove", "Remove"))
-        );
-      } else {
-        var ph = escapeHtml(tr("cart.promoPlaceholder", "Promo code"));
-        html +=
-          '<button type="button" class="yl-cart-giftcard-toggle yl-cart-promo-toggle" aria-expanded="' +
-          (state.promoOpen ? "true" : "false") +
-          '">' +
-          tagIcon +
-          " " +
-          escapeHtml(prompt) +
-          "</button>" +
-          codeFormHTML(
-            state.promoOpen,
-            true,
-            ph,
-            48,
-            ph,
-            state.promoDraft,
-            state.promoError,
-            state.promoLoading,
-            buyingCard
-              ? '<div class="yl-cart-promo-hint">' +
-                  escapeHtml(promoGiftCardPurchaseNotice()) +
-                  "</div>"
-              : ""
-          );
-      }
-      return html + "</div>";
-    };
-
-    var bindPromoControls = () => {
-      if (!footEl) return;
-      onFoot(".yl-cart-promo-toggle", "click", () => {
-        state.promoOpen = !state.promoOpen;
-        state.promoError = "";
-        render();
-        restoreFooterFocus(state.promoOpen ? ".yl-cart-promo-input" : ".yl-cart-promo-toggle");
-      });
-      var applyBtn = footQuery(".yl-cart-promo-btn");
-      var input = footQuery(".yl-cart-promo-input");
-      var failPromo = (msg) => {
-        state.promoError = msg;
-        render();
-        restoreFooterFocus(".yl-cart-promo-input");
-      };
-      var doApplyPromo = () => {
-        if (!input || state.promoLoading) return;
-        state.promoDraft = String(input.value || "");
-        var code = state.promoDraft.trim() ? ctx.normalizePromoCode(state.promoDraft) : null;
-        if (!code) {
-          if (code === "") ctx.trackPromoRejected("malformed");
-          return failPromo(
-            code === ""
-              ? promoCopy("malformed")
-              : tr("cart.promoEnterCode", "Please enter a promo code.")
-          );
-        }
-        state.promoLoading = true;
-        ctx.pendingPromo("");
-        failPromo("");
-        ctx.runPromo(
-          (pb, c) => pb.applyFromDrawer(code, c),
-          () => {
-            state.promoLoading = false;
-            failPromo(promoCopy("unavailable"));
-          }
-        );
-      };
-      bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
-      onFoot(".yl-cart-promo-remove", "click", () => removePromo(true));
-    };
-
     /* The id of the footer control that has focus, when it has one. A late
      answer re-renders the footer; the shopper may be typing in another box
      by then, and the re-render must hand that box its focus back. */
@@ -2591,17 +2469,13 @@
       revealInDrawer,
       syncDockHeight,
       focusDrawer,
-      focusedFooterId,
-      promoCopy,
-      promoGiftCardPurchaseNotice
+      focusedFooterId
     };
   };
 
   root.YL_CART_DRAWER = {
     create,
     generateShareCartUrl,
-    promoCopy,
-    promoGiftCardPurchaseNotice,
     promoCodePromptFor,
     renderGiftOptionRow,
     giftRecipientHtml
