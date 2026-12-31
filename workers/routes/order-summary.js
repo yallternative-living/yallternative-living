@@ -38,16 +38,13 @@
 
 import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
+import { extractOrderTotals } from "../state/orders.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent } from "../state/stripe-orders.js";
 import { fetchStripeOrder, isOrderId } from "./stripe.js";
 
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
 
 const NOT_FOUND_BODY = { found: false, error: "not_found" };
-
-function centsOrNull(value) {
-  return typeof value === "number" && Number.isFinite(value) ? Math.round(value) : null;
-}
 
 function checkoutSourceOf(metadata) {
   return metadata && metadata.yl_checkout_source === "buy_now" ? "buy_now" : "cart";
@@ -91,29 +88,8 @@ export async function handleOrderSummary(request, env, origin) {
   if (lookup.kind === "payment_intent") {
     const pi = lookup.order;
     const meta = (pi && pi.metadata) || {};
-    let giftCardApplied = 0;
-    if (typeof meta.gift_card_redemptions === "string" && meta.gift_card_redemptions.trim()) {
-      try {
-        const list = JSON.parse(meta.gift_card_redemptions);
-        if (Array.isArray(list)) {
-          giftCardApplied = list.reduce((sum, entry) => {
-            const amt = Math.round(Number(entry && entry.a) || 0);
-            return sum + (amt > 0 ? amt : 0);
-          }, 0);
-        }
-      } catch {
-        giftCardApplied = 0;
-      }
-    }
-    if (!(giftCardApplied > 0)) {
-      const legacyGc = Number.parseInt(meta.gift_card_amount_applied_cents, 10);
-      giftCardApplied = Number.isFinite(legacyGc) && legacyGc > 0 ? legacyGc : 0;
-    }
-    const promoDiscount = Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10);
-    const subtotalMeta = Number.parseInt(meta.yl_subtotal_cents, 10);
+    const totals = extractOrderTotals(pi);
     const fulfillment = deliveryKindOfPaymentIntent(pi, null);
-    const totalDiscount =
-      (Number.isFinite(promoDiscount) && promoDiscount > 0 ? promoDiscount : 0) + giftCardApplied;
 
     return json(
       {
@@ -122,12 +98,10 @@ export async function handleOrderSummary(request, env, origin) {
         paymentIntentId: pi.id,
         status: "complete",
         paymentStatus: "paid",
-        amountTotalCents: centsOrNull(pi.amount_received || pi.amount),
-        amountSubtotalCents: Number.isFinite(subtotalMeta)
-          ? subtotalMeta
-          : centsOrNull(pi.amount_received || pi.amount),
-        amountDiscountCents: totalDiscount,
-        giftCardAppliedCents: giftCardApplied,
+        amountTotalCents: totals.amountTotalCents,
+        amountSubtotalCents: totals.amountSubtotalCents,
+        amountDiscountCents: totals.amountDiscountCents + totals.giftCardAppliedCents,
+        giftCardAppliedCents: totals.giftCardAppliedCents,
         createdAt: Number.isFinite(pi.created) ? pi.created : null,
         currency: typeof pi.currency === "string" ? pi.currency.slice(0, 8) : "usd",
         fulfillment,
@@ -140,14 +114,8 @@ export async function handleOrderSummary(request, env, origin) {
   }
 
   const session = lookup.order;
-
-  const totalDetails = session.total_details || {};
   const metadata = session.metadata || {};
-  // The Worker records the gift-card portion of the discount on the session
-  // (checkout.js, `gift_card_amount_applied_cents`) because Stripe folds the
-  // gift-card coupon into `amount_discount` alongside any promo code. Exposing
-  // the AMOUNT lets the page label it honestly; the code itself stays private.
-  const giftCardApplied = Number.parseInt(metadata.gift_card_amount_applied_cents, 10);
+  const totals = extractOrderTotals(session);
 
   return json(
     {
@@ -155,11 +123,10 @@ export async function handleOrderSummary(request, env, origin) {
       sessionId: session.id,
       status: session.status,
       paymentStatus: session.payment_status,
-      amountTotalCents: centsOrNull(session.amount_total),
-      amountSubtotalCents: centsOrNull(session.amount_subtotal),
-      amountDiscountCents: centsOrNull(totalDetails.amount_discount) || 0,
-      giftCardAppliedCents:
-        Number.isFinite(giftCardApplied) && giftCardApplied > 0 ? giftCardApplied : 0,
+      amountTotalCents: totals.amountTotalCents,
+      amountSubtotalCents: totals.amountSubtotalCents,
+      amountDiscountCents: totals.amountDiscountCents + totals.giftCardAppliedCents,
+      giftCardAppliedCents: totals.giftCardAppliedCents,
       createdAt: Number.isFinite(session.created) ? session.created : null,
       currency: typeof session.currency === "string" ? session.currency.slice(0, 8) : "usd",
       fulfillment: deliveryKindOf(session),

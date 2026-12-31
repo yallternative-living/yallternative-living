@@ -123,11 +123,20 @@
           if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
         }
         if (String(it.id).startsWith(TICKET_ID_PREFIX)) {
-          var att = (
-            env().YL_CART_ATTENDEES ||
-            root.YL_CART_ATTENDEES ||
-            cjsReq("./cart-attendees.js")
-          )?.toPayloadAttendees(it);
+          var am = getAttMod();
+          var att = am
+            ? am.toPayloadAttendees(it)
+            : isArr(it.attendees) &&
+              it.attendees.slice(0, Math.max(1, +it.qty || 1)).map((s, i) => {
+                var b = !i && s?.useBuyer === true;
+                return {
+                  seatIndex: i,
+                  useBuyer: b,
+                  name: b ? "" : String(s?.name || "").trim(),
+                  email: b ? "" : String(s?.email || "").trim(),
+                  allergies: String(s?.allergies || "").trim()
+                };
+              });
           if (att?.length) o.attendees = att;
         }
         return o;
@@ -224,6 +233,15 @@
     return payload;
   };
 
+  var getAttMod = () =>
+    env().YL_CART_ATTENDEES || root.YL_CART_ATTENDEES || cjsReq("./cart-attendees.js");
+  var lsOf = () => {
+    try {
+      return env()?.localStorage || null;
+    } catch {
+      return null;
+    }
+  };
   var getCheckoutUtils = () =>
     env().YL_CHECKOUT_UTILS || root.YL_CHECKOUT_UTILS || cjsReq("./checkout-utils.js") || null;
   var loadCheckoutUtils = () => {
@@ -234,34 +252,24 @@
       ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
       : Promise.resolve(null);
   };
-  var recentCheckoutSessions = (now) => {
-    var cu = getCheckoutUtils();
-    return cu && isFn(cu.readCheckoutSessions)
-      ? cu.readCheckoutSessions(35 * 60 * 1000, now, env().localStorage)
-      : [];
-  };
-  var recentCheckoutSessionTokens = (now) => {
-    var cu = getCheckoutUtils();
-    return cu && isFn(cu.readCheckoutSessionTokens)
-      ? cu.readCheckoutSessionTokens(35 * 60 * 1000, now, env().localStorage)
-      : null;
-  };
+  var recentCheckoutSessions = (now) =>
+    getCheckoutUtils()?.readCheckoutSessions?.(21e5, now, lsOf()) || [];
+  var recentCheckoutSessionTokens = (now) =>
+    getCheckoutUtils()?.readCheckoutSessionTokens?.(21e5, now, lsOf()) || null;
   var rememberCheckoutSession = (data) => {
-    var id = data && (data.sessionId || data.paymentIntentId || data.id);
-    if (!isStr(id)) {
-      var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
-      id = m ? m[1] : "";
-    }
+    var id =
+      data?.sessionId ||
+      data?.paymentIntentId ||
+      data?.id ||
+      /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec(data?.url || "")?.[1] ||
+      "";
+    var ls = lsOf();
     var cu = getCheckoutUtils();
-    if (cu && isFn(cu.rememberCheckoutSession)) {
-      cu.rememberCheckoutSession(id, env().localStorage, undefined, data && data.reclaimToken);
-    } else {
-      loadCheckoutUtils()
-        .then((m) =>
-          m?.rememberCheckoutSession?.(id, env().localStorage, undefined, data && data.reclaimToken)
-        )
-        .catch(() => {});
-    }
+    cu?.rememberCheckoutSession
+      ? cu.rememberCheckoutSession(id, ls, undefined, data?.reclaimToken)
+      : loadCheckoutUtils()
+          .then((m) => m?.rememberCheckoutSession?.(id, ls, undefined, data?.reclaimToken))
+          .catch(() => {});
   };
 
   var postJson = (url, body, timeoutMs) => {
@@ -396,6 +404,7 @@
       setInFlight: c.setInFlight,
       clearRedirectGuard: c.clearRedirectGuard,
       markRedirecting: c.markRedirecting,
+      stripStoredAttendees: c.stripStoredAttendees,
       clearRestore: c.clearRestore,
       startQtyFromAttr: c.startQtyFromAttr,
       buildBuyNowPayload: (item, opts) => {
@@ -495,9 +504,15 @@
     var ex = env().YL_EXPRESS_CHECKOUT;
     ex?.syncPdp?.();
     var state = c.state;
-    if (c.invalidGiftDeliver(state.items) || c.invalidGiftRecipient(state.items)) {
-      if (ex && typeof ex.unmount === "function") ex.unmount("cart");
-      if (ex && typeof ex.unmountCart === "function") ex.unmountCart();
+    var hasTicket = state.items.some((it) => it && String(it.id).startsWith(TICKET_ID_PREFIX));
+    if (
+      c.invalidGiftDeliver(state.items) ||
+      c.invalidGiftRecipient(state.items) ||
+      (hasTicket && !getAttMod()) ||
+      c.invalidTicketAttendee?.(state.items)
+    ) {
+      ex?.unmount?.("cart");
+      ex?.unmountCart?.();
       return;
     }
     var lastExpressCtx = c.getExpressCtx();

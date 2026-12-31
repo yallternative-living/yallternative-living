@@ -252,9 +252,12 @@ function readGiftCardShipCents(meta) {
  */
 export function extractOrderTotals(source) {
   const s = source && typeof source === "object" ? source : {};
+  const isRecovered = Boolean(s.recovered_from);
   const meta = s.metadata && typeof s.metadata === "object" ? s.metadata : {};
-  const discountCode = mergeDiscountCodes(meta.discount_code, meta.loyalty_reward_codes);
-  const giftCardShipCents = readGiftCardShipCents(meta);
+  const discountCode = isRecovered
+    ? null
+    : mergeDiscountCodes(meta.discount_code, meta.loyalty_reward_codes);
+  const giftCardShipCents = isRecovered ? 0 : readGiftCardShipCents(meta);
   const isRawPaymentIntent =
     s.amount_total === undefined &&
     (s.amount_received !== undefined ||
@@ -263,12 +266,14 @@ export function extractOrderTotals(source) {
 
   if (isRawPaymentIntent) {
     const amountTotalCents = Math.max(0, whole(s.amount_received || s.amount || 0));
-    let giftCardAppliedCents = sumGiftCardRedemptions(meta.gift_card_redemptions);
-    if (!(giftCardAppliedCents > 0)) {
+    let giftCardAppliedCents = isRecovered ? 0 : sumGiftCardRedemptions(meta.gift_card_redemptions);
+    if (!isRecovered && !(giftCardAppliedCents > 0)) {
       const legacyGc = Number.parseInt(meta.gift_card_amount_applied_cents, 10);
       giftCardAppliedCents = Number.isFinite(legacyGc) && legacyGc > 0 ? legacyGc : 0;
     }
-    const promoRaw = Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10);
+    const promoRaw = isRecovered
+      ? 0
+      : Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10);
     const amountDiscountCents = Number.isFinite(promoRaw) && promoRaw > 0 ? promoRaw : 0;
     const shipRaw = Number.parseInt(meta.yl_shipping_cents, 10);
     const netShippingCents = Number.isFinite(shipRaw) && shipRaw > 0 ? shipRaw : 0;
@@ -303,24 +308,30 @@ export function extractOrderTotals(source) {
 
   const totals = s.total_details && typeof s.total_details === "object" ? s.total_details : {};
   const amountTotalCents = Math.max(0, whole(s.amount_total, 0));
+  const stripeDiscountCents = Math.max(0, whole(totals.amount_discount, 0));
   const amountSubtotalCents =
     s.amount_subtotal !== null &&
     s.amount_subtotal !== undefined &&
     Number.isFinite(Number(s.amount_subtotal))
       ? Math.max(0, Math.round(Number(s.amount_subtotal)))
       : null;
-  let giftCardAppliedCents = Math.max(0, whole(meta.gift_card_amount_applied_cents, 0));
-  if (!(giftCardAppliedCents > 0)) {
+  let giftCardAppliedCents = isRecovered
+    ? 0
+    : Math.max(0, whole(meta.gift_card_amount_applied_cents, 0));
+  if (!isRecovered && !(giftCardAppliedCents > 0)) {
     giftCardAppliedCents = sumGiftCardRedemptions(meta.gift_card_redemptions);
   }
-  const explicitPromoCents = Number(meta.promo_discount_cents);
-  const amountDiscountCents =
-    Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
-      ? Math.round(explicitPromoCents)
-      : Math.max(
-          0,
-          whole(totals.amount_discount, 0) - Math.max(0, giftCardAppliedCents - giftCardShipCents)
-        );
+  if (!isRecovered && giftCardAppliedCents > 0) {
+    const gcGoodsCents = Math.max(0, giftCardAppliedCents - giftCardShipCents);
+    const cappedGcGoods = Math.min(gcGoodsCents, stripeDiscountCents);
+    giftCardAppliedCents = cappedGcGoods + giftCardShipCents;
+  }
+  const explicitPromoCents = isRecovered ? NaN : Number(meta.promo_discount_cents);
+  const amountDiscountCents = isRecovered
+    ? stripeDiscountCents
+    : Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
+      ? Math.min(Math.round(explicitPromoCents), stripeDiscountCents)
+      : Math.max(0, stripeDiscountCents - Math.max(0, giftCardAppliedCents - giftCardShipCents));
   const netShippingCents = Math.max(0, whole(totals.amount_shipping, 0));
   const amountShippingCents = netShippingCents + giftCardShipCents;
   const amountTaxCents = Math.max(0, whole(totals.amount_tax, 0));

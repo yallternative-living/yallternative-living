@@ -933,10 +933,20 @@ async function testOptionalLazyChunkFallbacks(env) {
       return origLoad.apply(this, arguments);
     };
 
-    eq(
-      cartDrawerMod.renderGiftOptionRow("opt-id", "opt", true, "Gift wrap", "Pretty"),
-      "",
-      "renderGiftOptionRow returns empty string without throwing when cart-milestones.js fails"
+    const fallbackGiftOpt = cartDrawerMod.renderGiftOptionRow(
+      "opt-id",
+      "opt",
+      true,
+      "Gift wrap",
+      "Pretty"
+    );
+    assert(
+      fallbackGiftOpt.includes('id="opt-id"') &&
+        fallbackGiftOpt.includes('name="opt"') &&
+        fallbackGiftOpt.includes("checked") &&
+        fallbackGiftOpt.includes("Gift wrap") &&
+        fallbackGiftOpt.includes("Pretty"),
+      "H10: renderGiftOptionRow renders minimal inline fallback when cart-milestones.js fails"
     );
     eq(
       cartDrawerMod.generateShareCartUrl([{ id: "lavender-soak", qty: 1 }]),

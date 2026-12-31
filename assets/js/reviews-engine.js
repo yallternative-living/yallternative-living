@@ -586,10 +586,12 @@
       });
 
       var API = "/api/reviews/helpfulness";
+      var touchedIds = new Set();
       on(grid, "click", (e) => {
         var btn = e?.target?.closest?.(".review-helpful-btn");
         var rid = ga(btn, "data-review-id");
         if (!rid || pendingVotes.has(rid)) return;
+        touchedIds.add(rid);
         var wasVoted = votedIds.has(rid);
         var prevCount = num(helpfulCounts[rid]);
         var nextCount = Math.max(0, prevCount + (wasVoted ? -1 : 1));
@@ -622,6 +624,7 @@
             helpfulCounts[rid] = prevCount;
             setVoted(rid, wasVoted);
             syncHelpfulBtns();
+            announceVote("Could not save your vote. Please try again.");
           })
           .finally(() => pendingVotes.delete(rid));
       });
@@ -636,8 +639,12 @@
           .then((r) => (r?.ok ? r.json() : null))
           .then((d) => {
             if (!d?.ok) return;
-            for (var k of Object.keys(d.counts || {})) helpfulCounts[k] = num(d.counts[k]);
-            for (var id of d.voted || []) votedIds.add(id);
+            for (var k of Object.keys(d.counts || {})) {
+              if (!touchedIds.has(k)) helpfulCounts[k] = num(d.counts[k]);
+            }
+            for (var id of d.voted || []) {
+              if (!touchedIds.has(id)) votedIds.add(id);
+            }
             applyVotes();
           })
           .catch(() => {})

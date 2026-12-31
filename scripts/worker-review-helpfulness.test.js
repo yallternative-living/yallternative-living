@@ -396,6 +396,29 @@ async function run() {
       );
     }
 
+    // 11. M10: unfiltered GET groups before LIMIT so >500 raw vote rows are never truncated
+    {
+      const stmts = [];
+      for (let i = 0; i < 510; i++) {
+        stmts.push(
+          db
+            .prepare(
+              "INSERT INTO review_votes (review_id, product_id, voter_hash, created_at) VALUES (?, ?, ?, ?)"
+            )
+            .bind("rev-bulk-m10", "frankincense-salve", `voter_${i}`, Date.now())
+        );
+      }
+      await db.batch(stmts);
+      const res = await worker.fetch(makeReq("/api/reviews/helpfulness"), env);
+      eq(res.status, 200, "M10: unfiltered GET with >500 votes returns 200");
+      const data = await res.json();
+      eq(
+        data.counts && data.counts["rev-bulk-m10"],
+        510,
+        "M10: GROUP BY runs before LIMIT so all 510 votes are counted"
+      );
+    }
+
     console.log(`\nworker-review-helpfulness.test.js: ${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);
   } finally {

@@ -204,7 +204,13 @@ async function testHealthRoute() {
     eq(body.service, "yallternative-checkout", `GET ${pathname} service name`);
     eq(
       body.checks,
-      { d1: "ok", durableObjects: true, botCheck: "off" },
+      {
+        d1: "ok",
+        d1Version: 28,
+        requiredVersion: 28,
+        durableObjects: true,
+        botCheck: "off"
+      },
       `GET ${pathname} checks (no Turnstile secret in this env: botCheck off)`
     );
     assert(
@@ -264,6 +270,67 @@ async function testHealthRoute() {
   const brokenBody = await brokenRes.json();
   eq(brokenBody.ok, false, "failing D1 sets ok: false");
   eq(brokenBody.checks.d1, "error", "failing D1 reports checks.d1: error");
+
+  // Schema behind D1 -> 503 + structured health_degraded log
+  const behindDb = {
+    prepare() {
+      return {
+        async first() {
+          return { version: 27 };
+        }
+      };
+    }
+  };
+  const loggedErrors = [];
+  const origConsoleError = console.error;
+  console.error = (...args) => loggedErrors.push(args.join(" "));
+  try {
+    const behindEnv = await makeEnv({ STATE_DB: behindDb });
+    const behindRes = await worker.fetch(
+      new Request(`${SITE}/api/health`, { method: "GET" }),
+      behindEnv,
+      ctx
+    );
+    eq(behindRes.status, 503, "GET /api/health returns 503 when D1 schema is behind");
+    const behindBody = await behindRes.json();
+    eq(behindBody.ok, false, "schema_behind sets ok: false");
+    eq(behindBody.checks.d1, "schema_behind", "reports checks.d1: schema_behind");
+    eq(behindBody.checks.d1Version, 27, "reports checks.d1Version");
+    eq(behindBody.checks.requiredVersion, 28, "reports checks.requiredVersion");
+    assert(
+      loggedErrors.some((msg) => {
+        try {
+          const parsed = JSON.parse(msg);
+          return parsed.event === "health_degraded" && parsed.d1 === "schema_behind";
+        } catch {
+          return false;
+        }
+      }),
+      "schema_behind emits structured health_degraded JSON error log"
+    );
+
+    // Missing schema_version table -> 503 schema_behind (d1Version 0)
+    const noTableDb = {
+      prepare() {
+        return {
+          async first() {
+            throw new Error("no such table: schema_version");
+          }
+        };
+      }
+    };
+    const noTableRes = await worker.fetch(
+      new Request(`${SITE}/api/health`, { method: "GET" }),
+      await makeEnv({ STATE_DB: noTableDb }),
+      ctx
+    );
+    eq(noTableRes.status, 503, "GET /api/health returns 503 when schema_version table missing");
+    const noTableBody = await noTableRes.json();
+    eq(noTableBody.checks.d1, "schema_behind", "missing table reports schema_behind");
+    eq(noTableBody.checks.d1Version, 0, "missing table reports d1Version: 0");
+  } finally {
+    console.error = origConsoleError;
+  }
 
   // HEAD supported for standard uptime probes with empty body and identical headers
   const headRes = await worker.fetch(

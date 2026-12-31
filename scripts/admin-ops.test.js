@@ -2789,6 +2789,64 @@ async function runSessionRecoveryTests() {
         "409 conflict renders HOLD SHIPMENT banner with returned request details"
       );
     }
+
+    // M12: Local Pickup & Gift / Hide Prices badges on packing slip and order card without pickup_market
+    {
+      const slipHtml = fulfillment.buildPackingSlipHtml({
+        session_id: "cs_m12_slip",
+        created: 1700000000,
+        delivery: "pickup",
+        is_gift_order: 1,
+        hide_prices: 1,
+        line_items_json: JSON.stringify([{ name: "Salve", quantity: 1 }])
+      });
+      assert(
+        slipHtml.includes("Local Pickup") && !slipHtml.includes("Ship to Customer"),
+        "M12: packing slip labels delivery=pickup as Local Pickup even without pickup_market"
+      );
+      assert(slipHtml.includes("Gift Order"), "M12: packing slip includes Gift Order flag");
+      assert(slipHtml.includes("Hide Prices"), "M12: packing slip includes Hide Prices flag");
+
+      const h = createFulfillmentHarness({
+        initialToken: "gho_m12_tok",
+        fetchImpl: async (url) => {
+          if (String(url).includes("/api/unfulfilled-orders")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                orders: [
+                  {
+                    session_id: "cs_m12_card",
+                    payment_intent: "pi_m12_card",
+                    created: 1700000000,
+                    amount_total: 2000,
+                    currency: "usd",
+                    status: "processing",
+                    delivery: "pickup",
+                    is_gift_order: 1,
+                    hide_prices: 1,
+                    email: "buyer@example.com",
+                    line_items_json: JSON.stringify([{ name: "Salve", quantity: 1 }])
+                  }
+                ],
+                truncated: false
+              })
+            };
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+      });
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+      const cardText = h.els.app.textContent || "";
+      assert(
+        cardText.includes("Local Pickup") && !cardText.includes("Ship to Customer"),
+        "M12: order card shows Local Pickup badge when delivery=pickup without pickup_market"
+      );
+      assert(cardText.includes("Gift Order"), "M12: order card shows Gift Order badge");
+      assert(cardText.includes("Hide Prices"), "M12: order card shows Hide Prices badge");
+    }
   }
 
   console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);

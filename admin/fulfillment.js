@@ -299,6 +299,7 @@
     var customerName = orderCustomerName(safeOrder);
     var pickupMarket =
       typeof safeOrder.pickup_market === "string" ? safeOrder.pickup_market.trim() : "";
+    var isPickup = Boolean(pickupMarket || safeOrder.delivery === "pickup");
     var shippingAddress = formatShippingAddress(safeOrder.shipping_address);
     var giftNote = typeof safeOrder.gift_note === "string" ? safeOrder.gift_note.trim() : "";
     var orderNote = typeof safeOrder.order_note === "string" ? safeOrder.order_note.trim() : "";
@@ -334,24 +335,39 @@
           .join("")
       : '<tr><td colspan="3">No line items recorded on this order.</td></tr>';
 
-    var badgeText = pickupMarket ? "Local Pickup · " + pickupMarket : "Ship to Customer";
+    var badgeText = pickupMarket
+      ? "Local Pickup · " + pickupMarket
+      : isPickup
+        ? "Local Pickup"
+        : "Ship to Customer";
     var destinationHtml;
     if (pickupMarket) {
       destinationHtml = "<p><strong>Pickup market:</strong> " + escapeHtml(pickupMarket) + "</p>";
+    } else if (isPickup) {
+      destinationHtml = "<p><strong>Local pickup</strong></p>";
     } else if (shippingAddress) {
       destinationHtml = "<p>" + escapeHtml(shippingAddress).replace(/\n/g, "<br />") + "</p>";
     } else {
       destinationHtml = "<p>See Stripe order details for shipping address.</p>";
     }
 
-    var giftHtml = giftNote
-      ? '<div class="slip-gift-note">' +
-        "<h2>Gift Note</h2>" +
-        "<p>" +
-        escapeHtml(giftNote) +
-        "</p>" +
-        "</div>"
+    var slipFlags = [];
+    if (safeOrder.is_gift_order) slipFlags.push("Gift Order");
+    if (safeOrder.hide_prices) slipFlags.push("Hide Prices");
+    var slipFlagsHtml = slipFlags.length
+      ? '<p class="slip-flags"><strong>' + escapeHtml(slipFlags.join(" · ")) + "</strong></p>"
       : "";
+
+    var giftHtml =
+      slipFlagsHtml +
+      (giftNote
+        ? '<div class="slip-gift-note">' +
+          "<h2>Gift Note</h2>" +
+          "<p>" +
+          escapeHtml(giftNote) +
+          "</p>" +
+          "</div>"
+        : "");
 
     var orderNoteHtml = orderNote
       ? '<div class="slip-order-note">' +
@@ -1818,8 +1834,16 @@
       contextBits.push(
         '<span class="order-delivery-pill">Pickup: ' + escapeHtml(pickupMarket) + "</span>"
       );
+    } else if (order.delivery === "pickup") {
+      contextBits.push('<span class="order-delivery-pill">Local Pickup</span>');
     } else if (order.shipping_address) {
       contextBits.push('<span class="order-delivery-pill">Ship to Customer</span>');
+    }
+    if (order.is_gift_order) {
+      contextBits.push('<span class="order-delivery-pill">Gift Order</span>');
+    }
+    if (order.hide_prices) {
+      contextBits.push('<span class="order-delivery-pill">Hide Prices</span>');
     }
 
     var contextHtml = contextBits.length

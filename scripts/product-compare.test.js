@@ -678,6 +678,27 @@ async function main() {
     }
   });
 
+  await test("H13: initProductCompare survives a throwing sessionStorage getter", () => {
+    const h = createHarness();
+    try {
+      Object.defineProperty(h.win, "sessionStorage", {
+        configurable: true,
+        get() {
+          throw new Error("SecurityError: storage denied");
+        }
+      });
+      h.api.initProductCompare();
+      const added = h.api.toggleCompareId("fixture-limited-salve");
+      assert.strictEqual(
+        added.added,
+        true,
+        "gracefully toggles without throwing when storage denied"
+      );
+    } finally {
+      h.destroy();
+    }
+  });
+
   console.log(`\nproduct-compare.test.js: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 }

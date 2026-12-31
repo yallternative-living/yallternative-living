@@ -28,6 +28,15 @@
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
   var STORAGE_KEY = "yl-cart-v1";
+  var ATT_KEY = "yl-cart-attendees-v1";
+  var safeSt = (k) => {
+    try {
+      return typeof globalThis < "u" ? globalThis[k] : root?.[k];
+    } catch {
+      return null;
+    }
+  };
+  var isTkt = (it) => !!it && String(it.id).startsWith(TICKET_ID_PREFIX);
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
   /* Promo codes (Stripe promotion codes). The drawer asks the Worker whether
@@ -750,25 +759,23 @@
   var ORDERS_SESSION_KEY = "yl_orders_session_token";
   var ORDERS_SESSION_CHANNEL = "yl_orders_session";
   var ordersSessionChannel = null;
-  var getOrdersSessionToken = () => {
+  var stGet = (st, k) => {
     try {
-      return (
-        (typeof sessionStorage !== "undefined" && sessionStorage.getItem(ORDERS_SESSION_KEY)) || ""
-      );
+      return safeSt(st)?.getItem?.(k) ?? null;
     } catch {
-      return "";
+      return null;
     }
   };
-  var setOrdersSessionToken = (tok) => {
+  var stPut = (st, k, v) => {
     try {
-      if (typeof sessionStorage !== "undefined") {
-        if (tok) sessionStorage.setItem(ORDERS_SESSION_KEY, tok);
-        else sessionStorage.removeItem(ORDERS_SESSION_KEY);
-      }
+      var s = safeSt(st);
+      v ? s?.setItem?.(k, v) : s?.removeItem?.(k);
     } catch {
       /* ignore */
     }
   };
+  var getOrdersSessionToken = () => stGet("sessionStorage", ORDERS_SESSION_KEY) || "";
+  var setOrdersSessionToken = (tok) => stPut("sessionStorage", ORDERS_SESSION_KEY, tok);
 
   /* The ?cart= parser lives in assets/js/shared-cart.js (loaded on shop.html
      and lazily when ?cart= is present). */
@@ -789,26 +796,14 @@
   };
 
   var LOYALTY_STORAGE_KEY = "yl_loyalty_points";
-  var pointsStorage = () =>
-    typeof localStorage !== "undefined" ? localStorage : root?.localStorage || null;
   var cleanPts = (v) => {
     var n = parseInt(v, 10);
     return isNaN(n) || n < 0 ? 0 : n;
   };
-  var getWalletPoints = () => {
-    try {
-      return cleanPts(pointsStorage()?.getItem(LOYALTY_STORAGE_KEY));
-    } catch {
-      return 0;
-    }
-  };
+  var getWalletPoints = () => cleanPts(stGet("localStorage", LOYALTY_STORAGE_KEY));
   var setWalletPoints = (pts) => {
     var clean = cleanPts(pts);
-    try {
-      pointsStorage()?.setItem(LOYALTY_STORAGE_KEY, String(clean));
-    } catch {
-      /* storage unavailable */
-    }
+    stPut("localStorage", LOYALTY_STORAGE_KEY, String(clean));
     return clean;
   };
 
@@ -1252,9 +1247,7 @@
       if (
         !isFinite(price) ||
         price < 0 ||
-        (known &&
-          !known[it.id] &&
-          !(known[ANY_TICKET] && String(it.id).startsWith(TICKET_ID_PREFIX)))
+        (known && !known[it.id] && !(known[ANY_TICKET] && isTkt(it)))
       )
         return dropped++;
       var live = catalogEntry(it.id);
@@ -1315,7 +1308,7 @@
         if (checkedBundle.hasMembers) it.bundleVariants = checkedBundle.picked;
         else delete it.bundleVariants;
       }
-      var liveTicket = String(it.id).startsWith(TICKET_ID_PREFIX)
+      var liveTicket = isTkt(it)
         ? (calendarUpcoming() || []).find((ev) => ev?.ticketId === it.id && Number(ev.price) > 0) ||
           null
         : null;
@@ -1324,7 +1317,7 @@
         if (isStr(liveBundle.name) && liveBundle.name) it.name = liveBundle.name;
         var setFirst = isArr(liveBundle.productIds) ? catalogEntry(liveBundle.productIds[0]) : null;
         if (setFirst?.image) it.image = setFirst.image;
-      } else if (liveTicket || String(it.id).startsWith(TICKET_ID_PREFIX)) {
+      } else if (liveTicket || isTkt(it)) {
         if (liveTicket) price = Number(liveTicket.price);
         var attMod = getAttendeesMod();
         if (attMod && it.attendees) it.attendees = attMod.normalizeAttendees(it.attendees, it.qty);
@@ -1396,22 +1389,8 @@
     if (isDrawerOpen()) render();
   };
 
-  var lsGet = (k) => {
-    try {
-      return localStorage.getItem(k);
-    } catch {
-      return null;
-    }
-  };
-
-  var lsPut = (k, v) => {
-    try {
-      if (v) localStorage.setItem(k, v);
-      else localStorage.removeItem(k);
-    } catch {
-      /* storage full / blocked */
-    }
-  };
+  var lsGet = (k) => stGet("localStorage", k);
+  var lsPut = (k, v) => stPut("localStorage", k, v);
 
   var load = () => {
     var dropped = 0;
@@ -1430,6 +1409,16 @@
           JSON.parse(lsGet(STORAGE_KEY) || "[]")
         )
       );
+      try {
+        var ad = JSON.parse(stGet("sessionStorage", ATT_KEY) || "null");
+        if (ad)
+          cleaned.items.forEach((it) => {
+            if (isTkt(it) && !it.attendees && isArr(ad[lineKey(it)]))
+              it.attendees = ad[lineKey(it)];
+          });
+      } catch {
+        /* ignore */
+      }
       state.items = cleaned.items;
       dropped = cleaned.dropped;
       state.loadNotice = cleaned.notice;
@@ -1489,9 +1478,19 @@
 
   var save = () => {
     try {
+      var ad = {},
+        hasAd = 0,
+        persisted = state.items.map((it) => {
+          if (!it?.attendees) return it;
+          if (isTkt(it)) ((ad[lineKey(it)] = it.attendees), (hasAd = 1));
+          var c = { ...it };
+          delete c.attendees;
+          return c;
+        });
+      stPut("sessionStorage", ATT_KEY, hasAd ? JSON.stringify(ad) : "");
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ version: STORAGE_VERSION, items: state.items })
+        JSON.stringify({ version: STORAGE_VERSION, items: persisted })
       );
       state.storageNotice = "";
       state.recoveryNotice = null;
@@ -1695,15 +1694,30 @@
     var da = root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
     return mod && da ? bindDrawer(mod) : null;
   };
-  var ensureAttendeesLoaded = () =>
-    !state.items.some((it) => it && String(it.id).startsWith(TICKET_ID_PREFIX)) || getAttendeesMod()
-      ? Promise.resolve(getAttendeesMod())
-      : loadModule("cart-attendees", "YL_CART_ATTENDEES")
+  var ensureLazy = (need, cur, path, key) =>
+    !need || cur
+      ? Promise.resolve(cur)
+      : loadModule(path, key)
           .then((m) => (m && drawerCtrl && render(), m))
           .catch(() => null);
+  var ensureMilestonesLoaded = () =>
+    ensureLazy(1, getMilestonesMod(), "cart-milestones", "YL_CART_MILESTONES");
+  var ensureCompositeLoaded = () =>
+    ensureLazy(
+      state.items.some(
+        (it) => it?.id === "custom-box" || (!catalogEntry(it?.id) && catalogBundle(it?.id))
+      ),
+      getCompMod(),
+      "cart-composite",
+      "YL_CART_COMPOSITE"
+    );
+  var ensureAttendeesLoaded = () =>
+    ensureLazy(state.items.some(isTkt), getAttendeesMod(), "cart-attendees", "YL_CART_ATTENDEES");
   var loadCartDrawer = () => {
     var existing = getDrawer();
     if (existing) {
+      ensureMilestonesLoaded();
+      ensureCompositeLoaded();
       ensureAttendeesLoaded();
       return calendarUpcoming()
         ? Promise.resolve(existing)
@@ -1774,6 +1788,8 @@
   var openDrawer = (opener) => {
     var dm = getDrawer();
     if (dm) {
+      ensureMilestonesLoaded();
+      ensureCompositeLoaded();
       ensureAttendeesLoaded();
       return dm.openDrawer(opener);
     }
@@ -2069,6 +2085,7 @@
     money(cartTotals().estimatedTotal);
 
   var changeCompositeVariant = (key, memberId, nextLabel) => {
+    if (!getCompMod()) ensureCompositeLoaded();
     var res = changeCompositeVariantInList(state.items, key, memberId, nextLabel);
     if (!res.changed) {
       render();
@@ -2286,10 +2303,15 @@
 
   /* The browser has been pointed at Stripe. The button stays disabled and
      says so until the page is gone -- or comes back: see resetCheckoutUi(). */
+  var stripStoredAttendees = () => {
+    stPut("sessionStorage", ATT_KEY, "");
+    getAttendeesMod()?.stripStoredAttendees?.(state.items, STORAGE_KEY, STORAGE_VERSION);
+  };
+
   var markRedirecting = (onReset) => {
     checkoutPhase = "redirecting";
     activeBuyNowRestore = isFn(onReset) ? onReset : null;
-    getAttendeesMod()?.stripStoredAttendees?.(state.items, STORAGE_KEY, STORAGE_VERSION);
+    stripStoredAttendees();
     syncCheckoutButton();
     clearRedirectGuard();
     redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
@@ -2405,6 +2427,7 @@
       },
       clearRedirectGuard,
       markRedirecting,
+      stripStoredAttendees,
       clearRestore: (fn) => {
         if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
       },
@@ -2447,20 +2470,34 @@
 
   var checkout = () => {
     if (!state.items.length || checkoutInFlight || checkoutPhase === "redirecting") return;
-    var needEvents = state.isPickup && !calendarUpcoming();
-    var mod = getCheckoutMod();
-    if (mod && !needEvents) return mod.checkout(checkoutCtx());
+    var hasTkt = state.items.some(isTkt),
+      needEv = state.isPickup && !calendarUpcoming(),
+      needAtt = hasTkt && !getAttendeesMod(),
+      mod = getCheckoutMod();
+    if (mod && !needEv && !needAtt) return mod.checkout(checkoutCtx());
     checkoutInFlight = true;
     checkoutPhase = "starting";
     syncCheckoutButton();
     clearCheckoutError();
     Promise.all([
-      mod ? Promise.resolve(mod) : loadCheckout(),
-      needEvents ? ensureEventsLoaded() : null
+      mod || loadCheckout(),
+      needEv && ensureEventsLoaded(),
+      needAtt && ensureAttendeesLoaded()
     ]).then(
       (res) => {
         checkoutInFlight = false;
         checkoutPhase = "";
+        if (
+          hasTkt &&
+          !getAttendeesMod() &&
+          state.items.some((it) => isTkt(it) && (it.qty > 1 || it.attendees?.length))
+        ) {
+          syncCheckoutButton();
+          showCheckoutError(
+            tr("cart.attendeesLoadFailed", "Could not load attendee details. Please try again.")
+          );
+          return;
+        }
         res[0].checkout(checkoutCtx());
       },
       () => {
@@ -2965,7 +3002,7 @@
       if (state.appliedPromo || pendingPromo()) syncPromoBanner();
     });
 
-    if (typeof root.BroadcastChannel === "function") {
+    if (isFn(root.BroadcastChannel)) {
       try {
         if (ordersSessionChannel) ordersSessionChannel.close();
         ordersSessionChannel = new root.BroadcastChannel(ORDERS_SESSION_CHANNEL);
@@ -3094,6 +3131,7 @@
   };
 
   var replaceCustomBox = (oldKey, nextBox) => {
+    if (!getCompMod()) ensureCompositeLoaded();
     var res = replaceCustomBoxInList(state.items, oldKey, nextBox);
     if (!res.changed) {
       if (res.stockCapped) showNotice(tr("cart.maxReached", "That's all we have of this one."));
@@ -3184,7 +3222,7 @@
   var runPromo = (fn, fb) =>
     loadModule("promo-banner", "YL_PROMO_BANNER").then(
       (pb) => fn(pb, promoCtx()),
-      () => (typeof fb === "function" ? fb() : fb)
+      () => (isFn(fb) ? fb() : fb)
     );
 
   var syncPromoBanner = () => {

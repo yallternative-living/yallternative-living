@@ -10,6 +10,7 @@
  */
 
 import { json } from "./http.js";
+import { SCHEMA_VERSION, isNoSuchTable } from "../state/migrations.js";
 
 const SERVICE_NAME = "yallternative-checkout";
 
@@ -21,13 +22,26 @@ const SERVICE_NAME = "yallternative-checkout";
  */
 export async function handleHealth(request, env, origin) {
   let d1 = "unbound";
+  let d1Version = null;
   if (env && env.STATE_DB) {
     try {
-      await env.STATE_DB.prepare("SELECT 1").first();
-      d1 = "ok";
+      const row = await env.STATE_DB.prepare(
+        "SELECT version FROM schema_version WHERE id = 1"
+      ).first();
+      d1Version = row ? Number(row.version) : 0;
+      if (!Number.isFinite(d1Version) || d1Version < SCHEMA_VERSION) {
+        d1 = "schema_behind";
+      } else {
+        d1 = "ok";
+      }
     } catch (err) {
-      console.error("health: D1 probe failed:", err && err.message);
-      d1 = "error";
+      if (isNoSuchTable(err)) {
+        d1Version = 0;
+        d1 = "schema_behind";
+      } else {
+        console.error("health: D1 probe failed:", err && err.message);
+        d1 = "error";
+      }
     }
   }
 
@@ -40,17 +54,34 @@ export async function handleHealth(request, env, origin) {
   const botCheck = String((env && (env.TURNSTILE_SECRET_KEY || env.TURNSTILE_SECRET)) || "").trim()
     ? "on"
     : "off";
-  const ok = d1 !== "error";
+  const ok = d1 !== "error" && d1 !== "schema_behind";
+
+  if (!ok) {
+    console.error(
+      JSON.stringify({
+        event: "health_degraded",
+        service: SERVICE_NAME,
+        d1,
+        d1Version,
+        requiredVersion: SCHEMA_VERSION,
+        durableObjects,
+        botCheck
+      })
+    );
+  }
+
+  const checks = {
+    d1,
+    ...(d1Version !== null ? { d1Version, requiredVersion: SCHEMA_VERSION } : {}),
+    durableObjects,
+    botCheck
+  };
 
   return json(
     {
       ok,
       service: SERVICE_NAME,
-      checks: {
-        d1,
-        durableObjects,
-        botCheck
-      },
+      checks,
       timestamp: new Date().toISOString()
     },
     ok ? 200 : 503,

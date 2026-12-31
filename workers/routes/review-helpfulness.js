@@ -77,7 +77,7 @@ export async function handleReviewHelpfulnessGet(request, env, origin) {
       ).bind(voterHash, productId)
     : env.STATE_DB.prepare(
         "SELECT review_id, COUNT(*) AS count, MAX(CASE WHEN voter_hash = ? THEN 1 ELSE 0 END) AS voted " +
-          "FROM (SELECT review_id, voter_hash FROM review_votes LIMIT ?) GROUP BY review_id"
+          "FROM review_votes GROUP BY review_id ORDER BY review_id LIMIT ?"
       ).bind(voterHash, REVIEW_HELPFULNESS_UNFILTERED_LIMIT);
 
   const res = await stmt.all();

@@ -1550,6 +1550,12 @@ export function parseGiftCardRedemptions(metadata) {
 async function settleRedemption(session, env) {
   // The router already defers an unpaid session; this is belt to that brace.
   if (!isFulfillable(session)) return null;
+  // Stripe's hosted recovery clones the expired session's metadata even when
+  // the ephemeral coupon/promo was deleted on expiry, so ignore cloned
+  // promo/gift-card metadata on recovered sessions (H3).
+  if (session && session.recovered_from) {
+    return null;
+  }
   const metadata = session.metadata || {};
 
   // D1 promo redemption tracking:
@@ -1640,7 +1646,14 @@ async function settleRedemption(session, env) {
             const couponExhausted =
               hasCouponCap && Number(coupon.times_redeemed || 0) + counts.couponCount >= maxCoupon;
             if (promoExhausted || couponExhausted) {
-              await deactivatePromotionCode(env, promoId);
+              const deactivated = await deactivatePromotionCode(env, promoId);
+              if (!deactivated) {
+                console.error(
+                  "stripe-webhook: deactivatePromotionCode returned false for exhausted promo:",
+                  promoId
+                );
+                promoSettlementErrors.push(`deactivate(${promoId}): returned false`);
+              }
             }
           }
         } catch (deactErr) {
@@ -2966,9 +2979,12 @@ export async function processStripeEvent(event, env, ctx) {
             console.warn("stripe-webhook: extendPromoRedemption failed:", err && err.message);
           }
         );
-        await extendPendingAttendees(env.STATE_DB, session.id).catch((err) => {
-          console.warn("stripe-webhook: extendPendingAttendees failed:", err && err.message);
-        });
+        await extendPendingAttendees(env.STATE_DB, session.id, ASYNC_PAYMENT_HOLD_MS).catch(
+          (err) => {
+            console.error("stripe-webhook: extendPendingAttendees failed:", err && err.message);
+            throw err;
+          }
+        );
       }
       // Match the 14-day inventory hold on the gift-card ledger too: otherwise
       // the 24h DO alarm credits the card back while ACH/SEPA is still clearing,

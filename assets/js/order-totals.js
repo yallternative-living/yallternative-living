@@ -30,6 +30,8 @@
         Boolean(order) &&
         order.amountSubtotalCents !== null &&
         order.amountSubtotalCents !== undefined &&
+        order.amountSubtotalCents !== "" &&
+        typeof order.amountSubtotalCents !== "boolean" &&
         Number.isFinite(Number(order.amountSubtotalCents))
       );
     }
@@ -108,9 +110,13 @@
       }
 
       var dl = makeEl(doc, "dl", "orders-totals");
-      var addRow = function (labelText, valueText, rowCls) {
+      var addRow = function (labelText, valueText, rowCls, labelTplKey, labelTplParams) {
         var row = makeEl(doc, "div", "orders-totals-row" + (rowCls ? " " + rowCls : ""));
-        row.appendChild(makeEl(doc, "dt", "orders-totals-label", labelText));
+        var dt = makeEl(doc, "dt", "orders-totals-label", labelText);
+        if (labelTplKey && setTpl) {
+          setTpl(dt, labelText, labelTplKey, labelTplParams);
+        }
+        row.appendChild(dt);
         row.appendChild(makeEl(doc, "dd", "orders-totals-value", valueText));
         dl.appendChild(row);
       };
@@ -134,7 +140,13 @@
           : tr
             ? tr("orders.discount", "Discount")
             : "Discount";
-        addRow(discountLabel, "-" + formatMoney(discountCents, cur), "orders-totals-row-discount");
+        addRow(
+          discountLabel,
+          "-" + formatMoney(discountCents, cur),
+          "orders-totals-row-discount",
+          discountCode ? "orders.discountCode" : "",
+          discountCode ? { code: discountCode } : undefined
+        );
       }
 
       if (giftCardCents > 0) {
@@ -210,6 +222,7 @@
           return true;
         })
         .catch(function () {
+          order._totalsAttempted = false;
           return false;
         });
     }

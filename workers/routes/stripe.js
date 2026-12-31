@@ -605,7 +605,7 @@ export function extractSessionPromoIds(session) {
   const s = session || {};
   const ids = new Set();
   const meta = s.metadata || {};
-  if (typeof meta.promo_id === "string" && meta.promo_id.trim()) {
+  if (!s.recovered_from && typeof meta.promo_id === "string" && meta.promo_id.trim()) {
     ids.add(meta.promo_id.trim());
   }
   const collect = (list) => {

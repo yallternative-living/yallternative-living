@@ -328,12 +328,12 @@
   function redeem(opts, ctx) {
     const o = opts || {};
     const tok = trim(o.sessionToken || ctx?.sessionToken);
-    const payload = tok ? {} : { email: trim(o.email), token: trim(o.token) };
-    if (!tok && !(payload.email && payload.token)) {
+    if (!tok) {
       return Promise.reject(
         new Error(ctx.tr("cart.loyaltyAuthRequired", "Open your orders link to redeem Alt-Points."))
       );
     }
+    const payload = {};
     const ik = trim(o.idempotencyKey);
     if (ik) payload.idempotencyKey = ik;
     return postJson("/api/loyalty/redeem", payload, tok).then((r) => {
