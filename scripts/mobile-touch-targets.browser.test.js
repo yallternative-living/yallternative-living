@@ -21,6 +21,9 @@
  *      .pdp-fit-help-actions, and nav.not-found-links plus .brand-word
  *      non-truncation across 320x568, 360x640, 375x667, 390x844, 430x932,
  *      and 640x360.
+ *   7. Coarse-pointer landscape (844x390) hit-box clearance between
+ *      .card-compare-btn::after (44x44px) and .card-title-link on / and
+ *      /shop.html, with desktop 1280x800 card density preserved.
  *
  * Run: node scripts/mobile-touch-targets.browser.test.js
  */
@@ -323,6 +326,76 @@ async function measureBrandWord(page) {
       unclipped: el.scrollWidth <= el.clientWidth
     };
   });
+}
+
+async function auditCompareTitleHitBoxes(page, gridSelector) {
+  return page.evaluate((gridSel) => {
+    const cards = Array.from(document.querySelectorAll(`${gridSel} > .card[data-id]`));
+    const issues = [];
+    let checked = 0;
+
+    for (const card of cards) {
+      const cardStyle = window.getComputedStyle(card);
+      const cardRect = card.getBoundingClientRect();
+      if (
+        cardStyle.display === "none" ||
+        cardStyle.visibility === "hidden" ||
+        cardRect.width <= 0 ||
+        cardRect.height <= 0
+      ) {
+        continue;
+      }
+
+      const compareBtn = card.querySelector(".card-compare-btn");
+      const titleLink = card.querySelector(".card-title-link");
+      if (!compareBtn || !titleLink) {
+        continue;
+      }
+
+      const cmpStyle = window.getComputedStyle(compareBtn);
+      const titleStyle = window.getComputedStyle(titleLink);
+      if (cmpStyle.display === "none" || titleStyle.display === "none") {
+        continue;
+      }
+
+      titleLink.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      const cmpRect = compareBtn.getBoundingClientRect();
+      const titleRect = titleLink.getBoundingClientRect();
+      const afterStyle = window.getComputedStyle(compareBtn, "::after");
+      const afterW = parseFloat(afterStyle.width) || 0;
+      const afterH = parseFloat(afterStyle.height) || 0;
+      const hitW = Math.max(cmpRect.width, afterW);
+      const hitH = Math.max(cmpRect.height, afterH);
+      const afterCenterY = cmpRect.top + cmpRect.height / 2;
+      const afterBottom = afterCenterY + hitH / 2;
+      const verticalOverlap = Math.max(0, afterBottom - titleRect.top);
+
+      const sampleX = Math.min(
+        titleRect.right - 1,
+        Math.max(titleRect.left + 1, cmpRect.left + cmpRect.width / 2)
+      );
+      const hitAt1 = document.elementFromPoint(sampleX, titleRect.top + 1);
+      const hitAt2 = document.elementFromPoint(sampleX, titleRect.top + 2);
+      const okAt1 = !!(hitAt1 && hitAt1.closest(".card-title-link") === titleLink);
+      const okAt2 = !!(hitAt2 && hitAt2.closest(".card-title-link") === titleLink);
+
+      checked++;
+      if (hitW < 43.5 || hitH < 43.5 || verticalOverlap > 0.05 || !okAt1 || !okAt2) {
+        issues.push({
+          id: card.dataset.id || "",
+          hitW: Math.round(hitW * 10) / 10,
+          hitH: Math.round(hitH * 10) / 10,
+          verticalOverlap: Math.round(verticalOverlap * 10) / 10,
+          okAt1,
+          okAt2,
+          hit1Tag: hitAt1 ? `${hitAt1.tagName.toLowerCase()}.${hitAt1.className}` : "null",
+          hit2Tag: hitAt2 ? `${hitAt2.tagName.toLowerCase()}.${hitAt2.className}` : "null"
+        });
+      }
+    }
+
+    return { totalCards: cards.length, checked, issues };
+  }, gridSelector);
 }
 
 async function run() {
@@ -697,6 +770,39 @@ async function run() {
         JSON.stringify(desktopSummaries)
       );
 
+      for (const { route, gridSel } of [
+        { route: "/", gridSel: "#featuredGrid" },
+        { route: "/shop.html", gridSel: "#shopGrid" }
+      ]) {
+        if (route !== "/") {
+          await dPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        }
+        const desktopCardDensity = await dPage.evaluate((sel) => {
+          const cards = Array.from(document.querySelectorAll(`${sel} > .card[data-id]`));
+          const margins = [];
+          const gaps = [];
+          for (const card of cards) {
+            const topline = card.querySelector(".card-topline");
+            const body = card.querySelector(".card-body");
+            if (topline)
+              margins.push(parseFloat(window.getComputedStyle(topline).marginBottom) || 0);
+            if (body) gaps.push(parseFloat(window.getComputedStyle(body).rowGap) || 0);
+          }
+          return {
+            count: cards.length,
+            maxToplineMarginBottom: margins.length ? Math.max(...margins) : null,
+            maxBodyRowGap: gaps.length ? Math.max(...gaps) : null
+          };
+        }, gridSel);
+        check(
+          `Desktop ${route} @1280x800: .card-topline keeps 0px margin-bottom and .card-body keeps 5px gap`,
+          desktopCardDensity.count > 0 &&
+            desktopCardDensity.maxToplineMarginBottom === 0 &&
+            desktopCardDensity.maxBodyRowGap === 5,
+          JSON.stringify(desktopCardDensity)
+        );
+      }
+
       await dPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
       const desktopBundle = await measureGroup(dPage, ".pdp-bundle-shop-link");
       check(
@@ -897,6 +1003,50 @@ async function run() {
       );
     } finally {
       await gContext.close();
+    }
+
+    // 8. Coarse-pointer landscape 844x390: .card-compare-btn::after vs .card-title-link hit-box clearance
+    console.log(
+      "\n=== 8. Coarse-pointer landscape 844x390: .card-compare-btn vs .card-title-link hit boxes ==="
+    );
+    const landscapeHitContext = await browser.newContext(
+      playwrightMobileContextOptions({
+        name: "mobile-landscape-844x390",
+        width: 844,
+        height: 390,
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true
+      })
+    );
+    const landscapeHitPage = await landscapeHitContext.newPage();
+    try {
+      for (const { route, gridSel } of [
+        { route: "/shop.html", gridSel: "#shopGrid" },
+        { route: "/", gridSel: "#featuredGrid" }
+      ]) {
+        const resp = await landscapeHitPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        check(
+          `${route} @844x390: responds HTTP 200`,
+          resp && resp.status() === 200,
+          `status=${resp ? resp.status() : "none"}`
+        );
+        await landscapeHitPage.waitForSelector(`${gridSel} > .card[data-id] .card-compare-btn`, {
+          state: "visible",
+          timeout: 10000
+        });
+        await landscapeHitPage.waitForTimeout(200);
+
+        const audit = await auditCompareTitleHitBoxes(landscapeHitPage, gridSel);
+        const ov = await measureHorizontalOverflow(landscapeHitPage);
+        check(
+          `${route} @844x390: all ${audit.checked} cards have >=44x44px .card-compare-btn::after with 0px overlap and clean elementFromPoint (+1px/+2px) on .card-title-link`,
+          audit.checked > 0 && audit.issues.length === 0 && !ov.hasOverflow,
+          JSON.stringify({ audit, overflowPx: ov.overflowPx })
+        );
+      }
+    } finally {
+      await landscapeHitContext.close();
     }
   } finally {
     if (browser) await browser.close();

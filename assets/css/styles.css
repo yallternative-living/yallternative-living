@@ -2411,6 +2411,10 @@ section {
     }
     & .card-topline {
       min-height: 24px;
+
+      @media (max-width: 767px), (pointer: coarse) {
+        margin-bottom: 6px;
+      }
     }
     & .card-blurb {
       display: -webkit-box;
