@@ -164,20 +164,30 @@ console.log("\n--- Workflow shards are roughly even ---");
   const workflowShardMatch = /--shard=\$\{\{ matrix\.shard \}\}\/(\d+)/.exec(workflowSrc);
   const workflowTotal = workflowShardMatch ? Number(workflowShardMatch[1]) : 0;
   ok(workflowTotal === 5, "test.yml integration job runs 5 shards", `got ${workflowTotal}`);
-  const bins = planShards(all, workflowTotal || 5, playwrightSuites);
+  const effectiveTotal = workflowTotal || 5;
+  const bins = planShards(all, effectiveTotal, playwrightSuites);
   const loads = bins.map((bin, i) =>
     estimateShardLoad(bin, {
-      total: workflowTotal || 5,
+      total: effectiveTotal,
       shardIndex: i + 1,
       hasPlaywrightSetup: playwrightSuites.length > 0
     })
   );
   ok(Math.min(...loads) > 0, "no shard is empty", loads.join(", "));
   ok(
-    Math.max(...loads) / Math.min(...loads) < 1.5,
-    "the heaviest shard is under 1.5x the lightest (including Shard 1 Playwright setup & serial cost)",
+    Math.max(...loads) / Math.min(...loads) < 1.15,
+    "the heaviest shard is under 1.15x the lightest (including Shard 1 Playwright setup & serial cost)",
     loads.map((n) => Math.round(n)).join(", ")
   );
+  if (effectiveTotal >= 2) {
+    const narrowShard = bins.findIndex((bin) => bin.includes("text-layout-narrow.browser.test.js"));
+    const wideShard = bins.findIndex((bin) => bin.includes("text-layout-wide.browser.test.js"));
+    ok(
+      narrowShard !== -1 && wideShard !== -1 && narrowShard !== wideShard,
+      "text-layout-narrow and text-layout-wide are assigned to different shards",
+      `narrow=shard ${narrowShard + 1}, wide=shard ${wideShard + 1}`
+    );
+  }
 
   const suiteOnlyLoads = bins.map((bin, i) =>
     estimateShardLoad(bin, {

@@ -42,25 +42,26 @@
  * missing or stale key so weights cannot silently drift to the fallback.
  */
 
-/* Wall-clock seconds per suite, calibrated on 2026-12-29 across a four-worker
-   pool (matching ubuntu-latest's four-core runner). Refresh from a CI run's
-   "--- file (12.34s) ---" lines when the shards drift apart. */
+/* Wall-clock seconds per suite, calibrated on 2026-12-30 from CI run
+   52892335151 across a four-worker pool (matching ubuntu-latest's four-core
+   runner). Refresh from a CI run's "--- file (12.34s) ---" lines when the
+   shards drift apart. */
 const SUITE_SECONDS = {
   "a11y-check.js": 306,
-  "shop-grid-ux.browser.test.js": 130,
-  "cms-editor-mobile-usability-editor.browser.test.js": 106,
+  "shop-grid-ux.browser.test.js": 101,
+  "cms-editor-mobile-usability-editor.browser.test.js": 65,
   "pdp-buy-box-sweep.browser.test.js": 97,
-  "cart-drawer-layout-flows.browser.test.js": 88,
+  "cart-drawer-layout-flows.browser.test.js": 77,
   "cart-drawer-layout-core.browser.test.js": 84,
-  "text-layout-narrow.browser.test.js": 82,
-  "puppeteer_tests.js": 81,
-  "extended_qa_test.js": 79,
-  "text-layout-wide.browser.test.js": 79,
-  "cms-editor-mobile-usability-overlays.browser.test.js": 76,
-  "mobile-variant-select-font-size.browser.test.js": 76,
-  "pdp-buy-box-interactions.browser.test.js": 73,
+  "text-layout-narrow.browser.test.js": 117,
+  "puppeteer_tests.js": 75,
+  "extended_qa_test.js": 69,
+  "text-layout-wide.browser.test.js": 108,
+  "cms-editor-mobile-usability-overlays.browser.test.js": 65,
+  "mobile-variant-select-font-size.browser.test.js": 67,
+  "pdp-buy-box-interactions.browser.test.js": 81,
   "challenger-m2-verification.browser.test.js": 71,
-  "gift-card-layout.browser.test.js": 65,
+  "gift-card-layout.browser.test.js": 39,
   "thank-you-page.browser.test.js": 60,
   "cms-new-entry-unsaved-guard.browser.test.js": 56,
   "cms-labels-dom-parity.browser.test.js": 25,
@@ -71,7 +72,7 @@ const SUITE_SECONDS = {
   "m4-adversarial-challenger.browser.test.js": 46,
   "reveal-check.js": 43,
   "translation-privacy-flow.browser.test.js": 41,
-  "cart-entry-points.browser.test.js": 40,
+  "cart-entry-points.browser.test.js": 29,
   "a11y-focus-live.browser.test.js": 39,
   "challenger1-translation-adversarial.browser.test.js": 34,
   "loyalty-otp.browser.test.js": 32,
@@ -79,7 +80,7 @@ const SUITE_SECONDS = {
   "challenger-search-interaction.browser.test.js": 31,
   "compare-modal-layout.browser.test.js": 30,
   "custom-box-mobile-sticky.browser.test.js": 28,
-  "shop-audit-fixes.browser.test.js": 28,
+  "shop-audit-fixes.browser.test.js": 19,
   "mobile-touch-targets.browser.test.js": 27,
   "pdp-bundles.browser.test.js": 26,
   "test-challenger2-m3-m4-adversarial.browser.test.js": 26,
