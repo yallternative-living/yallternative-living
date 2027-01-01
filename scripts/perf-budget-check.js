@@ -115,6 +115,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/loyalty-drawer.js": 3.7,
   "assets/js/events-engine.js": 11.2,
   "assets/js/shop-filters.js": 12.2,
+  "assets/js/shop-search-ui.js": 2.0,
   "assets/js/pdp-engine.js": 9.1,
   "assets/js/global-search.js": 11.5,
   "assets/js/medical-query-router.js": 2.0,
