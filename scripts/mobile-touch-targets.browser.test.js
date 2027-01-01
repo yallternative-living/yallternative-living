@@ -13,6 +13,7 @@
  *      - PDP rating summary, bundle links, and ritual item links
  *      - Events carousel arrows, dots, and pause button
  *      - 404 popular picks card title links (#notFoundPopularGrid .card-title-link)
+ *      - Wholesale bestseller product title links (.wholesale-sku-title a)
  *   3. Zero pairwise bounding-box overlap among sibling controls in .social-row,
  *      .carousel-dots, and .nav-mobile-prefs.
  *   4. Zero horizontal overflow at 360x640 (motoG5) on touched routes.
@@ -588,6 +589,13 @@ async function run() {
             cardTitles.count >= 3 && cardTitles.allAtLeast44,
             JSON.stringify(cardTitles)
           );
+        } else if (route === "/wholesale.html") {
+          const wholesaleLinks = await measureGroup(page, ".wholesale-sku-title a");
+          check(
+            "/wholesale.html @390x844: .wholesale-sku-title a >= 44x44px",
+            wholesaleLinks.count >= 3 && wholesaleLinks.allAtLeast44,
+            JSON.stringify(wholesaleLinks)
+          );
         }
       }
 
@@ -684,7 +692,7 @@ async function run() {
     const sPage = await sContext.newPage();
     await enableLocalOnlyRequestInterception(sPage);
     try {
-      for (const route of ["/", primaryPdpRoute, "/events.html", "/404.html"]) {
+      for (const route of ["/", primaryPdpRoute, "/events.html", "/404.html", "/wholesale.html"]) {
         await sPage.goto(baseUrl + route, { waitUntil: "networkidle" });
         await waitForFontsReady(sPage);
         const ov = await measureHorizontalOverflow(sPage);
@@ -894,6 +902,22 @@ async function run() {
           JSON.stringify({ summaries, overflowPx: ov.overflowPx })
         );
       }
+
+      await lPage.setViewportSize({ width: 667, height: 375 });
+      await lPage.goto(baseUrl + "/wholesale.html", { waitUntil: "networkidle" });
+      await waitForFontsReady(lPage);
+      const wholesaleLandscapeLinks = await measureGroup(lPage, ".wholesale-sku-title a");
+      const wholesaleLandscapeOv = await measureHorizontalOverflow(lPage);
+      check(
+        "/wholesale.html @667x375: .wholesale-sku-title a >= 44x44px with 0px overflow",
+        wholesaleLandscapeLinks.count >= 3 &&
+          wholesaleLandscapeLinks.allAtLeast44 &&
+          !wholesaleLandscapeOv.hasOverflow,
+        JSON.stringify({
+          wholesaleLandscapeLinks,
+          overflowPx: wholesaleLandscapeOv.overflowPx
+        })
+      );
     } finally {
       await lContext.close();
     }
@@ -978,6 +1002,22 @@ async function run() {
         "Desktop PDP: .pdp-bundle-shop-link preserves compact 36px height",
         desktopBundle.count > 0 && desktopBundle.minH === 36,
         JSON.stringify(desktopBundle)
+      );
+
+      await dPage.goto(baseUrl + "/wholesale.html", { waitUntil: "networkidle" });
+      await waitForFontsReady(dPage);
+      const desktopWholesaleLinks = await dPage.evaluate(() => {
+        const links = Array.from(document.querySelectorAll(".wholesale-sku-title a"));
+        return {
+          count: links.length,
+          displays: links.map((a) => window.getComputedStyle(a).display)
+        };
+      });
+      check(
+        "Desktop /wholesale.html @1280x800 (pointer: fine): .wholesale-sku-title a stays display: inline",
+        desktopWholesaleLinks.count >= 3 &&
+          desktopWholesaleLinks.displays.every((d) => d === "inline"),
+        JSON.stringify(desktopWholesaleLinks)
       );
     } finally {
       await dContext.close();
