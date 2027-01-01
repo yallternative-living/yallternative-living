@@ -1450,6 +1450,66 @@ async function run() {
           }
         }
         return rec;
+      },
+
+      /* §12: live zero-stock PDP mounts scent-matched alternatives shelf with >=44px rows */
+      async () => {
+        const rec = createRecorder(check);
+        rec.log(`\n12. sold-out PDP scent-matched alternatives shelf (${salveProduct.id})`);
+        const ctx = await browser.createBrowserContext();
+        const page = await ctx.newPage();
+        try {
+          await page.setViewport(DESKTOP);
+          await page.setBypassServiceWorker(true);
+          await page.setRequestInterception(true);
+          page.on("request", (req) => {
+            if (req.url().includes("/api/inventory")) {
+              return req.respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  products: { [salveProduct.id]: { tracked: true, available: 0 } }
+                })
+              });
+            }
+            if (!req.url().startsWith(base)) return req.abort();
+            return req.continue();
+          });
+          await page.goto(base + salveRoute, { waitUntil: "networkidle0" });
+          await page.waitForSelector("#pdpAlternativesShelf a.pdp-alt-row", { timeout: 5000 });
+
+          const shelfInfo = await page.evaluate(() => {
+            const shelf = document.getElementById("pdpAlternativesShelf");
+            const rows = shelf ? [...shelf.querySelectorAll("a.pdp-alt-row")] : [];
+            return {
+              present: !!shelf,
+              heading: shelf?.querySelector(".pdp-alts-heading")?.textContent?.trim() || "",
+              count: rows.length,
+              allProductLinks: rows.every((a) =>
+                /^\/products\/[^/]+\.html$/.test(a.getAttribute("href") || "")
+              ),
+              minHeight: rows.length
+                ? Math.min(...rows.map((a) => Math.round(a.getBoundingClientRect().height)))
+                : 0,
+              hasInStockPills: rows.every(
+                (a) => a.querySelector(".pdp-alt-stock")?.textContent?.trim() === "In stock"
+              )
+            };
+          });
+          rec.check(
+            "live zero-stock swap mounts #pdpAlternativesShelf with 1-3 buyable links and >=44px rows",
+            shelfInfo.present &&
+              shelfInfo.count >= 1 &&
+              shelfInfo.count <= 3 &&
+              shelfInfo.allProductLinks &&
+              shelfInfo.hasInStockPills &&
+              shelfInfo.minHeight >= 44,
+            JSON.stringify(shelfInfo)
+          );
+        } finally {
+          await ctx.close();
+        }
+        return rec;
       }
     ];
 

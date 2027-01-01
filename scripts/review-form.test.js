@@ -749,6 +749,83 @@ async function run() {
     }
   });
 
+  await test("visible orderRef prefill and cosmetic attribute pills toggle, deselect, and clear on reset", () => {
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    const h = createHarness();
+    try {
+      const orderInput = makeTreeElement("input");
+      orderInput.type = "text";
+      orderInput.name = "orderRef";
+      orderInput.id = "review_order_ref";
+      orderInput.value = "";
+      h.form.appendChild(orderInput);
+
+      const skinHidden = makeTreeElement("input");
+      skinHidden.type = "hidden";
+      skinHidden.id = "review_skin_type";
+      skinHidden.name = "skinType";
+      skinHidden.value = "";
+      h.form.appendChild(skinHidden);
+
+      const dryPill = makeTreeElement("button");
+      dryPill.classList.add("review-attr-pill");
+      dryPill.setAttribute("data-attr-input", "review_skin_type");
+      dryPill.setAttribute("data-attr-value", "Dry");
+      dryPill.setAttribute("aria-pressed", "false");
+      h.form.appendChild(dryPill);
+
+      const sensPill = makeTreeElement("button");
+      sensPill.classList.add("review-attr-pill");
+      sensPill.setAttribute("data-attr-input", "review_skin_type");
+      sensPill.setAttribute("data-attr-value", "Sensitive");
+      sensPill.setAttribute("aria-pressed", "false");
+      h.form.appendChild(sensPill);
+
+      const origQs = h.form.querySelector.bind(h.form);
+      h.form.querySelector = (s) => {
+        if (s === 'input[name="orderRef"]') return orderInput;
+        return origQs(s);
+      };
+
+      global.window.location.search = "?order=ab12cd34";
+      h.rf.initReviewForms();
+      assert.strictEqual(
+        orderInput.value,
+        "AB12CD34",
+        "prefills existing visible orderRef input without duplicating"
+      );
+
+      dryPill.click();
+      assert.strictEqual(skinHidden.value, "Dry");
+      assert.strictEqual(dryPill.classList.contains("active"), true);
+      assert.strictEqual(dryPill.getAttribute("aria-pressed"), "true");
+
+      sensPill.click();
+      assert.strictEqual(skinHidden.value, "Sensitive");
+      assert.strictEqual(dryPill.classList.contains("active"), false);
+      assert.strictEqual(sensPill.classList.contains("active"), true);
+
+      // Clicking active pill again deselects it
+      sensPill.click();
+      assert.strictEqual(skinHidden.value, "");
+      assert.strictEqual(sensPill.classList.contains("active"), false);
+      assert.strictEqual(sensPill.getAttribute("aria-pressed"), "false");
+
+      // Form reset clears active pill and hidden input
+      dryPill.click();
+      assert.strictEqual(skinHidden.value, "Dry");
+      h.form.reset();
+      assert.strictEqual(skinHidden.value, "");
+      assert.strictEqual(dryPill.classList.contains("active"), false);
+      assert.strictEqual(dryPill.getAttribute("aria-pressed"), "false");
+    } finally {
+      h.cleanup();
+      global.window = prevWin;
+      global.document = prevDoc;
+    }
+  });
+
   console.log(`\nreview-form.test.js: ${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);
 }

@@ -13,8 +13,9 @@
   "use strict";
 
   const FALLBACK_EMAIL = "shop@yallternativeliving.com";
-  const MAX_REVIEW_PHOTO_BYTES = 4 * 1024 * 1024;
-  const MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
+  const MB = 1024 * 1024;
+  const MAX_REVIEW_PHOTO_BYTES = 4 * MB;
+  const MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * MB;
   const ALLOWED_REVIEW_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
   const ADD_ICON_SVG =
     '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>';
@@ -26,6 +27,8 @@
       .trim()
       .toLowerCase();
   const q = (el, s) => el?.querySelector(s);
+  const qsa = (el, s) => [...(el?.querySelectorAll?.(s) || [])];
+  const ga = (el, k) => el?.getAttribute?.(k);
   const photoSpec = (key, fallback, vars = null) => ({ key, vars, fallback });
 
   const toggleAttr = (el, name, val) => {
@@ -51,15 +54,14 @@
 
   const markLocalized = (el) => {
     if (!el?.setAttribute) return;
-    const lang =
-      typeof window !== "undefined" ? window.YL_TRANSLATOR?.getCurrentLanguage?.() || "en" : "en";
+    const lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
     toggleAttr(el, "data-yl-localized", lang && lang !== "en" ? lang : "");
   };
 
   const formatReviewPhotoSize = (bytes) => {
     const n = Number(bytes) || 0;
     if (n <= 0) return "0 MB";
-    if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    if (n >= MB) return `${(n / MB).toFixed(1)} MB`;
     return `${Math.max(1, Math.round(n / 1024))} KB`;
   };
 
@@ -73,8 +75,8 @@
   };
 
   const revokeReviewPhotoUrl = (entry) => {
-    if (entry?.url && typeof URL !== "undefined" && URL.revokeObjectURL) {
-      URL.revokeObjectURL(entry.url);
+    if (entry?.url && root.URL?.revokeObjectURL) {
+      root.URL.revokeObjectURL(entry.url);
       entry.url = "";
     }
   };
@@ -90,16 +92,12 @@
     toggleAttr(photoInput, "aria-invalid", msg ? "true" : "");
     const errId = errEl?.id ? String(errEl.id).trim() : "";
     if (!errId) return;
-    let describedBy = String(photoInput.getAttribute("aria-describedby") || "")
+    const ids = String(ga(photoInput, "aria-describedby") || "")
       .trim()
       .split(/\s+/)
-      .filter(Boolean);
-    if (msg) {
-      if (!describedBy.includes(errId)) describedBy.push(errId);
-    } else {
-      describedBy = describedBy.filter((id) => id !== errId);
-    }
-    toggleAttr(photoInput, "aria-describedby", describedBy.join(" "));
+      .filter((id) => id && id !== errId);
+    if (msg) ids.push(errId);
+    toggleAttr(photoInput, "aria-describedby", ids.join(" "));
   };
 
   function makeReviewForm(shared) {
@@ -202,19 +200,17 @@
       }
 
       const activeReviewPhotoPools = [];
-      if (typeof window !== "undefined") {
-        window.addEventListener?.("pagehide", () => {
-          for (const pool of activeReviewPhotoPools) {
-            for (const entry of pool) revokeReviewPhotoUrl(entry);
-          }
-        });
-      }
+      root.addEventListener?.("pagehide", () => {
+        for (const pool of activeReviewPhotoPools) {
+          for (const entry of pool) revokeReviewPhotoUrl(entry);
+        }
+      });
 
       reviewForms.forEach((form) => {
         prefillFromQuery(form);
         const textarea = q(form, 'textarea[name="review"]');
         let charCounter = null;
-        const maxLen = textarea ? Number(textarea.getAttribute("maxlength")) || 0 : 0;
+        const maxLen = textarea ? Number(ga(textarea, "maxlength")) || 0 : 0;
         const updateCharCount = () => {
           if (charCounter && textarea && maxLen > 0) {
             charCounter.textContent = `${textarea.value.length} / ${maxLen}`;
@@ -234,7 +230,7 @@
         let statusCountEl = null;
         let statusSizeEl = null;
         let trayEl = null;
-        const hintId = photoInput?.getAttribute("aria-describedby") || "";
+        const hintId = ga(photoInput, "aria-describedby") || "";
 
         const setPhotoError = (spec) => {
           activePhotoError = spec || null;
@@ -293,7 +289,7 @@
               revokeReviewPhotoUrl(selectedPhotos.splice(idx, 1)[0]);
               setPhotoError(null);
               renderPhotoTray();
-              const btns = trayEl.querySelectorAll(".review-photo-remove");
+              const btns = qsa(trayEl, ".review-photo-remove");
               (btns[idx] || btns[idx - 1] || q(trayEl, ".review-photo-add"))?.focus?.();
             });
 
@@ -353,9 +349,7 @@
               photoInput.files
             );
             for (const f of merged.added) {
-              const url =
-                typeof URL !== "undefined" && URL.createObjectURL ? URL.createObjectURL(f) : "";
-              selectedPhotos.push({ file: f, url });
+              selectedPhotos.push({ file: f, url: root.URL?.createObjectURL?.(f) || "" });
             }
             photoInput.value = "";
             setPhotoError(merged.errorSpec);
@@ -372,8 +366,29 @@
           }
         }
 
+        const pills = qsa(form, ".review-attr-pill");
+        const setPills = (id, val) =>
+          pills.forEach((p) => {
+            const pid = ga(p, "data-attr-input");
+            if (id && pid !== id) return;
+            const next = id ? val : "",
+              h = q(form, `#${pid}`),
+              a = !!next && ga(p, "data-attr-value") === next;
+            if (h) h.value = next;
+            p.classList.toggle("active", a);
+            p.setAttribute("aria-pressed", `${a}`);
+          });
+        pills.forEach((p) =>
+          p.addEventListener("click", () => {
+            const id = ga(p, "data-attr-input"),
+              v = ga(p, "data-attr-value") || "";
+            setPills(id, q(form, `#${id}`)?.value === v ? "" : v);
+          })
+        );
+
         form.addEventListener("reset", () => {
           clearSelectedPhotos();
+          setPills("", "");
           setPhotoError(null);
           if (charCounter && maxLen > 0) charCounter.textContent = `0 / ${maxLen}`;
         });
@@ -441,11 +456,7 @@
             finish();
             showFallback(
               msg ||
-                `${tr(
-                  "reviews.sendErrorFallback",
-                  null,
-                  "Could not send your review right now. Please email it directly to"
-                )} `
+                `${tr("reviews.sendErrorFallback", null, "Could not send your review right now. Please email it directly to")} `
             );
           };
 
@@ -462,9 +473,9 @@
               headers: { Accept: "application/json" }
             })
           )
-            .then((result) => {
-              const body = result.isJson ? result.data : null;
-              if (result.ok && body?.sent === true) {
+            .then((r) => {
+              const body = r.isJson ? r.data : null;
+              if (r.ok && body?.sent === true) {
                 q(form, ".form-fallback-note")?.remove();
                 setPhotoError(null);
                 if (wrap) {
@@ -475,9 +486,7 @@
                 clearSelectedPhotos();
                 form.reset();
                 finish();
-              } else {
-                failSubmit(body?.error);
-              }
+              } else failSubmit(body?.error);
             })
             .catch(() => failSubmit());
         });

@@ -373,6 +373,7 @@ async function run() {
             "reviews",
             "content",
             "quiz",
+            "wholesale",
             "socialFeed"
           ].filter((k) => typeof window.YL_CMS_PREVIEWS[k] === "function")
         : []
@@ -383,15 +384,15 @@ async function run() {
       !registration.hasH ||
       !registration.hasUtils ||
       !registration.hasMarkdownParse ||
-      registration.previewKeys.length !== 8
+      registration.previewKeys.length !== 9
     ) {
       throw new Error(`Missing expected CMS/preview globals: ${JSON.stringify(registration)}`);
     }
     console.log(
-      "  ✓ Sveltia CMS globals, shared YL_MARKDOWN.parseMarkdown, and all 8 preview templates present"
+      "  ✓ Sveltia CMS globals, shared YL_MARKDOWN.parseMarkdown, and all 9 preview templates present"
     );
 
-    // 1b. Render all 8 preview templates in both Dark and Light themes using real React/Sveltia h()
+    // 1b. Render all 9 preview templates in both Dark and Light themes using real React/Sveltia h()
     const previewRenderCheck = await page.evaluate(async () => {
       // Wait briefly for catalog-config.json & products.json fetch to settle
       await new Promise((r) => setTimeout(r, 200));
@@ -512,6 +513,30 @@ async function run() {
         quiz: {
           title: "Find Your Match",
           questions: [{ title: "Step 1", options: [{ label: "Gothic Calm" }] }]
+        },
+        wholesale: {
+          eyebrow: "Stockist Partnership",
+          heroTitle: "Stock Y'allternative Living in Your Shop",
+          heroIntro: "Handmade small-batch botanical salves and mineral soaks.",
+          termsTitle: "Wholesale Program Terms",
+          openingMinimum: "$200",
+          reorderMinimum: "$100",
+          wholesaleMargin: "50% off MSRP",
+          marginTiers: [{ tier: "$200–$400", margin: "50% off MSRP" }],
+          leadTime: "5 to 7 business days",
+          testerPolicy: "1 free tester per 6-unit case",
+          shippingTerms: "Ships from Landrum, SC.",
+          responseTime: "Replies within two business days.",
+          wholesaleEmail: "wholesale@yallternativeliving.com",
+          bestsellersEyebrow: "Shelf Staples",
+          bestsellersTitle: "Wholesale-Ready Bestsellers",
+          featuredProducts: [{ id: "frankincense-salve", casePack: "6-pack" }],
+          formEyebrow: "New Account Inquiry",
+          formTitle: "Apply for a Stockist Account",
+          formIntro: "Share a few details about your shop.",
+          supportEyebrow: "Apothecary Desk",
+          supportTitle: "Direct Wholesale Support",
+          supportIntro: "Handled in-house in Landrum, SC."
         },
         socialFeed: {
           posts: [{ image: "assets/img/shea-butter.jpg", caption: "Fresh batch!", handle: "@yall" }]
@@ -858,7 +883,7 @@ async function run() {
       );
     }
     console.log(
-      "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings and variant stock badges)"
+      "  ✓ All 9 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings and variant stock badges)"
     );
 
     // 1b. ContentPreview parity: all 5 banner accents (with computed light/dark styles),
@@ -3449,15 +3474,84 @@ async function run() {
       mountVdom(storeVdom, host);
 
       const eventsVdom = new previews.events({
+        now: "2026-10-17T14:00:00Z",
         entry: {
           data: {
-            upcoming: [],
-            workshops: [],
+            upcoming: [
+              {
+                name: "Open Cutoff Market",
+                date: "2026-10-24",
+                dateLabel: "October 24, 2026 · 10am–4pm",
+                url: "https://example.com/open"
+              },
+              {
+                name: "Closed Cutoff Market",
+                date: "2026-10-17",
+                dateLabel: "October 17, 2026 · 11am–5pm",
+                url: "https://example.com/closed"
+              }
+            ],
+            workshops: [
+              {
+                name: "Open Cutoff Workshop",
+                date: "2026-10-25",
+                dateLabel: "October 25, 2026 · 2pm–4pm",
+                pickupCutoffHours: 24,
+                price: 45,
+                spots: 8
+              },
+              {
+                name: "Closed Cutoff Workshop",
+                date: "2026-10-17",
+                dateLabel: "October 17, 2026 · 6pm–8pm",
+                price: 55,
+                spots: 3
+              }
+            ],
             past: [{ name: "Landrum Farmers Market", date: "2026-06-01" }]
           }
         }
       }).render();
-      mountVdom(eventsVdom, host);
+      const eventsWrap = document.createElement("div");
+      eventsWrap.id = "test-events-preview-wrap";
+      mountVdom(eventsVdom, eventsWrap);
+      host.appendChild(eventsWrap);
+
+      const parseRgb = (val) => {
+        const m = String(val || "").match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/i);
+        return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+      };
+      const relLum = (rgb) => {
+        const toLin = (c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * toLin(rgb[0]) + 0.7152 * toLin(rgb[1]) + 0.0722 * toLin(rgb[2]);
+      };
+      const contrastRatio = (fg, bg) => {
+        const l1 = relLum(fg);
+        const l2 = relLum(bg);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      };
+      const readCutoffMetrics = (theme) => {
+        const previewWrapper = eventsWrap.querySelector(".cms-preview-wrapper");
+        if (previewWrapper) previewWrapper.setAttribute("data-preview-theme", theme);
+        return Array.from(eventsWrap.querySelectorAll(".cms-event-pickup-cutoff")).map((el) => {
+          const card = el.closest(".cms-event-card");
+          const fg = parseRgb(window.getComputedStyle(el).color);
+          const bg = parseRgb(card ? window.getComputedStyle(card).backgroundColor : "");
+          return {
+            text: el.textContent.trim(),
+            isClosed: el.classList.contains("is-closed"),
+            contrast: fg && bg ? Number(contrastRatio(fg, bg).toFixed(2)) : 0
+          };
+        });
+      };
+      const pickupCutoffsDark = readCutoffMetrics("dark");
+      const pickupCutoffsLight = readCutoffMetrics("light");
+      const pastCardCutoffCount = eventsWrap.querySelectorAll(
+        ".cms-event-card.is-past .cms-event-pickup-cutoff"
+      ).length;
 
       const contentBlankVdom = new previews.content({
         entry: {
@@ -3518,7 +3612,10 @@ async function run() {
         hasRecentAppearances: eventsText.includes("Recent Appearances (1)"),
         hasPastEvents: eventsText.includes("Past Events ("),
         blankFindUsMeta,
-        customFindUsMeta
+        customFindUsMeta,
+        pickupCutoffsDark,
+        pickupCutoffsLight,
+        pastCardCutoffCount
       };
     });
 
@@ -3548,8 +3645,40 @@ async function run() {
         `EventsPreview/ContentPreview solo-maker label browser check failed: ${JSON.stringify(milestoneAndLabelCheck)}`
       );
     }
+    const expectedCutoffs = [
+      {
+        text: "Pre-order pickup for this market has closed — shop in person at the booth!",
+        isClosed: true
+      },
+      { text: "Pre-order pickup closes Fri, Oct 23, 6 PM ET", isClosed: false },
+      { text: "Pre-order pickup for this event has closed.", isClosed: true },
+      { text: "Pre-order pickup closes Sat, Oct 24, 2 PM ET", isClosed: false }
+    ];
+    const checkCutoffs = (themeName, list) => {
+      if (
+        !Array.isArray(list) ||
+        list.length !== expectedCutoffs.length ||
+        list.some(
+          (item, idx) =>
+            item.text !== expectedCutoffs[idx].text ||
+            item.isClosed !== expectedCutoffs[idx].isClosed ||
+            item.contrast < 4.5
+        )
+      ) {
+        throw new Error(
+          `EventsPreview pickup cutoff ${themeName}-theme browser check failed: ${JSON.stringify(list)}`
+        );
+      }
+    };
+    checkCutoffs("dark", milestoneAndLabelCheck.pickupCutoffsDark);
+    checkCutoffs("light", milestoneAndLabelCheck.pickupCutoffsLight);
+    if (milestoneAndLabelCheck.pastCardCutoffCount !== 0) {
+      throw new Error(
+        `EventsPreview past card unexpectedly rendered ${milestoneAndLabelCheck.pastCardCutoffCount} pickup cutoff elements`
+      );
+    }
     console.log(
-      "  ✓ StoreConfigPreview milestone SVG icons (inline-flex + truck fallback) and EventsPreview/ContentPreview solo-maker labels verified"
+      "  ✓ StoreConfigPreview milestone SVG icons, EventsPreview/ContentPreview solo-maker labels, and EventsPreview pickup cutoff dark/light contrast verified"
     );
 
     // 8e. Admin & Fulfillment workspace theme-aware focus rings (WCAG 2.2 SC 1.4.11 >= 3:1 in Light Mode,

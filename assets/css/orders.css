@@ -1463,11 +1463,234 @@
   text-underline-offset: 2px;
 }
 
+/* ---- orders.html: active subscriptions self-serve cards ---- */
+.orders-subscriptions {
+  padding: 22px 24px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: var(--ink-2);
+  margin-bottom: 24px;
+}
+
+.orders-sub-heading {
+  margin: 0 0 18px;
+  font-size: 1.4rem;
+}
+
+.orders-sub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.orders-sub-card {
+  padding: 18px 20px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  background: var(--ink-3);
+}
+
+.orders-sub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+}
+
+.orders-sub-info {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.orders-sub-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 6px;
+}
+
+.orders-sub-name {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--paper);
+}
+
+.orders-sub-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+  color: var(--paper-dim);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.orders-sub-badge.is-active {
+  border-color: oklch(from var(--sage) l c h / 0.45);
+  background: oklch(from var(--sage) l c h / 0.15);
+  color: var(--sage-strong);
+}
+
+.orders-sub-meta {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-sub-next-date {
+  color: var(--paper);
+}
+
+.orders-sub-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.orders-sub-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.orders-sub-label {
+  font-size: var(--font-size-micro);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--paper-dim);
+}
+
+.orders-sub-select {
+  min-height: var(--touch-target-min, 44px);
+  max-width: 100%;
+  padding: 8px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+.orders-sub-select:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-color: var(--whiskey);
+}
+
+.orders-sub-skip-btn,
+.orders-sub-confirm-btn,
+.orders-sub-cancel-btn,
+#ordersBillingPortalBtn {
+  min-height: var(--touch-target-min, 44px);
+  max-width: 100%;
+}
+
+.orders-sub-confirm {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.orders-sub-confirm[hidden],
+.orders-sub-feedback[hidden],
+.orders-sub-status[hidden] {
+  display: none;
+}
+
+.orders-sub-confirm-text {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-sub-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.orders-sub-feedback {
+  margin: 10px 0 0;
+  font-size: 0.86rem;
+  color: var(--sage-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-sub-feedback.is-error {
+  color: var(--error);
+}
+
+.orders-sub-footer {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+
+.orders-sub-portal-hint,
+.orders-sub-status {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.orders-sub-status {
+  margin-top: 10px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .orders-sub-select {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 539px) {
+  .orders-subscriptions {
+    padding: 16px;
+  }
+  .orders-sub-card {
+    padding: 14px;
+  }
+  .orders-sub-controls {
+    width: 100%;
+  }
+  .orders-sub-field,
+  .orders-sub-select,
+  .orders-sub-skip-btn {
+    width: 100%;
+  }
+}
+
 /* =====================================================================
    ACCESSIBILITY: PREFERS-CONTRAST: MORE
    ===================================================================== */
 
 @media (prefers-contrast: more) {
+  .orders-subscriptions,
+  .orders-sub-card,
+  .orders-sub-badge,
   .orders-claim-badge,
   .orders-loyalty,
   .orders-loyalty-reward-row,

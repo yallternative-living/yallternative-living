@@ -4934,10 +4934,14 @@ assert(
     "site-metadata.productImageSrc matches build-site-data.productImageSrc re-export"
   );
   assert(Array.isArray(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is an array");
-  eq(siteMetadata.TOP_PAGES.length, 16, "site-metadata.TOP_PAGES contains all 16 top-level pages");
+  eq(siteMetadata.TOP_PAGES.length, 17, "site-metadata.TOP_PAGES contains all 17 top-level pages");
   assert(
     siteMetadata.TOP_PAGES.includes("safety.html"),
     "site-metadata.TOP_PAGES includes safety.html"
+  );
+  assert(
+    siteMetadata.TOP_PAGES.includes("wholesale.html"),
+    "site-metadata.TOP_PAGES includes wholesale.html"
   );
   assert(Object.isFrozen(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is frozen");
 })();

@@ -1359,6 +1359,12 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-ink);
 }
 
+.fulfillment-workspace .fulfillment-form input:focus-visible,
+.fulfillment-workspace .fulfillment-form select:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 1px;
+}
+
 .fulfillment-workspace .fulfillment-form input {
   flex: 1 1 220px;
 }
@@ -1693,10 +1699,17 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-ink);
 }
 
+.fulfillment-workspace .order-claim-status-pill:focus-visible,
+.fulfillment-workspace .order-claim-ref:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 2px;
+}
+
 .fulfillment-workspace .order-claim-status-pill[data-claim-status="resolved"],
 .fulfillment-workspace .order-claim-status-pill[data-claim-status="closed"] {
-  background: rgba(47, 79, 57, 0.22);
-  border-color: rgba(110, 180, 130, 0.55);
+  background: var(--fw-success-bg);
+  border-color: var(--fw-success-ink);
+  color: var(--fw-success-ink);
 }
 
 .fulfillment-workspace .order-claim-status-pill[data-claim-status="rejected"] {
@@ -1711,6 +1724,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   font-size: 13px;
   line-height: 1.45;
   color: var(--fw-ink);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .fulfillment-workspace .order-claim-note-field {
@@ -1735,6 +1750,11 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-ink);
   font-size: 13px;
   box-sizing: border-box;
+}
+
+.fulfillment-workspace .order-claim-note-input:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 1px;
 }
 
 .fulfillment-workspace .order-claim-actions,

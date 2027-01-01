@@ -1254,7 +1254,8 @@ body {
   margin-top: 12px;
 }
 
-.cms-event-spots + .cms-preview-inert-btn {
+.cms-event-spots + .cms-preview-inert-btn,
+.cms-event-pickup-cutoff + .cms-preview-inert-btn {
   margin-top: 4px;
 }
 
@@ -1308,6 +1309,18 @@ body {
 }
 
 .cms-event-spots.is-sold-out {
+  color: #e06c75;
+}
+
+.cms-event-pickup-cutoff {
+  margin: 8px 0 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--paper-dim);
+}
+
+.cms-event-pickup-cutoff.is-closed {
   color: #e06c75;
 }
 
@@ -2324,6 +2337,7 @@ body {
   }
 
   .cms-event-spots.is-sold-out,
+  .cms-event-pickup-cutoff.is-closed,
   .cms-gift-wrap-price.is-invalid {
     color: var(--error, #a82424);
   }

@@ -98,6 +98,7 @@ const {
   getMatchingVolumeRule,
   getUnitPricing
 } = require("../assets/js/product-card-utils.js");
+const scentAlternatives = require("../assets/js/scent-alternatives.js");
 /* Shared variant-attribute mapper used by both this static build and the
    live Cloudflare Worker feed (workers/routes/live-feeds.js). */
 const {
@@ -7367,6 +7368,184 @@ function buildSiteData() {
     if (after !== before) writeFile("policies.html", after);
   })();
 
+  /* wholesale.html: inject terms, margin tiers, featured wholesale-ready SKUs
+     (pulling live MSRP prices and optimized <picture> markup from products.json),
+     and direct support details from assets/data/wholesale.json. */
+  (function injectWholesalePage() {
+    const wholesalePath = path.join(ROOT, "wholesale.html");
+    const wholesaleDataPath = path.join(ROOT, "assets/data/wholesale.json");
+    if (!fs.existsSync(wholesalePath) || !fs.existsSync(wholesaleDataPath)) return;
+    const w = readJson("assets/data/wholesale.json");
+    const before = readText("wholesale.html", "wholesale.html page");
+    let after = before;
+
+    function replaceWholesaleSlot(key, rawHtml) {
+      const re = new RegExp(
+        "(<!--YL:wholesale\\." + key + "-->)[\\s\\S]*?(<!--/YL:wholesale\\." + key + "-->)"
+      );
+      if (re.test(after)) {
+        after = after.replace(re, function (m, open, close) {
+          return open + rawHtml + close;
+        });
+      }
+    }
+
+    [
+      "eyebrow",
+      "heroTitle",
+      "heroIntro",
+      "termsTitle",
+      "bestsellersEyebrow",
+      "bestsellersTitle",
+      "formEyebrow",
+      "formTitle",
+      "formIntro",
+      "supportEyebrow",
+      "supportTitle",
+      "supportIntro"
+    ].forEach(function (field) {
+      if (typeof w[field] === "string") {
+        replaceWholesaleSlot(field, escapeHtml(w[field]));
+      }
+    });
+
+    const termRows = [
+      ["Opening Order Minimum", w.openingMinimum || "$200"],
+      ["Reorder Minimum", w.reorderMinimum || "$100"],
+      ["Wholesale Margin", w.wholesaleMargin || "50% off MSRP"],
+      ["Small-Batch Lead Time", w.leadTime || "5 to 7 business days"],
+      ["Testers & Display", w.testerPolicy || "1 free tester per 6-unit case"]
+    ];
+    const termsHtml =
+      '\n        <dl class="wholesale-terms-list">\n' +
+      termRows
+        .map(function (row) {
+          return (
+            '          <div class="wholesale-terms-row">\n' +
+            "            <dt>" +
+            escapeHtml(row[0]) +
+            "</dt>\n" +
+            "            <dd>" +
+            escapeHtml(row[1]) +
+            "</dd>\n" +
+            "          </div>"
+          );
+        })
+        .join("\n") +
+      "\n        </dl>\n        ";
+    replaceWholesaleSlot("termsList", termsHtml);
+
+    const tiers = Array.isArray(w.marginTiers) ? w.marginTiers : [];
+    const tiersHtml = tiers.length
+      ? '\n        <p class="wholesale-tiers-note">Volume tiers: ' +
+        tiers
+          .map(function (t) {
+            return (
+              escapeHtml(String(t.tier || "")) + " (" + escapeHtml(String(t.margin || "")) + ")"
+            );
+          })
+          .join(" &middot; ") +
+        ".</p>\n        "
+      : "";
+    replaceWholesaleSlot("marginTiersNote", tiersHtml);
+
+    const productById = {};
+    PRODUCTS.forEach(function (p) {
+      if (p && p.id) productById[p.id] = p;
+    });
+    const featured = Array.isArray(w.featuredProducts) ? w.featuredProducts : [];
+    const cardsHtml = featured
+      .map(function (entry) {
+        const id = typeof entry === "string" ? entry : entry && entry.id;
+        const casePack =
+          typeof entry === "object" && entry && entry.casePack ? entry.casePack : "6-pack";
+        const p = id ? productById[id] : null;
+        if (!p) return "";
+        const priceNum = Number(p.price);
+        const msrpLabel = Number.isFinite(priceNum)
+          ? "$" + (Number.isInteger(priceNum) ? String(priceNum) : priceNum.toFixed(2)) + " MSRP"
+          : "";
+        const imgPath =
+          (typeof p.image === "string" && p.image.trim()) ||
+          (Array.isArray(p.images) && p.images[0] ? productImageSrc(p.images[0]) : "");
+        const picHtml = imgPath
+          ? pictureFromManifest(imgPath, MANIFEST, {
+              alt: p.name || "",
+              loading: "lazy",
+              sizes: "(max-width: 720px) 92vw, 240px"
+            })
+          : "";
+        return (
+          '          <article class="wholesale-sku-card">\n' +
+          '            <div class="wholesale-sku-media">' +
+          picHtml +
+          "</div>\n" +
+          '            <h3 class="wholesale-sku-title"><a href="products/' +
+          escapeHtml(p.id) +
+          '.html">' +
+          escapeHtml(p.name || "") +
+          "</a></h3>\n" +
+          '            <div class="wholesale-sku-meta">\n' +
+          "              <span>" +
+          escapeHtml(msrpLabel) +
+          "</span>\n" +
+          "              <span>" +
+          escapeHtml(casePack) +
+          "</span>\n" +
+          "            </div>\n" +
+          "          </article>"
+        );
+      })
+      .filter(Boolean)
+      .join("\n");
+    replaceWholesaleSlot(
+      "featuredProducts",
+      '\n        <div class="wholesale-bestsellers-grid">\n' +
+        cardsHtml +
+        "\n        </div>\n        "
+    );
+
+    const wEmail = w.wholesaleEmail || "wholesale@yallternativeliving.com";
+    const supportHtml =
+      '\n        <dl class="wholesale-support-list">\n' +
+      '          <div class="wholesale-support-item">\n' +
+      "            <dt>\n" +
+      '              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>\n' +
+      "              <span>Wholesale Email</span>\n" +
+      "            </dt>\n" +
+      '            <dd><a class="wholesale-email-link" href="mailto:' +
+      escapeHtml(wEmail) +
+      '">' +
+      escapeHtml(wEmail) +
+      "</a></dd>\n" +
+      "          </div>\n" +
+      '          <div class="wholesale-support-item">\n' +
+      "            <dt>\n" +
+      '              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>\n' +
+      "              <span>Response Time</span>\n" +
+      "            </dt>\n" +
+      "            <dd>" +
+      escapeHtml(
+        w.responseTime ||
+          "Y'allternative Living replies to stockist inquiries within two business days."
+      ) +
+      "</dd>\n" +
+      "          </div>\n" +
+      '          <div class="wholesale-support-item">\n' +
+      "            <dt>\n" +
+      '              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>\n' +
+      "              <span>US Shipping Details</span>\n" +
+      "            </dt>\n" +
+      "            <dd>" +
+      escapeHtml(w.shippingTerms || "") +
+      "</dd>\n" +
+      "          </div>\n" +
+      "        </dl>\n        ";
+    replaceWholesaleSlot("supportList", supportHtml);
+
+    if (after !== before) writeFile("wholesale.html", after);
+  })();
+
   /* about.html: the two story photos link to the product they show, and the
      platform names in the "follow us" line link to the accounts. Both are
      derived, because the photos and the line are CMS fields: a photo is
@@ -7823,6 +8002,7 @@ function buildSiteData() {
     { loc: "events.html", priority: "0.7" },
     { loc: "about.html", priority: "0.7" },
     { loc: "reviews.html", priority: "0.8" },
+    { loc: "wholesale.html", priority: "0.7" },
     { loc: "contact.html", priority: "0.6" },
     { loc: "faq.html", priority: "0.6" },
     // The MoCRA adverse-event page. Low priority for search, but it MUST be in
@@ -7936,6 +8116,7 @@ function buildSiteData() {
     "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
     "events.html": ["assets/data/events.json"],
     "reviews.html": ["assets/data/site-reviews.json"],
+    "wholesale.html": ["assets/data/wholesale.json", "assets/data/products.json"],
     "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
       return JOURNAL_DIR + "/" + post.id + ".json";
     })
@@ -8259,6 +8440,9 @@ function buildSiteData() {
     "- [FAQ](" +
     DOMAIN +
     "/faq.html): answers on shipping, free-shipping thresholds, local market pickup, returns, gift cards, promo codes, ingredients, sizing, and custom orders.\n" +
+    "- [Wholesale & Stockists](" +
+    DOMAIN +
+    "/wholesale.html): opening order minimums, wholesale margins, small-batch lead times, featured wholesale-ready products, and the stockist account inquiry form.\n" +
     "- [Contact](" +
     DOMAIN +
     "/contact.html): contact form, direct email addresses, social links, and where to find the shop in person.\n" +
@@ -10486,7 +10670,56 @@ function starsHtml(value) {
   return s;
 }
 
+const GIFT_CARD_THEME_ICONS = {
+  classic:
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  birthday:
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M12 7v4"/><path d="M12 3h.01"/></svg>',
+  "thank-you":
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>',
+  "self-care":
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>',
+  holiday:
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><path d="m4.93 4.93 14.14 14.14"/><path d="m19.07 4.93-14.14 14.14"/></svg>'
+};
+
+function loadGiftCardThemes() {
+  const filePath = path.join(ROOT, "assets", "data", "gift-card-themes.json");
+  const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  const themes = Array.isArray(raw && raw.themes) ? raw.themes : [];
+  const defaultTheme = (raw && raw.defaultTheme) || (themes[0] && themes[0].slug) || "classic";
+  return { defaultTheme, themes };
+}
+
 function renderPdpGalleryHtml(p, manifest) {
+  if (p && p.id === "yallternative-gift-card") {
+    const cfg = loadGiftCardThemes();
+    const def = cfg.themes.find((t) => t.slug === cfg.defaultTheme) ||
+      cfg.themes[0] || {
+        slug: "classic",
+        editionLabel: "Classic Edition"
+      };
+    return (
+      '      <div class="pdp-gallery" data-product-id="yallternative-gift-card">\n' +
+      '        <div class="gift-card-preview" id="giftCardPreview" data-theme="' +
+      escapeHtml(def.slug) +
+      '">\n' +
+      '          <div class="card-brand-top">\n' +
+      '            <div class="gc-preview-head">\n' +
+      '              <span class="gc-theme-badge" id="giftCardThemeLabel">' +
+      escapeHtml(def.editionLabel || "Classic Edition") +
+      "</span>\n" +
+      '              <span class="gc-brand-name">Y&#39;allternative Living</span>\n' +
+      "            </div>\n" +
+      '            <div class="card-amount-large" id="giftCardPreviewAmount">$25</div>\n' +
+      "          </div>\n" +
+      '          <p class="gc-preview-msg" id="giftCardPreviewMessage">&ldquo;A thoughtful gift from Y&#39;allternative Living.&rdquo;</p>\n' +
+      '          <p class="gc-preview-meta">To: <strong id="giftCardPreviewRecipient">friend@example.com</strong> &middot; From: <strong id="giftCardPreviewSender">You</strong> &middot; Sends <strong id="giftCardPreviewDate">Right away</strong></p>\n' +
+      "        </div>\n" +
+      '        <p class="muted" style="font-size: 0.82rem; margin: 10px 0 0; text-align: center;">Live preview updates as you personalize.</p>\n' +
+      "      </div>\n"
+    );
+  }
   const mainAlt = (p.imageAlt && String(p.imageAlt).trim()) || p.name;
   const galleryItems = [];
   if (p.image) {
@@ -10646,10 +10879,40 @@ function renderPdpGiftCardBalanceHtml() {
   );
 }
 
-function renderPdpPurchaseHtml(p, categoryLabel) {
+function renderPdpPurchaseHtml(p, categoryLabel, opts) {
   if (p.id === "yallternative-gift-card") {
+    const cfg = loadGiftCardThemes();
+    const themeButtons = cfg.themes
+      .map((t) => {
+        const isDef = t.slug === cfg.defaultTheme;
+        const icon = GIFT_CARD_THEME_ICONS[t.slug] || GIFT_CARD_THEME_ICONS.classic;
+        return (
+          '              <button type="button" class="theme-swatch' +
+          (isDef ? " active" : "") +
+          '" aria-pressed="' +
+          (isDef ? "true" : "false") +
+          '" data-theme="' +
+          escapeHtml(t.slug) +
+          '" data-theme-label="' +
+          escapeHtml(t.label) +
+          '" data-theme-edition="' +
+          escapeHtml(t.editionLabel || t.label + " Edition") +
+          '">' +
+          icon +
+          "<span>" +
+          escapeHtml(t.label) +
+          "</span></button>"
+        );
+      })
+      .join("\n");
     return (
       '        <div class="gift-card-controls pdp-gc" id="giftCardConfigurator">\n' +
+      '          <div class="gift-theme-section">\n' +
+      '            <span class="gift-section-label" id="giftThemeLabel">Select Occasion Theme</span>\n' +
+      '            <div class="theme-swatch-grid" role="group" aria-labelledby="giftThemeLabel">\n' +
+      themeButtons +
+      "\n            </div>\n" +
+      "          </div>\n" +
       '          <div class="gift-amount-section">\n' +
       '            <span class="gift-section-label" id="giftAmountLabel">Select Card Amount</span>\n' +
       '            <div class="preset-grid" role="group" aria-labelledby="giftAmountLabel">\n' +
@@ -10718,7 +10981,12 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '            data-item-custom4-value=""\n' +
       '            data-item-custom5-name="Send On"\n' +
       '            data-item-custom5-required="false"\n' +
-      '            data-item-custom5-value="">\n' +
+      '            data-item-custom5-value=""\n' +
+      '            data-item-custom6-name="Occasion Theme"\n' +
+      '            data-item-custom6-required="false"\n' +
+      '            data-item-custom6-value="' +
+      escapeHtml(cfg.defaultTheme) +
+      '">\n' +
       '            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pdp-gift-btn-icon"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>\n' +
       '            <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>\n' +
       "          </button>\n" +
@@ -10748,6 +11016,10 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
     );
   }
   if (isSoldOut(p)) {
+    const alts = scentAlternatives.findInStockAlternatives(p, opts && opts.products, { limit: 3 });
+    const altsHtml = scentAlternatives.renderAlternativesShelfHtml(p, alts, {
+      categoryLabelMap: opts && opts.categoryLabelMap
+    });
     return (
       '        <div class="pdp-actions">\n' +
       '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-notify-toggle" data-notify-for="' +
@@ -10755,7 +11027,8 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '">Notify me when it is back</button>\n' +
       pdpCompareBtn +
       "        </div>\n" +
-      '        <p class="pdp-express muted">Sold out for now. Small batches come back around; we will email you when this one does.</p>\n'
+      '        <p class="pdp-express muted">Sold out for now. Small batches come back around; we will email you when this one does.</p>\n' +
+      (altsHtml ? "        " + altsHtml + "\n" : "")
     );
   }
   const subCats = new Set(["salves", "soaks", "body", "ritual"]);
@@ -11818,6 +12091,7 @@ function renderRestockModalHtml() {
     '    <div id="restockSuccessMessage" class="restock-success-state" aria-live="polite" hidden>\n' +
     "      <p><strong>You&rsquo;re on the list.</strong></p>\n" +
     '      <p class="muted">We\'ll drop an email in your inbox the second this batch lands.</p>\n' +
+    '      <div id="restockAlternatives" class="restock-alternatives" hidden></div>\n' +
     '      <button type="button" class="btn btn-outline btn-sm" id="restockDoneBtn">Close</button>\n' +
     "    </div>\n" +
     "  </dialog>\n"
@@ -12278,6 +12552,9 @@ function renderProductPdpHtml(
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    (!product.comingSoon && isSoldOut(product)
+      ? '  <link rel="stylesheet" href="/assets/css/pdp-alternatives.css">\n'
+      : "") +
     '  <link rel="stylesheet" href="/assets/css/reviews.css">\n' +
     (product.id === "yallternative-gift-card"
       ? '  <link rel="stylesheet" href="/assets/css/gift-card.css">\n'
@@ -12355,7 +12632,10 @@ function renderProductPdpHtml(
        badge is filled in by main.js, so it also sits below the buttons:
        nothing a script adds can move the control a thumb is heading for. */
     (product.comingSoon ? "" : renderVariantControlHtml(product)) +
-    renderPdpPurchaseHtml(product, categoryLabel) +
+    renderPdpPurchaseHtml(product, categoryLabel, {
+      products: c.products,
+      categoryLabelMap: categoryLabelMap
+    }) +
     '        <div class="pdp-dispatch" id="pdpDispatch"></div>\n' +
     bundleJumpHtml +
     '        <p class="pdp-blurb">' +
@@ -14183,6 +14463,14 @@ function renderReviewCardHtmlStatic(r, product) {
     variantTagHtml || verifiedBadgeHtml
       ? '<div class="review-card-badges">' + variantTagHtml + verifiedBadgeHtml + "</div>"
       : "";
+  const attrTagsHtml =
+    (r.skinType
+      ? '<span class="review-attr-badge">Skin: ' + escapeHtml(r.skinType) + "</span>"
+      : "") +
+    (r.scentFeel
+      ? '<span class="review-attr-badge">Scent: ' + escapeHtml(r.scentFeel) + "</span>"
+      : "");
+  const attrsHtml = attrTagsHtml ? '<div class="review-card-attrs">' + attrTagsHtml + "</div>" : "";
 
   let productLabel = "";
   if (product) {
@@ -14224,6 +14512,7 @@ function renderReviewCardHtmlStatic(r, product) {
     " out of 5 stars.</span>" +
     badgesHtml +
     "</div>" +
+    attrsHtml +
     "<p>&ldquo;" +
     escapeHtml(r.text || "") +
     "&rdquo;</p>" +
