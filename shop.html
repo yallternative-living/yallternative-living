@@ -299,7 +299,8 @@
       <form id="shopSearchForm" class="shop-search" toolname="search-products" tooldescription="Search the shop catalog for products, apparel, or salves" toolautosubmit>
         <label for="shopSearch" class="sr-only">Search products</label>
         <svg class="shop-search-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
-        <input type="search" id="shopSearch" name="q" placeholder="Search" autocomplete="off">
+        <input type="search" id="shopSearch" name="q" placeholder="Search" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="shopSearchPopover" aria-autocomplete="list">
+        <div id="shopSearchPopover" class="shop-search-popover" data-shop-search-scope role="region" aria-label="Search suggestions" hidden></div>
       </form>
       <div class="shop-controls-actions" id="shopControlsActions">
         <p class="shop-count" id="shopCount" aria-live="polite"></p>

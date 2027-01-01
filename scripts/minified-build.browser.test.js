@@ -241,7 +241,11 @@ function readNav(page) {
       `status ${adminJs.status}, ${adminJs.body.length} bytes`
     );
 
-    browser = await launchBrowser();
+    browser = await launchBrowser({
+      errorGuard: {
+        ignorePageErrors: [/yl-positive-control/]
+      }
+    });
 
     /* -- home -- */
     console.log("\nStep 2: home page");
@@ -486,7 +490,7 @@ function readNav(page) {
   check("the scratch copy was removed", !fs.existsSync(scratch));
 
   console.log(`\n${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
+  process.exit(failed || process.exitCode ? 1 : 0);
 })().catch((err) => {
   console.error(err && err.stack ? err.stack : String(err));
   process.exit(1);
