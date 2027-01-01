@@ -93,6 +93,7 @@ import {
   getQueuedEmail,
   getWelcomeCode,
   hashEmail,
+  hasOrderAfter,
   isSuppressed,
   isValidEmailTopic,
   markEmailFailed,
@@ -267,8 +268,9 @@ function assumedDispatchMs(categories) {
   return ASSUMED_DISPATCH_MS;
 }
 
-/** Recovery is a "within the hour" touch -- see research-I S1. */
+/** Recovery touch 1 ("within the hour") and touch 2 (24h follow-up) -- see research-J. */
 export const RECOVERY_DELAY_MS = 45 * 60 * 1000;
+export const RECOVERY_FOLLOWUP_DELAY_MS = DAY;
 
 /**
  * Review-request delay, by category. Apparel and gift cards can be judged on
@@ -600,13 +602,126 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavail
   return { subject: `Running low on your ${lead.name}?`, html, text };
 }
 
-/** Abandoned checkout: the Stripe-issued or storefront recovery URL, sent once. */
-export function recoveryEmail(recoveryUrl, intro) {
+/**
+ * Parses compact `metadata.recovery_cart` tokens (`id:qty`, `id:qty:variant`,
+ * `id:qty:~pid=label|...`) against `productIndex` into itemized display rows.
+ * Unrecognized product IDs or malformed tokens are skipped without throwing so
+ * callers can fall back cleanly to generic recovery copy.
+ */
+export function parseRecoveryCartItems(recoveryCart, productIndex) {
+  if (typeof recoveryCart !== "string" || !recoveryCart.trim()) return [];
+  if (!productIndex || typeof productIndex.get !== "function") return [];
+
+  const items = [];
+  for (const rawToken of recoveryCart.split(",")) {
+    const token = rawToken.trim();
+    if (!token) continue;
+    const parts = token.split(":");
+    const id = (parts[0] || "").trim();
+    if (!id) continue;
+    const qty = Math.max(1, Math.min(99, Math.round(Number(parts[1]) || 1)));
+    const variantRaw = parts.slice(2).join(":").trim();
+
+    if (id === "custom-box") {
+      if (!variantRaw.startsWith("~")) continue;
+      const memberLabels = [];
+      for (const pair of variantRaw.slice(1).split("|")) {
+        const eqIdx = pair.indexOf("=");
+        if (eqIdx === -1) continue;
+        let pid;
+        let label;
+        try {
+          pid = decodeURIComponent(pair.slice(0, eqIdx)).trim();
+          label = decodeURIComponent(pair.slice(eqIdx + 1)).trim();
+        } catch {
+          continue;
+        }
+        const member = pid ? productIndex.get(pid) : null;
+        if (!member || !member.name) continue;
+        memberLabels.push(label ? `${member.name} (${label})` : member.name);
+      }
+      if (!memberLabels.length) continue;
+      items.push({
+        id,
+        name: "Build-Your-Own Box",
+        variant: memberLabels.join(", "),
+        qty,
+        unitPrice: null
+      });
+      continue;
+    }
+
+    const entry = productIndex.get(id);
+    if (!entry || !entry.name) continue;
+
+    let variant = "";
+    let unitPrice = Number.isFinite(entry.price) ? entry.price : null;
+
+    if (variantRaw.startsWith("~")) {
+      const choiceParts = [];
+      let deltaSum = 0;
+      for (const pair of variantRaw.slice(1).split("|")) {
+        const eqIdx = pair.indexOf("=");
+        if (eqIdx === -1) continue;
+        let pid;
+        let label;
+        try {
+          pid = decodeURIComponent(pair.slice(0, eqIdx)).trim();
+          label = decodeURIComponent(pair.slice(eqIdx + 1)).trim();
+        } catch {
+          continue;
+        }
+        if (!pid || !label) continue;
+        const member = productIndex.get(pid);
+        choiceParts.push(member && member.name ? `${member.name}: ${label}` : label);
+        const memberOpts =
+          member && member.variants && Array.isArray(member.variants.options)
+            ? member.variants.options
+            : [];
+        const matchedOpt = memberOpts.find((o) => o && o.label === label);
+        if (matchedOpt && Number.isFinite(Number(matchedOpt.priceDelta))) {
+          deltaSum += Number(matchedOpt.priceDelta);
+        }
+      }
+      variant = choiceParts.join(", ");
+      if (unitPrice !== null) unitPrice = Math.max(0, unitPrice + deltaSum);
+    } else if (variantRaw) {
+      variant = variantRaw;
+      const opts =
+        entry.variants && Array.isArray(entry.variants.options) ? entry.variants.options : [];
+      const matchedOpt = opts.find((o) => o && o.label === variantRaw);
+      if (matchedOpt && unitPrice !== null && Number.isFinite(Number(matchedOpt.priceDelta))) {
+        unitPrice = Math.max(0, unitPrice + Number(matchedOpt.priceDelta));
+      }
+    }
+
+    items.push({ id: entry.id, name: entry.name, variant, qty, unitPrice });
+  }
+  return items;
+}
+
+/**
+ * Abandoned checkout: the Stripe-issued or storefront recovery URL, sent at
+ * +45 minutes (step 1) and once more at +24 hours (`followup: true`).
+ *
+ * Renders an itemized list of left-behind products (name, variant, quantity,
+ * unit price) when `options.items` is non-empty, falling back cleanly to
+ * generic recovery copy when cart item data is unavailable.
+ */
+export function recoveryEmail(recoveryUrl, intro, options = {}) {
+  const opts = options && typeof options === "object" ? options : {};
+  const isFollowup = Boolean(opts.followup);
+  const items = (Array.isArray(opts.items) ? opts.items : []).filter((it) => it && it.name);
   const isStorefrontLink =
     typeof recoveryUrl === "string" && /[?&]recovery=1(?:&|$)/.test(recoveryUrl);
-  const defaultLead = isStorefrontLink
-    ? "No judgment — checkout is a whole ordeal sometimes. This link reloads your cart in the shop so you can pick up right where you left off."
-    : DEFAULT_RECOVERY_INTRO;
+
+  const defaultLead = isFollowup
+    ? isStorefrontLink
+      ? "Just one quick follow-up from Y'allternative Living in case yesterday got busy. This link reloads your cart in the shop whenever you're ready — this is the last reminder."
+      : "Just one quick follow-up from Y'allternative Living in case yesterday got busy. Your checkout link is still ready whenever you want to pick back up — this is the last reminder."
+    : isStorefrontLink
+      ? "No judgment — checkout is a whole ordeal sometimes. This link reloads your cart in the shop so you can pick up right where you left off."
+      : DEFAULT_RECOVERY_INTRO;
   const lead = (typeof intro === "string" && intro.trim()) || defaultLead;
   const buttonLabel = isStorefrontLink ? "Return to your cart" : "Finish checking out";
   const footerHtml = isStorefrontLink
@@ -615,21 +730,62 @@ export function recoveryEmail(recoveryUrl, intro) {
   const footerText = isStorefrontLink
     ? "Small-batch items aren't held while you decide, so availability is checked again at checkout. Nothing has been charged."
     : "Good for 30 days. Nothing has been charged.";
-  const preheader = isStorefrontLink
-    ? "Reload your cart in the shop whenever you're ready."
-    : "Everything is still waiting in your cart whenever you're ready.";
+  const heading = isFollowup ? "Still thinking it over?" : "You left something in your cart";
+  const subject = isFollowup
+    ? "Still thinking it over? Your cart is waiting"
+    : "You left something in your cart";
+  const preheader = isFollowup
+    ? isStorefrontLink
+      ? "A quick reminder — reload your cart at Y'allternative Living whenever you're ready."
+      : "A quick reminder — your cart at Y'allternative Living is still ready when you are."
+    : isStorefrontLink
+      ? "Reload your cart in the shop whenever you're ready."
+      : "Everything is still waiting in your cart whenever you're ready.";
+
+  const listItemsHtml = items
+    .map((it) => {
+      const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+      const qty = Math.max(1, Math.round(Number(it.qty) || 1));
+      const priceText =
+        it.unitPrice !== null && it.unitPrice !== undefined && Number.isFinite(Number(it.unitPrice))
+          ? ` &mdash; $${Number(it.unitPrice).toFixed(2)}`
+          : "";
+      return `<li style="margin-bottom:6px;"><strong>${escapeHtml(label)}</strong> &times; ${qty}${priceText}</li>`;
+    })
+    .join("");
+  const itemsBlockHtml = listItemsHtml
+    ? `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:15px;line-height:1.6;">${listItemsHtml}</ul>`
+    : "";
+
+  const textItems = items
+    .map((it) => {
+      const label = it.variant ? `${it.name} (${it.variant})` : it.name;
+      const qty = Math.max(1, Math.round(Number(it.qty) || 1));
+      const priceText =
+        it.unitPrice !== null && it.unitPrice !== undefined && Number.isFinite(Number(it.unitPrice))
+          ? ` — $${Number(it.unitPrice).toFixed(2)}`
+          : "";
+      return `- ${label} x ${qty}${priceText}`;
+    })
+    .join("\n");
+
   const bodyHtml =
     emailP(escapeHtml(lead)) +
+    itemsBlockHtml +
     renderEmailButton(recoveryUrl, buttonLabel) +
     emailP(footerHtml, { muted: true, margin: "0" });
   const html = renderEmailShell({
     preheader,
-    heading: "You left something in your cart",
+    heading,
     bodyHtml
   });
   const text =
-    "You left something in your cart.\n\n" + `${lead}\n\n` + `${recoveryUrl}\n\n` + footerText;
-  return { subject: "You left something in your cart", html, text };
+    `${heading}${heading.endsWith("?") ? "" : "."}\n\n` +
+    `${lead}\n\n` +
+    (textItems ? `${textItems}\n\n` : "") +
+    `${recoveryUrl}\n\n` +
+    footerText;
+  return { subject, html, text };
 }
 
 /** Birthday club: a single-use $5 code, on the day. */
@@ -1203,9 +1359,29 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       unavailableLines
     );
   }
-  if (row.kind === "recovery") {
-    if (!payload.recoveryUrl || !/^https:\/\//.test(String(payload.recoveryUrl))) return null;
-    return recoveryEmail(String(payload.recoveryUrl), automations.recoveryEmailIntro);
+  if (row.kind === "recovery" || row.kind === "recovery-followup") {
+    const recoveryUrl = String(payload.recoveryUrl || "");
+    if (!recoveryUrl || !/^https:\/\//.test(recoveryUrl)) return null;
+    const isFollowup = row.kind === "recovery-followup";
+    const delayMs = isFollowup ? RECOVERY_FOLLOWUP_DELAY_MS : RECOVERY_DELAY_MS;
+    const expiredAt = Number.isFinite(Number(payload.expiredAt))
+      ? Number(payload.expiredAt)
+      : Math.max(0, Number(row.send_after) - delayMs);
+    const db = env && env.STATE_DB;
+    if (db && (await hasOrderAfter(db, row.email, expiredAt))) return null;
+    let cartStr = typeof payload.recoveryCart === "string" ? payload.recoveryCart.trim() : "";
+    if (!cartStr && /[?&]recovery=1(?:&|$)/.test(recoveryUrl)) {
+      try {
+        cartStr = new URL(recoveryUrl).searchParams.get("cart") || "";
+      } catch {
+        cartStr = "";
+      }
+    }
+    const items = parseRecoveryCartItems(cartStr, productIndex);
+    return recoveryEmail(recoveryUrl, isFollowup ? "" : automations.recoveryEmailIntro, {
+      items,
+      followup: isFollowup
+    });
   }
   if (row.kind === "birthday") {
     if (!payload.code) return null;
@@ -1917,12 +2093,12 @@ export async function revokeLoyaltyForOrder(
 export async function scheduleRecoveryEmail(db, session, now = Date.now(), siteOrigin = "") {
   const recovery =
     (session.after_expiration && session.after_expiration.recovery) || session.recovery || {};
+  const recoveryCart =
+    session.metadata && typeof session.metadata.recovery_cart === "string"
+      ? session.metadata.recovery_cart.trim()
+      : "";
   let url = typeof recovery.url === "string" ? recovery.url : "";
   if (!url || !/^https:\/\//.test(url)) {
-    const recoveryCart =
-      session.metadata && typeof session.metadata.recovery_cart === "string"
-        ? session.metadata.recovery_cart.trim()
-        : "";
     const origin = typeof siteOrigin === "string" ? siteOrigin.trim().replace(/\/+$/, "") : "";
     if (recoveryCart && origin && /^https:\/\//.test(origin)) {
       url = `${origin}/shop.html?cart=${encodeURIComponent(recoveryCart)}&recovery=1`;
@@ -1939,16 +2115,37 @@ export async function scheduleRecoveryEmail(db, session, now = Date.now(), siteO
   const promotions = (session.consent && session.consent.promotions) || "";
   if (promotions !== "opt_in") return { queued: false, reason: "no_consent" };
 
-  const queued = await enqueueEmail(
+  const payload = {
+    recoveryUrl: url,
+    expiredAt: now,
+    ...(recoveryCart ? { recoveryCart } : {})
+  };
+  const first = await enqueueEmail(
     db,
     {
       id: `recovery:${session.id}`,
       kind: "recovery",
       email,
-      payload: { recoveryUrl: url },
+      payload,
       sendAfter: now + RECOVERY_DELAY_MS
     },
     now
   );
-  return { queued: queued.queued, reason: queued.queued ? undefined : "already_queued" };
+  const followup = await enqueueEmail(
+    db,
+    {
+      id: `recovery-followup:${session.id}`,
+      kind: "recovery-followup",
+      email,
+      payload,
+      sendAfter: now + RECOVERY_FOLLOWUP_DELAY_MS
+    },
+    now
+  );
+  const queued = first.queued || followup.queued;
+  return {
+    queued,
+    followupQueued: followup.queued,
+    reason: queued ? undefined : "already_queued"
+  };
 }

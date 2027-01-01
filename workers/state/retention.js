@@ -44,6 +44,7 @@ export const EMAIL_KINDS = [
   "review-request",
   "replenishment",
   "recovery",
+  "recovery-followup",
   "birthday",
   "loyalty-reward",
   "referral-reward",
@@ -62,6 +63,7 @@ export const EMAIL_KIND_TOPICS = Object.freeze({
   "review-request": "lifecycle",
   replenishment: "lifecycle",
   recovery: "lifecycle",
+  "recovery-followup": "lifecycle",
   "loyalty-reward": "lifecycle",
   "referral-reward": "lifecycle",
   "welcome-code": "lifecycle",
@@ -165,6 +167,34 @@ export async function getOrderSignal(db, orderId) {
     .prepare("SELECT * FROM order_signals WHERE order_id = ?")
     .bind(String(orderId || ""))
     .first();
+}
+
+/**
+ * True if this address placed any completed order in `order_signals` at or
+ * after `sinceMs`. Served by `order_signals_email (email, placed_at)`.
+ *
+ * Used by abandoned-cart recovery sends so a shopper who already completed an
+ * order never receives a stale 45-minute or 24-hour reminder.
+ *
+ * @param {object} db D1 binding
+ * @param {string} email shopper email
+ * @param {number} sinceMs session expiry timestamp (epoch ms)
+ * @returns {Promise<boolean>}
+ */
+export async function hasOrderAfter(db, email, sinceMs) {
+  if (!db) return false;
+  let key;
+  try {
+    key = normalizeEmail(email);
+  } catch {
+    return false;
+  }
+  const since = Number.isFinite(Number(sinceMs)) ? Math.round(Number(sinceMs)) : 0;
+  const row = await db
+    .prepare("SELECT 1 AS found FROM order_signals WHERE email = ? AND placed_at >= ? LIMIT 1")
+    .bind(key, since)
+    .first();
+  return Boolean(row);
 }
 
 /**

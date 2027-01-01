@@ -2725,8 +2725,8 @@ async function testCheckoutSessionParams() {
     );
     eq(
       params.get("metadata[recovery_cart]"),
-      null,
-      "untracked cart uses Stripe hosted recovery and omits metadata.recovery_cart"
+      "sleep-salve:2,tank-top:1:M",
+      "hosted-recovery checkout also writes compact metadata.recovery_cart for itemized emails"
     );
   });
 
@@ -6285,6 +6285,402 @@ async function testPreferenceCenterHardening() {
   resetPreferenceCopyCache();
 }
 
+async function testItemizedRecoveryAndFollowup() {
+  console.log("\n17. Itemized cart recovery & 24-hour follow-up");
+  const mod = await import("../workers/routes/retention-emails.js");
+  const state = await import("../workers/state/retention.js");
+  const worker = (await import("../workers/checkout.js")).default;
+
+  // 1) parseRecoveryCartItems: products, variants + priceDelta, bundles, custom-box, unknown IDs
+  const productIndex = new Map([
+    [
+      "frankincense-salve",
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 22,
+        variants: {
+          options: [
+            { label: "1oz", priceDelta: -6 },
+            { label: "2oz", priceDelta: 0 }
+          ]
+        }
+      }
+    ],
+    ["lavender-soak", { id: "lavender-soak", name: "Lavender Soak", price: 18, variants: null }],
+    [
+      "winter-set",
+      {
+        id: "winter-set",
+        name: "Winter Apothecary Set",
+        price: 36,
+        variants: null,
+        productIds: ["frankincense-salve", "lavender-soak"]
+      }
+    ]
+  ]);
+  const parsed = mod.parseRecoveryCartItems(
+    "frankincense-salve:2:1oz,lavender-soak:1,unknown-item:3:XL",
+    productIndex
+  );
+  eq(parsed.length, 2, "unrecognized product IDs are skipped without throwing");
+  eq(parsed[0].name, "Frankincense Salve", "resolves product name");
+  eq(parsed[0].variant, "1oz", "resolves selected variant");
+  eq(parsed[0].qty, 2, "resolves quantity");
+  eq(parsed[0].unitPrice, 16, "applies variant priceDelta to unit price");
+  eq(parsed[1].name, "Lavender Soak", "resolves second product name");
+  eq(parsed[1].variant, "", "product without variant has empty variant string");
+  eq(parsed[1].qty, 1, "resolves single quantity");
+  eq(parsed[1].unitPrice, 18, "resolves base unit price");
+
+  const parsedBundle = mod.parseRecoveryCartItems(
+    "winter-set:1:~frankincense-salve=1oz,custom-box:1:~frankincense-salve=2oz|lavender-soak=",
+    productIndex
+  );
+  eq(parsedBundle.length, 2, "parses bundle choices and custom-box tokens");
+  eq(parsedBundle[0].unitPrice, 30, "bundle unit price reflects member option delta");
+  assert(
+    parsedBundle[0].variant.includes("Frankincense Salve: 1oz"),
+    "bundle variant summarizes chosen member options"
+  );
+  eq(parsedBundle[1].name, "Build-Your-Own Box", "custom-box resolves display name");
+
+  eq(
+    mod.parseRecoveryCartItems("nonexistent-sku:2", productIndex).length,
+    0,
+    "cart with only unrecognized product IDs yields empty list for clean generic fallback"
+  );
+  eq(
+    mod.parseRecoveryCartItems("", productIndex).length,
+    0,
+    "empty recovery_cart yields empty list"
+  );
+
+  // 2) Template rendering: step 1 & step 2 itemized + generic fallback + brand voice
+  const step1 = mod.recoveryEmail("https://checkout.stripe.com/c/pay/recover_itemized", "", {
+    items: parsed
+  });
+  assert(
+    step1.html.includes("Frankincense Salve (1oz)") &&
+      step1.html.includes("&times; 2") &&
+      step1.html.includes("$16.00") &&
+      step1.html.includes("Lavender Soak") &&
+      step1.html.includes("$18.00"),
+    "step 1 HTML renders product names, variants, quantities, and unit prices"
+  );
+  assert(
+    step1.text.includes("- Frankincense Salve (1oz) x 2 — $16.00") &&
+      step1.text.includes("- Lavender Soak x 1 — $18.00"),
+    "step 1 plain text renders product names, variants, quantities, and unit prices"
+  );
+
+  const step2 = mod.recoveryEmail(
+    `${SITE}/shop.html?cart=frankincense-salve%3A2%3A1oz&recovery=1`,
+    "",
+    {
+      items: parsed,
+      followup: true
+    }
+  );
+  assert(step2.subject !== step1.subject, "step 2 uses a distinct subject from step 1");
+  assert(
+    step2.html.includes("Still thinking it over?") &&
+      step2.html.includes("Frankincense Salve (1oz)") &&
+      step2.html.includes("$16.00") &&
+      step2.text.includes("- Frankincense Salve (1oz) x 2 — $16.00"),
+    "step 2 renders distinct heading and itemized list in both HTML and plain text"
+  );
+  assert(
+    !/\b(I|my|me)\b/.test(step2.text) &&
+      !/\b(hurry|almost gone|last chance|act now|selling fast)\b/i.test(step2.text),
+    "step 2 follows neutral shop brand voice with no first-person maker voice or fake urgency"
+  );
+
+  const genericFallback = mod.recoveryEmail("https://checkout.stripe.com/c/pay/recover_generic");
+  assert(
+    !genericFallback.html.includes("<ul") &&
+      genericFallback.html.includes("You left something in your cart"),
+    "empty items fall back cleanly to generic recovery copy without an empty list"
+  );
+
+  // 3) Webhook scheduling: enqueues both +45m and +24h rows; redelivery is a no-op
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+  const t0 = Date.now();
+  const expiredHosted = {
+    id: "evt_exp_itemized_hosted",
+    type: "checkout.session.expired",
+    data: {
+      object: {
+        id: "cs_exp_hosted_items",
+        customer_details: { email: "mobile-buyer@example.com" },
+        consent: { promotions: "opt_in" },
+        after_expiration: { recovery: { url: "https://checkout.stripe.com/c/pay/recover_hosted" } },
+        metadata: { recovery_cart: "sleep-salve:2,tank-top:1:M" }
+      }
+    }
+  };
+  await withMocks(async () => {
+    const res = await worker.fetch(webhookRequest(expiredHosted), env, noCtx);
+    eq(res.status, 200, "hosted expired session webhook accepted");
+  });
+  const row1 = await db
+    .prepare("SELECT id, kind, status, send_after, payload FROM email_queue WHERE id = ?")
+    .bind("recovery:cs_exp_hosted_items")
+    .first();
+  const row2 = await db
+    .prepare("SELECT id, kind, status, send_after, payload FROM email_queue WHERE id = ?")
+    .bind("recovery-followup:cs_exp_hosted_items")
+    .first();
+  assert(row1 !== null && row2 !== null, "enqueues both step 1 and step 2 recovery rows");
+  eq(row1.kind, "recovery", "step 1 has kind recovery");
+  eq(row2.kind, "recovery-followup", "step 2 has kind recovery-followup");
+  eq(
+    row2.send_after - row1.send_after,
+    mod.RECOVERY_FOLLOWUP_DELAY_MS - mod.RECOVERY_DELAY_MS,
+    "step 2 is scheduled 24h after expiry while step 1 is scheduled 45m after expiry"
+  );
+  // Direct redelivery of scheduleRecoveryEmail is idempotent
+  const redelivery = await mod.scheduleRecoveryEmail(
+    db,
+    expiredHosted.data.object,
+    t0 + 1000,
+    SITE
+  );
+  eq(redelivery.queued, false, "redelivered webhook does not duplicate queued rows");
+  eq(redelivery.reason, "already_queued", "redelivery reports already_queued");
+
+  // 4) Drain step 1 at +45m and step 2 at +24h for hosted session (verifies itemized + headers + no email PII)
+  const after45m = row1.send_after + 1000;
+  await withMocks(async (calls) => {
+    const res = await mod.drainEmailQueue(env, noCtx, after45m, 50);
+    eq(res.sent, 1, "at +45m only step 1 is due and sent");
+    eq(calls.resend.length, 1, "Resend receives step 1");
+    const mail = calls.resend[0].message;
+    assert(
+      mail.html.includes("Sleep Salve") &&
+        mail.html.includes("$18.00") &&
+        mail.html.includes("Y&#39;all Tank Top (M)") &&
+        mail.html.includes("$28.00"),
+      "step 1 hosted recovery email includes itemized catalog names, variants, quantities, and unit prices"
+    );
+    assert(
+      mail.text.includes("Sleep Salve x 2 — $18.00") &&
+        mail.text.includes("Y'all Tank Top (M) x 1 — $28.00"),
+      "step 1 hosted recovery plain text includes itemized items"
+    );
+    assert(
+      Boolean(mail.headers && mail.headers["List-Unsubscribe"]) &&
+        mail.headers["List-Unsubscribe-Post"] === "List-Unsubscribe=One-Click",
+      "step 1 includes RFC 8058 one-click unsubscribe headers"
+    );
+    assert(
+      !mail.html.includes("mobile-buyer@example.com") &&
+        !mail.text.includes("mobile-buyer@example.com"),
+      "step 1 includes no email PII in links or body"
+    );
+  });
+
+  const after24h = row2.send_after + 1000;
+  await withMocks(async (calls) => {
+    const res = await mod.drainEmailQueue(env, noCtx, after24h, 50);
+    eq(res.sent, 1, "at +24h step 2 is due and sent");
+    eq(calls.resend.length, 1, "Resend receives step 2");
+    const mail = calls.resend[0].message;
+    eq(
+      mail.subject,
+      "Still thinking it over? Your cart is waiting",
+      "step 2 sends follow-up subject"
+    );
+    assert(
+      mail.html.includes("Sleep Salve") && mail.text.includes("Y'all Tank Top (M) x 1 — $28.00"),
+      "step 2 includes itemized cart list in HTML and plain text"
+    );
+    assert(
+      Boolean(mail.headers && mail.headers["List-Unsubscribe"]) &&
+        mail.headers["List-Unsubscribe-Post"] === "List-Unsubscribe=One-Click",
+      "step 2 includes RFC 8058 one-click unsubscribe headers"
+    );
+  });
+
+  // 5) Storefront recovery session without metadata.recovery_cart vs with recovery_cart
+  const envStorefront = await makeEnv();
+  const sfNow = Date.now();
+  await mod.scheduleRecoveryEmail(
+    envStorefront.STATE_DB,
+    {
+      id: "cs_sf_items",
+      customer_details: { email: "storefront-buyer@example.com" },
+      consent: { promotions: "opt_in" },
+      metadata: { recovery_cart: "sleep-salve:2,tank-top:1:L" }
+    },
+    sfNow,
+    SITE
+  );
+  await mod.scheduleRecoveryEmail(
+    envStorefront.STATE_DB,
+    {
+      id: "cs_no_cart_meta",
+      customer_details: { email: "nocart@example.com" },
+      consent: { promotions: "opt_in" },
+      after_expiration: { recovery: { url: "https://checkout.stripe.com/c/pay/recover_plain" } },
+      metadata: {}
+    },
+    sfNow,
+    SITE
+  );
+  await withMocks(async (calls) => {
+    const res = await mod.drainEmailQueue(
+      envStorefront,
+      noCtx,
+      sfNow + mod.RECOVERY_DELAY_MS + 1000,
+      50
+    );
+    eq(res.sent, 2, "both storefront-itemized and metadata-less hosted recovery emails send");
+    const sfCall = calls.resend.find((m) => m.message.to === "storefront-buyer@example.com");
+    const plainCall = calls.resend.find((m) => m.message.to === "nocart@example.com");
+    const sfMail = sfCall && sfCall.message;
+    const plainMail = plainCall && plainCall.message;
+    assert(
+      sfMail &&
+        sfMail.html.includes("Sleep Salve") &&
+        sfMail.html.includes("Y&#39;all Tank Top (L)") &&
+        sfMail.html.includes("$28.00") &&
+        sfMail.text.includes("recovery=1"),
+      "storefront recovery email renders itemized list and storefront recovery link"
+    );
+    assert(
+      plainMail && !plainMail.html.includes("<ul") && plainMail.html.includes("recover_plain"),
+      "session without metadata.recovery_cart renders generic copy without skipping valid link"
+    );
+  });
+
+  // 6) Order suppression: completed order AFTER expiry skips step 1 & step 2; prior order does NOT
+  const envOrder = await makeEnv();
+  const oNow = Date.now();
+  // Returning buyer who ordered BEFORE abandoning a new cart -> should NOT be suppressed
+  await state.recordOrder(
+    envOrder.STATE_DB,
+    { orderId: "cs_prior_order", email: "returning@example.com", productIds: ["sleep-salve"] },
+    oNow - 86400000
+  );
+  await mod.scheduleRecoveryEmail(
+    envOrder.STATE_DB,
+    {
+      id: "cs_returning_abandoned",
+      customer_details: { email: "returning@example.com" },
+      consent: { promotions: "opt_in" },
+      after_expiration: { recovery: { url: "https://checkout.stripe.com/c/pay/recover_ret" } },
+      metadata: { recovery_cart: "sleep-salve:1" }
+    },
+    oNow,
+    SITE
+  );
+  // Buyer who completes order AFTER session expiry -> BOTH step 1 and step 2 skipped
+  await mod.scheduleRecoveryEmail(
+    envOrder.STATE_DB,
+    {
+      id: "cs_bought_later",
+      customer_details: { email: "bought-it@example.com" },
+      consent: { promotions: "opt_in" },
+      after_expiration: { recovery: { url: "https://checkout.stripe.com/c/pay/recover_bought" } },
+      metadata: { recovery_cart: "sleep-salve:1" }
+    },
+    oNow,
+    SITE
+  );
+  await state.recordOrder(
+    envOrder.STATE_DB,
+    { orderId: "cs_completed_after", email: "bought-it@example.com", productIds: ["sleep-salve"] },
+    oNow + 10 * 60 * 1000
+  );
+  await withMocks(async (calls) => {
+    const res = await mod.drainEmailQueue(
+      envOrder,
+      noCtx,
+      oNow + mod.RECOVERY_FOLLOWUP_DELAY_MS + 1000,
+      50
+    );
+    eq(res.sent, 2, "returning buyer with only prior order still receives step 1 and step 2");
+    eq(res.skipped, 2, "buyer who completed an order after expiry has both steps skipped");
+    assert(
+      calls.resend.every((m) => m.message.to === "returning@example.com"),
+      "zero recovery emails sent to buyer who completed order after expiry"
+    );
+  });
+  const boughtStep1 = await state.getQueuedEmail(envOrder.STATE_DB, "recovery:cs_bought_later");
+  const boughtStep2 = await state.getQueuedEmail(
+    envOrder.STATE_DB,
+    "recovery-followup:cs_bought_later"
+  );
+  eq(boughtStep1.status, "skipped", "step 1 marked skipped after completed order");
+  eq(boughtStep2.status, "skipped", "step 2 marked skipped after completed order");
+
+  // 7) Topic opt-out between step 1 and step 2 + global bounce suppression
+  const envOptOut = await makeEnv();
+  const uNow = Date.now();
+  await mod.scheduleRecoveryEmail(
+    envOptOut.STATE_DB,
+    {
+      id: "cs_optout_midway",
+      customer_details: { email: "optout-midway@example.com" },
+      consent: { promotions: "opt_in" },
+      after_expiration: { recovery: { url: "https://checkout.stripe.com/c/pay/recover_mid" } },
+      metadata: { recovery_cart: "sleep-salve:1" }
+    },
+    uNow,
+    SITE
+  );
+  await mod.scheduleRecoveryEmail(
+    envOptOut.STATE_DB,
+    {
+      id: "cs_bounced_user",
+      customer_details: { email: "bounced-rec@example.com" },
+      consent: { promotions: "opt_in" },
+      after_expiration: { recovery: { url: "https://checkout.stripe.com/c/pay/recover_bnc" } },
+      metadata: { recovery_cart: "sleep-salve:1" }
+    },
+    uNow,
+    SITE
+  );
+  await state.suppressEmail(envOptOut.STATE_DB, "bounced-rec@example.com", "bounce", uNow);
+
+  await withMocks(async (calls) => {
+    const step1Drain = await mod.drainEmailQueue(
+      envOptOut,
+      noCtx,
+      uNow + mod.RECOVERY_DELAY_MS + 1000,
+      50
+    );
+    eq(step1Drain.sent, 1, "non-suppressed shopper receives step 1");
+    eq(step1Drain.skipped, 1, "bounced shopper has step 1 skipped");
+    eq(
+      calls.resend[0].message.to,
+      "optout-midway@example.com",
+      "step 1 goes only to opted-in shopper"
+    );
+  });
+
+  // Shopper opts out of lifecycle topic (keeping other topics on) before step 2
+  await state.setEmailPreferences(
+    envOptOut.STATE_DB,
+    "optout-midway@example.com",
+    { lifecycle: false, restock: true, market: true, birthday: true },
+    uNow + mod.RECOVERY_DELAY_MS + 5000
+  );
+  await withMocks(async (calls) => {
+    const step2Drain = await mod.drainEmailQueue(
+      envOptOut,
+      noCtx,
+      uNow + mod.RECOVERY_FOLLOWUP_DELAY_MS + 1000,
+      50
+    );
+    eq(step2Drain.sent, 0, "lifecycle topic opt-out and bounce both block step 2");
+    eq(step2Drain.skipped, 2, "both step 2 rows are marked skipped");
+    eq(calls.resend.length, 0, "zero follow-up emails sent after opt-out/bounce");
+  });
+}
+
 (async () => {
   await testRetentionState();
   await testCreatePromotionCode();
@@ -6302,6 +6698,7 @@ async function testPreferenceCenterHardening() {
   await testTopicPreferenceCenter();
   await testPreferenceCenterHardening();
   await testRedTeamSuppressionAndLoyalty();
+  await testItemizedRecoveryAndFollowup();
   testConfig();
   await testFrontEnd();
 
