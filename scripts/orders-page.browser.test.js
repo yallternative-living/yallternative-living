@@ -1237,6 +1237,12 @@ async function main() {
       exchangePolicy.text
     );
 
+    // Select an available replacement variant if the checked item is multi-variant
+    const variantBtn = await claimPage.page.$(
+      ".orders-claim-variant-group:not([hidden]) .orders-claim-variant-btn:not(:disabled)"
+    );
+    if (variantBtn) await variantBtn.click();
+
     // Submit exchange claim
     await claimPage.page.click("#ordersClaimSubmitBtn");
     const refShown = await waitFor(claimPage.page, () => {
@@ -5406,6 +5412,10 @@ async function main() {
     );
     await mobileFlow.page.select("#ordersClaimType", "exchange");
     await mobileFlow.page.click('#ordersClaimItems input[type="checkbox"]');
+    const mobVariantBtn = await mobileFlow.page.$(
+      ".orders-claim-variant-group:not([hidden]) .orders-claim-variant-btn:not(:disabled)"
+    );
+    if (mobVariantBtn) await mobVariantBtn.click();
     await mobileFlow.page.click("#ordersClaimSubmitBtn");
     await waitFor(mobileFlow.page, () => {
       const dlg = document.getElementById("ordersClaimDialog");
