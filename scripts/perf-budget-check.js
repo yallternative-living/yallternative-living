@@ -4,12 +4,13 @@
 /**
  * @fileoverview Performance, bundle-size, and Worker-bundling budget gate.
  *
- * Enforces explicit ceilings on minified + gzipped frontend JS/CSS payloads
- * (matching scripts/minify-assets.js's transform), verifies that all three
- * Cloudflare Worker entrypoints (`workers/checkout.js`, `site-worker/index.js`,
- * and `cms-auth/sveltia-auth.js`) bundle cleanly with esbuild within budget,
- * and enforces `minify = true` across all three `wrangler.toml` configs so
- * syntax, bloat, or broken-import regressions fail CI before merging.
+ * Enforces explicit ceilings on minified + gzipped storefront and admin JS/CSS
+ * payloads (matching scripts/minify-assets.js's transform), verifies that all
+ * three Cloudflare Worker entrypoints (`workers/checkout.js`,
+ * `site-worker/index.js`, and `cms-auth/sveltia-auth.js`) bundle cleanly with
+ * esbuild within budget, and enforces `minify = true` across all three
+ * `wrangler.toml` configs so syntax, bloat, or broken-import regressions fail
+ * CI before merging.
  */
 
 const fs = require("fs");
@@ -186,9 +187,26 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/journal-data.js": 2.0
 };
 
+/* Shipped in dist/admin/ and minified by scripts/minify-assets.js: held to
+   tight per-file ceilings and left out of the storefront core total. */
+const ADMIN_BUDGETS_GZ_KB = {
+  "admin/admin.css": 10.5,
+  "admin/help.css": 1.3,
+  "admin/preview.css": 8.0,
+  "admin/admin-session.js": 1.1,
+  "admin/cms-labels.js": 29.5,
+  "admin/cms-validation-rules.js": 28.0,
+  "admin/copy-claims-rules.js": 4.8,
+  "admin/fulfillment.js": 20.5,
+  "admin/preview-templates.js": 32.0,
+  "admin/search-query-policy.js": 2.2
+};
+
 const STOREFRONT_ASSET_ROOTS = [
   { dir: "assets/js", ext: ".js" },
-  { dir: "assets/css", ext: ".css" }
+  { dir: "assets/css", ext: ".css" },
+  { dir: "admin", ext: ".js" },
+  { dir: "admin", ext: ".css" }
 ];
 
 function discoverStorefrontAssets(root = ROOT) {
@@ -218,17 +236,29 @@ function discoverStorefrontAssets(root = ROOT) {
 function verifyAssetCoverage(
   root = ROOT,
   coreBudgets = BUDGETS_GZ_KB,
-  pageBudgets = PAGE_BUDGETS_GZ_KB
+  pageBudgets = PAGE_BUDGETS_GZ_KB,
+  adminBudgets = coreBudgets === BUDGETS_GZ_KB && pageBudgets === PAGE_BUDGETS_GZ_KB
+    ? ADMIN_BUDGETS_GZ_KB
+    : {}
 ) {
   const discovered = discoverStorefrontAssets(root);
   const discoveredSet = new Set(discovered);
   const coreKeys = Object.keys(coreBudgets);
   const pageKeys = Object.keys(pageBudgets);
-  const pageSet = new Set(pageKeys);
-  const allBudgeted = new Set([...coreKeys, ...pageKeys]);
+  const adminKeys = Object.keys(adminBudgets);
+  const allBudgeted = new Set();
+  const duplicateSet = new Set();
+
+  for (const rel of [...coreKeys, ...pageKeys, ...adminKeys]) {
+    if (allBudgeted.has(rel)) {
+      duplicateSet.add(rel);
+    } else {
+      allBudgeted.add(rel);
+    }
+  }
 
   const unbudgeted = discovered.filter((rel) => !allBudgeted.has(rel));
-  const duplicates = coreKeys.filter((rel) => pageSet.has(rel)).sort();
+  const duplicates = [...duplicateSet].sort();
   const stale = [...allBudgeted].filter((rel) => !discoveredSet.has(rel)).sort();
 
   return {
@@ -240,8 +270,8 @@ function verifyAssetCoverage(
   };
 }
 
-async function measureAsset(rel) {
-  const abs = path.join(ROOT, rel);
+async function measureAsset(rel, root = ROOT) {
+  const abs = path.join(root, rel);
   if (!fs.existsSync(abs)) {
     throw new Error(`Missing budgeted asset: ${rel}`);
   }
@@ -349,10 +379,12 @@ async function main() {
 
   const coreEntries = Object.entries(BUDGETS_GZ_KB).filter(([rel]) => !staleSet.has(rel));
   const pageEntries = Object.entries(PAGE_BUDGETS_GZ_KB).filter(([rel]) => !staleSet.has(rel));
+  const adminEntries = Object.entries(ADMIN_BUDGETS_GZ_KB).filter(([rel]) => !staleSet.has(rel));
 
-  const [coreResults, pageResults, workerOutcome] = await Promise.all([
+  const [coreResults, pageResults, adminResults, workerOutcome] = await Promise.all([
     Promise.all(coreEntries.map(([rel]) => measureAsset(rel))),
     Promise.all(pageEntries.map(([rel]) => measureAsset(rel))),
+    Promise.all(adminEntries.map(([rel]) => measureAsset(rel))),
     verifyWorkerBundlesCleanly().then(
       (workers) => ({ ok: true, workers }),
       (err) => ({ ok: false, err })
@@ -383,18 +415,28 @@ async function main() {
     if (!ok) failures.push(`${rel}: ${m.gzKb.toFixed(1)}KB gz exceeds ${maxGzKb}KB budget`);
   }
 
+  for (let i = 0; i < adminEntries.length; i++) {
+    const [rel, maxGzKb] = adminEntries[i];
+    const m = adminResults[i];
+    const ok = m.gzKb <= maxGzKb;
+    console.log(
+      `  [${ok ? "PASS" : "FAIL"}] ${rel.padEnd(28)} gz=${m.gzKb.toFixed(1)}KB (limit ${maxGzKb}KB, admin asset)`
+    );
+    if (!ok) failures.push(`${rel}: ${m.gzKb.toFixed(1)}KB gz exceeds ${maxGzKb}KB budget`);
+  }
+
   const coverageStatus = coverage.ok ? "PASS" : "FAIL";
   console.log(
-    `  [${coverageStatus}] ${"ASSET COVERAGE".padEnd(28)} ${coverage.discovered.length} storefront assets (unbudgeted=${coverage.unbudgeted.length}, duplicates=${coverage.duplicates.length}, stale=${coverage.stale.length})`
+    `  [${coverageStatus}] ${"ASSET COVERAGE".padEnd(28)} ${coverage.discovered.length} shipped assets (unbudgeted=${coverage.unbudgeted.length}, duplicates=${coverage.duplicates.length}, stale=${coverage.stale.length})`
   );
   for (const rel of coverage.unbudgeted) {
     failures.push(
-      `Unbudgeted storefront asset: ${rel} (add to BUDGETS_GZ_KB or PAGE_BUDGETS_GZ_KB)`
+      `Unbudgeted asset: ${rel} (add to BUDGETS_GZ_KB, PAGE_BUDGETS_GZ_KB, or ADMIN_BUDGETS_GZ_KB)`
     );
   }
   for (const rel of coverage.duplicates) {
     failures.push(
-      `Duplicate budget entry: ${rel} appears in both BUDGETS_GZ_KB and PAGE_BUDGETS_GZ_KB`
+      `Duplicate budget entry: ${rel} appears in more than one of BUDGETS_GZ_KB, PAGE_BUDGETS_GZ_KB, ADMIN_BUDGETS_GZ_KB`
     );
   }
   for (const rel of coverage.stale) {
@@ -448,6 +490,7 @@ async function main() {
 module.exports = {
   BUDGETS_GZ_KB,
   PAGE_BUDGETS_GZ_KB,
+  ADMIN_BUDGETS_GZ_KB,
   WORKER_BUNDLE_GZ_BUDGET_KB,
   WORKER_BUDGETS_GZ_KB,
   discoverStorefrontAssets,

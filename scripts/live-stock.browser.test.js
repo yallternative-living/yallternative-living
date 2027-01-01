@@ -298,7 +298,8 @@ async function run() {
     page = await newPage(browser, base, { items: [line(SOLD_OUT, 1)] });
     await page.visit("/about.html");
     await page.evaluate(() => window.YLCart.open());
-    await page.waitForSelector(".yl-cart-empty").catch(() => {});
+    await page.stockIs(SOLD_OUT, 0);
+    await waitForCartDrawerOpen(page, { readySelector: ".yl-cart-empty" });
     notice = await page.notice();
     check("the empty drawer names what left it", notice.includes(soldOut.name), notice);
     await page.browserContext().close();
@@ -389,8 +390,13 @@ async function run() {
     });
     await page.visit("/about.html");
     await page.evaluate(() => window.YLCart.open());
-    await page.waitForSelector(".yl-cart-checkout", { timeout: 5000 });
+    await page.stockIs(SOLD_OUT, 0);
+    await waitForCartDrawerOpen(page, { readySelector: ".yl-cart-checkout" });
     await page.focus(".yl-cart-checkout");
+    await page.waitForFunction(
+      () => Boolean(document.activeElement && document.activeElement.matches(".yl-cart-checkout")),
+      { timeout: 5000 }
+    );
     await page.keyboard.press("Enter");
     await page.waitForSelector(".yl-cart-error");
     const focused = await page.evaluate(() => document.activeElement.className);

@@ -502,10 +502,15 @@
   var stockCap = (p, maxItems, hasVariants, openOpts, choices) => {
     if (!p) return 0;
     var open = hasVariants(p) ? openOpts(p) : [],
-      sel = open.length === 1 ? open[0].label : choices[p.id],
+      sel = open.length === 1 ? open[0].label : choices?.[p.id],
       opt = sel && open.find((o) => o.label === sel),
-      raw = opt?.stock > 0 ? opt.stock : p.stock > 0 ? p.stock : maxItems;
-    return Math.min(maxItems, Math.floor(raw));
+      raw =
+        Number.isFinite(opt?.stock) && opt.stock >= 0
+          ? opt.stock
+          : Number.isFinite(p.stock) && p.stock >= 0
+            ? p.stock
+            : maxItems;
+    return Math.max(0, Math.min(maxItems, Math.floor(raw)));
   };
   var clampToStock = (chosen, pid, cap) => {
     var drop = qtyOf(chosen, pid) - cap;
