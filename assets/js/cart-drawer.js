@@ -2027,7 +2027,12 @@
               render();
               restoreFooterFocus(".yl-cart-promo-input");
             },
-            () => {}
+            () => {
+              var msg =
+                "Couldn't load promo codes right now. Please check your connection and try again.";
+              announce(msg);
+              utils.showLazyLoadAlert?.(msg);
+            }
           );
         });
       }
