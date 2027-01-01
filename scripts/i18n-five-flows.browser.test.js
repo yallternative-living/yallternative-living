@@ -484,8 +484,8 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         const slots = sec
           ? [...sec.querySelectorAll(".custom-box-slot")].map((s) => s.textContent.trim())
           : [];
-        const cb = sec?.querySelector('.custom-box-options input[type="checkbox"]');
-        return { sub, sum, slots, cbAria: cb ? cb.getAttribute("aria-label") : "" };
+        const incBtn = sec?.querySelector(".custom-box-options .custom-box-inc");
+        return { sub, sum, slots, cbAria: incBtn ? incBtn.getAttribute("aria-label") : "" };
       });
       check(
         "5a: custom box subtitle translated in Spanish",
@@ -506,7 +506,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         JSON.stringify(boxInitial.slots)
       );
       check(
-        "5d: custom box checkbox aria-label translated",
+        "5d: custom box stepper aria-label translated",
         /^Incluir .* en tu caja personalizada$/i.test(boxInitial.cbAria),
         boxInitial.cbAria
       );
@@ -514,10 +514,10 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       // Pick 3 items (re-query each click because selection re-renders the options list)
       const picked = await page.evaluate(() => {
         for (let i = 0; i < 3; i++) {
-          const cb = document.querySelectorAll(
-            '#custom-box-section .custom-box-options input[type="checkbox"]'
+          const btn = document.querySelectorAll(
+            "#custom-box-section .custom-box-options .custom-box-inc"
           )[i];
-          if (cb && !cb.checked) cb.click();
+          if (btn && !btn.disabled) btn.click();
         }
         const radios = [...document.querySelectorAll('#custom-box-section input[type="radio"]')];
         radios.forEach((r) => {
@@ -525,7 +525,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         });
         return {
           count: document.querySelectorAll(
-            '#custom-box-section .custom-box-options input[type="checkbox"]:checked'
+            "#custom-box-section .custom-box-options .custom-box-option.is-chosen"
           ).length,
           hasVariantItem: radios.length > 0
         };
@@ -562,11 +562,11 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
           await page.screenshot({ path: "/tmp/es-flow5-custom-box-1440.png" });
         }
 
-        // Live switch es -> en -> es preserves checked boxes AND updates missing-choice alert
+        // Live switch es -> en -> es preserves selected items AND updates missing-choice alert
         await switchLang(page, "en");
         const boxEnState = await page.evaluate(() => {
           const checkedCount = document.querySelectorAll(
-            '#custom-box-section .custom-box-options input[type="checkbox"]:checked'
+            "#custom-box-section .custom-box-options .custom-box-option.is-chosen"
           ).length;
           const err = document.querySelector("#custom-box-section [role='alert']");
           const sum =
@@ -586,7 +586,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         const boxEsCount = await page.evaluate(
           () =>
             document.querySelectorAll(
-              '#custom-box-section .custom-box-options input[type="checkbox"]:checked'
+              "#custom-box-section .custom-box-options .custom-box-option.is-chosen"
             ).length
         );
         check(
