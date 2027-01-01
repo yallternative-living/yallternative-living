@@ -239,7 +239,6 @@ module.exports = {
   generateAllOgCards,
   composeCard,
   wrapLines,
-  extractImagePath: productImageSrc,
   resolveProductImage,
   resolveRasterPath
 };

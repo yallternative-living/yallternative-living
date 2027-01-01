@@ -5,7 +5,7 @@ name: Copy claims review
 # nothing, edits nothing, and cannot fail a deploy -- Cloudflare does not wait on
 # this workflow, and this workflow never pushes.
 #
-# The five CMS-written data files plus the journal. `paths` and `paths-ignore`
+# The six CMS-written data files plus the journal. `paths` and `paths-ignore`
 # cannot both be used for the same event, and path filters are not evaluated for
 # tag pushes.
 # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpaths
@@ -18,6 +18,7 @@ on:
       - "assets/data/events.json"
       - "assets/data/quiz.json"
       - "assets/data/site-reviews.json"
+      - "assets/data/wholesale.json"
       - "assets/data/journal/**"
   workflow_dispatch:
     inputs:

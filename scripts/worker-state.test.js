@@ -5427,17 +5427,19 @@ async function testSharedStripeOrderHelpers() {
     isOrderId,
     isPaymentIntentId,
     isSessionId,
-    isStrictSessionId,
     stripeGetDetailed
   } = await import("../workers/routes/stripe.js");
 
   // ID format validators: loose vs strict session IDs and PaymentIntent IDs
   assert(isSessionId("cs_test_12345678"), "loose isSessionId accepts cs_test_...");
   assert(isSessionId("cs_custom_12345678"), "loose isSessionId preserves cs_... compatibility");
-  assert(isStrictSessionId("cs_live_12345678"), "isStrictSessionId accepts cs_live_...");
   assert(
-    !isStrictSessionId("cs_custom_12345678"),
-    "isStrictSessionId rejects non-(live|test) session prefixes"
+    isSessionId("cs_live_12345678", { strict: true }),
+    "strict isSessionId accepts cs_live_..."
+  );
+  assert(
+    !isSessionId("cs_custom_12345678", { strict: true }),
+    "strict isSessionId rejects non-(live|test) session prefixes"
   );
   assert(
     !isSessionId("cs_test_bad_under", { strict: true }),
