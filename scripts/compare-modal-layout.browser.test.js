@@ -654,6 +654,169 @@ async function run() {
         await context.close();
       }
     }
+
+    // Regression: .yl-welcome-pill is suppressed while .yl-compare-bar is visible
+    // and restored cleanly when .yl-compare-clear-btn clears comparison picks.
+    const pillCases = [
+      { name: "tablet-768x1024", width: 768, height: 1024 },
+      { name: "desktop-1024x900", width: 1024, height: 900 }
+    ];
+    for (const vp of pillCases) {
+      for (const lang of LOCALES) {
+        for (const theme of ["dark", "light"]) {
+          const label = `welcome-pill-${vp.name} [${lang}/${theme}]`;
+          const { context, page } = await createOfflineContext(browser, baseUrl, {
+            width: vp.width,
+            height: vp.height,
+            mobile: false,
+            lang,
+            theme
+          });
+          try {
+            await page.goto(baseUrl + "/shop.html", { waitUntil: "networkidle", timeout: 45000 });
+            if (lang === "es") {
+              await page.waitForFunction(
+                () => document.documentElement.getAttribute("lang") === "es",
+                null,
+                { timeout: 15000 }
+              );
+            }
+            await page.waitForSelector("#yl-welcome-pill", { state: "visible", timeout: 15000 });
+            await page.waitForFunction(
+              () => document.querySelectorAll("#shopGrid .card-compare-btn").length >= 2,
+              null,
+              { timeout: 15000 }
+            );
+
+            await page.evaluate(() => {
+              const btns = [...document.querySelectorAll("#shopGrid .card-compare-btn")].slice(
+                0,
+                2
+              );
+              btns.forEach((b) => b.click());
+            });
+
+            await page.waitForSelector(".yl-compare-bar:not([hidden])", {
+              state: "visible",
+              timeout: 10000
+            });
+            await page.waitForFunction(
+              () => {
+                const pill = document.getElementById("yl-welcome-pill");
+                if (!pill) return false;
+                const cs = getComputedStyle(pill);
+                return cs.visibility === "hidden" && cs.opacity === "0";
+              },
+              null,
+              { timeout: 5000 }
+            );
+
+            const whileCompareOpen = await page.evaluate(() => {
+              const pill = document.getElementById("yl-welcome-pill");
+              const bar = document.querySelector(".yl-compare-bar");
+              const cs = pill ? getComputedStyle(pill) : null;
+              const barRect = bar ? bar.getBoundingClientRect() : null;
+              return {
+                barVisible: Boolean(bar && !bar.hidden && barRect && barRect.height > 0),
+                visibility: cs ? cs.visibility : "",
+                opacity: cs ? cs.opacity : "",
+                pointerEvents: cs ? cs.pointerEvents : ""
+              };
+            });
+
+            check(
+              `${label}: .yl-welcome-pill is hidden (visibility: hidden, opacity: 0, pointer-events: none) while .yl-compare-bar is visible`,
+              whileCompareOpen.barVisible &&
+                whileCompareOpen.visibility === "hidden" &&
+                whileCompareOpen.opacity === "0" &&
+                whileCompareOpen.pointerEvents === "none",
+              whileCompareOpen
+            );
+
+            if (SCREENSHOT_DIR && lang === "en" && theme === "dark") {
+              await page.screenshot({
+                path: path.join(SCREENSHOT_DIR, `compare-bar-hides-pill-${vp.name}.png`)
+              });
+            }
+
+            await page.click(".yl-compare-clear-btn");
+            await page.waitForFunction(
+              () => {
+                const bar = document.querySelector(".yl-compare-bar");
+                const pill = document.getElementById("yl-welcome-pill");
+                if (!bar || !pill) return false;
+                const cs = getComputedStyle(pill);
+                return bar.hidden && cs.visibility === "visible" && cs.opacity === "1";
+              },
+              null,
+              { timeout: 5000 }
+            );
+
+            const afterClear = await page.evaluate(() => {
+              const pill = document.getElementById("yl-welcome-pill");
+              const bar = document.querySelector(".yl-compare-bar");
+              const cs = pill ? getComputedStyle(pill) : null;
+              const barCs = bar ? getComputedStyle(bar) : null;
+              const pr = pill ? pill.getBoundingClientRect() : null;
+              const br = bar ? bar.getBoundingClientRect() : null;
+              const overlaps =
+                Boolean(pr && br && br.width > 0 && br.height > 0) &&
+                pr.left < br.right &&
+                pr.right > br.left &&
+                pr.top < br.bottom &&
+                pr.bottom > br.top;
+              return {
+                barHidden: Boolean(bar && bar.hidden),
+                barDisplay: barCs ? barCs.display : "",
+                visibility: cs ? cs.visibility : "",
+                opacity: cs ? cs.opacity : "",
+                pointerEvents: cs ? cs.pointerEvents : "",
+                pillRect: pr
+                  ? {
+                      left: Math.round(pr.left),
+                      top: Math.round(pr.top),
+                      right: Math.round(pr.right),
+                      bottom: Math.round(pr.bottom),
+                      width: Math.round(pr.width),
+                      height: Math.round(pr.height)
+                    }
+                  : null,
+                withinViewport: Boolean(
+                  pr &&
+                  pr.width > 0 &&
+                  pr.height > 0 &&
+                  pr.left >= 0 &&
+                  pr.top >= 0 &&
+                  pr.right <= window.innerWidth + 1 &&
+                  pr.bottom <= window.innerHeight + 1
+                ),
+                overlaps
+              };
+            });
+
+            check(
+              `${label}: clicking .yl-compare-clear-btn hides .yl-compare-bar and restores .yl-welcome-pill cleanly`,
+              afterClear.barHidden &&
+                afterClear.barDisplay === "none" &&
+                afterClear.visibility === "visible" &&
+                afterClear.opacity === "1" &&
+                afterClear.pointerEvents !== "none" &&
+                afterClear.withinViewport &&
+                !afterClear.overlaps,
+              afterClear
+            );
+
+            if (SCREENSHOT_DIR && lang === "en" && theme === "dark") {
+              await page.screenshot({
+                path: path.join(SCREENSHOT_DIR, `compare-bar-cleared-pill-restored-${vp.name}.png`)
+              });
+            }
+          } finally {
+            await context.close();
+          }
+        }
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
