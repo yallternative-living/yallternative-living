@@ -3738,6 +3738,7 @@ async function runFullQa() {
       "assets/data/site-reviews.json",
       "assets/data/content.json",
       "assets/data/quiz.json",
+      "assets/data/wholesale.json",
       "assets/data/social-feed.json"
     ]
       .concat(journalPostFiles)

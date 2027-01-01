@@ -673,7 +673,10 @@ async function testWiredRetention() {
 
 async function testUnwindPinnedAtSource() {
   console.log("\n5e. the gift-card unwind is wired (pinned at source)");
-  const src = fs.readFileSync(path.join(ROOT, "workers", "checkout.js"), "utf8");
+  const src = fs.readFileSync(
+    path.join(ROOT, "workers", "routes", "checkout-discounts.js"),
+    "utf8"
+  );
   const start = src.indexOf("Gift card unwind incomplete for session");
   assert(start > 0, "the unwind's error log is still there");
   const block = src.slice(start, start + 1500);

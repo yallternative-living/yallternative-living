@@ -2129,19 +2129,26 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v32Upgraded = await applyMigrations(v26Db);
-  eq(v32Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v32");
-  eq(SCHEMA_VERSION, 32, "SCHEMA_VERSION is 32");
+  const v33Upgraded = await applyMigrations(v26Db);
+  eq(v33Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v33");
+  eq(SCHEMA_VERSION, 33, "SCHEMA_VERSION is 33");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v32 migration is idempotent on re-run"
+    "v33 migration is idempotent on re-run"
   );
   const gcdCols = (
     (await v26Db.prepare("PRAGMA table_info(gift_card_deliveries)").all()).results || []
   ).map((c) => c.name);
   assert(gcdCols.includes("theme"), "v32 migration adds theme column to gift_card_deliveries");
+  const ocrCols = (
+    (await v26Db.prepare("PRAGMA table_info(order_change_requests)").all()).results || []
+  ).map((c) => c.name);
+  assert(
+    ocrCols.includes("resolution_note"),
+    "v33 migration adds resolution_note column to order_change_requests"
+  );
 
   // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage
   const osIndexes = (
@@ -5473,17 +5480,19 @@ async function testSharedStripeOrderHelpers() {
     isOrderId,
     isPaymentIntentId,
     isSessionId,
-    isStrictSessionId,
     stripeGetDetailed
   } = await import("../workers/routes/stripe.js");
 
   // ID format validators: loose vs strict session IDs and PaymentIntent IDs
   assert(isSessionId("cs_test_12345678"), "loose isSessionId accepts cs_test_...");
   assert(isSessionId("cs_custom_12345678"), "loose isSessionId preserves cs_... compatibility");
-  assert(isStrictSessionId("cs_live_12345678"), "isStrictSessionId accepts cs_live_...");
   assert(
-    !isStrictSessionId("cs_custom_12345678"),
-    "isStrictSessionId rejects non-(live|test) session prefixes"
+    isSessionId("cs_live_12345678", { strict: true }),
+    "strict isSessionId accepts cs_live_..."
+  );
+  assert(
+    !isSessionId("cs_custom_12345678", { strict: true }),
+    "strict isSessionId rejects non-(live|test) session prefixes"
   );
   assert(
     !isSessionId("cs_test_bad_under", { strict: true }),

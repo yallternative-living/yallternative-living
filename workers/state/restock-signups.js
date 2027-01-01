@@ -115,18 +115,6 @@ export async function pendingRestockCountsFor(db, productIds) {
   }));
 }
 
-/** How many shoppers are waiting on one product. Used by the low-stock note. */
-export async function pendingRestockCount(db, productId) {
-  if (!db) return 0;
-  const row = await db
-    .prepare(
-      "SELECT COUNT(*) AS waiting FROM restock_signups WHERE product_id = ? AND notified_at IS NULL"
-    )
-    .bind(assertProductId(productId))
-    .first();
-  return (row && Number(row.waiting)) || 0;
-}
-
 /**
  * The oldest un-notified signups for one (product, variant), first come first served.
  *

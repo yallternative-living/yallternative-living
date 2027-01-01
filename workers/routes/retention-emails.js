@@ -85,6 +85,8 @@ import { getJobState, nyClock, setJobState } from "../state/job-state.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { isOptionCounted, optionStock, optionsOf } from "../state/stock-units.js";
 import { isVariantInStock, stockLevel } from "./restock.js";
+import { hasActiveSubscription } from "../state/subscriptions.js";
+import { winbackEmail, winbackEnabled } from "./winback.js";
 import {
   birthdaysOn,
   canonicalEmailForDedupe,
@@ -316,6 +318,7 @@ export function retentionConfig(env) {
     from: e.RETENTION_FROM_EMAIL || fromAddress(e),
     signingSecret: e.MAGIC_LINK_SECRET,
     welcomeCouponId: e.STRIPE_WELCOME_COUPON_ID || "",
+    winbackCouponId: e.STRIPE_WINBACK_COUPON_ID || e.STRIPE_WELCOME_COUPON_ID || "",
     birthdayCouponId: e.STRIPE_BIRTHDAY_COUPON_ID || "",
     // One $5-off coupon can back both payouts, so LOYALTY falls back to the
     // birthday coupon rather than silently doing nothing when only one is set.
@@ -1492,6 +1495,20 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       Number(payload.amountCents) || 500,
       config.siteOrigin
     );
+  }
+  if (row.kind === "winback") {
+    if (!winbackEnabled(site)) return null;
+    if (!payload.code) return null;
+    const db = env && env.STATE_DB;
+    const lastPlacedAt = Number(payload.lastPlacedAt);
+    if (db && Number.isFinite(lastPlacedAt) && lastPlacedAt > 0) {
+      if (await hasOrderAfter(db, row.email, lastPlacedAt + 1)) return null;
+    }
+    if (db) {
+      const emailHash = await hashEmail(row.email).catch(() => "");
+      if (emailHash && (await hasActiveSubscription(db, emailHash))) return null;
+    }
+    return winbackEmail(String(payload.code), config.siteOrigin, automations.winbackEmailIntro);
   }
   console.error(`retention: queued row ${row.id} has unknown kind "${row.kind}"`);
   return null;

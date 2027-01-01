@@ -427,7 +427,7 @@
     {
       "key": "cart.err_gift_card_conflict",
       "text": "That gift card balance changed; please re-apply it.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_conflict"
       ]
@@ -435,7 +435,7 @@
     {
       "key": "cart.err_gift_card_empty",
       "text": "That gift card has no balance left.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_empty"
       ]
@@ -459,7 +459,7 @@
     {
       "key": "cart.err_gift_card_invalid_format",
       "text": "That gift card code doesn't look right. Please check it.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_invalid_format"
       ]
@@ -475,7 +475,7 @@
     {
       "key": "cart.err_gift_card_purchase_conflict",
       "text": "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_purchase_conflict"
       ]
@@ -491,7 +491,7 @@
     {
       "key": "cart.err_gift_card_unavailable",
       "text": "Gift cards are temporarily unavailable. Please try again shortly.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_unavailable"
       ]
@@ -515,7 +515,7 @@
     {
       "key": "cart.err_too_many_gift_cards",
       "text": "Please split orders of more than 12 gift cards into separate checkouts.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "too_many_gift_cards"
       ]
@@ -2154,28 +2154,46 @@
     },
     {
       "key": "orders.changeBadgeAddress",
-      "text": "Address update pending",
+      "text": "Address update",
       "source": "assets/js/orders.js",
       "verify": [
-        "Address update pending"
+        "Address update"
       ],
       "note": "orders self-service localization"
     },
     {
       "key": "orders.changeBadgeCancel",
-      "text": "Pending cancellation",
+      "text": "Cancel order",
       "source": "assets/js/orders.js",
       "verify": [
-        "Pending cancellation"
+        "Cancel order"
       ],
       "note": "orders self-service localization"
     },
     {
       "key": "orders.changeBadgeGeneric",
-      "text": "Change request pending",
+      "text": "Change request",
       "source": "assets/js/orders.js",
       "verify": [
-        "Change request pending"
+        "Change request"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeBadgeTransfer",
+      "text": "Seat transfer",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Seat transfer"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeStatusPending",
+      "text": "Pending",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Pending"
       ],
       "note": "orders self-service localization"
     },
@@ -5304,7 +5322,7 @@
     {
       "key": "tpl.err_bundle_invalid_choice",
       "text": "\"{key}\" is not part of the {set}.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_invalid_choice"
       ]
@@ -5312,7 +5330,7 @@
     {
       "key": "tpl.err_bundle_member_sold_out",
       "text": "{product} ({variant}) is sold out, so the {set} can't be made up that way.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_member_sold_out"
       ]
@@ -5320,7 +5338,7 @@
     {
       "key": "tpl.err_bundle_member_unavailable",
       "text": "{product} is unavailable, so the {set} can't be made up right now.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_member_unavailable"
       ]
@@ -5328,7 +5346,7 @@
     {
       "key": "tpl.err_bundle_missing_choice",
       "text": "Please choose a {variant} for the {product} in the {set}.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_missing_choice"
       ]
@@ -5336,7 +5354,7 @@
     {
       "key": "tpl.err_bundle_unavailable_choice",
       "text": "That {variant} isn't available for the {product} in the {set}.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_unavailable_choice"
       ]
@@ -7833,6 +7851,15 @@
         "tpl.subIntervalAria"
       ],
       "note": "Inline Subscribe & Save delivery cadence select aria-label in cart drawer"
+    },
+    {
+      "key": "tpl.subFirstDeliveryNote",
+      "text": "Promo codes, rewards, gift cards, and free gifts apply to your first delivery only. Future deliveries renew at {price} {cadence}.",
+      "source": "assets/js/cart-subscribe.js",
+      "verify": [
+        "tpl.subFirstDeliveryNote"
+      ],
+      "note": "First-delivery discount & renewal disclosure in cart drawer dock"
     },
     {
       "key": "tpl.subUpgradeBtn",

@@ -6890,6 +6890,401 @@ async function testBatch57PerfOptimizations() {
   }
 }
 
+async function testWinbackFlow() {
+  console.log("\n17. 75-day lapsed-buyer winback flow");
+  const state = await import("../workers/state/retention.js");
+  const subs = await import("../workers/state/subscriptions.js");
+  const emails = await import("../workers/routes/retention-emails.js");
+  const winback = await import("../workers/routes/winback.js");
+  const { default: worker } = await import("../workers/checkout.js");
+
+  const DAY = 86400000;
+  const noCtx = { waitUntil() {} };
+
+  // --- 17a: constants, topic mapping, kill switch, and template guardrails ---
+  assert(state.EMAIL_KINDS.includes("winback"), "EMAIL_KINDS includes winback");
+  eq(state.EMAIL_KIND_TOPICS.winback, "lifecycle", "winback maps to lifecycle topic");
+  eq(state.topicForEmailKind("winback"), "lifecycle", "topicForEmailKind('winback') is lifecycle");
+  eq(winback.winbackEnabled({}), true, "absent enableWinbackEmails means on");
+  eq(winback.winbackEnabled({ enableWinbackEmails: true }), true, "true means on");
+  eq(winback.winbackEnabled({ enableWinbackEmails: false }), false, "false means off");
+
+  const rendered = winback.winbackEmail("BACK-10", SITE);
+  assert(rendered.html.includes("BACK-10"), "winback HTML includes promo code");
+  assert(rendered.text.includes("BACK-10"), "winback text includes promo code");
+  assert(
+    rendered.html.includes(`${SITE}/shop.html?promo=BACK-10`),
+    "winback HTML links to /shop.html?promo=<code>"
+  );
+  assert(
+    rendered.text.includes(`${SITE}/shop.html?promo=BACK-10`),
+    "winback text links to /shop.html?promo=<code>"
+  );
+  const combinedCopy = `${rendered.subject}\n${rendered.html}\n${rendered.text}`;
+  assert(
+    !/\b(review|reviews|rating|ratings|rate us|stars?|feedback)\b/i.test(combinedCopy),
+    "FTC 16 CFR 465: winback copy contains zero review/rating/star prompts"
+  );
+  assert(
+    !/\/reviews|review-form|#reviews/i.test(combinedCopy),
+    "FTC 16 CFR 465: winback copy contains zero review links"
+  );
+  assert(
+    !/\b(I|I'm|I've|me|my|mine)\b/.test(`${rendered.subject}\n${rendered.text}`),
+    "winback copy uses neutral shop/plural voice with zero solo first-person bio pronouns"
+  );
+
+  // --- 17b: eligibility, exclusions, Stripe promo params, and coupon fallback ---
+  const morning = Date.UTC(2026, 8, 15, 14, 0, 0); // 10:00 AM EDT
+  const tooEarly = Date.UTC(2026, 8, 15, 11, 0, 0); // 7:00 AM EDT
+  const env = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_15" });
+  const db = env.STATE_DB;
+
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_eligible", email: "lapsed@example.com" },
+    morning - 75 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_recent", email: "recent@example.com" },
+    morning - 74 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_cold", email: "cold@example.com" },
+    morning - 366 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_reordered_old", email: "repeat@example.com" },
+    morning - 120 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_reordered_new", email: "repeat@example.com" },
+    morning - 20 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_sub_active", email: "sub-active@example.com" },
+    morning - 90 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_sub_trial", email: "sub-trial@example.com" },
+    morning - 90 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_sub_pastdue", email: "sub-pastdue@example.com" },
+    morning - 90 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_sub_canceled", email: "sub-canceled@example.com" },
+    morning - 90 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_suppressed", email: "suppressed@example.com" },
+    morning - 85 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_topic_out", email: "topic-out@example.com" },
+    morning - 85 * DAY
+  );
+
+  await subs.upsertSubscription(db, {
+    subscriptionId: "sub_1",
+    customerId: "cus_1",
+    emailHash: await state.hashEmail("sub-active@example.com"),
+    status: "active"
+  });
+  await subs.upsertSubscription(db, {
+    subscriptionId: "sub_2",
+    customerId: "cus_2",
+    emailHash: await state.hashEmail("sub-trial@example.com"),
+    status: "trialing"
+  });
+  await subs.upsertSubscription(db, {
+    subscriptionId: "sub_3",
+    customerId: "cus_3",
+    emailHash: await state.hashEmail("sub-pastdue@example.com"),
+    status: "past_due"
+  });
+  await subs.upsertSubscription(db, {
+    subscriptionId: "sub_4",
+    customerId: "cus_4",
+    emailHash: await state.hashEmail("sub-canceled@example.com"),
+    status: "canceled"
+  });
+
+  await state.suppressEmail(db, "suppressed@example.com", "unsubscribe", morning - 10 * DAY);
+  await state.setEmailPreferences(
+    db,
+    "topic-out@example.com",
+    { lifecycle: false, restock: true, market: true, birthday: true },
+    morning - 10 * DAY
+  );
+
+  // Before 9 AM NY: no-op
+  const earlyRes = await withMocks(async (calls) => {
+    const res = await winback.runWinback(env, noCtx, tooEarly);
+    eq(calls.promoBodies.length, 0, "winback mints nothing before 9 AM NY");
+    return res;
+  });
+  eq(earlyRes.queued, 0, "winback queues nothing before 9 AM NY");
+
+  // Kill switch off at enqueue time: no-op
+  const disabledRes = await withMocks(
+    async (calls) => {
+      const res = await winback.runWinback(env, noCtx, morning);
+      eq(calls.promoBodies.length, 0, "enableWinbackEmails=false mints nothing");
+      return res;
+    },
+    { content: { site: { enableWinbackEmails: false } } }
+  );
+  eq(disabledRes.queued, 0, "enableWinbackEmails=false queues nothing");
+
+  // Eligible sweep at 10 AM NY: only lapsed@example.com and sub-canceled@example.com
+  const lapsedHash = await state.hashEmail("lapsed@example.com");
+  const canceledHash = await state.hashEmail("sub-canceled@example.com");
+  const sweepRes = await withMocks(async (calls) => {
+    const res = await winback.runWinback(env, noCtx, morning);
+    eq(calls.promoBodies.length, 2, "only the 2 eligible lapsed buyers get Stripe promo codes");
+    const lapsedCall = calls.promoBodies.find(
+      (c) => c.headers["Idempotency-Key"] === `winback-${lapsedHash}-cs_wb_eligible`
+    );
+    assert(Boolean(lapsedCall), "Stripe idempotency key uses winback-<emailHash>-<lastOrderId>");
+    const p = lapsedCall.params;
+    eq(p.get("promotion[coupon]"), "coupon_winback_15", "uses STRIPE_WINBACK_COUPON_ID when set");
+    eq(p.get("max_redemptions"), "1", "winback promo code is single-use");
+    eq(p.get("restrictions[minimum_amount]"), "2000", "minimum order is $20 (2000 cents)");
+    eq(p.get("restrictions[minimum_amount_currency]"), "usd", "minimum order currency is usd");
+    eq(
+      p.get("restrictions[first_time_transaction]"),
+      null,
+      "firstTimeTransaction is false (not sent)"
+    );
+    const expiryDays = (Number(p.get("expires_at")) - Math.floor(morning / 1000)) / 86400;
+    eq(Math.round(expiryDays), 30, "winback promo code expires in 30 days");
+    eq(p.get("metadata[purpose]"), "winback", "metadata records purpose=winback");
+    eq(p.get("metadata[email_hash]"), lapsedHash, "metadata records email_hash");
+    eq(p.get("metadata[last_order_id]"), "cs_wb_eligible", "metadata records last_order_id");
+    assert(
+      !p.toString().includes("lapsed%40example.com") &&
+        !p.toString().includes("lapsed@example.com"),
+      "Stripe promo payload never contains raw email address"
+    );
+    return res;
+  });
+  eq(sweepRes.minted, 2, "minted count is 2");
+  eq(sweepRes.queued, 2, "queued count is 2");
+  assert(
+    (await state.getQueuedEmail(db, `winback:${lapsedHash}:cs_wb_eligible`)) !== null,
+    "enqueued winback row uses winback:<emailHash>:<lastOrderId>"
+  );
+  assert(
+    (await state.getQueuedEmail(db, `winback:${canceledHash}:cs_wb_sub_canceled`)) !== null,
+    "canceled subscriber is eligible for winback"
+  );
+
+  // Re-running on same day or 30 days later (within 180-day cooldown) mints/queues 0
+  const sameDayRerun = await withMocks(async (calls) => {
+    const res = await winback.runWinback(env, noCtx, morning + 3600000);
+    eq(calls.promoBodies.length, 0, "same-day rerun mints zero duplicate Stripe codes");
+    return res;
+  });
+  eq(sameDayRerun.queued, 0, "same-day rerun queues zero duplicate rows");
+
+  const nextMonthRerun = await withMocks(async (calls) => {
+    const res = await winback.runWinback(env, noCtx, morning + 30 * DAY);
+    eq(
+      calls.promoBodies.length,
+      1,
+      "30 days later only the newly-aged 74d->104d buyer mints; prior winback buyers stay in 180-day cooldown"
+    );
+    const recentHash = await state.hashEmail("recent@example.com");
+    eq(
+      calls.promoBodies[0].headers["Idempotency-Key"],
+      `winback-${recentHash}-cs_wb_recent`,
+      "newly-aged buyer is minted while lapsed@example.com and sub-canceled@example.com are not duplicated"
+    );
+    return res;
+  });
+  eq(nextMonthRerun.queued, 1, "only the newly-aged buyer is queued");
+
+  const nextDayRerun = await withMocks(async (calls) => {
+    const res = await winback.runWinback(env, noCtx, morning + 31 * DAY);
+    eq(
+      calls.promoBodies.length,
+      0,
+      "rerun within 180-day cooldown mints zero duplicate Stripe codes"
+    );
+    return res;
+  });
+  eq(nextDayRerun.queued, 0, "rerun within 180-day cooldown queues zero duplicate rows");
+
+  // Fallback to STRIPE_WELCOME_COUPON_ID when STRIPE_WINBACK_COUPON_ID is unset
+  const fallbackEnv = await makeEnv({ STRIPE_WINBACK_COUPON_ID: undefined });
+  await state.recordOrder(
+    fallbackEnv.STATE_DB,
+    { orderId: "cs_wb_fb", email: "fallback@example.com" },
+    morning - 80 * DAY
+  );
+  await withMocks(async (calls) => {
+    const res = await winback.runWinback(fallbackEnv, noCtx, morning);
+    eq(res.queued, 1, "fallback coupon queues winback email");
+    eq(
+      calls.promoBodies[0].params.get("promotion[coupon]"),
+      "coupon_welcome_10",
+      "falls back to STRIPE_WELCOME_COUPON_ID when STRIPE_WINBACK_COUPON_ID is unset"
+    );
+  });
+
+  // --- 17c: drain sends with RFC 8058 headers; send-time reorder/sub/kill-switch skips ---
+  // Mark sub-canceled as having placed a new order before drain -> must be skipped at send time
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_just_reordered", email: "sub-canceled@example.com" },
+    morning + 1000
+  );
+  // Queue two more winback rows to test send-time active subscription skip & kill switch
+  const newSubHash = await state.hashEmail("new-sub@example.com");
+  await state.enqueueEmail(
+    db,
+    {
+      id: `winback:${newSubHash}:cs_wb_newsub`,
+      kind: "winback",
+      email: "new-sub@example.com",
+      payload: { code: "WB-SUB", lastOrderId: "cs_wb_newsub", lastPlacedAt: morning - 80 * DAY },
+      sendAfter: morning
+    },
+    morning
+  );
+  await subs.upsertSubscription(db, {
+    subscriptionId: "sub_new",
+    customerId: "cus_new",
+    emailHash: newSubHash,
+    status: "active"
+  });
+
+  // Drain with kill switch off first -> skips rows if disabled; test on a separate env
+  const ksEnv = await makeEnv();
+  const ksHash = await state.hashEmail("ks@example.com");
+  await state.enqueueEmail(
+    ksEnv.STATE_DB,
+    {
+      id: `winback:${ksHash}:cs_wb_ks`,
+      kind: "winback",
+      email: "ks@example.com",
+      payload: { code: "WB-KS", lastOrderId: "cs_wb_ks", lastPlacedAt: morning - 80 * DAY },
+      sendAfter: morning
+    },
+    morning
+  );
+  await withMocks(
+    async (calls) => {
+      const drained = await emails.drainEmailQueue(ksEnv, noCtx, morning + 5000);
+      eq(drained.sent, 0, "send-time kill switch sends 0 emails");
+      eq(drained.skipped, 1, "send-time kill switch marks queued winback row skipped");
+      eq(calls.resend.length, 0, "Resend is not called when enableWinbackEmails is false");
+    },
+    { content: { site: { enableWinbackEmails: false } } }
+  );
+
+  // Drain main env: lapsed@example.com sends, sub-canceled (reordered) & new-sub (subscribed) skip
+  await withMocks(async (calls) => {
+    const drained = await emails.drainEmailQueue(env, noCtx, morning + 5000);
+    eq(drained.sent, 1, "only the still-eligible lapsed buyer receives the winback email");
+    eq(drained.skipped, 2, "reordered buyer and newly-subscribed buyer are skipped at send time");
+    eq(calls.resend.length, 1, "Resend receives exactly 1 winback email");
+    const sent = calls.resend[0].message;
+    eq(sent.to, "lapsed@example.com", "winback email delivered to lapsed buyer");
+    assert(
+      sent.headers &&
+        typeof sent.headers["List-Unsubscribe"] === "string" &&
+        sent.headers["List-Unsubscribe"].includes("/api/unsubscribe?t="),
+      "RFC 8058 List-Unsubscribe header with HMAC token is present"
+    );
+    eq(
+      sent.headers && sent.headers["List-Unsubscribe-Post"],
+      "List-Unsubscribe=One-Click",
+      "RFC 8058 List-Unsubscribe-Post header is present"
+    );
+  });
+
+  // --- 17d: sweepEmailQueue retains winback rows for 180 days vs 90 days for others ---
+  const sweepEnv = await makeEnv();
+  const sdb = sweepEnv.STATE_DB;
+  const t0 = Date.UTC(2026, 0, 1, 14, 0, 0);
+  await state.enqueueEmail(
+    sdb,
+    {
+      id: "usage-guide:cs_sw_1",
+      kind: "usage-guide",
+      email: "a@example.com",
+      payload: {},
+      sendAfter: t0
+    },
+    t0
+  );
+  await state.markEmailSent(sdb, "usage-guide:cs_sw_1", t0 + 1000);
+  await state.enqueueEmail(
+    sdb,
+    {
+      id: "winback:hash1:cs_sw_2",
+      kind: "winback",
+      email: "a@example.com",
+      payload: {},
+      sendAfter: t0
+    },
+    t0
+  );
+  await state.markEmailSent(sdb, "winback:hash1:cs_sw_2", t0 + 1000);
+
+  eq(
+    await state.sweepEmailQueue(sdb, 90, t0 + 91 * DAY),
+    1,
+    "at day 91, sweepEmailQueue deletes the settled non-winback row and keeps the winback row"
+  );
+  assert(
+    (await state.getQueuedEmail(sdb, "winback:hash1:cs_sw_2")) !== null,
+    "settled winback row is preserved at day 91"
+  );
+  eq(
+    await state.sweepEmailQueue(sdb, 90, t0 + 179 * DAY),
+    0,
+    "settled winback row is still preserved at day 179"
+  );
+  eq(
+    await state.sweepEmailQueue(sdb, 90, t0 + 181 * DAY),
+    1,
+    "settled winback row is deleted after 180 days pass"
+  );
+
+  // --- 17e: end-to-end scheduled() cron integration in workers/checkout.js ---
+  const cronEnv = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_cron" });
+  const cronNow = Date.UTC(2026, 9, 10, 15, 0, 0); // 11:00 AM EDT
+  await state.recordOrder(
+    cronEnv.STATE_DB,
+    { orderId: "cs_wb_cron", email: "cron-lapsed@example.com" },
+    cronNow - 80 * DAY
+  );
+  const cronHash = await state.hashEmail("cron-lapsed@example.com");
+  await withMocks(async () => {
+    const waitPromises = [];
+    await worker.scheduled({ scheduledTime: cronNow }, cronEnv, {
+      waitUntil: (p) => waitPromises.push(p)
+    });
+    await Promise.all(waitPromises);
+  });
+  const cronRow = await state.getQueuedEmail(cronEnv.STATE_DB, `winback:${cronHash}:cs_wb_cron`);
+  assert(cronRow !== null, "workers/checkout.js scheduled() runs winback and enqueues the send");
+}
+
 (async () => {
   await testRetentionState();
   await testCreatePromotionCode();
@@ -6909,6 +7304,7 @@ async function testBatch57PerfOptimizations() {
   await testRedTeamSuppressionAndLoyalty();
   await testBatch57PerfOptimizations();
   await testItemizedRecoveryAndFollowup();
+  await testWinbackFlow();
   testConfig();
   await testFrontEnd();
 

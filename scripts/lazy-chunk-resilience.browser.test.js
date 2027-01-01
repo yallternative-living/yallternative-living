@@ -21,6 +21,14 @@
  *      submit renders visible #yl-lazy-load-alert and retrying completes signup.
  *   8. Promo Banner abort & retry: aborting promo-banner.js on .yl-cart-promo-toggle
  *      click renders visible #yl-lazy-load-alert and retrying opens the promo input.
+ *   9. Cart Saved & Cart Subscribe abort & reopen retry: aborting cart-saved.js and
+ *      cart-subscribe.js on first drawer open leaves the drawer usable, and closing
+ *      and reopening retries both modules and renders their controls.
+ *  10. Welcome Modal abort & retry: aborting welcome-modal.js on [data-welcome-trigger]
+ *      click renders visible #yl-lazy-load-alert and a second tap opens the modal.
+ *  11. PDP degradation: aborting pdp-subscribe.js, pdp-qa.js, and scent-alternatives.js
+ *      leaves core PDP actions and sold-out restock alert triggers functional with
+ *      zero uncaught pageerrors.
  *
  * Run: node scripts/lazy-chunk-resilience.browser.test.js
  */
@@ -42,14 +50,25 @@ function check(label, cond, detail) {
   }
 }
 
+const pollTick = () => new Promise((r) => setTimeout(r, 80));
+
 async function waitFor(page, fn, timeoutMs = 8000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const res = await page.evaluate(fn);
     if (res) return res;
-    await new Promise((r) => setTimeout(r, 80));
+    await pollTick();
   }
   return null;
+}
+
+async function waitForNode(fn, timeoutMs = 4000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (fn()) return true;
+    await pollTick();
+  }
+  return false;
 }
 
 async function createMobilePage(browser) {
@@ -93,27 +112,55 @@ async function run() {
         /\/assets\/js\/cart-ops\.js(?:$|\?)/,
         /\/assets\/js\/mobile-nav\.js(?:$|\?)/,
         /\/assets\/js\/newsletter-signup\.js(?:$|\?)/,
-        /\/assets\/js\/promo-banner\.js(?:$|\?)/
+        /\/assets\/js\/promo-banner\.js(?:$|\?)/,
+        /\/assets\/js\/cart-saved\.js(?:$|\?)/,
+        /\/assets\/js\/cart-subscribe\.js(?:$|\?)/,
+        /\/assets\/js\/welcome-modal\.js(?:$|\?)/,
+        /\/assets\/js\/scent-alternatives\.js(?:$|\?)/,
+        /\/assets\/js\/pdp-subscribe\.js(?:$|\?)/,
+        /\/assets\/js\/pdp-qa\.js(?:$|\?)/
       ]
     }
   });
   try {
-    // Dynamically discover an in-stock PDP href from /shop.html (zero live catalog disk reads)
+    // Dynamically discover an in-stock PDP href (and a subscribable product) from /shop.html
     let pdpPath = null;
+    let subPdpInfo = null;
     {
       const { context, page } = await createMobilePage(browser);
       try {
         await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
-        pdpPath = await waitFor(page, () => {
+        const discovered = await waitFor(page, () => {
           const cards = [...document.querySelectorAll(".product-card, article")];
+          let firstInStockHref = null;
+          let firstSub = null;
+          const catalog = Array.isArray(window.YL_PRODUCTS?.products)
+            ? window.YL_PRODUCTS.products
+            : [];
+          const subCats = new Set(["salves", "soaks", "body", "ritual"]);
           for (const card of cards) {
-            if (!card.querySelector(".yl-add-item")) continue;
+            const addBtn = card.querySelector(".yl-add-item");
+            if (!addBtn) continue;
             const link = card.querySelector('a[href*="products/"]');
-            if (link && link.getAttribute("href")) return link.getAttribute("href");
+            const href = link && link.getAttribute("href");
+            if (!href) continue;
+            if (!firstInStockHref) firstInStockHref = href;
+            const id = addBtn.getAttribute("data-item-id") || card.getAttribute("data-id") || "";
+            const prod = catalog.find((p) => p && p.id === id);
+            if (!firstSub && prod && subCats.has(String(prod.category || "").toLowerCase())) {
+              firstSub = { href, id };
+            }
           }
-          const anyLink = document.querySelector('a[href*="products/"]');
-          return anyLink ? anyLink.getAttribute("href") : null;
+          if (!firstInStockHref) {
+            const anyLink = document.querySelector('a[href*="products/"]');
+            firstInStockHref = anyLink ? anyLink.getAttribute("href") : null;
+          }
+          return firstInStockHref ? { pdpPath: firstInStockHref, subPdpInfo: firstSub } : null;
         });
+        if (discovered) {
+          pdpPath = discovered.pdpPath;
+          subPdpInfo = discovered.subPdpInfo;
+        }
       } finally {
         await context.close();
       }
@@ -769,6 +816,380 @@ async function run() {
         }
       } finally {
         await context.close();
+      }
+    }
+
+    // 9. Cart Saved & Cart Subscribe abort & reopen retry
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failSavedOnce = true;
+        let failSubscribeOnce = true;
+        const savedReqs = [];
+        const subscribeReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/cart-saved.js")) {
+            savedReqs.push(new URL(u).pathname);
+            if (failSavedOnce) {
+              failSavedOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/assets/js/cart-subscribe.js")) {
+            subscribeReqs.push(new URL(u).pathname);
+            if (failSubscribeOnce) {
+              failSubscribeOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        const seeded = await waitFor(page, () => {
+          const catalog = Array.isArray(window.YL_PRODUCTS?.products)
+            ? window.YL_PRODUCTS.products
+            : [];
+          const subCats = new Set(["salves", "soaks", "body", "ritual"]);
+          const inStock = catalog.filter(
+            (p) => p && p.id && p.price > 0 && p.inStock !== false && !p.soldOut && !p.comingSoon
+          );
+          const subProd = inStock.find((p) => subCats.has(String(p.category || "").toLowerCase()));
+          const savedProd = inStock.find((p) => p.id !== subProd?.id) || subProd;
+          if (!subProd || !savedProd || !window.YLCart) return null;
+          if (window.YL_WISHLIST?.add) window.YL_WISHLIST.add(savedProd.id);
+          else localStorage.setItem("yl-wishlist", JSON.stringify([savedProd.id]));
+          window.YLCart.add({
+            id: subProd.id,
+            name: subProd.name,
+            price: Number(subProd.price),
+            qty: 1
+          });
+          return { subId: subProd.id, savedId: savedProd.id };
+        });
+        check("seeded subscribable cart item and saved wishlist item on mobile", !!seeded);
+
+        // First open: cart-saved.js and cart-subscribe.js fail, drawer still opens cleanly
+        let drawerOpen = await waitFor(page, isDrawerOpenInDom, 4000);
+        if (!drawerOpen) {
+          await page.click(".cart-toggle");
+          drawerOpen = await waitFor(page, isDrawerOpenInDom, 8000);
+        }
+        const firstState = await waitFor(page, () => {
+          const d = document.getElementById("yl-cart-drawer");
+          return d && d.querySelector(".yl-cart-item")
+            ? {
+                hasSavedGlobal: !!window.YL_CART_SAVED,
+                hasSubscribeGlobal: !!window.YL_CART_SUBSCRIBE,
+                alertVisible: !!(
+                  document.getElementById("yl-lazy-load-alert") &&
+                  !document.getElementById("yl-lazy-load-alert").hidden
+                )
+              }
+            : null;
+        });
+        check(
+          "cart drawer opens cleanly without alert when cart-saved.js and cart-subscribe.js fail initially",
+          drawerOpen === true &&
+            savedReqs.length === 1 &&
+            subscribeReqs.length === 1 &&
+            !!firstState &&
+            firstState.hasSavedGlobal === false &&
+            firstState.hasSubscribeGlobal === false &&
+            firstState.alertVisible === false &&
+            pageErrors.length === 0,
+          JSON.stringify({ drawerOpen, savedReqs, subscribeReqs, firstState, pageErrors })
+        );
+
+        // Close and reopen drawer to trigger reopen retries
+        await page.evaluate(() => window.YLCart?.close?.());
+        await waitFor(
+          page,
+          () => {
+            const d = document.getElementById("yl-cart-drawer");
+            if (!d) return true;
+            if (d.hasAttribute("open") || d.classList.contains("open")) return false;
+            try {
+              if (d.matches(":popover-open")) return false;
+            } catch {
+              /* ignore */
+            }
+            return true;
+          },
+          4000
+        );
+        await page.click(".cart-toggle");
+
+        const recovered = await waitFor(
+          page,
+          () => {
+            if (!window.YL_CART_SAVED || !window.YL_CART_SUBSCRIBE) return null;
+            const hasSubCtrl = !!document.querySelector(
+              ".yl-cart-sub-upgrade, .yl-cart-sub-switch, .yl-cart-sub-slot"
+            );
+            const hasSavedSection = !!document.querySelector(
+              ".yl-cart-saved-wrap, .yl-cart-saved-item, [data-cart-action='toggle-saved']"
+            );
+            return hasSubCtrl && hasSavedSection ? { hasSubCtrl, hasSavedSection } : null;
+          },
+          8000
+        );
+        if (process.env.CAPTURE_CART_REOPEN_SCREENSHOT) {
+          await page.screenshot({ path: process.env.CAPTURE_CART_REOPEN_SCREENSHOT });
+        }
+        check(
+          "reopening cart drawer retries cart-saved.js and cart-subscribe.js and renders both controls with zero pageerrors",
+          !!recovered &&
+            savedReqs.length === 2 &&
+            subscribeReqs.length === 2 &&
+            pageErrors.length === 0,
+          JSON.stringify({ recovered, savedReqs, subscribeReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 10. Welcome Modal abort & retry: abort welcome-modal.js once on [data-welcome-trigger] click
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failWelcomeOnce = true;
+        const welcomeReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/welcome-modal.js")) {
+            welcomeReqs.push(new URL(u).pathname);
+            if (failWelcomeOnce) {
+              failWelcomeOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        const welcomeSel = '#yl-welcome-pill [data-welcome-trigger="pill"]';
+        const hasWelcomeTrigger = await waitFor(page, () => {
+          const btn = document.querySelector('#yl-welcome-pill [data-welcome-trigger="pill"]');
+          if (!btn) return false;
+          const r = btn.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        check("shop page renders visible welcome offer pill on mobile", hasWelcomeTrigger === true);
+
+        if (hasWelcomeTrigger) {
+          await page.click(welcomeSel);
+          const alertInfo = await waitFor(page, () => {
+            const el = document.getElementById("yl-lazy-load-alert");
+            if (!el || el.hidden || !el.textContent.trim()) return null;
+            const rect = el.getBoundingClientRect();
+            return {
+              role: el.getAttribute("role"),
+              text: el.textContent.trim(),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height)
+            };
+          });
+          const modalOpenAfterFail = await page.evaluate(() => {
+            const m = document.getElementById("yl-welcome-modal");
+            return !!(m && (m.open || m.hasAttribute("open")));
+          });
+          check(
+            "failed welcome-modal.js load shows visible #yl-lazy-load-alert (role=alert)",
+            !!alertInfo &&
+              alertInfo.role === "alert" &&
+              alertInfo.width > 0 &&
+              alertInfo.height > 0 &&
+              modalOpenAfterFail === false,
+            JSON.stringify({ alertInfo, modalOpenAfterFail, welcomeReqs })
+          );
+
+          await page.click(welcomeSel);
+          const welcomeRecovered = await waitFor(
+            page,
+            () => {
+              const m = document.getElementById("yl-welcome-modal");
+              return !!(window.YL_WELCOME_MODAL && m && (m.open || m.hasAttribute("open")));
+            },
+            8000
+          );
+          if (process.env.CAPTURE_WELCOME_RETRY_SCREENSHOT) {
+            await page.screenshot({ path: process.env.CAPTURE_WELCOME_RETRY_SCREENSHOT });
+          }
+          check(
+            "retrying [data-welcome-trigger] loads welcome-modal.js and opens modal with zero pageerrors",
+            welcomeRecovered === true && welcomeReqs.length === 2 && pageErrors.length === 0,
+            JSON.stringify({ welcomeRecovered, welcomeReqs, pageErrors })
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 11. PDP degradation when pdp-subscribe.js, pdp-qa.js, and scent-alternatives.js fail
+    if (pdpPath) {
+      const targetHref = (subPdpInfo && subPdpInfo.href) || pdpPath;
+      const targetId = subPdpInfo && subPdpInfo.id;
+
+      // 11a. In-stock PDP with pdp-subscribe.js & pdp-qa.js aborted
+      {
+        const { context, page, pageErrors } = await createMobilePage(browser);
+        try {
+          await page.setRequestInterception(true);
+          const subReqs = [];
+          const qaReqs = [];
+          page.on("request", (req) => {
+            const u = req.url();
+            if (u.includes("/assets/js/pdp-subscribe.js")) {
+              subReqs.push(new URL(u).pathname);
+              return req.abort("failed");
+            }
+            if (u.includes("/assets/js/pdp-qa.js")) {
+              qaReqs.push(new URL(u).pathname);
+              return req.abort("failed");
+            }
+            if (u.includes("/api/")) {
+              return req.respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({})
+              });
+            }
+            return req.continue();
+          });
+
+          const pdpUrl = new URL(targetHref, `${base}/`).toString();
+          await page.goto(pdpUrl, { waitUntil: "networkidle2" });
+          const pdpFlags = await page.evaluate(() => {
+            const qa = document.getElementById("pdpQa");
+            if (qa) qa.scrollIntoView({ behavior: "instant", block: "center" });
+            return {
+              hasSubBox: !!document.getElementById("pdpSubscribeBox"),
+              hasQaSec: !!qa,
+              hasAddBtn: !!document.getElementById("pdpAddToCart")
+            };
+          });
+          if (pdpFlags.hasQaSec) {
+            await waitForNode(() => qaReqs.length >= 1, 4000);
+          }
+          if (pdpFlags.hasSubBox) {
+            await waitForNode(() => subReqs.length >= 1, 4000);
+          }
+
+          await page.evaluate(() => {
+            const btn = document.getElementById("pdpAddToCart");
+            btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
+          });
+          await page.click("#pdpAddToCart");
+          const addedCount = await waitFor(
+            page,
+            () => {
+              const badge = document.querySelector(".cart-count");
+              const n = parseInt(badge?.textContent || "0", 10);
+              return n >= 1 || !!document.querySelector("#yl-cart-drawer .yl-cart-item");
+            },
+            6000
+          );
+          const alertVisible = await page.evaluate(() => {
+            const el = document.getElementById("yl-lazy-load-alert");
+            return !!(el && !el.hidden);
+          });
+          check(
+            "PDP core Add to Cart stays functional with zero pageerrors when pdp-subscribe.js and pdp-qa.js fail",
+            pdpFlags.hasAddBtn === true &&
+              addedCount === true &&
+              alertVisible === false &&
+              (!pdpFlags.hasSubBox || subReqs.length >= 1) &&
+              (!pdpFlags.hasQaSec || qaReqs.length >= 1) &&
+              pageErrors.length === 0,
+            JSON.stringify({ pdpFlags, subReqs, qaReqs, addedCount, alertVisible, pageErrors })
+          );
+        } finally {
+          await context.close();
+        }
+      }
+
+      // 11b. Sold-out PDP with scent-alternatives.js aborted
+      if (targetId) {
+        const { context, page, pageErrors } = await createMobilePage(browser);
+        try {
+          await page.evaluateOnNewDocument(() => {
+            try {
+              localStorage.removeItem("yl_live_stock");
+            } catch {
+              /* ignore */
+            }
+          });
+          await page.setRequestInterception(true);
+          const altReqs = [];
+          page.on("request", (req) => {
+            const u = req.url();
+            if (u.includes("/assets/js/scent-alternatives.js")) {
+              altReqs.push(new URL(u).pathname);
+              return req.abort("failed");
+            }
+            if (u.includes("/api/inventory")) {
+              return req.respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  tracked: true,
+                  products: { [targetId]: { tracked: true, available: 0 } }
+                })
+              });
+            }
+            if (u.includes("/api/")) {
+              return req.respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({})
+              });
+            }
+            return req.continue();
+          });
+
+          const pdpUrl = new URL(targetHref, `${base}/`).toString();
+          await page.goto(pdpUrl, { waitUntil: "networkidle2" });
+          const notifyReady = await waitFor(
+            page,
+            () => !!document.querySelector(".yl-notify-toggle"),
+            6000
+          );
+          await waitForNode(() => altReqs.length >= 1, 4000);
+          const alertVisible = await page.evaluate(() => {
+            const el = document.getElementById("yl-lazy-load-alert");
+            return !!(el && !el.hidden);
+          });
+          check(
+            "sold-out PDP degrades cleanly with restock trigger intact and zero pageerrors when scent-alternatives.js fails",
+            notifyReady === true &&
+              altReqs.length >= 1 &&
+              alertVisible === false &&
+              pageErrors.length === 0,
+            JSON.stringify({ notifyReady, altReqs, alertVisible, pageErrors })
+          );
+        } finally {
+          await context.close();
+        }
       }
     }
   } finally {

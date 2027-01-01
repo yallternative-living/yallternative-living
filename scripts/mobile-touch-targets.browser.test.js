@@ -61,33 +61,29 @@ const {
   waitForIntentionalCooldown,
   waitForScrollSettled
 } = require("./lib/browser-readiness.js");
+const { TOP_PAGES } = require("./lib/site-metadata.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
 function buildCoreRoutes(primaryPdpRoute, giftCardRoute, content) {
-  const routes = [
-    "/",
-    "/shop.html",
-    primaryPdpRoute,
-    giftCardRoute,
-    "/events.html",
-    "/faq.html",
-    "/reviews.html",
-    "/contact.html",
-    "/orders.html",
-    "/safety.html",
-    "/404.html"
-  ];
-  if (content && content.site && content.site.enableJournal) {
-    routes.splice(routes.length - 2, 0, "/journal.html");
-    const journalDir = path.join(ROOT, "journal");
-    if (fs.existsSync(journalDir)) {
-      const firstPost = fs
-        .readdirSync(journalDir)
-        .filter((f) => f.endsWith(".html"))
-        .sort()[0];
-      if (firstPost) {
-        routes.splice(routes.length - 2, 0, `/journal/${firstPost}`);
+  const enableJournal = Boolean(content && content.site && content.site.enableJournal);
+  const routes = [];
+  for (const pageName of TOP_PAGES) {
+    if (pageName === "journal.html" && !enableJournal) continue;
+    const route = pageName === "index.html" ? "/" : `/${pageName}`;
+    routes.push(route);
+    if (pageName === "shop.html") {
+      routes.push(primaryPdpRoute, giftCardRoute);
+    } else if (pageName === "journal.html" && enableJournal) {
+      const journalDir = path.join(ROOT, "journal");
+      if (fs.existsSync(journalDir)) {
+        const firstPost = fs
+          .readdirSync(journalDir)
+          .filter((f) => f.endsWith(".html"))
+          .sort()[0];
+        if (firstPost) {
+          routes.push(`/journal/${firstPost}`);
+        }
       }
     }
   }

@@ -136,7 +136,7 @@ async function createDomEnv() {
 async function testPdpSubscribe() {
   console.log("\nYL_PDP_SUBSCRIBE");
   const env = await createDomEnv();
-  const { win, doc, utils, navCalls } = env;
+  const { win, doc } = env;
   const opt0 = FIXTURE_SUB_PRODUCT.variants.options[0];
   const opt1 = FIXTURE_SUB_PRODUCT.variants.options[1];
   const basePrice = Number(FIXTURE_SUB_PRODUCT.price) || 0;
@@ -144,7 +144,13 @@ async function testPdpSubscribe() {
   const delta1 = Number(opt1.priceDelta) || 0;
 
   doc.body.innerHTML =
-    `<button id="pdpAddToCart" data-item-price="${basePrice}" data-item-custom1-value="Default Size"></button>` +
+    `<button id="pdpAddToCart"` +
+    ` data-item-id="${FIXTURE_SUB_PRODUCT.id}"` +
+    ` data-item-name="${FIXTURE_SUB_PRODUCT.name}"` +
+    ` data-item-price="${basePrice}"` +
+    ` data-item-image="/assets/images/test.webp"` +
+    ` data-item-url="/products/${FIXTURE_SUB_PRODUCT.id}.html"` +
+    ` data-item-custom1-value="Default Size"></button>` +
     `<input id="pdpQty" type="number" value="1" />` +
     `<fieldset class="pdp-variant-group">` +
     `<input type="radio" name="pdpVariant" value="${opt0.label}" data-delta="${delta0}" checked />` +
@@ -159,18 +165,16 @@ async function testPdpSubscribe() {
     `<option value="every-60-days">Every 60 days</option>` +
     `</select>` +
     `<span id="pdpSubscribePrice"></span>` +
-    `<button id="pdpSubscribeBtn" type="button">Start Subscription</button>` +
+    `<button id="pdpSubscribeBtn" type="button">Add Subscription to Cart</button>` +
     `<p id="pdpSubscribeStatus" hidden></p>` +
     `</div></div>`;
 
-  const postCalls = [];
-  let nextPostImpl = () =>
-    Promise.resolve({ ok: true, data: { url: "https://checkout.stripe.test/sub_ok" } });
-  utils.postJson = (url, body, timeoutMs) => {
-    postCalls.push({ url, body, timeoutMs });
-    return nextPostImpl(url, body, timeoutMs);
+  const cartAddCalls = [];
+  win.YLCart = {
+    add(item) {
+      cartAddCalls.push(item);
+    }
   };
-  win.YL_TRANSLATOR = { getCurrentLanguage: () => "es" };
 
   const { pdpSubscribe } = env.loadModules();
   const box = doc.getElementById("pdpSubscribeBox");
@@ -215,80 +219,56 @@ async function testPdpSubscribe() {
     "recalculates discounted price on variant radio change"
   );
 
-  // Change qty recalculates cleanly without throwing and clamps on submit
+  // Change qty recalculates cleanly without throwing and clamps on add
   qtyEl.value = "99";
   qtyEl.dispatchEvent(new win.Event("change", { bubbles: true }));
   intervalSel.value = "every-60-days";
 
-  // Error recovery: 4xx/5xx API error re-enables button
-  nextPostImpl = () =>
-    Promise.resolve({ ok: false, data: { error: "Subscription temporarily unavailable" } });
+  // Clicking #pdpSubscribeBtn adds subscribed item to YLCart
   btn.click();
-  check("disables #pdpSubscribeBtn while request is in flight", btn.disabled === true);
-  await flushMicrotasks();
-  eq(postCalls.length, 1, "posts to /api/subscribe-checkout on click");
-  eq(postCalls[0].url, "/api/subscribe-checkout", "targets /api/subscribe-checkout endpoint");
+  eq(cartAddCalls.length, 1, "calls YLCart.add on click");
   eq(
-    postCalls[0].body,
+    cartAddCalls[0],
     {
-      productId: FIXTURE_SUB_PRODUCT.id,
+      id: FIXTURE_SUB_PRODUCT.id,
+      name: FIXTURE_SUB_PRODUCT.name,
+      price: basePrice,
+      image: "/assets/images/test.webp",
+      category: "",
+      variantName: "",
       variantLabel: opt1.label,
+      variantDelta: delta1,
+      maxQty: null,
       qty: 10,
-      intervalKey: "every-60-days",
-      locale: "es"
+      subscribe: true,
+      subscribeInterval: "every-60-days"
     },
-    "assembles payload with variantLabel, clamped qty (10), intervalKey, and translator locale"
+    "assembles YLCart.add payload with subscribe: true, variantLabel, variantDelta, clamped qty (10), and cadence"
   );
-  eq(
-    statusEl.textContent,
-    "Subscription temporarily unavailable",
-    "shows server error message on non-ok response"
-  );
-  check("marks error status with contact-form-error", statusEl.className === "contact-form-error");
-  check("re-enables #pdpSubscribeBtn after API error", btn.disabled === false);
-  eq(navCalls.length, 0, "does not redirect on API error");
+  check("keeps status hidden on successful YLCart.add", statusEl.hidden === true);
 
-  // Missing URL recovery
-  nextPostImpl = () => Promise.resolve({ ok: true, data: {} });
-  btn.click();
-  await flushMicrotasks();
-  check("re-enables button when ok response omits redirect url", btn.disabled === false);
-  check("shows fallback error when response omits url", statusEl.hidden === false);
-
-  // Network rejection recovery
-  nextPostImpl = () => Promise.reject(new Error("network down"));
-  btn.click();
-  await flushMicrotasks();
-  check("re-enables #pdpSubscribeBtn after network rejection", btn.disabled === false);
-  check("shows error status after network rejection", statusEl.className === "contact-form-error");
-
-  // Happy path redirect
+  // Clamps qty below 1 up to 1
   qtyEl.value = "0";
-  nextPostImpl = () =>
-    Promise.resolve({ ok: true, data: { url: "https://checkout.stripe.test/sub_ok" } });
   btn.click();
-  await flushMicrotasks();
-  eq(postCalls[3].body.qty, 1, "clamps qty below 1 up to 1");
-  eq(
-    navCalls,
-    ["https://checkout.stripe.test/sub_ok"],
-    "redirects via window.location.assign on success"
-  );
+  eq(cartAddCalls[1].qty, 1, "clamps qty below 1 up to 1");
+
+  // Graceful error when YLCart is unavailable
+  delete win.YLCart;
+  btn.click();
+  check("shows error status when YLCart is unavailable", statusEl.hidden === false);
+  check("marks error status with contact-form-error", statusEl.className === "contact-form-error");
 
   // 50-cent floor rounding & custom data-item-custom1-value fallback
   const floorEnv = await createDomEnv();
   floorEnv.doc.body.innerHTML =
-    `<button id="pdpAddToCart" data-item-price="0.20" data-item-custom1-value="Mini"></button>` +
+    `<button id="pdpAddToCart" data-item-id="${FIXTURE_SIMPLE_PRODUCT.id}" data-item-name="Mini Salve" data-item-price="0.20" data-item-custom1-value="Mini"></button>` +
     `<input id="pdpQty" type="number" value="2" />` +
     `<div id="pdpSubscribeBox" data-product-id="${FIXTURE_SIMPLE_PRODUCT.id}" data-discount="25">` +
     `<input type="radio" name="pdpPurchaseMode" value="subscribe" checked />` +
     `<div id="pdpSubscribeControls"><span id="pdpSubscribePrice"></span>` +
-    `<button id="pdpSubscribeBtn" type="button">Start</button></div></div>`;
-  const floorCalls = [];
-  floorEnv.utils.postJson = (url, body) => {
-    floorCalls.push({ url, body });
-    return Promise.resolve({ ok: true, data: { url: "https://checkout.stripe.test/floor" } });
-  };
+    `<button id="pdpSubscribeBtn" type="button">Add Subscription to Cart</button></div></div>`;
+  const floorAdds = [];
+  floorEnv.win.YLCart = { add: (item) => floorAdds.push(item) };
   floorEnv.loadModules().pdpSubscribe.init(floorEnv.doc.getElementById("pdpSubscribeBox"));
   eq(
     floorEnv.doc.getElementById("pdpSubscribePrice").textContent,
@@ -296,9 +276,8 @@ async function testPdpSubscribe() {
     "applies 50-cent minimum floor to discounted price"
   );
   floorEnv.doc.getElementById("pdpSubscribeBtn").click();
-  await flushMicrotasks();
   eq(
-    floorCalls[0].body.variantLabel,
+    floorAdds[0].variantLabel,
     "Mini",
     "falls back to data-item-custom1-value when no variant radio is checked"
   );
@@ -312,6 +291,56 @@ async function testPdpSubscribe() {
     floorEnv.doc.getElementById("pdpSubscribePrice").textContent,
     "$0.50",
     "clamps negative price to 50-cent floor"
+  );
+}
+
+async function testCartSubscribeDisclosure() {
+  console.log("\nYL_CART_SUBSCRIBE");
+  await createDomEnv();
+  const cartSubPath = require.resolve("../assets/js/cart-subscribe.js");
+  delete require.cache[cartSubPath];
+  const cartSub = require(cartSubPath);
+  const esc = (s) => String(s || "");
+  const tr = (_k, vars, fb) =>
+    String(fb || "").replace(/\{(\w+)\}/g, (_, k) => (vars && vars[k] != null ? vars[k] : ""));
+  const money = (n) => "$" + Number(n).toFixed(2);
+
+  eq(
+    cartSub.renderFirstDeliveryDisclosure(
+      { items: [{ id: "sleep-salve", price: 28, qty: 1, subscribe: false }] },
+      esc,
+      tr,
+      money
+    ),
+    "",
+    "omits disclosure when no items are subscribed"
+  );
+
+  const recurring = cartSub.subscriptionRecurringTotal([
+    { id: "sleep-salve", price: 28, variantDelta: 0, qty: 1, subscribe: true },
+    { id: "backroad-soak", price: 32, variantDelta: 0, qty: 1, subscribe: false }
+  ]);
+  eq(recurring, 25.2, "computes 10%-off recurring subtotal only for subscribed items");
+
+  const html = cartSub.renderFirstDeliveryDisclosure(
+    {
+      items: [
+        { id: "sleep-salve", price: 28, variantDelta: 0, qty: 1, subscribe: true },
+        { id: "backroad-soak", price: 32, variantDelta: 0, qty: 1, subscribe: false }
+      ],
+      subscribeInterval: "every-30-days"
+    },
+    esc,
+    tr,
+    money
+  );
+  check(
+    "renders .yl-cart-sub-disclosure with first-delivery copy and $25.20 every 30 days",
+    html.includes("yl-cart-sub-disclosure") &&
+      html.includes("first delivery only") &&
+      html.includes("$25.20") &&
+      html.includes("every 30 days"),
+    html
   );
 }
 
@@ -874,6 +903,7 @@ async function testQuizEmail() {
 async function main() {
   console.log("phase3-storefront-modules.test.js");
   await testPdpSubscribe();
+  await testCartSubscribeDisclosure();
   await testOrdersSubscriptions();
   await testPdpQa();
   await testQuizEmail();

@@ -123,6 +123,10 @@ import {
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "./order-digest.js";
 import { emailShipNotice } from "./ship-notice.js";
+import {
+  sendSubscriptionPaymentFailedEmail,
+  sendSubscriptionRenewalNotice
+} from "./subscription-emails.js";
 import { loadEvents, loadSiteSettings, normalizeLoyaltyConfig } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
@@ -3347,6 +3351,23 @@ export async function processStripeEvent(event, env, ctx) {
     } else {
       outcome.ignored = true;
     }
+  } else if (event.type === "invoice.upcoming") {
+    const inv = event.data.object || {};
+    const subId =
+      typeof inv.subscription === "string"
+        ? inv.subscription
+        : (inv.subscription && inv.subscription.id) || "";
+    if (subId) {
+      try {
+        if (env.STATE_DB) await ensureSchema(env.STATE_DB);
+        const emailOutcome = await sendSubscriptionRenewalNotice(inv, subId, env);
+        outcome.subscriptionRenewalNotice = { subscriptionId: subId, ...emailOutcome };
+      } catch (err) {
+        failures.push(`invoice-upcoming: ${err && err.message}`);
+      }
+    } else {
+      outcome.ignored = true;
+    }
   } else if (event.type === "invoice.payment_failed") {
     const inv = event.data.object || {};
     const subId =
@@ -3364,7 +3385,8 @@ export async function processStripeEvent(event, env, ctx) {
           subject: `Subscription renewal payment failed (${subId})`,
           details: { subscriptionId: subId, invoiceId: inv.id || "" }
         });
-        outcome.subscriptionPaymentFailed = { subscriptionId: subId };
+        const emailOutcome = await sendSubscriptionPaymentFailedEmail(inv, subId, env);
+        outcome.subscriptionPaymentFailed = { subscriptionId: subId, email: emailOutcome };
       } catch (err) {
         failures.push(`invoice-payment-failed: ${err && err.message}`);
       }

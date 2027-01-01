@@ -526,6 +526,7 @@
       if (room !== 0) found.qty = clampQty(found.qty + item.qty, room);
       if (item.maxQty || item.maxQty === 0) found.maxQty = item.maxQty;
       if (item.stockKey) found.stockKey = item.stockKey;
+      if (item.subscribe === true) found.subscribe = true;
     } else if (room !== 0) {
       item.qty = clampQty(item.qty, room);
       list.push(item);
@@ -596,6 +597,7 @@
   var getMilestonesMod = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js");
   var getAttendeesMod = () => root.YL_CART_ATTENDEES || cjsReq("./cart-attendees.js");
   var getSubMod = () => root.YL_CART_SUBSCRIBE || cjsReq("./cart-subscribe.js");
+  var getSavedMod = () => root.YL_CART_SAVED || cjsReq("./cart-saved.js");
   var SUB_INTERVALS = { "every-30-days": 1, "every-60-days": 1, "every-90-days": 1 };
   var normSubInterval = (v) => (isStr(v) && SUB_INTERVALS[v.trim()] ? v.trim() : "every-30-days");
   var getShippingMilestones = () =>
@@ -1600,6 +1602,9 @@
           .catch(() => null);
   var ensureMilestonesLoaded = () =>
     ensureLazy(1, getMilestonesMod(), "cart-milestones", "YL_CART_MILESTONES");
+  var ensureSavedLoaded = () => ensureLazy(1, getSavedMod(), "cart-saved", "YL_CART_SAVED");
+  var ensureSubscribeLoaded = () =>
+    ensureLazy(1, getSubMod(), "cart-subscribe", "YL_CART_SUBSCRIBE");
   var ensureCompositeLoaded = () =>
     ensureLazy(
       state.items.some(
@@ -1629,6 +1634,8 @@
       ensureMilestonesLoaded();
       ensureCompositeLoaded();
       ensureAttendeesLoaded();
+      ensureSavedLoaded();
+      ensureSubscribeLoaded();
       ensureProductDetailsLoaded();
       return calendarUpcoming()
         ? Promise.resolve(existing)
@@ -1643,18 +1650,8 @@
         return m;
       })
       .catch(() => null);
-    loadModule("cart-saved", "YL_CART_SAVED")
-      .then((m) => {
-        if (m && isDrawerOpen()) render();
-        return m;
-      })
-      .catch(() => null);
-    loadModule("cart-subscribe", "YL_CART_SUBSCRIBE")
-      .then((m) => {
-        if (m && isDrawerOpen()) render();
-        return m;
-      })
-      .catch(() => null);
+    ensureSavedLoaded();
+    ensureSubscribeLoaded();
     ensureProductDetailsLoaded();
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
@@ -1693,6 +1690,8 @@
       ensureMilestonesLoaded();
       ensureCompositeLoaded();
       ensureAttendeesLoaded();
+      ensureSavedLoaded();
+      ensureSubscribeLoaded();
       ensureProductDetailsLoaded();
       return dm.openDrawer(opener);
     }
@@ -2411,6 +2410,18 @@
     var askedQty = line.qty;
     applyOptionStock(line);
     if (line.id === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
+    if (line.subscribe === true) {
+      if (buyingGiftCard()) {
+        delete line.subscribe;
+      } else {
+        if (item.subscribeInterval)
+          state.subscribeInterval = normSubInterval(item.subscribeInterval);
+        if (state.isPickup) {
+          state.isPickup = false;
+          state.pickupMarket = "";
+        }
+      }
+    }
     var before = lineQty(line);
     state.items = addToList(state.items, line);
     save();

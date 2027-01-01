@@ -162,6 +162,7 @@
             modal._ylCartHandoff = false;
           }
           var out = modal.showModal ? modal.showModal() : modal.setAttribute("open", "true");
+          if (!results || results.style.display !== "block") prefillSavedAllergens();
           resetModalScroll();
           return out;
         },
@@ -226,6 +227,11 @@
           if (isMultiStep(i, steps[i])) return i;
         }
         return -1;
+      };
+
+      var prefillSavedAllergens = () => {
+        var idx = allergenStepIdx();
+        if (idx !== -1) root.YL_ALLERGEN_PROFILE?.applyToQuizStep?.(quizStepEls()[idx]);
       };
 
       var quizAnswer = (idx) => {
@@ -466,7 +472,7 @@
       var quizVariantPickerHTML = (p) => qh.quizVariantPickerHTML?.(p, attrEsc, formatMoney) || "";
 
       // Quiz Submission & Recommendation Calculation
-      var showQuizResults = () => {
+      var showQuizResults = (fromUrl) => {
         quizScreenShownAt = Date.now();
         for (var u = 0; u < quizGroupNames.length; u++) {
           if (!isOptionalStep(u) && quizAnswer(u) === null) {
@@ -487,6 +493,7 @@
         if (!allItems.length) return;
 
         var excl = quizExcludedAllergens();
+        if (!fromUrl) root.YL_ALLERGEN_PROFILE?.set?.(excl);
         var scored =
           isArr(quizQuestions) && quizQuestions.length
             ? rankQuizItems(
@@ -775,7 +782,7 @@
         if (!parsed) return;
         if (modal) openQuizModal();
         qh.restoreQuizInputs?.(quizSection, quizGroupNames, parsed, cssAttrEsc);
-        showQuizResults();
+        showQuizResults(true);
       };
 
       onLang?.((e) => {
@@ -808,6 +815,7 @@
       /* A reload can bring a checked radio back with it (form restoration);
          start the buttons from what is actually checked. */
       syncQuizControls();
+      prefillSavedAllergens();
       restoreFromQuizUrl();
 
       return { openQuizModal };

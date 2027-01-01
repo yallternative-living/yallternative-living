@@ -2011,6 +2011,247 @@ async function run() {
       );
       await esPage.browserContext().close();
     }
+
+    /* ---- 13: persistent allergen profile across Shop, Quiz, and PDP ---- */
+    console.log("\n13. persistent allergen profile across Shop, Quiz, and PDP");
+    {
+      const ctx = await browser.createBrowserContext();
+      const apPage = await ctx.newPage();
+      await apPage.setViewport(DESKTOP);
+      await apPage.setCacheEnabled(false);
+      await enableLocalOnlyRequestInterception(apPage, {
+        onRequest: (req, url) => {
+          if (url.startsWith(base + "/api/")) {
+            req
+              .respond({ status: 200, contentType: "application/json", body: "{}" })
+              .catch(() => {});
+            return true;
+          }
+          return false;
+        }
+      });
+
+      await apPage.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+      await apPage.waitForFunction(() => window.YL_ALLERGEN_PROFILE && window.YL_PRODUCTS, {
+        timeout: 10000
+      });
+      await apPage.evaluate(() => localStorage.clear());
+      await apPage.reload({ waitUntil: "networkidle2", timeout: 45000 });
+      await apPage.waitForFunction(
+        () => window.YL_ALLERGEN_PROFILE && Array.isArray(window.YL_PRODUCTS?.products),
+        { timeout: 10000 }
+      );
+
+      const discovered = await apPage.evaluate(() => {
+        const prods = window.YL_PRODUCTS.products;
+        const has = (p, k) => Array.isArray(p.allergens) && p.allergens.includes(k);
+        const lanolinProd = prods.find((p) => has(p, "lanolin") && !p.comingSoon);
+        const conflictProd = prods.find(
+          (p) =>
+            has(p, "tree-nuts") && has(p, "beeswax") && has(p, "essential-oils") && !p.comingSoon
+        );
+        const safeProd = prods.find(
+          (p) => !has(p, "tree-nuts") && !has(p, "beeswax") && !p.comingSoon
+        );
+        return {
+          lanolinId: lanolinProd ? lanolinProd.id : null,
+          conflictId: conflictProd ? conflictProd.id : null,
+          safeId: safeProd ? safeProd.id : null
+        };
+      });
+      check(
+        "catalogue exposes live lanolin, multi-allergen conflict, and non-conflicting products",
+        Boolean(discovered.lanolinId && discovered.conflictId && discovered.safeId),
+        JSON.stringify(discovered)
+      );
+
+      // 13a. No Lanolin pill hides lanolin-containing product
+      await apPage.click("#shopFilterOpenBtn");
+      await apPage.waitForFunction(() => document.getElementById("shopFilterSheet")?.open, {
+        timeout: 4000
+      });
+      await waitForAnimations(apPage, "#shopFilterSheet");
+      const hasLanolin = await apPage.evaluate(() =>
+        Boolean(document.querySelector('#allergenFilterRow [data-exclude-allergen="lanolin"]'))
+      );
+      check("shop.html exposes No Lanolin pill in #allergenFilterRow", hasLanolin);
+      await apPage.click('#allergenFilterRow [data-exclude-allergen="lanolin"]');
+      const lanolinHidden = await apPage.evaluate(
+        (id) => !document.querySelector(`#shopGrid article[data-id="${id}"]`),
+        discovered.lanolinId
+      );
+      check("No Lanolin pill hides lanolin product when active", lanolinHidden);
+
+      // Clear and select tree-nuts + beeswax, verify persistence across full reload
+      await apPage.click("#shopClearSavedAllergensBtn");
+      await apPage.click('#allergenFilterRow [data-exclude-allergen="tree-nuts"]');
+      await apPage.click('#allergenFilterRow [data-exclude-allergen="beeswax"]');
+      await apPage.reload({ waitUntil: "networkidle2", timeout: 45000 });
+      await apPage.waitForFunction(() => window.YL_ALLERGEN_PROFILE, { timeout: 10000 });
+      const persistedAfterReload = await apPage.evaluate(() => ({
+        stored: window.YL_ALLERGEN_PROFILE.get(),
+        treeNutsPressed: document
+          .querySelector('#allergenFilterRow [data-exclude-allergen="tree-nuts"]')
+          ?.getAttribute("aria-pressed"),
+        beeswaxPressed: document
+          .querySelector('#allergenFilterRow [data-exclude-allergen="beeswax"]')
+          ?.getAttribute("aria-pressed")
+      }));
+      check(
+        "allergen exclusions persist across a full page reload on shop.html",
+        JSON.stringify(persistedAfterReload.stored) === JSON.stringify(["tree-nuts", "beeswax"]) &&
+          persistedAfterReload.treeNutsPressed === "true" &&
+          persistedAfterReload.beeswaxPressed === "true",
+        JSON.stringify(persistedAfterReload)
+      );
+
+      // 13b. Explicit ?exclude= link controls view without overwriting saved profile
+      await apPage.goto(base + "/shop.html?exclude=baking-soda", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await apPage.waitForFunction(() => window.YL_ALLERGEN_PROFILE, { timeout: 10000 });
+      const urlOverrideState = await apPage.evaluate(() => ({
+        stored: window.YL_ALLERGEN_PROFILE.get(),
+        bakingSodaPressed: document
+          .querySelector('#allergenFilterRow [data-exclude-allergen="baking-soda"]')
+          ?.getAttribute("aria-pressed"),
+        beeswaxPressed: document
+          .querySelector('#allergenFilterRow [data-exclude-allergen="beeswax"]')
+          ?.getAttribute("aria-pressed")
+      }));
+      check(
+        "explicit ?exclude=baking-soda controls view without overwriting saved profile",
+        urlOverrideState.bakingSodaPressed === "true" &&
+          urlOverrideState.beeswaxPressed === "false" &&
+          JSON.stringify(urlOverrideState.stored) === JSON.stringify(["tree-nuts", "beeswax"]),
+        JSON.stringify(urlOverrideState)
+      );
+
+      // 13c. PDP conflict banner & badge highlights on conflicting product
+      const conflictUrl = `${base}/products/${discovered.conflictId}.html`;
+      const safeUrl = `${base}/products/${discovered.safeId}.html`;
+      await apPage.goto(conflictUrl, {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await apPage.waitForSelector("#pdpAllergenBanner", { timeout: 6000 });
+      const pdpState = await apPage.evaluate(() => {
+        const banner = document.getElementById("pdpAllergenBanner");
+        const variantGroup = document.querySelector(".pdp-variant-group");
+        const beeswaxBadge = document.querySelector(
+          '.pdp-ingredients-block [data-allergen="beeswax"]'
+        );
+        const nutBadge = document.querySelector(
+          '.pdp-ingredients-block [data-allergen="tree-nuts"]'
+        );
+        const eoBadge = document.querySelector(
+          '.pdp-ingredients-block [data-allergen="essential-oils"]'
+        );
+        return {
+          aboveBuyBox: Boolean(
+            banner && variantGroup && banner.nextElementSibling === variantGroup
+          ),
+          text: banner ? banner.textContent : "",
+          altHref: banner?.querySelector(".pdp-allergen-alt-link")?.getAttribute("href") || "",
+          beeswaxMatched: Boolean(beeswaxBadge?.classList.contains("ing-badge--matched")),
+          nutMatched: Boolean(nutBadge?.classList.contains("ing-badge--matched")),
+          eoMatched: Boolean(eoBadge?.classList.contains("ing-badge--matched"))
+        };
+      });
+      check(
+        "conflicting PDP shows conflict banner above buy box and highlights matching badges",
+        pdpState.aboveBuyBox &&
+          pdpState.text.includes("Matches your saved sensitivities") &&
+          pdpState.text.includes("Beeswax") &&
+          pdpState.text.includes("Tree Nuts (Almond Oil)") &&
+          pdpState.altHref === "/shop.html?exclude=tree-nuts,beeswax" &&
+          pdpState.beeswaxMatched &&
+          pdpState.nutMatched &&
+          !pdpState.eoMatched,
+        JSON.stringify(pdpState)
+      );
+
+      // 13d. Non-conflicting product shows no conflict banner
+      await apPage.goto(safeUrl, {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await apPage.waitForFunction(() => window.YL_ALLERGEN_PROFILE, { timeout: 10000 });
+      const noConflictBanner = await apPage.evaluate(
+        () => !document.getElementById("pdpAllergenBanner")
+      );
+      check("non-conflicting product shows no conflict banner", noConflictBanner);
+
+      // 13e. Clear saved preferences on PDP removes banner and clears storage
+      await apPage.goto(conflictUrl, {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await apPage.waitForSelector(".pdp-allergen-clear-btn", { timeout: 6000 });
+      await apPage.click(".pdp-allergen-clear-btn");
+      const clearedState = await apPage.evaluate(() => ({
+        bannerExists: Boolean(document.getElementById("pdpAllergenBanner")),
+        stored: window.YL_ALLERGEN_PROFILE.get(),
+        anyMatched: document.querySelectorAll(".ing-badge--matched").length
+      }));
+      check(
+        "Clear saved preferences on PDP removes banner, highlights, and stored profile",
+        !clearedState.bannerExists &&
+          clearedState.stored.length === 0 &&
+          clearedState.anyMatched === 0,
+        JSON.stringify(clearedState)
+      );
+
+      // 13f. Completing Apothecary Quiz Step 4 with lanolin persists to shop.html
+      await apPage.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+      await apPage.waitForFunction(() => window.YL_ALLERGEN_PROFILE, { timeout: 10000 });
+      await apPage.click("#open-apothecary-quiz-btn");
+      await apPage.waitForFunction(() => document.getElementById("apothecary-quiz-modal")?.open, {
+        timeout: 4000
+      });
+      await waitForIntentionalCooldown(400, "quiz step double-tap guard");
+      await apPage.click('#quiz-step-1 input[type="radio"]');
+      await apPage.waitForFunction(
+        () => document.getElementById("quiz-step-2")?.style.display === "block",
+        { timeout: 4000 }
+      );
+      await waitForIntentionalCooldown(400, "quiz step double-tap guard");
+      await apPage.click('#quiz-step-2 input[type="radio"]');
+      await apPage.waitForFunction(
+        () => document.getElementById("quiz-step-3")?.style.display === "block",
+        { timeout: 4000 }
+      );
+      await waitForIntentionalCooldown(400, "quiz step double-tap guard");
+      await apPage.click('#quiz-step-3 input[type="radio"]');
+      await apPage.waitForFunction(
+        () => document.getElementById("quiz-step-4")?.style.display === "block",
+        { timeout: 4000 }
+      );
+      await waitForIntentionalCooldown(400, "quiz step double-tap guard");
+      await apPage.click('#quiz-step-4 input[value="lanolin"]');
+      await apPage.click("#quiz-submit-btn");
+      await waitForResult(apPage);
+      const quizSynced = await apPage.evaluate(
+        (id) => ({
+          stored: window.YL_ALLERGEN_PROFILE.get(),
+          lanolinPressed: document
+            .querySelector('#allergenFilterRow [data-exclude-allergen="lanolin"]')
+            ?.getAttribute("aria-pressed"),
+          lanolinHidden: !document.querySelector(`#shopGrid article[data-id="${id}"]`)
+        }),
+        discovered.lanolinId
+      );
+      check(
+        "completing Step 4 of Apothecary Quiz with lanolin updates saved profile and pre-activates No Lanolin on shop.html",
+        JSON.stringify(quizSynced.stored) === JSON.stringify(["lanolin"]) &&
+          quizSynced.lanolinPressed === "true" &&
+          quizSynced.lanolinHidden,
+        JSON.stringify(quizSynced)
+      );
+
+      await ctx.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
