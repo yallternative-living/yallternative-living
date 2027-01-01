@@ -220,6 +220,13 @@ async function withMocks(fn, options = {}) {
         json: async () => ({ id: "cs_test_retention", url: "https://checkout.stripe.com/pay/x" })
       };
     }
+    if (u.includes("api.stripe.com/v1/coupons/")) {
+      calls.stripe.push(u);
+      const coupon = Object.hasOwn(options, "coupon")
+        ? options.coupon
+        : { id: "coupon_winback_15", percent_off: 15 };
+      return { ok: true, status: 200, json: async () => coupon };
+    }
     if (u.includes("api.stripe.com/v1/payment_intents")) {
       calls.stripe.push(u);
       return {
@@ -6908,7 +6915,25 @@ async function testWinbackFlow() {
   eq(winback.winbackEnabled({ enableWinbackEmails: true }), true, "true means on");
   eq(winback.winbackEnabled({ enableWinbackEmails: false }), false, "false means off");
 
-  const rendered = winback.winbackEmail("BACK-10", SITE);
+  eq(winback.winbackDiscountLabel({ percent_off: 15 }), "15% off", "percent coupon label");
+  eq(
+    winback.winbackDiscountLabel({ amount_off: 500, currency: "usd" }),
+    "$5 off",
+    "amount coupon label"
+  );
+  eq(winback.winbackDiscountLabel({}), "", "coupon with no discount yields no label");
+
+  const rendered = winback.winbackEmail("BACK-10", SITE, undefined, "15% off");
+  assert(rendered.subject.includes("15% off"), "winback subject states the discount");
+  assert(rendered.html.includes("15% off"), "winback HTML states the discount");
+  assert(rendered.text.includes("15% off"), "winback text states the discount");
+  assert(
+    !/\b(we|we're|we've|us|our|ours)\b/i.test(
+      `${rendered.subject}\n${rendered.text}\n${rendered.html.replace(/<[^>]+>/g, " ")}`
+    ),
+    "winback copy uses shop voice with zero we/us/our"
+  );
+  assert(!/little something/i.test(rendered.subject), "winback subject is no longer vague");
   assert(rendered.html.includes("BACK-10"), "winback HTML includes promo code");
   assert(rendered.text.includes("BACK-10"), "winback text includes promo code");
   assert(
@@ -6936,8 +6961,24 @@ async function testWinbackFlow() {
   // --- 17b: eligibility, exclusions, Stripe promo params, and coupon fallback ---
   const morning = Date.UTC(2026, 8, 15, 14, 0, 0); // 10:00 AM EDT
   const tooEarly = Date.UTC(2026, 8, 15, 11, 0, 0); // 7:00 AM EDT
-  const env = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_15" });
+  const env = await makeEnv({
+    STRIPE_WINBACK_COUPON_ID: "coupon_winback_15",
+    ALERT_NOTIFY_EMAIL: "owner@example.net"
+  });
   const db = env.STATE_DB;
+
+  // Shop-owned addresses (alert recipient + the shop's own domain) are never
+  // sent a winback, even with a qualifying 75+ day old test order.
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_owner", email: "owner@example.net" },
+    morning - 90 * DAY
+  );
+  await state.recordOrder(
+    db,
+    { orderId: "cs_wb_shop", email: "hello@yallternativeliving.com" },
+    morning - 90 * DAY
+  );
 
   await state.recordOrder(
     db,
@@ -7036,6 +7077,17 @@ async function testWinbackFlow() {
   });
   eq(earlyRes.queued, 0, "winback queues nothing before 9 AM NY");
 
+  // A coupon Stripe will not describe: nothing is minted (no vague emails)
+  const noLabelRes = await withMocks(
+    async (calls) => {
+      const res = await winback.runWinback(env, noCtx, morning);
+      eq(calls.promoBodies.length, 0, "coupon without percent/amount off mints nothing");
+      return res;
+    },
+    { coupon: {} }
+  );
+  eq(noLabelRes.queued, 0, "coupon without percent/amount off queues nothing");
+
   // Kill switch off at enqueue time: no-op
   const disabledRes = await withMocks(
     async (calls) => {
@@ -7053,6 +7105,14 @@ async function testWinbackFlow() {
   const sweepRes = await withMocks(async (calls) => {
     const res = await winback.runWinback(env, noCtx, morning);
     eq(calls.promoBodies.length, 2, "only the 2 eligible lapsed buyers get Stripe promo codes");
+    const ownerHash = await state.hashEmail("owner@example.net");
+    const shopHash = await state.hashEmail("hello@yallternativeliving.com");
+    assert(
+      !calls.promoBodies.some((c) =>
+        [ownerHash, shopHash].includes(c.params.get("metadata[email_hash]"))
+      ),
+      "shop-owned addresses (alert recipient and shop domain) get no winback code"
+    );
     const lapsedCall = calls.promoBodies.find(
       (c) => c.headers["Idempotency-Key"] === `winback-${lapsedHash}-cs_wb_eligible`
     );
@@ -7158,7 +7218,12 @@ async function testWinbackFlow() {
       id: `winback:${newSubHash}:cs_wb_newsub`,
       kind: "winback",
       email: "new-sub@example.com",
-      payload: { code: "WB-SUB", lastOrderId: "cs_wb_newsub", lastPlacedAt: morning - 80 * DAY },
+      payload: {
+        code: "WB-SUB",
+        discount: "15% off",
+        lastOrderId: "cs_wb_newsub",
+        lastPlacedAt: morning - 80 * DAY
+      },
       sendAfter: morning
     },
     morning
@@ -7179,7 +7244,12 @@ async function testWinbackFlow() {
       id: `winback:${ksHash}:cs_wb_ks`,
       kind: "winback",
       email: "ks@example.com",
-      payload: { code: "WB-KS", lastOrderId: "cs_wb_ks", lastPlacedAt: morning - 80 * DAY },
+      payload: {
+        code: "WB-KS",
+        discount: "15% off",
+        lastOrderId: "cs_wb_ks",
+        lastPlacedAt: morning - 80 * DAY
+      },
       sendAfter: morning
     },
     morning
@@ -7202,6 +7272,10 @@ async function testWinbackFlow() {
     eq(calls.resend.length, 1, "Resend receives exactly 1 winback email");
     const sent = calls.resend[0].message;
     eq(sent.to, "lapsed@example.com", "winback email delivered to lapsed buyer");
+    assert(
+      String(sent.subject || "").includes("15% off"),
+      "sent winback subject states the coupon's discount"
+    );
     assert(
       sent.headers &&
         typeof sent.headers["List-Unsubscribe"] === "string" &&
