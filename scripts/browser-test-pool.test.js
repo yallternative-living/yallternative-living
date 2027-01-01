@@ -11,12 +11,17 @@
  */
 
 const assert = require("assert");
+const { EventEmitter } = require("events");
 const {
   resolvePoolConcurrency,
   runWorkerPool,
   createCheckRunner,
   createBufferedSuiteReporter
 } = require("./lib/browser-test-pool.js");
+const {
+  createBrowserErrorCollector,
+  wrapBrowserWithErrorCollector
+} = require("./lib/browser-error-collector.js");
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -347,6 +352,84 @@ async function run() {
     });
     assert.ok(out2.includes("fail-suite: 1 passed, 1 failed"));
     assert.ok(err2.includes("  ✗ second bad -- bad detail"));
+  });
+
+  await test("createCheckRunner records unconsumed collector errors before finish() and consumes them", async () => {
+    const out = [];
+    const err = [];
+    const exits = [];
+    const closeExitCodes = [];
+    const fakePage = new EventEmitter();
+    fakePage.url = () => "http://127.0.0.1:8080/shop.html";
+    const fakeBrowser = wrapBrowserWithErrorCollector(
+      {
+        async newPage() {
+          return fakePage;
+        },
+        async close() {}
+      },
+      {
+        stderr: () => {},
+        setExitCode: (code) => closeExitCodes.push(code)
+      }
+    );
+
+    const checkRunner = createCheckRunner("collector-suite", {
+      stdout: (l) => out.push(l),
+      stderr: (l) => err.push(l),
+      exit: (code) => exits.push(code),
+      browser: fakeBrowser
+    });
+
+    await fakeBrowser.newPage();
+    checkRunner.check("dom rendered", true);
+    fakePage.emit("pageerror", new Error("boom in pooled page"));
+    fakePage.emit("requestfailed", {
+      url: () => "http://127.0.0.1:8080/assets/js/main.js",
+      failure: () => ({ errorText: "net::ERR_FAILED" })
+    });
+
+    const ok = checkRunner.finish();
+    assert.strictEqual(ok, false);
+    assert.deepStrictEqual(exits, [1]);
+    assert.strictEqual(checkRunner.passed, 1);
+    assert.strictEqual(checkRunner.failed, 2);
+    assert.ok(err.some((l) => l.includes("boom in pooled page")));
+    assert.ok(err.some((l) => l.includes("/assets/js/main.js")));
+
+    // Errors were consumed by finish(), so closing the browser does not double-fail
+    await fakeBrowser.close();
+    assert.deepStrictEqual(closeExitCodes, []);
+  });
+
+  await test("createBufferedSuiteReporter recordBrowserErrors reports unconsumed errors cleanly", () => {
+    const out = [];
+    const err = [];
+    const collector = createBrowserErrorCollector();
+    const fakePage = new EventEmitter();
+    fakePage.url = () => "http://127.0.0.1:8080/cart.html";
+    collector.attachPage(fakePage);
+
+    const rep = createBufferedSuiteReporter({
+      stdout: (line) => out.push(line),
+      stderr: (line) => err.push(line),
+      errorCollector: collector
+    });
+
+    rep.check("drawer visible", true);
+    fakePage.emit("pageerror", new Error("uncaught drawer crash"));
+    fakePage.emit("requestfailed", {
+      url: () => "http://127.0.0.1:8080/assets/css/cart.css",
+      failure: () => ({ errorText: "net::ERR_FAILED" })
+    });
+
+    const recorded = rep.recordBrowserErrors();
+    assert.strictEqual(recorded.length, 2);
+    assert.strictEqual(rep.passed, 1);
+    assert.strictEqual(rep.failed, 2);
+    assert.strictEqual(collector.getErrors().length, 0);
+    assert.ok(err.some((l) => l.includes("uncaught drawer crash")));
+    assert.ok(err.some((l) => l.includes("/assets/css/cart.css")));
   });
 
   runner.finish();

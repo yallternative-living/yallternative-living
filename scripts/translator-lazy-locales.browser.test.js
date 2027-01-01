@@ -94,7 +94,11 @@ async function main() {
   const base = `http://127.0.0.1:${port}`;
   console.log(`\n=== Lazy per-locale dictionaries (${base}) ===\n`);
 
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [/\/assets\/js\/locales\/[a-z-]+\.js(?:$|\?)/]
+    }
+  });
 
   try {
     /* --------------------------------------------------------------

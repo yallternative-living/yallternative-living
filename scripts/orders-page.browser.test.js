@@ -444,7 +444,14 @@ async function main() {
   const base = `http://127.0.0.1:${server.address().port}`;
   console.log(`\n=== orders.html (${base}) ===\n`);
 
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [
+        /\/assets\/js\/orders-claim-drawer\.js(?:$|\?)/,
+        /\/assets\/js\/orders-gift-receipt\.js(?:$|\?)/
+      ]
+    }
+  });
 
   try {
     /* ------------------------------------------------------------ 1 + 2 */

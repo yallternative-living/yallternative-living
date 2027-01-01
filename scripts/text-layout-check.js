@@ -263,7 +263,12 @@ async function runTextLayout(opts = {}) {
   let renders = 0;
 
   try {
-    browser = await launchBrowser({ protocolTimeout: 120000 });
+    browser = await launchBrowser({
+      protocolTimeout: 120000,
+      errorGuard: {
+        ignoreFailedRequests: [/\/sw\.js(?:$|\?)/]
+      }
+    });
 
     if (pages.length && viewports.length) {
       pageSlots = await runWorkerPool(
@@ -386,7 +391,10 @@ async function runTextLayout(opts = {}) {
       );
     }
   } finally {
-    if (browser) await browser.close();
+    if (browser) {
+      runner.recordBrowserErrors(browser);
+      await browser.close();
+    }
     await new Promise((resolve) => server.close(resolve));
   }
 

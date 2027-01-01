@@ -2359,7 +2359,11 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await launchBrowser();
+    browser = await launchBrowser({
+      errorGuard: {
+        ignoreFailedRequests: [/\/sw\.js(?:$|\?)/]
+      }
+    });
 
     const NARROW = {
       name: "phone 320x568",
@@ -2532,7 +2536,10 @@ async function run() {
     // Emit §§10-11 in exact original order.
     for (const slot of emitAfter9) emitReport(results.get(slot));
   } finally {
-    if (browser) await browser.close();
+    if (browser) {
+      reporter.recordBrowserErrors(browser);
+      await browser.close();
+    }
     await new Promise((resolve) => server.close(resolve));
   }
 

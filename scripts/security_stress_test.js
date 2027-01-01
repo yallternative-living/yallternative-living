@@ -102,7 +102,11 @@ function readSiteCsp() {
     });
     console.log(`Started local static server on ${baseUrl}`);
 
-    browser = await launchBrowser();
+    browser = await launchBrowser({
+      errorGuard: {
+        ignoreFailedRequests: [/csp-control\.invalid/]
+      }
+    });
     const page = await browser.newPage();
 
     let consoleErrors = [];
@@ -303,7 +307,13 @@ function readSiteCsp() {
     console.error("Harness error:", err);
     passed = false;
   } finally {
-    if (browser) await browser.close();
+    if (browser) {
+      const browserErrors = browser.getErrors ? browser.getErrors() : [];
+      if (browserErrors.length > 0) {
+        passed = false;
+      }
+      await browser.close();
+    }
     if (server) {
       await new Promise((resolve) => server.close(resolve));
     }

@@ -816,6 +816,6 @@ const { startStaticServer } = require("./serve.js");
       await new Promise((resolve) => localServer.close(resolve));
       console.log("Closed static server.");
     }
-    process.exit(exitCode);
+    process.exit(exitCode || process.exitCode || 0);
   }
 })();

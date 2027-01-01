@@ -14,13 +14,16 @@
 "use strict";
 
 const assert = require("assert");
+const { EventEmitter } = require("events");
 const fs = require("fs");
 const path = require("path");
 const {
   DEFAULT_PUPPETEER_ARGS,
   buildPuppeteerLaunchOptions,
   resolvePlaywrightChromiumPath,
-  launchBrowser
+  launchBrowser,
+  isSameOriginStaticAssetUrl,
+  createBrowserErrorCollector
 } = require("./lib/puppeteer-launch.js");
 
 let passed = 0;
@@ -260,7 +263,288 @@ test("puppeteer-launch.js requires puppeteer-core lazily and no script requires 
   );
 });
 
-console.log(`\npuppeteer-launch.test.js: ${passed} passed, ${failed} failed`);
-if (failed > 0) {
-  process.exit(1);
+test("buildPuppeteerLaunchOptions strips errorGuard so it is not forwarded to puppeteer.launch", () => {
+  const opts = buildPuppeteerLaunchOptions(
+    {
+      extraArgs: ["--disable-gpu"],
+      errorGuard: { ignoreFailedRequests: [/\/sw\.js$/] }
+    },
+    {}
+  );
+  assert.strictEqual(Object.hasOwn(opts, "errorGuard"), false);
+  assert.ok(opts.args.includes("--disable-gpu"));
+});
+
+test("isSameOriginStaticAssetUrl matches loopback static assets and ignores third-party and API URLs", () => {
+  assert.strictEqual(
+    isSameOriginStaticAssetUrl("http://127.0.0.1:8080/assets/js/main.js?v=2.0"),
+    true
+  );
+  assert.strictEqual(
+    isSameOriginStaticAssetUrl("http://localhost:3000/assets/css/styles.css"),
+    true
+  );
+  assert.strictEqual(isSameOriginStaticAssetUrl("http://127.0.0.1:8080/sw.js"), true);
+  assert.strictEqual(isSameOriginStaticAssetUrl("http://127.0.0.1:8080/fonts/custom.woff2"), true);
+  assert.strictEqual(isSameOriginStaticAssetUrl("http://localhost:8080/logo.webp"), true);
+
+  assert.strictEqual(isSameOriginStaticAssetUrl("https://feeds.behold.so/abc.json"), false);
+  assert.strictEqual(
+    isSameOriginStaticAssetUrl("https://unpkg.com/@sveltia/cms/dist/sveltia-cms.js"),
+    false
+  );
+  assert.strictEqual(isSameOriginStaticAssetUrl("https://csp-control.invalid/blocked.js"), false);
+  assert.strictEqual(isSameOriginStaticAssetUrl("http://127.0.0.1:8080/api/checkout"), false);
+  assert.strictEqual(isSameOriginStaticAssetUrl("data:image/png;base64,AAAA"), false);
+  assert.strictEqual(isSameOriginStaticAssetUrl("not-a-url"), false);
+});
+
+function createFakePage(pageUrl = "http://127.0.0.1:8080/shop.html") {
+  const emitter = new EventEmitter();
+  emitter.url = () => pageUrl;
+  return emitter;
 }
+
+function createFakeRequest(url, errorText = "net::ERR_FAILED", extra = {}) {
+  return {
+    url: () => url,
+    failure: () => (errorText ? { errorText } : null),
+    method: () => extra.method || "GET",
+    resourceType: () => extra.resourceType || "script"
+  };
+}
+
+function createFakeBrowser() {
+  const pages = [];
+  const contexts = [];
+  let closed = false;
+  return {
+    pages,
+    contexts,
+    get closed() {
+      return closed;
+    },
+    async newPage() {
+      const p = createFakePage("http://127.0.0.1:8080/index.html");
+      pages.push(p);
+      return p;
+    },
+    async createBrowserContext() {
+      const ctxPages = [];
+      const ctx = {
+        pages: ctxPages,
+        async newPage() {
+          const p = createFakePage("http://127.0.0.1:8080/shop.html");
+          ctxPages.push(p);
+          return p;
+        }
+      };
+      contexts.push(ctx);
+      return ctx;
+    },
+    async close() {
+      closed = true;
+    }
+  };
+}
+
+async function testAsync(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  ✗ ${name} -- ${err.message}`);
+  }
+}
+
+async function runAsyncTests() {
+  await testAsync(
+    "launchBrowser wraps newPage() and createBrowserContext().newPage(), collects pageerror and same-origin static requestfailed, and fails on close()",
+    async () => {
+      const fakeBrowser = createFakeBrowser();
+      const stderrLines = [];
+      const exitCodes = [];
+
+      const browser = await launchBrowser(
+        { executablePath: "/fake/chrome" },
+        {
+          puppeteer: {
+            async launch() {
+              return fakeBrowser;
+            }
+          },
+          stderr: (line) => stderrLines.push(line),
+          setExitCode: (code) => exitCodes.push(code)
+        }
+      );
+
+      const page1 = await browser.newPage();
+      const ctx = await browser.createBrowserContext();
+      const page2 = await ctx.newPage();
+
+      // Ignored third-party and API failures
+      page1.emit(
+        "requestfailed",
+        createFakeRequest("https://feeds.behold.so/feed.json", "net::ERR_BLOCKED_BY_CLIENT")
+      );
+      page1.emit(
+        "requestfailed",
+        createFakeRequest("https://csp-control.invalid/blocked.js", "net::ERR_BLOCKED_BY_CLIENT")
+      );
+      page1.emit(
+        "requestfailed",
+        createFakeRequest("http://127.0.0.1:8080/api/checkout", "net::ERR_FAILED")
+      );
+      page1.emit(
+        "requestfailed",
+        createFakeRequest("http://127.0.0.1:8080/assets/img/hero.jpg", "net::ERR_ABORTED")
+      );
+      assert.strictEqual(browser.getErrors().length, 0);
+
+      // Collected errors across both direct page and isolated context page
+      page1.emit("pageerror", new Error("Uncaught TypeError: boom"));
+      page2.emit(
+        "requestfailed",
+        createFakeRequest("http://127.0.0.1:8080/assets/js/cart-drawer.js", "net::ERR_FAILED")
+      );
+
+      const collected = browser.getErrors();
+      assert.strictEqual(collected.length, 2);
+      assert.strictEqual(collected[0].type, "pageerror");
+      assert.ok(collected[0].message.includes("Uncaught TypeError: boom"));
+      assert.strictEqual(collected[1].type, "requestfailed");
+      assert.strictEqual(collected[1].url, "http://127.0.0.1:8080/assets/js/cart-drawer.js");
+
+      // Closing browser reports unconsumed errors to stderr and sets exit code 1
+      await browser.close().catch(() => {});
+      assert.strictEqual(fakeBrowser.closed, true);
+      assert.deepStrictEqual(exitCodes, [1]);
+      assert.ok(stderrLines.some((l) => l.includes("Uncaught TypeError: boom")));
+      assert.ok(stderrLines.some((l) => l.includes("/assets/js/cart-drawer.js")));
+      assert.strictEqual(browser.getErrors().length, 0);
+    }
+  );
+
+  await testAsync(
+    "launchBrowser errorGuard ignorePageErrors and ignoreFailedRequests suppress only matching failures",
+    async () => {
+      const fakeBrowser = createFakeBrowser();
+      const stderrLines = [];
+      const exitCodes = [];
+
+      const browser = await launchBrowser(
+        {
+          executablePath: "/fake/chrome",
+          errorGuard: {
+            ignorePageErrors: [/expected synthetic crash/],
+            ignoreFailedRequests: [
+              /\/assets\/js\/cart-checkout\.js(?:$|\?)/,
+              (entry) => entry.url.endsWith("/sw.js")
+            ]
+          }
+        },
+        {
+          puppeteer: {
+            async launch() {
+              return fakeBrowser;
+            }
+          },
+          stderr: (line) => stderrLines.push(line),
+          setExitCode: (code) => exitCodes.push(code)
+        }
+      );
+
+      const page = await browser.newPage();
+      page.emit("pageerror", new Error("expected synthetic crash"));
+      page.emit(
+        "requestfailed",
+        createFakeRequest("http://127.0.0.1:8080/assets/js/cart-checkout.js?v=2.0")
+      );
+      page.emit(
+        "requestfailed",
+        createFakeRequest("http://127.0.0.1:8080/sw.js", "net::ERR_BLOCKED_BY_CLIENT")
+      );
+      assert.strictEqual(browser.getErrors().length, 0);
+
+      // Unexpected error still gets collected
+      page.emit("pageerror", new Error("unexpected real crash"));
+      assert.strictEqual(browser.getErrors().length, 1);
+      assert.strictEqual(browser.getErrors()[0].message, "unexpected real crash");
+
+      // Explicit consume() drains errors so close() does not fail
+      const drained = browser.consume();
+      assert.strictEqual(drained.length, 1);
+      assert.strictEqual(browser.getErrors().length, 0);
+
+      await browser.close();
+      assert.deepStrictEqual(exitCodes, []);
+      assert.deepStrictEqual(stderrLines, []);
+    }
+  );
+
+  await testAsync(
+    "launchBrowser honors errorGuard.enabled: false and errorGuard.failOnClose: false",
+    async () => {
+      const disabledBrowser = createFakeBrowser();
+      const exitCodes1 = [];
+      const b1 = await launchBrowser(
+        { executablePath: "/fake/chrome", errorGuard: { enabled: false } },
+        {
+          puppeteer: {
+            async launch() {
+              return disabledBrowser;
+            }
+          },
+          stderr: () => {},
+          setExitCode: (code) => exitCodes1.push(code)
+        }
+      );
+      const p1 = await b1.newPage();
+      p1.emit("pageerror", new Error("ignored when disabled"));
+      assert.strictEqual(b1.getErrors().length, 0);
+      await b1.close();
+      assert.deepStrictEqual(exitCodes1, []);
+
+      const noFailBrowser = createFakeBrowser();
+      const exitCodes2 = [];
+      const b2 = await launchBrowser(
+        { executablePath: "/fake/chrome", errorGuard: { failOnClose: false } },
+        {
+          puppeteer: {
+            async launch() {
+              return noFailBrowser;
+            }
+          },
+          stderr: () => {},
+          setExitCode: (code) => exitCodes2.push(code)
+        }
+      );
+      const p2 = await b2.newPage();
+      p2.emit("pageerror", new Error("recorded without failing close"));
+      assert.strictEqual(b2.getErrors().length, 1);
+      await b2.close();
+      assert.deepStrictEqual(exitCodes2, []);
+    }
+  );
+
+  await testAsync("createBrowserErrorCollector attachPage is idempotent on the same page", () => {
+    const collector = createBrowserErrorCollector();
+    const page = createFakePage();
+    collector.attachPage(page);
+    collector.attachPage(page);
+    page.emit("pageerror", new Error("once only"));
+    assert.strictEqual(collector.getErrors().length, 1);
+  });
+
+  console.log(`\npuppeteer-launch.test.js: ${passed} passed, ${failed} failed`);
+  if (failed > 0) {
+    process.exit(1);
+  }
+}
+
+runAsyncTests().catch((err) => {
+  console.error("FATAL ERROR IN puppeteer-launch.test.js:", err);
+  process.exit(1);
+});
