@@ -1560,5 +1560,211 @@ withPdpEnv(
   );
 })();
 
+/* ==========================================================================
+   11. Sold-out PDP scent-matched alternatives (ranking, live stock, siblings)
+   ========================================================================== */
+(function testSoldOutAlternatives() {
+  const scentAlts = require("../assets/js/scent-alternatives.js");
+
+  const soldOutDeo = {
+    id: "fx-deo",
+    name: "Fixture Cream Deodorant",
+    category: "body",
+    price: 15,
+    stock: 0,
+    inStock: true,
+    image: "assets/img/fx-deo.jpg",
+    scent: "Herbal & Woodsy",
+    scentProfile: { top: "Bright Orange", heart: "Lavender, Tea Tree", base: "Cedarwood" }
+  };
+  const matchSameCatAndScent = {
+    id: "fx-spray",
+    name: "Fixture Bug Spray",
+    category: "body",
+    price: 12,
+    stock: 10,
+    inStock: true,
+    image: "assets/img/fx-spray.jpg",
+    scent: "Herbal & Woodsy",
+    scentProfile: { top: "Lemongrass", heart: "Rosemary", base: "Tea Tree, Lavender" }
+  };
+  const matchScentBestseller = {
+    id: "fx-salve",
+    name: "Fixture Frankincense Salve",
+    category: "salves",
+    price: 20,
+    stock: 5,
+    inStock: true,
+    bestseller: true,
+    image: "assets/img/fx-salve.jpg",
+    scent: "Herbal & Woodsy",
+    scentProfile: { top: "Lavender", heart: "Tea Tree", base: "Frankincense" },
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2 oz", priceDelta: 0 },
+        { label: "1 oz", priceDelta: -6 }
+      ]
+    }
+  };
+  const matchScentSoak = {
+    id: "fx-soak",
+    name: "Fixture Backroad Soak",
+    category: "soaks",
+    price: 10,
+    stock: 8,
+    inStock: true,
+    image: "assets/img/fx-soak.jpg",
+    scent: "Herbal & Woodsy",
+    scentProfile: { top: "Peppermint", heart: "Lavender", base: "Cedarwood" }
+  };
+  const excludedComingSoon = {
+    id: "fx-soon",
+    name: "Fixture Coming Soon",
+    category: "body",
+    price: 14,
+    stock: 10,
+    comingSoon: true,
+    inStock: true,
+    scent: "Herbal & Woodsy",
+    scentProfile: { top: "Bright Orange", heart: "Lavender, Tea Tree", base: "Cedarwood" }
+  };
+  const excludedSoldOut = {
+    id: "fx-zero",
+    name: "Fixture Sold Out",
+    category: "body",
+    price: 14,
+    stock: 0,
+    inStock: true,
+    scent: "Herbal & Woodsy"
+  };
+
+  const ranked = scentAlts.findInStockAlternatives(soldOutDeo, [
+    soldOutDeo,
+    excludedComingSoon,
+    excludedSoldOut,
+    matchScentSoak,
+    matchScentBestseller,
+    matchSameCatAndScent
+  ]);
+  eq(
+    ranked.map((p) => p.id),
+    ["fx-spray", "fx-salve", "fx-soak"],
+    "ranks exact scent + category + note overlap first and excludes comingSoon/sold-out/self"
+  );
+  eq(
+    scentAlts.formatPriceRange(matchScentBestseller),
+    "$14\u2013$20",
+    "formats multi-variant price range cleanly"
+  );
+
+  // Empty-match hiding when product lacks scent/scentProfile and has no buyable category peers
+  const noScentOrphan = {
+    id: "fx-orphan",
+    name: "Fixture Orphan Item",
+    category: "novelty",
+    price: 10,
+    stock: 0,
+    inStock: true
+  };
+  eq(
+    scentAlts.findInStockAlternatives(noScentOrphan, [noScentOrphan, matchSameCatAndScent]),
+    [],
+    "returns empty array when product lacks scent/scentProfile and has no buyable category match"
+  );
+
+  // Live zero-stock swap mounts #pdpAlternativesShelf; live restock removes it
+  const liveProd = Object.assign({}, soldOutDeo, { stock: 0 });
+  withPdpEnv(
+    {
+      products: [liveProd, matchSameCatAndScent, matchScentBestseller, matchScentSoak],
+      html: `
+        <div class="pdp-details">
+          <div class="pdp-actions">
+            <button type="button" id="pdpAddToCart" class="btn pdp-cta-btn yl-add-item" data-item-id="fx-deo">Add to Cart</button>
+            <button type="button" id="pdpBuyNow" class="btn pdp-buy-now-btn" data-item-id="fx-deo">Buy Now</button>
+          </div>
+        </div>`
+    },
+    ({ doc, engine }) => {
+      engine.applyLiveStockToPdp(liveProd);
+      const shelf = doc.getElementById("pdpAlternativesShelf");
+      assert(!!shelf, "live zero-stock mounts #pdpAlternativesShelf");
+      const links = [...shelf.querySelectorAll("a.pdp-alt-row")].map((a) =>
+        a.getAttribute("data-alt-id")
+      );
+      eq(
+        links,
+        ["fx-spray", "fx-salve", "fx-soak"],
+        "mounted shelf renders ranked in-stock alternatives"
+      );
+
+      // Simulate live restock returning stock > 0
+      liveProd.stock = 4;
+      doc.querySelector(".pdp-actions").innerHTML =
+        '<button type="button" class="btn pdp-cta-btn yl-notify-toggle" data-notify-for="fx-deo">Notify</button>';
+      engine.applyLiveStockToPdp(liveProd);
+      eq(
+        doc.getElementById("pdpAlternativesShelf"),
+        null,
+        "live restock above zero removes #pdpAlternativesShelf"
+      );
+    }
+  );
+
+  // Variant sellout highlights in-stock sibling sizes first and clicking selects that radio
+  const multiSize = {
+    id: "fx-salve-multi",
+    name: "Fixture Multi Salve",
+    category: "salves",
+    price: 20,
+    stock: 4,
+    inStock: true,
+    scent: "Herbal & Woodsy",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "1 oz", priceDelta: -6, soldOut: false },
+        { label: "2 oz", priceDelta: 0, soldOut: true }
+      ]
+    }
+  };
+  withPdpEnv(
+    {
+      products: [multiSize, matchSameCatAndScent],
+      html: `
+        <div class="pdp-details">
+          <fieldset class="pdp-variant-group">
+            <input type="radio" name="pdpVariant" value="1 oz">
+            <input type="radio" name="pdpVariant" value="2 oz" data-sold-out="true" checked>
+          </fieldset>
+          <div class="pdp-actions">
+            <button type="button" id="pdpAddToCart" class="btn pdp-cta-btn yl-add-item" data-item-id="fx-salve-multi">Add to Cart</button>
+          </div>
+        </div>`
+    },
+    ({ doc, engine }) => {
+      let changedTo = "";
+      doc.querySelector('input[value="1 oz"]').addEventListener("change", (e) => {
+        changedTo = e.target.value;
+      });
+      engine.syncPdpVariantActions("2 oz", true);
+      const shelf = doc.getElementById("pdpAlternativesShelf");
+      assert(!!shelf, "sold-out variant mounts #pdpAlternativesShelf");
+      const sibBtn = shelf.querySelector('.pdp-alt-sibling-btn[data-select-variant="1 oz"]');
+      assert(!!sibBtn, "highlights buyable sibling variant '1 oz' first");
+      sibBtn.click();
+      eq(changedTo, "1 oz", "clicking sibling variant button selects that radio option");
+
+      engine.syncPdpVariantActions("1 oz", false);
+      eq(
+        doc.getElementById("pdpAlternativesShelf"),
+        null,
+        "switching to in-stock variant removes #pdpAlternativesShelf"
+      );
+    }
+  );
+})();
+
 console.log(`\nResults: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -232,8 +232,8 @@
      0-10    in-flow decoration (card badges, gallery dots,
              carousel arrows, lightbox chrome)
      90-99   viewport-pinned page chrome that any overlay must
-             be able to cover: .pdp-sticky-bar (90), mobile
-             .nav-links drawer (99)
+             be able to cover: .yl-welcome-pill (88), .yl-promo-banner (89),
+             .pdp-sticky-bar (90), mobile .nav-links drawer (99)
      100-199 header band: .site-header (100),
              .announcement-bar (101), .wish-backdrop (198),
              .wish-drawer (199)
@@ -1995,13 +1995,37 @@ section {
 /* Real per-product Etsy review data (see products-data.js/apply-etsy-
    snapshot.js) -- only rendered for products that actually have >=1 real
    review, so this never appears next to an empty/fabricated rating. */
+.card-rating-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: -2px 0 0;
+}
+
 .card-rating {
   display: flex;
   align-items: center;
   gap: 1px;
   font-size: 0.85rem;
   color: var(--whiskey);
-  margin: -4px 0 0;
+  margin: 0;
+}
+
+.card-intensity-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.42);
+  background: oklch(from var(--whiskey) l c h / 0.14);
+  color: var(--whiskey);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 /* Only ever rendered when Savanna has set a real p.stock number -- see
@@ -2499,10 +2523,18 @@ section {
     & .card-title-link::after {
       content: none;
     }
+    & .card-rating-row {
+      margin: 0;
+      gap: 4px 6px;
+    }
     & .card-rating {
       flex-wrap: wrap;
       margin: 0;
       font-size: 0.75rem;
+    }
+    & .card-intensity-badge {
+      padding: 2px 7px;
+      font-size: var(--font-size-micro);
     }
     & .card-rating > span:first-child {
       --ss: 0.78rem;
@@ -4063,7 +4095,7 @@ hr.rule {
     & .announcement-sep {
       display: none;
     }
-    & .announcement-segment {
+    & .announcement-segment:not(.announcement-segment-welcome) {
       display: inline;
     }
   }
@@ -4166,6 +4198,158 @@ hr.rule {
   &:hover,
   &:focus-visible {
     text-decoration: underline;
+  }
+}
+
+.announcement-welcome-wrap {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 1100px) {
+  .announcement-welcome-wrap {
+    display: none;
+  }
+}
+
+.announcement-welcome-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 24px;
+  margin-block: -5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-body);
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    opacity 0.2s ease,
+    transform 0.15s ease;
+}
+
+.announcement-welcome-btn:hover {
+  opacity: 0.88;
+}
+
+.announcement-welcome-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* ── Floating Welcome 10% Off Teaser Pill ─────────────── */
+.yl-welcome-pill {
+  position: fixed;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 20px;
+  z-index: 88;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--touch-target-gap, 8px);
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  box-shadow: var(--shadow);
+}
+
+.yl-welcome-pill-trigger {
+  background: transparent;
+  border: 0;
+  color: var(--whiskey);
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 0 8px;
+  min-height: var(--touch-target-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.yl-welcome-pill-trigger:hover {
+  color: var(--paper);
+}
+
+.yl-welcome-pill-dismiss {
+  background: transparent;
+  border: 0;
+  color: var(--paper-dim);
+  font-size: 1.25rem;
+  line-height: 1;
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.yl-welcome-pill-dismiss:hover {
+  color: var(--whiskey);
+  background: var(--ink-3);
+}
+
+.yl-welcome-pill-trigger:focus-visible,
+.yl-welcome-pill-dismiss:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+
+body:has(.pdp-sticky-bar.is-visible) .yl-welcome-pill {
+  transform: translateY(-72px);
+}
+
+body:has(.yl-cart-drawer:popover-open) .yl-welcome-pill,
+body:has(.yl-cart-drawer[data-open="true"]) .yl-welcome-pill,
+body:has(.wish-drawer.open) .yl-welcome-pill,
+body:has(.nav-links.open) .yl-welcome-pill,
+body:has(dialog.shop-filter-sheet[open]) .yl-welcome-pill,
+body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-welcome-pill,
+body:has(.yl-promo-banner) .yl-welcome-pill {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (min-height: 501px) {
+  body:has(.yl-welcome-pill) {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-height: 500px) {
+  .yl-welcome-pill {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .yl-welcome-pill {
+    left: 12px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media print {
+  .yl-welcome-pill {
+    display: none !important;
   }
 }
 
@@ -5164,6 +5348,9 @@ html {
 }
 html:has(.announcement-bar) {
   --sticky-top-offset: calc(var(--announcement-h) + 96px);
+}
+html:has(.yl-welcome-pill) {
+  --sticky-bottom-offset: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 html:has(.yl-compare-bar:not([hidden])) {
   --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));

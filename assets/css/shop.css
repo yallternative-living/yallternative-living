@@ -194,7 +194,8 @@
   max-width: 100%;
 }
 
-.concern-pill {
+.concern-pill,
+.intensity-pill {
   position: relative;
   border: 1px solid var(--control-border);
   background: var(--ink-2);
@@ -312,7 +313,8 @@
 }
 
 /* =============== FILTER DRAWER + ACTIVE CHIPS (shop page) =============== */
-.shop-mobile-bar {
+.shop-mobile-bar,
+.shop-intensity-bar {
   display: none;
 }
 
@@ -580,8 +582,15 @@ dialog.shop-filter-sheet[open]::backdrop {
     }
   }
   .shop-sheet-group-category,
+  .shop-sheet-group-intensity,
   .shop-sheet-group-sort {
     display: none;
+  }
+  .shop-intensity-bar {
+    display: flex;
+    margin: -4px 0 14px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hide);
   }
 }
 .shop-sheet-label {
@@ -606,7 +615,8 @@ dialog.shop-filter-sheet[open]::backdrop {
 }
 @media (max-width: 1024px), (pointer: coarse) {
   .shop-sheet-group .filter-pill,
-  .shop-sheet-group .concern-pill {
+  .shop-sheet-group .concern-pill,
+  .intensity-pill {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;

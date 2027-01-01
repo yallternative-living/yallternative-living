@@ -3742,6 +3742,7 @@
         slug === "content" ||
         slug === "quiz" ||
         slug === "reviews" ||
+        slug === "wholesale" ||
         slug === "socialFeed"
       ) {
         return slug;
@@ -3753,6 +3754,7 @@
       collection === "content" ||
       collection === "quiz" ||
       collection === "reviews" ||
+      collection === "wholesale" ||
       collection === "socialFeed"
     ) {
       return collection;
@@ -3777,6 +3779,7 @@
     reviews: "assets/data/site-reviews.json",
     content: "assets/data/content.json",
     quiz: "assets/data/quiz.json",
+    wholesale: "assets/data/wholesale.json",
     socialFeed: "assets/data/social-feed.json"
   };
 
@@ -3790,6 +3793,7 @@
       reviews: null,
       content: null,
       quiz: null,
+      wholesale: null,
       socialFeed: null
     };
   }
@@ -4285,6 +4289,7 @@
           else if (entry.kind === "reviews") nextOverlay.reviews = entry.data;
           else if (entry.kind === "content") nextOverlay.content = entry.data;
           else if (entry.kind === "quiz") nextOverlay.quiz = entry.data;
+          else if (entry.kind === "wholesale") nextOverlay.wholesale = entry.data;
           else if (entry.kind === "socialFeed") nextOverlay.socialFeed = entry.data;
         }
       }
@@ -4370,6 +4375,8 @@
       sessionValidationOverlay.content = plainData;
     } else if (target === "quiz") {
       sessionValidationOverlay.quiz = plainData;
+    } else if (target === "wholesale") {
+      sessionValidationOverlay.wholesale = plainData;
     } else if (target === "socialFeed") {
       sessionValidationOverlay.socialFeed = plainData;
     } else {
