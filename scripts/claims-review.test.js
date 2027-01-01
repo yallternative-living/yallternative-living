@@ -1267,6 +1267,131 @@ const emailPins = (async function () {
 }
 
 // ---------------------------------------------------------------------------
+// 11b. Wholesale singleton coverage & workflow trigger alignment.
+// ---------------------------------------------------------------------------
+{
+  const wholesaleSource = tool.FILE_SOURCES.filter(function (s) {
+    return s.file === "assets/data/wholesale.json";
+  })[0];
+  assert(wholesaleSource, "FILE_SOURCES includes assets/data/wholesale.json");
+
+  if (wholesaleSource) {
+    const liveWholesale = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/wholesale.json"), "utf8")
+    );
+    const extracted = tool.extractStrings(
+      liveWholesale,
+      wholesaleSource.fields,
+      "assets/data/wholesale.json"
+    );
+
+    assert(extracted.has("heroTitle"), "wholesale extractStrings captures heroTitle");
+    assert(extracted.has("heroIntro"), "wholesale extractStrings captures heroIntro");
+    assert(extracted.has("shippingTerms"), "wholesale extractStrings captures shippingTerms");
+    assert(
+      extracted.has("marginTiers[0].margin"),
+      "wholesale extractStrings captures marginTiers[].margin"
+    );
+    assert(
+      extracted.has("featuredProducts[frankincense-salve].casePack"),
+      "wholesale extractStrings captures featuredProducts[].casePack"
+    );
+    assert(extracted.has("formIntro"), "wholesale extractStrings captures formIntro");
+    assert(extracted.has("supportIntro"), "wholesale extractStrings captures supportIntro");
+    assert(!extracted.has("wholesaleEmail"), "wholesale extractStrings excludes wholesaleEmail");
+    assert(
+      !extracted.has("featuredProducts[frankincense-salve].id"),
+      "wholesale extractStrings excludes featuredProducts[].id"
+    );
+
+    // Even if non-copy identifier fields are given prose-like values, patterns must exclude them.
+    const withIdentifierProse = structuredClone(liveWholesale);
+    withIdentifierProse.wholesaleEmail = "heals eczema fast";
+    withIdentifierProse.featuredProducts[0].id = "cures-insomnia-tonight";
+    const extractedIdentifierCheck = tool.extractStrings(
+      withIdentifierProse,
+      wholesaleSource.fields,
+      "assets/data/wholesale.json"
+    );
+    assert(
+      !extractedIdentifierCheck.has("wholesaleEmail"),
+      "wholesaleEmail pattern is excluded even for prose-like values"
+    );
+    assert(
+      !extractedIdentifierCheck.has("featuredProducts[cures-insomnia-tonight].id"),
+      "featuredProducts[].id pattern is excluded even for prose-like values"
+    );
+
+    // Editing wholesale copy is detected by changedStrings() and flagged if it introduces a claim.
+    const editedWholesale = structuredClone(liveWholesale);
+    editedWholesale.heroIntro = "Small-batch salves that heal eczema for your boutique customers.";
+    const wholesaleChanges = tool.changedStrings(
+      extracted,
+      tool.extractStrings(editedWholesale, wholesaleSource.fields, "assets/data/wholesale.json")
+    );
+    assertEqual(
+      wholesaleChanges.length,
+      1,
+      "editing wholesale heroIntro yields exactly one changed string"
+    );
+    assertEqual(wholesaleChanges[0].key, "heroIntro", "changed wholesale key is heroIntro");
+    assertEqual(wholesaleChanges[0].change, "edited", "changed wholesale entry is marked edited");
+    const editedScan = tool.deterministicFindings(wholesaleChanges, TABLE, LIVE_ALLOWLIST);
+    assert(
+      editedScan.findings.length > 0,
+      "a drug claim edited into wholesale copy produces a deterministic finding"
+    );
+
+    // Current shipped wholesale.json must have zero deterministic findings.
+    const liveWholesaleEntries = Array.from(extracted.values()).map(function (entry) {
+      return Object.assign({ change: "added", previous: null }, entry);
+    });
+    const liveWholesaleScan = tool.deterministicFindings(
+      liveWholesaleEntries,
+      TABLE,
+      LIVE_ALLOWLIST
+    );
+    assertEqual(
+      liveWholesaleScan.findings.length,
+      0,
+      "live assets/data/wholesale.json produces zero deterministic claims findings"
+    );
+  }
+
+  // Keep FILE_SOURCES + JOURNAL_SOURCE aligned with claims-review.yml and cms-publish.yml.
+  const claimsWf = yaml.load(
+    fs.readFileSync(path.join(ROOT, ".github/workflows/claims-review.yml"), "utf8")
+  );
+  const claimsPaths = (claimsWf && claimsWf.on && claimsWf.on.push && claimsWf.on.push.paths) || [];
+  const cmsPublishSrc = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/cms-publish.yml"),
+    "utf8"
+  );
+  const copyDiffMatch = cmsPublishSrc.match(/COPY_DIFF=\$\(git diff[\s\S]*?\)/);
+  assert(copyDiffMatch, "cms-publish.yml defines COPY_DIFF");
+  const copyDiffBlock = copyDiffMatch ? copyDiffMatch[0] : "";
+
+  tool.FILE_SOURCES.forEach(function (source) {
+    assert(
+      claimsPaths.indexOf(source.file) !== -1,
+      "claims-review.yml on.push.paths includes " + source.file
+    );
+    assert(
+      copyDiffBlock.indexOf(source.file) !== -1,
+      "cms-publish.yml COPY_DIFF includes " + source.file
+    );
+  });
+  assert(
+    claimsPaths.indexOf(tool.JOURNAL_SOURCE.dir + "/**") !== -1,
+    "claims-review.yml on.push.paths includes " + tool.JOURNAL_SOURCE.dir + "/**"
+  );
+  assert(
+    copyDiffBlock.indexOf(tool.JOURNAL_SOURCE.dir) !== -1,
+    "cms-publish.yml COPY_DIFF includes " + tool.JOURNAL_SOURCE.dir
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 12. Against the shipped catalogue: the live copy the review flagged.
 // ---------------------------------------------------------------------------
 {

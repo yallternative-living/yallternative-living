@@ -1867,7 +1867,8 @@ const CMS_DATA_FILES = new Set([
   "assets/data/products.json",
   "assets/data/quiz.json",
   "assets/data/site-reviews.json",
-  "assets/data/social-feed.json"
+  "assets/data/social-feed.json",
+  "assets/data/wholesale.json"
 ]);
 
 function isCmsDataSource(relPath) {
