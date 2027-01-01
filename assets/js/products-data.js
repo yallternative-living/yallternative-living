@@ -48,11 +48,13 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "2 oz",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "usageDuration": "~45–60 daily uses · ~2 months"
           },
           {
             "label": "1 oz",
-            "priceDelta": -6
+            "priceDelta": -6,
+            "usageDuration": "~20–30 daily uses · ~1 month"
           }
         ]
       },
@@ -108,12 +110,14 @@ window.YL_PRODUCTS = {
           {
             "label": "10 oz",
             "priceDelta": 0,
-            "image": "assets/img/backroad-soak.jpg"
+            "image": "assets/img/backroad-soak.jpg",
+            "usageDuration": "~2–3 baths"
           },
           {
             "label": "24 oz",
             "priceDelta": 8,
-            "image": "assets/img/backroad-soak-alt2.jpg"
+            "image": "assets/img/backroad-soak-alt2.jpg",
+            "usageDuration": "~5–6 baths"
           }
         ]
       },
@@ -178,7 +182,36 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "inStock": true
+      "inStock": true,
+      "sizeChart": {
+        "fitNote": "Relaxed racerback triblend fit — breathable drape; true to size with comfortable armhole room.",
+        "rows": [
+          {
+            "size": "S",
+            "chest": "33–35 in",
+            "length": "27 in",
+            "notes": "17 in flat chest width"
+          },
+          {
+            "size": "M",
+            "chest": "36–38 in",
+            "length": "27.5 in",
+            "notes": "18.5 in flat chest width"
+          },
+          {
+            "size": "L",
+            "chest": "39–42 in",
+            "length": "28.5 in",
+            "notes": "20 in flat chest width"
+          },
+          {
+            "size": "1X",
+            "chest": "43–46 in",
+            "length": "29.5 in",
+            "notes": "22 in flat chest width"
+          }
+        ]
+      }
     },
     {
       "id": "unisex-tshirt",
@@ -227,7 +260,36 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "inStock": true
+      "inStock": true,
+      "sizeChart": {
+        "fitNote": "Unisex relaxed fit in 100% ring-spun cotton — true to size; size up for an oversized drape.",
+        "rows": [
+          {
+            "size": "S",
+            "chest": "34–37 in",
+            "length": "28 in",
+            "notes": "18 in flat chest width"
+          },
+          {
+            "size": "M",
+            "chest": "38–41 in",
+            "length": "29 in",
+            "notes": "20 in flat chest width"
+          },
+          {
+            "size": "L",
+            "chest": "42–45 in",
+            "length": "30 in",
+            "notes": "22 in flat chest width"
+          },
+          {
+            "size": "XL",
+            "chest": "46–49 in",
+            "length": "31 in",
+            "notes": "24 in flat chest width"
+          }
+        ]
+      }
     },
     {
       "id": "miracle-balm",
@@ -264,6 +326,7 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "inStock": true,
+      "usageDuration": "~60–90 daily dabs · ~2–3 months",
       "intensity": "Unscented"
     },
     {
@@ -307,6 +370,7 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "sore-muscles"
       ],
+      "usageDuration": "~45–60 nightly uses · ~2 months",
       "intensity": "Medium"
     },
     {
@@ -343,6 +407,7 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
+      "usageDuration": "~45–60 daily uses · ~2 months",
       "intensity": "Strong"
     },
     {
@@ -383,6 +448,7 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "inStock": true,
+      "usageDuration": "~60–75 daily uses · ~2–3 months",
       "intensity": "Medium"
     },
     {
@@ -448,6 +514,7 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "inStock": true,
+      "usageDuration": "~60–90 applications · ~2–3 months",
       "intensity": "Medium"
     },
     {
@@ -487,11 +554,13 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "4 oz",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "usageDuration": "~25–35 full-body uses · ~1 month"
           },
           {
             "label": "8 oz",
-            "priceDelta": 5
+            "priceDelta": 5,
+            "usageDuration": "~50–70 full-body uses · ~2 months"
           }
         ]
       },
@@ -557,6 +626,7 @@ window.YL_PRODUCTS = {
         "sore-muscles"
       ],
       "inStock": true,
+      "usageDuration": "~20–30 hand washes · ~1–2 months",
       "intensity": "Strong"
     },
     {
@@ -591,11 +661,13 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "10 oz",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "usageDuration": "~2–3 baths"
           },
           {
             "label": "24 oz",
-            "priceDelta": 8
+            "priceDelta": 8,
+            "usageDuration": "~5–6 baths"
           }
         ]
       },
@@ -708,6 +780,7 @@ window.YL_PRODUCTS = {
         "outdoor-defense"
       ],
       "inStock": true,
+      "usageDuration": "~150–200 sprays · ~1–2 months",
       "intensity": "Strong"
     },
     {
@@ -743,6 +816,7 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "estimatedBatchDate": "To be announced",
+      "usageDuration": "~12–16 shower uses · ~1–2 months",
       "intensity": "Medium"
     },
     {
@@ -780,6 +854,7 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "estimatedBatchDate": "To be announced",
+      "usageDuration": "~30–45 daily uses · ~1–2 months",
       "intensity": "Medium"
     },
     {
@@ -804,11 +879,13 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "2 oz",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "usageDuration": "~120–150 sprays · ~1–2 months"
           },
           {
             "label": "4 oz",
-            "priceDelta": 8
+            "priceDelta": 8,
+            "usageDuration": "~240–300 sprays · ~3–4 months"
           }
         ]
       },
@@ -847,11 +924,13 @@ window.YL_PRODUCTS = {
         "options": [
           {
             "label": "Single Soak",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "usageDuration": "~2–3 baths"
           },
           {
             "label": "3-Pack",
-            "priceDelta": 12
+            "priceDelta": 12,
+            "usageDuration": "~6–9 baths"
           }
         ]
       },
@@ -896,6 +975,7 @@ window.YL_PRODUCTS = {
         "sleep-relaxation"
       ],
       "estimatedBatchDate": "To be announced",
+      "usageDuration": "~200–250 sprays · ~2–3 months",
       "intensity": "Medium"
     },
     {

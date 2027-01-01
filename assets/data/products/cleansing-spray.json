@@ -21,11 +21,13 @@
     "options": [
       {
         "label": "2 oz",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "usageDuration": "~120–150 sprays · ~1–2 months"
       },
       {
         "label": "4 oz",
-        "priceDelta": 8
+        "priceDelta": 8,
+        "usageDuration": "~240–300 sprays · ~3–4 months"
       }
     ]
   },

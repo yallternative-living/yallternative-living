@@ -67,5 +67,34 @@
     "rainbow",
     "stag",
     "summer"
-  ]
+  ],
+  "sizeChart": {
+    "fitNote": "Relaxed racerback triblend fit — breathable drape; true to size with comfortable armhole room.",
+    "rows": [
+      {
+        "size": "S",
+        "chest": "33–35 in",
+        "length": "27 in",
+        "notes": "17 in flat chest width"
+      },
+      {
+        "size": "M",
+        "chest": "36–38 in",
+        "length": "27.5 in",
+        "notes": "18.5 in flat chest width"
+      },
+      {
+        "size": "L",
+        "chest": "39–42 in",
+        "length": "28.5 in",
+        "notes": "20 in flat chest width"
+      },
+      {
+        "size": "1X",
+        "chest": "43–46 in",
+        "length": "29.5 in",
+        "notes": "22 in flat chest width"
+      }
+    ]
+  }
 }

@@ -31,11 +31,13 @@
     "options": [
       {
         "label": "10 oz",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "usageDuration": "~2–3 baths"
       },
       {
         "label": "24 oz",
-        "priceDelta": 8
+        "priceDelta": 8,
+        "usageDuration": "~5–6 baths"
       }
     ]
   },

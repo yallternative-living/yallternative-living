@@ -1661,6 +1661,82 @@ withPdpEnv(
       );
     }
   );
+
+  // 5. updatePdpVariantDom updates #pdpUsageDuration when variants carry data-usage-duration
+  withPdpEnv(
+    {
+      lang: "en",
+      html: `
+        <div class="pdp-details">
+          <div class="pdp-price-row">
+            <span class="price pdp-price">$<span class="pdp-price-value">20</span></span>
+          </div>
+          <fieldset class="pdp-variant-group" data-base-price="20">
+            <input type="radio" name="pdpVariant" value="2 oz" data-delta="0" data-usage-duration="~45–60 daily uses · ~2 months" checked>
+            <input type="radio" name="pdpVariant" value="1 oz" data-delta="-6" data-usage-duration="~20–30 daily uses · ~1 month">
+          </fieldset>
+          <p class="pdp-usage-duration-row">
+            <span class="pdp-usage-duration" id="pdpUsageDuration" aria-live="polite">~45–60 daily uses · ~2 months</span>
+          </p>
+        </div>`
+    },
+    ({ doc, win, engine }) => {
+      engine.initPdpVariantDeepLink();
+      const usageEl = doc.getElementById("pdpUsageDuration");
+      eq(
+        usageEl.textContent,
+        "~45–60 daily uses · ~2 months",
+        "initial #pdpUsageDuration reflects default 2 oz variant"
+      );
+      const radio1oz = doc.querySelector('input[value="1 oz"]');
+      radio1oz.checked = true;
+      radio1oz.dispatchEvent(new win.Event("change", { bubbles: true }));
+      eq(
+        usageEl.textContent,
+        "~20–30 daily uses · ~1 month",
+        "switching to 1 oz updates #pdpUsageDuration synchronously"
+      );
+      const radio2oz = doc.querySelector('input[value="2 oz"]');
+      radio2oz.checked = true;
+      radio2oz.dispatchEvent(new win.Event("change", { bubbles: true }));
+      eq(
+        usageEl.textContent,
+        "~45–60 daily uses · ~2 months",
+        "switching back to 2 oz restores 2 oz #pdpUsageDuration"
+      );
+    }
+  );
+
+  // 6. Product-level #pdpUsageDuration is preserved when switching non-size (scent) variants
+  withPdpEnv(
+    {
+      lang: "en",
+      html: `
+        <div class="pdp-details">
+          <div class="pdp-price-row">
+            <span class="price pdp-price">$<span class="pdp-price-value">19</span></span>
+          </div>
+          <fieldset class="pdp-variant-group" data-base-price="19">
+            <input type="radio" name="pdpVariant" value="Seduction" data-delta="0" checked>
+            <input type="radio" name="pdpVariant" value="Y'all Means All" data-delta="0">
+          </fieldset>
+          <p class="pdp-usage-duration-row">
+            <span class="pdp-usage-duration" id="pdpUsageDuration" aria-live="polite">~60–90 applications · ~2–3 months</span>
+          </p>
+        </div>`
+    },
+    ({ doc, win, engine }) => {
+      engine.initPdpVariantDeepLink();
+      const radioAlt = doc.querySelector(`input[value="Y'all Means All"]`);
+      radioAlt.checked = true;
+      radioAlt.dispatchEvent(new win.Event("change", { bubbles: true }));
+      eq(
+        doc.getElementById("pdpUsageDuration").textContent,
+        "~60–90 applications · ~2–3 months",
+        "switching scent variant without data-usage-duration preserves product-level duration"
+      );
+    }
+  );
 })();
 
 /* ==========================================================================

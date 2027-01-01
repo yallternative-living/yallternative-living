@@ -7,11 +7,13 @@
   border-top: 1px solid var(--hide);
 }
 
-.pdp-ritual-header {
+.pdp-ritual-header,
+.pdp-bundles-header {
   margin-bottom: 1.25rem;
 }
 
-.pdp-ritual-header .eyebrow {
+.pdp-ritual-header .eyebrow,
+.pdp-bundles-header .eyebrow {
   color: var(--whiskey);
   font-size: 0.78rem;
   text-transform: uppercase;
@@ -21,7 +23,8 @@
   margin-bottom: 0.25rem;
 }
 
-.pdp-ritual-title {
+.pdp-ritual-title,
+.pdp-bundles-title {
   font-family: var(--font-heading);
   font-size: 1.55rem;
   margin: 0.25rem 0 0.4rem 0;
@@ -29,7 +32,8 @@
   line-height: 1.25;
 }
 
-.pdp-ritual-sub {
+.pdp-ritual-sub,
+.pdp-bundles-sub {
   color: var(--paper-dim);
   margin: 0;
   font-size: 0.92rem;
@@ -355,10 +359,6 @@ a.pdp-ritual-item-name:focus-visible {
   flex-shrink: 0;
 }
 
-:root[data-theme="light"] .pdp-bundle-jump-arrow {
-  color: var(--whiskey-dim);
-}
-
 .pdp-bundle-jump[hidden],
 .pdp-bundles-section[hidden],
 .pdp-bundles-section .card[hidden] {
@@ -370,39 +370,6 @@ a.pdp-ritual-item-name:focus-visible {
   padding-top: 2.25rem;
   border-top: 1px solid var(--hide);
   scroll-margin-top: 96px;
-}
-
-.pdp-bundles-header {
-  margin-bottom: 1.25rem;
-}
-
-.pdp-bundles-header .eyebrow {
-  color: var(--whiskey);
-  font-size: 0.78rem;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-weight: 700;
-  display: inline-block;
-  margin-bottom: 0.25rem;
-}
-
-:root[data-theme="light"] .pdp-bundles-header .eyebrow {
-  color: var(--whiskey-dim);
-}
-
-.pdp-bundles-title {
-  font-family: var(--font-heading);
-  font-size: 1.55rem;
-  margin: 0.25rem 0 0.4rem;
-  color: var(--paper);
-  line-height: 1.25;
-}
-
-.pdp-bundles-sub {
-  color: var(--paper-dim);
-  margin: 0;
-  font-size: 0.92rem;
-  line-height: 1.45;
 }
 
 .pdp-bundles-grid {
@@ -447,10 +414,6 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--whiskey);
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-:root[data-theme="light"] .pdp-bundle-shop-link {
-  color: var(--whiskey-dim);
 }
 
 .pdp-custom-box-card {
@@ -812,7 +775,14 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--whiskey);
 }
 
-:root[data-theme="light"] .pdp-price {
+:root[data-theme="light"] .pdp-price,
+:root[data-theme="light"] .pdp-volume-deal,
+:root[data-theme="light"] .pdp-size-guide-link,
+:root[data-theme="light"] .pdp-intensity-bar strong,
+:root[data-theme="light"] .scent-note-card .note-label,
+:root[data-theme="light"] .pdp-bundle-jump-arrow,
+:root[data-theme="light"] .pdp-bundles-header .eyebrow,
+:root[data-theme="light"] .pdp-bundle-shop-link {
   color: var(--whiskey-dim);
 }
 
@@ -833,10 +803,6 @@ a.pdp-ritual-item-name:focus-visible {
   font-size: 0.9rem;
   line-height: 1.5;
   color: var(--whiskey);
-}
-
-:root[data-theme="light"] .pdp-volume-deal {
-  color: var(--whiskey-dim);
 }
 
 .pdp-volume-deal strong {
@@ -921,10 +887,6 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--whiskey);
 }
 
-:root[data-theme="light"] .pdp-intensity-bar strong {
-  color: var(--whiskey-dim);
-}
-
 .intensity-meter {
   display: inline-block;
   width: 50px;
@@ -967,10 +929,6 @@ a.pdp-ritual-item-name:focus-visible {
   font-weight: 700;
   color: var(--whiskey);
   margin-bottom: 4px;
-}
-
-:root[data-theme="light"] .scent-note-card .note-label {
-  color: var(--whiskey-dim);
 }
 
 .scent-note-card .note-desc {
@@ -1315,11 +1273,19 @@ a.pdp-ritual-item-name:focus-visible {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-:root[data-theme="light"] .pdp-size-guide-link {
-  color: var(--whiskey-dim);
-}
 .pdp-size-guide-link:hover {
   color: var(--paper);
+}
+.pdp-usage-duration-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+.pdp-usage-duration-row svg {
+  flex-shrink: 0;
 }
 .pdp-actions {
   display: flex;

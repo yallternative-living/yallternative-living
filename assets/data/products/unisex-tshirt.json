@@ -68,5 +68,34 @@
     "rainbow",
     "stag",
     "wear"
-  ]
+  ],
+  "sizeChart": {
+    "fitNote": "Unisex relaxed fit in 100% ring-spun cotton — true to size; size up for an oversized drape.",
+    "rows": [
+      {
+        "size": "S",
+        "chest": "34–37 in",
+        "length": "28 in",
+        "notes": "18 in flat chest width"
+      },
+      {
+        "size": "M",
+        "chest": "38–41 in",
+        "length": "29 in",
+        "notes": "20 in flat chest width"
+      },
+      {
+        "size": "L",
+        "chest": "42–45 in",
+        "length": "30 in",
+        "notes": "22 in flat chest width"
+      },
+      {
+        "size": "XL",
+        "chest": "46–49 in",
+        "length": "31 in",
+        "notes": "24 in flat chest width"
+      }
+    ]
+  }
 }

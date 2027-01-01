@@ -228,6 +228,7 @@ async function run() {
               const sheetChecked = document.querySelector(
                 '#pdpStickyVariantSheet input[type="radio"]:checked'
               );
+              const usageEl = document.getElementById("pdpUsageDuration");
               return {
                 pills: document.querySelectorAll(
                   ".pdp-details .pdp-variant-group input[type='radio']"
@@ -236,6 +237,9 @@ async function run() {
                   (l) => Math.round(l.getBoundingClientRect().height)
                 ),
                 checked: checked ? checked.value : null,
+                checkedDurationAttr: checked ? checked.getAttribute("data-usage-duration") : null,
+                usageDuration: usageEl ? usageEl.textContent.trim() : null,
+                usageAriaLive: usageEl ? usageEl.getAttribute("aria-live") : null,
                 price: document.querySelector(".pdp-price").innerText.trim(),
                 barPrice: document.querySelector(".pdp-sticky-price").textContent.trim(),
                 barSelect: triggerVal ? triggerVal.textContent.trim() : null,
@@ -257,6 +261,17 @@ async function run() {
             before.checked === salveDefaultOpt.label &&
               before.price === salveDefaultOpt.formattedPrice &&
               before.barPrice === salveDefaultOpt.formattedPrice
+          );
+          rec.check(
+            "#pdpUsageDuration renders initially with aria-live=polite matching the default size's data-usage-duration",
+            Boolean(before.checkedDurationAttr) &&
+              before.usageDuration === before.checkedDurationAttr &&
+              before.usageAriaLive === "polite",
+            JSON.stringify({
+              checkedDurationAttr: before.checkedDurationAttr,
+              usageDuration: before.usageDuration,
+              usageAriaLive: before.usageAriaLive
+            })
           );
           await page.evaluate((altLabel) => {
             const input = [
@@ -281,13 +296,16 @@ async function run() {
             .catch(() => {});
           const after = await read();
           rec.check(
-            `picking ${salveAltOpt.label} moves the price, the bar, both add buttons and ?variant= together`,
+            `picking ${salveAltOpt.label} moves the price, the bar, both add buttons, #pdpUsageDuration and ?variant= together`,
             after.checked === salveAltOpt.label &&
               after.price === salveAltOpt.formattedPrice &&
               after.barPrice === salveAltOpt.formattedPrice &&
               after.barSelect === salveAltOpt.label &&
               after.addValue === salveAltOpt.label &&
               after.barAddValue === salveAltOpt.label &&
+              Boolean(after.checkedDurationAttr) &&
+              after.usageDuration === after.checkedDurationAttr &&
+              after.usageDuration !== before.usageDuration &&
               salveAltParamRe.test(after.search),
             JSON.stringify(after)
           );
@@ -299,7 +317,8 @@ async function run() {
             reloaded.checked === salveAltOpt.label &&
               reloaded.price === salveAltOpt.formattedPrice &&
               reloaded.barPrice === salveAltOpt.formattedPrice &&
-              reloaded.barSelect === salveAltOpt.label,
+              reloaded.barSelect === salveAltOpt.label &&
+              reloaded.usageDuration === after.usageDuration,
             JSON.stringify(reloaded)
           );
           // Scroll past the buy button so the bar activates, then add from the bar.
@@ -386,11 +405,8 @@ async function run() {
               s.radios.find((r) => r.checked).value === open[0]
           );
           rec.check(
-            '"Fit notes & sizing help" sits with the size pills, a 44px target, pointing at a closed accordion',
-            s.linkText === "Fit notes & sizing help" &&
-              s.linkHeight >= 44 &&
-              s.targetTag === "DETAILS" &&
-              s.targetOpen === false,
+            '"Size & fit guide" sits with the size pills, a 44px target, pointing at #pdpSizeChart',
+            s.linkText === "Size & fit guide" && s.linkHeight >= 44 && s.targetTag === "SECTION",
             JSON.stringify(s)
           );
           await page.evaluate(() => document.querySelector(".pdp-size-guide-link").click());
@@ -400,46 +416,30 @@ async function run() {
             const target = document.querySelector(link.getAttribute("href"));
             const r = target.getBoundingClientRect();
             const header = document.querySelector(".site-header").getBoundingClientRect();
-            const help = target.querySelector(".pdp-fit-help");
-            const helpLinks = help
-              ? [...help.querySelectorAll("a")].map((a) => ({
-                  href: a.getAttribute("href"),
-                  text: a.textContent.trim(),
-                  height: Math.round(a.getBoundingClientRect().height)
-                }))
-              : [];
+            const rows = [...target.querySelectorAll(".pdp-size-chart-table tbody tr")].map((tr) =>
+              [...tr.querySelectorAll("td")].map((td) => td.textContent.trim())
+            );
+            const hasFitHelp = !!document.querySelector(".pdp-fit-help");
             return {
-              open: target.open,
+              targetId: target.id,
               top: Math.round(r.top),
               headerBottom: Math.round(header.bottom),
               vh: window.innerHeight,
-              focusOnSummary: document.activeElement === target.querySelector("summary"),
-              hasHelp: !!help,
-              helpLinks,
-              text: target.textContent.replace(/\s+/g, " ").trim().slice(0, 40)
+              focusOnTarget: document.activeElement === target,
+              rows,
+              hasFitHelp
             };
           });
           rec.check(
-            "it opens the fit notes, scrolls them clear of the header, and puts focus on them",
-            opened.open &&
+            "it scrolls #pdpSizeChart clear of the header, focuses it, renders real chest/length rows, and omits .pdp-fit-help",
+            opened.targetId === "pdpSizeChart" &&
               opened.top >= opened.headerBottom &&
               opened.top < opened.vh - 44 &&
-              opened.focusOnSummary,
+              opened.focusOnTarget &&
+              opened.rows.length === soldOut.length + open.length &&
+              opened.rows.every((cols) => cols[0] && cols[1] && cols[2]) &&
+              !opened.hasFitHelp,
             JSON.stringify(opened)
-          );
-          rec.check(
-            "the expanded fit notes include pre-filled mailto, contact, and policy links with 44px targets",
-            opened.hasHelp &&
-              opened.helpLinks.some(
-                (l) =>
-                  l.href &&
-                  l.href.startsWith("mailto:hello@yallternativeliving.com?subject=") &&
-                  decodeURIComponent(l.href).includes(soldOutApparel.name) &&
-                  l.height >= 44
-              ) &&
-              opened.helpLinks.some((l) => l.href === "../contact.html" && l.height >= 44) &&
-              opened.helpLinks.some((l) => l.href === "../policies.html" && l.height >= 44),
-            JSON.stringify(opened.helpLinks)
           );
         } finally {
           await page.browserContext().close();

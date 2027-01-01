@@ -40,6 +40,7 @@
   <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->
   <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">
   <link rel="stylesheet" href="/assets/css/pdp.css">
+  <link rel="stylesheet" href="/assets/css/pdp-size-chart.css">
   <link rel="stylesheet" href="/assets/css/reviews.css">
   <link rel="stylesheet" href="/assets/css/print.css" media="print">
   <script>
@@ -518,7 +519,7 @@
             <input type="radio" name="pdpVariant" id="pdpVariant3" value="1X" data-delta="0">
             <span>1X</span>
           </label>
-          <a class="pdp-size-guide-link" href="#pdpFitGuide">Fit notes &amp; sizing help</a>
+          <a class="pdp-size-guide-link" href="#pdpSizeChart">Size &amp; fit guide</a>
         </fieldset>
         <div class="pdp-actions">
           <div class="pdp-qty" role="group" aria-label="Quantity">
@@ -547,23 +548,26 @@
     </article>
     <section class="pdp-info" aria-label="Product details">
       <div class="pdp-info-main">
+      <section class="pdp-size-chart" id="pdpSizeChart" aria-labelledby="pdpSizeChartHeading">
+        <h2 class="pdp-section-title" id="pdpSizeChartHeading">Size &amp; Fit Guide</h2>
+        <p class="pdp-size-chart-note muted">Relaxed racerback triblend fit — breathable drape; true to size with comfortable armhole room.</p>
+        <div class="pdp-size-chart-scroll">
+          <table class="pdp-size-chart-table">
+            <thead><tr><th>Size</th><th>Chest</th><th>Length</th><th>Notes</th></tr></thead>
+            <tbody>
+            <tr><td>S</td><td>33–35 in</td><td>27 in</td><td>17 in flat chest width</td></tr>
+            <tr><td>M</td><td>36–38 in</td><td>27.5 in</td><td>18.5 in flat chest width</td></tr>
+            <tr><td>L</td><td>39–42 in</td><td>28.5 in</td><td>20 in flat chest width</td></tr>
+            <tr><td>1X</td><td>43–46 in</td><td>29.5 in</td><td>22 in flat chest width</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
       <div class="pdp-accordions-group" role="group" aria-label="Product usage, care, and safety guidelines">
-        <details class="pdp-accordion" id="pdpFitGuide">
+        <details class="pdp-accordion">
           <summary class="pdp-accordion-summary"><span>How to Wear &amp; Fit</span></summary>
           <div class="pdp-accordion-content">
             <p>Soft triblend racerback cut for markets, Pride, and hot summer days.</p>
-            <div class="pdp-fit-help">
-              <p class="pdp-fit-help-title">Need exact measurements?</p>
-              <p class="pdp-fit-help-copy">Exact chest and length measurements aren&#39;t listed for this garment yet. Reach out and we will measure your size before you order.</p>
-              <div class="pdp-fit-help-actions">
-                <a class="pdp-fit-help-link pdp-fit-help-link--primary" href="mailto:hello@yallternativeliving.com?subject=Measurement%20request%3A%20Y&#39;allternative%20Living%20Tank%20Top">Email for measurements</a>
-                <a class="pdp-fit-help-link" href="../contact.html">Contact form</a>
-              </div>
-              <p class="pdp-fit-help-policy">
-                <span>Unworn apparel exchanges within 14 days (customer covers exchange shipping).</span>
-                <a class="pdp-fit-help-policy-link" href="../policies.html">Full shipping &amp; returns policy</a>
-              </p>
-            </div>
           </div>
         </details>
         <details class="pdp-accordion">

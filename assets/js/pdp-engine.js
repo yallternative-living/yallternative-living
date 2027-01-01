@@ -1265,12 +1265,10 @@
     }
 
     function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
-      var doc = document;
       var formattedPrice = formatMoney(newPrice);
-      var variantCurrent = doc.getElementById("pdpVariantCurrent");
+      var variantCurrent = byId("pdpVariantCurrent");
       if (variantCurrent) variantCurrent.textContent = ": " + val;
-      var mainPrice =
-        doc.querySelector(".pdp-details .pdp-price") || doc.querySelector(".pdp-price-row .price");
+      var mainPrice = qs(".pdp-details .pdp-price") || qs(".pdp-price-row .price");
       if (mainPrice) {
         var priceVal = mainPrice.querySelector(".pdp-price-value");
         if (priceVal) priceVal.textContent = formattedPrice.slice(1);
@@ -1278,7 +1276,15 @@
       }
       syncPdpPointsBadge(newPrice);
       syncPdpUnitPrice(val, newPrice);
-      var stickyBar = doc.getElementById("pdpStickyBar");
+      var usageEl = byId("pdpUsageDuration");
+      var nextDuration = qs(
+        '.pdp-details .pdp-variant-group input[type="radio"]:checked'
+      )?.getAttribute("data-usage-duration");
+      if (usageEl && nextDuration) {
+        usageEl.textContent = nextDuration;
+        usageEl.hidden = false;
+      }
+      var stickyBar = byId("pdpStickyBar");
       var stickyPrice = stickyBar && stickyBar.querySelector(".pdp-sticky-price");
       if (stickyPrice) stickyPrice.textContent = formattedPrice;
       var stickySelect = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-select");
@@ -1291,11 +1297,10 @@
           if (r.value === val && !r.checked) r.checked = true;
         });
       }
-      var mainAddBtn =
-        doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
+      var mainAddBtn = byId("pdpAddToCart") || qs(".pdp-details .yl-add-item");
       var stickyAddBtn = stickyBar && stickyBar.querySelector(".pdp-sticky-add-btn");
       var btns = [mainAddBtn, stickyAddBtn].concat(
-        Array.from(doc.querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now"))
+        Array.from(qsa(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now"))
       );
       btns.forEach(function (btn) {
         if (!btn) return;
@@ -1307,7 +1312,7 @@
         swapPdpGalleryImage(optImg);
       }
       syncPdpVariantActions(val, Boolean(soldOut));
-      var pdpWishBtn = doc?.querySelector?.(".pdp-wish-btn[data-id]") ?? null;
+      var pdpWishBtn = qs(".pdp-wish-btn[data-id]");
       if (pdpWishBtn) syncWishButtons(pdpWishBtn.getAttribute("data-id"));
       if (updateUrl) syncPdpVariantUrl(val);
     }
@@ -1318,8 +1323,24 @@
       var mainSelect = qs(".pdp-details .variant-select");
       var variantButtons = Array.from(qsa(".pdp-details [data-variant-value]"));
 
-      function applyChosenVariant(val, delta, basePrice, optImg, updateUrl, soldOut) {
-        updatePdpVariantDom(val, basePrice + delta, basePrice, optImg, soldOut, updateUrl);
+      function applyVariantEl(el, container, updateUrl) {
+        var base = parseFloat(container.getAttribute("data-base-price")) || 0;
+        var delta = parseFloat(el.getAttribute("data-delta")) || 0;
+        updatePdpVariantDom(
+          el.value,
+          base + delta,
+          base,
+          el.getAttribute("data-image") || "",
+          isVariantElSoldOut(el),
+          updateUrl
+        );
+      }
+      function fireChange(el) {
+        try {
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+        } catch {
+          /* ignore */
+        }
       }
 
       /* Even if a PDP lacks #pdpStickyBar, variant changes still update price, CTA, and ?variant=. */
@@ -1328,32 +1349,13 @@
           mainGroup.addEventListener("change", function (e) {
             var r = e.target;
             if (!r || r.type !== "radio" || !r.checked) return;
-            var base = parseFloat(mainGroup.getAttribute("data-base-price")) || 0;
-            var delta = parseFloat(r.getAttribute("data-delta")) || 0;
-            applyChosenVariant(
-              r.value,
-              delta,
-              base,
-              r.getAttribute("data-image") || "",
-              true,
-              isVariantElSoldOut(r)
-            );
+            applyVariantEl(r, mainGroup, true);
           });
         }
         if (mainSelect) {
           mainSelect.addEventListener("change", function () {
             var opt = mainSelect.options[mainSelect.selectedIndex];
-            if (!opt) return;
-            var base = parseFloat(mainSelect.getAttribute("data-base-price")) || 0;
-            var delta = parseFloat(opt.getAttribute("data-delta")) || 0;
-            applyChosenVariant(
-              opt.value,
-              delta,
-              base,
-              opt.getAttribute("data-image") || "",
-              true,
-              isVariantElSoldOut(opt)
-            );
+            if (opt) applyVariantEl(opt, mainSelect, true);
           });
         }
       }
@@ -1367,49 +1369,24 @@
       if (!rawParam) return false;
 
       if (mainGroup) {
-        var radios = Array.from(mainGroup.querySelectorAll('input[type="radio"]'));
-        var matchedRadio = matchVariantOption(radios, rawParam);
+        var matchedRadio = matchVariantOption(
+          Array.from(mainGroup.querySelectorAll('input[type="radio"]')),
+          rawParam
+        );
         if (matchedRadio) {
           matchedRadio.checked = true;
-          var baseG = parseFloat(mainGroup.getAttribute("data-base-price")) || 0;
-          var deltaG = parseFloat(matchedRadio.getAttribute("data-delta")) || 0;
-          applyChosenVariant(
-            matchedRadio.value,
-            deltaG,
-            baseG,
-            matchedRadio.getAttribute("data-image") || "",
-            false,
-            isVariantElSoldOut(matchedRadio)
-          );
-          try {
-            matchedRadio.dispatchEvent(new Event("change", { bubbles: true }));
-          } catch {
-            /* ignore */
-          }
+          applyVariantEl(matchedRadio, mainGroup, false);
+          fireChange(matchedRadio);
           return true;
         }
       }
 
       if (mainSelect && mainSelect.options) {
-        var opts = [...mainSelect.options];
-        var matchedOpt = matchVariantOption(opts, rawParam);
+        var matchedOpt = matchVariantOption([...mainSelect.options], rawParam);
         if (matchedOpt) {
           mainSelect.value = matchedOpt.value;
-          var baseS = parseFloat(mainSelect.getAttribute("data-base-price")) || 0;
-          var deltaS = parseFloat(matchedOpt.getAttribute("data-delta")) || 0;
-          applyChosenVariant(
-            matchedOpt.value,
-            deltaS,
-            baseS,
-            matchedOpt.getAttribute("data-image") || "",
-            false,
-            isVariantElSoldOut(matchedOpt)
-          );
-          try {
-            mainSelect.dispatchEvent(new Event("change", { bubbles: true }));
-          } catch {
-            /* ignore */
-          }
+          applyVariantEl(matchedOpt, mainSelect, false);
+          fireChange(mainSelect);
           return true;
         }
       }

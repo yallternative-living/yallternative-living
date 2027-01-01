@@ -434,6 +434,11 @@ collections:
                   the option, e.g. L) or by a SKU ending in the option
                   (e.g. tank-top/L). Only fill this in if this option's
                   SKU in Square is something else.
+              - name: usageDuration
+                label: "Estimated usage duration (optional)"
+                widget: string
+                required: false
+                hint: "Plain cosmetic estimate shown under the size pills, e.g. '~45–60 daily uses · ~2 months'. Keep it strictly cosmetic — no medical claims."
       - name: sale
         label: "Sale"
         widget: object
@@ -600,6 +605,11 @@ collections:
               required: false,
               hint: "Optional skin-sensitivity or allergen note, e.g. 'Contains sweet almond oil. Patch test before first use.'"
             }
+      - name: usageDuration
+        label: "Estimated usage duration (single-size consumables, optional)"
+        widget: string
+        required: false
+        hint: "Plain cosmetic estimate shown in the buy box for single-size consumables (e.g. '~45–60 nightly uses · ~2 months'). Leave blank for multi-size items (set it on each size option above) or apparel."
       - name: sizeChart
         label: "Size Chart (Apparel, optional)"
         widget: object

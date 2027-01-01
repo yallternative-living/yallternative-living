@@ -43,11 +43,13 @@
     "options": [
       {
         "label": "2 oz",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "usageDuration": "~45–60 daily uses · ~2 months"
       },
       {
         "label": "1 oz",
-        "priceDelta": -6
+        "priceDelta": -6,
+        "usageDuration": "~20–30 daily uses · ~1 month"
       }
     ]
   },

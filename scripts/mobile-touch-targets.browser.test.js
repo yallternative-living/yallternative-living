@@ -1254,7 +1254,7 @@ async function run() {
           JSON.stringify(notFoundLinks)
         );
 
-        // Apparel PDPs: .pdp-fit-help-actions
+        // Apparel PDPs: #pdpSizeChart (charted) or .pdp-fit-help-actions (uncharted fallback)
         for (const pdpRoute of apparelRoutes) {
           await gPage.goto(baseUrl + pdpRoute, { waitUntil: "networkidle" });
           await gPage.evaluate(() => {
@@ -1262,23 +1262,53 @@ async function run() {
             if (guide && !guide.open) guide.open = true;
           });
           await waitForFontsReady(gPage);
-          const fitHelp = await measurePairwiseGaps(
-            gPage,
-            ".pdp-fit-help-actions",
-            ".pdp-fit-help-link"
-          );
-          if (fitHelp.verticalPairCount > 0) {
+          const hasChart = await gPage.evaluate(() => !!document.getElementById("pdpSizeChart"));
+          if (hasChart) {
+            const chartInfo = await gPage.evaluate(() => {
+              const link = document.querySelector(".pdp-size-guide-link");
+              const chart = document.getElementById("pdpSizeChart");
+              const rows = chart
+                ? chart.querySelectorAll(".pdp-size-chart-table tbody tr").length
+                : 0;
+              const overflowPx = Math.max(
+                0,
+                Math.round(document.documentElement.scrollWidth - window.innerWidth)
+              );
+              return {
+                linkHref: link ? link.getAttribute("href") : null,
+                linkHeight: link ? Math.round(link.getBoundingClientRect().height) : 0,
+                rows,
+                overflowPx
+              };
+            });
             wrappedFitHelpChecked[pdpRoute]++;
+            check(
+              `${pdpRoute} @${vp.name}: .pdp-size-guide-link >= 44px and #pdpSizeChart renders with 0px page overflow`,
+              chartInfo.linkHref === "#pdpSizeChart" &&
+                chartInfo.linkHeight >= 44 &&
+                chartInfo.rows > 0 &&
+                chartInfo.overflowPx === 0,
+              JSON.stringify(chartInfo)
+            );
+          } else {
+            const fitHelp = await measurePairwiseGaps(
+              gPage,
+              ".pdp-fit-help-actions",
+              ".pdp-fit-help-link"
+            );
+            if (fitHelp.verticalPairCount > 0) {
+              wrappedFitHelpChecked[pdpRoute]++;
+            }
+            check(
+              `${pdpRoute} @${vp.name}: .pdp-fit-help-actions >= 44px with pairwise gaps >= 8px`,
+              fitHelp.found &&
+                fitHelp.count >= 2 &&
+                fitHelp.allAtLeast44 &&
+                fitHelp.computedRowGap >= 8 &&
+                fitHelp.allGapsAtLeast8,
+              JSON.stringify(fitHelp)
+            );
           }
-          check(
-            `${pdpRoute} @${vp.name}: .pdp-fit-help-actions >= 44px with pairwise gaps >= 8px`,
-            fitHelp.found &&
-              fitHelp.count >= 2 &&
-              fitHelp.allAtLeast44 &&
-              fitHelp.computedRowGap >= 8 &&
-              fitHelp.allGapsAtLeast8,
-            JSON.stringify(fitHelp)
-          );
         }
       }
 

@@ -36,11 +36,13 @@
     "options": [
       {
         "label": "4 oz",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "usageDuration": "~25–35 full-body uses · ~1 month"
       },
       {
         "label": "8 oz",
-        "priceDelta": 5
+        "priceDelta": 5,
+        "usageDuration": "~50–70 full-body uses · ~2 months"
       }
     ]
   },

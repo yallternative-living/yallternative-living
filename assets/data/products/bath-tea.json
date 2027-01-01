@@ -22,11 +22,13 @@
     "options": [
       {
         "label": "Single Soak",
-        "priceDelta": 0
+        "priceDelta": 0,
+        "usageDuration": "~2–3 baths"
       },
       {
         "label": "3-Pack",
-        "priceDelta": 12
+        "priceDelta": 12,
+        "usageDuration": "~6–9 baths"
       }
     ]
   },

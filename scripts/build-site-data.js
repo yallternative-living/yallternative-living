@@ -1166,6 +1166,13 @@ function renderVariantPillOptionsHtml(options, opts) {
       const delta = Number.isFinite(rawDelta) ? rawDelta : 0;
       const optImg = includeImage && opt.image ? rootImage(opt.image) : "";
       const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
+      const optDuration =
+        typeof opt.usageDuration === "string" && opt.usageDuration.trim()
+          ? opt.usageDuration.trim()
+          : "";
+      const durationAttr = optDuration
+        ? ' data-usage-duration="' + escapeHtml(optDuration) + '"'
+        : "";
       const id = idPrefix ? idPrefix + i : "";
       const forAttr = id ? ' for="' + id + '"' : "";
       const idAttr = id ? ' id="' + id + '"' : "";
@@ -1240,6 +1247,7 @@ function renderVariantPillOptionsHtml(options, opts) {
         '"' +
         productIdAttr +
         imgAttr +
+        durationAttr +
         stateAttrs +
         ">" +
         nl +
@@ -10836,6 +10844,35 @@ function renderPdpGalleryHtml(p, manifest) {
   );
 }
 
+function renderPdpUsageDurationHtml(durationText) {
+  const text = typeof durationText === "string" ? durationText.trim() : "";
+  if (!text) return "";
+  return (
+    '        <p class="pdp-usage-duration-row">' +
+    '<svg class="pdp-usage-duration-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>' +
+    '<span class="pdp-usage-duration" id="pdpUsageDuration" aria-live="polite">' +
+    escapeHtml(text) +
+    "</span></p>\n"
+  );
+}
+
+function resolveInitialUsageDuration(p) {
+  if (!p) return "";
+  const options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+  const chosen =
+    options.find(function (o) {
+      return o && !o.soldOut;
+    }) || options[0];
+  if (chosen && typeof chosen.usageDuration === "string" && chosen.usageDuration.trim()) {
+    return chosen.usageDuration.trim();
+  }
+  if (typeof p.usageDuration === "string" && p.usageDuration.trim()) {
+    return p.usageDuration.trim();
+  }
+  return "";
+}
+
 /** Radio-button variant picker (Baymard: buttons beat <select> for size/scent).
     Labels carry no price: the price under the picker already updates on
     change, and "1oz -$6.00" read as a mystery discount. data-delta still
@@ -10869,6 +10906,7 @@ function renderVariantControlHtml(p) {
     fitTarget && name === "Size"
       ? '\n          <a class="pdp-size-guide-link" href="#' + fitTarget + '">' + fitLabel + "</a>"
       : "";
+  const usageDurationHtml = renderPdpUsageDurationHtml(resolveInitialUsageDuration(p));
   return (
     '        <fieldset class="pdp-variant-group variant-group" data-base-price="' +
     price +
@@ -10878,7 +10916,8 @@ function renderVariantControlHtml(p) {
     '<span class="pdp-variant-current" id="pdpVariantCurrent" aria-hidden="true"></span></legend>\n' +
     items +
     fitLink +
-    "\n        </fieldset>\n"
+    "\n        </fieldset>\n" +
+    usageDurationHtml
   );
 }
 
@@ -11033,8 +11072,16 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
         escapeHtml("Compare " + p.name) +
         '"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>Compare</span></button>\n'
       : "";
+  const hasVariantPicker =
+    !p.comingSoon &&
+    p.id !== "yallternative-gift-card" &&
+    Boolean(p.variants && Array.isArray(p.variants.options) && p.variants.options.length);
+  const singleUsageDurationHtml = hasVariantPicker
+    ? ""
+    : renderPdpUsageDurationHtml(resolveInitialUsageDuration(p));
   if (p.comingSoon) {
     return (
+      singleUsageDurationHtml +
       '        <div class="pdp-actions">\n' +
       '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-notify-toggle" data-notify-for="' +
       escapeHtml(p.id) +
@@ -11050,6 +11097,7 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
       categoryLabelMap: opts && opts.categoryLabelMap
     });
     return (
+      singleUsageDurationHtml +
       '        <div class="pdp-actions">\n' +
       '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-notify-toggle" data-notify-for="' +
       escapeHtml(p.id) +
@@ -11112,6 +11160,7 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
     '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>\n' +
     pdpCompareBtn +
     "        </div>\n" +
+    singleUsageDurationHtml +
     subscribeHtml +
     '        <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>\n' +
     '        <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>\n'
