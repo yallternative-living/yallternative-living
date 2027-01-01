@@ -68,6 +68,14 @@ const ORDER_STATUS_MOCK_OPTS = {
     },
     focus: function () {
       mockDocument.activeElement = this;
+    },
+    replaceChild: function (newNode, oldNode) {
+      const idx = this.children.indexOf(oldNode);
+      if (idx === -1) return oldNode;
+      if (newNode && typeof newNode === "object") newNode.parentNode = this;
+      if (oldNode && typeof oldNode === "object") oldNode.parentNode = null;
+      this.children.splice(idx, 1, newNode);
+      return oldNode;
     }
   }
 };
@@ -1789,7 +1797,326 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   });
   assert.strictEqual(legacyEl.tagName, "P", "Legacy order degrades to single <p> total");
   assert.ok(legacyEl.textContent.includes("$34.00"), "Legacy order displays stored total");
-  console.log("  ✓ Itemized order totals renderer and i18n fallback pass");
+
+  // mountOrderTotals: missing session token omits load button and never calls requestFn
+  let noTokenReqCalls = 0;
+  const noTokenCard = createEl("article");
+  const noTokenOrder = {
+    sessionId: "cs_test_notoken_01",
+    amountSubtotalCents: null,
+    amountTotalCents: 2800,
+    currency: "usd"
+  };
+  const noTokenCtl = totalsMod.mountOrderTotals(mockDocument, noTokenCard, noTokenOrder, {
+    getSessionToken: () => "",
+    request: () => {
+      noTokenReqCalls += 1;
+      return Promise.resolve({ status: 200, data: { amountSubtotalCents: 2800 } });
+    }
+  });
+  assert.strictEqual(
+    findByClass(noTokenCard, "orders-totals-load-btn no-print").length,
+    0,
+    "mountOrderTotals omits load button when session token is missing"
+  );
+  let noTokenPrintCalls = 0;
+  noTokenCtl.ensureBeforePrint(createEl("button"), () => {
+    noTokenPrintCalls += 1;
+  });
+  assert.strictEqual(
+    noTokenReqCalls,
+    0,
+    "ensureBeforePrint skips fetch when session token is missing"
+  );
+  assert.strictEqual(
+    noTokenPrintCalls,
+    1,
+    "ensureBeforePrint still calls printFn without a session token"
+  );
+
+  // mountOrderTotals: token cleared before click returns false without calling requestFn
+  let dynamicToken = "sess_tok_initial";
+  let clearedTokenReqCalls = 0;
+  const clearedTokenCard = createEl("article");
+  const clearedTokenOrder = {
+    sessionId: "cs_test_cleared_tok",
+    amountSubtotalCents: null,
+    amountTotalCents: 2500,
+    currency: "usd"
+  };
+  totalsMod.mountOrderTotals(mockDocument, clearedTokenCard, clearedTokenOrder, {
+    getSessionToken: () => dynamicToken,
+    request: () => {
+      clearedTokenReqCalls += 1;
+      return Promise.resolve({ status: 200, data: { amountSubtotalCents: 2500 } });
+    }
+  });
+  const clearedBtn = findByClass(clearedTokenCard, "orders-totals-load-btn no-print")[0];
+  assert.ok(clearedBtn, "load button renders when session token is present at mount");
+  dynamicToken = "";
+  clearedBtn.dispatchEvent({ type: "click" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(
+    clearedTokenReqCalls,
+    0,
+    "fetchLegacyTotals returns false without calling requestFn when session token is missing at click"
+  );
+  assert.strictEqual(clearedBtn.disabled, false, "load button is re-enabled when token is missing");
+
+  // mountOrderTotals: clicking load button disables button, POSTs Bearer request, and renders <dl>
+  let resolveSuccessReq;
+  const successReqs = [];
+  const successCard = createEl("article");
+  const successOrder = {
+    sessionId: "cs_test_mount_ok_1",
+    delivery: "ship",
+    amountSubtotalCents: null,
+    amountTotalCents: 4700,
+    currency: "usd"
+  };
+  totalsMod.mountOrderTotals(mockDocument, successCard, successOrder, {
+    getSessionToken: () => "v1.unit-session-token.sig",
+    request: (url, init) => {
+      successReqs.push({ url, init });
+      return new Promise((resolve) => {
+        resolveSuccessReq = resolve;
+      });
+    }
+  });
+  const loadBtn = findByClass(successCard, "orders-totals-load-btn no-print")[0];
+  assert.ok(loadBtn, "mountOrderTotals renders orders-totals-load-btn for legacy order");
+  loadBtn.dispatchEvent({ type: "click" });
+  assert.strictEqual(loadBtn.disabled, true, "clicking load button disables it while loading");
+  assert.strictEqual(loadBtn.textContent, "Loading…", "clicking load button shows loading label");
+  assert.strictEqual(successReqs.length, 1, "clicking load button issues one POST request");
+  assert.strictEqual(
+    successReqs[0].url,
+    "/api/orders/receipt-totals",
+    "load button posts to /api/orders/receipt-totals"
+  );
+  assert.strictEqual(successReqs[0].init.method, "POST", "load button uses POST method");
+  assert.strictEqual(
+    successReqs[0].init.headers.Authorization,
+    "Bearer v1.unit-session-token.sig",
+    "load button sends Bearer Authorization header"
+  );
+  assert.strictEqual(
+    successReqs[0].init.body,
+    JSON.stringify({ sessionId: "cs_test_mount_ok_1" }),
+    "load button sends JSON { sessionId }"
+  );
+  resolveSuccessReq({
+    status: 200,
+    data: {
+      ok: true,
+      cached: false,
+      amountSubtotalCents: 4600,
+      amountDiscountCents: 500,
+      discountCode: "SPRING5",
+      giftCardAppliedCents: 0,
+      amountShippingCents: 400,
+      amountTaxCents: 200,
+      amountTotalCents: 4700
+    }
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  const mountedDls = findByClass(successCard, "orders-totals");
+  assert.strictEqual(
+    mountedDls.length,
+    1,
+    "successful backfill renders <dl class='orders-totals'>"
+  );
+  assert.ok(
+    mountedDls[0].textContent.includes("Subtotal") &&
+      mountedDls[0].textContent.includes("$46.00") &&
+      mountedDls[0].textContent.includes("Discount (SPRING5)") &&
+      mountedDls[0].textContent.includes("$47.00"),
+    "mounted <dl> displays backfilled breakdown rows"
+  );
+  assert.strictEqual(
+    findByClass(successCard, "orders-totals-load-btn no-print").length,
+    0,
+    "load button is replaced by <dl class='orders-totals'>"
+  );
+
+  // mountOrderTotals: non-200 response restores button label and enabled state
+  const non200Card = createEl("article");
+  const non200Order = {
+    sessionId: "cs_test_mount_503",
+    amountSubtotalCents: null,
+    amountTotalCents: 3100,
+    currency: "usd"
+  };
+  totalsMod.mountOrderTotals(mockDocument, non200Card, non200Order, {
+    getSessionToken: () => "v1.unit-session-token.sig",
+    request: () => Promise.resolve({ status: 503, data: { error: "Unavailable" } })
+  });
+  const non200Btn = findByClass(non200Card, "orders-totals-load-btn no-print")[0];
+  non200Btn.dispatchEvent({ type: "click" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(non200Btn.disabled, false, "non-200 response re-enables load button");
+  assert.strictEqual(
+    non200Btn.textContent,
+    "Show itemized breakdown",
+    "non-200 response restores original button label"
+  );
+  assert.strictEqual(
+    non200Order._totalsAttempted,
+    true,
+    "non-200 response leaves _totalsAttempted true"
+  );
+
+  // mountOrderTotals: rejected request restores button and resets _totalsAttempted for retry
+  let rejectAttempt = 0;
+  const rejectCard = createEl("article");
+  const rejectOrder = {
+    sessionId: "cs_test_mount_reject",
+    amountSubtotalCents: null,
+    amountTotalCents: 2900,
+    currency: "usd"
+  };
+  totalsMod.mountOrderTotals(mockDocument, rejectCard, rejectOrder, {
+    getSessionToken: () => "v1.unit-session-token.sig",
+    request: () => {
+      rejectAttempt += 1;
+      if (rejectAttempt === 1) return Promise.reject(new Error("network down"));
+      return Promise.resolve({
+        status: 200,
+        data: {
+          amountSubtotalCents: 2500,
+          amountDiscountCents: 0,
+          discountCode: null,
+          giftCardAppliedCents: 0,
+          amountShippingCents: 400,
+          amountTaxCents: 0
+        }
+      });
+    }
+  });
+  const rejectBtn = findByClass(rejectCard, "orders-totals-load-btn no-print")[0];
+  rejectBtn.dispatchEvent({ type: "click" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(rejectBtn.disabled, false, "rejected request re-enables load button");
+  assert.strictEqual(
+    rejectBtn.textContent,
+    "Show itemized breakdown",
+    "rejected request restores original button label"
+  );
+  assert.strictEqual(
+    rejectOrder._totalsAttempted,
+    false,
+    "rejected request resets _totalsAttempted to false for retry"
+  );
+  rejectBtn.dispatchEvent({ type: "click" });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(
+    findByClass(rejectCard, "orders-totals").length,
+    1,
+    "retry after rejected request renders <dl class='orders-totals'>"
+  );
+
+  // ensureBeforePrint: fetches once before calling printFn, skips repeat when _totalsAttempted is true
+  let printFetchCalls = 0;
+  let printInvocations = 0;
+  let dlPresentAtPrint = false;
+  const printCard = createEl("article");
+  const printOrder = {
+    sessionId: "cs_test_print_ok",
+    amountSubtotalCents: null,
+    amountTotalCents: 3600,
+    currency: "usd"
+  };
+  const printCtl = totalsMod.mountOrderTotals(mockDocument, printCard, printOrder, {
+    getSessionToken: () => "v1.unit-session-token.sig",
+    request: () => {
+      printFetchCalls += 1;
+      return Promise.resolve({
+        status: 200,
+        data: {
+          amountSubtotalCents: 3000,
+          amountDiscountCents: 0,
+          discountCode: null,
+          giftCardAppliedCents: 0,
+          amountShippingCents: 600,
+          amountTaxCents: 0
+        }
+      });
+    }
+  });
+  const printBtn = createEl("button");
+  printCtl.ensureBeforePrint(printBtn, () => {
+    printInvocations += 1;
+    dlPresentAtPrint = findByClass(printCard, "orders-totals").length === 1;
+  });
+  assert.strictEqual(
+    printBtn.disabled,
+    true,
+    "ensureBeforePrint disables print button during fetch"
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(printFetchCalls, 1, "ensureBeforePrint fetches legacy totals once");
+  assert.strictEqual(printInvocations, 1, "ensureBeforePrint invokes printFn after fetch");
+  assert.strictEqual(
+    dlPresentAtPrint,
+    true,
+    "ensureBeforePrint paints <dl> before invoking printFn"
+  );
+  assert.strictEqual(
+    printBtn.disabled,
+    false,
+    "ensureBeforePrint re-enables print button after fetch"
+  );
+
+  // Second print call skips repeat fetch because breakdown is loaded / _totalsAttempted is true
+  printCtl.ensureBeforePrint(printBtn, () => {
+    printInvocations += 1;
+  });
+  assert.strictEqual(printFetchCalls, 1, "repeat ensureBeforePrint skips redundant fetch");
+  assert.strictEqual(printInvocations, 2, "repeat ensureBeforePrint calls printFn immediately");
+
+  // ensureBeforePrint on non-200 failure still calls printFn, and a second click skips refetch and still prints
+  let failPrintFetches = 0;
+  let failPrintCalls = 0;
+  const failPrintCard = createEl("article");
+  const failPrintOrder = {
+    sessionId: "cs_test_print_fail",
+    amountSubtotalCents: null,
+    amountTotalCents: 2200,
+    currency: "usd"
+  };
+  const failPrintCtl = totalsMod.mountOrderTotals(mockDocument, failPrintCard, failPrintOrder, {
+    getSessionToken: () => "v1.unit-session-token.sig",
+    request: () => {
+      failPrintFetches += 1;
+      return Promise.resolve({ status: 503, data: { error: "down" } });
+    }
+  });
+  const failPrintBtn = createEl("button");
+  failPrintCtl.ensureBeforePrint(failPrintBtn, () => {
+    failPrintCalls += 1;
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(failPrintFetches, 1, "ensureBeforePrint attempted one fetch on failure");
+  assert.strictEqual(failPrintCalls, 1, "ensureBeforePrint still calls printFn on non-200 failure");
+  assert.strictEqual(
+    failPrintBtn.disabled,
+    false,
+    "ensureBeforePrint re-enables print button on failure"
+  );
+  failPrintCtl.ensureBeforePrint(failPrintBtn, () => {
+    failPrintCalls += 1;
+  });
+  assert.strictEqual(
+    failPrintFetches,
+    1,
+    "second print click after non-200 response skips repeat fetch when _totalsAttempted is true"
+  );
+  assert.strictEqual(
+    failPrintCalls,
+    2,
+    "second print click after non-200 response still invokes printFn"
+  );
+  console.log("  ✓ Itemized order totals renderer, mountOrderTotals, and print recovery pass");
 
   console.log("\nAll order-status-engine unit tests passed successfully!\n");
 })().catch((err) => {

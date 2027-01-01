@@ -2413,6 +2413,16 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       expectedToken: "search-synonyms-banned-term"
     },
     {
+      name: "raw internal search-synonyms-banned-term rule ID leaked into docs/EDITING-GUIDE.md",
+      mutate: (doc) =>
+        doc.replace(
+          "blocks saving in `/admin` until",
+          "hard-blocks saving in `/admin` (rule `search-synonyms-banned-term`) until"
+        ),
+      expectedSource: "admin/cms-validation-rules.js",
+      expectedToken: "search-synonyms-banned-term"
+    },
+    {
       name: "missing prescription hard-block note in docs/EDITING-GUIDE.md",
       mutate: (doc) =>
         doc.replace(
@@ -4300,6 +4310,66 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
           "The editor warns you, and the publish checks refuse, if only some are filled in."
         ),
       expectedTokens: ["docs/EDITING-GUIDE.md", "admin/cms-validation-rules.js", "editor warns you"]
+    },
+    {
+      name: "admin/help.html reintroduces stale 4–6 minutes copy",
+      file: "admin/help.html",
+      mutate: (s) => s.replace("about 3–5 minutes total", "about 4–6 minutes"),
+      expectedTokens: ["admin/help.html", ".github/workflows/cms-publish.yml", "4–6 minutes"]
+    },
+    {
+      name: "admin/help.html reintroduces stale 4-6 minutes copy (ASCII hyphen)",
+      file: "admin/help.html",
+      mutate: (s) => s.replace("about 3–5 minutes total", "about 4-6 minutes"),
+      expectedTokens: ["admin/help.html", "admin/cms-labels.js", "4-6 minutes"]
+    },
+    {
+      name: "docs/EDITING-GUIDE.md reintroduces Instant price update claim",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (s) =>
+        s.replace(
+          "Price updates on card, modal & checkout in ~3–5 min after Save (~2–4 min with Publish Now)",
+          "Instant price update on card, modal & checkout"
+        ),
+      expectedTokens: [
+        "docs/EDITING-GUIDE.md",
+        ".github/workflows/cms-publish.yml",
+        "Instant price update"
+      ]
+    },
+    {
+      name: "docs/EDITING-GUIDE.md claims Publish Now publishes immediately",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (s) =>
+        s.replace(
+          "to skip the 1-minute wait and go live in about 2–4 minutes",
+          "to skip the wait and publish immediately"
+        ),
+      expectedTokens: ["docs/EDITING-GUIDE.md", "admin/cms-labels.js", "publish immediately"]
+    },
+    {
+      name: "admin/config.yml reintroduces push live right away wording",
+      file: "admin/config.yml",
+      mutate: (s) =>
+        s.replace(
+          "tap 'Publish Now' in the bottom-right corner to skip the wait (~2–4 min).",
+          "tap 'Publish Now' in the bottom-right corner to push live right away."
+        ),
+      expectedTokens: ["admin/config.yml", "admin/cms-labels.js", "push live right away"]
+    },
+    {
+      name: "admin/cms-labels.js reintroduces publish right away wording",
+      file: "admin/cms-labels.js",
+      mutate: (s) =>
+        s.replace(
+          "tap Publish Now to skip the wait (~2–4 min).",
+          "tap Publish Now to publish right away."
+        ),
+      expectedTokens: [
+        "admin/cms-labels.js",
+        ".github/workflows/cms-publish.yml",
+        "publish right away"
+      ]
     }
   ];
 
@@ -4392,6 +4462,12 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
       file: "admin/help.html",
       mutate: (s) => s.replace("<li>Some sizes have a stock number and others don't.</li>", ""),
       expectedToken: "admin/help.html"
+    },
+    {
+      name: "2–4 min publish window removed from admin/cms-labels.js",
+      file: "admin/cms-labels.js",
+      mutate: (s) => s.replace(/2[–-]4\s*min/gi, "soon"),
+      expectedToken: "admin/cms-labels.js"
     }
   ];
 

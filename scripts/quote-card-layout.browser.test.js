@@ -51,7 +51,8 @@ function check(desc, ok, extra = "") {
 async function measureQuoteCards(page, containerSelector) {
   return page.evaluate((sel) => {
     const container = document.querySelector(sel);
-    if (!container) return { missing: true, cards: [] };
+    if (!container) return { missing: true, containerWidth: 0, cards: [], rows: [] };
+    const containerWidth = Number(container.getBoundingClientRect().width.toFixed(2));
     const cards = Array.from(container.querySelectorAll(".quote-card"));
     const metrics = cards.map((card, idx) => {
       const cardRect = card.getBoundingClientRect();
@@ -75,6 +76,7 @@ async function measureQuoteCards(page, containerSelector) {
         flexDirection: cardStyle.flexDirection,
         top: Number(cardRect.top.toFixed(2)),
         bottom: Number(cardRect.bottom.toFixed(2)),
+        width: Number(cardRect.width.toFixed(2)),
         height: Number(cardRect.height.toFixed(2)),
         footerBottom: footerRect ? Number(footerRect.bottom.toFixed(2)) : null,
         footerTop: footerRect ? Number(footerRect.top.toFixed(2)) : null,
@@ -98,11 +100,39 @@ async function measureQuoteCards(page, containerSelector) {
 
     return {
       missing: false,
+      containerWidth,
       alignItems: getComputedStyle(container).alignItems,
       cards: metrics,
       rows
     };
   }, containerSelector);
+}
+
+async function measureGridCards(page, containerSelector, cardSelector, mediaSelector) {
+  return page.evaluate(
+    ({ sel, cardSel, mediaSel }) => {
+      const container = document.querySelector(sel);
+      if (!container) return { missing: true, containerWidth: 0, cards: [] };
+      const containerWidth = Number(container.getBoundingClientRect().width.toFixed(2));
+      const cards = Array.from(container.querySelectorAll(cardSel)).map((card, idx) => {
+        const rect = card.getBoundingClientRect();
+        const style = getComputedStyle(card);
+        const media = mediaSel ? card.querySelector(mediaSel) : null;
+        const mediaRect = media ? media.getBoundingClientRect() : null;
+        return {
+          idx,
+          flexDirection: style.flexDirection,
+          width: Number(rect.width.toFixed(2)),
+          height: Number(rect.height.toFixed(2)),
+          top: Number(rect.top.toFixed(2)),
+          mediaWidth: mediaRect ? Number(mediaRect.width.toFixed(2)) : null,
+          mediaHeight: mediaRect ? Number(mediaRect.height.toFixed(2)) : null
+        };
+      });
+      return { missing: false, containerWidth, cards };
+    },
+    { sel: containerSelector, cardSel: cardSelector, mediaSel: mediaSelector }
+  );
 }
 
 async function run() {
@@ -188,6 +218,40 @@ async function run() {
           `minGap=${minHomeFooterGap.toFixed(2)}px`
         );
 
+        if (vp.label === "768x1024") {
+          const lastQuote = home.cards[home.cards.length - 1];
+          check(
+            `index.html @${vp.label}: orphaned third testimonial spans full grid width`,
+            home.cards.length % 2 === 1 && Math.abs(lastQuote.width - home.containerWidth) <= 2,
+            `lastWidth=${lastQuote.width}px, containerWidth=${home.containerWidth}px`
+          );
+
+          await page
+            .waitForSelector("#socialFeedGrid .ugc-card", { timeout: 5000 })
+            .catch(() => {});
+          const social = await measureGridCards(
+            page,
+            "#socialFeedGrid",
+            ".ugc-card",
+            ".ugc-card-media"
+          );
+          const lastSocial = social.cards[social.cards.length - 1];
+          check(
+            `index.html @${vp.label}: #socialFeedGrid orphaned odd card spans full width in horizontal row`,
+            !social.missing &&
+              social.cards.length >= 3 &&
+              social.cards.length % 2 === 1 &&
+              Math.abs(lastSocial.width - social.containerWidth) <= 2 &&
+              lastSocial.flexDirection === "row" &&
+              lastSocial.mediaWidth !== null &&
+              lastSocial.mediaWidth > lastSocial.width * 0.42 &&
+              lastSocial.mediaWidth < lastSocial.width * 0.55,
+            lastSocial
+              ? `count=${social.cards.length}, width=${lastSocial.width}/${social.containerWidth}, dir=${lastSocial.flexDirection}, mediaWidth=${lastSocial.mediaWidth}`
+              : `missing=${social.missing}, count=${social.cards.length}`
+          );
+        }
+
         // 2. Reviews hub: intrinsic card heights, no stretched bottom voids
         await page.goto(`${baseUrl}/reviews.html`, { waitUntil: "networkidle" });
         const reviewsOverflow = await measureHorizontalOverflow(page);
@@ -203,6 +267,15 @@ async function run() {
           !reviews.missing && reviews.cards.length >= 3 && reviews.alignItems === "start",
           `count=${reviews.cards.length}, alignItems=${reviews.alignItems}`
         );
+
+        if (vp.label === "768x1024") {
+          const maxReviewWidth = Math.max(...reviews.cards.map((c) => c.width));
+          check(
+            `reviews.html @${vp.label}: variable-length .reviews-list stays two-column (no full-width span)`,
+            maxReviewWidth < reviews.containerWidth * 0.6,
+            `maxWidth=${maxReviewWidth}px, containerWidth=${reviews.containerWidth}px`
+          );
+        }
 
         const maxReviewsVoid = Math.max(...reviews.cards.map((c) => c.bottomVoid));
         check(
@@ -245,6 +318,15 @@ async function run() {
           `count=${pdp.cards.length}, alignItems=${pdp.alignItems}`
         );
 
+        if (vp.label === "768x1024") {
+          const maxPdpWidth = Math.max(...pdp.cards.map((c) => c.width));
+          check(
+            `products/frankincense-salve.html @${vp.label}: variable-length .reviews-list stays two-column`,
+            maxPdpWidth < pdp.containerWidth * 0.6,
+            `maxWidth=${maxPdpWidth}px, containerWidth=${pdp.containerWidth}px`
+          );
+        }
+
         const maxPdpVoid = Math.max(...pdp.cards.map((c) => c.bottomVoid));
         check(
           `products/frankincense-salve.html @${vp.label}: no stretched bottom void inside review cards (<= 20px)`,
@@ -266,6 +348,41 @@ async function run() {
             )
             .join(",")}`
         );
+
+        if (vp.label === "768x1024") {
+          // 4. 404 Popular Picks: orphaned third card spans full grid width in horizontal banner layout
+          await page.goto(`${baseUrl}/404.html`, { waitUntil: "networkidle" });
+          const notFoundOverflow = await measureHorizontalOverflow(page);
+          check(
+            `404.html @${vp.label}: zero horizontal overflow`,
+            !notFoundOverflow.hasOverflow,
+            `overflow=${notFoundOverflow.overflowPx}px`
+          );
+
+          await page
+            .waitForSelector("#notFoundPopularGrid .card[data-id]", { timeout: 5000 })
+            .catch(() => {});
+          const popular = await measureGridCards(
+            page,
+            "#notFoundPopularGrid",
+            ".card[data-id]",
+            ".card-media"
+          );
+          const lastPopular = popular.cards[popular.cards.length - 1];
+          check(
+            `404.html @${vp.label}: #notFoundPopularGrid orphaned third card spans full width in horizontal row`,
+            !popular.missing &&
+              popular.cards.length === 3 &&
+              Math.abs(lastPopular.width - popular.containerWidth) <= 2 &&
+              lastPopular.flexDirection === "row" &&
+              lastPopular.mediaWidth !== null &&
+              lastPopular.mediaWidth > lastPopular.width * 0.42 &&
+              lastPopular.mediaWidth < lastPopular.width * 0.55,
+            lastPopular
+              ? `count=${popular.cards.length}, width=${lastPopular.width}/${popular.containerWidth}, dir=${lastPopular.flexDirection}, mediaWidth=${lastPopular.mediaWidth}`
+              : `missing=${popular.missing}, count=${popular.cards.length}`
+          );
+        }
       } finally {
         await ctx.close();
       }
@@ -298,7 +415,52 @@ async function run() {
           !measured.missing && measured.cards.length >= 1 && maxVoid <= 20,
           `count=${measured.cards.length}, maxBottomVoid=${maxVoid}`
         );
+
+        if (target.pagePath === "/index.html") {
+          await mobilePage
+            .waitForSelector("#socialFeedGrid .ugc-card", { timeout: 5000 })
+            .catch(() => {});
+          const mobileSocial = await measureGridCards(
+            mobilePage,
+            "#socialFeedGrid",
+            ".ugc-card",
+            ".ugc-card-media"
+          );
+          const allColumn =
+            mobileSocial.cards.length >= 1 &&
+            mobileSocial.cards.every((c) => c.flexDirection === "column");
+          check(
+            `/index.html @390x844: #socialFeedGrid cards stack vertically`,
+            !mobileSocial.missing && allColumn,
+            `dirs=${mobileSocial.cards.map((c) => c.flexDirection).join(",")}`
+          );
+        }
       }
+
+      await mobilePage.goto(`${baseUrl}/404.html`, { waitUntil: "networkidle" });
+      const mobile404Overflow = await measureHorizontalOverflow(mobilePage);
+      check(
+        `/404.html @390x844: zero horizontal overflow`,
+        !mobile404Overflow.hasOverflow,
+        `overflow=${mobile404Overflow.overflowPx}px`
+      );
+      await mobilePage
+        .waitForSelector("#notFoundPopularGrid .card[data-id]", { timeout: 5000 })
+        .catch(() => {});
+      const mobilePopular = await measureGridCards(
+        mobilePage,
+        "#notFoundPopularGrid",
+        ".card[data-id]",
+        ".card-media"
+      );
+      const allPopColumn =
+        mobilePopular.cards.length === 3 &&
+        mobilePopular.cards.every((c) => c.flexDirection === "column");
+      check(
+        `/404.html @390x844: #notFoundPopularGrid cards stack vertically`,
+        !mobilePopular.missing && allPopColumn,
+        `dirs=${mobilePopular.cards.map((c) => c.flexDirection).join(",")}`
+      );
     } finally {
       await mobileCtx.close();
     }

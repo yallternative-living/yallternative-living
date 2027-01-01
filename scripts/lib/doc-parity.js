@@ -4638,12 +4638,18 @@ function checkEditingGuideParity(root, { ok, fail }) {
   }
   if (
     !/Extra search words/i.test(searchWordsNorm) ||
-    !/\bsearch-synonyms-banned-term\b/.test(searchWordsNorm) ||
     !/\b(?:hard-?blocks?|blocks?\s+saving)\b/i.test(searchWordsNorm)
   ) {
     fail(
       `Editing guide parity (${validationRulesPath} -> ${docPath})`,
-      `missing "search-synonyms-banned-term" hard-block note for Extra search words in ${docPath} required by ${validationRulesPath}`
+      `missing plain-language save-blocking note for Extra search words in ${docPath} required by ${validationRulesPath}`
+    );
+    foundFailure = true;
+  }
+  if (/\bsearch-synonyms-banned-term\b/.test(doc)) {
+    fail(
+      `Editing guide parity (${validationRulesPath} -> ${docPath})`,
+      `internal rule ID "search-synonyms-banned-term" must not be exposed in ${docPath}; use plain-language save-blocking wording`
     );
     foundFailure = true;
   }
@@ -7354,12 +7360,15 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
 
   let hadFailure = false;
 
-  // --- 1) Publish timing (.github/workflows/cms-publish.yml + admin/config.yml -> README.md) ---
+  // --- 1) Publish timing (.github/workflows/cms-publish.yml + admin/cms-labels.js + admin/config.yml -> README.md, admin/help.html, docs/EDITING-GUIDE.md) ---
   const sleepMatch = /\bsleep\s+(\d+)\b/.exec(publishYml);
   const sleepSecs = sleepMatch ? Number(sleepMatch[1]) : 0;
   const hasPublishNowDispatch = publishYml.includes("cms-publish-now");
   const hasConfigWindow = /3\s*[–-]\s*5\s*min/i.test(configYml);
+  const hasConfigSkipWindow = /2\s*[–-]\s*4\s*min/i.test(configYml);
   const hasConfigPublishNow = configYml.includes("Publish Now");
+  const hasLabelsSkipWindow = /\b2\s*[–-]\s*4\s*min\b/i.test(cmsLabelsSrc);
+  const hasLabelsTotalWindow = /\b3\s*[–-]\s*5\s*min\b/i.test(cmsLabelsSrc);
 
   if (!sleepMatch || sleepSecs <= 0 || sleepSecs % 60 !== 0) {
     fail(
@@ -7373,10 +7382,16 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
       `could not locate \`cms-publish-now\` bypass contract in ${publishYmlPath}`
     );
     hadFailure = true;
-  } else if (!hasConfigWindow || !hasConfigPublishNow) {
+  } else if (!hasLabelsSkipWindow || !hasLabelsTotalWindow) {
+    fail(
+      `CMS & README docs parity (${cmsLabelsPath} -> ${helpPath}, ${editingPath})`,
+      `could not locate 2-4 min Publish Now and 3-5 min total publish windows in ${cmsLabelsPath}`
+    );
+    hadFailure = true;
+  } else if (!hasConfigWindow || !hasConfigSkipWindow || !hasConfigPublishNow) {
     fail(
       `CMS & README docs parity (${configPath} -> ${readmePath})`,
-      `could not locate 3-5 min publish window and \`Publish Now\` contract in ${configPath}`
+      `could not locate 3-5 min / 2-4 min publish windows and \`Publish Now\` contract in ${configPath}`
     );
     hadFailure = true;
   } else {
@@ -7408,6 +7423,89 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
       fail(
         `CMS & README docs parity (${configPath} -> ${readmePath})`,
         `missing \`Publish Now\` bypass mention in ${readmePath} (source: ${publishYmlPath}, ${configPath})`
+      );
+      hadFailure = true;
+    }
+
+    const staleFourToSixRe = /\b4\s*[–-]\s*6\s*min(?:utes?)?\b/i;
+    const staleHelpMatch = staleFourToSixRe.exec(helpHtml);
+    if (staleHelpMatch) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath}, ${cmsLabelsPath} -> ${helpPath})`,
+        `stale publish timing claim "${staleHelpMatch[0]}" in ${helpPath} contradicts ${debounceMins}-minute debounce in ${publishYmlPath} and 3-5 min / 2-4 min windows in ${cmsLabelsPath}`
+      );
+      hadFailure = true;
+    }
+    if (
+      !debounceRe.test(helpHtml) ||
+      !/\b3\s*[–-]\s*5\s*min(?:utes?)?\b/i.test(helpHtml) ||
+      !/\b2\s*[–-]\s*4\s*min(?:utes?)?\b/i.test(helpHtml) ||
+      !helpHtml.includes("Publish Now") ||
+      !helpHtml.includes("Live Inventory")
+    ) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath}, ${cmsLabelsPath} -> ${helpPath})`,
+        `${helpPath} must document ${debounceMins}-minute batch wait, 3-5 min total Save window, 2-4 min Publish Now window, and Live Inventory immediate path`
+      );
+      hadFailure = true;
+    }
+
+    const staleEditingFourToSix = staleFourToSixRe.exec(editingDoc);
+    if (staleEditingFourToSix) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath}, ${cmsLabelsPath} -> ${editingPath})`,
+        `stale publish timing claim "${staleEditingFourToSix[0]}" in ${editingPath} contradicts ${debounceMins}-minute debounce in ${publishYmlPath} and 3-5 min / 2-4 min windows in ${cmsLabelsPath}`
+      );
+      hadFailure = true;
+    }
+    const staleInstantPrice = /\binstant\s+price\s+update\b/i.exec(editingDoc);
+    if (staleInstantPrice) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath}, ${cmsLabelsPath} -> ${editingPath})`,
+        `stale "${staleInstantPrice[0]}" claim in ${editingPath} contradicts ${debounceMins}-minute debounce in ${publishYmlPath} and 3-5 min / 2-4 min windows in ${cmsLabelsPath}`
+      );
+      hadFailure = true;
+    }
+    const stalePublishNowImmediate =
+      /\bPublish\s+Now\b[^.\n]{0,140}\b(?:publish(?:es)?\s+immediately|push\s+live\s+right\s+away)\b/i.exec(
+        editingDoc
+      );
+    if (stalePublishNowImmediate) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath}, ${cmsLabelsPath} -> ${editingPath})`,
+        `stale immediate-publish claim "${stalePublishNowImmediate[0]}" in ${editingPath} contradicts 2-4 min Publish Now window in ${cmsLabelsPath}`
+      );
+      hadFailure = true;
+    }
+    if (
+      !debounceRe.test(editingDoc) ||
+      !/\b3\s*[–-]\s*5\s*min(?:utes?)?\b/i.test(editingDoc) ||
+      !/\b2\s*[–-]\s*4\s*min(?:utes?)?\b/i.test(editingDoc) ||
+      !editingDoc.includes("Publish Now") ||
+      !editingDoc.includes("Live Inventory")
+    ) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath}, ${cmsLabelsPath} -> ${editingPath})`,
+        `${editingPath} must document ${debounceMins}-minute batch wait, 3-5 min total Save window, 2-4 min Publish Now window, and Live Inventory immediate path`
+      );
+      hadFailure = true;
+    }
+
+    const staleImmediateUiRe =
+      /\b(?:push\s+live\s+right\s+away|publish\s+right\s+away|publish\s+them\s+immediately|skip\s+the\s+wait\s+and\s+publish\s+immediately|right\s+now\s+instead\s+of\s+waiting)\b/i;
+    const staleConfigImmediate = staleImmediateUiRe.exec(configYml);
+    if (staleConfigImmediate) {
+      fail(
+        `CMS & README docs parity (${cmsLabelsPath} -> ${configPath})`,
+        `stale immediate-publish copy "${staleConfigImmediate[0]}" in ${configPath} contradicts 2-4 min Publish Now window in ${cmsLabelsPath}`
+      );
+      hadFailure = true;
+    }
+    const staleLabelsImmediate = staleImmediateUiRe.exec(cmsLabelsSrc);
+    if (staleLabelsImmediate) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath} -> ${cmsLabelsPath})`,
+        `stale immediate-publish copy "${staleLabelsImmediate[0]}" in ${cmsLabelsPath} contradicts 2-4 min Publish Now window`
       );
       hadFailure = true;
     }
