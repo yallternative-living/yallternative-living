@@ -36,7 +36,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
 | `merchant-variants.js` | Stateless | Shared Google Merchant Center and Schema.org variant-attribute mapper and `<g:id>` formatter |
 | `migrations.js` | D1 (`schema_version`) | Lightweight runtime schema version guard (`SCHEMA_VERSION = 32`, 34 tables; DDL applied at deploy time via `workers/schema.sql` / `workers/migrations-runner.js`) |
-| `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices, workshop reminders) |
+| `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices, workshop reminders, subscription renewal/dunning notices) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
 | `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks D1 promo-code holds/commits for capped promo codes, gift-card stacking, and Express Checkout `pi_*` PaymentIntents (35m / 14d async holds) |
 | `rate-limit.js` | Rate Limiting binding / DO (`RateLimitCounter`) | Exact global DO fixed-window limiter with optional per-colo binding fast path |
@@ -462,8 +462,9 @@ reporting.
 Owns `order_emails` (90-day retention) so the hourly ship-notice sweep tells
 each customer once even as it re-scans the last 45 days of PaymentIntents.
 
-- **Key exports:** `SHIP_NOTICE`, `WORKSHOP_REMINDER`, `workshopReminderSendId`,
-  `orderEmailSent`, `recordOrderEmail`, `sweepOrderEmails`.
+- **Key exports:** `SHIP_NOTICE`, `WORKSHOP_REMINDER`, `SUB_RENEWAL_NOTICE`,
+  `SUB_PAYMENT_FAILED`, `workshopReminderSendId`, `orderEmailSent`,
+  `recordOrderEmail`, `sweepOrderEmails`.
 - **Contract:** Written **after** Resend accepts the message (the opposite of
   `analytics-sends.js`), so a transient mail refusal retries on the next hour
   while Resend's `Idempotency-Key` closes the concurrent-tick window.

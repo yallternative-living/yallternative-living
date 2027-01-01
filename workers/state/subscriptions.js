@@ -88,6 +88,15 @@ export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
   return ((res && res.results) || []).map((r) => toPublicSubscription(rowToSub(r)));
 }
 
+export async function getSubscriptionById(db, subscriptionId) {
+  if (!db || !subscriptionId) return null;
+  const row = await db
+    .prepare(`SELECT ${SUB_COLS} FROM subscriptions WHERE subscription_id = ? LIMIT 1`)
+    .bind(String(subscriptionId))
+    .first();
+  return row ? rowToSub(row) : null;
+}
+
 export async function getOwnedSubscription(db, subscriptionId, emailHash) {
   if (!subscriptionId || !emailHash) return null;
   const row = await db

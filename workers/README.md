@@ -1155,8 +1155,18 @@ Subscribe to all **10 active events** handled by `processStripeEvent` in
 - `invoice.paid`, updates `current_period_end` on `subscription_cycle` renewals
   and sends `subscription:renewal` (plus `subscription:low-stock` if live D1
   stock is below renewal quantity),
-- `invoice.payment_failed`, marks the subscription `past_due` and sends
-  `subscription:payment-failed`.
+- `invoice.upcoming`, emails active Subscribe-and-Save subscribers an advance
+  transactional renewal notice (product details, renewal date, estimated total,
+  and a clean `/orders.html` link), skipping canceled, paused,
+  `cancel_at_period_end`, and bounced/invalid addresses and deduping via
+  `order_emails` (`sub-renewal-notice`). Configure how many days before billing
+  Stripe fires `invoice.upcoming` in Stripe Dashboard -> **Settings -> Billing
+  -> Subscriptions and emails** (upcoming renewal event lead time, e.g. 3–7 days
+  before billing),
+- `invoice.payment_failed`, marks the subscription `past_due`, sends owner alert
+  `subscription:payment-failed`, and emails the subscriber a transactional
+  payment recovery notice linking to `/orders.html` (deduped via `order_emails`
+  as `sub-payment-failed`).
 
 Note on `payment_intent.updated`: the "your order is on its way" email is NOT
 webhook-driven. Stripe has no `payment_intent.updated` event and fires nothing

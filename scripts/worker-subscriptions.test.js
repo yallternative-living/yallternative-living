@@ -1645,6 +1645,425 @@ async function run() {
     }
   });
 
+  await test("invoice.upcoming sends transactional renewal notice, falls back to customer lookup, and deduplicates replays", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const { orderEmailSent, SUB_RENEWAL_NOTICE } = await import("../workers/state/order-emails.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_up_1",
+      customerId: "cus_up_1",
+      emailHash: await hashEmail("renew@example.com"),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      variantLabel: "4 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000 * 1000,
+      cancelAtPeriodEnd: false
+    });
+
+    const resendCalls = [];
+    const stripeCustomerCalls = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/v1/customers/cus_up_1")) {
+        stripeCustomerCalls.push(s);
+        return new Response(JSON.stringify({ id: "cus_up_1", email: "renew@example.com" }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.resend.com/emails")) {
+        resendCalls.push({
+          headers: init.headers || {},
+          body: JSON.parse(String(init.body || "{}"))
+        });
+        return new Response(JSON.stringify({ id: "re_up_1" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      // Missing subscription ID is ignored
+      const missingSub = await processStripeEvent(
+        { id: "evt_up_nosub", type: "invoice.upcoming", data: { object: { amount_due: 1800 } } },
+        env,
+        null
+      );
+      assert.strictEqual(missingSub.ignored, true);
+
+      // Active subscription without customer_email falls back to stripeGet(/customers/cus_up_1)
+      const upcomingEvent = {
+        id: "evt_up_1",
+        type: "invoice.upcoming",
+        data: {
+          object: {
+            id: null,
+            subscription: "sub_up_1",
+            customer: "cus_up_1",
+            amount_due: 1800,
+            next_payment_attempt: 1900000000,
+            subscription_details: {
+              metadata: {
+                yl_product_id: "sleep-salve",
+                yl_product_name: "Sleep Salve",
+                yl_variant_label: "4 oz",
+                yl_interval_key: "every-30-days"
+              }
+            }
+          }
+        }
+      };
+      const first = await processStripeEvent(upcomingEvent, env, null);
+      assert.strictEqual(first.subscriptionRenewalNotice.sent, true);
+      assert.strictEqual(stripeCustomerCalls.length, 1);
+      assert.strictEqual(resendCalls.length, 1);
+
+      const sent = resendCalls[0];
+      assert.strictEqual(sent.body.to, "renew@example.com");
+      assert.strictEqual(sent.headers["Idempotency-Key"], "sub-renewal-notice-sub_up_1:1900000000");
+      assert.ok(sent.body.html.includes("yl-sheet"), "uses renderEmailShell");
+      assert.ok(sent.body.html.includes("Sleep Salve (4 oz)"), "includes product + variant");
+      assert.ok(sent.body.html.includes("$18.00"), "includes estimated total");
+      assert.ok(sent.body.html.includes("Every 30 days"), "includes cadence");
+      assert.ok(
+        sent.body.html.includes('href="https://yallternativeliving.com/orders.html"'),
+        "links cleanly to /orders.html"
+      );
+      assert.ok(
+        !/orders\.html\?/.test(sent.body.html) && !sent.body.html.includes("renew@example.com"),
+        "zero PII or query tokens in renewal email"
+      );
+      assert.ok(
+        /renew automatically/i.test(sent.body.text) && /cancel at any time/i.test(sent.body.text),
+        "includes clear auto-renewal and cancellation copy"
+      );
+      assert.strictEqual(
+        await orderEmailSent(env.STATE_DB, SUB_RENEWAL_NOTICE, "sub_up_1:1900000000"),
+        true
+      );
+
+      // Replay with a new Stripe event id for the same renewal cycle sends no duplicate email
+      const replay = await processStripeEvent({ ...upcomingEvent, id: "evt_up_2" }, env, null);
+      assert.strictEqual(replay.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(replay.subscriptionRenewalNotice.reason, "already-sent");
+      assert.strictEqual(resendCalls.length, 1);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("invoice.upcoming skips paused, canceled, cancel_at_period_end, and pause_collection subscriptions", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    const cases = [
+      { id: "sub_skip_paused", status: "paused", cancelAtPeriodEnd: false },
+      { id: "sub_skip_canceled", status: "canceled", cancelAtPeriodEnd: false },
+      { id: "sub_skip_cancel_end", status: "active", cancelAtPeriodEnd: true }
+    ];
+    for (const c of cases) {
+      await upsertSubscription(env.STATE_DB, {
+        subscriptionId: c.id,
+        customerId: `cus_${c.id}`,
+        emailHash: await hashEmail("skip@example.com"),
+        status: c.status,
+        productId: "sleep-salve",
+        productName: "Sleep Salve",
+        intervalKey: "every-30-days",
+        unitAmountCents: 1800,
+        currentPeriodEnd: 1900000000 * 1000,
+        cancelAtPeriodEnd: c.cancelAtPeriodEnd
+      });
+    }
+
+    let resendCount = 0;
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      if (String(url).includes("api.resend.com/emails")) resendCount++;
+      return new Response(JSON.stringify({ id: "re_nope" }), { status: 200 });
+    };
+    try {
+      for (const c of cases) {
+        const out = await processStripeEvent(
+          {
+            id: `evt_${c.id}`,
+            type: "invoice.upcoming",
+            data: {
+              object: {
+                subscription: c.id,
+                customer_email: "skip@example.com",
+                amount_due: 1800,
+                next_payment_attempt: 1900000000
+              }
+            }
+          },
+          env,
+          null
+        );
+        assert.strictEqual(out.subscriptionRenewalNotice.sent, false, `skipped ${c.id}`);
+        assert.strictEqual(out.subscriptionRenewalNotice.reason, "inactive-subscription");
+      }
+
+      // Embedded Stripe pause_collection object also skips
+      const pausedObjOut = await processStripeEvent(
+        {
+          id: "evt_pause_coll",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: {
+                id: "sub_pause_coll",
+                status: "active",
+                pause_collection: { behavior: "void" }
+              },
+              customer_email: "skip@example.com",
+              amount_due: 1800,
+              next_payment_attempt: 1900000000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(pausedObjOut.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(pausedObjOut.subscriptionRenewalNotice.reason, "inactive-subscription");
+      assert.strictEqual(resendCount, 0, "no renewal emails sent for inactive subscriptions");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("subscription emails respect bounce/invalid suppression while allowing marketing opt-outs", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { suppressEmail } = await import("../workers/state/retention.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    await suppressEmail(env.STATE_DB, "bounced@example.com", "bounce");
+    await suppressEmail(env.STATE_DB, "optedout@example.com", "unsubscribe");
+
+    const sentTo = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        const body = JSON.parse(String(init.body || "{}"));
+        sentTo.push(body.to);
+        return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+    try {
+      const bouncedOut = await processStripeEvent(
+        {
+          id: "evt_sup_bounce",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: "sub_sup_1",
+              customer_email: "bounced@example.com",
+              amount_due: 1800,
+              next_payment_attempt: 1900001000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(bouncedOut.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(bouncedOut.subscriptionRenewalNotice.reason, "suppressed");
+
+      const invalidOut = await processStripeEvent(
+        {
+          id: "evt_sup_invalid",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: "sub_sup_2",
+              customer_email: "not-an-email",
+              amount_due: 1800,
+              next_payment_attempt: 1900001000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(invalidOut.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(invalidOut.subscriptionRenewalNotice.reason, "suppressed");
+
+      const optOutUpcoming = await processStripeEvent(
+        {
+          id: "evt_sup_unsub",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: "sub_sup_3",
+              customer_email: "optedout@example.com",
+              amount_due: 1800,
+              next_payment_attempt: 1900001000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(
+        optOutUpcoming.subscriptionRenewalNotice.sent,
+        true,
+        "marketing unsubscribe must not block transactional renewal notice"
+      );
+      assert.deepStrictEqual(sentTo, ["optedout@example.com"]);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("invoice.payment_failed updates D1 past_due, alerts owner, sends dunning email once, and retries on Resend failure", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const { orderEmailSent, SUB_PAYMENT_FAILED } = await import("../workers/state/order-emails.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        ORDER_NOTIFY_EMAIL: "owner@example.com",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_dun_1",
+      customerId: "cus_dun_1",
+      emailHash: await hashEmail("dunning@example.com"),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000 * 1000,
+      cancelAtPeriodEnd: false
+    });
+
+    let failSubscriberOnce = true;
+    const subscriberEmails = [];
+    const ownerAlerts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        const body = JSON.parse(String(init.body || "{}"));
+        if (body.to === "owner@example.com") {
+          ownerAlerts.push(body);
+          return new Response(JSON.stringify({ id: "re_owner" }), { status: 200 });
+        }
+        if (failSubscriberOnce) {
+          failSubscriberOnce = false;
+          return new Response("resend down", { status: 500 });
+        }
+        subscriberEmails.push({ headers: init.headers || {}, body });
+        return new Response(JSON.stringify({ id: "re_sub" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const failEvent = {
+        id: "evt_dun_1",
+        type: "invoice.payment_failed",
+        data: {
+          object: {
+            id: "in_dun_1",
+            subscription: "sub_dun_1",
+            customer_email: "dunning@example.com",
+            amount_due: 2800
+          }
+        }
+      };
+
+      // First attempt: Resend refuses (500) -> throws so Stripe retries, order_emails NOT recorded
+      const ctx1 = collectingCtx();
+      await assert.rejects(() => processStripeEvent(failEvent, env, ctx1), /Resend refused/);
+      await ctx1.settle();
+      assert.strictEqual(
+        await orderEmailSent(env.STATE_DB, SUB_PAYMENT_FAILED, "sub_dun_1:in_dun_1"),
+        false,
+        "must not record order_emails when Resend refuses delivery"
+      );
+
+      // Retry succeeds: updates past_due, alerts owner, sends recovery email, records order_emails
+      const ctx2 = collectingCtx();
+      const second = await processStripeEvent({ ...failEvent, id: "evt_dun_2" }, env, ctx2);
+      await ctx2.settle();
+      assert.strictEqual(second.subscriptionPaymentFailed.email.sent, true);
+      assert.strictEqual(subscriberEmails.length, 1);
+      assert.ok(ownerAlerts.length >= 1, "owner alert sent");
+
+      const row = await env.STATE_DB.prepare(
+        "SELECT status FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_dun_1")
+        .first();
+      assert.strictEqual(row.status, "past_due");
+      assert.strictEqual(
+        await orderEmailSent(env.STATE_DB, SUB_PAYMENT_FAILED, "sub_dun_1:in_dun_1"),
+        true
+      );
+
+      const sent = subscriberEmails[0];
+      assert.strictEqual(sent.body.to, "dunning@example.com");
+      assert.strictEqual(sent.headers["Idempotency-Key"], "sub-payment-failed-sub_dun_1:in_dun_1");
+      assert.ok(sent.body.html.includes("yl-sheet"), "uses renderEmailShell");
+      assert.ok(sent.body.html.includes("$28.00"), "includes failed amount");
+      assert.ok(sent.body.html.includes("Past due"), "includes past due status");
+      assert.ok(
+        sent.body.html.includes('href="https://yallternativeliving.com/orders.html"'),
+        "links cleanly to /orders.html"
+      );
+      assert.ok(
+        !/orders\.html\?/.test(sent.body.html) && !sent.body.html.includes("dunning@example.com"),
+        "zero PII or query tokens in dunning email"
+      );
+
+      // Duplicate delivery sends no second subscriber email
+      const ctx3 = collectingCtx();
+      const dup = await processStripeEvent({ ...failEvent, id: "evt_dun_3" }, env, ctx3);
+      await ctx3.settle();
+      assert.strictEqual(dup.subscriptionPaymentFailed.email.sent, false);
+      assert.strictEqual(dup.subscriptionPaymentFailed.email.reason, "already-sent");
+      assert.strictEqual(subscriberEmails.length, 1);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }
