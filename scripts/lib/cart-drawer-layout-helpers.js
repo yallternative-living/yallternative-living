@@ -1810,11 +1810,23 @@ async function testBackFromStripe(base) {
       page,
       () => {
         const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
-        return (
-          location.pathname === "/index.html" &&
-          window.__lastPageshowPersisted === true &&
-          Boolean(btn && btn.textContent.trim() === "Checkout" && !btn.disabled)
-        );
+        if (
+          location.pathname !== "/index.html" ||
+          window.__lastPageshowPersisted !== true ||
+          !btn ||
+          btn.textContent.trim() !== "Checkout" ||
+          btn.disabled
+        ) {
+          return false;
+        }
+        /* After a Chromium bfcache restore of a :popover-open top-layer drawer,
+           DOM state is ready immediately, while the compositor hit-test tree can
+           still route taps through to <html> for ~250-300ms. Wait until the
+           Checkout button actually receives hit-testing at its center point. */
+        const r = btn.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && (hit === btn || btn.contains(hit)));
       },
       { timeout: 5000 }
     ).catch(() => {});
