@@ -122,6 +122,7 @@ async function seedOrder(
     email,
     status = "processing",
     delivery = "ship",
+    pickupMarket = null,
     isGiftOrder = false,
     hidePrices = false,
     items = [
@@ -150,6 +151,7 @@ async function seedOrder(
     currency: "usd",
     status,
     delivery,
+    pickupMarket,
     isGiftOrder,
     hidePrices,
     items
@@ -1601,6 +1603,254 @@ async function main() {
       ],
       "older duplicate active change request is closed while newest remains pending"
     );
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* 10. Pickup change requests: reschedule_pickup & convert_to_shipping    */
+  /* ---------------------------------------------------------------------- */
+  console.log("\n10. Pickup change requests (reschedule_pickup & convert_to_shipping)");
+  {
+    const { getAllowedChangeActions } = await import("../workers/state/change-requests.js");
+    const { hashEmail } = await import("../workers/state/retention.js");
+    eq(
+      getAllowedChangeActions({ delivery: "pickup", status: "processing" }),
+      ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+      "pickup order allows reschedule_pickup, convert_to_shipping, and cancel_order"
+    );
+    eq(
+      getAllowedChangeActions({
+        delivery: "pickup",
+        status: "processing",
+        giftCardDeliveries: [{ status: "sent" }]
+      }),
+      ["reschedule_pickup", "convert_to_shipping"],
+      "pickup order with sent gift card omits cancel_order"
+    );
+
+    const env = await makeEnv();
+    const buyerEmail = "pickup-change@example.com";
+    const buyerHash = await hashEmail(buyerEmail);
+    const claimToken = await mintBuyerToken(buyerHash);
+    const currentMarket = "Landrum Farmers Market — Saturday, May 9, 2099 (Landrum, SC)";
+    const targetMarket = "Tryon Market — Saturday, May 16, 2099 (Tryon, NC)";
+
+    await seedOrder(env, {
+      sessionId: "cs_test_pickup_move",
+      email: buyerEmail,
+      status: "processing",
+      delivery: "pickup",
+      pickupMarket: currentMarket
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_pickup_ship",
+      email: buyerEmail,
+      status: "processing",
+      delivery: "pickup",
+      pickupMarket: currentMarket
+    });
+    await seedOrder(env, {
+      sessionId: "cs_test_non_pickup",
+      email: buyerEmail,
+      status: "processing",
+      delivery: "ship"
+    });
+
+    const mockEvents = {
+      upcoming: [
+        {
+          id: "landrum-2099-05-09",
+          name: "Landrum Farmers Market",
+          date: "2099-05-09",
+          dateLabel: "Saturday, May 9, 2099",
+          location: "Landrum, SC",
+          kind: "market",
+          status: "upcoming"
+        },
+        {
+          id: "tryon-2099-05-16",
+          name: "Tryon Market",
+          date: "2099-05-16",
+          dateLabel: "Saturday, May 16, 2099",
+          location: "Tryon, NC",
+          kind: "market",
+          status: "upcoming"
+        }
+      ]
+    };
+
+    const prevFetch = globalThis.fetch;
+    await withMocks(async (calls) => {
+      const innerFetch = globalThis.fetch;
+      globalThis.fetch = async (url, opts) => {
+        if (String(url).includes("/assets/data/events.json")) {
+          return new Response(JSON.stringify(mockEvents), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        return innerFetch(url, opts);
+      };
+
+      // Same market rejected (400)
+      const sameRes = await handleOrderChangeRequest(
+        makeJsonPost("/api/orders/change-request", {
+          session_id: "cs_test_pickup_move",
+          request_type: "reschedule_pickup",
+          target_pickup_market: currentMarket,
+          claim_token: claimToken
+        }),
+        env,
+        SITE,
+        noCtx
+      );
+      eq(sameRes.status, 400, "reschedule_pickup rejects selecting the current market (400)");
+
+      // Unknown market rejected (400)
+      const badMarketRes = await handleOrderChangeRequest(
+        makeJsonPost("/api/orders/change-request", {
+          session_id: "cs_test_pickup_move",
+          request_type: "reschedule_pickup",
+          target_pickup_market: "Imaginary Market",
+          claim_token: claimToken
+        }),
+        env,
+        SITE,
+        noCtx
+      );
+      eq(badMarketRes.status, 400, "reschedule_pickup rejects unknown market (400)");
+
+      // Non-pickup order rejected (409)
+      const nonPickupRes = await handleOrderChangeRequest(
+        makeJsonPost("/api/orders/change-request", {
+          session_id: "cs_test_non_pickup",
+          request_type: "reschedule_pickup",
+          target_pickup_market: targetMarket,
+          claim_token: claimToken
+        }),
+        env,
+        SITE,
+        noCtx
+      );
+      eq(nonPickupRes.status, 409, "reschedule_pickup rejects non-pickup order (409)");
+
+      // Valid reschedule_pickup (201)
+      const moveRes = await handleOrderChangeRequest(
+        makeJsonPost("/api/orders/change-request", {
+          session_id: "cs_test_pickup_move",
+          request_type: "reschedule_pickup",
+          target_pickup_market: targetMarket,
+          notes: "Running late on May 9",
+          claim_token: claimToken
+        }),
+        env,
+        SITE,
+        noCtx
+      );
+      eq(moveRes.status, 201, "reschedule_pickup returns 201 for valid upcoming market");
+      const moveBody = await moveRes.json();
+      assert(/^YL-CR-/.test(moveBody.reference), "reschedule_pickup returns YL-CR reference");
+      eq(calls.resend.length, 2, "reschedule_pickup emails owner and buyer");
+      assert(
+        calls.resend[0].message.text.includes(targetMarket) &&
+          calls.resend[1].message.text.includes(targetMarket),
+        "owner and buyer emails include requested target market"
+      );
+
+      // Zero PII stored in D1 order_change_requests
+      const storedMove = await env.STATE_DB.prepare(
+        "SELECT * FROM order_change_requests WHERE id = ?"
+      )
+        .bind(moveBody.reference)
+        .first();
+      eq(storedMove.request_type, "reschedule_pickup", "D1 stores request_type=reschedule_pickup");
+      assert(
+        !JSON.stringify(storedMove).includes("Tryon") &&
+          !JSON.stringify(storedMove).includes(buyerEmail),
+        "D1 order_change_requests stores zero PII or target market text"
+      );
+
+      // Duplicate active request rejected (409)
+      const dupRes = await handleOrderChangeRequest(
+        makeJsonPost("/api/orders/change-request", {
+          session_id: "cs_test_pickup_move",
+          request_type: "cancel_order",
+          claim_token: claimToken
+        }),
+        env,
+        SITE,
+        noCtx
+      );
+      eq(dupRes.status, 409, "duplicate active pickup change request returns 409");
+
+      // convert_to_shipping: incomplete address rejected (400) and valid US address accepted (201)
+      const envShip = await makeEnv();
+      const shipEmail = "pickup-ship@example.com";
+      const shipHash = await hashEmail(shipEmail);
+      const shipToken = await mintBuyerToken(shipHash);
+      await seedOrder(envShip, {
+        sessionId: "cs_test_pickup_ship",
+        email: shipEmail,
+        status: "processing",
+        delivery: "pickup",
+        pickupMarket: currentMarket
+      });
+
+      let badAddrStatus;
+      try {
+        const badAddrRes = await handleOrderChangeRequest(
+          makeJsonPost("/api/orders/change-request", {
+            session_id: "cs_test_pickup_ship",
+            request_type: "convert_to_shipping",
+            shipping_address: { line1: "123 Oak St", city: "Landrum" },
+            claim_token: shipToken
+          }),
+          envShip,
+          SITE,
+          noCtx
+        );
+        badAddrStatus = badAddrRes.status;
+      } catch (err) {
+        badAddrStatus = err && err.status;
+      }
+      eq(badAddrStatus, 400, "convert_to_shipping rejects incomplete US address (400)");
+
+      const shipRes = await handleOrderChangeRequest(
+        makeJsonPost("/api/orders/change-request", {
+          session_id: "cs_test_pickup_ship",
+          request_type: "convert_to_shipping",
+          shipping_address: {
+            name: "Alex River",
+            line1: "123 Oak St",
+            city: "Landrum",
+            state: "SC",
+            postal_code: "29356"
+          },
+          claim_token: shipToken
+        }),
+        envShip,
+        SITE,
+        noCtx
+      );
+      eq(shipRes.status, 201, "convert_to_shipping returns 201 for valid US shipping address");
+      const shipBody = await shipRes.json();
+      assert(/^YL-CR-/.test(shipBody.reference), "convert_to_shipping returns YL-CR reference");
+      const storedShip = await envShip.STATE_DB.prepare(
+        "SELECT * FROM order_change_requests WHERE id = ?"
+      )
+        .bind(shipBody.reference)
+        .first();
+      eq(
+        storedShip.request_type,
+        "convert_to_shipping",
+        "D1 stores request_type=convert_to_shipping"
+      );
+      assert(
+        !JSON.stringify(storedShip).includes("123 Oak St") &&
+          !JSON.stringify(storedShip).includes("Alex River"),
+        "D1 order_change_requests stores zero shipping address PII"
+      );
+    });
+    globalThis.fetch = prevFetch;
   }
 
   console.log(`\nworker-order-self-service.test.js: ${passed} passed, ${failed} failed\n`);

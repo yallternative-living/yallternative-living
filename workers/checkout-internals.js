@@ -39,6 +39,59 @@ export const SUBSCRIBE_INTERVALS = Object.freeze({
   "every-90-days": { interval: "month", intervalCount: 3, label: "Every 90 days" }
 });
 
+export function addUtcMonths(baseMs, months) {
+  const ms = Number(baseMs);
+  const count = Number(months);
+  if (!Number.isFinite(ms) || ms <= 0 || !Number.isFinite(count) || count <= 0) return null;
+  const d = new Date(ms);
+  const targetMonth = d.getUTCMonth() + Math.round(count);
+  const day = d.getUTCDate();
+  const res = new Date(
+    Date.UTC(
+      d.getUTCFullYear(),
+      targetMonth,
+      1,
+      d.getUTCHours(),
+      d.getUTCMinutes(),
+      d.getUTCSeconds()
+    )
+  );
+  const lastDay = new Date(Date.UTC(res.getUTCFullYear(), res.getUTCMonth() + 1, 0)).getUTCDate();
+  res.setUTCDate(Math.min(day, lastDay));
+  return res.getTime();
+}
+
+export function extractSubscriptionSummary(session) {
+  const md = (session && session.metadata) || {};
+  const rawKey = String(md.yl_interval_key || "").trim();
+  const intervalKey = Object.hasOwn(SUBSCRIBE_INTERVALS, rawKey) ? rawKey : "every-30-days";
+  const spec = SUBSCRIBE_INTERVALS[intervalKey];
+  const rawPct = Number(md.yl_discount_percent);
+  const discountPercent =
+    Number.isFinite(rawPct) && rawPct >= 0 && rawPct <= 50
+      ? Math.round(rawPct)
+      : SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT;
+  const subObj =
+    session && session.subscription && typeof session.subscription === "object"
+      ? session.subscription
+      : null;
+  const periodEndSec = Number(subObj && subObj.current_period_end);
+  let nextRenewalMs =
+    Number.isFinite(periodEndSec) && periodEndSec > 0 ? periodEndSec * 1000 : null;
+  if (!nextRenewalMs) {
+    const createdSec = Number(session && session.created);
+    const baseMs = Number.isFinite(createdSec) && createdSec > 0 ? createdSec * 1000 : Date.now();
+    nextRenewalMs = addUtcMonths(baseMs, spec.intervalCount);
+  }
+  return {
+    intervalKey,
+    cadenceLabel: spec.label,
+    discountPercent,
+    nextRenewalMs,
+    nextRenewalAt: nextRenewalMs ? new Date(nextRenewalMs).toISOString() : null
+  };
+}
+
 export function isSubscribableProduct(p) {
   return Boolean(
     p &&
@@ -1051,6 +1104,7 @@ export function allocateStock(items, catalog, availability) {
 // card that covers everything); anything between is refused at session
 // creation.
 export const STRIPE_MIN_CHARGE_CENTS = 50;
+export const FLAT_SHIPPING_CENTS = 1000;
 
 const QUALIFYING_2OZ_SALVE_PRICE_CENTS = 1500;
 

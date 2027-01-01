@@ -282,7 +282,7 @@ by hand; and a dropped alarm is silent, while an undrained row is visible to
 not a subsystem.
 
 **The cron (`crons = ["7 * * * *"]`)** in `workers/checkout.js` runs, in order
-(22 steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs):
+(23 steps: 9 daily-gated maintenance sweeps plus 14 hourly/cadence jobs):
 daily-gated maintenance sweeps (`sweepOldEvents` at 30 days,
 `sweepBurnedTokens` for expired tokens, `sweepExpiredOrderAuthCodes` for
 expired `order_auth_codes`, 90-day sweeps for `analytics_sends`,
@@ -294,7 +294,7 @@ domain jobs: Square POS reconciliation (`runSquareReconcile`), ship-notice sweep
 (`runShipNoticeSweep`), birthday club (`runBirthdayClub`), winback (`runWinback`), restock alerts
 (`runRestockAlerts`), low-stock check (`runLowStockCheck`), daily order digest
 (`runOrderDigest`), market reminders (`runMarketReminders`), workshop reminders
-(`runWorkshopReminders`), monthly reaction export (`runReactionExport`),
+(`runWorkshopReminders`), pickup reminders (`runPickupReminders`), monthly reaction export (`runReactionExport`),
 scheduled gift card deliveries (`runScheduledGiftCardDeliveries`), and the
 email-queue drain (`drainEmailQueue`). Every step is idempotent and independently try/caught, so a
 failure in one job (such as minting a birthday code) never blocks later steps.
@@ -609,8 +609,8 @@ architecture context:
   (never hand-edited) and deployed into `dist/` via `npm run deploy`
   (`scripts/deploy-site.js`). `netlify.toml` is retired and deleted.
 - **Cron.** Active in `workers/wrangler.toml` as `[triggers] crons = ["7 * * * *"]`.
-  The hourly `scheduled()` handler in `workers/checkout.js` runs 22 steps (9
-  daily-gated maintenance sweeps plus 13 hourly/cadence jobs):
+  The hourly `scheduled()` handler in `workers/checkout.js` runs 23 steps (9
+  daily-gated maintenance sweeps plus 14 hourly/cadence jobs):
   daily-gated maintenance sweeps (30-day default `webhook_events` sweep via
   `sweepOldEvents`, expired `burned_tokens` sweep, expired `order_auth_codes`
   sweep via `sweepExpiredOrderAuthCodes`, 90-day retention sweeps for
@@ -619,7 +619,7 @@ architecture context:
   `purgePastWorkshopAttendeePii`), hourly stale `inventory_holds` sweeps, Square POS
   reconciliation, the ship-notice sweep, birthday club, winback (`runWinback`),
   restock/low-stock checks, order digest, market reminders, workshop reminders
-  (`runWorkshopReminders`), monthly reaction export, scheduled gift card
+  (`runWorkshopReminders`), pickup reminders (`runPickupReminders`), monthly reaction export, scheduled gift card
   deliveries, and the email-queue drain.
 
 ## 6. Two things to verify in a dashboard before relying on them

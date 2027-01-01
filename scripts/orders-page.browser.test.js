@@ -157,7 +157,9 @@ async function pageWith(browser, base, scenario) {
     orderStatus: [],
     loyaltyRedeem: [],
     loyaltyBalance: [],
-    receiptTotals: []
+    receiptTotals: [],
+    subActions: [],
+    analytics: []
   };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
@@ -376,8 +378,39 @@ async function pageWith(browser, base, scenario) {
             };
       return respond(answer.status, answer.body);
     }
+    if ((pathname && pathname.startsWith("/porch-light/")) || /umami|plausible/i.test(url)) {
+      seen.analytics.push(url);
+    }
     if (pathname === "/api/orders/subscriptions") {
-      return respond(200, { ok: true, subscriptions: [], canOpenBillingPortal: false });
+      const answer = scenario.subscriptions || {
+        status: 200,
+        body: { ok: true, subscriptions: [], canOpenBillingPortal: false }
+      };
+      return respond(answer.status, answer.body);
+    }
+    if (
+      pathname &&
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now)$/.test(
+        pathname
+      )
+    ) {
+      const postBody = req.postData() || "";
+      seen.subActions.push({
+        method: req.method(),
+        pathname,
+        auth: req.headers().authorization || "",
+        body: postBody
+      });
+      const answer =
+        typeof scenario.subscriptionAction === "function"
+          ? scenario.subscriptionAction({
+              method: req.method(),
+              pathname,
+              auth: req.headers().authorization || "",
+              body: postBody
+            })
+          : { status: 200, body: { ok: true, subscription: {} } };
+      return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
       const headers = req.headers();
@@ -6651,6 +6684,516 @@ async function main() {
       s24.pageErrors.join(" | ")
     );
     await s24.context.close();
+
+    /* --------------------------------------------------------------- 25 */
+    console.log("\nScenario 25: inline subscription controls (quantity, send-now, pause, resume)");
+    const subStartMs = Date.UTC(2027, 1, 14, 12, 0, 0);
+    const subPausedMs = Date.UTC(2027, 2, 20, 12, 0, 0);
+    const s25 = await pageWith(browser, base, {
+      mobile: "iphone",
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "v1.sub-session.sig"
+        }
+      },
+      subscriptions: {
+        status: 200,
+        body: {
+          ok: true,
+          canOpenBillingPortal: true,
+          subscriptions: [
+            {
+              subscriptionId: "sub_ui_active_1",
+              productId: "whipped-tallow-balm",
+              productName: "Whipped Tallow Balm",
+              variantLabel: "Lavender & Cedar",
+              quantity: 2,
+              intervalKey: "every-30-days",
+              unitAmountCents: 2520,
+              status: "active",
+              currentPeriodEnd: subStartMs
+            },
+            {
+              subscriptionId: "sub_ui_paused_1",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              variantLabel: "2 oz Tin",
+              quantity: 1,
+              intervalKey: "every-60-days",
+              unitAmountCents: 1800,
+              status: "paused",
+              currentPeriodEnd: subPausedMs
+            }
+          ]
+        }
+      },
+      subscriptionAction: ({ pathname, body }) => {
+        const parsed = JSON.parse(body || "{}");
+        if (pathname.endsWith("/quantity")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: { subscriptionId: "sub_ui_active_1", quantity: parsed.quantity }
+            }
+          };
+        }
+        if (pathname.endsWith("/order-now")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_ui_active_1",
+                status: "active",
+                currentPeriodEnd: Date.UTC(2027, 2, 1, 12, 0, 0)
+              }
+            }
+          };
+        }
+        if (pathname.endsWith("/pause")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_ui_active_1",
+                status: "paused",
+                currentPeriodEnd: Date.UTC(2027, 4, 1, 12, 0, 0)
+              }
+            }
+          };
+        }
+        if (pathname.endsWith("/resume")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_ui_paused_1",
+                status: "active",
+                currentPeriodEnd: Date.UTC(2027, 3, 20, 12, 0, 0)
+              }
+            }
+          };
+        }
+        return { status: 200, body: { ok: true, subscription: {} } };
+      }
+    });
+    await s25.page.goto(`${base}/orders.html?token=v1.sub.sig`, { waitUntil: "networkidle2" });
+    await waitFor(
+      s25.page,
+      () =>
+        document.querySelectorAll(".orders-sub-card").length === 2 &&
+        document.querySelector("#ordersSubscriptionsSection")?.dataset?.subActionsBound === "1"
+    );
+
+    const s25Init = await s25.page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll(".orders-sub-card"));
+      return {
+        count: cards.length,
+        activeHasStepper: Boolean(cards[0]?.querySelector(".orders-sub-qty")),
+        activeQty: cards[0]?.querySelector(".orders-sub-qty-val")?.textContent?.trim(),
+        activeHasSendNow: Boolean(cards[0]?.querySelector(".orders-sub-order-now-btn")),
+        activeHasSkip: Boolean(cards[0]?.querySelector(".orders-sub-skip-btn")),
+        activeHasPause: Boolean(cards[0]?.querySelector(".orders-sub-pause-btn")),
+        pausedBadge: cards[1]?.querySelector(".orders-sub-badge")?.textContent?.trim(),
+        pausedText: cards[1]?.querySelector(".orders-sub-meta")?.textContent?.trim(),
+        pausedHasResume: Boolean(cards[1]?.querySelector(".orders-sub-resume-btn"))
+      };
+    });
+    check(
+      "active card renders quantity stepper, Send now, Skip, and Pause",
+      s25Init.count === 2 &&
+        s25Init.activeHasStepper &&
+        s25Init.activeQty === "2" &&
+        s25Init.activeHasSendNow &&
+        s25Init.activeHasSkip &&
+        s25Init.activeHasPause,
+      JSON.stringify(s25Init)
+    );
+    check(
+      "paused card renders Paused badge, resume date, and Resume plan button",
+      s25Init.pausedBadge === "Paused" &&
+        /Mar 20, 2027/.test(s25Init.pausedText || "") &&
+        s25Init.pausedHasResume,
+      JSON.stringify(s25Init)
+    );
+
+    // Touch targets and zero horizontal overflow on mobile 390x844
+    const ov25 = await measureHorizontalOverflow(s25.page);
+    check(
+      "[mobile 390x844] subscription cards have zero horizontal overflow",
+      !ov25.hasOverflow,
+      JSON.stringify(ov25)
+    );
+    const tc25 = await inspectTouchControls(
+      s25.page,
+      [
+        ".orders-sub-qty-btn",
+        ".orders-sub-select",
+        ".orders-sub-order-now-btn",
+        ".orders-sub-skip-btn",
+        ".orders-sub-pause-btn",
+        ".orders-sub-resume-btn"
+      ],
+      { minHeight: 44, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] subscription stepper and action buttons meet 44px touch targets",
+      tc25.ok,
+      JSON.stringify(tc25.results)
+    );
+
+    // Quantity stepper increment 2 -> 3
+    await s25.page.click(
+      '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-qty-btn[data-qty="1"]'
+    );
+    await waitFor(
+      s25.page,
+      () =>
+        document
+          .querySelector('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-qty-val')
+          ?.textContent?.trim() === "3"
+    );
+    check(
+      "quantity stepper posts { quantity: 3 } with Bearer token",
+      s25.seen.subActions.some(
+        (a) =>
+          a.pathname === "/api/orders/subscriptions/sub_ui_active_1/quantity" &&
+          a.auth === "Bearer v1.sub-session.sig" &&
+          JSON.parse(a.body).quantity === 3
+      ),
+      JSON.stringify(s25.seen.subActions)
+    );
+
+    // Send now inline charge confirmation ($75.60 for qty 3 x $25.20)
+    await s25.page.click(
+      '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-order-now-btn'
+    );
+    const sendNowConfirm = await waitFor(s25.page, () => {
+      const box = document.querySelector(
+        '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-confirm'
+      );
+      return box && !box.hidden ? box.querySelector(".orders-sub-confirm-text")?.textContent : null;
+    });
+    check(
+      "Send now opens inline confirmation with charge total ($75.60) before firing",
+      /\$75\.60/.test(sendNowConfirm || "") &&
+        !s25.seen.subActions.some((a) => a.pathname.endsWith("/order-now")),
+      String(sendNowConfirm)
+    );
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-confirm-btn');
+    await waitFor(s25.page, () =>
+      /Mar 1, 2027/.test(
+        document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-next-date'
+        )?.textContent || ""
+      )
+    );
+    check(
+      "confirming Send now posts /order-now and updates next cycle date",
+      s25.seen.subActions.some((a) => a.pathname.endsWith("/order-now")),
+      JSON.stringify(s25.seen.subActions)
+    );
+
+    // Pause with inline duration selector (2 months) -> transitions active card to Paused card
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-pause-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        !document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-pause-field'
+        )?.hidden
+    );
+    await s25.page.select(
+      '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-pause-months',
+      "2"
+    );
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-confirm-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        document
+          .querySelector('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-badge')
+          ?.textContent?.trim() === "Paused"
+    );
+    const afterPause = await s25.page.evaluate(() => {
+      const card = document.querySelector('.orders-sub-card[data-sub-id="sub_ui_active_1"]');
+      return {
+        badge: card?.querySelector(".orders-sub-badge")?.textContent?.trim(),
+        hasResume: Boolean(card?.querySelector(".orders-sub-resume-btn")),
+        meta: card?.querySelector(".orders-sub-meta")?.textContent?.trim()
+      };
+    });
+    check(
+      "Pause posts { months: 2 } and re-renders card as Paused with resume date and Resume button",
+      afterPause.badge === "Paused" &&
+        afterPause.hasResume &&
+        /May 1, 2027/.test(afterPause.meta || "") &&
+        s25.seen.subActions.some(
+          (a) => a.pathname.endsWith("/pause") && JSON.parse(a.body).months === 2
+        ),
+      JSON.stringify(afterPause)
+    );
+
+    // Resume paused card -> transitions to Active card with controls
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-resume-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        !document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-confirm'
+        )?.hidden
+    );
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-confirm-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        document
+          .querySelector('.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-badge')
+          ?.textContent?.trim() === "Active"
+    );
+    const afterResume = await s25.page.evaluate(() => {
+      const card = document.querySelector('.orders-sub-card[data-sub-id="sub_ui_paused_1"]');
+      return {
+        badge: card?.querySelector(".orders-sub-badge")?.textContent?.trim(),
+        hasStepper: Boolean(card?.querySelector(".orders-sub-qty")),
+        hasPause: Boolean(card?.querySelector(".orders-sub-pause-btn"))
+      };
+    });
+    check(
+      "Resume posts /resume and re-renders card as Active with controls",
+      afterResume.badge === "Active" &&
+        afterResume.hasStepper &&
+        afterResume.hasPause &&
+        s25.seen.subActions.some((a) => a.pathname.endsWith("/resume")),
+      JSON.stringify(afterResume)
+    );
+
+    check(
+      "orders.html sends zero analytics requests during subscription actions",
+      s25.seen.analytics.length === 0,
+      JSON.stringify(s25.seen.analytics)
+    );
+    check(
+      "Scenario 25 has zero uncaught page errors",
+      s25.pageErrors.length === 0,
+      s25.pageErrors.join(" | ")
+    );
+    await s25.context.close();
+
+    /* --------------------------------------------------------------- 26 */
+    // Scenario 26: Pickup order card (scheduled market + 24h reminder notice) &
+    // Manage pickup or cancel drawer (reschedule_pickup + convert_to_shipping)
+    const currentPickupLabel = "Landrum Farmers Market — Saturday, May 9, 2099 (Landrum, SC)";
+    const nextPickupLabel = "Tryon Market — Saturday, May 16, 2099 (Tryon, NC)";
+    const PICKUP_EVENTS = {
+      upcoming: [
+        {
+          id: "landrum-2099-05-09",
+          name: "Landrum Farmers Market",
+          date: "2099-05-09",
+          dateLabel: "Saturday, May 9, 2099",
+          location: "Landrum, SC",
+          kind: "market",
+          status: "upcoming"
+        },
+        {
+          id: "tryon-2099-05-16",
+          name: "Tryon Market",
+          date: "2099-05-16",
+          dateLabel: "Saturday, May 16, 2099",
+          location: "Tryon, NC",
+          kind: "market",
+          status: "upcoming"
+        }
+      ]
+    };
+    const PICKUP_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_test_pickup_a1b2c3d4",
+          placedAt: 1798675200,
+          amountTotalCents: 3800,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          delivery: "pickup",
+          pickupMarket: currentPickupLabel,
+          allowedChangeActions: ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+          changeRequestEligible: true,
+          changeRequests: [],
+          claims: [],
+          items: [
+            {
+              name: "Cedar & Sage Soap",
+              quantity: 2,
+              unitCents: 1900,
+              productId: "cedar-soap",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_pickup_e5f6g7h8",
+          placedAt: 1798675100,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          delivery: "pickup",
+          pickupMarket: currentPickupLabel,
+          allowedChangeActions: ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+          changeRequestEligible: true,
+          changeRequests: [],
+          claims: [],
+          items: [
+            {
+              name: "Pine Resin Salve",
+              quantity: 1,
+              unitCents: 2400,
+              productId: "pine-salve",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      claims: [],
+      claimToken: "v1.mock-pickup-token.sig"
+    };
+    let pickupReqCount = 0;
+    const s26 = await pageWith(browser, base, {
+      events: PICKUP_EVENTS,
+      list: () => ({ status: 200, body: PICKUP_ORDERS }),
+      changeRequest: ({ body }) => {
+        pickupReqCount += 1;
+        const parsed = JSON.parse(body || "{}");
+        const ref = pickupReqCount === 1 ? "YL-CR-PICK-2501" : "YL-CR-PICK-2502";
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: ref,
+            emailed: true,
+            changeRequest: {
+              id: ref,
+              sessionId: parsed.session_id,
+              requestType: parsed.request_type,
+              status: "pending",
+              createdAt: 1798675300
+            }
+          }
+        };
+      }
+    });
+    await s26.page.goto(`${base}/orders.html?token=v1.pickup-s26.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(s26.page, () => document.querySelectorAll(".orders-card").length === 2);
+
+    const pickupCardInfo = await s26.page.evaluate(() => {
+      const card = document.querySelector(".orders-card:first-child");
+      return {
+        marketText: card?.querySelector(".yl-pickup-market")?.textContent?.trim() || "",
+        reminderText: card?.querySelector(".yl-pickup-reminder")?.textContent?.trim() || "",
+        btnText: card?.querySelector(".orders-change-btn")?.textContent?.trim() || ""
+      };
+    });
+    check(
+      "Scenario 26: pickup card renders scheduled market, 24h reminder notice, and Manage pickup or cancel button",
+      pickupCardInfo.marketText.includes(currentPickupLabel) &&
+        /24h reminder email scheduled/i.test(pickupCardInfo.reminderText) &&
+        /Manage pickup or cancel/i.test(pickupCardInfo.btnText),
+      JSON.stringify(pickupCardInfo)
+    );
+
+    await s26.page.click(".orders-card:first-child .orders-change-btn");
+    await waitFor(s26.page, () => Boolean(document.getElementById("ordersChangeDialog")?.open));
+    const drawerOpenInfo = await s26.page.evaluate(() => ({
+      title: document.getElementById("ordersChangeTitle")?.textContent?.trim() || "",
+      subtitle: document.getElementById("ordersChangeSubtitle")?.textContent?.trim() || "",
+      selectedType: document.getElementById("ordersChangeType")?.value || "",
+      pickupVisible: document.getElementById("ordersChangePickupFields")?.hidden === false,
+      addrHidden: document.getElementById("ordersChangeAddressFields")?.hidden === true,
+      reminderVisible:
+        document.getElementById("ordersChangeWorkshopReminderNote")?.hidden === false,
+      marketOpts: Array.from(document.querySelectorAll("#ordersChangePickupMarket option")).map(
+        (o) => o.value
+      )
+    }));
+    check(
+      "Scenario 26: Manage pickup drawer defaults to reschedule_pickup, excludes current market, and shows 24h notice",
+      /Manage pickup or cancel/i.test(drawerOpenInfo.title) &&
+        drawerOpenInfo.subtitle.includes(currentPickupLabel) &&
+        drawerOpenInfo.selectedType === "reschedule_pickup" &&
+        drawerOpenInfo.pickupVisible &&
+        drawerOpenInfo.addrHidden &&
+        drawerOpenInfo.reminderVisible &&
+        drawerOpenInfo.marketOpts.length === 1 &&
+        drawerOpenInfo.marketOpts[0] === nextPickupLabel,
+      JSON.stringify(drawerOpenInfo)
+    );
+
+    await s26.page.click("#ordersChangeSubmitBtn");
+    await waitFor(s26.page, () => document.getElementById("ordersChangeSuccess")?.hidden === false);
+    const reschedulePost = JSON.parse(s26.seen.changeRequests[0]?.body || "{}");
+    const postRescheduleCard = await s26.page.evaluate(() => ({
+      successText: document.getElementById("ordersChangeSuccess")?.textContent?.trim() || "",
+      badgeText:
+        document
+          .querySelector(".orders-card:first-child .orders-change-badge")
+          ?.textContent?.trim() || "",
+      btnDisabled: Boolean(
+        document.querySelector(".orders-card:first-child .orders-change-btn")?.disabled
+      )
+    }));
+    check(
+      "Scenario 26: reschedule_pickup posts target_pickup_market, shows YL-CR ref, and paints Move pickup badge",
+      reschedulePost.request_type === "reschedule_pickup" &&
+        reschedulePost.target_pickup_market === nextPickupLabel &&
+        postRescheduleCard.successText.includes("YL-CR-PICK-2501") &&
+        /Move pickup/i.test(postRescheduleCard.badgeText) &&
+        postRescheduleCard.btnDisabled,
+      JSON.stringify({ reschedulePost, postRescheduleCard })
+    );
+
+    await s26.page.click("#ordersChangeSuccess button");
+    await s26.page.click(".orders-card:nth-child(2) .orders-change-btn");
+    await waitFor(s26.page, () => Boolean(document.getElementById("ordersChangeDialog")?.open));
+    await s26.page.select("#ordersChangeType", "convert_to_shipping");
+    await s26.page.type("#ordersChangeAddrName", "Morgan Vale");
+    await s26.page.type("#ordersChangeAddrLine1", "789 Oak Ridge Rd");
+    await s26.page.type("#ordersChangeAddrCity", "Landrum");
+    await s26.page.select("#ordersChangeAddrState", "SC");
+    await s26.page.type("#ordersChangeAddrZip", "29356");
+    await s26.page.click("#ordersChangeSubmitBtn");
+    await waitFor(s26.page, () => document.getElementById("ordersChangeSuccess")?.hidden === false);
+    const convertPost = JSON.parse(s26.seen.changeRequests[1]?.body || "{}");
+    const postConvertBadge = await s26.page.evaluate(
+      () =>
+        document
+          .querySelector(".orders-card:nth-child(2) .orders-change-badge")
+          ?.textContent?.trim() || ""
+    );
+    check(
+      "Scenario 26: convert_to_shipping posts US shipping_address and paints Switch to shipping badge",
+      convertPost.request_type === "convert_to_shipping" &&
+        convertPost.shipping_address?.line1 === "789 Oak Ridge Rd" &&
+        convertPost.shipping_address?.postal_code === "29356" &&
+        /Switch to shipping/i.test(postConvertBadge),
+      JSON.stringify({ convertPost, postConvertBadge })
+    );
+    check(
+      "Scenario 26 has zero uncaught page errors",
+      s26.pageErrors.length === 0,
+      s26.pageErrors.join(" | ")
+    );
+    await s26.context.close();
   } finally {
     await browser.close();
     server.close();

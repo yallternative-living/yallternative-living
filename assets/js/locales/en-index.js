@@ -1691,7 +1691,6 @@
   "status.twoDays": "within two business days",
   "status.whatsInIt": "What's in it",
   "status.writeYourself": "Prefer to write it yourself? We're at",
-  "sub.cadenceLabel": "Delivery cadence",
   "sub.oneTime": "One-time purchase",
   "sub.startBtn": "Add Subscription to Cart",
   "thankYou.backToHome": "← Back To Home",

@@ -41,7 +41,7 @@ const BUDGETS_GZ_KB = {
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
-const WORKER_BUNDLE_GZ_BUDGET_KB = 195;
+const WORKER_BUNDLE_GZ_BUDGET_KB = 205;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
   "site-worker/index.js": 3,
@@ -123,6 +123,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/orders-email-prefs.js": 2.5,
   "assets/js/orders-filters.js": 4.5,
   "assets/js/orders-subscriptions.js": 2.4,
+  "assets/js/orders-subscriptions-actions.js": 2.0,
   "assets/js/orders-waitlists.js": 2.5,
   "assets/js/orders-gift-cards.js": 4.9,
   "assets/js/orders-gift-receipt.js": 4.3,

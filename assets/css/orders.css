@@ -502,6 +502,37 @@
   text-underline-offset: 2px;
 }
 
+.yl-pickup-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.yl-pickup-market {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--paper);
+}
+.yl-pickup-label {
+  color: var(--paper-dim);
+}
+.yl-pickup-reminder {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--paper-dim);
+}
+.yl-pickup-reminder-icon {
+  flex-shrink: 0;
+  color: var(--whiskey);
+}
+
 .orders-referral,
 .orders-email-prefs,
 .orders-waitlists {
@@ -1572,6 +1603,12 @@
   color: var(--sage-strong);
 }
 
+.orders-sub-badge.is-paused {
+  border-color: var(--control-border);
+  background: var(--ink-2);
+  color: var(--paper-dim);
+}
+
 .orders-sub-meta {
   margin: 0;
   font-size: 0.88rem;
@@ -1587,17 +1624,41 @@
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 10px 12px;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 14px;
   max-width: 100%;
   min-width: 0;
 }
 
-.orders-sub-field {
+.orders-sub-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.orders-sub-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--touch-target-gap, 8px);
+  max-width: 100%;
+}
+
+.orders-sub-field,
+.orders-sub-pause-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
   max-width: 100%;
+}
+
+.orders-sub-pause-field[hidden] {
+  display: none;
 }
 
 .orders-sub-label {
@@ -1607,7 +1668,51 @@
   color: var(--paper-dim);
 }
 
-.orders-sub-select {
+.orders-sub-qty {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  min-height: var(--touch-target-min, 44px);
+}
+
+.orders-sub-qty-btn {
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.orders-sub-qty-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.orders-sub-qty-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.orders-sub-qty-val {
+  min-width: 28px;
+  text-align: center;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+}
+
+.orders-sub-select,
+.orders-sub-pause-months {
   min-height: var(--touch-target-min, 44px);
   max-width: 100%;
   padding: 8px 12px;
@@ -1619,13 +1724,28 @@
   font-size: 0.9rem;
 }
 
-.orders-sub-select:focus-visible {
+.orders-sub-select:focus-visible,
+.orders-sub-pause-months:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-color: var(--whiskey);
 }
 
+.orders-sub-order-now-btn,
+.orders-sub-resume-btn {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.orders-sub-order-now-btn:hover,
+.orders-sub-resume-btn:hover {
+  background: oklch(from var(--whiskey) l c h / 0.12);
+}
+
 .orders-sub-skip-btn,
+.orders-sub-pause-btn,
+.orders-sub-order-now-btn,
+.orders-sub-resume-btn,
 .orders-sub-confirm-btn,
 .orders-sub-cancel-btn,
 #ordersBillingPortalBtn {
@@ -1646,6 +1766,15 @@
   gap: 10px 14px;
 }
 
+.orders-sub-confirm-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
 .orders-sub-confirm[hidden],
 .orders-sub-feedback[hidden],
 .orders-sub-status[hidden] {
@@ -1662,7 +1791,7 @@
 .orders-sub-confirm-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--touch-target-gap, 8px);
 }
 
 .orders-sub-feedback {
@@ -1697,7 +1826,8 @@
 }
 
 @media (max-width: 767px), (pointer: coarse) {
-  .orders-sub-select {
+  .orders-sub-select,
+  .orders-sub-pause-months {
     font-size: 1rem;
   }
 }
@@ -1709,13 +1839,23 @@
   .orders-sub-card {
     padding: 14px;
   }
-  .orders-sub-controls {
+  .orders-sub-controls,
+  .orders-sub-inputs,
+  .orders-sub-actions {
     width: 100%;
   }
   .orders-sub-field,
   .orders-sub-select,
-  .orders-sub-skip-btn {
+  .orders-sub-pause-months,
+  .orders-sub-skip-btn,
+  .orders-sub-pause-btn,
+  .orders-sub-order-now-btn,
+  .orders-sub-resume-btn {
     width: 100%;
+  }
+  .orders-sub-qty {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 

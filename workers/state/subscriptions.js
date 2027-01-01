@@ -137,6 +137,10 @@ export async function updateSubscriptionStatus(db, subscriptionId, patch = {}) {
     sets.push("interval_key = ?");
     args.push(String(patch.intervalKey));
   }
+  if (patch.quantity !== undefined && patch.quantity !== null) {
+    sets.push("quantity = ?");
+    args.push(Math.max(1, Math.round(Number(patch.quantity) || 1)));
+  }
   if (patch.currentPeriodEnd !== undefined && patch.currentPeriodEnd !== null) {
     sets.push("current_period_end = ?");
     args.push(Number(patch.currentPeriodEnd));

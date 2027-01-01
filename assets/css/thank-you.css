@@ -12,7 +12,7 @@
   width: 100%;
   text-align: center;
 }
-.event-directions-links .event-map-link,
+.event-map-link,
 .thank-you-loyalty-link,
 .thank-you-pickup-fallback a,
 .thank-you-support-callout a {
@@ -20,18 +20,18 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
-.event-directions-links .event-map-link {
+.event-map-link {
   transition: color 0.15s ease;
 }
-.event-directions-links .event-map-link:hover,
-.event-directions-links .event-map-link:focus-visible,
+.event-map-link:hover,
+.event-map-link:focus-visible,
 .thank-you-loyalty-link:hover,
 .thank-you-loyalty-link:focus-visible,
 .thank-you-support-callout a:hover {
   color: var(--paper);
 }
 @media (pointer: coarse) {
-  .event-directions-links .event-map-link {
+  .event-map-link {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -60,10 +60,6 @@
   color: var(--whiskey);
   box-shadow: 0 0 24px oklch(from var(--whiskey) l c h / 0.3);
 }
-.thank-you-check-icon {
-  width: 26px;
-  height: 26px;
-}
 .thank-you-title {
   font-family: var(--font-display);
   font-size: clamp(2.2rem, 4.5vw, 3.2rem);
@@ -80,19 +76,24 @@
 }
 
 /* Order Receipt & Details Card */
-.thank-you-card {
+.thank-you-card,
+.thank-you-referral-card,
+.thank-you-cross-sell {
   background: var(--ink-2);
   border: 1px solid var(--hide);
   border-radius: var(--radius-lg);
+  text-align: left;
+}
+.thank-you-card {
   padding: 28px 32px;
   max-width: 580px;
   margin: 0 auto 32px;
-  text-align: left;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
 }
 .thank-you-card-header,
 .thank-you-amount-row,
 .thank-you-session-row,
+.thank-you-sub header,
 .thank-you-loyalty-row,
 .thank-you-referral-meta-row,
 .thank-you-timeline {
@@ -229,13 +230,34 @@
   overflow-wrap: anywhere;
   word-break: break-all;
 }
-.thank-you-loyalty-row {
+.thank-you-loyalty-row,
+.thank-you-sub header {
   flex-wrap: wrap;
   gap: 8px 12px;
+}
+.thank-you-loyalty-row {
   padding: 10px 14px;
   font-size: 0.85rem;
   margin-bottom: 20px;
   text-align: left;
+}
+.thank-you-sub {
+  border-left: 3px solid var(--whiskey);
+}
+.thank-you-sub > div {
+  margin: 10px 0;
+  padding: 12px 0;
+  border-top: 1px solid var(--hide);
+  border-bottom: 1px solid var(--hide);
+}
+.thank-you-sub strong {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.thank-you-sub :last-child strong {
+  color: var(--whiskey);
 }
 .thank-you-loyalty-earned {
   color: var(--paper);
@@ -256,19 +278,17 @@
 }
 .thank-you-retry .btn,
 .thank-you-referral-share-btn,
+.thank-you-referral-copy-btn,
+.thank-you-referral-input,
 .thank-you-cross-sell .btn {
   min-height: 44px;
 }
 .thank-you-referral-card,
 .thank-you-cross-sell {
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
   border-top: 2px solid var(--whiskey);
-  border-radius: var(--radius-lg);
   padding: 26px 30px;
   max-width: 720px;
   margin: 0 auto 30px;
-  text-align: left;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
 }
 .thank-you-cross-sell-grid {
@@ -344,7 +364,6 @@
 .thank-you-referral-input {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 44px;
   padding: 10px 12px;
   color: var(--paper);
   font-size: 0.82rem;
@@ -355,7 +374,6 @@
 }
 .thank-you-referral-copy-btn {
   flex-shrink: 0;
-  min-height: 44px;
   padding: 10px 16px;
 }
 .thank-you-referral-meta-row {
@@ -391,21 +409,25 @@
     flex-direction: column;
   }
 }
-.btn-copy-ref {
+.btn-copy-ref,
+.pickup-calendar-pills .event-cal-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   min-height: 44px;
-  gap: 6px;
   padding: 6px 12px;
   border-radius: 6px;
   background: var(--ink-2);
   border: 1px solid var(--control-border);
   color: var(--paper);
-  font-size: 0.75rem;
+  font-size: 0.78rem;
   font-weight: 600;
-  cursor: pointer;
   transition: all 0.2s ease;
+}
+.btn-copy-ref {
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  cursor: pointer;
   flex-shrink: 0;
 }
 .btn-copy-ref:hover,
@@ -488,18 +510,7 @@
   gap: 8px;
 }
 .pickup-calendar-pills .event-cal-btn {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  background: var(--ink-2);
-  border: 1px solid var(--control-border);
-  color: var(--paper);
-  font-size: 0.78rem;
-  font-weight: 600;
   text-decoration: none;
-  transition: all 0.2s ease;
 }
 .thank-you-pickup-fallback {
   margin: 0 0 18px;
@@ -513,17 +524,17 @@
   border-top: 1px solid var(--hide);
   gap: 8px;
 }
-.thank-you-timeline .timeline-step {
+.timeline-step {
   display: flex;
   align-items: center;
   gap: 10px;
   flex: 0 1 auto;
   min-width: 0;
 }
-.thank-you-timeline .timeline-text {
+.timeline-text {
   min-width: 0;
 }
-.thank-you-timeline .timeline-marker {
+.timeline-marker {
   width: 30px;
   height: 30px;
   border-radius: 50%;
@@ -537,35 +548,35 @@
   color: var(--paper-dim);
   flex-shrink: 0;
 }
-.thank-you-timeline .step-complete .timeline-marker {
+.step-complete .timeline-marker {
   background: var(--whiskey);
   border-color: var(--whiskey);
   color: var(--ink);
 }
-.thank-you-timeline .step-current .timeline-marker {
+.step-current .timeline-marker {
   border-color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.15);
   color: var(--whiskey);
   box-shadow: 0 0 12px oklch(from var(--whiskey) l c h / 0.35);
 }
-.thank-you-timeline .timeline-title {
+.timeline-title {
   font-size: 0.82rem;
   font-weight: 700;
   display: block;
   color: var(--paper);
 }
-.thank-you-timeline .timeline-sub {
+.timeline-sub {
   font-size: var(--font-size-micro);
   color: var(--paper-dim);
   display: block;
 }
-.thank-you-timeline .timeline-line {
+.timeline-line {
   flex: 1 1 12px;
   height: 2px;
   background: var(--hide);
   margin: 0 6px;
 }
-.thank-you-timeline .timeline-line.complete {
+.timeline-line.complete {
   background: var(--whiskey);
 }
 
@@ -623,17 +634,20 @@
   color: var(--paper-dim);
   max-width: 700px;
 }
-.thank-you-support-callout .support-callout-icon {
+.support-callout-icon {
   font-size: 1.25rem;
   color: var(--whiskey);
   flex-shrink: 0;
   display: flex;
   align-items: center;
 }
+.thank-you-support-callout p,
+.thank-you-sub p {
+  text-wrap: balance;
+}
 .thank-you-support-callout p {
   margin: 0;
   line-height: 1.5;
-  text-wrap: balance;
 }
 
 @media (max-width: 600px) {
@@ -660,12 +674,12 @@
     background: var(--hide);
     z-index: 1;
   }
-  .thank-you-timeline .timeline-step {
+  .timeline-step {
     position: relative;
     z-index: 2;
     gap: 12px;
   }
-  .thank-you-timeline .timeline-line {
+  .timeline-line {
     display: none;
   }
   .thank-you-actions {
@@ -690,7 +704,7 @@
   display: block !important;
   visibility: hidden;
 }
-.thank-you-card.is-pending .receipt-status-badge {
+.is-pending .receipt-status-badge {
   opacity: 0.75;
 }
 
@@ -711,10 +725,7 @@
   margin: 0 auto;
   text-align: center;
   box-shadow: var(--shadow);
-  transition:
-    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
-    border-color 0.3s ease,
-    box-shadow 0.3s ease;
+  transition: border-color 0.3s ease;
 }
 
 .review-prompt-card:hover {

@@ -26,17 +26,25 @@ import {
   orderEmailSent,
   recordOrderEmail,
   SUB_PAYMENT_FAILED,
-  SUB_RENEWAL_NOTICE
+  SUB_RENEWAL_NOTICE,
+  SUB_WELCOME
 } from "../state/order-emails.js";
+import { SUBSCRIBE_INTERVALS, extractSubscriptionSummary } from "../checkout-internals.js";
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MULTI_ITEM_SUMMARY_RE = /(?:\(\+\d+\s+more\)|\s+\+\s+\d+\s+more\b)/i;
 
-const CADENCE_LABELS = {
-  "every-30-days": "Every 30 days",
-  "every-60-days": "Every 60 days",
-  "every-90-days": "Every 90 days"
-};
+function hasMultipleSubscribeItems(raw) {
+  if (Array.isArray(raw)) return raw.length > 1;
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 1;
+  } catch {
+    return false;
+  }
+}
 
 function cleanKeyPart(value, maxLen = 120) {
   return String(value || "")
@@ -106,17 +114,24 @@ function extractInvoiceDetails(inv, subRow) {
     Number(line && line.quantity) ||
     1;
 
+  const isMultiItem =
+    MULTI_ITEM_SUMMARY_RE.test(baseName) || hasMultipleSubscribeItems(md.yl_subscribe_items);
+
   let productLabel = baseName;
-  if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
-    productLabel = `${productLabel} (${variant})`;
-  }
-  if (qty > 1 && !/\(\+\d+\s+more\)/i.test(productLabel)) {
-    productLabel = `${productLabel} × ${qty}`;
+  if (!isMultiItem) {
+    if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
+      productLabel = `${productLabel} (${variant})`;
+    }
+    if (qty > 1) {
+      productLabel = `${productLabel} × ${qty}`;
+    }
   }
 
   const intervalKey =
     String(md.yl_interval_key || "").trim() || String((subRow && subRow.intervalKey) || "").trim();
-  const cadenceLabel = CADENCE_LABELS[intervalKey] || "";
+  const cadenceLabel =
+    (Object.hasOwn(SUBSCRIBE_INTERVALS, intervalKey) && SUBSCRIBE_INTERVALS[intervalKey].label) ||
+    "";
 
   const renewalSec =
     Number(inv && inv.next_payment_attempt) ||
@@ -348,6 +363,152 @@ async function deliverSubscriptionEmail({ inv, subId, env, kind, fallbackSuffix,
 
   if (db) {
     await recordOrderEmail(db, kind, sendId);
+  }
+  return { sent: true, sendId };
+}
+
+/**
+ * Builds the Day-0 transactional Subscribe & Save welcome and cadence confirmation email.
+ */
+export function subscriptionWelcomeEmail(details, siteOrigin) {
+  const ordersUrl = `${siteOrigin}/orders.html`;
+  const { productSummary, productLabel, cadenceLabel, discountPercent, renewalDate } = details;
+  const rows = [["Plan", productLabel]];
+  if (cadenceLabel) rows.push(["Cadence", cadenceLabel]);
+  if (Number.isFinite(discountPercent) && discountPercent > 0) {
+    rows.push(["Recurring savings", `${discountPercent}% off`]);
+  }
+  if (renewalDate) rows.push(["Next renewal", renewalDate]);
+
+  const bodyHtml =
+    emailP(
+      "Your Y&#39;allternative Living Subscribe &amp; Save plan is active. Here are your recurring delivery details for future reference."
+    ) +
+    renderKeyValueTable(rows) +
+    renderEmailButton(ordersUrl, "Manage your subscription") +
+    emailP(
+      `Your subscription renews automatically at the cadence above unless you skip, pause, or cancel before the next renewal date. Manage your cadence, skip a shipment, update your payment method, or cancel anytime with a passwordless link on the shop&#39;s Orders page at ${emailLink(ordersUrl, ordersUrl)}, or reply to this email for help from Y&#39;allternative Living.`,
+      { muted: true, margin: "0" }
+    );
+
+  const preheader = `Subscribe & Save active (${cadenceLabel || "recurring"}${
+    Number.isFinite(discountPercent) && discountPercent > 0 ? `, ${discountPercent}% off` : ""
+  }) — manage anytime on Your Orders.`;
+
+  const html = renderEmailShell({
+    preheader,
+    heading: "Subscribe & Save confirmed",
+    bodyHtml
+  });
+
+  const textLines = [
+    "Subscribe & Save confirmed",
+    "",
+    "Your Y'allternative Living Subscribe & Save plan is active. Here are your recurring delivery details for future reference.",
+    "",
+    `Plan: ${productLabel}`,
+    ...(cadenceLabel ? [`Cadence: ${cadenceLabel}`] : []),
+    ...(Number.isFinite(discountPercent) && discountPercent > 0
+      ? [`Recurring savings: ${discountPercent}% off`]
+      : []),
+    ...(renewalDate ? [`Next renewal: ${renewalDate}`] : []),
+    "",
+    `Manage your subscription: ${ordersUrl}`,
+    "",
+    "Your subscription renews automatically at the cadence above unless you skip, pause, or cancel before the next renewal date. Manage your cadence, skip a shipment, update your payment method, or cancel anytime with a passwordless link on the shop's Orders page or reply to this email for help from Y'allternative Living."
+  ];
+
+  return {
+    subject: `Subscribe & Save confirmed — ${productSummary}`,
+    html,
+    text: textLines.join("\n")
+  };
+}
+
+/**
+ * Sends a deduplicated Day-0 Subscribe & Save confirmation email for a paid
+ * subscription Checkout Session.
+ */
+export async function sendSubscriptionWelcomeEmail(session, env) {
+  const db = env && env.STATE_DB ? env.STATE_DB : null;
+  const subId =
+    session && typeof session.subscription === "string"
+      ? session.subscription
+      : (session && session.subscription && session.subscription.id) || "";
+  const sessionId = String((session && session.id) || "").trim();
+  const sendId = cleanKeyPart(subId, 120) || cleanKeyPart(sessionId, 120);
+  if (!sendId) return { sent: false, reason: "missing-id" };
+
+  if (db && (await orderEmailSent(db, SUB_WELCOME, sendId))) {
+    return { sent: false, reason: "already-sent", sendId };
+  }
+
+  if (!env || !env.RESEND_API_KEY) {
+    console.log(
+      `subscription-emails: RESEND_API_KEY is not set -- skipping ${SUB_WELCOME} for ${sendId}`
+    );
+    return { sent: false, reason: "resend-unconfigured", sendId };
+  }
+
+  const email =
+    String(
+      (session && session.customer_details && session.customer_details.email) ||
+        (session && session.customer_email) ||
+        ""
+    ).trim() || (await resolveSubscriberEmail(session, null, env));
+  if (!email) return { sent: false, reason: "no-email", sendId };
+
+  if (await isAddressBlocked(db, email)) {
+    return { sent: false, reason: "suppressed", sendId };
+  }
+
+  const md = (session && session.metadata) || {};
+  const subSummary = extractSubscriptionSummary(session);
+  const baseName = String(
+    md.yl_product_name || md.yl_product_id || "Subscribe & Save order"
+  ).trim();
+  const variant = String(md.yl_variant_label || "").trim();
+  const qty = Math.max(1, Number(md.yl_quantity) || 1);
+  let productLabel = baseName;
+  if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
+    productLabel = `${productLabel} (${variant})`;
+  }
+  if (qty > 1 && !/\+\s*\d+\s+more/i.test(productLabel)) {
+    productLabel = `${productLabel} × ${qty}`;
+  }
+
+  const message = subscriptionWelcomeEmail(
+    {
+      productSummary: baseName,
+      productLabel,
+      cadenceLabel: subSummary.cadenceLabel,
+      discountPercent: subSummary.discountPercent,
+      renewalDate: formatUtcDate(subSummary.nextRenewalMs)
+    },
+    resolveSiteOrigin(env)
+  );
+  const idempotencyKey = `${SUB_WELCOME}-${sendId}`.slice(0, 255);
+  const delivery = await sendEmail(
+    env,
+    {
+      from: fromAddress(env),
+      to: email,
+      reply_to: REPLY_TO,
+      subject: message.subject,
+      html: message.html,
+      text: message.text
+    },
+    idempotencyKey
+  );
+
+  if (!delivery || !delivery.ok) {
+    throw new Error(
+      `${SUB_WELCOME}: Resend refused delivery (${(delivery && delivery.status) || 502})`
+    );
+  }
+
+  if (db) {
+    await recordOrderEmail(db, SUB_WELCOME, sendId);
   }
   return { sent: true, sendId };
 }

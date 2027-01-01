@@ -68,9 +68,9 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS inventory (product_id TEXT PRIMARY KEY, on_hand INTEGER NOT NULL CHECK (on_hand >= 0), reserved INTEGER NOT NULL DEFAULT 0 CHECK (reserved >= 0 AND reserved <= on_hand), seed_stock INTEGER NOT NULL, seed_at INTEGER NOT NULL DEFAULT 0, synced_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS inventory_holds (session_id TEXT NOT NULL, product_id TEXT NOT NULL, qty INTEGER NOT NULL CHECK (qty > 0), state TEXT NOT NULL CHECK (state IN ('active','committed','released','restocked')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, product_id))`,
   `CREATE INDEX IF NOT EXISTS inventory_holds_state ON inventory_holds (state, created_at)`,
-  // v9 / v28: the order history (see workers/schema.sql and workers/state/orders.js
+  // v9 / v28 / v34: the order history (see workers/schema.sql and workers/state/orders.js
   // for why the address is stored only as a hash, and why nothing sweeps it)
-  `CREATE TABLE IF NOT EXISTS orders (session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT, created INTEGER NOT NULL, amount_total INTEGER NOT NULL, amount_subtotal INTEGER, amount_discount INTEGER, discount_code TEXT, gift_card_applied INTEGER, amount_shipping INTEGER, amount_tax INTEGER, currency TEXT NOT NULL, status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT, shipped_at TEXT, delivery TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0, hide_prices INTEGER NOT NULL DEFAULT 0, order_note TEXT, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS orders (session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT, created INTEGER NOT NULL, amount_total INTEGER NOT NULL, amount_subtotal INTEGER, amount_discount INTEGER, discount_code TEXT, gift_card_applied INTEGER, amount_shipping INTEGER, amount_tax INTEGER, currency TEXT NOT NULL, status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT, shipped_at TEXT, delivery TEXT, pickup_market TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0, hide_prices INTEGER NOT NULL DEFAULT 0, order_note TEXT, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created)`,
   `CREATE INDEX IF NOT EXISTS orders_payment_intent ON orders (payment_intent)`,
   // v10: the register (see workers/schema.sql and workers/state/square-sync.js
@@ -89,8 +89,8 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS promo_redemptions (session_id TEXT NOT NULL, promo_id TEXT NOT NULL, coupon_id TEXT, code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, promo_id))`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
-  // v14 / v21 / v33: pre-fulfillment cancel, address edit & seat transfer requests (see workers/schema.sql)
-  `CREATE TABLE IF NOT EXISTS order_change_requests (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')), status TEXT NOT NULL DEFAULT 'pending', resolution_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  // v14 / v21 / v33 / v34: pre-fulfillment cancel, address edit, seat transfer & pickup change requests (see workers/schema.sql)
+  `CREATE TABLE IF NOT EXISTS order_change_requests (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat','reschedule_pickup','convert_to_shipping')), status TEXT NOT NULL DEFAULT 'pending', resolution_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`,
@@ -143,6 +143,7 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE inventory ADD COLUMN synced_at INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE orders ADD COLUMN shipped_at TEXT`,
   `ALTER TABLE orders ADD COLUMN delivery TEXT`,
+  `ALTER TABLE orders ADD COLUMN pickup_market TEXT`,
   `ALTER TABLE orders ADD COLUMN is_gift_order INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE orders ADD COLUMN hide_prices INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE orders ADD COLUMN amount_subtotal INTEGER`,
@@ -252,15 +253,23 @@ export async function applyMigrations(db, now = Date.now()) {
     await rebuildTable("referral_attributions", "v21", refColList, refSelectList);
   }
 
-  // v22 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
-  // any pre-v22 order_change_requests table lacking the 'transfer_seat' type.
+  // v22 / v34 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
+  // any pre-v34 order_change_requests table lacking 'transfer_seat' or pickup types.
   const crSql = await tableSql("order_change_requests");
-  if (crSql && !crSql.includes("'transfer_seat'")) {
-    await rebuildTable(
-      "order_change_requests",
-      "v22",
-      "id, session_id, email_hash, request_type, status, created_at, updated_at"
+  if (
+    crSql &&
+    (!crSql.includes("'transfer_seat'") ||
+      !crSql.includes("'reschedule_pickup'") ||
+      !crSql.includes("'convert_to_shipping'"))
+  ) {
+    const crCols = await db.prepare("PRAGMA table_info(order_change_requests)").all();
+    const hasResNote = ((crCols && crCols.results) || []).some(
+      (c) => c && c.name === "resolution_note"
     );
+    const crColList =
+      "id, session_id, email_hash, request_type, status, resolution_note, created_at, updated_at";
+    const crSelectList = hasResNote ? crColList : crColList.replace("resolution_note", "''");
+    await rebuildTable("order_change_requests", "v34", crColList, crSelectList);
   }
 
   // v26 upgrade: close any pre-existing duplicate active rows (keeping the
