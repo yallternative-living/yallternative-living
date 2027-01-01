@@ -45,6 +45,11 @@ const GLOBAL_SEARCH_BOOTSTRAP_SRC = fs.readFileSync(
 const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
 const PDP_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/pdp-engine.js"), "utf8");
 const RESTOCK_MODAL_SRC = fs.readFileSync(path.join(ROOT, "assets/js/restock-modal.js"), "utf8");
+const EVENTS_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/events-engine.js"), "utf8");
+const ORDERS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
+const ORDERS_FILTERS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders-filters.js"), "utf8");
+const ORDERS_REORDER_SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders-reorder.js"), "utf8");
+const ORDERS_LOYALTY_SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders-loyalty.js"), "utf8");
 
 let passed = 0;
 let failed = 0;
@@ -2349,6 +2354,482 @@ async function run() {
         0,
         `expected zero unhandled rejections, got: ${unhandled.length}`
       );
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("events-engine.js renders inline role=alert retry notice when events-market-alerts.js fails (EN + ES) and mounts form on retry", async () => {
+    let attempts = 0;
+    let initCalls = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("events-market-alerts.js")) {
+          attempts++;
+          if (attempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_EVENTS_MARKET_ALERTS = () => ({
+            eventEmailCaptureHTML: () =>
+              '<form id="eventsMarketAlertForm" class="events-market-alert-form"></form>',
+            initMarketAlertForm: () => {
+              initCalls++;
+            }
+          });
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      const upcoming = env.document.createElement("div");
+      upcoming.id = "upcomingEvents";
+      const alertPanel = env.document.createElement("div");
+      alertPanel.id = "eventsMarketAlertPanel";
+      env.document.body.appendChild(upcoming);
+      env.document.body.appendChild(alertPanel);
+      env.window.YL_EVENTS = { upcoming: [], past: [] };
+      env.window.YL_TRANSLATOR = {
+        getCurrentLanguage: () => "es",
+        translateTree: () => {}
+      };
+
+      vm.runInContext(EVENTS_ENGINE_SRC, env.ctx, { filename: "events-engine.js" });
+      const engine = env.window.YL_EVENTS_ENGINE({
+        attrEsc: (s) => String(s || ""),
+        byId: (id) => env.document.getElementById(id),
+        classifyWorkshopTicket: () => ({ state: "none" }),
+        escapeRegExp: (s) => String(s || ""),
+        eventDateLabelWithTime: () => "",
+        eventIsOver: () => false,
+        getEasternOffsetForDate: () => "-05:00",
+        i18nVarsAttr: () => "",
+        liveStockEnabled: () => false,
+        markReveal: () => {},
+        safeUrl: (u) => u,
+        siteFlagEnabled: () => false,
+        todayInEastern: () => "2027-01-01"
+      });
+
+      engine.initEventsPage();
+      await flushMicrotasks();
+
+      const notice = alertPanel.querySelector(".events-module-error");
+      const retryBtn = alertPanel.querySelector(".events-module-retry-btn");
+      assert.strictEqual(attempts, 1, "events-market-alerts.js should be attempted once");
+      assert.ok(notice, "events-market-alerts.js failure must render .events-module-error");
+      assert.strictEqual(notice.getAttribute("role"), "alert");
+      assert.ok(retryBtn, "retry notice must include a retry button");
+      assert.strictEqual(
+        retryBtn.textContent,
+        "Intentar de nuevo",
+        "Spanish translator state must translate retry button copy"
+      );
+      assert.ok(
+        /alertas de mercados/i.test(notice.querySelector(".events-module-error-msg").textContent),
+        "Spanish translator state must translate market alerts notice copy"
+      );
+
+      // Click retry button: loads events-market-alerts.js and mounts form
+      retryBtn.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      assert.strictEqual(attempts, 2, "clicking retry must re-request events-market-alerts.js");
+      assert.strictEqual(initCalls, 1, "retry must initialize the market alert form");
+      assert.ok(
+        alertPanel.querySelector("#eventsMarketAlertForm"),
+        "retry must mount #eventsMarketAlertForm"
+      );
+      assert.strictEqual(
+        alertPanel.querySelector(".events-module-error"),
+        null,
+        "retry success must clear the error notice"
+      );
+      assert.strictEqual(unhandled.length, 0);
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("events-engine.js applies mobile fallback class and inline retry notice when events-carousel.js fails, and restores carousel on retry", async () => {
+    let attempts = 0;
+    let carouselMounted = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("events-carousel.js")) {
+          attempts++;
+          if (attempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_EVENTS_CAROUSEL = () => ({
+            renderPastEventsCarousel: (el) => {
+              carouselMounted++;
+              const prev = env.document.createElement("button");
+              prev.className = "carousel-prev";
+              el.appendChild(prev);
+            }
+          });
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      const pastEl = env.document.createElement("div");
+      pastEl.id = "pastEvents";
+      pastEl.className = "events-carousel";
+      const inner = env.document.createElement("div");
+      inner.className = "events-carousel-inner";
+      const card1 = env.document.createElement("div");
+      card1.className = "card event-card active";
+      const card2 = env.document.createElement("div");
+      card2.className = "card event-card";
+      inner.appendChild(card1);
+      inner.appendChild(card2);
+      pastEl.appendChild(inner);
+      env.document.body.appendChild(pastEl);
+      env.window.YL_EVENTS = {
+        upcoming: [],
+        past: [
+          { id: "past-1", name: "Past Market 1", date: "2026-12-01" },
+          { id: "past-2", name: "Past Market 2", date: "2026-11-01" }
+        ]
+      };
+
+      vm.runInContext(EVENTS_ENGINE_SRC, env.ctx, { filename: "events-engine.js" });
+      const engine = env.window.YL_EVENTS_ENGINE({
+        attrEsc: (s) => String(s || ""),
+        byId: (id) => env.document.getElementById(id),
+        classifyWorkshopTicket: () => ({ state: "none" }),
+        escapeRegExp: (s) => String(s || ""),
+        eventDateLabelWithTime: () => "",
+        eventIsOver: () => false,
+        getEasternOffsetForDate: () => "-05:00",
+        i18nVarsAttr: () => "",
+        liveStockEnabled: () => false,
+        markReveal: () => {},
+        safeUrl: (u) => u,
+        siteFlagEnabled: () => false,
+        todayInEastern: () => "2027-01-01"
+      });
+
+      engine.initEventsPage();
+      await flushMicrotasks();
+
+      const notice = pastEl.querySelector(".events-module-error");
+      const retryBtn = pastEl.querySelector(".events-module-retry-btn");
+      assert.strictEqual(attempts, 1, "events-carousel.js should be attempted once");
+      assert.strictEqual(
+        pastEl.classList.contains("events-carousel-fallback"),
+        true,
+        "#pastEvents must receive events-carousel-fallback class on load failure"
+      );
+      assert.strictEqual(
+        pastEl.querySelectorAll(".event-card").length,
+        2,
+        "static past-event cards must remain intact in DOM when carousel fails"
+      );
+      assert.ok(notice && notice.getAttribute("role") === "alert");
+      assert.ok(retryBtn && retryBtn.textContent === "Try again");
+
+      // Retry click: removes fallback class and mounts carousel
+      retryBtn.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      assert.strictEqual(attempts, 2, "clicking retry must re-request events-carousel.js");
+      assert.strictEqual(carouselMounted, 1, "retry must invoke renderPastEventsCarousel");
+      assert.strictEqual(
+        pastEl.classList.contains("events-carousel-fallback"),
+        false,
+        "retry success must remove events-carousel-fallback class"
+      );
+      assert.ok(pastEl.querySelector(".carousel-prev"), "retry must render carousel controls");
+      assert.strictEqual(pastEl.querySelector(".events-module-error"), null);
+      assert.strictEqual(unhandled.length, 0);
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("orders.js shows showModuleLoadNotice retry on background orders-reorder.js failure and re-hydrates items on retry", async () => {
+    let reorderAttempts = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const inStockProd = FIXTURE_PRODUCTS.products.find(
+      (p) => p && p.id && p.inStock !== false && !p.soldOut && !p.comingSoon
+    );
+    const soldOutProd = {
+      id: "fixture-soldout-item",
+      name: "Fixture Sold-Out Item",
+      price: 18,
+      inStock: false,
+      soldOut: true,
+      url: "products/fixture-soldout-item.html"
+    };
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("orders-reorder.js")) {
+          reorderAttempts++;
+          if (reorderAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          vm.runInContext(ORDERS_REORDER_SRC, ctx, { filename: "orders-reorder.js" });
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      env.window.YL_PRODUCTS = {
+        ...FIXTURE_PRODUCTS,
+        products: [...FIXTURE_PRODUCTS.products, soldOutProd]
+      };
+      env.window.YL_CONTENT = {
+        ...FIXTURE_CONTENT,
+        site: { ...(FIXTURE_CONTENT.site || {}), enableRestockAlerts: true }
+      };
+
+      vm.runInContext(ORDERS_FILTERS_SRC, env.ctx, { filename: "orders-filters.js" });
+      vm.runInContext(ORDERS_SRC, env.ctx, { filename: "orders.js" });
+
+      const listEl = env.document.createElement("div");
+      listEl.id = "ordersList";
+      env.document.body.appendChild(listEl);
+
+      const sampleOrder = {
+        sessionId: "cs_test_RESILIENCE01",
+        placedAt: "2026-12-10T15:00:00Z",
+        status: "delivered",
+        delivery: "ship",
+        currency: "usd",
+        amountTotalCents: 3800,
+        items: [
+          {
+            productId: inStockProd.id,
+            name: inStockProd.name,
+            quantity: 1,
+            unitCents: Math.round(Number(inStockProd.price) * 100),
+            reorderable: true
+          },
+          {
+            productId: soldOutProd.id,
+            name: soldOutProd.name,
+            quantity: 1,
+            unitCents: 1800,
+            reorderable: true
+          }
+        ]
+      };
+
+      env.window.YL_ORDERS_PAGE.renderOrders(listEl, { orders: [sampleOrder] });
+      await flushMicrotasks();
+
+      const card = listEl.querySelector(".orders-card");
+      assert.ok(card, "renderOrders must mount an order card");
+      assert.strictEqual(reorderAttempts, 1, "background orders-reorder.js load must run once");
+      const notice = card.querySelector(".orders-module-error");
+      const retryBtn = notice && notice.querySelector("button");
+      assert.ok(notice && notice.getAttribute("role") === "alert", "must show role=alert notice");
+      assert.ok(retryBtn && retryBtn.textContent === "Try again");
+      assert.strictEqual(
+        card.querySelector(".orders-item-link"),
+        null,
+        "item links are absent before orders-reorder.js loads"
+      );
+      assert.strictEqual(
+        card.querySelector(".orders-buy-again-btn"),
+        null,
+        "Buy again buttons are absent before orders-reorder.js loads"
+      );
+
+      // Click Try again: loads orders-reorder.js and re-hydrates item list
+      retryBtn.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      assert.strictEqual(reorderAttempts, 2, "clicking retry must reload orders-reorder.js");
+      assert.strictEqual(
+        card.querySelector(".orders-module-error"),
+        null,
+        "retry success must clear the error notice"
+      );
+      assert.ok(
+        card.querySelector(".orders-item-link"),
+        "re-hydrated order card must include product links"
+      );
+      assert.ok(
+        card.querySelector(".orders-buy-again-btn"),
+        "re-hydrated order card must include Buy again button for in-stock item"
+      );
+      assert.ok(
+        card.querySelector(".yl-notify-toggle"),
+        "re-hydrated order card must include restock notify button for sold-out item"
+      );
+      assert.strictEqual(unhandled.length, 0);
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("orders.js click-triggered reorder shows retry notice on orders-reorder.js failure and recovers on retry", async () => {
+    let reorderAttempts = 0;
+    let reorderInvoked = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("orders-reorder.js")) {
+          reorderAttempts++;
+          if (reorderAttempts <= 2) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_ORDERS_REORDER = {
+            create: () => ({
+              cartLinesFor: () => ({ items: [], skipped: 0, skippedKits: 0, skippedDetails: [] }),
+              safeProductHref: () => "",
+              makeNotifyBtn: () => null,
+              reorder: (_order, statusEl) => {
+                reorderInvoked++;
+                if (statusEl) statusEl.textContent = "Added to bag.";
+              }
+            })
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(ORDERS_FILTERS_SRC, env.ctx, { filename: "orders-filters.js" });
+      vm.runInContext(ORDERS_SRC, env.ctx, { filename: "orders.js" });
+
+      const listEl = env.document.createElement("div");
+      listEl.id = "ordersList";
+      env.document.body.appendChild(listEl);
+
+      env.window.YL_ORDERS_PAGE.renderOrders(listEl, {
+        orders: [
+          {
+            sessionId: "cs_test_CLICKREORDER",
+            placedAt: "2026-12-10T15:00:00Z",
+            status: "delivered",
+            delivery: "ship",
+            currency: "usd",
+            amountTotalCents: 2000,
+            items: [{ name: "Test Salve", quantity: 1, unitCents: 2000, reorderable: true }]
+          }
+        ]
+      });
+      await flushMicrotasks();
+      assert.strictEqual(reorderAttempts, 1, "initial background attempt fails");
+
+      const reorderBtn = listEl.querySelector(".orders-reorder-btn");
+      const noteEl = listEl.querySelector(".orders-reorder-note");
+      assert.ok(reorderBtn && noteEl);
+
+      // Click Reorder button -> 2nd attempt fails -> retry notice inside .orders-reorder-note
+      reorderBtn.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+      assert.strictEqual(reorderAttempts, 2);
+      const clickNotice = noteEl.querySelector(".orders-module-error");
+      const clickRetryBtn = clickNotice && clickNotice.querySelector("button");
+      assert.ok(clickNotice && clickNotice.getAttribute("role") === "alert");
+      assert.ok(clickRetryBtn && clickRetryBtn.textContent === "Try again");
+
+      // Click Try again -> 3rd attempt succeeds and runs reorder()
+      clickRetryBtn.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+      assert.strictEqual(reorderAttempts, 3);
+      assert.strictEqual(reorderInvoked, 1, "retry must execute orders-reorder.js reorder()");
+      assert.strictEqual(noteEl.textContent, "Added to bag.");
+      assert.strictEqual(unhandled.length, 0);
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("orders.js mountLazyPanel shows retry notice on orders-loyalty.js failure and mounts loyalty panel on retry", async () => {
+    let loyaltyAttempts = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("orders-loyalty.js")) {
+          loyaltyAttempts++;
+          if (loyaltyAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          vm.runInContext(ORDERS_LOYALTY_SRC, ctx, { filename: "orders-loyalty.js" });
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(ORDERS_FILTERS_SRC, env.ctx, { filename: "orders-filters.js" });
+      vm.runInContext(ORDERS_SRC, env.ctx, { filename: "orders.js" });
+
+      const listEl = env.document.createElement("div");
+      listEl.id = "ordersList";
+      env.document.body.appendChild(listEl);
+
+      env.window.YL_ORDERS_PAGE.renderOrders(listEl, {
+        orders: [],
+        loyalty: {
+          points: 250,
+          lifetimePoints: 400,
+          redeemableRewards: [{ code: "REWARD5", label: "$5 off", points: 100 }]
+        }
+      });
+      await flushMicrotasks();
+
+      const loadingHost = listEl.querySelector(".orders-loyalty-loading");
+      assert.ok(loadingHost, "loyalty loading host must be mounted");
+      assert.strictEqual(loyaltyAttempts, 1);
+      const notice = loadingHost.querySelector(".orders-module-error");
+      const retryBtn = notice && notice.querySelector("button");
+      assert.ok(notice && notice.getAttribute("role") === "alert");
+      assert.ok(retryBtn && retryBtn.textContent === "Try again");
+
+      // Click Try again -> loads orders-loyalty.js and replaces loading host
+      retryBtn.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      assert.strictEqual(loyaltyAttempts, 2);
+      assert.strictEqual(
+        listEl.querySelector(".orders-loyalty-loading"),
+        null,
+        "loading host must be replaced after loyalty module loads"
+      );
+      assert.ok(
+        listEl.querySelector(".orders-loyalty"),
+        "rendered loyalty panel must be present after retry"
+      );
+      assert.strictEqual(unhandled.length, 0);
     } finally {
       process.removeListener("unhandledRejection", onUnhandled);
       env.cleanup();

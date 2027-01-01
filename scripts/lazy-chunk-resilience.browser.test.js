@@ -29,6 +29,18 @@
  *  11. PDP degradation: aborting pdp-subscribe.js, pdp-qa.js, and scent-alternatives.js
  *      leaves core PDP actions and sold-out restock alert triggers functional with
  *      zero uncaught pageerrors.
+ *  12. Events Market Alerts abort & retry: aborting events-market-alerts.js renders
+ *      visible role="alert" retry notice in #eventsMarketAlertPanel and retrying
+ *      mounts #eventsMarketAlertForm.
+ *  13. Events Carousel abort & retry: aborting events-carousel.js applies mobile
+ *      fallback unclipping all static past-event cards and shows a retry button
+ *      that restores carousel controls.
+ *  14. Orders Reorder & Loyalty abort & retry: aborting orders-reorder.js and
+ *      orders-loyalty.js renders role="alert" retry notices, and clicking Try again
+ *      restores product links, Buy again, restock notify buttons, and loyalty panel.
+ *  15. Global Search Bootstrap abort & retry: aborting global-search-bootstrap.js
+ *      on mobile search trigger shows #yl-lazy-load-alert and a second tap opens
+ *      the search modal cleanly.
  *
  * Run: node scripts/lazy-chunk-resilience.browser.test.js
  */
@@ -118,7 +130,12 @@ async function run() {
         /\/assets\/js\/welcome-modal\.js(?:$|\?)/,
         /\/assets\/js\/scent-alternatives\.js(?:$|\?)/,
         /\/assets\/js\/pdp-subscribe\.js(?:$|\?)/,
-        /\/assets\/js\/pdp-qa\.js(?:$|\?)/
+        /\/assets\/js\/pdp-qa\.js(?:$|\?)/,
+        /\/assets\/js\/events-market-alerts\.js(?:$|\?)/,
+        /\/assets\/js\/events-carousel\.js(?:$|\?)/,
+        /\/assets\/js\/orders-reorder\.js(?:$|\?)/,
+        /\/assets\/js\/orders-loyalty\.js(?:$|\?)/,
+        /\/assets\/js\/global-search-bootstrap\.js(?:$|\?)/
       ]
     }
   });
@@ -1190,6 +1207,602 @@ async function run() {
         } finally {
           await context.close();
         }
+      }
+    }
+
+    const STATIC_EVENTS_FIXTURE_JS = `window.YL_EVENTS = ${JSON.stringify({
+      upcoming: [
+        {
+          id: "fixture-upcoming-market",
+          name: "Fixture Spring Market",
+          date: "2028-05-15",
+          dateLabel: "May 15, 2028 · 10am–4pm",
+          location: "Landrum, SC",
+          venue: "Depot Pavilion",
+          address: "211 N Trade Ave",
+          type: "Market",
+          note: "Static fixture market for lazy-chunk resilience verification."
+        }
+      ],
+      past: [
+        {
+          id: "fixture-past-1",
+          name: "Fixture Past Market One",
+          date: "2026-12-19",
+          dateLabel: "December 19, 2026",
+          location: "Travelers Rest, SC",
+          venue: "Trailblazer Park",
+          type: "Holiday Market",
+          note: "First past fixture market."
+        },
+        {
+          id: "fixture-past-2",
+          name: "Fixture Past Market Two",
+          date: "2026-12-13",
+          dateLabel: "December 13, 2026",
+          location: "Taylors, SC",
+          venue: "Aurora Farms",
+          type: "Holiday Market",
+          note: "Second past fixture market."
+        },
+        {
+          id: "fixture-past-3",
+          name: "Fixture Past Market Three",
+          date: "2026-12-05",
+          dateLabel: "December 5, 2026",
+          location: "Asheville, NC",
+          venue: "Haywood Park Hotel",
+          type: "Holiday Market",
+          note: "Third past fixture market."
+        }
+      ]
+    })};`;
+
+    // 12. Events Market Alerts abort & retry on mobile viewport
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failAlertsOnce = true;
+        const alertReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/events-data.js")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/javascript",
+              body: STATIC_EVENTS_FIXTURE_JS
+            });
+          }
+          if (u.includes("/assets/js/events-market-alerts.js")) {
+            alertReqs.push(new URL(u).pathname);
+            if (failAlertsOnce) {
+              failAlertsOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/events.html`, { waitUntil: "networkidle2" });
+        const noticeInfo = await waitFor(page, () => {
+          const box = document.querySelector("#eventsMarketAlertPanel .events-module-error");
+          const btn = box && box.querySelector(".events-module-retry-btn");
+          if (!box || !btn) return null;
+          const rect = box.getBoundingClientRect();
+          return {
+            role: box.getAttribute("role"),
+            text: box.textContent.trim(),
+            btnText: btn.textContent.trim(),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height)
+          };
+        });
+        if (process.env.CAPTURE_EVENTS_ALERTS_FAIL_SCREENSHOT) {
+          await page.evaluate(() => {
+            document
+              .getElementById("eventsMarketAlertPanel")
+              ?.scrollIntoView?.({ behavior: "instant", block: "center" });
+          });
+          await page.screenshot({ path: process.env.CAPTURE_EVENTS_ALERTS_FAIL_SCREENSHOT });
+        }
+        check(
+          "failed events-market-alerts.js renders visible role=alert retry notice in #eventsMarketAlertPanel",
+          !!noticeInfo &&
+            noticeInfo.role === "alert" &&
+            noticeInfo.width > 0 &&
+            noticeInfo.height > 0 &&
+            /Try again/i.test(noticeInfo.btnText) &&
+            alertReqs.length === 1,
+          JSON.stringify({ noticeInfo, alertReqs })
+        );
+
+        await page.evaluate(() => {
+          const btn = document.querySelector("#eventsMarketAlertPanel .events-module-retry-btn");
+          btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
+          btn?.click?.();
+        });
+        const formMounted = await waitFor(
+          page,
+          () => {
+            const form = document.querySelector("#eventsMarketAlertPanel #eventsMarketAlertForm");
+            const err = document.querySelector("#eventsMarketAlertPanel .events-module-error");
+            return !!(form && !err && window.YL_EVENTS_MARKET_ALERTS);
+          },
+          8000
+        );
+        check(
+          "clicking Try again loads events-market-alerts.js and mounts alert signup form with zero pageerrors",
+          formMounted === true && alertReqs.length === 2 && pageErrors.length === 0,
+          JSON.stringify({ formMounted, alertReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 13. Events Carousel abort & retry on mobile viewport
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failCarouselOnce = true;
+        const carouselReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/events-data.js")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/javascript",
+              body: STATIC_EVENTS_FIXTURE_JS
+            });
+          }
+          if (u.includes("/assets/js/events-carousel.js")) {
+            carouselReqs.push(new URL(u).pathname);
+            if (failCarouselOnce) {
+              failCarouselOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/events.html`, { waitUntil: "networkidle2" });
+        const fallbackInfo = await waitFor(page, () => {
+          const past = document.getElementById("pastEvents");
+          const box = past && past.querySelector(".events-module-error");
+          const btn = box && box.querySelector(".events-module-retry-btn");
+          if (!past || !box || !btn) return null;
+          const cards = [...past.querySelectorAll(".events-carousel-inner > .event-card")];
+          const vw = window.innerWidth;
+          const cardsReadable = cards.map((c) => {
+            const r = c.getBoundingClientRect();
+            const cs = getComputedStyle(c);
+            return {
+              opacity: cs.opacity,
+              width: Math.round(r.width),
+              height: Math.round(r.height),
+              inViewportX: r.left >= -2 && r.right <= vw + 2
+            };
+          });
+          return {
+            hasFallbackClass: past.classList.contains("events-carousel-fallback"),
+            role: box.getAttribute("role"),
+            btnText: btn.textContent.trim(),
+            cardCount: cards.length,
+            allReadable:
+              cards.length >= 2 &&
+              cardsReadable.every(
+                (c) => c.opacity === "1" && c.width > 0 && c.height > 0 && c.inViewportX
+              ),
+            cardsReadable
+          };
+        });
+        if (process.env.CAPTURE_EVENTS_CAROUSEL_FAIL_SCREENSHOT) {
+          await page.evaluate(() => {
+            document
+              .getElementById("pastEvents")
+              ?.scrollIntoView?.({ behavior: "instant", block: "start" });
+          });
+          await page.screenshot({ path: process.env.CAPTURE_EVENTS_CAROUSEL_FAIL_SCREENSHOT });
+        }
+        check(
+          "failed events-carousel.js unclips all static past-event cards on mobile and shows role=alert retry button",
+          !!fallbackInfo &&
+            fallbackInfo.hasFallbackClass === true &&
+            fallbackInfo.role === "alert" &&
+            /Try again/i.test(fallbackInfo.btnText) &&
+            fallbackInfo.allReadable === true &&
+            carouselReqs.length === 1,
+          JSON.stringify({ fallbackInfo, carouselReqs })
+        );
+
+        await page.evaluate(() => {
+          const btn = document.querySelector("#pastEvents .events-module-retry-btn");
+          btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
+          btn?.click?.();
+        });
+        const carouselRecovered = await waitFor(
+          page,
+          () => {
+            const past = document.getElementById("pastEvents");
+            if (!past || !window.YL_EVENTS_CAROUSEL) return null;
+            return {
+              hasFallbackClass: past.classList.contains("events-carousel-fallback"),
+              hasPrev: !!past.querySelector(".carousel-prev"),
+              hasNext: !!past.querySelector(".carousel-next"),
+              hasDots: !!past.querySelector(".carousel-dots"),
+              hasError: !!past.querySelector(".events-module-error")
+            };
+          },
+          8000
+        );
+        check(
+          "clicking Try again loads events-carousel.js and restores carousel controls with zero pageerrors",
+          !!carouselRecovered &&
+            carouselRecovered.hasFallbackClass === false &&
+            carouselRecovered.hasPrev === true &&
+            carouselRecovered.hasNext === true &&
+            carouselRecovered.hasDots === true &&
+            carouselRecovered.hasError === false &&
+            carouselReqs.length === 2 &&
+            pageErrors.length === 0,
+          JSON.stringify({ carouselRecovered, carouselReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 14. Orders Reorder & Loyalty abort & retry on mobile viewport
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failReorderOnce = true;
+        let failLoyaltyOnce = true;
+        const reorderReqs = [];
+        const loyaltyReqs = [];
+        let discoveredInStock = null;
+        let discoveredSoldOut = {
+          id: "fixture-soldout-salve",
+          name: "Fixture Sold-Out Salve",
+          price: 18
+        };
+
+        // First discover an in-stock product from /shop.html or use fallback in-page catalog
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/orders-reorder.js")) {
+            reorderReqs.push(new URL(u).pathname);
+            if (failReorderOnce) {
+              failReorderOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/assets/js/orders-loyalty.js")) {
+            loyaltyReqs.push(new URL(u).pathname);
+            if (failLoyaltyOnce) {
+              failLoyaltyOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/orders?token=") || u.endsWith("/api/orders")) {
+            const prod = discoveredInStock || {
+              id: "fixture-in-stock-item",
+              name: "Fixture In-Stock Item",
+              price: 20
+            };
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                ok: true,
+                orders: [
+                  {
+                    sessionId: "cs_test_MOBILEORDERS01",
+                    placedAt: "2026-12-10T15:00:00Z",
+                    status: "delivered",
+                    delivery: "ship",
+                    currency: "usd",
+                    amountTotalCents: 3800,
+                    items: [
+                      {
+                        productId: prod.id,
+                        name: prod.name,
+                        ...(prod.variant ? { variant: prod.variant } : {}),
+                        quantity: 1,
+                        unitCents: Math.round(Number(prod.price) * 100),
+                        reorderable: true
+                      },
+                      {
+                        productId: discoveredSoldOut.id,
+                        name: discoveredSoldOut.name,
+                        quantity: 1,
+                        unitCents: 1800,
+                        reorderable: true
+                      }
+                    ]
+                  }
+                ],
+                loyalty: {
+                  points: 250,
+                  lifetimePoints: 400,
+                  redeemableRewards: [{ code: "REWARD5", label: "$5 off", points: 100 }]
+                }
+              })
+            });
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        // Patch catalog on /orders.html so our fixture sold-out product is recognized as notify-eligible
+        await page.evaluateOnNewDocument((soldOut) => {
+          Object.defineProperty(window, "__YL_RESILIENCE_SOLDOUT__", {
+            value: soldOut,
+            configurable: true
+          });
+          window.addEventListener("DOMContentLoaded", () => {
+            if (window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.products)) {
+              const firstInStock = window.YL_PRODUCTS.products.find(
+                (p) =>
+                  p && p.id && p.price > 0 && p.inStock !== false && !p.soldOut && !p.comingSoon
+              );
+              if (firstInStock) {
+                window.__YL_RESILIENCE_INSTOCK__ = {
+                  id: firstInStock.id,
+                  name: firstInStock.name,
+                  price: Number(firstInStock.price)
+                };
+              }
+              if (!window.YL_PRODUCTS.products.some((p) => p && p.id === soldOut.id)) {
+                window.YL_PRODUCTS.products.push({
+                  id: soldOut.id,
+                  name: soldOut.name,
+                  price: soldOut.price,
+                  inStock: false,
+                  soldOut: true,
+                  url: "products/fixture-soldout-salve.html"
+                });
+              }
+            }
+          });
+        }, discoveredSoldOut);
+
+        // Discover an in-stock product (and available variant label if any) on /orders.html
+        const { context: catCtx, page: catPage } = await createMobilePage(browser);
+        try {
+          await catPage.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+          discoveredInStock = await catPage.evaluate(() => {
+            const p = (window.YL_PRODUCTS?.products || []).find(
+              (x) => x && x.id && x.price > 0 && x.inStock !== false && !x.soldOut && !x.comingSoon
+            );
+            if (!p) return null;
+            const opts = Array.isArray(p.variants?.options) ? p.variants.options : [];
+            const availOpt = opts.find(
+              (o) =>
+                o &&
+                o.inStock !== false &&
+                !o.soldOut &&
+                (typeof o.stock !== "number" || o.stock > 0)
+            );
+            return {
+              id: p.id,
+              name: p.name,
+              price: Number(p.price),
+              variant: availOpt ? availOpt.label || availOpt.name || availOpt.id || "" : ""
+            };
+          });
+        } finally {
+          await catCtx.close();
+        }
+
+        await page.goto(`${base}/orders.html?token=v1.resilience-mobile.sig`, {
+          waitUntil: "networkidle2"
+        });
+        await page.evaluate((soldOut) => {
+          if (window.YL_CONTENT && window.YL_CONTENT.site) {
+            window.YL_CONTENT.site.enableRestockAlerts = true;
+          }
+          if (
+            window.YL_PRODUCTS &&
+            Array.isArray(window.YL_PRODUCTS.products) &&
+            !window.YL_PRODUCTS.products.some((p) => p && p.id === soldOut.id)
+          ) {
+            window.YL_PRODUCTS.products.push({
+              id: soldOut.id,
+              name: soldOut.name,
+              price: soldOut.price,
+              inStock: false,
+              soldOut: true,
+              url: "products/fixture-soldout-salve.html"
+            });
+          }
+        }, discoveredSoldOut);
+
+        const notices = await waitFor(page, () => {
+          const cardNotice = document.querySelector(".orders-card .orders-module-error");
+          const cardBtn = cardNotice && cardNotice.querySelector("button");
+          const loyaltyNotice = document.querySelector(
+            ".orders-loyalty-loading .orders-module-error"
+          );
+          const loyaltyBtn = loyaltyNotice && loyaltyNotice.querySelector("button");
+          if (!cardNotice || !cardBtn || !loyaltyNotice || !loyaltyBtn) return null;
+          return {
+            cardRole: cardNotice.getAttribute("role"),
+            cardBtnText: cardBtn.textContent.trim(),
+            loyaltyRole: loyaltyNotice.getAttribute("role"),
+            loyaltyBtnText: loyaltyBtn.textContent.trim(),
+            hasLinksBefore: !!document.querySelector(".orders-card .orders-item-link"),
+            hasBuyAgainBefore: !!document.querySelector(".orders-card .orders-buy-again-btn")
+          };
+        });
+        if (process.env.CAPTURE_ORDERS_FAIL_SCREENSHOT) {
+          await page.evaluate(() => {
+            document
+              .querySelector(".orders-card")
+              ?.scrollIntoView?.({ behavior: "instant", block: "center" });
+          });
+          await page.screenshot({ path: process.env.CAPTURE_ORDERS_FAIL_SCREENSHOT });
+        }
+        check(
+          "failed orders-reorder.js and orders-loyalty.js show visible role=alert retry notices on mobile",
+          !!notices &&
+            notices.cardRole === "alert" &&
+            /Try again/i.test(notices.cardBtnText) &&
+            notices.loyaltyRole === "alert" &&
+            /Try again/i.test(notices.loyaltyBtnText) &&
+            notices.hasLinksBefore === false &&
+            notices.hasBuyAgainBefore === false &&
+            reorderReqs.length === 1 &&
+            loyaltyReqs.length === 1,
+          JSON.stringify({ notices, reorderReqs, loyaltyReqs })
+        );
+
+        // Retry orders-reorder.js
+        await page.evaluate(() => {
+          const btn = document.querySelector(".orders-card .orders-module-error button");
+          btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
+          btn?.click?.();
+        });
+        const reorderRecovered = await waitFor(
+          page,
+          () => {
+            const card = document.querySelector(".orders-card");
+            if (!card || !window.YL_ORDERS_REORDER) return null;
+            const hasLink = !!card.querySelector(".orders-item-link");
+            const hasBuyAgain = !!card.querySelector(".orders-buy-again-btn");
+            const hasNotify = !!card.querySelector(".yl-notify-toggle");
+            const hasErr = !!card.querySelector(".orders-module-error");
+            return hasLink && hasBuyAgain && hasNotify && !hasErr
+              ? { hasLink, hasBuyAgain, hasNotify, hasErr }
+              : null;
+          },
+          8000
+        );
+        check(
+          "clicking Try again loads orders-reorder.js and restores product links, Buy again, and restock notify buttons",
+          !!reorderRecovered && reorderReqs.length === 2,
+          JSON.stringify({ reorderRecovered, reorderReqs })
+        );
+
+        // Retry orders-loyalty.js
+        await page.evaluate(() => {
+          const btn = document.querySelector(".orders-loyalty-loading .orders-module-error button");
+          btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
+          btn?.click?.();
+        });
+        const loyaltyRecovered = await waitFor(
+          page,
+          () =>
+            !!window.YL_ORDERS_LOYALTY &&
+            !document.querySelector(".orders-loyalty-loading") &&
+            !!document.querySelector(".orders-loyalty"),
+          8000
+        );
+        check(
+          "clicking Try again loads orders-loyalty.js and mounts loyalty panel with zero pageerrors",
+          loyaltyRecovered === true && loyaltyReqs.length === 2 && pageErrors.length === 0,
+          JSON.stringify({ loyaltyRecovered, loyaltyReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 15. Global Search Bootstrap abort & retry on mobile viewport
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failSearchBootOnce = true;
+        const searchBootReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/global-search-bootstrap.js")) {
+            searchBootReqs.push(new URL(u).pathname);
+            if (failSearchBootOnce) {
+              failSearchBootOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        const triggerSel = "#globalSearchTrigger, [data-action='open-global-search']";
+        const hasSearchTrigger = await waitFor(
+          page,
+          () => !!document.querySelector("#globalSearchTrigger, [data-action='open-global-search']")
+        );
+        check("shop page renders global search trigger on mobile", hasSearchTrigger === true);
+
+        await page.click(triggerSel);
+        const alertInfo = await waitFor(page, () => {
+          const el = document.getElementById("yl-lazy-load-alert");
+          if (!el || el.hidden || !el.textContent.trim()) return null;
+          const rect = el.getBoundingClientRect();
+          return {
+            role: el.getAttribute("role"),
+            text: el.textContent.trim(),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height)
+          };
+        });
+        check(
+          "failed global-search-bootstrap.js shows visible #yl-lazy-load-alert (role=alert) on mobile",
+          !!alertInfo &&
+            alertInfo.role === "alert" &&
+            alertInfo.width > 0 &&
+            alertInfo.height > 0 &&
+            searchBootReqs.length === 1,
+          JSON.stringify({ alertInfo, searchBootReqs })
+        );
+
+        await page.click(triggerSel);
+        const searchModalOpened = await waitFor(
+          page,
+          () => {
+            const m = document.getElementById("global-search-modal");
+            return !!(window.YL_GLOBAL_SEARCH_BOOTSTRAP && m && (m.open || m.hasAttribute("open")));
+          },
+          8000
+        );
+        check(
+          "retrying search trigger loads global-search-bootstrap.js and opens search modal with zero pageerrors",
+          searchModalOpened === true && searchBootReqs.length === 2 && pageErrors.length === 0,
+          JSON.stringify({ searchModalOpened, searchBootReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
       }
     }
   } finally {
