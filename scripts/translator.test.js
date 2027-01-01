@@ -2206,6 +2206,152 @@ async function runAllSuites() {
     }
   );
 
+  await suite(
+    "13. batch_58_59_localization_parity: all 51 audited UI strings exist and translate in en.json/es.json",
+    async () => {
+      const fs = require("fs");
+      const path = require("path");
+      const root = path.resolve(__dirname, "..");
+      const enDoc = JSON.parse(
+        fs.readFileSync(path.join(root, "assets/data/locales/en.json"), "utf8")
+      );
+      const esDoc = JSON.parse(
+        fs.readFileSync(path.join(root, "assets/data/locales/es.json"), "utf8")
+      );
+      const auditedPairs = [
+        // Batch 58 Home Discovery (17)
+        ["home.discovery.eyebrow", "Browse The Apothecary", "Explora la botica"],
+        ["home.discovery.title", "Shop by Category", "Compra por categoría"],
+        [
+          "home.discovery.text",
+          "Jump straight to the shelf you need—mixed by hand in small batches.",
+          "Ve directo al estante que necesitas: mezclado a mano en lotes pequeños."
+        ],
+        [
+          "home.discovery.salvesSub",
+          "Frankincense, sleep & miracle tins",
+          "Latas de incienso, descanso y alivio"
+        ],
+        [
+          "home.discovery.soaksSub",
+          "Epsom salts & bath teas",
+          "Sales de Epsom e infusiones de baño"
+        ],
+        [
+          "home.discovery.bodySub",
+          "Shea butter, scrubs & oils",
+          "Manteca de karité, exfoliantes y aceites"
+        ],
+        [
+          "home.discovery.potionsSub",
+          "Keychains & spell bottles",
+          "Llaveros y botellitas de hechizo"
+        ],
+        [
+          "home.discovery.ritualSub",
+          "Cleansing & porch sprays",
+          "Brumas de limpieza y para el porche"
+        ],
+        [
+          "home.discovery.apparelSub",
+          "Original-art tees & tanks",
+          "Camisetas y tops con arte original"
+        ],
+        [
+          "home.discovery.giftSetsSub",
+          "Curated small-batch bundles",
+          "Sets seleccionados de lotes pequeños"
+        ],
+        ["home.discovery.giftCardsSub", "Instant email delivery", "Entrega instantánea por correo"],
+        ["home.discovery.vibeScentLabel", "Browse by Vibe & Scent:", "Explora por vibra y aroma:"],
+        ["home.discovery.scentHerbalWoodsy", "Herbal & Woodsy", "Herbal y amaderado"],
+        ["home.discovery.scentLavender", "Lavender", "Lavanda"],
+        ["home.discovery.scentBourbonVanilla", "Bourbon & Vanilla", "Bourbon y vainilla"],
+        ["home.discovery.scentCitrusBright", "Citrus & Bright", "Cítrico y luminoso"],
+        ["home.discovery.scentFreshClean", "Fresh & Clean", "Fresco y limpio"],
+        // Batch 58 Contact Self-Serve (7)
+        [
+          "contact.selfServe.ariaLabel",
+          "Quick self-serve tools",
+          "Herramientas rápidas de autoservicio"
+        ],
+        [
+          "contact.selfServe.title",
+          "Need a faster answer?",
+          "¿Necesitas una respuesta más rápida?"
+        ],
+        [
+          "contact.selfServe.desc",
+          "Check order status, gift card balances, or shop policies right away without waiting for email.",
+          "Consulta el estado de tu pedido, el saldo de tarjetas de regalo o las políticas de la tienda al instante sin esperar un correo."
+        ],
+        ["contact.selfServe.trackOrder", "Track or Edit an Order", "Rastrear o editar un pedido"],
+        ["contact.selfServe.giftCards", "Gift Cards & Balance", "Tarjetas de regalo y saldo"],
+        ["contact.form.orderRefLabel", "Order Reference", "Referencia del pedido"],
+        ["contact.form.orderRefPlaceholder", "e.g., YL-2026-889", "p. ej., YL-2026-889"],
+        // Batch 59 PDP Q&A (6)
+        ["qa.heading", "Questions & Answers", "Preguntas y respuestas"],
+        ["qa.askBtn", "Ask a Question", "Hacer una pregunta"],
+        [
+          "qa.emailHint",
+          "(optional, never published — get notified when answered)",
+          "(opcional, nunca se publica — te avisamos cuando respondamos)"
+        ],
+        ["qa.questionLabel", "Your question", "Tu pregunta"],
+        [
+          "qa.questionPlaceholder",
+          "Ask about scent, texture, or ingredients...",
+          "Pregunta sobre el aroma, la textura o los ingredientes..."
+        ],
+        ["qa.submitBtn", "Submit question", "Enviar pregunta"],
+        // Batch 59 PDP Subscribe & Save (7)
+        ["sub.oneTime", "One-time purchase", "Compra única"],
+        ["sub.saveLabel", "Subscribe & Save 10%", "Suscríbete y ahorra 10%"],
+        ["sub.cadenceLabel", "Delivery cadence", "Frecuencia de entrega"],
+        ["sub.every30", "Every 30 days", "Cada 30 días"],
+        ["sub.every60", "Every 60 days", "Cada 60 días"],
+        ["sub.every90", "Every 90 days", "Cada 90 días"],
+        ["sub.startBtn", "Start Subscription", "Iniciar suscripción"],
+        // Remaining 14
+        ["shop.priceAll", "All Prices", "Todos los precios"],
+        ["shop.priceUnder15", "Under $15", "Menos de $15"],
+        ["faq.trackYourOrder", "Track Your Order", "Rastrea tu pedido"],
+        ["events.filterState", "State", "Estado"],
+        ["events.filterAllStates", "All states", "Todos los estados"],
+        ["events.filterType", "Type", "Tipo"],
+        ["events.filterAllTypes", "All types", "Todos los tipos"],
+        ["pdp.whatItIs", "What it is", "Qué es"],
+        ["pdp.allergenTreeNut", "Tree Nut", "Fruto seco"],
+        [
+          "pdp.goodToKnowUnscented",
+          "Unscented, Essential oil free, Sensitive safe",
+          "Sin aroma, sin aceites esenciales, apto para piel sensible"
+        ],
+        ["pdp.selectSizeOptional", "Select size (optional)", "Selecciona tamaño (opcional)"],
+        ["form.emailPlaceholder", "you@email.com", "tu@correo.com"],
+        ["form.emailExamplePlaceholder", "you@example.com", "tu@ejemplo.com"],
+        ["form.yourEmailPlaceholder", "your@email.com", "nombre@correo.com"]
+      ];
+      assert.strictEqual(auditedPairs.length, 51, "must pin all 51 audited strings");
+      const enKeys = Object.keys(enDoc.phrases);
+      const esKeys = Object.keys(esDoc.phrases);
+      assert.strictEqual(
+        enKeys.length,
+        esKeys.length,
+        "en.json and es.json must maintain exact key parity"
+      );
+      for (const [key, expectedEn, expectedEs] of auditedPairs) {
+        assert.strictEqual(enDoc.phrases[key], expectedEn, `en.json[${key}] mismatch`);
+        assert.strictEqual(esDoc.phrases[key], expectedEs, `es.json[${key}] mismatch`);
+        assert.notStrictEqual(
+          esDoc.phrases[key],
+          enDoc.phrases[key],
+          `es.json[${key}] must not remain identical to English`
+        );
+      }
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");

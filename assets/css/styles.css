@@ -2734,9 +2734,8 @@ section {
   gap: 40px;
   margin-bottom: 48px;
 
-  /* 920: between 820 and there the email address ran off a phone held
-     sideways. */
-  @container (max-width:920px) {
+  /* 1024: keep 2 columns through 1024px so the footer wordmark never clips. */
+  @container (max-width: 1024px) {
     grid-template-columns: repeat(2, 1fr);
   }
 
@@ -2800,6 +2799,9 @@ section {
   }
   & .brand-word {
     display: block;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
 
     & small {
       display: inline !important;
@@ -3272,7 +3274,7 @@ section {
 .filter-pill {
   position: relative;
   font-family: inherit;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: color-mix(in srgb, var(--ink-2) 60%, transparent);
   color: var(--paper-dim);
   padding: 6px 14px;
@@ -3305,7 +3307,7 @@ section {
   }
   &.active {
     background: var(--rose-dim);
-    border-color: var(--rose-dim);
+    border-color: var(--rose);
     color: var(--on-fill);
     transform: translateY(-2px);
     box-shadow: 0 4px 12px -2px rgba(224, 80, 90, 0.25);
@@ -5666,7 +5668,7 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
   min-height: 48px;
   padding: 0 var(--space-4);
   border-width: 1px;
-  border-color: var(--hide);
+  border-color: var(--control-border);
   color: var(--paper-dim);
   font-size: var(--font-size-sm);
   gap: var(--space-2);

@@ -62,6 +62,15 @@ async function main() {
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
 
+    let subCheckoutRequests = [];
+    let subCheckoutFail = false;
+    let qaPostRequests = [];
+    let qaPostFail = false;
+    let quizEmailRequests = [];
+    let quizEmailFail = false;
+    let billingPortalRequests = [];
+    let billingPortalFail = false;
+
     await page.setRequestInterception(true);
     page.on("request", (req) => {
       const u = req.url();
@@ -85,6 +94,14 @@ async function main() {
         });
       }
       if (u.includes("/api/product-questions") && req.method() === "POST") {
+        qaPostRequests.push(JSON.parse(req.postData() || "{}"));
+        if (qaPostFail) {
+          return req.respond({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: false, error: "Q&A temporarily unavailable." })
+          });
+        }
         return req.respond({
           status: 201,
           contentType: "application/json",
@@ -92,6 +109,14 @@ async function main() {
         });
       }
       if (u.includes("/api/quiz-routine-email")) {
+        quizEmailRequests.push(JSON.parse(req.postData() || "{}"));
+        if (quizEmailFail) {
+          return req.respond({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: false, error: "Routine email temporarily unavailable." })
+          });
+        }
         return req.respond({
           status: 200,
           contentType: "application/json",
@@ -99,10 +124,37 @@ async function main() {
         });
       }
       if (u.includes("/api/subscribe-checkout")) {
+        subCheckoutRequests.push(JSON.parse(req.postData() || "{}"));
+        if (subCheckoutFail) {
+          return req.respond({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: false, error: "Subscription checkout unavailable." })
+          });
+        }
         return req.respond({
           status: 200,
           contentType: "application/json",
           body: JSON.stringify({ ok: true, url: `${baseUrl}/thank-you.html?subscription=1` })
+        });
+      }
+      if (u.includes("/api/orders/billing-portal")) {
+        billingPortalRequests.push({
+          method: req.method(),
+          authorization: req.headers().authorization || "",
+          body: req.postData() || ""
+        });
+        if (billingPortalFail) {
+          return req.respond({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: false, error: "Billing portal unavailable." })
+          });
+        }
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ ok: true, url: `${baseUrl}/orders.html?portal=ok` })
         });
       }
       if (u.includes("/api/orders/subscriptions")) {
@@ -138,6 +190,20 @@ async function main() {
           })
         });
       }
+      if (u === `${baseUrl}/thank-you.html?subscription=1`) {
+        return req.respond({
+          status: 200,
+          contentType: "text/html",
+          body: "<!doctype html><head><style>@view-transition{navigation:auto}</style><title>Subscribed</title></head><body><h1>Subscription started</h1></body>"
+        });
+      }
+      if (u === `${baseUrl}/orders.html?portal=ok`) {
+        return req.respond({
+          status: 200,
+          contentType: "text/html",
+          body: "<!doctype html><head><style>@view-transition{navigation:auto}</style><title>Billing Portal</title></head><body><h1>Portal opened</h1></body>"
+        });
+      }
       return req.continue();
     });
 
@@ -156,6 +222,45 @@ async function main() {
       subPrice
     );
 
+    // Change variant (when multiple exist) and quantity before clicking #pdpSubscribeBtn
+    const variantInfo = await page.evaluate(() => {
+      const radios = Array.from(
+        document.querySelectorAll('.pdp-variant-group input[type="radio"]')
+      );
+      if (radios.length > 1) {
+        radios[1].checked = true;
+        radios[1].dispatchEvent(new Event("change", { bubbles: true }));
+        return {
+          label: radios[1].value,
+          delta: parseFloat(radios[1].getAttribute("data-delta") || "0") || 0
+        };
+      }
+      const checked = radios[0];
+      const addBtn = document.getElementById("pdpAddToCart");
+      return {
+        label: checked ? checked.value : addBtn?.getAttribute("data-item-custom1-value") || "",
+        delta: checked ? parseFloat(checked.getAttribute("data-delta") || "0") || 0 : 0
+      };
+    });
+    await page.evaluate(() => {
+      const qtyEl = document.getElementById("pdpQty");
+      if (qtyEl) {
+        qtyEl.value = "2";
+        qtyEl.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
+    const expectedUpdatedCents = Math.max(
+      50,
+      Math.round(Math.max(0, (SUB_BASE_PRICE + variantInfo.delta) * 100) * 0.9)
+    );
+    const expectedUpdatedPrice = "$" + (expectedUpdatedCents / 100).toFixed(2).replace(/\.00$/, "");
+    const updatedSubPrice = await page.$eval("#pdpSubscribePrice", (el) => el.textContent.trim());
+    check(
+      `PDP Subscribe-and-Save updates price after variant/qty change (${expectedUpdatedPrice})`,
+      updatedSubPrice === expectedUpdatedPrice,
+      updatedSubPrice
+    );
+
     await page.$eval("#pdpQa", (el) => el.scrollIntoView({ behavior: "instant" }));
     await page.waitForFunction(
       () =>
@@ -170,6 +275,25 @@ async function main() {
     await page.$eval('#pdpQaForm button[type="submit"]', (el) =>
       el.scrollIntoView({ behavior: "instant", block: "center" })
     );
+
+    // Q&A error recovery
+    qaPostFail = true;
+    await page.click('#pdpQaForm button[type="submit"]');
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("#pdpQaStatus")?.textContent || "").includes(
+          "Q&A temporarily unavailable"
+        ),
+      { timeout: 5000 }
+    );
+    const qaBtnEnabledAfterErr = await page.$eval(
+      '#pdpQaForm button[type="submit"]',
+      (el) => !el.disabled
+    );
+    check("PDP Q&A recovers cleanly and re-enables submit after 500", qaBtnEnabledAfterErr);
+
+    // Q&A happy path
+    qaPostFail = false;
     await page.click('#pdpQaForm button[type="submit"]');
     await page.waitForFunction(
       () => (document.querySelector("#pdpQaStatus")?.textContent || "").includes("Savanna"),
@@ -187,6 +311,43 @@ async function main() {
       String(pdpOverflow)
     );
 
+    // Subscribe-and-Save error recovery then redirect
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.$eval("#pdpSubscribeBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    subCheckoutFail = true;
+    await page.click("#pdpSubscribeBtn");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("#pdpSubscribeStatus")?.textContent || "").includes(
+          "Subscription checkout unavailable"
+        ),
+      { timeout: 5000 }
+    );
+    const subBtnEnabledAfterErr = await page.$eval("#pdpSubscribeBtn", (el) => !el.disabled);
+    check("PDP Subscribe-and-Save re-enables button on 500 error", subBtnEnabledAfterErr);
+    const subPayload = subCheckoutRequests[0] || {};
+    check(
+      "PDP Subscribe-and-Save posts selected product, variant, qty, and intervalKey",
+      subPayload.productId === SUB_PRODUCT.id &&
+        subPayload.variantLabel === variantInfo.label &&
+        subPayload.qty === 2 &&
+        subPayload.intervalKey === "every-30-days",
+      JSON.stringify(subPayload)
+    );
+
+    subCheckoutFail = false;
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 5000 }),
+      page.click("#pdpSubscribeBtn")
+    ]);
+    check(
+      "PDP Subscribe-and-Save redirects to checkout URL on success",
+      page.url() === `${baseUrl}/thank-you.html?subscription=1`,
+      page.url()
+    );
+
     // 2. Quiz Email My Routine
     await page.setViewport({ width: 1280, height: 800 });
     await page.goto(`${baseUrl}/shop.html?quiz=${encodeURIComponent(QUIZ_PARAM)}`, {
@@ -196,15 +357,113 @@ async function main() {
     await page.click("#quizEmailRoutineBtn");
     await page.waitForSelector("#quizEmailForm", { timeout: 5000 });
     await page.type("#quizEmailInput", "routine@example.com");
+
+    // Quiz Email error recovery
+    quizEmailFail = true;
+    await page.click('#quizEmailForm button[type="submit"]');
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("#quizEmailStatus")?.textContent || "").includes(
+          "Routine email temporarily unavailable"
+        ),
+      { timeout: 5000 }
+    );
+    const quizBtnEnabledAfterErr = await page.$eval(
+      '#quizEmailForm button[type="submit"]',
+      (el) => !el.disabled
+    );
+    check("Quiz Email My Routine re-enables submit after 500 error", quizBtnEnabledAfterErr);
+
+    // Quiz Email happy path
+    quizEmailFail = false;
     await page.click('#quizEmailForm button[type="submit"]');
     await page.waitForFunction(
       () =>
         (document.querySelector("#quizEmailStatus")?.textContent || "").includes("Routine sent"),
       { timeout: 5000 }
     );
-    check("Quiz Email My Routine lazily loads and submits", true);
+    check(
+      "Quiz Email My Routine lazily loads, recovers from error, and submits",
+      quizEmailRequests.length >= 2
+    );
 
-    // 3. Orders Portal Active Subscriptions
+    // Mobile quiz email layout assertions (fe57501c) at 320x568 and 390x844
+    for (const vp of [
+      { width: 320, height: 568 },
+      { width: 390, height: 844 }
+    ]) {
+      await page.setViewport(vp);
+      const metrics = await page.evaluate(() => {
+        const inp = document.querySelector("#quizEmailInput");
+        const submit = document.querySelector('#quizEmailForm button[type="submit"]');
+        const emailBtn = document.querySelector("#quizEmailRoutineBtn");
+        const retakeBtn = document.querySelector("#quizRetakeBtn");
+        const shareBtn = document.querySelector("#quizShareBtn");
+        const inpRect = inp ? inp.getBoundingClientRect() : null;
+        const submitRect = submit ? submit.getBoundingClientRect() : null;
+        const emailBtnRect = emailBtn ? emailBtn.getBoundingClientRect() : null;
+        const fontSize = inp ? parseFloat(getComputedStyle(inp).fontSize) : 0;
+
+        const clearance = (a, b) => {
+          if (!a || !b) return null;
+          if (b.bottom <= a.top + 0.5) return a.top - b.bottom;
+          if (a.bottom <= b.top + 0.5) return b.top - a.bottom;
+          if (b.right <= a.left + 0.5) return a.left - b.right;
+          if (a.right <= b.left + 0.5) return b.left - a.right;
+          return -Math.min(
+            Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top),
+            Math.min(a.right, b.right) - Math.max(a.left, b.left)
+          );
+        };
+
+        return {
+          inputHeight: inpRect ? inpRect.height : 0,
+          inputFontSize: fontSize,
+          retakeGap: retakeBtn ? clearance(emailBtnRect, retakeBtn.getBoundingClientRect()) : null,
+          shareGap: shareBtn ? clearance(emailBtnRect, shareBtn.getBoundingClientRect()) : null,
+          rowGap: clearance(inpRect, submitRect),
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth
+        };
+      });
+      const label = `${vp.width}x${vp.height}`;
+      check(
+        `Quiz email input height >= 44px at ${label}`,
+        metrics.inputHeight >= 44,
+        `${metrics.inputHeight.toFixed(1)}px`
+      );
+      check(
+        `Quiz email input font-size >= 16px at ${label}`,
+        metrics.inputFontSize >= 16,
+        `${metrics.inputFontSize.toFixed(2)}px`
+      );
+      if (metrics.retakeGap !== null) {
+        check(
+          `#quizEmailRoutineBtn clears #quizRetakeBtn by >= 8px at ${label}`,
+          metrics.retakeGap >= 8,
+          `${metrics.retakeGap.toFixed(1)}px`
+        );
+      }
+      if (metrics.shareGap !== null) {
+        check(
+          `#quizEmailRoutineBtn clears #quizShareBtn by >= 8px at ${label}`,
+          metrics.shareGap >= 8,
+          `${metrics.shareGap.toFixed(1)}px`
+        );
+      }
+      check(
+        `.quiz-email-row maintains >= 8px gap between input and submit at ${label}`,
+        metrics.rowGap !== null && metrics.rowGap >= 8,
+        metrics.rowGap === null ? "missing elements" : `${metrics.rowGap.toFixed(1)}px`
+      );
+      check(
+        `Quiz email form has zero horizontal overflow at ${label}`,
+        metrics.overflow <= 1,
+        String(metrics.overflow)
+      );
+    }
+
+    // 3. Orders Portal Active Subscriptions & Billing Portal
+    await page.setViewport({ width: 1280, height: 800 });
     await page.goto(`${baseUrl}/orders.html?token=test-token-123`, { waitUntil: "networkidle2" });
     await page.waitForSelector("#ordersSubscriptionsSection", { timeout: 5000 });
     const subText = await page.$eval("#ordersSubscriptionsSection", (el) => el.textContent);
@@ -214,16 +473,49 @@ async function main() {
       subText
     );
 
+    // Billing portal error recovery
+    billingPortalFail = true;
+    await page.click("#ordersBillingPortalBtn");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector("#ordersSubStatus")?.textContent || "").includes(
+          "Billing portal unavailable"
+        ),
+      { timeout: 5000 }
+    );
+    const portalBtnEnabledAfterErr = await page.$eval(
+      "#ordersBillingPortalBtn",
+      (el) => !el.disabled
+    );
+    check("Orders Billing Portal re-enables button on 500 error", portalBtnEnabledAfterErr);
+    check(
+      "Orders Billing Portal sends Bearer session token header",
+      billingPortalRequests[0]?.authorization === "Bearer sess_test_123",
+      billingPortalRequests[0]?.authorization || "missing"
+    );
+
+    // Billing portal happy path redirect
+    billingPortalFail = false;
+    await Promise.all([
+      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 5000 }),
+      page.click("#ordersBillingPortalBtn")
+    ]);
+    check(
+      "Orders Billing Portal redirects to returned URL on success",
+      page.url() === `${baseUrl}/orders.html?portal=ok`,
+      page.url()
+    );
+
     check("Zero uncaught page errors across Phase 3 flows", errors.length === 0, errors.join("; "));
   } finally {
     if (browser) await browser.close();
     server.close();
   }
   console.log(`\nphase3-features.browser.test.js: ${passed} passed, ${failed} failed`);
-  if (failed > 0) process.exit(1);
+  if (failed > 0) process.exitCode = 1;
 }
 
 main().catch((err) => {
   console.error(err);
-  process.exit(1);
+  process.exitCode = 1;
 });

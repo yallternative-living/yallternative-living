@@ -6,8 +6,10 @@
  * until completion so concurrent workers never interleave output.
  */
 
+const fs = require("fs");
 const path = require("path");
 const { spawn } = require("child_process");
+const { sanitizeAnnotationText, formatWorkflowError } = require("./gh-annotations.js");
 
 const DEFAULT_KILL_GRACE_MS = 5000;
 const SIGKILL_SETTLE_GRACE_MS = 100;
@@ -97,6 +99,216 @@ function formatFailure(res) {
  */
 function defaultFormatHeader(res) {
   return `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`;
+}
+
+/**
+ * Returns true when running inside GitHub Actions (`GITHUB_ACTIONS === "true"`).
+ *
+ * @param {NodeJS.ProcessEnv} [env=process.env]
+ * @returns {boolean}
+ */
+function isGitHubActionsEnv(env = process.env) {
+  return Boolean(env && env.GITHUB_ACTIONS === "true");
+}
+
+/**
+ * Extracts a concise, sanitized single-line excerpt from a failed suite's
+ * stderr (preferred) or trailing stdout.
+ *
+ * @param {{ file: string, status: number | null, signal: string | null, timedOut?: boolean, timeoutMs?: number | null, stdout?: string, stderr?: string }} res
+ * @param {number} [maxLen=300]
+ * @returns {string}
+ */
+function extractFailureExcerpt(res, maxLen = 300) {
+  const stripAnsi = (text) =>
+    // eslint-disable-next-line no-control-regex
+    String(text || "").replace(/\x1b\[[0-9;]*m/g, "");
+  const stderrLines = stripAnsi(res.stderr)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const stdoutLines = stripAnsi(res.stdout)
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const chosen = stderrLines.length ? stderrLines.slice(-6) : stdoutLines.slice(-6);
+  if (!chosen.length) {
+    return sanitizeAnnotationText(formatFailure(res), maxLen);
+  }
+  return sanitizeAnnotationText(chosen.join(" | "), maxLen);
+}
+
+/**
+ * Resolves a repository-relative annotation file path (`scripts/<file>`).
+ *
+ * @param {string} file
+ * @param {string} [scriptsDir]
+ * @param {string} [cwd]
+ * @returns {string}
+ */
+function resolveSuiteAnnotationFile(file, scriptsDir, cwd) {
+  const normalized = String(file || "").replace(/\\/g, "/");
+  if (scriptsDir && cwd) {
+    const rel = path.relative(cwd, path.join(scriptsDir, normalized));
+    if (rel && !rel.startsWith("..") && !path.isAbsolute(rel)) {
+      return rel.split(path.sep).join("/");
+    }
+  }
+  if (normalized.includes("/") && !normalized.startsWith("/")) {
+    return normalized;
+  }
+  return `scripts/${path.basename(normalized)}`;
+}
+
+/**
+ * Writes a completed suite's buffered output. In GitHub Actions mode, passing
+ * suites are wrapped in `::group::`/`::endgroup::` while failing suites stay
+ * unfolded and emit a sanitized `::error` workflow annotation. Local output is
+ * unchanged.
+ *
+ * @param {object} res
+ * @param {object} [options]
+ * @param {(res: object) => string} [options.formatHeader]
+ * @param {{ write: (chunk: string) => void }} [options.stdout]
+ * @param {{ write: (chunk: string) => void }} [options.stderr]
+ * @param {boolean} [options.githubActions]
+ * @param {string} [options.scriptsDir]
+ * @param {string} [options.cwd]
+ */
+function writeSuiteResult(res, options = {}) {
+  const {
+    formatHeader = defaultFormatHeader,
+    stdout = process.stdout,
+    stderr = process.stderr,
+    githubActions = false,
+    scriptsDir,
+    cwd
+  } = options;
+
+  if (githubActions && res.ok) {
+    const groupTitle = sanitizeAnnotationText(
+      `${res.file} (${(res.durationMs / 1000).toFixed(2)}s)`
+    );
+    stdout.write(`::group::${groupTitle}\n`);
+  }
+
+  stdout.write(`${formatHeader(res)}\n`);
+  if (res.stdout) stdout.write(res.stdout);
+  if (res.stderr) stderr.write(res.stderr);
+  if (!String(res.stdout || "").endsWith("\n") && !String(res.stderr || "").endsWith("\n")) {
+    stdout.write("\n");
+  }
+  if (res.timedOut) {
+    const prefix = res.stderr && !res.stderr.endsWith("\n") ? "\n" : "";
+    stderr.write(`${prefix}[watchdog] ${formatFailure(res)}\n`);
+  }
+
+  if (githubActions) {
+    if (res.ok) {
+      stdout.write("::endgroup::\n");
+    } else {
+      const reason = formatFailure(res);
+      const excerpt = extractFailureExcerpt(res);
+      const message = excerpt && excerpt !== reason ? `${reason} — ${excerpt}` : reason;
+      const annotationFile = resolveSuiteAnnotationFile(res.file, scriptsDir, cwd);
+      stdout.write(`${formatWorkflowError(reason, message, { file: annotationFile })}\n`);
+    }
+  }
+}
+
+/**
+ * Prints a compact recap of failing suites and their sanitized excerpts at the
+ * end of a runner's output so `gh run view --log-failed` surfaces failures even
+ * after long passing logs.
+ *
+ * @param {object[]} results
+ * @param {{ stdout?: { write: (chunk: string) => void }, maxExcerptLen?: number }} [options]
+ * @returns {boolean} True when at least one failing excerpt was written.
+ */
+function writeFailureExcerpts(results, options = {}) {
+  const { stdout = process.stdout, maxExcerptLen = 240 } = options;
+  const failed = (Array.isArray(results) ? results : []).filter((r) => r && !r.ok);
+  if (!failed.length) return false;
+  stdout.write("\nFailure excerpts:\n");
+  for (const res of failed) {
+    stdout.write(`  ✗ ${formatFailure(res)}\n`);
+    const excerpt = extractFailureExcerpt(res, maxExcerptLen);
+    if (excerpt) {
+      stdout.write(`    ${excerpt}\n`);
+    }
+  }
+  return true;
+}
+
+/**
+ * Escapes text for inclusion in a GitHub-flavored Markdown table cell.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function escapeMarkdownCell(text) {
+  return String(text == null ? "" : text)
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\|/g, "\\|")
+    .trim();
+}
+
+/**
+ * Appends a Markdown status and duration table to `GITHUB_STEP_SUMMARY` (when
+ * set). Lists failed suites first, then passing suites sorted by duration
+ * descending. Write errors are ignored so summary failures never mask test
+ * results.
+ *
+ * @param {object[]} results
+ * @param {object} [options]
+ * @param {string} [options.title="Test suites"]
+ * @param {string} [options.summaryPath]
+ * @returns {boolean} True when a summary table was appended.
+ */
+function appendStepSummary(results, options = {}) {
+  const summaryPath = Object.hasOwn(options, "summaryPath")
+    ? options.summaryPath
+    : process.env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath || typeof summaryPath !== "string" || !summaryPath.trim()) {
+    return false;
+  }
+
+  const list = Array.isArray(results) ? results.slice() : [];
+  list.sort((a, b) => {
+    if (Boolean(a.ok) !== Boolean(b.ok)) return a.ok ? 1 : -1;
+    const durDiff = (b.durationMs || 0) - (a.durationMs || 0);
+    if (durDiff !== 0) return durDiff;
+    return String(a.file || "").localeCompare(String(b.file || ""));
+  });
+
+  const passedCount = list.filter((r) => r && r.ok).length;
+  const failedCount = list.length - passedCount;
+  const heading = options.title || "Test suites";
+  const lines = [
+    `### ${escapeMarkdownCell(heading)}`,
+    "",
+    `Passed: **${passedCount}/${list.length}**${failedCount ? ` (${failedCount} failed)` : ""}`,
+    "",
+    "| Status | Suite | Duration | Details |",
+    "| --- | --- | ---: | --- |"
+  ];
+
+  for (const res of list) {
+    const status = res.ok ? "Pass" : "Fail";
+    const suite = `\`${escapeMarkdownCell(res.file)}\``;
+    const secs = `${((res.durationMs || 0) / 1000).toFixed(2)}s`;
+    const details = res.ok
+      ? "—"
+      : escapeMarkdownCell(extractFailureExcerpt(res, 180) || formatFailure(res));
+    lines.push(`| ${status} | ${suite} | ${secs} | ${details} |`);
+  }
+
+  try {
+    fs.appendFileSync(summaryPath, lines.join("\n") + "\n\n", "utf8");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -290,8 +502,11 @@ async function runSuitePool(options) {
     killGraceMs,
     formatHeader = defaultFormatHeader,
     stdout = process.stdout,
-    stderr = process.stderr
+    stderr = process.stderr,
+    githubActions
   } = options;
+
+  const isCiActions = typeof githubActions === "boolean" ? githubActions : isGitHubActionsEnv(env);
 
   const queue = [...suites];
   const results = [];
@@ -317,16 +532,14 @@ async function runSuitePool(options) {
       });
       results.push(res);
 
-      stdout.write(`${formatHeader(res)}\n`);
-      if (res.stdout) stdout.write(res.stdout);
-      if (res.stderr) stderr.write(res.stderr);
-      if (!res.stdout.endsWith("\n") && !res.stderr.endsWith("\n")) {
-        stdout.write("\n");
-      }
-      if (res.timedOut) {
-        const prefix = res.stderr && !res.stderr.endsWith("\n") ? "\n" : "";
-        stderr.write(`${prefix}[watchdog] ${formatFailure(res)}\n`);
-      }
+      writeSuiteResult(res, {
+        formatHeader,
+        stdout,
+        stderr,
+        githubActions: isCiActions,
+        scriptsDir,
+        cwd
+      });
 
       if (!res.ok) {
         failures.push(formatFailure(res));
@@ -346,5 +559,10 @@ module.exports = {
   runSuite,
   runSuitePool,
   formatFailure,
-  defaultFormatHeader
+  defaultFormatHeader,
+  isGitHubActionsEnv,
+  extractFailureExcerpt,
+  writeSuiteResult,
+  writeFailureExcerpts,
+  appendStepSummary
 };

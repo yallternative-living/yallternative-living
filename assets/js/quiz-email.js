@@ -15,13 +15,13 @@
     if (existing) return existing;
     var wrap = document.createElement("form");
     wrap.id = "quizEmailForm";
-    wrap.className = "quiz-email-form";
+    wrap.className = "quiz-email-form field";
     wrap.setAttribute("data-turnstile-action", "quiz_routine");
     wrap.innerHTML =
       '<label for="quizEmailInput">' +
       esc(tr("quiz.emailLabel", "Email address for your saved routine")) +
       "</label>" +
-      '<div class="quiz-email-row">' +
+      '<div class="quiz-email-row inline-signup">' +
       '<input type="email" id="quizEmailInput" name="email" required autocomplete="email" placeholder="you@email.com">' +
       '<button type="submit" class="btn btn-primary btn-sm">' +
       esc(tr("quiz.emailSend", "Send routine")) +
@@ -36,8 +36,9 @@
       if (!statusEl) return;
       statusEl.textContent = msg;
       statusEl.hidden = !msg;
+      statusEl.setAttribute("role", isErr ? "alert" : "status");
       statusEl.className = isErr
-        ? "contact-form-error quiz-email-status"
+        ? "form-fallback-note quiz-email-status"
         : "muted quiz-email-status";
     };
     wrap.addEventListener("submit", (e) => {

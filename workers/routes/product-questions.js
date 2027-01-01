@@ -94,10 +94,10 @@ export async function handleProductQuestionPost(request, env, origin, ctx) {
   if (!askerName) throw new ClientError("Please enter your name.", 400);
 
   const rawEmail = body && body.askerEmail ? String(body.askerEmail).trim() : "";
-  const askerEmail = rawEmail ? normalizeEmail(rawEmail) : "";
-  if (askerEmail && (askerEmail.length > 254 || !EMAIL_RE.test(askerEmail))) {
+  if (rawEmail && (rawEmail.length > 254 || !EMAIL_RE.test(rawEmail))) {
     throw new ClientError("Please enter a valid email address or leave it blank.", 400);
   }
+  const askerEmail = rawEmail ? normalizeEmail(rawEmail) : "";
 
   const question = stripControlChars(String((body && body.question) || "")).trim();
   if (question.length < 10 || question.length > 800) {

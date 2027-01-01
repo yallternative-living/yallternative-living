@@ -795,6 +795,209 @@ async function run() {
     }
   });
 
+  await test("router dispatch via worker.fetch() covers OPTIONS, /api/* normalization, 405, 403, ClientError mapping, and happy paths", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const evilOrigin = "https://evil.example";
+    const nextIp = createIpGenerator("198.51.100", { start: 120 });
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin,
+        ALLOWED_ORIGIN: siteOrigin
+      }
+    );
+    const email = "routerbuyer@example.com";
+    const emailHash = await hashEmail(email);
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_router_1",
+      customerId: "cus_router_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve"
+    });
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const catalog = {
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 }
+      ],
+      bundles: []
+    };
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        return new Response(
+          JSON.stringify({ id: "cs_router_1", url: "https://checkout.stripe.com/c/pay/cs_r1" }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/billing_portal/sessions")) {
+        return new Response(JSON.stringify({ url: "https://billing.stripe.com/session/bps_r1" }), {
+          status: 200
+        });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // OPTIONS CORS preflight on all 3 subscription routes (with & without /api prefix)
+      for (const path of [
+        "/api/subscribe-checkout",
+        "/subscribe-checkout",
+        "/api/orders/subscriptions",
+        "/orders/subscriptions",
+        "/api/orders/billing-portal",
+        "/orders/billing-portal"
+      ]) {
+        const optRes = await worker.fetch(
+          new Request(`${siteOrigin}${path}`, {
+            method: "OPTIONS",
+            headers: { Origin: siteOrigin }
+          }),
+          env,
+          collectingCtx()
+        );
+        assert.strictEqual(optRes.status, 204, `OPTIONS ${path}`);
+        assert.strictEqual(optRes.headers.get("Access-Control-Allow-Origin"), siteOrigin);
+      }
+
+      // 405 wrong method guards
+      const getSub405 = await worker.fetch(
+        new Request(`${siteOrigin}/api/subscribe-checkout`, {
+          method: "GET",
+          headers: { Origin: siteOrigin }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(getSub405.status, 405, "GET /api/subscribe-checkout -> 405");
+
+      const postOrdersSub405 = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions`, {
+          method: "POST",
+          headers: { Origin: siteOrigin }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(postOrdersSub405.status, 405, "POST /api/orders/subscriptions -> 405");
+
+      const getPortal405 = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/billing-portal`, {
+          method: "GET",
+          headers: { Origin: siteOrigin }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(getPortal405.status, 405, "GET /api/orders/billing-portal -> 405");
+
+      // 403 disallowed Origin on POST routes
+      for (const path of ["/api/subscribe-checkout", "/api/orders/billing-portal"]) {
+        const res403 = await worker.fetch(
+          new Request(`${siteOrigin}${path}`, {
+            method: "POST",
+            headers: { Origin: evilOrigin, "Content-Type": "application/json" },
+            body: "{}"
+          }),
+          env,
+          collectingCtx()
+        );
+        assert.strictEqual(res403.status, 403, `disallowed Origin POST ${path} -> 403`);
+      }
+
+      // ClientError JSON mapping on POST /api/subscribe-checkout
+      const badCadenceRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/subscribe-checkout`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({
+            productId: "sleep-salve",
+            qty: 1,
+            intervalKey: "every-999-days"
+          })
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(badCadenceRes.status, 400);
+      const badCadenceJson = await badCadenceRes.json();
+      assert.ok(typeof badCadenceJson.error === "string" && badCadenceJson.error.length > 0);
+
+      // Happy paths through worker.fetch() (including non-/api normalized route)
+      const subOk = await worker.fetch(
+        new Request(`${siteOrigin}/subscribe-checkout`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({
+            productId: "sleep-salve",
+            qty: 1,
+            intervalKey: "every-30-days"
+          })
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(subOk.status, 200);
+      assert.strictEqual((await subOk.json()).url, "https://checkout.stripe.com/c/pay/cs_r1");
+
+      const listOk = await worker.fetch(
+        new Request(`${siteOrigin}/orders/subscriptions`, {
+          method: "GET",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tok}` }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(listOk.status, 200);
+      assert.strictEqual((await listOk.json()).subscriptions.length, 1);
+
+      const portalOk = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/billing-portal`, {
+          method: "POST",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tok}` }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(portalOk.status, 200);
+      assert.strictEqual((await portalOk.json()).url, "https://billing.stripe.com/session/bps_r1");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

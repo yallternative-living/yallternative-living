@@ -45,7 +45,12 @@ const {
   shardFrom,
   planShards
 } = require("./integration-shards.js");
-const { runSuitePool, parseTimeoutMs } = require("./lib/parallel-test-runner.js");
+const {
+  runSuitePool,
+  parseTimeoutMs,
+  writeFailureExcerpts,
+  appendStepSummary
+} = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
@@ -199,6 +204,7 @@ const formatHeader = (res) =>
   `==================================================`;
 
 (async () => {
+  const results = [];
   const failures = [];
   if (parallelSuites.length) {
     const res = await runSuitePool({
@@ -210,6 +216,7 @@ const formatHeader = (res) =>
       timeoutFor,
       formatHeader
     });
+    results.push(...res.results);
     failures.push(...res.failures);
   }
   if (serialSuites.length) {
@@ -222,8 +229,13 @@ const formatHeader = (res) =>
       timeoutFor,
       formatHeader
     });
+    results.push(...res.results);
     failures.push(...res.failures);
   }
+
+  appendStepSummary(results, {
+    title: shard ? `Integration tests (shard ${shard.index}/${shard.total})` : "Integration tests"
+  });
 
   console.log("\n" + "=".repeat(50));
   if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);
@@ -232,6 +244,7 @@ const formatHeader = (res) =>
       `Integration test suites: ${suites.length - failures.length}/${suites.length} passed.`
     );
     failures.forEach((f) => console.log(`  ✗ ${f}`));
+    writeFailureExcerpts(results);
     console.log("=".repeat(50));
     process.exit(1);
   }

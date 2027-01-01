@@ -232,7 +232,11 @@ const LIVE_DATA_FILES = [
 ];
 const LIVE_DATA_SUBDIRS = ["products", "journal"];
 const BROWSER_LIVE_BUILT_SITE_MARKER = "browser:live-built-site";
-const STATIC_SERVER_CALL_RE = /\b(?:createStaticServer|startStaticServer)\s*\(([^)]*)\)/g;
+const SERVE_REQUIRE_DESTRUCTURE_RE =
+  /\{([^}]*)\}\s*=\s*require\s*\(\s*["']\.\/serve(?:\.js)?["']\s*\)/g;
+const SERVE_NAMESPACE_REQUIRE_RE =
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\s*\(\s*["']\.\/serve(?:\.js)?["']\s*\)/g;
+const STATIC_SERVER_HELPER_NAMES = ["createStaticServer", "startStaticServer"];
 const BROWSER_BUILT_ROUTE_NAV_RE =
   /\b(?:goto|visit|openPage|openPdp[A-Za-z0-9_$]*)\s*\([^;\n]*["'`][^"'`]*(?:\/products\/[a-z0-9-]+\.html|\/shop\.html)/;
 const FIXTURE_SERVER_ARG_RE =
@@ -241,6 +245,71 @@ const FIXTURE_CATALOG_MOCK_RE =
   /fixtures\/catalog[^;\n]*(?:products(?:-data)?\.(?:json|js)|catalog-config\.json)/;
 const FIXTURE_STATIC_SERVER_RE =
   /\bstartFixtureStaticServer\s*\(|require\s*\(\s*["']\.\/lib\/fixture-static-server(?:\.js)?["']\s*\)/;
+
+/**
+ * Parse a JS array constant (e.g. FIXED_GATES, FIXED_SUITES) of `.js` filenames
+ * from a runner script.
+ */
+function loadArrayFilenamesFromScript(scriptFile, constName) {
+  const runnerSrc = stripJsComments(fs.readFileSync(path.join(SCRIPTS_DIR, scriptFile), "utf8"));
+  const blockMatch = runnerSrc.match(
+    new RegExp(`const\\s+${constName}\\s*=\\s*\\[([\\s\\S]*?)\\];`)
+  );
+  assert.ok(blockMatch, `Could not locate ${constName} in scripts/${scriptFile}`);
+  const files = [];
+  const strRe = /["']([^"']+\.js)["']/g;
+  let m;
+  while ((m = strRe.exec(blockMatch[1])) !== null) {
+    files.push(m[1]);
+  }
+  assert.ok(files.length > 0, `${constName} in scripts/${scriptFile} must not be empty`);
+  return files;
+}
+
+const FIXED_INTEGRATION_SUITE_FILES = new Set(
+  loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES")
+);
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Collect local binding names and namespace member patterns that invoke
+ * `createStaticServer` or `startStaticServer` imported from `./serve.js`
+ * (including destructured aliases like `createStaticServer: createSiteServer`,
+ * multiline destructuring, and `serve.createStaticServer(...)`).
+ */
+function collectStaticServerCallPatterns(strippedSource) {
+  const directNames = new Set(STATIC_SERVER_HELPER_NAMES);
+  const memberCalls = [];
+
+  SERVE_REQUIRE_DESTRUCTURE_RE.lastIndex = 0;
+  let m;
+  while ((m = SERVE_REQUIRE_DESTRUCTURE_RE.exec(strippedSource)) !== null) {
+    const entries = m[1].split(",");
+    for (const rawEntry of entries) {
+      const entry = rawEntry.trim();
+      if (!entry) continue;
+      const aliasMatch = entry.match(/^([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)$/);
+      if (aliasMatch && STATIC_SERVER_HELPER_NAMES.includes(aliasMatch[1])) {
+        directNames.add(aliasMatch[2]);
+      }
+    }
+  }
+
+  SERVE_NAMESPACE_REQUIRE_RE.lastIndex = 0;
+  while ((m = SERVE_NAMESPACE_REQUIRE_RE.exec(strippedSource)) !== null) {
+    const ns = escapeRegExp(m[1]);
+    for (const fn of STATIC_SERVER_HELPER_NAMES) {
+      memberCalls.push(`${ns}\\s*\\.\\s*${escapeRegExp(fn)}`);
+    }
+  }
+
+  const patterns = Array.from(directNames).map((name) => `\\b${escapeRegExp(name)}`);
+  patterns.push(...memberCalls);
+  return new RegExp(`(?:${patterns.join("|")})\\s*\\(([^)]*)\\)`, "g");
+}
 
 function loadLiveBundleIds() {
   try {
@@ -266,15 +335,16 @@ const LIVE_BUNDLE_ID_PATTERN =
     : null;
 
 /**
- * Detect whether a *.browser.test.js file consumes the live built storefront
- * by serving the built repository root via createStaticServer/startStaticServer
- * or navigating to built /products/*.html or /shop.html routes (excluding
- * fixture-backed browser suites serving temp directories or mocking catalog
- * data from scripts/fixtures/catalog/).
+ * Detect whether a *.browser.test.js file or fixed browser integration suite
+ * consumes the live built storefront by serving the built repository root via
+ * createStaticServer/startStaticServer (including aliased destructured imports
+ * and namespace member calls) or navigating to built /products/*.html or
+ * /shop.html routes (excluding fixture-backed browser suites serving temp
+ * directories or mocking catalog data from scripts/fixtures/catalog/).
  */
 function detectLiveBrowserRouteConsumers(strippedSource, filename = "") {
   const markers = new Set();
-  if (!filename.endsWith(".browser.test.js")) {
+  if (!filename.endsWith(".browser.test.js") && !FIXED_INTEGRATION_SUITE_FILES.has(filename)) {
     return markers;
   }
   if (FIXTURE_CATALOG_MOCK_RE.test(strippedSource)) {
@@ -282,9 +352,9 @@ function detectLiveBrowserRouteConsumers(strippedSource, filename = "") {
   }
   let hasServerCall = false;
   let servesLiveRoot = false;
-  STATIC_SERVER_CALL_RE.lastIndex = 0;
+  const serverCallRe = collectStaticServerCallPatterns(strippedSource);
   let m;
-  while ((m = STATIC_SERVER_CALL_RE.exec(strippedSource)) !== null) {
+  while ((m = serverCallRe.exec(strippedSource)) !== null) {
     hasServerCall = true;
     const arg = (m[1] || "").trim();
     if (!FIXTURE_SERVER_ARG_RE.test(arg)) {
@@ -737,19 +807,16 @@ function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>", preco
  * (e.g. verify-pdp-metadata.js, verify-build-reproducibility.js) stay in sync.
  */
 function loadFixedGateFilenames() {
-  const runnerSrc = stripJsComments(
-    fs.readFileSync(path.join(SCRIPTS_DIR, "run-unit-tests.js"), "utf8")
-  );
-  const blockMatch = runnerSrc.match(/const\s+FIXED_GATES\s*=\s*\[([\s\S]*?)\];/);
-  assert.ok(blockMatch, "Could not locate FIXED_GATES in scripts/run-unit-tests.js");
-  const files = [];
-  const strRe = /["']([^"']+\.js)["']/g;
-  let m;
-  while ((m = strRe.exec(blockMatch[1])) !== null) {
-    files.push(m[1]);
-  }
-  assert.ok(files.length > 0, "FIXED_GATES in scripts/run-unit-tests.js must not be empty");
-  return files;
+  return loadArrayFilenamesFromScript("run-unit-tests.js", "FIXED_GATES");
+}
+
+/**
+ * Parse FIXED_SUITES entries from scripts/run-integration-tests.js so fixed
+ * browser integration gates receive the same live-route policy coverage as
+ * `*.browser.test.js` suites.
+ */
+function loadFixedIntegrationSuiteFilenames() {
+  return loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES");
 }
 
 /**
@@ -1524,6 +1591,72 @@ if (require.main === module) {
     );
   });
 
+  test("flags aliased destructured and namespace serve.js calls with hardcoded live PDP routes", () => {
+    const aliasedSample = `
+      const {
+        createStaticServer: createSiteServer,
+        listenLoopback
+      } = require("./serve.js");
+      const server = await listenLoopback(createSiteServer(ROOT), 0);
+      await page.goto(base + "/products/backroad-soak.html");
+    `;
+    const nsSample = `
+      const serve = require("./serve.js");
+      const server = serve.startStaticServer({ root: ROOT });
+      await page.goto(base + "/products/bug-spray.html");
+    `;
+    const fixtureAliasedSample = `
+      const { createStaticServer: createSiteServer } = require("./serve.js");
+      const server = createSiteServer(tmpDir);
+      await page.goto(base + "/products/backroad-soak.html");
+    `;
+
+    for (const [label, sample] of [
+      ["multiline aliased destructuring", aliasedSample],
+      ["namespace member call", nsSample]
+    ]) {
+      const markers = detectLiveBrowserRouteConsumers(sample, "synthetic-alias.browser.test.js");
+      assert(
+        markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
+        `Expected browser:live-built-site marker for ${label}`
+      );
+      const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-alias.browser.test.js");
+      assert(
+        hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
+        `Expected browser-live-pdp-route-pin for ${label}, got: ${JSON.stringify(hits)}`
+      );
+    }
+
+    const fixtureHits = checkTestSourceForLiveSnapshotPins(
+      fixtureAliasedSample,
+      "synthetic-alias-fixture.browser.test.js"
+    );
+    assert.strictEqual(
+      fixtureHits.length,
+      0,
+      `Fixture-backed aliased server must return 0 violations, got: ${JSON.stringify(fixtureHits)}`
+    );
+  });
+
+  test("evaluates fixed browser integration suites under live-browser route rules", () => {
+    const sample = `
+      const { startStaticServer } = require("./serve.js");
+      const server = await startStaticServer({ root: ROOT });
+      await page.goto(base + "/products/bug-spray.html");
+    `;
+    const fixedSuiteName = Array.from(FIXED_INTEGRATION_SUITE_FILES)[0];
+    const markers = detectLiveBrowserRouteConsumers(sample, fixedSuiteName);
+    assert(
+      markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
+      `Expected browser:live-built-site marker for fixed integration suite ${fixedSuiteName}`
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(sample, fixedSuiteName);
+    assert(
+      hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
+      `Expected browser-live-pdp-route-pin for fixed integration suite ${fixedSuiteName}, got: ${JSON.stringify(hits)}`
+    );
+  });
+
   test("flags fixture JS bundle drift for products-data.js, content-data.js, and events-data.js", () => {
     const prodProductsSrc = fs.readFileSync(
       path.join(ROOT_DIR, "assets/js/products-data.js"),
@@ -1572,7 +1705,8 @@ if (require.main === module) {
   );
   const browserTestFiles = allScriptFiles.filter((f) => f.endsWith(".browser.test.js"));
   const fixedGateFiles = loadFixedGateFilenames();
-  for (const gate of fixedGateFiles) {
+  const fixedIntegrationSuiteFiles = loadFixedIntegrationSuiteFilenames();
+  for (const gate of [...fixedGateFiles, ...fixedIntegrationSuiteFiles]) {
     assert.ok(
       fs.existsSync(path.join(SCRIPTS_DIR, gate)),
       `Expected gate scripts/${gate} to exist on disk`
@@ -1593,7 +1727,12 @@ if (require.main === module) {
     );
   }
   const scanFiles = Array.from(
-    new Set([...unitTestFiles, ...browserTestFiles, ...fixedGateFiles])
+    new Set([
+      ...unitTestFiles,
+      ...browserTestFiles,
+      ...fixedGateFiles,
+      ...fixedIntegrationSuiteFiles
+    ])
   ).sort();
 
   assert(

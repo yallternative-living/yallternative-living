@@ -258,6 +258,103 @@ async function runSpanishWideChecks() {
   });
 }
 
+async function runFooterWordmarkChecks() {
+  const runner = createCheckRunner("text-layout-wide.browser.test.js (footer wordmark)");
+  const { check } = runner;
+  const server = await startStaticServer({ root: ROOT });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const widths = [960, 980, 1024];
+  let browser;
+
+  try {
+    browser = await launchBrowser({ protocolTimeout: 120000 });
+    for (const lang of ["en", "es"]) {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const reqUrl = req.url();
+        if (reqUrl === base + "/sw.js") {
+          return void req.abort("blockedbyclient").catch(() => {});
+        }
+        if (reqUrl.startsWith(base + "/api/")) {
+          return void req
+            .respond({ status: 200, contentType: "application/json", body: "{}" })
+            .catch(() => {});
+        }
+        const local =
+          reqUrl.startsWith(base) || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:");
+        (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+      });
+      await page.evaluateOnNewDocument((l) => {
+        try {
+          localStorage.setItem("yl-lang", l);
+        } catch {
+          /* ignore storage errors */
+        }
+      }, lang);
+      try {
+        await page.setViewport({ width: widths[0], height: 900, deviceScaleFactor: 1 });
+        await page.goto(base + "/index.html", { waitUntil: "networkidle2", timeout: 45000 });
+        await page.waitForFunction(
+          (l) => document.documentElement.getAttribute("lang") === l,
+          { timeout: 15000 },
+          lang
+        );
+        await page.evaluate(async () => {
+          if (document.fonts && document.fonts.ready) {
+            let timer;
+            await Promise.race([
+              document.fonts.ready,
+              new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error("fonts timeout")), 10000);
+              })
+            ])
+              .catch(() => {})
+              .finally(() => clearTimeout(timer));
+          }
+        });
+        for (const width of widths) {
+          await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
+          await page.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+          );
+          const layout = await page.evaluate(
+            measureElementLayout,
+            ".footer-brand .brand .brand-word"
+          );
+          const overflow = await page.evaluate(() => {
+            const el = document.querySelector(".footer-brand .brand .brand-word");
+            if (!el) return null;
+            return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+          });
+          check(
+            `[${lang} @${width}px] footer wordmark is not horizontally clipped`,
+            Boolean(
+              layout &&
+              !layout.clipped &&
+              overflow &&
+              overflow.scrollWidth <= overflow.clientWidth + 1
+            ),
+            JSON.stringify({ layout, overflow })
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  runner.finish({
+    onFail: ({ errors }) => {
+      emitWorkflowError("Footer wordmark gate failed", errors.slice(0, 3).join("; "));
+    }
+  });
+}
+
 async function main() {
   await runTextLayout({
     viewports: VIEWPORTS,
@@ -265,6 +362,7 @@ async function main() {
     suiteName: "text-layout-wide.browser.test.js"
   });
   await runSpanishWideChecks();
+  await runFooterWordmarkChecks();
 }
 
 main().catch((err) => {

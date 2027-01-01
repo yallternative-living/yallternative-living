@@ -51,17 +51,43 @@ function sanitizeAnnotationTitle(title) {
 }
 
 /**
+ * Sanitizes a GitHub Actions workflow command `file=` property value.
+ * Normalizes path separators, strips leading `./`, and removes control chars
+ * and property delimiters (`:`, `,`, `%`).
+ *
+ * @param {string} filePath
+ * @returns {string}
+ */
+function sanitizeAnnotationFile(filePath) {
+  return (
+    String(filePath == null ? "" : filePath)
+      .replace(/\\/g, "/")
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\r\n\x00-\x1f\x7f]+/g, " ")
+      .replace(/[:,%]+/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/^\.\//, "")
+  );
+}
+
+/**
  * Formats a sanitized GitHub Actions `::error` command line.
  *
  * @param {string} title
  * @param {string} message
+ * @param {{ file?: string }} [options]
  * @returns {string}
  */
-function formatWorkflowError(title, message) {
+function formatWorkflowError(title, message, options) {
+  const safeFile = options && options.file ? sanitizeAnnotationFile(options.file) : "";
   const safeTitle = sanitizeAnnotationTitle(title);
   const safeMessage = sanitizeAnnotationText(message);
-  if (safeTitle) {
-    return `::error title=${safeTitle}::${safeMessage}`;
+  const props = [];
+  if (safeFile) props.push(`file=${safeFile}`);
+  if (safeTitle) props.push(`title=${safeTitle}`);
+  if (props.length) {
+    return `::error ${props.join(",")}::${safeMessage}`;
   }
   return `::error::${safeMessage}`;
 }
@@ -71,10 +97,11 @@ function formatWorkflowError(title, message) {
  *
  * @param {string} title
  * @param {string} message
+ * @param {{ file?: string }} [options]
  * @returns {string} The emitted line
  */
-function emitWorkflowError(title, message) {
-  const line = formatWorkflowError(title, message);
+function emitWorkflowError(title, message, options) {
+  const line = formatWorkflowError(title, message, options);
   console.log(line);
   return line;
 }
@@ -83,17 +110,32 @@ function emitWorkflowError(title, message) {
  * Extracts the first `::error` annotation from a captured gate log.
  *
  * @param {string} logText
- * @returns {{ title: string, message: string } | null}
+ * @returns {{ title: string, message: string, file?: string } | null}
  */
 function extractWorkflowErrorFromLog(logText) {
   const lines = String(logText || "").split(/\r?\n/);
   for (const rawLine of lines) {
-    const match = rawLine.match(/^::error(?:\s+title=([^:]*))?::(.*)$/);
+    const match = rawLine.match(/^::error(?:\s+([^:]*))?::(.*)$/);
     if (match) {
-      return {
-        title: sanitizeAnnotationTitle(match[1] || ""),
+      let title = "";
+      let file = "";
+      if (match[1]) {
+        const props = match[1].split(",");
+        for (const prop of props) {
+          const eqIdx = prop.indexOf("=");
+          if (eqIdx === -1) continue;
+          const key = prop.slice(0, eqIdx).trim();
+          const val = prop.slice(eqIdx + 1);
+          if (key === "title") title = sanitizeAnnotationTitle(val);
+          if (key === "file") file = sanitizeAnnotationFile(val);
+        }
+      }
+      const result = {
+        title,
         message: sanitizeAnnotationText(match[2] || "")
       };
+      if (file) result.file = file;
+      return result;
     }
   }
   return null;
@@ -131,6 +173,7 @@ module.exports = {
   MAX_ANNOTATION_LEN,
   sanitizeAnnotationText,
   sanitizeAnnotationTitle,
+  sanitizeAnnotationFile,
   formatWorkflowError,
   emitWorkflowError,
   extractWorkflowErrorFromLog,

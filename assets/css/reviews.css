@@ -123,7 +123,7 @@
   appearance: none;
   background-color: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
   padding: 7px 32px 7px 14px;
   font-size: 0.85rem;
@@ -224,7 +224,7 @@
   font-weight: 500;
   background: transparent;
   color: var(--paper-dim);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   cursor: pointer;
   transition:
     border-color 0.15s ease,

@@ -1070,6 +1070,70 @@ async function run() {
       }
     }
 
+    // 5b-popover. Narrow mobile (320x568): sticky shop search popover stays within viewport and scrolls to every chip
+    for (const lang of ["en", "es"]) {
+      const popContext = await browser.newContext({
+        viewport: { width: 320, height: 568 },
+        isMobile: true,
+        hasTouch: true
+      });
+      const popPage = await popContext.newPage();
+      try {
+        await popPage.addInitScript((l) => {
+          localStorage.setItem("yl-lang", l);
+          localStorage.setItem("yl-recent-searches", JSON.stringify(["salve", "soak"]));
+        }, lang);
+        await popPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+        await popPage.waitForSelector("#shopSearch", { timeout: 10000 });
+        await popPage.evaluate(async () => {
+          const controls = document.querySelector(".shop-controls");
+          if (controls) {
+            const cr = controls.getBoundingClientRect();
+            window.scrollTo({ top: Math.max(0, window.scrollY + cr.top), behavior: "instant" });
+          }
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          document.getElementById("shopSearch").focus();
+        });
+        await popPage.waitForSelector("#shopSearchPopover:not([hidden]) .search-chip", {
+          timeout: 5000
+        });
+        const popMetrics = await popPage.evaluate(async () => {
+          const pop = document.getElementById("shopSearchPopover");
+          const cs = getComputedStyle(pop);
+          const pr = pop.getBoundingClientRect();
+          const chips = Array.from(pop.querySelectorAll(".search-chip"));
+          pop.scrollTop = pop.scrollHeight;
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const lastChip = chips[chips.length - 1];
+          const lr = lastChip ? lastChip.getBoundingClientRect() : null;
+          return {
+            vh: window.innerHeight,
+            bottom: Number(pr.bottom.toFixed(1)),
+            overflowY: cs.overflowY,
+            overscrollY: cs.overscrollBehaviorY,
+            scrollHeight: pop.scrollHeight,
+            clientHeight: pop.clientHeight,
+            chipCount: chips.length,
+            lastChipText: lastChip ? lastChip.textContent.trim() : "",
+            lastChipBottom: lr ? Number(lr.bottom.toFixed(1)) : 0,
+            popBottomAfterScroll: Number(pop.getBoundingClientRect().bottom.toFixed(1))
+          };
+        });
+        check(
+          `shop.html @320x568 [${lang}]: sticky #shopSearchPopover fits inside viewport and scrolls to every chip`,
+          popMetrics.chipCount > 0 &&
+            popMetrics.bottom <= popMetrics.vh + 0.5 &&
+            (popMetrics.overflowY === "auto" || popMetrics.overflowY === "scroll") &&
+            popMetrics.overscrollY === "contain" &&
+            popMetrics.lastChipBottom <= popMetrics.popBottomAfterScroll + 1 &&
+            popMetrics.lastChipBottom <= popMetrics.vh + 1,
+          JSON.stringify(popMetrics)
+        );
+      } finally {
+        await popContext.close();
+      }
+    }
+
     // 5c. Short landscape mobile (667x375): .shop-controls unsticks and sticky chrome stays <= 20% of viewport height
     for (const theme of ["dark", "light"]) {
       const lsContext = await browser.newContext({

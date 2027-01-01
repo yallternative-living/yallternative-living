@@ -28,6 +28,7 @@
  * Run: node scripts/translator-lazy-locales.browser.test.js
  */
 
+const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
@@ -391,6 +392,156 @@ async function main() {
         hydratedState.hasPhrases === true && hydratedState.hasValues === false,
         JSON.stringify(hydratedState)
       );
+
+      await context.close();
+    }
+
+    /* --------------------------------------------------------------
+       5. Batch 58 and Batch 59 audited UI strings translate to Spanish
+          and restore cleanly back to English.
+       -------------------------------------------------------------- */
+    console.log(
+      "\nScenario 5: Batch 58/59 UI strings translate es and restore en across home, contact, and PDP"
+    );
+    {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+
+      async function verifyRoundTrip(url, probes) {
+        await page.goto(`${base}${url}`, { waitUntil: "networkidle2" });
+        const readAll = () =>
+          page.evaluate((list) => {
+            return list.map((p) => {
+              const el = document.querySelector(p.selector);
+              if (!el) return null;
+              return p.attr ? el.getAttribute(p.attr) : el.textContent.trim();
+            });
+          }, probes);
+
+        await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+        const esVals = await waitFor(async () => {
+          const vals = await readAll();
+          return vals.every((v, i) => v === probes[i].es) ? vals : null;
+        }, SETTLE_TIMEOUT_MS);
+        const actualEs = esVals || (await readAll());
+        probes.forEach((p, i) => {
+          check(
+            `${url} es: ${p.label}`,
+            actualEs[i] === p.es,
+            `expected ${JSON.stringify(p.es)}, got ${JSON.stringify(actualEs[i])}`
+          );
+        });
+
+        await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("en"));
+        const enVals = await waitFor(async () => {
+          const vals = await readAll();
+          return vals.every((v, i) => v === probes[i].en) ? vals : null;
+        }, SETTLE_TIMEOUT_MS);
+        const actualEn = enVals || (await readAll());
+        probes.forEach((p, i) => {
+          check(
+            `${url} en restore: ${p.label}`,
+            actualEn[i] === p.en,
+            `expected ${JSON.stringify(p.en)}, got ${JSON.stringify(actualEn[i])}`
+          );
+        });
+      }
+
+      await verifyRoundTrip("/", [
+        {
+          label: "home discovery heading",
+          selector: "#homeDiscoveryHeading",
+          en: "Shop by Category",
+          es: "Compra por categoría"
+        },
+        {
+          label: "home vibe & scent label",
+          selector: "#homeVibeScentLabel",
+          en: "Browse by Vibe & Scent:",
+          es: "Explora por vibra y aroma:"
+        },
+        {
+          label: "home lavender scent pill",
+          selector: '.home-discovery-pill[href*="Lavender"]',
+          en: "Lavender",
+          es: "Lavanda"
+        },
+        {
+          label: "home salves subtitle",
+          selector: '.home-category-tile[href*="salves"] p',
+          en: "Frankincense, sleep & miracle tins",
+          es: "Latas de incienso, descanso y alivio"
+        }
+      ]);
+
+      await verifyRoundTrip("/contact.html", [
+        {
+          label: "self-serve aria-label",
+          selector: ".contact-self-serve",
+          attr: "aria-label",
+          en: "Quick self-serve tools",
+          es: "Herramientas rápidas de autoservicio"
+        },
+        {
+          label: "self-serve title",
+          selector: ".contact-self-serve-title",
+          en: "Need a faster answer?",
+          es: "¿Necesitas una respuesta más rápida?"
+        },
+        {
+          label: "order reference placeholder",
+          selector: "#orderRef",
+          attr: "placeholder",
+          en: "e.g., YL-2026-889",
+          es: "p. ej., YL-2026-889"
+        }
+      ]);
+
+      const productsDir = path.join(ROOT, "products");
+      const pdpFile = fs
+        .readdirSync(productsDir)
+        .filter((name) => name.endsWith(".html"))
+        .sort()
+        .find((name) => {
+          const html = fs.readFileSync(path.join(productsDir, name), "utf8");
+          return html.includes('id="pdpQaHeading"') && html.includes('id="pdpSubscribeBtn"');
+        });
+      check("found a built product page with Q&A and Subscribe & Save", Boolean(pdpFile));
+      if (pdpFile) {
+        await verifyRoundTrip(`/products/${pdpFile}`, [
+          {
+            label: "Q&A heading",
+            selector: "#pdpQaHeading",
+            en: "Questions & Answers",
+            es: "Preguntas y respuestas"
+          },
+          {
+            label: "Q&A toggle button",
+            selector: "#pdpQaToggleBtn",
+            en: "Ask a Question",
+            es: "Hacer una pregunta"
+          },
+          {
+            label: "Q&A question placeholder",
+            selector: "#qa_question",
+            attr: "placeholder",
+            en: "Ask about scent, texture, or ingredients...",
+            es: "Pregunta sobre el aroma, la textura o los ingredientes..."
+          },
+          {
+            label: "Subscribe & Save label",
+            selector: '#pdpSubscribeBox .pdp-subscribe-option input[value="subscribe"] + span',
+            en: "Subscribe & Save 10%",
+            es: "Suscríbete y ahorra 10%"
+          },
+          {
+            label: "Start Subscription button",
+            selector: "#pdpSubscribeBtn",
+            en: "Start Subscription",
+            es: "Iniciar suscripción"
+          }
+        ]);
+      }
 
       await context.close();
     }

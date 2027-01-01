@@ -1899,14 +1899,28 @@ const { startStaticServer } = require("./serve.js");
     {
       const pdp = await browser.newPage();
       try {
+        const pdpDir = path.resolve(__dirname, "..", "products");
+        const ritualPdpFile = fs
+          .readdirSync(pdpDir)
+          .filter((f) => f.endsWith(".html"))
+          .sort()
+          .find((f) => {
+            const html = fs.readFileSync(path.join(pdpDir, f), "utf8");
+            return html.includes('id="pdpRitualSection"') && html.includes('id="pdpGalleryOpen"');
+          });
+        if (!ritualPdpFile) {
+          throw new Error("No built PDP in products/ has both pdpRitualSection and pdpGalleryOpen");
+        }
         await pdp.setViewport({ width: 1200, height: 900 });
-        await pdp.goto(`${url}/products/bug-spray.html`, { waitUntil: "networkidle2" });
+        await pdp.goto(`${url}/products/${ritualPdpFile}`, { waitUntil: "networkidle2" });
         const hasSubjects = await pdp.evaluate(
           () =>
             !!document.getElementById("pdpRitualSection") &&
             !!document.getElementById("pdpGalleryOpen")
         );
-        if (!hasSubjects) throw new Error("bug-spray.html has no ritual section or gallery button");
+        if (!hasSubjects) {
+          throw new Error(`${ritualPdpFile} has no ritual section or gallery button`);
+        }
         await pdp.click("#pdpGalleryOpen");
         await pdp.waitForSelector("#imageLightboxModal[open] #lightboxImage", {
           visible: true,

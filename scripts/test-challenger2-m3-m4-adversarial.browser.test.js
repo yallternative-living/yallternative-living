@@ -173,8 +173,8 @@ console.log("===================================================================
   mockHead.children.length = 0;
 
   const quickHoverLink = createEl("a");
-  quickHoverLink.setAttribute("href", "/products/rapid-hover-test.html");
-  quickHoverLink.href = "https://yallternativeliving.com/products/rapid-hover-test.html";
+  quickHoverLink.setAttribute("href", "/mock-pages/rapid-hover-test.html");
+  quickHoverLink.href = "https://yallternativeliving.com/mock-pages/rapid-hover-test.html";
 
   // Scenario A: Rapid hover-in and hover-out within 40ms (Abort Debounce)
   dispatchDocEvent("pointerenter", quickHoverLink);
@@ -183,7 +183,7 @@ console.log("===================================================================
   await sleep(80);
 
   assert(
-    !controller.isPrefetched("/products/rapid-hover-test.html"),
+    !controller.isPrefetched("/mock-pages/rapid-hover-test.html"),
     "Rapid hover-in/hover-out within 35-40ms aborts debounce and does NOT trigger prefetch"
   );
   assert(
@@ -193,21 +193,21 @@ console.log("===================================================================
 
   // Scenario B: Sustained hover > 70ms (Must Trigger Prefetch)
   const sustainedLink = createEl("a");
-  sustainedLink.setAttribute("href", "/products/sustained-hover-test.html");
-  sustainedLink.href = "https://yallternativeliving.com/products/sustained-hover-test.html";
+  sustainedLink.setAttribute("href", "/mock-pages/sustained-hover-test.html");
+  sustainedLink.href = "https://yallternativeliving.com/mock-pages/sustained-hover-test.html";
 
   dispatchDocEvent("pointerenter", sustainedLink);
   await sleep(85); // 85ms > 70ms, > 65ms debounce
 
   assert(
-    controller.isPrefetched("/products/sustained-hover-test.html"),
+    controller.isPrefetched("/mock-pages/sustained-hover-test.html"),
     "Sustained hover > 70ms (85ms) triggers prefetch successfully"
   );
   assert(
     mockHead.children.some(
       (el) =>
         el.getAttribute("rel") === "prefetch" &&
-        el.getAttribute("href") === "/products/sustained-hover-test.html"
+        el.getAttribute("href") === "/mock-pages/sustained-hover-test.html"
     ),
     "<link rel=prefetch> injected into head for sustained hover link"
   );
@@ -222,13 +222,13 @@ console.log("===================================================================
 
   // Scenario C: Keyboard Focus-in / Focus-out Debounce
   const focusLink = createEl("a");
-  focusLink.setAttribute("href", "/products/focus-hover-test.html");
-  focusLink.href = "https://yallternativeliving.com/products/focus-hover-test.html";
+  focusLink.setAttribute("href", "/mock-pages/focus-hover-test.html");
+  focusLink.href = "https://yallternativeliving.com/mock-pages/focus-hover-test.html";
 
   dispatchDocEvent("focusin", focusLink);
   await sleep(85);
   assert(
-    controller.isPrefetched("/products/focus-hover-test.html"),
+    controller.isPrefetched("/mock-pages/focus-hover-test.html"),
     "Keyboard focusin sustained > 70ms triggers prefetch for accessible navigation"
   );
   dispatchDocEvent("focusout", focusLink);
@@ -239,8 +239,8 @@ console.log("===================================================================
   mockHead.children.length = 0;
 
   const dataSaverLink = createEl("a");
-  dataSaverLink.setAttribute("href", "/products/data-saver-test.html");
-  dataSaverLink.href = "https://yallternativeliving.com/products/data-saver-test.html";
+  dataSaverLink.setAttribute("href", "/mock-pages/data-saver-test.html");
+  dataSaverLink.href = "https://yallternativeliving.com/mock-pages/data-saver-test.html";
 
   // Scenario A: saveData = true
   connectionState.saveData = true;
@@ -251,11 +251,11 @@ console.log("===================================================================
   dispatchDocEvent("pointerleave", dataSaverLink);
 
   assert(
-    !controller.isPrefetched("/products/data-saver-test.html"),
+    !controller.isPrefetched("/mock-pages/data-saver-test.html"),
     "Prefetch is SUPPRESSED when navigator.connection.saveData === true"
   );
   assert(
-    controller.prefetchUrl("/products/data-saver-test.html") === false,
+    controller.prefetchUrl("/mock-pages/data-saver-test.html") === false,
     "Direct prefetchUrl() returns false when saveData === true"
   );
 
@@ -264,27 +264,27 @@ console.log("===================================================================
   connectionState.effectiveType = "2g";
 
   const twoGLink = createEl("a");
-  twoGLink.setAttribute("href", "/products/2g-network-test.html");
-  twoGLink.href = "https://yallternativeliving.com/products/2g-network-test.html";
+  twoGLink.setAttribute("href", "/mock-pages/2g-network-test.html");
+  twoGLink.href = "https://yallternativeliving.com/mock-pages/2g-network-test.html";
 
   dispatchDocEvent("pointerenter", twoGLink);
   await sleep(85);
   dispatchDocEvent("pointerleave", twoGLink);
 
   assert(
-    !controller.isPrefetched("/products/2g-network-test.html"),
+    !controller.isPrefetched("/mock-pages/2g-network-test.html"),
     "Prefetch is SUPPRESSED when navigator.connection.effectiveType === '2g'"
   );
 
   // Scenario C: effectiveType = 'slow-2g' and '3g'
   connectionState.effectiveType = "slow-2g";
   assert(
-    controller.prefetchUrl("/products/slow2g.html") === false,
+    controller.prefetchUrl("/mock-pages/slow2g.html") === false,
     "Prefetch is SUPPRESSED on 'slow-2g'"
   );
 
   connectionState.effectiveType = "3g";
-  assert(controller.prefetchUrl("/products/3g.html") === false, "Prefetch is SUPPRESSED on '3g'");
+  assert(controller.prefetchUrl("/mock-pages/3g.html") === false, "Prefetch is SUPPRESSED on '3g'");
 
   // Reset to 4g
   connectionState.effectiveType = "4g";
@@ -392,8 +392,8 @@ console.log("===================================================================
   mockHead.children.length = 0;
 
   const dedupLink = createEl("a");
-  dedupLink.setAttribute("href", "/products/dedup-test.html");
-  dedupLink.href = "https://yallternativeliving.com/products/dedup-test.html";
+  dedupLink.setAttribute("href", "/mock-pages/dedup-test.html");
+  dedupLink.href = "https://yallternativeliving.com/mock-pages/dedup-test.html";
 
   // First hover (sustained)
   dispatchDocEvent("pointerenter", dedupLink);
@@ -419,12 +419,12 @@ console.log("===================================================================
   );
 
   // Third direct prefetchUrl call on same URL
-  const thirdResult = controller.prefetchUrl("/products/dedup-test.html");
+  const thirdResult = controller.prefetchUrl("/mock-pages/dedup-test.html");
   assert(thirdResult === false, "Direct prefetchUrl() on already prefetched URL returns false");
 
   const urls = controller.getPrefetchedUrls();
   assert(
-    urls.length === 1 && urls[0] === "/products/dedup-test.html",
+    urls.length === 1 && urls[0] === "/mock-pages/dedup-test.html",
     "Prefetched set contains exactly 1 unique entry for the URL"
   );
 
@@ -435,8 +435,8 @@ console.log("===================================================================
   controller.clearPrefetchCache();
 
   const fallbackLink = createEl("a");
-  fallbackLink.setAttribute("href", "/products/fallback-test.html");
-  fallbackLink.href = "https://yallternativeliving.com/products/fallback-test.html";
+  fallbackLink.setAttribute("href", "/mock-pages/fallback-test.html");
+  fallbackLink.href = "https://yallternativeliving.com/mock-pages/fallback-test.html";
 
   dispatchDocEvent("pointerenter", fallbackLink);
   await sleep(85);
@@ -448,7 +448,7 @@ console.log("===================================================================
     "Falls back to <link rel='prefetch'> when Speculation Rules unsupported"
   );
   assert(
-    linkPrefetchTag.getAttribute("href") === "/products/fallback-test.html",
+    linkPrefetchTag.getAttribute("href") === "/mock-pages/fallback-test.html",
     "<link> href matches candidate URL"
   );
   assert(linkPrefetchTag.getAttribute("as") === "document", "<link> as='document' attribute set");
