@@ -290,7 +290,7 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
     const readmePath = copyRel(dir, "workers/README.md");
     const doc = fs.readFileSync(readmePath, "utf8");
     const mutated = doc.replace(
-      "Subscribe to all **15 active events**",
+      "Subscribe to all **16 active events**",
       "Subscribe to all **10 active events**"
     );
     assert.notStrictEqual(mutated, doc, "workers/README.md count mutation must apply");
@@ -307,7 +307,7 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
         (f) =>
           f.includes("workers/README.md") &&
           f.includes("10") &&
-          f.includes("15 subscribable active events")
+          f.includes("16 subscribable active events")
       ),
       "failure must name workers/README.md and count mismatch: " + c.fails.join("; ")
     );
@@ -1871,7 +1871,7 @@ test("Setup guide Stripe webhook parity passes on clean fixture and detects remo
     copyRel(dir, "workers/routes/stripe-webhook.js");
     const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
     const doc = fs.readFileSync(setupPath, "utf8");
-    const mutated = doc.replace("choose **fifteen** events", "choose **ten** events");
+    const mutated = doc.replace("choose **sixteen** events", "choose **ten** events");
     assert.notStrictEqual(mutated, doc, "SETUP-GUIDE count mutation must apply");
     fs.writeFileSync(setupPath, mutated, "utf8");
 
@@ -1883,7 +1883,7 @@ test("Setup guide Stripe webhook parity passes on clean fixture and detects remo
         (f) =>
           f.includes("docs/SETUP-GUIDE.md") &&
           f.includes('"ten"') &&
-          f.includes("15 subscribable active events")
+          f.includes("16 subscribable active events")
       ),
       "failure must name docs/SETUP-GUIDE.md and count mismatch: " + c.fails.join("; ")
     );
@@ -3713,14 +3713,14 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       expectedTokens: ["workers/state/orders.js", "workers/state/README.md", "bundleVariants"]
     },
     {
-      name: "stale 11 hourly/cadence jobs count in workers/README.md",
+      name: "stale 12 hourly/cadence jobs count in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
-          "9 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
+          "9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs",
+          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "12 hourly/cadence jobs"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "13 hourly/cadence jobs"]
     },
     {
       name: "stale section 2e cron order in workers/README.md",

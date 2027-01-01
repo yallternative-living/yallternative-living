@@ -48,7 +48,8 @@ export const EMAIL_KINDS = [
   "birthday",
   "loyalty-reward",
   "referral-reward",
-  "welcome-code"
+  "welcome-code",
+  "winback"
 ];
 
 /**
@@ -67,6 +68,7 @@ export const EMAIL_KIND_TOPICS = Object.freeze({
   "loyalty-reward": "lifecycle",
   "referral-reward": "lifecycle",
   "welcome-code": "lifecycle",
+  winback: "lifecycle",
   birthday: "birthday"
 });
 
@@ -356,18 +358,27 @@ export async function markEmailFailed(db, id, now = Date.now()) {
   return { attempts, exhausted: Boolean(row && row.status === "failed") };
 }
 
+/** Settled winback rows stay 180 days so the per-buyer cooldown holds without a new table. */
+export const WINBACK_QUEUE_RETENTION_DAYS = 180;
+
 /**
- * Cron housekeeping: settled rows older than `days` are dropped. Pending and
- * failed rows are never swept -- a pending row is work still owed, and a failed
- * one is evidence.
+ * Cron housekeeping: settled rows older than `days` are dropped (180 days for
+ * `winback` rows so the 180-day cooldown holds). Pending and failed rows are
+ * never swept -- a pending row is work still owed, and a failed one is evidence.
  *
  * @returns {Promise<number>} rows deleted
  */
 export async function sweepEmailQueue(db, days = 90, now = Date.now()) {
-  const cutoff = now - Math.max(1, Number(days) || 90) * 86400000;
+  const regularDays = Math.max(1, Number(days) || 90);
+  const winbackDays = Math.max(regularDays, WINBACK_QUEUE_RETENTION_DAYS);
+  const cutoff = now - regularDays * 86400000;
+  const winbackCutoff = now - winbackDays * 86400000;
   const res = await db
-    .prepare("DELETE FROM email_queue WHERE status IN ('sent', 'skipped') AND send_after < ?")
-    .bind(cutoff)
+    .prepare(
+      "DELETE FROM email_queue WHERE status IN ('sent', 'skipped') AND " +
+        "((kind != 'winback' AND send_after < ?) OR (kind = 'winback' AND send_after < ?))"
+    )
+    .bind(cutoff, winbackCutoff)
     .run();
   return (res && res.meta && res.meta.changes) || 0;
 }

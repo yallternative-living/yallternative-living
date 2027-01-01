@@ -235,6 +235,79 @@
   font: inherit;
 }
 
+.orders-claim-item-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.orders-claim-item-meta {
+  font-size: 0.84rem;
+  font-weight: 400;
+  color: var(--paper-dim);
+}
+
+.orders-claim-variant-group {
+  flex: 1 0 100%;
+  padding-top: 10px;
+  margin-top: 2px;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-claim-variant-group[hidden] {
+  display: none;
+}
+
+.orders-claim-variant-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+
+.orders-claim-variant-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.orders-claim-variant-btn {
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.84rem;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.orders-claim-variant-btn:hover:not(:disabled) {
+  border-color: var(--whiskey);
+}
+
+.orders-claim-variant-btn[aria-pressed="true"] {
+  border-color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.14);
+  font-weight: 600;
+}
+
+.orders-claim-variant-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  border-color: var(--hide);
+  color: var(--paper-dim);
+}
+
+.orders-claim-variant-btn[aria-invalid="true"],
+.orders-claim-variant-options[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
 .orders-claim-policy {
   margin: 0 0 16px;
   padding: 12px 14px;
@@ -805,7 +878,8 @@
   .orders-claim-field select,
   .orders-claim-field textarea,
   .orders-claim-item-qty,
-  .orders-claim-photo-remove {
+  .orders-claim-photo-remove,
+  .orders-claim-variant-btn {
     border-color: var(--control-border);
     border-width: 1.5px;
   }
@@ -832,6 +906,7 @@
 
   .orders-claim-close,
   .orders-claim-photo-remove,
+  .orders-claim-variant-btn,
   .orders-waitlist-actions .btn {
     border: 1px solid ButtonText;
     background: ButtonFace;
