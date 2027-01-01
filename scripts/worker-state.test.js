@@ -1556,6 +1556,79 @@ async function testMigrations() {
     "every migration statement is IF NOT EXISTS, so re-running is always safe"
   );
 
+  // Versioned D1 upgrade files (workers/migrations/v29.sql .. v<SCHEMA_VERSION>.sql)
+  // must be contiguous and produce full structural parity with workers/schema.sql
+  // (tables, columns, types, defaults, CHECK constraints, and indexes).
+  const migrationsDir = path.join(ROOT, "workers", "migrations");
+  for (let v = 29; v <= SCHEMA_VERSION; v++) {
+    assert(
+      fs.existsSync(path.join(migrationsDir, `v${v}.sql`)),
+      `workers/migrations/v${v}.sql exists for SCHEMA_VERSION=${SCHEMA_VERSION}`
+    );
+  }
+  const snapshotDbSchema = (sqliteDb) => {
+    const tables = sqliteDb
+      .prepare(
+        "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+      )
+      .all()
+      .map((row) => ({
+        name: row.name,
+        columns: sqliteDb
+          .prepare(`PRAGMA table_info(${row.name})`)
+          .all()
+          .map((c) => ({
+            name: c.name,
+            type: c.type,
+            notnull: c.notnull,
+            dflt_value: c.dflt_value,
+            pk: c.pk
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+        checks: (String(row.sql || "").match(/CHECK\s*\([^)]*\)/gi) || []).map((s) =>
+          s.replace(/\s+/g, " ").trim().toLowerCase()
+        )
+      }));
+    const indexes = sqliteDb
+      .prepare(
+        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL ORDER BY name"
+      )
+      .all()
+      .map((r) => ({
+        name: r.name,
+        tbl_name: r.tbl_name,
+        sql: String(r.sql || "")
+          .replace(/\s+/g, " ")
+          .replace(/IF NOT EXISTS\s+/i, "")
+          .trim()
+          .toLowerCase()
+      }));
+    return { tables, indexes };
+  };
+  const freshSchemaDb = new DatabaseSync(":memory:");
+  freshSchemaDb.exec(sqlFile);
+  const v28BaselineSql = sqlFile
+    .replace(/^CREATE INDEX IF NOT EXISTS order_signals_email_hash_placed.*$/gm, "")
+    .replace(/^CREATE INDEX IF NOT EXISTS email_queue_kind_email_created.*$/gm, "")
+    .replace(/CREATE TABLE IF NOT EXISTS product_questions[\s\S]*?;\s*/m, "")
+    .replace(/^CREATE INDEX IF NOT EXISTS product_questions_.*$/gm, "")
+    .replace(/CREATE TABLE IF NOT EXISTS subscriptions[\s\S]*?;\s*/m, "")
+    .replace(/^CREATE INDEX IF NOT EXISTS subscriptions_.*$/gm, "")
+    .replace(/^\s*resolution_note\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+'',?\s*$/gm, "")
+    .replace(/^\s*is_gift_recipient\s+INTEGER\s+NOT\s+NULL\s+DEFAULT\s+0,?\s*$/gm, "");
+  const upgradedSchemaDb = new DatabaseSync(":memory:");
+  upgradedSchemaDb.exec(v28BaselineSql);
+  for (let v = 29; v <= SCHEMA_VERSION; v++) {
+    upgradedSchemaDb.exec(fs.readFileSync(path.join(migrationsDir, `v${v}.sql`), "utf8"));
+  }
+  eq(
+    snapshotDbSchema(upgradedSchemaDb),
+    snapshotDbSchema(freshSchemaDb),
+    `replaying workers/migrations/v29.sql..v${SCHEMA_VERSION}.sql matches workers/schema.sql (tables, columns, defaults, CHECKs, indexes)`
+  );
+  freshSchemaDb.close();
+  upgradedSchemaDb.close();
+
   // Steady-state cold start: an already-current database runs ONLY a single
   // read-only SELECT against schema_version (zero DDL statements).
   const seenSql = [];

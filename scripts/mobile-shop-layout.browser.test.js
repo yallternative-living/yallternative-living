@@ -17,6 +17,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 const {
   playwrightMobileContextOptions,
@@ -366,7 +367,7 @@ async function run() {
     if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
       launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
     }
-    browser = await chromium.launch(launchOpts);
+    browser = wrapBrowserWithErrorCollector(await chromium.launch(launchOpts));
     const context = await browser.newContext({
       viewport: VIEWPORT,
       isMobile: true,

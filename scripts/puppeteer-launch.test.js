@@ -564,6 +564,134 @@ async function runAsyncTests() {
     }
   );
 
+  await testAsync(
+    "wrapBrowserWithErrorCollector wraps Playwright browser.newContext() and captures HTTP 4xx/5xx static assets",
+    async () => {
+      const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
+      const stderrLines = [];
+      const exitCodes = [];
+      const pwPage = createFakePage("http://127.0.0.1:8080/shop.html");
+      const pwContext = {
+        async newPage() {
+          return pwPage;
+        }
+      };
+      const fakePwBrowser = {
+        async newContext() {
+          return pwContext;
+        },
+        async close() {}
+      };
+      wrapBrowserWithErrorCollector(fakePwBrowser, {
+        stderr: (msg) => stderrLines.push(msg),
+        setExitCode: (code) => exitCodes.push(code)
+      });
+      const ctx = await fakePwBrowser.newContext();
+      const page = await ctx.newPage();
+
+      // Ignored: 200 OK, external 404, same-origin /api 500
+      page.emit("response", {
+        status: () => 200,
+        url: () => "http://127.0.0.1:8080/assets/css/styles.css",
+        request: () => ({ resourceType: () => "stylesheet" })
+      });
+      page.emit("response", {
+        status: () => 404,
+        url: () => "https://cdn.example.com/missing.js",
+        request: () => ({ resourceType: () => "script" })
+      });
+      page.emit("response", {
+        status: () => 500,
+        url: () => "http://127.0.0.1:8080/api/inventory",
+        request: () => ({ resourceType: () => "fetch" })
+      });
+      assert.strictEqual(fakePwBrowser.getErrors().length, 0);
+
+      // Captured: same-origin static asset 404 and 503
+      page.emit("response", {
+        status: () => 404,
+        url: () => "http://127.0.0.1:8080/assets/js/missing.js",
+        request: () => ({ resourceType: () => "script" })
+      });
+      page.emit("response", {
+        status: () => 503,
+        url: () => "http://127.0.0.1:8080/assets/css/styles.css",
+        request: () => ({ resourceType: () => "stylesheet" })
+      });
+      assert.strictEqual(fakePwBrowser.errorCollector.getHttpErrors().length, 2);
+      await fakePwBrowser.close();
+      assert.deepStrictEqual(exitCodes, [1]);
+      assert.ok(stderrLines.some((l) => l.includes("[http 404]")));
+      assert.ok(stderrLines.some((l) => l.includes("[http 503]")));
+    }
+  );
+
+  await testAsync(
+    "createBrowserErrorCollector honors ignoreHttpErrors allowlist on HTTP 4xx/5xx responses",
+    () => {
+      const collector = createBrowserErrorCollector({
+        ignoreHttpErrors: [/intentional-404\.js$/]
+      });
+      const page = createFakePage("http://127.0.0.1:8080/");
+      collector.attachPage(page);
+      page.emit("response", {
+        status: () => 404,
+        url: () => "http://127.0.0.1:8080/assets/js/intentional-404.js",
+        request: () => ({ resourceType: () => "script" })
+      });
+      assert.strictEqual(collector.getErrors().length, 0);
+      page.emit("response", {
+        status: () => 404,
+        url: () => "http://127.0.0.1:8080/assets/js/real-404.js",
+        request: () => ({ resourceType: () => "script" })
+      });
+      assert.strictEqual(collector.getErrors().length, 1);
+    }
+  );
+
+  await testAsync(
+    "all launchBrowser() suites preserve process.exitCode and all Playwright suites wrap error collector",
+    () => {
+      const scriptsDir = __dirname;
+      const files = fs
+        .readdirSync(scriptsDir)
+        .filter((f) => f.endsWith(".browser.test.js") || f === "a11y-check.js");
+      const exitViolations = [];
+      const wrapViolations = [];
+
+      for (const file of files) {
+        const src = fs.readFileSync(path.join(scriptsDir, file), "utf8");
+        if (src.includes("launchBrowser(")) {
+          src.split(/\r?\n/).forEach((line, idx) => {
+            if (
+              /\bprocess\.exit\(\s*0\s*\)/.test(line) ||
+              /\bprocess\.exit\(\s*failed\s*\?\s*1\s*:\s*0\s*\)/.test(line)
+            ) {
+              exitViolations.push(`${file}:${idx + 1}: ${line.trim()}`);
+            }
+          });
+        }
+        if (
+          (src.includes("chromium.launch") || src.includes(".newContext(")) &&
+          !src.includes("wrapBrowserWithErrorCollector")
+        ) {
+          wrapViolations.push(file);
+        }
+      }
+
+      assert.deepStrictEqual(
+        exitViolations,
+        [],
+        `Unchecked process.exit(0) overrides collector failures:\n  - ${exitViolations.join("\n  - ")}`
+      );
+      assert.deepStrictEqual(
+        wrapViolations,
+        [],
+        `Playwright suites missing wrapBrowserWithErrorCollector:\n  - ${wrapViolations.join("\n  - ")}`
+      );
+    }
+  );
+
   console.log(`\npuppeteer-launch.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) {
     process.exit(1);

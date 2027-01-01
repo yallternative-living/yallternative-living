@@ -2220,7 +2220,7 @@ async function checkPlaceholderContrast(page, checks, label) {
       `${myInteractiveCount * THEMES.length} interactive-state scans).${shardNote}`
   );
   console.log("==================================================");
-  process.exit(0);
+  process.exit(process.exitCode ? 1 : 0);
 })().catch((err) => {
   console.error("Accessibility gate crashed:", err);
   emitWorkflowError(

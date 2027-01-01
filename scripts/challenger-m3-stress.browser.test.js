@@ -708,7 +708,7 @@ async function runAdversarialStressTests() {
     process.exit(1);
   } else {
     console.log("\nALL ADVERSARIAL CHALLENGE STRESS TESTS PASSED (100% GREEN).");
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   }
 }
 

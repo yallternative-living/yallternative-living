@@ -728,10 +728,15 @@ function seedPublishDir(outDir) {
     assert.strictEqual(calls.length, 1);
   });
 
-  await test("runD1SchemaMigration applies explicit migrations/v29.sql and v30.sql for 28 -> 30", () => {
+  await test("runD1SchemaMigration applies explicit migrations/v29.sql and v30.sql atomically with version stamps for 28 -> 30", () => {
     const calls = [];
+    const fileContents = [];
     const runStep = (cmd, args, cwd, capture, env) => {
       calls.push({ cmd, args, cwd, capture, env });
+      const fileArg = args.find((a) => a.startsWith("--file="));
+      if (fileArg) {
+        fileContents.push(fs.readFileSync(fileArg.slice("--file=".length), "utf8"));
+      }
       if (calls.length === 1) {
         return {
           ok: true,
@@ -759,15 +764,99 @@ function seedPublishDir(outDir) {
       dbName: "yallternative-state",
       version: 30
     });
-    assert.strictEqual(calls.length, 5);
-    assert.ok(calls[1].args.includes("--file=migrations/v29.sql"));
+    assert.strictEqual(calls.length, 3);
     assert.strictEqual(calls[1].env, customEnv);
-    assert.ok(calls[2].args.some((a) => /INSERT INTO schema_version.*VALUES \(1, 29,/.test(a)));
+    assert.ok(fileContents[0].includes("order_signals_email_hash_placed"));
+    assert.ok(/INSERT INTO schema_version.*VALUES \(1, 29,/.test(fileContents[0]));
     assert.strictEqual(calls[2].env, customEnv);
-    assert.ok(calls[3].args.includes("--file=migrations/v30.sql"));
-    assert.strictEqual(calls[3].env, customEnv);
-    assert.ok(calls[4].args.some((a) => /INSERT INTO schema_version.*VALUES \(1, 30,/.test(a)));
-    assert.strictEqual(calls[4].env, customEnv);
+    assert.ok(fileContents[1].includes("CREATE TABLE IF NOT EXISTS product_questions"));
+    assert.ok(/INSERT INTO schema_version.*VALUES \(1, 30,/.test(fileContents[1]));
+  });
+
+  await test("runD1SchemaMigration recovers cleanly on retry when v31.sql hits duplicate column name", () => {
+    const calls = [];
+    const fileContents = [];
+    const runStep = (cmd, args) => {
+      calls.push({ cmd, args });
+      const fileArg = args.find((a) => a.startsWith("--file="));
+      if (fileArg) {
+        fileContents.push(fs.readFileSync(fileArg.slice("--file=".length), "utf8"));
+      }
+      if (calls.length === 1) {
+        return {
+          ok: true,
+          status: 0,
+          stdout: '[{"results":[{"version":30}],"success":true}]',
+          stderr: ""
+        };
+      }
+      if (calls.length === 2) {
+        return {
+          ok: false,
+          status: 1,
+          stdout: "",
+          stderr: "SQLITE_ERROR: duplicate column name: resolution_note"
+        };
+      }
+      if (calls.length === 3) {
+        return {
+          ok: true,
+          status: 0,
+          stdout: JSON.stringify([
+            {
+              results: [{ name: "id" }, { name: "resolution_note" }, { name: "is_gift_recipient" }],
+              success: true
+            }
+          ]),
+          stderr: ""
+        };
+      }
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    const res = runD1SchemaMigration(workersDir, { staging: false, dryRun: false }, runStep, 31);
+    assert.strictEqual(res.upgraded, true);
+    assert.deepStrictEqual(res.appliedVersions, [31]);
+    assert.strictEqual(calls.length, 4);
+    assert.ok(calls[2].args.some((a) => /PRAGMA table_info\(order_claims\);/.test(a)));
+    assert.ok(/INSERT INTO schema_version.*VALUES \(1, 31,/.test(fileContents[1]));
+    assert.ok(!/ALTER TABLE/i.test(fileContents[1]));
+  });
+
+  await test("runD1SchemaMigration throws on duplicate column retry if a required column is missing", () => {
+    let step = 0;
+    const runStep = () => {
+      step += 1;
+      if (step === 1) {
+        return {
+          ok: true,
+          status: 0,
+          stdout: '[{"results":[{"version":30}],"success":true}]',
+          stderr: ""
+        };
+      }
+      if (step === 2) {
+        return {
+          ok: false,
+          status: 1,
+          stdout: "",
+          stderr: "SQLITE_ERROR: duplicate column name: resolution_note"
+        };
+      }
+      return {
+        ok: true,
+        status: 0,
+        stdout: JSON.stringify([
+          { results: [{ name: "id" }, { name: "resolution_note" }], success: true }
+        ]),
+        stderr: ""
+      };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    assert.throws(
+      () => runD1SchemaMigration(workersDir, { staging: false, dryRun: false }, runStep, 31),
+      /not all expected columns are present/
+    );
   });
 
   await test("workers/migrations/v29.sql and v30.sql upgrade a v28-shaped SQLite database cleanly", () => {
@@ -815,32 +904,61 @@ function seedPublishDir(outDir) {
     db.close();
   });
 
-  await test("workers/migrations/v31.sql upgrades a v30-shaped order_claims table cleanly", () => {
+  await test("workers/migrations/v31.sql upgrades a canonical v30 order_claims table cleanly", () => {
     const { DatabaseSync } = require("node:sqlite");
     const db = new DatabaseSync(":memory:");
     db.exec(`
       CREATE TABLE order_claims (
-        id          TEXT PRIMARY KEY,
-        session_id  TEXT NOT NULL,
-        email_hash  TEXT NOT NULL,
-        claim_type  TEXT NOT NULL,
-        resolution  TEXT NOT NULL,
-        items_json  TEXT NOT NULL,
-        notes       TEXT NOT NULL,
-        photo_count INTEGER NOT NULL DEFAULT 0,
-        status      TEXT NOT NULL DEFAULT 'open',
-        created_at  INTEGER NOT NULL,
-        updated_at  INTEGER NOT NULL
+        id                TEXT PRIMARY KEY,
+        session_id        TEXT NOT NULL,
+        email_hash        TEXT NOT NULL,
+        claim_type        TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')),
+        resolution        TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')),
+        items_json        TEXT NOT NULL,
+        notes             TEXT NOT NULL DEFAULT '',
+        photo_count       INTEGER NOT NULL DEFAULT 0,
+        status            TEXT NOT NULL DEFAULT 'submitted',
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
       );
+      CREATE INDEX order_claims_session ON order_claims (session_id, created_at);
+      CREATE INDEX order_claims_email_hash ON order_claims (email_hash, created_at);
+      CREATE UNIQUE INDEX order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected');
     `);
     const migDir = path.resolve(__dirname, "..", "workers", "migrations");
-    db.exec(fs.readFileSync(path.join(migDir, "v31.sql"), "utf8"));
+    const v31Sql = fs.readFileSync(path.join(migDir, "v31.sql"), "utf8");
+    db.exec(v31Sql);
     const cols = db
       .prepare("PRAGMA table_info(order_claims)")
       .all()
-      .map((r) => r.name);
-    assert.ok(cols.includes("resolution_note"));
-    assert.ok(cols.includes("is_gift_recipient"));
+      .map((r) => ({ name: r.name, dflt_value: r.dflt_value }));
+    const colMap = new Map(cols.map((c) => [c.name, c.dflt_value]));
+    assert.strictEqual(colMap.get("status"), "'submitted'");
+    assert.strictEqual(colMap.get("notes"), "''");
+    assert.strictEqual(colMap.get("resolution_note"), "''");
+    assert.strictEqual(colMap.get("is_gift_recipient"), "0");
+    const indexes = db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='order_claims' AND sql IS NOT NULL"
+      )
+      .all()
+      .map((r) => r.name)
+      .sort();
+    assert.deepStrictEqual(indexes, [
+      "order_claims_active_unique",
+      "order_claims_email_hash",
+      "order_claims_session"
+    ]);
+    // Verify CHECK constraint remains enforced after ALTER.
+    assert.throws(() =>
+      db
+        .prepare(
+          "INSERT INTO order_claims (id, session_id, email_hash, claim_type, resolution, items_json, created_at, updated_at) VALUES ('c1','s1','h1','invalid','refund','[]',1,1)"
+        )
+        .run()
+    );
+    // Re-running raw v31.sql fails with duplicate column name (guarded by runD1SchemaMigration retry logic).
+    assert.throws(() => db.exec(v31Sql), /duplicate column name/i);
     db.close();
   });
 

@@ -807,5 +807,5 @@ async function openMobilePage(browser, base, opts = {}) {
   }
 
   console.log(`\nrecently-viewed.browser.test.js: ${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
+  process.exit(failed || process.exitCode ? 1 : 0);
 })();

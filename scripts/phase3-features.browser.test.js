@@ -156,7 +156,7 @@ async function main() {
       subPrice
     );
 
-    await page.$eval("#pdpQa", (el) => el.scrollIntoView());
+    await page.$eval("#pdpQa", (el) => el.scrollIntoView({ behavior: "instant" }));
     await page.waitForFunction(
       () =>
         (document.querySelector("#pdpQaList")?.textContent || "").includes("Is the scent strong?"),
@@ -168,7 +168,7 @@ async function main() {
     await page.type("#qa_name", "Jamie");
     await page.type("#qa_question", "How long does a 2 oz tin typically last?");
     await page.$eval('#pdpQaForm button[type="submit"]', (el) =>
-      el.scrollIntoView({ block: "center" })
+      el.scrollIntoView({ behavior: "instant", block: "center" })
     );
     await page.click('#pdpQaForm button[type="submit"]');
     await page.waitForFunction(

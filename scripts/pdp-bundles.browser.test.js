@@ -929,5 +929,5 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
   }
 
   console.log(`\nPDP bundle browser tests: ${passed} passed, ${failed} failed.`);
-  process.exit(failed ? 1 : 0);
+  process.exit(failed || process.exitCode ? 1 : 0);
 })();

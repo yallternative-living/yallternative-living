@@ -97,4 +97,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=true -f notify_indexnow=false
+          LIVE_SHA=$(curl -sS --max-time 15 "https://yallternativeliving.com/_version.txt" 2>/dev/null | tr -d '[:space:]' || true)
+          if ! [[ "$LIVE_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Unable to resolve a valid 40-char live commit SHA from _version.txt ('${LIVE_SHA:-<empty>}'); aborting event rollover dispatch."
+            exit 1
+          fi
+          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=true -f notify_indexnow=false -f target_sha="$LIVE_SHA"

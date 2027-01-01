@@ -1049,9 +1049,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          PUBLISHED_HEAD: ${{ needs.batch-and-publish.outputs.published_head }}
         run: |
           set -euo pipefail
-          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=true
+          if ! [[ "$PUBLISHED_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Missing or invalid published_head ('$PUBLISHED_HEAD') for storefront deploy dispatch."
+            exit 1
+          fi
+          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=true -f target_sha="$PUBLISHED_HEAD"
 
       - name: Dispatch Copy Claims Review
         if: needs.batch-and-publish.outputs.copy_changed == 'true'

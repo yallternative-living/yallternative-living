@@ -23,6 +23,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -159,11 +160,13 @@ async function run() {
 
   let browser;
   try {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = wrapBrowserWithErrorCollector(
+      await chromium.launch({
+        headless: true,
+        executablePath,
+        args: ["--no-sandbox", "--disable-setuid-sandbox"]
+      })
+    );
 
     const { seedItems, expectedNotifyText, forceSoldOutId } = await discoverSeedProducts(
       browser,

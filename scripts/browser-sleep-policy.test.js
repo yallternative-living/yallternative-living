@@ -153,6 +153,38 @@ function findUnguardedSleeps(source) {
   return hits;
 }
 
+/**
+ * Finds `scrollIntoView(` calls missing `behavior: "instant"` (or `'instant'`).
+ * Lines containing `allow-smooth-scroll` (either on the line or previous line)
+ * are exempt for intentional smooth-scroll behavioral tests.
+ *
+ * @param {string} source
+ * @returns {Array<{line: number, snippet: string}>}
+ */
+function findUnguardedScrollIntoView(source) {
+  const rawLines = source.split(/\r?\n/);
+  const cleanedLines = stripJsComments(source).split(/\r?\n/);
+  const hits = [];
+
+  for (let i = 0; i < cleanedLines.length; i++) {
+    const line = cleanedLines[i];
+    if (!/\.\s*scrollIntoView\s*(?:\?\.\s*)?\(/.test(line)) continue;
+    const rawLine = rawLines[i] || "";
+    const prevRawLine = rawLines[i - 1] || "";
+    if (/allow-smooth-scroll/.test(rawLine) || /allow-smooth-scroll/.test(prevRawLine)) continue;
+    // Skip `Element.prototype.scrollIntoView = ...` monkey-patches (not calls).
+    if (/\.scrollIntoView\s*=/.test(line)) continue;
+    // Check current and next line so multi-line option objects pass cleanly.
+    const windowText = [cleanedLines[i], cleanedLines[i + 1] || "", cleanedLines[i + 2] || ""].join(
+      " "
+    );
+    if (!/behavior\s*:\s*["']instant["']/.test(windowText)) {
+      hits.push({ line: i + 1, snippet: line.trim() });
+    }
+  }
+  return hits;
+}
+
 let passed = 0;
 let failed = 0;
 
@@ -275,6 +307,55 @@ function main() {
     );
   });
 
+  test("scrollIntoView detector flags unguarded calls and allows instant/opt-out", () => {
+    const bad = [
+      'el.scrollIntoView({ block: "center" });',
+      "btn?.scrollIntoView?.();",
+      'document.querySelector(".x").scrollIntoView({ behavior: "smooth" });'
+    ].join("\n");
+    assert.strictEqual(findUnguardedScrollIntoView(bad).length, 3);
+
+    const good = [
+      'el.scrollIntoView({ behavior: "instant", block: "center" });',
+      "btn?.scrollIntoView?.({ behavior: 'instant' });",
+      "Element.prototype.scrollIntoView = function (opts) {};",
+      "// allow-smooth-scroll: verifies smooth scrolling UX",
+      'el.scrollIntoView({ behavior: "smooth" });'
+    ].join("\n");
+    assert.deepStrictEqual(findUnguardedScrollIntoView(good), []);
+  });
+
+  test("all browser suites and helpers use behavior: instant on scrollIntoView calls", () => {
+    const libDir = path.join(SCRIPTS_DIR, "lib");
+    const targets = [
+      ...fs
+        .readdirSync(SCRIPTS_DIR)
+        .filter(
+          (f) =>
+            f.endsWith(".browser.test.js") || f === "a11y-check.js" || f === "text-layout-check.js"
+        )
+        .map((f) => ({ rel: f, full: path.join(SCRIPTS_DIR, f) })),
+      ...fs
+        .readdirSync(libDir)
+        .filter((f) => f.includes("helpers") && f.endsWith(".js"))
+        .map((f) => ({ rel: `lib/${f}`, full: path.join(libDir, f) }))
+    ].sort((a, b) => a.rel.localeCompare(b.rel));
+
+    const violations = [];
+    for (const target of targets) {
+      const src = fs.readFileSync(target.full, "utf8");
+      const hits = findUnguardedScrollIntoView(src);
+      for (const hit of hits) {
+        violations.push(`${target.rel}:${hit.line}: ${hit.snippet}`);
+      }
+    }
+    assert.strictEqual(
+      violations.length,
+      0,
+      `Unguarded scrollIntoView() calls (add behavior: "instant" or // allow-smooth-scroll):\n  - ${violations.join("\n  - ")}`
+    );
+  });
+
   console.log(`\nbrowser-sleep-policy.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
@@ -283,4 +364,4 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { findUnguardedSleeps, LEGACY_SLEEP_RATCHET };
+module.exports = { findUnguardedSleeps, findUnguardedScrollIntoView, LEGACY_SLEEP_RATCHET };

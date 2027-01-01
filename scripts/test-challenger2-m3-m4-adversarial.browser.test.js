@@ -679,7 +679,7 @@ console.log("===================================================================
       }
     }
     if (failed) process.exit(1);
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   `;
   const stage1Test = spawnSync(process.execPath, ["-e", missingFileCheckScript]);
   eq(stage1Test.status, 1, "Stage 1: Missing derived data file returns exit code 1");
@@ -694,7 +694,7 @@ console.log("===================================================================
     if (delta !== 9999) {
       process.exit(1);
     }
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   `;
   const stage2Test = spawnSync(process.execPath, ["-e", cartMathFailureScript]);
   eq(stage2Test.status, 1, "Stage 2: Cart math discrepancy returns exit code 1");
@@ -708,7 +708,7 @@ console.log("===================================================================
     if (amount !== 99999) {
       process.exit(1);
     }
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   `;
   const stage3Test = spawnSync(process.execPath, ["-e", workerFailureScript]);
   eq(stage3Test.status, 1, "Stage 3: Worker checkout resolver failure returns exit code 1");
@@ -720,7 +720,7 @@ console.log("===================================================================
     if (cspHeaders !== cspVercel) {
       process.exit(1);
     }
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   `;
   const stage4Test = spawnSync(process.execPath, ["-e", cspMismatchScript]);
   eq(stage4Test.status, 1, "Stage 4: CSP configuration drift returns exit code 1");
@@ -733,7 +733,7 @@ console.log("===================================================================
     if (opens !== closes) {
       process.exit(1);
     }
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   `;
   const tagBalanceTest = spawnSync(process.execPath, ["-e", tagBalanceFailureScript]);
   eq(tagBalanceTest.status, 1, "Stage 4: Unbalanced HTML container tag returns exit code 1");
@@ -745,7 +745,7 @@ console.log("===================================================================
     if (TOTAL_DURATION_MS > PERFORMANCE_BUDGET_MS) {
       process.exit(1);
     }
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   `;
   const slaExceededTest = spawnSync(process.execPath, ["-e", slaExceededScript]);
   eq(slaExceededTest.status, 1, "SLA Budget: Exceeding 3000ms threshold returns exit code 1");
@@ -784,7 +784,7 @@ console.log("===================================================================
     process.exit(1);
   } else {
     console.log("\nALL ADVERSARIAL CHALLENGES EMPIRICALLY VERIFIED AND PASSED (100% GREEN).");
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   }
 })().catch((err) => {
   console.error("FATAL ERROR during challenge runner execution:", err);

@@ -95,6 +95,9 @@ function formatCollectedError(entry) {
   if (entry.type === "requestfailed") {
     return `[requestfailed] ${entry.url} (${entry.reason || "failed"})`;
   }
+  if (entry.type === "http") {
+    return `[http ${entry.status}] ${entry.url}`;
+  }
   const loc = entry.url ? ` (${entry.url})` : "";
   return `[pageerror] ${entry.message || "Unknown pageerror"}${loc}`;
 }
@@ -118,6 +121,7 @@ function normalizeErrorGuardOptions(raw) {
     includeAborted: Boolean(raw.includeAborted),
     ignorePageErrors: raw.ignorePageErrors,
     ignoreFailedRequests: raw.ignoreFailedRequests,
+    ignoreHttpErrors: raw.ignoreHttpErrors,
     stderr: raw.stderr,
     setExitCode: raw.setExitCode
   };
@@ -209,6 +213,30 @@ function createBrowserErrorCollector(options = {}) {
       entries.push(entry);
     });
 
+    page.on("response", (res) => {
+      if (!res || typeof res.url !== "function" || typeof res.status !== "function") return;
+      const status = Number(res.status());
+      if (!Number.isFinite(status) || status < 400) return;
+      const url = String(res.url() || "");
+      if (!isSameOriginStaticAssetUrl(url)) return;
+      const req = typeof res.request === "function" ? res.request() : null;
+      const resourceType =
+        req && typeof req.resourceType === "function" ? String(req.resourceType() || "") : "";
+      const entry = {
+        type: "http",
+        status,
+        url,
+        resourceType
+      };
+      if (
+        matchesFilter(opts.ignoreHttpErrors, entry, url) ||
+        matchesFilter(opts.ignoreFailedRequests, entry, url)
+      ) {
+        return;
+      }
+      entries.push(entry);
+    });
+
     return page;
   }
 
@@ -222,6 +250,10 @@ function createBrowserErrorCollector(options = {}) {
 
   function getFailedRequests() {
     return entries.filter((e) => e.type === "requestfailed");
+  }
+
+  function getHttpErrors() {
+    return entries.filter((e) => e.type === "http");
   }
 
   function hasErrors() {
@@ -259,6 +291,7 @@ function createBrowserErrorCollector(options = {}) {
     getErrors,
     getPageErrors,
     getFailedRequests,
+    getHttpErrors,
     hasErrors,
     consume,
     formatError: formatCollectedError,
@@ -314,6 +347,13 @@ function wrapBrowserWithErrorCollector(browser, errorGuardOptions) {
       const origNewPage = browser.newPage.bind(browser);
       browser.newPage = function wrappedNewPage(...args) {
         return thenOrSync(origNewPage(...args), (page) => collector.attachPage(page));
+      };
+    }
+
+    if (typeof browser.newContext === "function") {
+      const origNewContext = browser.newContext.bind(browser);
+      browser.newContext = function wrappedNewContext(...args) {
+        return thenOrSync(origNewContext(...args), (ctx) => wrapContext(ctx));
       };
     }
 

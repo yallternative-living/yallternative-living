@@ -26,6 +26,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
   enableLocalOnlyRequestInterception,
@@ -60,7 +61,7 @@ async function run() {
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
     launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
   }
-  const browser = await chromium.launch(launchOpts);
+  const browser = wrapBrowserWithErrorCollector(await chromium.launch(launchOpts));
 
   try {
     const context = await browser.newContext(
@@ -964,7 +965,7 @@ async function run() {
             await vpPage.evaluate((sel) => {
               const el = document.querySelector(sel);
               if (el) {
-                el.scrollIntoView({ block: "center" });
+                el.scrollIntoView({ behavior: "instant", block: "center" });
                 el.focus();
               }
             }, ctrl.selector);
@@ -1345,7 +1346,7 @@ async function run() {
           await themePage.evaluate((s) => {
             const el = document.querySelector(s);
             if (el) {
-              el.scrollIntoView({ block: "center" });
+              el.scrollIntoView({ behavior: "instant", block: "center" });
               el.focus();
             }
           }, sel);
@@ -1385,7 +1386,7 @@ async function run() {
           await themePage.evaluate((s) => {
             const el = document.querySelector(s);
             if (el) {
-              el.scrollIntoView({ block: "center" });
+              el.scrollIntoView({ behavior: "instant", block: "center" });
               el.focus();
             }
           }, modalSel);

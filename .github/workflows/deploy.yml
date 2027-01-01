@@ -67,6 +67,11 @@ on:
         required: false
         default: true
         type: boolean
+      target_sha:
+        description: "Optional 40-character commit SHA to deploy instead of branch HEAD"
+        required: false
+        default: ""
+        type: string
 
 concurrency:
   group: deploy-production
@@ -91,10 +96,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Validate Target Commit SHA
+        if: github.event_name == 'workflow_dispatch' && inputs.target_sha != ''
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Invalid target_sha '$TARGET_SHA'; expected a 40-character lowercase hexadecimal commit SHA."
+            exit 1
+          fi
+
       - name: Check Out Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || (inputs.target_sha != '' && inputs.target_sha || github.ref) }}
           fetch-depth: 1
           persist-credentials: false
 
@@ -181,12 +197,30 @@ jobs:
 
           DEPLOY_WORKER="$FORCE_WORKER"
           DEPLOY_CMS_AUTH="$FORCE_CMS_AUTH"
-          if [ "$STOREFRONT_ONLY" != "true" ] && [ -n "$DIFF_RANGE" ]; then
+          if [ -n "$DIFF_RANGE" ]; then
+            BACKEND_WORKER_CHANGED="false"
+            BACKEND_CMS_AUTH_CHANGED="false"
             if git diff --name-only "$DIFF_RANGE" -- workers/ | grep -q .; then
-              DEPLOY_WORKER="true"
+              BACKEND_WORKER_CHANGED="true"
             fi
             if git diff --name-only "$DIFF_RANGE" -- cms-auth/ | grep -q .; then
-              DEPLOY_CMS_AUTH="true"
+              BACKEND_CMS_AUTH_CHANGED="true"
+            fi
+            if [ "$STOREFRONT_ONLY" != "true" ]; then
+              [ "$BACKEND_WORKER_CHANGED" = "true" ] && DEPLOY_WORKER="true"
+              [ "$BACKEND_CMS_AUTH_CHANGED" = "true" ] && DEPLOY_CMS_AUTH="true"
+            else
+              STRANDED=""
+              if [ "$BACKEND_WORKER_CHANGED" = "true" ] && [ "$DEPLOY_WORKER" != "true" ]; then
+                STRANDED="workers/"
+              fi
+              if [ "$BACKEND_CMS_AUTH_CHANGED" = "true" ] && [ "$DEPLOY_CMS_AUTH" != "true" ]; then
+                STRANDED="${STRANDED:+${STRANDED}, }cms-auth/"
+              fi
+              if [ -n "$STRANDED" ]; then
+                echo "::error::Refusing storefront_only deploy: undeployed backend changes (${STRANDED}) exist in ${DIFF_RANGE}. Advancing _version.txt would strand those Worker deploys; wait for the full QA checks deploy or re-run with backend deploy flags enabled."
+                exit 1
+              fi
             fi
           fi
 
@@ -240,7 +274,7 @@ jobs:
           command: ${{ inputs.dry_run == true && 'deploy --dry-run' || 'deploy' }}
 
       - name: Verify Live Production Deploy
-        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && inputs.dry_run != true && inputs.notify_indexnow != false
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && inputs.dry_run != true
         run: node scripts/deploy-site.js --verify-only
 
       - name: Notify IndexNow

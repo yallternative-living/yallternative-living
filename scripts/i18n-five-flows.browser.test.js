@@ -300,7 +300,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         if (CAPTURE) {
           await page.evaluate(() => {
             const sec = document.querySelector("#pdpBundlesSection");
-            if (sec) sec.scrollIntoView({ block: "start" });
+            if (sec) sec.scrollIntoView({ behavior: "instant", block: "start" });
           });
           await waitForAnimationFrames(page, 3);
           await page.screenshot({ path: "/tmp/es-flow3-pdp-bundles-390.png" });
@@ -1193,7 +1193,9 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       );
       if (CAPTURE) {
         await page.evaluate(() => {
-          document.querySelector(".pdp-scent-profile")?.scrollIntoView({ block: "start" });
+          document
+            .querySelector(".pdp-scent-profile")
+            ?.scrollIntoView({ behavior: "instant", block: "start" });
         });
         await waitForAnimationFrames(page, 3);
         await page.screenshot({ path: "/tmp/es-flow7-sleep-salve-1280.png" });
@@ -1230,5 +1232,5 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
   console.log("\n================================================================");
   console.log("i18n-five-flows.browser.test.js: " + passed + " passed, " + failed + " failed");
   console.log("================================================================");
-  process.exit(failed ? 1 : 0);
+  process.exit(failed || process.exitCode ? 1 : 0);
 })();

@@ -24,6 +24,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 const {
   playwrightMobileContextOptions,
@@ -145,11 +146,13 @@ async function run() {
 
   let browser;
   try {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath,
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-gpu"]
-    });
+    browser = wrapBrowserWithErrorCollector(
+      await chromium.launch({
+        headless: true,
+        executablePath,
+        args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-gpu"]
+      })
+    );
 
     const viewports = [
       { label: "1280x800", width: 1280, height: 800 },

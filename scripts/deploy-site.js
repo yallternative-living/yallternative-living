@@ -36,6 +36,7 @@
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { isJournalEnabled, verifyPublishDir, PUBLISH_DIR_NAME } = require("./prepare-publish");
@@ -630,19 +631,89 @@ function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion, env) {
         steps.push(v);
       }
       for (const v of steps) {
-        const migArgs = [...baseArgs, `--file=migrations/v${v}.sql`];
-        const migRes = runStep("npx", migArgs, workersDir, false, env);
-        if (!migRes.ok) {
-          throw new Error(
-            `wrangler d1 execute (migrations/v${v}.sql) failed for ${dbName} (exit ${migRes.status}).`
-          );
-        }
-        const stepVersionArgs = [...baseArgs, "--command", stampVersionSql(v)];
-        const stepVersionRes = runStep("npx", stepVersionArgs, workersDir, false, env);
-        if (!stepVersionRes.ok) {
-          throw new Error(
-            `wrangler d1 execute (schema_version=${v}) failed for ${dbName} (exit ${stepVersionRes.status}).`
-          );
+        const sqlPath = path.join(migrationsDir, `v${v}.sql`);
+        const rawSql = fs.readFileSync(sqlPath, "utf8").trim();
+        const combinedSql = `${rawSql}${rawSql.endsWith(";") ? "" : ";"}\n${stampVersionSql(v)}\n`;
+        const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-d1-mig-"));
+        const tmpFile = path.join(tmpDir, `v${v}.sql`);
+        fs.writeFileSync(tmpFile, combinedSql, "utf8");
+        try {
+          const migArgs = [...baseArgs, `--file=${tmpFile}`];
+          const migRes = runStep("npx", migArgs, workersDir, true, env);
+          if (migRes.stdout) process.stdout.write(migRes.stdout);
+          if (migRes.stderr) process.stderr.write(migRes.stderr);
+          if (!migRes.ok) {
+            const output = `${migRes.stderr || ""}\n${migRes.stdout || ""}`;
+            const alterMatches = [
+              ...rawSql.matchAll(/ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+(\w+)\b/gi)
+            ];
+            if (/duplicate column name/i.test(output) && alterMatches.length > 0) {
+              // Verify every additive column in this step actually exists before stamping.
+              const tables = [...new Set(alterMatches.map((m) => m[1]))];
+              const existingByTable = new Map();
+              for (const table of tables) {
+                const infoRes = runStep(
+                  "npx",
+                  [...baseArgs, "--json", "--command", `PRAGMA table_info(${table});`],
+                  workersDir,
+                  true,
+                  env
+                );
+                if (!infoRes.ok) {
+                  throw new Error(
+                    `wrangler d1 execute (PRAGMA table_info(${table})) failed for ${dbName} (exit ${infoRes.status}).`
+                  );
+                }
+                const parsed = JSON.parse(infoRes.stdout || "[]");
+                const rows =
+                  Array.isArray(parsed) && parsed[0] && Array.isArray(parsed[0].results)
+                    ? parsed[0].results
+                    : [];
+                existingByTable.set(
+                  table.toLowerCase(),
+                  new Set(rows.map((r) => String(r.name || "").toLowerCase()))
+                );
+              }
+              const allPresent = alterMatches.every((m) =>
+                existingByTable.get(m[1].toLowerCase())?.has(m[2].toLowerCase())
+              );
+              if (!allPresent) {
+                throw new Error(
+                  `wrangler d1 execute (migrations/v${v}.sql) failed for ${dbName} with duplicate column name, and not all expected columns are present.`
+                );
+              }
+              // Re-run only non-ALTER statements plus the version stamp if any exist.
+              const nonAlterSql = rawSql
+                .replace(/--[^\n]*/g, "")
+                .split(";")
+                .map((s) => s.trim())
+                .filter((s) => s && !/^ALTER\s+TABLE\s+\w+\s+ADD\s+COLUMN\b/i.test(s));
+              const retrySql =
+                nonAlterSql.length > 0
+                  ? `${nonAlterSql.join(";\n")};\n${stampVersionSql(v)}\n`
+                  : `${stampVersionSql(v)}\n`;
+              const retryFile = path.join(tmpDir, `v${v}.retry.sql`);
+              fs.writeFileSync(retryFile, retrySql, "utf8");
+              const retryRes = runStep(
+                "npx",
+                [...baseArgs, `--file=${retryFile}`],
+                workersDir,
+                false,
+                env
+              );
+              if (!retryRes.ok) {
+                throw new Error(
+                  `wrangler d1 execute (retry migrations/v${v}.sql + schema_version=${v}) failed for ${dbName} (exit ${retryRes.status}).`
+                );
+              }
+            } else {
+              throw new Error(
+                `wrangler d1 execute (migrations/v${v}.sql + schema_version=${v}) failed for ${dbName} (exit ${migRes.status}).`
+              );
+            }
+          }
+        } finally {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
         }
       }
       return {
