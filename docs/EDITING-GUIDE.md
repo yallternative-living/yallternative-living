@@ -324,7 +324,7 @@ the dashboard controls is how the shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
-| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds an "Add promo code" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Promo codes stack with up to 5 gift cards at checkout, though they never apply to a gift card purchase or shipping. |
+| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds an "Add promo code" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box and disables promo codes at checkout (Stripe's hosted promo field is never enabled). Promo codes stack with up to 5 gift cards at checkout, though they never apply to a gift card purchase or shipping. |
 | **Promo code prompt** | same screen -> `Shop · Promo code prompt` | The words on that box ("Add promo code"). Keep it short -- it shares a row with the gift card prompt. |
 
 Things worth knowing:
@@ -358,11 +358,19 @@ Use **Orders & Fulfillment** — the button at the bottom left of `/admin` (hidd
 
 Need a spreadsheet of orders for bookkeeping or market records? Switch to the **All Orders** tab in **Orders & Fulfillment** and click **Export CSV**.
 
+#### Handling Order Holds and Change Requests
+
+When a shopper submits a pre-fulfillment cancellation, address change, or workshop seat transfer before an order ships, a hold banner appears directly on that order card in **Orders & Fulfillment** and locks the shipping form so a label cannot be printed by mistake:
+
+- Standard parcel holds show a **HOLD SHIPMENT** banner; workshop attendee transfers show a **WORKSHOP SEAT TRANSFER** banner.
+- Review the shopper's request in your inbox, then click **Mark Resolved** or **Decline Request** on the banner. Each action asks for an inline confirmation (**Confirm** / **Cancel**) before saving and unlocking the shipping form.
+- Hold resolutions support an optional resolution note (up to 500 characters). When you mark a cancellation hold as resolved, any pending or scheduled digital gift-card deliveries on that order are cancelled automatically, and closing a hold sends an automated buyer status email.
+
 #### Handling Order Claims
 
 When a shopper submits a damaged-item, wrong-item, or exchange claim, an **Order Claim** section appears directly on that order card under **To Ship** and **All Orders**:
 
-- Each claim displays a status pill (**Submitted**, **Under review**, **Approved**, **Resolved**, **Closed**, or **Declined**) along with the shopper's note and any uploaded photo count.
+- Each claim displays a status pill (**Submitted**, **Under review**, **Approved**, **Resolved**, **Closed**, or **Declined**) along with the specific claimed line items, any structured replacement-variant pick on exchange requests, the shopper's note, and any uploaded photo count.
 - Before updating an open claim, you can enter an optional **Resolution note** (up to 500 characters, shown to the shopper).
 - Click **Under Review**, **Approve**, **Resolve**, or **Decline** to update the status. Each button shows an inline confirmation (**Confirm** / **Cancel**) before saving and emails the shopper a status update — except gift-recipient claims, which send no buyer email.
 
@@ -462,6 +470,16 @@ recorded either way, so switching it back on shows everything.
 
 **Points:** if **Show Customer Rewards Points** is on, the page also shows the
 customer's Alt-Points balance and how far they are from the next reward code.
+
+**Subscribe & Save 10%:** recurring 10% off delivery is enabled automatically on
+in-stock, non-coming-soon products in the `salves`, `soaks`, `body`, and `ritual`
+categories (excluding gift cards, custom boxes, and bundles), with 30-, 60-, and
+90-day delivery cadences. Shoppers can combine recurring Subscribe & Save items
+with eligible one-time items in a single mixed-cart checkout (gift cards and
+local market pickup cannot be mixed with subscriptions). Once subscribed,
+customers manage their own subscriptions on `/orders.html` — they can switch
+between 30-, 60-, and 90-day cadences, skip the next shipment, or open the
+Stripe Billing Portal to update payment methods or cancel.
 
 ---
 
@@ -602,7 +620,7 @@ Shoppers on the Shop page can take a 4-step quiz — three preference questions 
      - **Recommended gift sets**: Curated gift sets to recommend when chosen.
      - **Recommended categories**: Whole categories this answer counts towards (e.g., salves, soaks).
      - **Weight**: An editable whole number from `1` to `100` (default `5`) that controls how strongly this answer counts towards its recommendations; the live Quiz preview shows a `Weight` chip next to each answer so you can compare scoring at a glance.
-   - Step 4 is an optional multi-select allergen exclusions step where shoppers check any ingredients to avoid (or choose No Sensitivities) to filter recommendations without adding score weight.
+   - Step 4 is an optional multi-select allergen exclusions step where shoppers check any ingredients to avoid (or choose No Sensitivities) to filter recommendations without adding score weight. Shopper allergen exclusions persist across the Shop, the Quiz, and Product Pages — whenever a shopper visits a product whose **Products → Allergens & exclusions** tags match their saved sensitivities, the product page automatically displays a warning banner with a link to browse alternatives.
 4. Internal technical identifiers stay hidden and managed automatically behind the scenes.
 5. To edit the homepage `“Apothecary Matchmaker” quiz banner` wording (eyebrow, heading, text, and button label), go to **Site Settings → Homepage**. To show or hide both the Shop quiz and the homepage quiz banner together, toggle **Site Settings → Switches & branding → Shop · Show the product quiz**.
 
@@ -674,14 +692,17 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
 | **Update or pause welcome 10% off triggers** | `Site Settings` → `Switches & branding` → `Welcome 10% Off Offer (Pill & Banner Trigger)` | Toggle `Show welcome offer triggers` (footer signup stays active when off) or edit `Floating pill label` and `Announcement bar trigger label` (blank hides only the banner button) |
 | **Make a promo code** | `Orders & Fulfillment` → `Stripe Coupons` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Stripe Coupons`; in Stripe, create a Coupon then add a Promotion code — see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
-| **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
+| **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears and promo codes are disabled at checkout (Stripe's hosted promo field is never enabled) |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
 | **Print a packing slip** | `Orders & Fulfillment` → `To Ship` → `Print Packing Slip` | Prints a packing slip with items, chosen free salve, gift note, and address |
 | **Moderate product Q&A** | `Orders & Fulfillment` → `Product Q&A` → answer box → `Publish` or `Reject` | Publishes right away on the product page (and emails the asker) or hides it; store-wide FAQ stays in `Shop & Catalog Settings` → `FAQ` |
 | **Edit homepage discovery or quiz banner** | `Site Settings` → `Homepage` → `“Shop by Category” discovery section` or `“Apothecary Matchmaker” quiz banner` | Updates the homepage sections; `Shop · Show the product quiz` toggles both the Shop quiz and the homepage quiz banner |
 | **Export orders to CSV** | `Orders & Fulfillment` → `All Orders` → `Export CSV` | Downloads a CSV spreadsheet of orders |
-| **Review or resolve an order claim** | `Orders & Fulfillment` → `To Ship` or `All Orders` → `Order Claim` → optional `Resolution note` → `Under Review`, `Approve`, `Resolve`, or `Decline` | Confirms inline, updates the status pill, and emails the shopper (gift-recipient claims send no buyer email) |
+| **Resolve or decline an order hold** | `Orders & Fulfillment` → `To Ship` → `HOLD SHIPMENT` or `WORKSHOP SEAT TRANSFER` banner → `Mark Resolved` or `Decline Request` | Confirms inline, unlocks shipping, cancels scheduled gift cards on resolved cancellations, and sends an automated buyer status email (supports optional resolution notes up to 500 characters) |
+| **Review or resolve an order claim** | `Orders & Fulfillment` → `To Ship` or `All Orders` → `Order Claim` → optional `Resolution note` → `Under Review`, `Approve`, `Resolve`, or `Decline` | Shows claimed line items and exchange replacement-variant picks, confirms inline, updates the status pill, and emails the shopper (gift-recipient claims send no buyer email) |
+| **Manage Subscribe & Save 10% products** | Automatic on in-stock, non-coming-soon products in `salves`, `soaks`, `body`, and `ritual` (excludes gift cards, custom boxes, and bundles) | Offers 30-, 60-, and 90-day cadences and mixed-cart checkout; customers change cadence, skip shipments, or open the Stripe Billing Portal on `/orders.html` |
+| **Tag product allergens for shopper warnings** | `Products` → Click product → `Allergens & exclusions` | Powers persistent shopper allergen exclusions across the Shop, Quiz, and Product Pages, showing a PDP warning banner when a product matches saved sensitivities |
 | **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
 | **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |

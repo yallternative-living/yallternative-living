@@ -29,6 +29,7 @@ const { createStaticServer: createSiteServer, listenLoopback } = require("./serv
 const {
   enableLocalOnlyRequestInterception,
   waitForAnimationFrames,
+  waitForCartDrawerOpen: waitForSharedCartDrawerOpen,
   waitForCondition,
   waitForDialogClose,
   waitForFontsReady,
@@ -63,23 +64,11 @@ function check(desc, ok, extra = "") {
 }
 
 async function waitForCartDrawerOpen(page, timeout = 5000) {
-  await waitForCondition(
-    page,
-    () => {
-      const drawer = document.getElementById("yl-cart-drawer");
-      if (!drawer) return false;
-      let open;
-      try {
-        open = drawer.matches(":popover-open");
-      } catch {
-        open = false;
-      }
-      if (drawer.getAttribute("data-open") === "true") open = true;
-      return open && Boolean(drawer.querySelector(".yl-cart-checkout"));
-    },
-    { timeout, message: "Cart drawer did not open" }
-  );
-  await waitForAnimationFrames(page, 2);
+  await waitForSharedCartDrawerOpen(page, {
+    readySelector: ".yl-cart-checkout",
+    timeout,
+    message: "Cart drawer did not open"
+  });
 }
 
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));

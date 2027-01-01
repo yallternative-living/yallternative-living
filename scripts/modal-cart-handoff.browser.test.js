@@ -17,6 +17,10 @@ const {
   measureHorizontalOverflow,
   inspectTouchControls
 } = require("./lib/mobile-viewport.js");
+const {
+  waitForCartDrawerOpen: waitForDrawerOpen,
+  waitForCartDrawerClosed: waitForDrawerClosed
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SCREENSHOT_DIR = process.env.YL_SCREENSHOT_DIR || "";
@@ -38,41 +42,6 @@ function check(name, ok, detail) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-/* The cart drawer enters and leaves with a 320ms `translate` transition
-   (cart.css). `:popover-open` flips at showPopover()/hidePopover() at the
-   START of the slide, so a fixed 250ms sleep can click `.yl-cart-close` while
-   it is still clipped off the right edge of the viewport under CI load. Wait
-   for the drawer geometry to settle instead of racing a clock. */
-async function waitForDrawerOpen(page) {
-  await page.waitForFunction(
-    () => {
-      const d = document.getElementById("yl-cart-drawer");
-      if (!d) return false;
-      const open = d.matches(":popover-open") || d.getAttribute("data-open") === "true";
-      const r = d.getBoundingClientRect();
-      return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
-    },
-    { timeout: 5000, polling: "raf" }
-  );
-}
-
-async function waitForDrawerClosed(page) {
-  await page.waitForFunction(
-    () => {
-      const d = document.getElementById("yl-cart-drawer");
-      if (!d) return true;
-      if (d.matches(":popover-open") || d.getAttribute("data-open") === "true") return false;
-      const r = d.getBoundingClientRect();
-      return (
-        window.getComputedStyle(d).display === "none" ||
-        r.width === 0 ||
-        r.left >= document.documentElement.clientWidth - 0.5
-      );
-    },
-    { timeout: 3000, polling: "raf" }
-  );
-}
 
 async function openPage(browser, baseUrl, route, opts = {}) {
   const context = await browser.createBrowserContext();
