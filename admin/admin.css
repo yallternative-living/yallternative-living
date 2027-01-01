@@ -2663,6 +2663,15 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     min-height: 56px;
   }
 
+  /* At the 768px desktop-toolbar breakpoint, 44px touch targets on the left/right
+     button clusters push Sveltia's non-shrinking 50% search bar 4px past 768px.
+     Allow the Global toolbar search bar to shrink so Show Account Menu renders
+     unclipped (scrollWidth <= clientWidth) while every button stays >= 44x44px. */
+  .app-shell [role="toolbar"][aria-label="Global"] .search-bar {
+    flex-shrink: 1 !important;
+    min-width: 180px !important;
+  }
+
   .app-shell [role="toolbar"] button {
     min-width: 44px !important;
     min-height: 44px !important;
@@ -2844,6 +2853,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   /* Secondary field, list header/footer, image, and date action buttons */
+  .app-shell header .header-actions button,
+  .app-shell button[aria-label="Show Notifications"],
   .app-shell button[aria-label="Show Field Options"],
   .app-shell button[aria-label="Replace Image"],
   .app-shell button[aria-label="Remove Image"],

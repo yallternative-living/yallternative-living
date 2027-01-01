@@ -1207,10 +1207,21 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport, log = cons
         '.app-shell [role="toolbar"][aria-label="Global"]'
       );
       const globalToolbarHeight = globalToolbar ? globalToolbar.getBoundingClientRect().height : 0;
+      const notificationsBtn = document.querySelector(
+        '.app-shell button[aria-label="Show Notifications"]'
+      );
+      const notificationsRect = notificationsBtn ? notificationsBtn.getBoundingClientRect() : null;
       return {
         inputs,
         navBtns,
         globalToolbarHeight,
+        notificationsBtn: notificationsRect
+          ? {
+              width: notificationsRect.width,
+              height: notificationsRect.height,
+              right: notificationsRect.right
+            }
+          : null,
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth
       };
@@ -1229,6 +1240,16 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport, log = cons
     if (collectionsAudit.navBtns.some((b) => b.width < 43.5 || b.height < 43.5)) {
       throw new Error(
         `[${label}] Global toolbar buttons below 44x44px on #/collections: ${JSON.stringify(collectionsAudit.navBtns)}`
+      );
+    }
+    if (
+      !collectionsAudit.notificationsBtn ||
+      collectionsAudit.notificationsBtn.width < 43.5 ||
+      collectionsAudit.notificationsBtn.height < 43.5 ||
+      collectionsAudit.notificationsBtn.right > collectionsAudit.innerWidth + 0.5
+    ) {
+      throw new Error(
+        `[${label}] Show Notifications button below 44x44px or clipped on #/collections: ${JSON.stringify(collectionsAudit.notificationsBtn)}`
       );
     }
     if (collectionsAudit.globalToolbarHeight < 55 || collectionsAudit.globalToolbarHeight > 58) {
@@ -1657,6 +1678,30 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, opti
       const fineMatched = window.matchMedia("(pointer: fine)").matches;
       const anyCoarseMatched = window.matchMedia("(any-pointer: coarse)").matches;
 
+      const globalToolbar = document.querySelector(
+        '.app-shell [role="toolbar"][aria-label="Global"]'
+      );
+      const globalToolbarButtons = globalToolbar
+        ? Array.from(globalToolbar.querySelectorAll("button"))
+            .filter((el) => {
+              const r = el.getBoundingClientRect();
+              return r.width > 0 && r.height > 0;
+            })
+            .map((el) => {
+              const r = el.getBoundingClientRect();
+              return {
+                label: el.getAttribute("aria-label") || (el.textContent || "").trim(),
+                width: r.width,
+                height: r.height,
+                right: r.right
+              };
+            })
+        : [];
+      const accountMenuBtn = globalToolbar
+        ? globalToolbar.querySelector('button[aria-label="Show Account Menu"]')
+        : null;
+      const accountMenuRect = accountMenuBtn ? accountMenuBtn.getBoundingClientRect() : null;
+
       probeBtn.remove();
       validationBanner.hidden = prevBannerHidden;
       publishControl.hidden = prevPublishHidden;
@@ -1664,6 +1709,7 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, opti
 
       return {
         missing: false,
+        innerWidth: window.innerWidth,
         coarseMatched,
         fineMatched,
         anyCoarseMatched,
@@ -1680,12 +1726,53 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, opti
           bottom: helpRect.bottom
         },
         publish: { width: publishRect.width, height: publishRect.height },
-        dismiss: { width: dismissRect.width, height: dismissRect.height }
+        dismiss: { width: dismissRect.width, height: dismissRect.height },
+        globalToolbar: globalToolbar
+          ? {
+              clientWidth: globalToolbar.clientWidth,
+              scrollWidth: globalToolbar.scrollWidth,
+              height: globalToolbar.getBoundingClientRect().height,
+              buttons: globalToolbarButtons,
+              accountMenu: accountMenuRect
+                ? {
+                    width: accountMenuRect.width,
+                    height: accountMenuRect.height,
+                    right: accountMenuRect.right
+                  }
+                : null
+            }
+          : null
       };
     });
 
     if (homeAudit.missing) {
       throw new Error(`[${label}] Missing overlay elements on #/collections`);
+    }
+    if (!homeAudit.globalToolbar) {
+      throw new Error(`[${label}] Missing Global toolbar on #/collections`);
+    }
+    if (homeAudit.globalToolbar.scrollWidth > homeAudit.globalToolbar.clientWidth) {
+      throw new Error(
+        `[${label}] Global toolbar overflows horizontally on #/collections: scrollWidth=${homeAudit.globalToolbar.scrollWidth} > clientWidth=${homeAudit.globalToolbar.clientWidth}`
+      );
+    }
+    if (homeAudit.globalToolbar.height < 55 || homeAudit.globalToolbar.height > 58) {
+      throw new Error(
+        `[${label}] Global toolbar height must remain 56px, got ${homeAudit.globalToolbar.height}px`
+      );
+    }
+    if (homeAudit.globalToolbar.buttons.some((b) => b.width < 43.5 || b.height < 43.5)) {
+      throw new Error(
+        `[${label}] Global toolbar buttons below 44x44px on #/collections: ${JSON.stringify(homeAudit.globalToolbar.buttons)}`
+      );
+    }
+    if (
+      !homeAudit.globalToolbar.accountMenu ||
+      homeAudit.globalToolbar.accountMenu.right > homeAudit.innerWidth + 0.5
+    ) {
+      throw new Error(
+        `[${label}] Show Account Menu button missing or clipped on #/collections: ${JSON.stringify(homeAudit.globalToolbar.accountMenu)}`
+      );
     }
     if (isHybrid) {
       if (!homeAudit.fineMatched || homeAudit.coarseMatched || !homeAudit.anyCoarseMatched) {

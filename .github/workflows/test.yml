@@ -296,12 +296,67 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Cache Playwright engines
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
             playwright-${{ runner.os }}-${{ runner.arch }}-
-      - run: npx playwright install --with-deps chromium firefox webkit
+      # Skip `playwright install` on an exact cache hit when all three browser
+      # executables are present, and run `install-deps` only for engines whose
+      # `ldd` check fails or reports missing shared libraries.
+      - name: Install Playwright engines
+        env:
+          CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          resolve_bins() {
+            CHROMIUM_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')"
+            FIREFOX_BIN="$(node -e 'console.log(require("playwright").firefox.executablePath())')"
+            WEBKIT_BIN="$(node -e 'console.log(require("playwright").webkit.executablePath())')"
+          }
+          resolve_bins
+          if [ "$CACHE_HIT" != "true" ] || [ -z "$CHROMIUM_BIN" ] || [ ! -x "$CHROMIUM_BIN" ] || [ -z "$FIREFOX_BIN" ] || [ ! -x "$FIREFOX_BIN" ] || [ -z "$WEBKIT_BIN" ] || [ ! -x "$WEBKIT_BIN" ]; then
+            npx playwright install chromium firefox webkit
+            resolve_bins
+          fi
+          missing_deps=()
+          if ! ldd_out="$(LC_ALL=C ldd "$CHROMIUM_BIN" 2>&1)" || printf '%s\n' "$ldd_out" | grep -q 'not found'; then
+            missing_deps+=("chromium")
+          fi
+          firefox_dir="$(dirname "$FIREFOX_BIN")"
+          firefox_needs_deps=0
+          if ! ldd_out="$(LC_ALL=C ldd "$FIREFOX_BIN" 2>&1)" || printf '%s\n' "$ldd_out" | grep -q 'not found'; then
+            firefox_needs_deps=1
+          elif [ -f "$firefox_dir/libxul.so" ]; then
+            if ! ldd_out="$(LD_LIBRARY_PATH="$firefox_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LC_ALL=C ldd "$firefox_dir/libxul.so" 2>&1)" || printf '%s\n' "$ldd_out" | grep -q 'not found'; then
+              firefox_needs_deps=1
+            fi
+          fi
+          if [ "$firefox_needs_deps" -eq 1 ]; then
+            missing_deps+=("firefox")
+          fi
+          # webkit.executablePath() returns the pw_run.sh wrapper script, and
+          # minibrowser-*/MiniBrowser are wrapper scripts that set LD_LIBRARY_PATH;
+          # inspect the actual ELF MiniBrowser binaries instead.
+          webkit_dir="$(dirname "$WEBKIT_BIN")"
+          webkit_bins_found=0
+          webkit_needs_deps=0
+          for webkit_sub in "$webkit_dir"/minibrowser-*; do
+            webkit_elf="$webkit_sub/bin/MiniBrowser"
+            if [ -x "$webkit_elf" ]; then
+              webkit_bins_found=1
+              if ! ldd_out="$(LD_LIBRARY_PATH="$webkit_sub/lib:$webkit_sub/sys/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" LC_ALL=C ldd "$webkit_elf" 2>&1)" || printf '%s\n' "$ldd_out" | grep -q 'not found'; then
+                webkit_needs_deps=1
+                break
+              fi
+            fi
+          done
+          if [ "$webkit_bins_found" -eq 0 ] || [ "$webkit_needs_deps" -eq 1 ]; then
+            missing_deps+=("webkit")
+          fi
+          if [ "${#missing_deps[@]}" -gt 0 ]; then
+            npx playwright install-deps "${missing_deps[@]}"
+          fi
       - run: npm run test:cross-browser
 
   # One check for the whole browser gate. It runs even when a job above

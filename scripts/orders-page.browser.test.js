@@ -156,7 +156,8 @@ async function pageWith(browser, base, scenario) {
     giftCardUpdates: [],
     orderStatus: [],
     loyaltyRedeem: [],
-    loyaltyBalance: []
+    loyaltyBalance: [],
+    receiptTotals: []
   };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
@@ -343,6 +344,36 @@ async function pageWith(browser, base, scenario) {
               body: req.postData() || ""
             })
           : scenario.loyaltyBalance || { status: 404, body: { error: "Not mocked" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/receipt-totals") {
+      const postBody = req.postData() || "";
+      seen.receiptTotals.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: postBody
+      });
+      const answer =
+        typeof scenario.receiptTotals === "function"
+          ? scenario.receiptTotals({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: postBody
+            })
+          : scenario.receiptTotals || {
+              status: 200,
+              body: {
+                ok: true,
+                cached: false,
+                amountSubtotalCents: 4000,
+                amountDiscountCents: 0,
+                discountCode: null,
+                giftCardAppliedCents: 0,
+                amountShippingCents: 500,
+                amountTaxCents: 0,
+                amountTotalCents: 4500
+              }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
@@ -5364,6 +5395,195 @@ async function main() {
       mobileFlow.pageErrors.join(" | ")
     );
     await mobileFlow.context.close();
+
+    /* ------------------------------------------------------------ 22 */
+    console.log(
+      "\nScenario 22: legacy receipt totals backfill (load button retry + print-time ensureBeforePrint)"
+    );
+    const LEGACY_TOTALS_SESSION = "v1.legacy-totals-session.sig";
+    const LEGACY_TOTALS_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_test_legacy_click_01",
+          placedAt: 1759000000,
+          amountSubtotalCents: null,
+          amountTotalCents: 4700,
+          currency: "usd",
+          status: "delivered",
+          delivery: "ship",
+          trackingUrl: "",
+          items: [
+            {
+              name: "Legacy Tallow Balm (4 oz)",
+              quantity: 2,
+              unitCents: 2300,
+              productId: "legacy-balm",
+              variant: "",
+              kind: "product",
+              reorderable: false
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_legacy_print_02",
+          placedAt: 1758500000,
+          amountSubtotalCents: null,
+          amountTotalCents: 3600,
+          currency: "usd",
+          status: "shipped",
+          delivery: "ship",
+          trackingUrl: "",
+          items: [
+            {
+              name: "Legacy Herbal Salve (2 oz)",
+              quantity: 1,
+              unitCents: 3000,
+              productId: "legacy-salve",
+              variant: "",
+              kind: "product",
+              reorderable: false
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 0, threshold: 100, rewardCents: 500, pointsToReward: 100 },
+      claims: [],
+      sessionToken: LEGACY_TOTALS_SESSION
+    };
+
+    let clickTotalsAttempts = 0;
+    const legacyPage = await pageWith(browser, base, {
+      list: { status: 200, body: LEGACY_TOTALS_ORDERS },
+      receiptTotals: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        if (parsed.sessionId === "cs_test_legacy_click_01") {
+          clickTotalsAttempts += 1;
+          if (clickTotalsAttempts === 1) {
+            return {
+              status: 503,
+              body: { error: "Could not load itemized receipt totals right now." }
+            };
+          }
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              cached: false,
+              sessionId: "cs_test_legacy_click_01",
+              amountSubtotalCents: 4600,
+              amountDiscountCents: 500,
+              discountCode: "SPRING5",
+              giftCardAppliedCents: 0,
+              amountShippingCents: 400,
+              amountTaxCents: 200,
+              amountTotalCents: 4700
+            }
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            cached: false,
+            sessionId: "cs_test_legacy_print_02",
+            amountSubtotalCents: 3000,
+            amountDiscountCents: 0,
+            discountCode: null,
+            giftCardAppliedCents: 0,
+            amountShippingCents: 600,
+            amountTaxCents: 0,
+            amountTotalCents: 3600
+          }
+        };
+      }
+    });
+    await legacyPage.page.evaluateOnNewDocument(() => {
+      window.__printEvents = [];
+      window.print = () => {
+        const active = document.querySelector(".orders-card[data-print-active]");
+        const dl = active ? active.querySelector("dl.orders-totals") : null;
+        window.__printEvents.push({
+          hasTotalsDl: Boolean(dl),
+          totalsText: dl ? dl.textContent.replace(/\s+/g, " ").trim() : ""
+        });
+      };
+    });
+    await legacyPage.page.goto(`${base}/orders.html?token=v1.legacy-totals-link.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(
+      legacyPage.page,
+      () => document.querySelectorAll(".orders-card .orders-totals-load-btn").length === 2
+    );
+
+    // 1) First click fails (503) -> button restores enabled state and label
+    await legacyPage.page.click(".orders-card:nth-child(1) .orders-totals-load-btn");
+    const afterFailState = await waitFor(legacyPage.page, () => {
+      const btn = document.querySelector(".orders-card:nth-child(1) .orders-totals-load-btn");
+      if (!btn || btn.disabled) return null;
+      return {
+        disabled: btn.disabled,
+        label: btn.textContent.trim(),
+        hasDl: Boolean(document.querySelector(".orders-card:nth-child(1) dl.orders-totals"))
+      };
+    });
+    check(
+      "failed /api/orders/receipt-totals restores orders-totals-load-btn without rendering <dl>",
+      Boolean(afterFailState) &&
+        afterFailState.disabled === false &&
+        /Show itemized breakdown/i.test(afterFailState.label) &&
+        afterFailState.hasDl === false &&
+        legacyPage.seen.receiptTotals.length === 1,
+      JSON.stringify({ afterFailState, seen: legacyPage.seen.receiptTotals })
+    );
+
+    // 2) Retry click succeeds (200) -> renders <dl class="orders-totals"> with Bearer POST payload
+    await legacyPage.page.click(".orders-card:nth-child(1) .orders-totals-load-btn");
+    const afterRetryDl = await waitFor(legacyPage.page, () => {
+      const dl = document.querySelector(".orders-card:nth-child(1) dl.orders-totals");
+      return dl ? dl.textContent.replace(/\s+/g, " ").trim() : null;
+    });
+    check(
+      "retry click on orders-totals-load-btn sends Bearer POST and renders <dl class='orders-totals'>",
+      Boolean(afterRetryDl) &&
+        /Subtotal.*\$46\.00/.test(afterRetryDl) &&
+        /Discount \(SPRING5\).*-\$5\.00/.test(afterRetryDl) &&
+        /Shipping.*\$4\.00/.test(afterRetryDl) &&
+        /Tax.*\$2\.00/.test(afterRetryDl) &&
+        /Total paid.*\$47\.00/.test(afterRetryDl) &&
+        legacyPage.seen.receiptTotals.length === 2 &&
+        legacyPage.seen.receiptTotals[1].method === "POST" &&
+        legacyPage.seen.receiptTotals[1].auth === `Bearer ${LEGACY_TOTALS_SESSION}` &&
+        JSON.parse(legacyPage.seen.receiptTotals[1].body).sessionId === "cs_test_legacy_click_01",
+      JSON.stringify({ afterRetryDl, seen: legacyPage.seen.receiptTotals })
+    );
+
+    // 3) Clicking orders-print-btn on second legacy order triggers ensureBeforePrint before printing
+    await legacyPage.page.click(".orders-card:nth-child(2) .orders-print-btn");
+    const printResult = await waitFor(legacyPage.page, () =>
+      window.__printEvents.length >= 1 ? window.__printEvents[0] : null
+    );
+    check(
+      "clicking orders-print-btn on legacy order loads totals via ensureBeforePrint before window.print()",
+      Boolean(printResult) &&
+        printResult.hasTotalsDl === true &&
+        /Subtotal.*\$30\.00/.test(printResult.totalsText) &&
+        /Shipping.*\$6\.00/.test(printResult.totalsText) &&
+        /Total paid.*\$36\.00/.test(printResult.totalsText) &&
+        legacyPage.seen.receiptTotals.length === 3 &&
+        legacyPage.seen.receiptTotals[2].auth === `Bearer ${LEGACY_TOTALS_SESSION}` &&
+        JSON.parse(legacyPage.seen.receiptTotals[2].body).sessionId === "cs_test_legacy_print_02",
+      JSON.stringify({ printResult, seen: legacyPage.seen.receiptTotals })
+    );
+    if (process.env.SAVE_SCREENSHOTS === "1") {
+      await legacyPage.page.screenshot({ path: "/tmp/orders-receipt-totals-backfill.png" });
+    }
+    check(
+      "no uncaught page errors during legacy receipt totals backfill scenario",
+      legacyPage.pageErrors.length === 0,
+      legacyPage.pageErrors.join(" | ")
+    );
+    await legacyPage.context.close();
   } finally {
     await browser.close();
     server.close();
