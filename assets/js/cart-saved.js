@@ -7,162 +7,194 @@
 ((root) => {
   "use strict";
 
-  var isArr = Array.isArray;
-  var isFn = (v) => typeof v === "function";
-  var isStr = (v) => typeof v === "string";
-  var isNum = (v) => typeof v === "number";
+  var K = "yl-wishlist",
+    norm = (x) =>
+      typeof x === "string"
+        ? [x.trim(), ""]
+        : [x?.id?.trim?.() || "", x?.variantLabel?.trim?.() || ""];
 
-  var wishNorm = (x) => [
-    isStr(x) ? x.trim() : isStr(x?.id) ? x.id.trim() : "",
-    isStr(x?.variantLabel) ? x.variantLabel.trim() : ""
-  ];
-
-  var wishRead = (win) => {
-    var raw = win?.YL_WISHLIST?.getWishlist?.();
-    if (isArr(raw)) return raw;
+  var wishRead = (w) => {
+    var r = w?.YL_WISHLIST?.getWishlist?.();
+    if (Array.isArray(r)) return r;
     try {
-      raw = JSON.parse(win?.localStorage?.getItem?.("yl-wishlist") || "[]");
-      return isArr(raw) ? raw : [];
+      return Array.isArray((r = JSON.parse(w?.localStorage?.getItem?.(K) || "[]"))) ? r : [];
     } catch {
       return [];
     }
   };
 
+  var wishMut = (w, id, oldV, newV) => {
+    var wl = w?.YL_WISHLIST;
+    if (wl?.remove) {
+      wl.remove(id, oldV);
+      if (newV != null) wl.add?.(id, newV);
+      return;
+    }
+    var s = {},
+      out = [];
+    wishRead(w).forEach((x) => {
+      var [a, b] = norm(x);
+      if (a === id && b === oldV) {
+        if (newV == null) return;
+        b = newV;
+      }
+      if (a && !s[a + "\0" + b]) s[a + "\0" + b] = out.push({ id: a, variantLabel: b });
+    });
+    try {
+      w?.localStorage?.setItem?.(K, JSON.stringify(out));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  var canFit = (h, l) => {
+    var r = h.ctx.roomFor?.(h.state.items, l, l.maxQty, h.ctx.getCatalog?.());
+    return (
+      r == null ||
+      r > h.state.items.reduce((s, i) => s + (h.lineKey(i) === h.lineKey(l) ? +i.qty || 0 : 0), 0)
+    );
+  };
+
   var readSaved = (h) => {
-    var pMap = h.getCartProductMap();
-    var seen = {};
-    var out = [];
+    var pMap = h.getCartProductMap(),
+      seen = {},
+      out = [],
+      c = h.ctx;
     wishRead(h.root).forEach((it) => {
-      var [id, v] = wishNorm(it);
-      if (!id || seen[id + "\0" + v]) return;
-      seen[id + "\0" + v] = 1;
+      var [id, v] = norm(it),
+        k = id + "\0" + v;
+      if (!id || seen[k]) return;
+      seen[k] = 1;
       var p = pMap.get(id);
       if (!p) return;
-      var opts = isArr(p.variants?.options) && p.variants.options.length ? p.variants.options : 0;
-      var opt = opts
-        ? (v && opts.find((o) => o?.label === v)) || h.pickUpsellOpt(h.upsellOpts(p), "") || opts[0]
-        : null;
-      var counted = h.ctx.optionCounted(p);
-      var stock = opt && counted ? opt.stock : p.stock;
-      var soldOut =
-        p.inStock === false ||
-        p.comingSoon === true ||
-        (opt && h.ctx.isOptionSoldOut(opt)) ||
-        (isNum(stock) && stock <= 0 && (!opts || counted));
-      var line = h.ctx.makeCartLine({
-        id,
-        name: p.name,
-        price: p.price,
-        image: p.image,
-        category: p.category,
-        variantName: (opt && p.variants?.name) || "",
-        variantLabel: opt?.label || "",
-        variantDelta: opt?.priceDelta,
-        maxQty: isNum(stock) && stock > 0 ? stock : null
-      });
-      var room = isFn(h.ctx.roomFor)
-        ? h.ctx.roomFor(h.state.items, line, line.maxQty, h.ctx.getCatalog?.())
-        : null;
-      var curQty = (h.state.items || []).reduce(
-        (sum, it) => (h.lineKey(it) === h.lineKey(line) ? sum + (Number(it.qty) || 0) : sum),
-        0
-      );
-      out.push({
-        id,
-        v,
-        p,
-        opt,
-        line,
-        soldOut,
-        canAdd: !soldOut && (room == null ? true : room > curQty)
-      });
+      var o = p.variants?.options,
+        av = h.upsellOpts(p),
+        opt = o?.length
+          ? (v && o.find((x) => x?.label === v)) || h.pickUpsellOpt(av) || o[0]
+          : null,
+        cnt = c.optionCounted(p),
+        stk = opt && cnt ? opt.stock : p.stock,
+        pOos = p.inStock === false || p.comingSoon,
+        s = pOos || (opt && c.isOptionSoldOut(opt)) || (stk != null && stk <= 0 && (!o || cnt)),
+        l = c.makeCartLine({
+          ...p,
+          variantName: opt ? p.variants.name : "",
+          variantLabel: opt?.label || "",
+          variantDelta: opt?.priceDelta,
+          maxQty: stk > 0 ? stk : null
+        });
+      out.push([id, v, p, o, opt, l, s, s && !pOos && av?.length, !s && canFit(h, l)]);
     });
     return out;
   };
 
-  var dropSaved = (win, id, v) => {
-    if (isFn(win?.YL_WISHLIST?.remove)) return win.YL_WISHLIST.remove(id, v);
-    try {
-      win?.localStorage?.setItem?.(
-        "yl-wishlist",
-        JSON.stringify(
-          wishRead(win).filter((x) => {
-            var [xi, xv] = wishNorm(x);
-            return xi !== id || xv !== v;
-          })
-        )
-      );
-    } catch {
-      /* ignore storage errors */
-    }
-  };
-
   function savedForLaterHTML(isEmpty, h) {
-    if (!h) return "";
-    var saved = readSaved(h);
-    if (!saved.length) return "";
-    var open = typeof h.state.savedOpen === "boolean" ? h.state.savedOpen : !!isEmpty;
-    var esc = h.escapeHtml;
-    var rows = saved
-      .map((s) => {
-        var vLbl = s.opt?.label || s.v;
-        var attrs = ` data-id="${esc(s.id)}" data-variant="${esc(s.v)}"`;
-        var nm = esc(s.p.name);
-        var lbl = s.soldOut
-          ? h.tr("shop.soldOut", "Sold out")
-          : s.canAdd
-            ? h.tr("cart.moveToBag", "Move to bag")
-            : h.tr("cart.maxInBag", "Max in bag");
-        return (
-          `<div class="yl-cart-saved-item">` +
-          (s.p.image
-            ? `<img class="yl-cart-saved-img" src="${esc(h.rootRelativeImage(s.p.image))}" alt="" width="40" height="40" loading="lazy">`
-            : "") +
-          `<div class="yl-cart-saved-info"><span class="yl-cart-saved-name">${nm}</span>` +
-          `<span class="yl-cart-saved-meta">${vLbl ? esc(vLbl) + " · " : ""}${esc(h.money(h.upsellPrice(s.p, s.opt)))}</span>` +
-          `<div class="yl-cart-saved-actions">` +
-          `<button type="button" class="btn btn-outline btn-sm yl-cart-saved-move" data-cart-action="move-saved"${attrs} aria-label="Move ${nm} to bag"${s.canAdd ? "" : " disabled"}>${esc(lbl)}</button>` +
-          `<button type="button" class="yl-cart-save-btn yl-cart-saved-remove" data-cart-action="remove-saved"${attrs} aria-label="Remove ${nm} from saved items">${esc(h.tr("cart.remove", "Remove"))}</button>` +
-          `</div></div></div>`
-        );
-      })
-      .join("");
+    var saved = h && readSaved(h);
+    if (!saved?.length) return "";
+    var e = h.escapeHtml,
+      t = h.tr,
+      btn = (cls, act, ex, txt) =>
+        `<button type="button" class="${cls}" data-cart-action="${act}-saved"${ex}>${txt}</button>`,
+      rows = saved
+        .map(([i, v, p, o, c, , s, a, k]) => {
+          var vLbl = c?.label || v,
+            at = ` data-id="${e(i)}" data-variant="${e(v)}"`,
+            nm = e(p.name),
+            lbl = s
+              ? t("shop.soldOut", "Sold out")
+              : k
+                ? t("cart.moveToBag", "Move to bag")
+                : t("cart.maxInBag", "Max in bag"),
+            vn = p.variants?.name || "Option",
+            m = o?.length > 1 && vn !== "Amount";
+          return (
+            `<div class="yl-cart-saved-item">` +
+            (p.image
+              ? `<img class="yl-cart-saved-img" src="${e(h.rootRelativeImage(p.image))}" alt="" width="40" height="40" loading="lazy">`
+              : "") +
+            `<div class="yl-cart-saved-info"><a class="yl-cart-saved-name" href="/products/${e(i)}.html">${nm}</a>` +
+            `<span class="yl-cart-saved-meta">${!m && vLbl ? e(vLbl) + " · " : ""}${h.money(h.upsellPrice(p, c))}</span>` +
+            (m
+              ? `<span class="yl-select-wrap"><select class="yl-cart-variant-select" data-cart-action="saved-variant"${at} aria-label="${e(vn)} for ${nm}">${h.fallbackOpts(o, vLbl)}</select></span>` +
+                (a
+                  ? `<span class="yl-cart-saved-oos">Sold out. Pick an in-stock option.</span>`
+                  : "")
+              : "") +
+            `<div class="yl-cart-saved-actions">` +
+            btn(
+              "btn btn-outline btn-sm yl-cart-saved-move",
+              "move",
+              `${at} aria-label="Move ${nm} to bag"${k ? "" : " disabled"}`,
+              lbl
+            ) +
+            btn(
+              "yl-cart-save-btn yl-cart-saved-remove",
+              "remove",
+              `${at} aria-label="Remove ${nm} from saved items"`,
+              t("cart.remove", "Remove")
+            ) +
+            `</div></div></div>`
+          );
+        })
+        .join("");
     return h.optToggle(
       " yl-cart-saved-wrap",
-      open,
+      h.state.savedOpen ?? !!isEmpty,
       "yl-cart-saved-panel",
-      h.tr("cart.savedForLater", "Saved for later"),
+      t("cart.savedForLater", "Saved for later"),
       "",
-      String(saved.length),
-      rows,
+      saved.length + "",
+      (saved.some((x) => x[8])
+        ? btn("btn btn-outline btn-sm", "move-all", "", "Move all to bag")
+        : "") + rows,
       ' data-cart-action="toggle-saved"'
     );
   }
 
   function actSaved(id, v, move, h) {
     if (!h) return;
-    var saved = readSaved(h);
-    var idx = saved.findIndex((s) => s.id === id && s.v === v);
-    var item = saved[idx];
-    if (move && (!item || !item.canAdd)) return;
-    if (move) h.state.items = h.ctx.addToList(h.state.items, item.line);
-    dropSaved(h.root, id, v);
-    if (move) h.save();
+    var w = h.root,
+      c = h.ctx,
+      d = h.drawer,
+      fq = h.focusQuietly,
+      saved = readSaved(h),
+      nv = move?.v,
+      all = move === "all",
+      idx = all ? -1 : saved.findIndex((x) => x[0] === id && x[1] === v),
+      item = saved[idx],
+      fk = "",
+      m = 0,
+      sk = 0;
+    if (nv) {
+      if (!id) return;
+      wishMut(w, id, v, nv);
+    } else if (move) {
+      (all ? saved : item ? [item] : []).forEach((s) => {
+        if (!s[6] && canFit(h, s[5])) {
+          h.state.items = c.addToList(h.state.items, s[5]);
+          wishMut(w, s[0], s[1]);
+          m++;
+          fk = fk || h.lineKey(s[5]);
+        } else sk++;
+      });
+      if (!m) return;
+      h.save();
+    } else wishMut(w, id, v);
     h.render();
-    if (move) {
-      h.ctx.announceAdded(item.p.name);
-      h.ctx.applyPendingPromo();
-    } else if (item) {
-      h.announce("Removed " + item.p.name + " from saved items.");
+    if (nv) {
+      if (item) h.announce(`${item[2].name} updated to ${nv}.`);
+      return fq(d.querySelector(`select[data-id="${id}"]`));
     }
-    var sel = move ? ".yl-cart-saved-move" : ".yl-cart-saved-remove,.yl-cart-saved-move";
-    var btns = h.drawer.querySelectorAll(sel);
-    h.focusQuietly(
-      btns[idx] ||
-        (move ? h.lineControl(h.lineKey(item.line), "inc") : btns[btns.length - 1]) ||
-        h.drawer.querySelector(
-          '[data-cart-action="toggle-saved"],.yl-cart-empty-cta,.yl-cart-close'
-        )
+    if (move) c.applyPendingPromo();
+    if (all) h.announce(`Moved ${m} to bag${sk ? ` (${sk} sold out skipped)` : ""}.`);
+    else if (move) c.announceAdded(item[2].name);
+    else if (item) h.announce(`Removed ${item[2].name} from saved items.`);
+    var btns = d.querySelectorAll(".yl-cart-saved-actions button");
+    fq(
+      (!all && btns[idx]) ||
+        (fk && h.lineControl(fk, "inc")) ||
+        (!move && btns[btns.length - 1]) ||
+        d.querySelector('[data-cart-action="toggle-saved"],.yl-cart-empty-cta,.yl-cart-close')
     );
   }
 

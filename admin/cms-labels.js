@@ -3510,10 +3510,6 @@
     return analysis ? analysis.message : "";
   }
 
-  function inspectProductClaimInputs(root, hash) {
-    return inspectEditorClaimInputs(root, hash);
-  }
-
   function setClaimsBannerSeverity(banner, isBlocking) {
     if (!banner) return;
     if (banner.classList) {
@@ -5833,7 +5829,6 @@
       inspectProductVariantInputs: inspectProductVariantInputs,
       findClaimTermsInText: findClaimTermsInText,
       inspectEditorClaimInputs: inspectEditorClaimInputs,
-      inspectProductClaimInputs: inspectProductClaimInputs,
       syncClaimsWarningBanner: syncClaimsWarningBanner,
       scheduleClaimsWarningBanner: scheduleClaimsWarningBanner,
       isNonCopyControl: isNonCopyControl,

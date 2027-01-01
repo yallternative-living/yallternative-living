@@ -506,7 +506,7 @@ Good to know:
 3. Enter the customer's name, star rating (1–5), review text, and select the product from the dropdown.
 4. Check **Feature on homepage?** to showcase their review in the homepage testimonial carousel.
 5. Optionally write a short on-brand response in **Reply from Savanna** (shown directly under the review) and attach up to 3 approved snapshots under **Customer photos** (shown as clickable thumbnails on the review card).
-6. Optionally fill in **Purchased variant** to note the size, scent, or blend they bought (shown as a tag on the review card) and **Seed helpful count** to set a starting number of helpful votes.
+6. Optionally fill in **Purchased variant** to note the size, scent, or blend they bought (shown as a tag on the review card), select **Skin type** (`Dry`, `Normal`, `Sensitive`, or `Oily/Combo`) and **Scent strength** (`Subtle`, `Balanced`, or `Bold`) if the reviewer shared them, and set **Seed helpful count** for a starting number of helpful votes.
 
 #### C. Journal / Blog (Journal)
 > **Off by default:** The **Journal** section is hidden from the sidebar until you turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`, save, and reload `/admin`. While it is off, the Journal page, posts, navigation link, and RSS feed stay hidden.
@@ -564,6 +564,17 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
      **Your Orders** (`/orders.html`), and `/order-status` and
      `/order-status.html` permanently redirect there; off hides the lookup form
      and shows the contact route instead.
+   - **Welcome 10% Off Offer (Pill & Banner Trigger)**. Surfaces the 10%
+     first-order newsletter discount in the top announcement bar and a
+     dismissible bottom-left floating pill (without auto-opening popups):
+     - **Show welcome offer triggers**: Switch off to hide both the announcement
+       bar button and the floating teaser pill (the footer signup form stays
+       active).
+     - **Floating pill label**: Short text shown on the bottom-left teaser pill
+       (defaults to `Get 10% Off`).
+     - **Announcement bar trigger label**: Short button text appended to the top
+       announcement bar (leave blank to hide only the banner button while
+       keeping the floating pill).
 
 #### F. Seasonal Hiatus & Shipping Delay Notice
 When traveling between pop-up markets, taking time off for the holidays, or experiencing weather shipping delays, you can display an announcement banner across the site and inside the shopping cart:
@@ -656,10 +667,11 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Set a market or workshop pickup cutoff** | `Markets & Pop-Ups` → `Upcoming pop-ups` or `Workshops & classes` → `Pickup cutoff (hours before start)` | Closes online pickup `0`–`168` hours before event start in Eastern Time (blank = 6 PM ET the evening before) |
 | **Copy upcoming markets for social** | `Orders & Fulfillment` → `Copy Market Post` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Copy Market Post`) | Copies upcoming markets and workshops as a ready-to-paste Instagram or Facebook post |
 | **Sell tickets to a workshop** | `Markets & Pop-Ups` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
-| **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |
+| **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" (optional `Skin type` & `Scent strength` tags) | Displays in homepage testimonials carousel and shows review tags on the card |
 | **Publish blog post** | Turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)` (off by default, then reload) → `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
+| **Update or pause welcome 10% off triggers** | `Site Settings` → `Switches & branding` → `Welcome 10% Off Offer (Pill & Banner Trigger)` | Toggle `Show welcome offer triggers` (footer signup stays active when off) or edit `Floating pill label` and `Announcement bar trigger label` (blank hides only the banner button) |
 | **Make a promo code** | `Orders & Fulfillment` → `Stripe Coupons` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Stripe Coupons`; in Stripe, create a Coupon then add a Promotion code — see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
 | **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |

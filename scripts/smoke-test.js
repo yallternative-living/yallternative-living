@@ -578,7 +578,11 @@ function section(title) {
       { file: "assets/data/site-reviews.json", keys: ["reviews"] },
       { file: "assets/data/content.json", keys: ["site", "home", "about", "contact", "shop"] },
       { file: "assets/data/quiz.json", keys: ["questions"] },
-      { file: "assets/data/social-feed.json", keys: ["posts"] }
+      { file: "assets/data/social-feed.json", keys: ["posts"] },
+      {
+        file: "assets/data/wholesale.json",
+        keys: ["marginTiers", "featuredProducts", "shippingTerms", "wholesaleEmail"]
+      }
     ];
     let jsonParsedCount = 0;
     canonicalFiles.forEach((spec) => {
