@@ -1,0 +1,228 @@
+/* Homepage-only category grid, vibe/scent pill bar, and Apothecary Matchmaker CTA banner (index.html). */
+
+.home-discovery {
+  padding: 72px 0;
+  border-bottom: 1px solid var(--hide);
+  container-type: inline-size;
+
+  @container (max-width: 640px) {
+    padding: 52px 0;
+  }
+}
+
+.home-discovery-head {
+  margin-bottom: 32px;
+  max-width: 640px;
+
+  & h2 {
+    margin: 8px 0 10px;
+    text-wrap: balance;
+  }
+
+  & p {
+    margin: 0;
+    color: var(--paper-dim);
+    font-size: 0.96rem;
+    line-height: 1.6;
+  }
+}
+
+.home-category-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+
+  @container (max-width: 960px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  @container (max-width: 460px) {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+}
+
+.home-category-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: var(--touch-target-min);
+  padding: 22px 20px;
+  border-radius: var(--radius-lg, 10px);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+  text-decoration: none;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--whiskey);
+    background: var(--ink-3);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring-shadow);
+  }
+
+  & .home-category-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    color: var(--whiskey);
+    flex-shrink: 0;
+
+    & svg {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  & h3 {
+    margin: 0;
+    font-family: var(--font-display, var(--font-heading));
+    font-size: 1.15rem;
+    line-height: 1.25;
+    color: var(--paper);
+    text-wrap: balance;
+    transition: color 0.2s ease;
+  }
+
+  &:hover h3,
+  &:focus-visible h3 {
+    color: var(--whiskey);
+  }
+
+  & p {
+    margin: 4px 0 0;
+    font-size: 0.84rem;
+    line-height: 1.45;
+    color: var(--paper-dim);
+  }
+}
+
+.home-vibe-scent-bar {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+
+.home-vibe-scent-label {
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--paper);
+  flex-shrink: 0;
+}
+
+.home-discovery-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--touch-target-gap, 8px);
+}
+
+.home-discovery-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target-min, 44px);
+  padding: 8px 15px;
+  border-radius: 999px;
+  background: var(--ink);
+  border: 1px solid var(--control-border);
+  color: var(--paper-dim);
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-decoration: none;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease;
+
+  &:hover,
+  &:focus-visible {
+    border-color: var(--whiskey);
+    background: var(--ink-2);
+    color: var(--paper);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring-shadow);
+  }
+}
+
+.home-quiz-section {
+  padding: 40px 0;
+}
+
+.home-quiz-banner {
+  background: linear-gradient(
+    135deg,
+    var(--ink-2) 0%,
+    oklch(from var(--whiskey) l c h / 0.12) 100%
+  );
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg, 12px);
+  padding: 36px 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 24px 32px;
+  box-shadow: var(--shadow);
+
+  @media (max-width: 640px) {
+    padding: 28px 22px;
+  }
+}
+
+.home-quiz-banner-text {
+  flex: 1 1 320px;
+  max-width: 640px;
+
+  & h2 {
+    margin: 8px 0 10px;
+    font-size: clamp(1.5rem, 2.6vw, 2rem);
+    text-wrap: balance;
+  }
+
+  & p {
+    margin: 0;
+    color: var(--paper-dim);
+    font-size: 0.95rem;
+    line-height: 1.6;
+  }
+}
+
+.home-quiz-cta {
+  flex-shrink: 0;
+  min-height: var(--touch-target-min, 44px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-category-tile {
+    transition: none;
+
+    &:hover,
+    &:focus-visible {
+      transform: none;
+    }
+  }
+}

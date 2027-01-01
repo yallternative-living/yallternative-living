@@ -132,6 +132,7 @@ dialog.yl-compare-modal::backdrop {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 8px;
   padding: 0;
 }
 

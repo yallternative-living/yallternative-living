@@ -54,7 +54,7 @@
     "Shimmer Body Oil",
     "Y'allternative Living Tank Top",
     "Y'allternative Living Unisex T-Shirt",
-    "Not Today Satan Spell Bottle",
+    "Not Today, Satan Spell Bottle",
     "Hot & Unbothered Spell Bottle",
     "Grit & Grace Starter Set",
     "Bourbon & Grit Gift Set",
@@ -143,7 +143,7 @@
       "Shimmer Body Oil",
       "Y'allternative Living Tank Top",
       "Y'allternative Living Unisex T-Shirt",
-      "Not Today Satan Spell Bottle",
+      "Not Today, Satan Spell Bottle",
       "Hot & Unbothered Spell Bottle"
     ],
     "bundles": [

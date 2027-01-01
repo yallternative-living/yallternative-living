@@ -83,7 +83,20 @@ async function run() {
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
 
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [
+        /\/assets\/js\/cart-checkout\.js(?:$|\?)/,
+        /\/assets\/js\/cart-milestones\.js(?:$|\?)/,
+        /\/assets\/js\/cart-drawer\.js(?:$|\?)/,
+        /\/assets\/js\/products-details-data\.js(?:$|\?)/,
+        /\/assets\/js\/cart-ops\.js(?:$|\?)/,
+        /\/assets\/js\/mobile-nav\.js(?:$|\?)/,
+        /\/assets\/js\/newsletter-signup\.js(?:$|\?)/,
+        /\/assets\/js\/promo-banner\.js(?:$|\?)/
+      ]
+    }
+  });
   try {
     // Dynamically discover an in-stock PDP href from /shop.html (zero live catalog disk reads)
     let pdpPath = null;
@@ -668,6 +681,11 @@ async function run() {
             return !!(opt && opt.getAttribute("aria-expanded") === "false");
           });
           if (optionsCollapsed) {
+            await page.evaluate(() => {
+              document
+                .querySelector(".yl-cart-options-toggle")
+                ?.scrollIntoView?.({ block: "center" });
+            });
             await page.click(".yl-cart-options-toggle");
           }
           await page.evaluate(() => {

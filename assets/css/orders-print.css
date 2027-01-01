@@ -18,11 +18,19 @@
   .orders-email-prefs,
   .orders-actions,
   .orders-reorder-note,
+  .orders-buy-again-btn,
+  .orders-notify-btn,
+  .orders-item-stock-badge,
+  #restock-alert-modal,
   .orders-item-review-wrap,
   .orders-item-review-link,
   .orders-toolbar,
   .orders-pagination {
     display: none !important;
+  }
+
+  .orders-item-link {
+    text-decoration: none !important;
   }
 
   .orders-list-heading {
