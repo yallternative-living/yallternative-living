@@ -65,6 +65,7 @@ const EXPECTED_HELPERS = [
   "siteFlagEnabled",
   "deltaForLabel",
   "loadModule",
+  "showLazyLoadAlert",
   "isOptionSoldOut",
   "isSoldOutProduct",
   "getCardFlag",
@@ -1272,6 +1273,131 @@ Promise.all([
     if (prevWinTr === undefined) delete global.window;
     else global.window = prevWinTr;
   }
+
+  // showLazyLoadAlert
+  (function testShowLazyLoadAlert() {
+    const prevDoc = global.document;
+    const prevSetTimeout = global.setTimeout;
+    const prevClearTimeout = global.clearTimeout;
+    try {
+      // Early return when document or document.body is absent
+      delete global.document;
+      eq(
+        utils.showLazyLoadAlert("No document"),
+        null,
+        "showLazyLoadAlert returns null when document is absent"
+      );
+      global.document = { body: null };
+      eq(
+        utils.showLazyLoadAlert("No body"),
+        null,
+        "showLazyLoadAlert returns null when document.body is absent"
+      );
+
+      // Mock DOM and timers
+      const children = [];
+      const created = [];
+      const makeEl = (tag) => {
+        const attrs = {};
+        return {
+          tagName: tag.toUpperCase(),
+          id: "",
+          textContent: "",
+          hidden: false,
+          setAttribute: (k, v) => {
+            attrs[k] = String(v);
+          },
+          getAttribute: (k) => (k in attrs ? attrs[k] : null)
+        };
+      };
+      global.document = {
+        body: {
+          appendChild: (node) => {
+            children.push(node);
+            return node;
+          }
+        },
+        getElementById: (id) => children.find((c) => c.id === id) || null,
+        createElement: (tag) => {
+          const el = makeEl(tag);
+          created.push(el);
+          return el;
+        }
+      };
+
+      const scheduled = [];
+      const cleared = [];
+      global.setTimeout = (fn, ms) => {
+        const handle = {
+          fn,
+          ms,
+          unrefCalls: 0,
+          unref() {
+            this.unrefCalls++;
+          }
+        };
+        scheduled.push(handle);
+        return handle;
+      };
+      global.clearTimeout = (id) => {
+        if (id !== undefined) cleared.push(id);
+      };
+
+      const el1 = utils.showLazyLoadAlert("First error");
+      assert(el1 && el1.id === "yl-lazy-load-alert", "creates #yl-lazy-load-alert element");
+      eq(el1.getAttribute("role"), "alert", "sets role='alert' on banner");
+      eq(el1.textContent, "First error", "sets banner textContent");
+      eq(el1.hidden, false, "unhides banner");
+      eq(children.length, 1, "appends banner to document.body");
+      eq(scheduled.length, 1, "schedules hide timeout");
+      eq(scheduled[0].ms, 5000, "schedules 5000ms auto-hide timeout");
+      eq(scheduled[0].unrefCalls, 1, "calls .unref() on Node timeout handle");
+
+      // Second call reuses existing banner, clears prior timer, and schedules a new one
+      el1.hidden = true;
+      const el2 = utils.showLazyLoadAlert("Second error");
+      assert(el2 === el1, "reuses existing #yl-lazy-load-alert element");
+      eq(created.length, 1, "does not create duplicate alert elements");
+      eq(el2.textContent, "Second error", "updates banner textContent on reuse");
+      eq(el2.hidden, false, "unhides banner again on reuse");
+      eq(cleared.length, 1, "clears previous timer via clearTimeout");
+      assert(cleared[0] === scheduled[0], "clears the first timer handle");
+      eq(scheduled.length, 2, "schedules replacement timeout");
+      eq(scheduled[1].ms, 5000, "replacement timeout uses 5000ms");
+      eq(scheduled[1].unrefCalls, 1, "calls .unref() on replacement timeout handle");
+
+      // Timeout callback hides the alert
+      scheduled[1].fn();
+      eq(el2.hidden, true, "5000ms timeout callback hides #yl-lazy-load-alert");
+
+      // Browser numeric timer ID without .unref() does not throw
+      let numericCleared = null;
+      global.setTimeout = () => 42;
+      global.clearTimeout = (id) => {
+        numericCleared = id;
+      };
+      const el3 = utils.showLazyLoadAlert("Numeric timer");
+      assert(el3 === el1 && el3._ylHideT === 42, "handles numeric browser timer IDs safely");
+      assert(numericCleared === scheduled[1], "clears previous timer before setting numeric ID");
+    } finally {
+      if (prevDoc === undefined) delete global.document;
+      else global.document = prevDoc;
+      global.setTimeout = prevSetTimeout;
+      global.clearTimeout = prevClearTimeout;
+    }
+
+    // Deduplication: main.js and cart.js delegate to utils.showLazyLoadAlert
+    const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+    const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+    assert(
+      mainSrc.includes("utils.showLazyLoadAlert") && !mainSrc.includes("yl-lazy-load-alert"),
+      "main.js delegates #yl-lazy-load-alert to utils.showLazyLoadAlert without duplication"
+    );
+    assert(
+      cartSrc.includes("utils.showLazyLoadAlert") && !cartSrc.includes("yl-lazy-load-alert"),
+      "cart.js delegates #yl-lazy-load-alert to utils.showLazyLoadAlert without duplication"
+    );
+  })();
 
   console.log(`\nstorefront-utils.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

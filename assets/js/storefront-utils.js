@@ -425,6 +425,26 @@
         lang = tx?.getCurrentLanguage?.();
       if (lang && lang !== "en") tx.translateTree?.(dialog, lang);
       return true;
+    },
+
+    showLazyLoadAlert(msg) {
+      var doc = G.document;
+      if (!doc || !doc.body) return null;
+      var el = doc.getElementById?.("yl-lazy-load-alert");
+      if (!el) {
+        el = doc.createElement("div");
+        el.id = "yl-lazy-load-alert";
+        el.setAttribute("role", "alert");
+        doc.body.appendChild(el);
+      }
+      el.textContent = msg;
+      el.hidden = false;
+      G.clearTimeout?.(el._ylHideT);
+      el._ylHideT = G.setTimeout?.(() => {
+        el.hidden = true;
+      }, 5000);
+      el._ylHideT?.unref?.();
+      return el;
     }
   };
 

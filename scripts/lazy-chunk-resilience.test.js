@@ -380,16 +380,26 @@ function createBrowserSandbox(opts = {}) {
     clear: () => storage.clear()
   };
 
+  const clearedTimers = [];
   const wrappedSetTimeout = (fn, ms) => {
     const id = setTimeout(() => {
       timers.delete(id);
       fn();
     }, ms);
-    if (typeof id.unref === "function") id.unref();
+    if (typeof id.unref === "function") {
+      const origUnref = id.unref.bind(id);
+      origUnref();
+      id._ylUnrefCount = 0;
+      id.unref = () => {
+        id._ylUnrefCount++;
+        return origUnref();
+      };
+    }
     timers.add(id);
     return id;
   };
   const wrappedClearTimeout = (id) => {
+    if (id !== undefined) clearedTimers.push(id);
     timers.delete(id);
     clearTimeout(id);
   };
@@ -486,6 +496,7 @@ function createBrowserSandbox(opts = {}) {
     announcements,
     appendedScripts,
     appendedLinks,
+    clearedTimers,
     cleanup() {
       for (const id of timers) clearTimeout(id);
       timers.clear();
@@ -563,6 +574,12 @@ async function run() {
       );
       assert.strictEqual(alertEl.getAttribute("role"), "alert");
       assert.strictEqual(alertEl.hidden, false, "#yl-lazy-load-alert must be visible");
+      assert.ok(alertEl._ylHideT, "cart lazy-load alert must schedule a hide timer");
+      assert.strictEqual(
+        alertEl._ylHideT._ylUnrefCount,
+        1,
+        "cart lazy-load alert timer must call .unref() via shared helper"
+      );
       assert.ok(
         alertEl.textContent.trim().length > 0,
         "alert must display a shopper-facing message"
@@ -713,7 +730,7 @@ async function run() {
       onScriptAppend(scriptEl, ctx) {
         if (scriptEl.src.includes("cart-drawer.js")) {
           drawerAttempts++;
-          if (drawerAttempts === 1) {
+          if (drawerAttempts <= 2) {
             scriptEl.dispatchEvent("error");
             return;
           }
@@ -766,11 +783,40 @@ async function run() {
       assert.strictEqual(alertEl.getAttribute("role"), "alert");
       assert.strictEqual(alertEl.hidden, false);
       assert.strictEqual(drawerOpened, false);
+      const firstTimer = alertEl._ylHideT;
+      assert.ok(firstTimer, "openDrawer failure must schedule hide timer on #yl-lazy-load-alert");
+      assert.strictEqual(
+        firstTimer._ylUnrefCount,
+        1,
+        "openDrawer failure timer must call .unref()"
+      );
+
+      // Second failure reuses the same banner, resets the prior timer, and unrefs the new one
+      alertEl.hidden = true;
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      const reusedAlertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.strictEqual(reusedAlertEl, alertEl, "repeated failure must reuse #yl-lazy-load-alert");
+      assert.strictEqual(reusedAlertEl.hidden, false, "repeated failure must unhide alert banner");
+      assert.ok(
+        env.clearedTimers.includes(firstTimer),
+        "repeated failure must clear previous hide timer"
+      );
+      assert.ok(
+        reusedAlertEl._ylHideT && reusedAlertEl._ylHideT !== firstTimer,
+        "repeated failure must assign a fresh hide timer"
+      );
+      assert.strictEqual(
+        reusedAlertEl._ylHideT._ylUnrefCount,
+        1,
+        "replacement hide timer must call .unref()"
+      );
 
       env.window.YLCart.open();
       await flushMicrotasks();
 
-      assert.strictEqual(drawerAttempts, 2, "cart-drawer.js should be retried cleanly");
+      assert.strictEqual(drawerAttempts, 3, "cart-drawer.js should be retried cleanly");
       assert.strictEqual(drawerOpened, true, "drawer must open on retry");
     } finally {
       env.cleanup();
@@ -939,6 +985,12 @@ async function run() {
       assert.ok(alertEl, "notifyLazyLoadError must render #yl-lazy-load-alert");
       assert.strictEqual(alertEl.getAttribute("role"), "alert");
       assert.strictEqual(alertEl.hidden, false);
+      assert.ok(alertEl._ylHideT, "notifyLazyLoadError must schedule a hide timer");
+      assert.strictEqual(
+        alertEl._ylHideT._ylUnrefCount,
+        1,
+        "notifyLazyLoadError timer must call .unref()"
+      );
       assert.ok(
         /Couldn't load search right now/i.test(alertEl.textContent),
         `expected lazyLoadFail copy, got: ${alertEl.textContent}`

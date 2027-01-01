@@ -239,21 +239,7 @@
 
   function notifyLazyLoadError(msg) {
     if (a11y && typeof a11y.announce === "function") a11y.announce(msg);
-    if (typeof document === "undefined" || !document.body) return;
-    var el = byId("yl-lazy-load-alert");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "yl-lazy-load-alert";
-      el.setAttribute("role", "alert");
-      document.body.appendChild(el);
-    }
-    el.textContent = msg;
-    el.hidden = false;
-    clearTimeout(el._ylHideT);
-    el._ylHideT = setTimeout(function () {
-      el.hidden = true;
-    }, 5000);
-    if (el._ylHideT && typeof el._ylHideT.unref === "function") el._ylHideT.unref();
+    utils.showLazyLoadAlert?.(msg);
   }
 
   function lazyLoadFail(what) {

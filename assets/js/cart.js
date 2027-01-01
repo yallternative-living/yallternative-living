@@ -1719,20 +1719,7 @@
   };
   var showCartLoadError = (msg) => {
     announce(msg);
-    if (typeof document === "undefined" || !document.body) return;
-    var el = document.getElementById("yl-lazy-load-alert");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "yl-lazy-load-alert";
-      el.setAttribute("role", "alert");
-      document.body.appendChild(el);
-    }
-    el.textContent = msg;
-    el.hidden = false;
-    clearTimeout(el._ylHideT);
-    el._ylHideT = setTimeout(() => {
-      el.hidden = true;
-    }, 5000);
+    utils.showLazyLoadAlert?.(msg);
   };
   var openDrawer = (opener) => {
     var dm = getDrawer();
