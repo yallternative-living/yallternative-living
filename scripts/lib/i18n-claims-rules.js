@@ -625,6 +625,13 @@ const CLAIM_EXEMPT = {
     reason:
       "compare modal row header reads 'Allergens & Sensitivities' in English -- a product " +
       "allergen disclosure label, not an 'allergen-free' cosmetic claim"
+  },
+  "pdp.glossary.note.parabenAndFormaldehydeFreePreservative": {
+    es: ["paraben"],
+    reason:
+      "the English Optiphen ingredient glossary note reads 'Paraben- and formaldehyde-free " +
+      "preservative keeping water-based formulas fresh.'; Spanish renders that literal source " +
+      "description without adding any new claim"
   }
 };
 

@@ -2295,7 +2295,7 @@ async function runAllSuites() {
         [
           "qa.emailHint",
           "(optional, never published — get notified when answered)",
-          "(opcional, nunca se publica — te avisamos cuando respondamos)"
+          "(opcional, nunca se publica — recibe aviso cuando haya respuesta)"
         ],
         ["qa.questionLabel", "Your question", "Tu pregunta"],
         [
@@ -2365,7 +2365,7 @@ async function runAllSuites() {
         fs.readFileSync(path.join(root, "assets/data/locales/es.json"), "utf8")
       );
 
-      // 1. All 12 fixed voice-drift keys avoid plural drift
+      // 1. All 18 fixed voice-drift keys avoid plural drift
       const fixedVoiceKeys = [
         "quiz.emailError",
         "qa.error",
@@ -2378,9 +2378,16 @@ async function runAllSuites() {
         "reviews.sendErrorFallback",
         "thankYou.birthdayBadEmail",
         "tpl.cartLoyaltySignInLoadFailed",
-        "events.emptyBody"
+        "events.emptyBody",
+        "qa.emailHint",
+        "auto.giftCardRecipientDetails.99156c",
+        "auto.questionsOrWantSomething.b54407",
+        "cart.checkoutUnavailable",
+        "shop.noItemsTitle",
+        "auto.howToReachYou.225be3"
       ];
-      const bannedPluralRe = /\b(No pudimos|podemos|tenemos|enviaremos)\b/i;
+      const bannedPluralRe =
+        /\b(No pudimos|podemos|tenemos|enviaremos|avisamos|respondamos|podamos|borremos|Lo sentimos|No encontramos|comunicarnos)\b/i;
       for (const key of fixedVoiceKeys) {
         const esVal = esDoc.phrases[key];
         assert.ok(typeof esVal === "string" && esVal.trim(), `es.json[${key}] must be non-empty`);
@@ -2477,6 +2484,39 @@ async function runAllSuites() {
       });
       mockDocument.body.appendChild(list);
 
+      const extraDomContainer = new MockElement("div");
+      const extraAriaEls = [
+        "What it is: Beeswax (Cera alba)",
+        "What it is: Shea Butter (Butyrospermum parkii)",
+        "What it is: Calendula Infused Oil (Calendula officinalis)"
+      ].map((aria) => {
+        const summary = new MockElement("summary");
+        summary.className = "ing-glossary-toggle";
+        summary.setAttribute("aria-label", aria);
+        summary.textContent = "What it is";
+        extraDomContainer.appendChild(summary);
+        return { aria, summary };
+      });
+      const preservativeNoteText =
+        "Paraben- and formaldehyde-free preservative keeping water-based formulas fresh.";
+      const preservativeNoteEl = new MockElement("p");
+      preservativeNoteEl.className = "ing-glossary-note";
+      preservativeNoteEl.textContent = preservativeNoteText;
+      extraDomContainer.appendChild(preservativeNoteEl);
+
+      const pickupClosedTexts = [
+        "Pre-order pickup for this event has closed.",
+        "Pre-order pickup for this market has closed — shop in person at the booth!"
+      ];
+      const pickupClosedEls = pickupClosedTexts.map((text) => {
+        const p = new MockElement("p");
+        p.className = "event-goodtoknow event-pickup-cutoff";
+        p.textContent = text;
+        extraDomContainer.appendChild(p);
+        return { text, el: p };
+      });
+      mockDocument.body.appendChild(extraDomContainer);
+
       // Seed runtime dictionaries directly from assets/data/locales/*.json so the
       // roundtrip verifies the JSON entries even before build-data regenerates bundles.
       const prevWinLocales = mockWindow.YL_LOCALES;
@@ -2491,6 +2531,7 @@ async function runAllSuites() {
 
       try {
         translator.translateTree(list, "es");
+        translator.translateTree(extraDomContainer, "es");
         for (const { row, nameEl, summary, noteEl } of refs) {
           assert.strictEqual(
             nameEl.textContent,
@@ -2513,8 +2554,28 @@ async function runAllSuites() {
             `glossary note should translate to Spanish for ${row.name}`
           );
         }
+        for (const { aria, summary } of extraAriaEls) {
+          assert.strictEqual(
+            summary.getAttribute("aria-label"),
+            enByVal.get(aria),
+            `miracle-balm aria-label should translate to Spanish: ${aria}`
+          );
+        }
+        assert.strictEqual(
+          preservativeNoteEl.textContent,
+          enByVal.get(preservativeNoteText),
+          "preservative glossary note should translate to Spanish"
+        );
+        for (const { text, el } of pickupClosedEls) {
+          assert.strictEqual(
+            el.textContent,
+            enByVal.get(text),
+            `pickup-closed notice should translate to Spanish: ${text}`
+          );
+        }
 
         translator.translateTree(list, "en");
+        translator.translateTree(extraDomContainer, "en");
         for (const { row, nameEl, summary, noteEl } of refs) {
           assert.strictEqual(
             nameEl.textContent,
@@ -2535,6 +2596,25 @@ async function runAllSuites() {
             noteEl.textContent,
             row.note,
             `glossary note should restore to English for ${row.name}`
+          );
+        }
+        for (const { aria, summary } of extraAriaEls) {
+          assert.strictEqual(
+            summary.getAttribute("aria-label"),
+            aria,
+            `miracle-balm aria-label should restore to English: ${aria}`
+          );
+        }
+        assert.strictEqual(
+          preservativeNoteEl.textContent,
+          preservativeNoteText,
+          "preservative glossary note should restore to English"
+        );
+        for (const { text, el } of pickupClosedEls) {
+          assert.strictEqual(
+            el.textContent,
+            text,
+            `pickup-closed notice should restore to English: ${text}`
           );
         }
       } finally {
