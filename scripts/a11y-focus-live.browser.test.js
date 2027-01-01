@@ -16,7 +16,8 @@
  *      .related-card-link) draw inset :focus-visible rings that stay inside their parent clip box at
  *      desktop (1280x800) and mobile (390x844) viewports.
  *  11. Mobile navigation drawer semantics, ancestor-aware inert, Tab trap & Spanish label.
- *  12. Gift card fields (PDP and #giftCardModal) and #global-search-modal .search-variant-chip
+ *  12. Gift card fields (PDP and #giftCardModal), #global-search-modal .search-variant-chip,
+ *      and homepage discovery controls (.home-category-tile, .home-discovery-pill)
  *      use shared --focus-ring-shadow (>= 3.0:1 contrast in dark & light themes) and non-none
  *      transparent outline for forced-colors mode.
  *  13. Zero :focus-visible ring clipping across .announcement-bar, .global-search-results-wrapper,
@@ -1308,6 +1309,7 @@ async function run() {
           focusVisible: el.matches(":focus-visible"),
           outlineStyle: style.outlineStyle,
           outlineWidth: parseFloat(style.outlineWidth) || 0,
+          outlineOffset: parseFloat(style.outlineOffset) || 0,
           outlineTransparent: !!(outlineColor && outlineColor.a === 0),
           shadowCount: parsedShadows.length,
           boxShadow: style.boxShadow,
@@ -1482,6 +1484,59 @@ async function run() {
             selectedChipRing.textContrast >= 4.5,
           JSON.stringify(selectedChipRing)
         );
+
+        // 12d. Homepage discovery category tiles & vibe/scent pills (dark/light + forced-colors)
+        await themePage.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+        await themePage.evaluate((t) => {
+          document.documentElement.setAttribute("data-theme", t);
+        }, theme);
+
+        const homeDiscoverySelectors = [
+          { selector: ".home-category-tile", label: ".home-category-tile" },
+          { selector: ".home-discovery-pill", label: ".home-discovery-pill" }
+        ];
+
+        for (const item of homeDiscoverySelectors) {
+          await themePage.evaluate((s) => {
+            const el = document.querySelector(s);
+            if (el) {
+              el.scrollIntoView({ behavior: "instant", block: "center" });
+              el.focus();
+            }
+          }, item.selector);
+          await themePage.keyboard.press("Shift+Tab");
+          await themePage.keyboard.press("Tab");
+
+          const ring = await measureSharedFocusRing(themePage, item.selector);
+          check(
+            `Homepage discovery (${theme}): ${item.label} uses transparent 2px outline with offset & >= 3.0:1 focus ring`,
+            ring.found &&
+              ring.isActive &&
+              ring.focusVisible &&
+              ring.outlineStyle !== "none" &&
+              ring.outlineWidth >= 2 &&
+              ring.outlineOffset >= 2 &&
+              ring.outlineTransparent &&
+              ring.shadowCount >= 2 &&
+              ring.ringContrast >= 3.0,
+            JSON.stringify(ring)
+          );
+
+          await themePage.emulateMedia({ forcedColors: "active" });
+          const forcedRing = await measureSharedFocusRing(themePage, item.selector);
+          await themePage.emulateMedia({ forcedColors: "none" });
+          check(
+            `Homepage discovery (${theme}, forced-colors): ${item.label} preserves visible system 2px outline with offset`,
+            forcedRing.found &&
+              forcedRing.isActive &&
+              forcedRing.focusVisible &&
+              forcedRing.outlineStyle !== "none" &&
+              forcedRing.outlineWidth >= 2 &&
+              forcedRing.outlineOffset >= 2 &&
+              !forcedRing.outlineTransparent,
+            JSON.stringify(forcedRing)
+          );
+        }
       } finally {
         await themeCtx.close();
       }
