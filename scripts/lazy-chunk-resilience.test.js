@@ -380,16 +380,26 @@ function createBrowserSandbox(opts = {}) {
     clear: () => storage.clear()
   };
 
+  const clearedTimers = [];
   const wrappedSetTimeout = (fn, ms) => {
     const id = setTimeout(() => {
       timers.delete(id);
       fn();
     }, ms);
-    if (typeof id.unref === "function") id.unref();
+    if (typeof id.unref === "function") {
+      const origUnref = id.unref.bind(id);
+      origUnref();
+      id._ylUnrefCount = 0;
+      id.unref = () => {
+        id._ylUnrefCount++;
+        return origUnref();
+      };
+    }
     timers.add(id);
     return id;
   };
   const wrappedClearTimeout = (id) => {
+    if (id !== undefined) clearedTimers.push(id);
     timers.delete(id);
     clearTimeout(id);
   };
@@ -486,6 +496,7 @@ function createBrowserSandbox(opts = {}) {
     announcements,
     appendedScripts,
     appendedLinks,
+    clearedTimers,
     cleanup() {
       for (const id of timers) clearTimeout(id);
       timers.clear();
@@ -563,6 +574,12 @@ async function run() {
       );
       assert.strictEqual(alertEl.getAttribute("role"), "alert");
       assert.strictEqual(alertEl.hidden, false, "#yl-lazy-load-alert must be visible");
+      assert.ok(alertEl._ylHideT, "cart lazy-load alert must schedule a hide timer");
+      assert.strictEqual(
+        alertEl._ylHideT._ylUnrefCount,
+        1,
+        "cart lazy-load alert timer must call .unref() via shared helper"
+      );
       assert.ok(
         alertEl.textContent.trim().length > 0,
         "alert must display a shopper-facing message"
@@ -718,7 +735,7 @@ async function run() {
       onScriptAppend(scriptEl, ctx) {
         if (scriptEl.src.includes("cart-drawer.js")) {
           drawerAttempts++;
-          if (drawerAttempts === 1) {
+          if (drawerAttempts <= 2) {
             scriptEl.dispatchEvent("error");
             return;
           }
@@ -776,11 +793,40 @@ async function run() {
       assert.strictEqual(alertEl.getAttribute("role"), "alert");
       assert.strictEqual(alertEl.hidden, false);
       assert.strictEqual(drawerOpened, false);
+      const firstTimer = alertEl._ylHideT;
+      assert.ok(firstTimer, "openDrawer failure must schedule hide timer on #yl-lazy-load-alert");
+      assert.strictEqual(
+        firstTimer._ylUnrefCount,
+        1,
+        "openDrawer failure timer must call .unref()"
+      );
+
+      // Second failure reuses the same banner, resets the prior timer, and unrefs the new one
+      alertEl.hidden = true;
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      const reusedAlertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.strictEqual(reusedAlertEl, alertEl, "repeated failure must reuse #yl-lazy-load-alert");
+      assert.strictEqual(reusedAlertEl.hidden, false, "repeated failure must unhide alert banner");
+      assert.ok(
+        env.clearedTimers.includes(firstTimer),
+        "repeated failure must clear previous hide timer"
+      );
+      assert.ok(
+        reusedAlertEl._ylHideT && reusedAlertEl._ylHideT !== firstTimer,
+        "repeated failure must assign a fresh hide timer"
+      );
+      assert.strictEqual(
+        reusedAlertEl._ylHideT._ylUnrefCount,
+        1,
+        "replacement hide timer must call .unref()"
+      );
 
       env.window.YLCart.open();
       await flushMicrotasks();
 
-      assert.strictEqual(drawerAttempts, 2, "cart-drawer.js should be retried cleanly");
+      assert.strictEqual(drawerAttempts, 3, "cart-drawer.js should be retried cleanly");
       assert.strictEqual(drawerOpened, true, "drawer must open on retry");
     } finally {
       env.cleanup();
@@ -949,6 +995,12 @@ async function run() {
       assert.ok(alertEl, "notifyLazyLoadError must render #yl-lazy-load-alert");
       assert.strictEqual(alertEl.getAttribute("role"), "alert");
       assert.strictEqual(alertEl.hidden, false);
+      assert.ok(alertEl._ylHideT, "notifyLazyLoadError must schedule a hide timer");
+      assert.strictEqual(
+        alertEl._ylHideT._ylUnrefCount,
+        1,
+        "notifyLazyLoadError timer must call .unref()"
+      );
       assert.ok(
         /Couldn't load search right now/i.test(alertEl.textContent),
         `expected lazyLoadFail copy, got: ${alertEl.textContent}`
@@ -1087,6 +1139,82 @@ async function run() {
       assert.strictEqual(checkoutAttempts, 1, "checkout() must attempt loading checkout-utils.js");
       assert.strictEqual(settled, true, "checkout() must settle on checkout-utils.js failure");
       assert.strictEqual(shownError, "Checkout unavailable");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("loadCheckoutUtils rejects uniformly when YL_UTILS loader is absent across checkout modules", async () => {
+    const embeddedSrc = fs.readFileSync(path.join(ROOT, "assets/js/embedded-checkout.js"), "utf8");
+    const expressSrc = fs.readFileSync(path.join(ROOT, "assets/js/express-checkout.js"), "utf8");
+
+    // 1. cart-checkout.js: checkout() must reject/settle rather than resolving null
+    let settled = false;
+    let shownError = "";
+    const env = createBrowserSandbox();
+    try {
+      env.window.YL_UTILS = {
+        tr: (_k, _v, fb) => fb || _v,
+        normalizeGiftCardCode: (c) => c,
+        shipsNothing: () => false,
+        clampQty: (q) => q,
+        normalizeBundleVariants: () => null,
+        normalizePromoCode: () => "",
+        getStripePublishableKey: () => "",
+        postJson: () => Promise.reject(new Error("should not post")),
+        serverErrorCopy: (_c, _p, fb) => fb
+      };
+      delete env.window.YL_CHECKOUT_UTILS;
+      vm.runInContext(CART_CHECKOUT_SRC, env.ctx, { filename: "cart-checkout.js" });
+      env.window.YL_CART_CHECKOUT.checkout({
+        state: { items: [{ id: item.id, qty: 1 }], isPickup: false },
+        isCheckoutBusy: () => false,
+        invalidGiftDeliver: () => null,
+        invalidGiftRecipient: () => null,
+        setCheckoutStarting: () => {},
+        clearRedirectGuard: () => {},
+        syncCheckoutButton: () => {},
+        clearCheckoutError: () => {},
+        settleCheckout: () => {
+          settled = true;
+        },
+        render: () => {},
+        showCheckoutError: (msg) => {
+          shownError = msg;
+        },
+        genericCheckoutError: () => "Checkout unavailable"
+      });
+      await flushMicrotasks();
+      assert.strictEqual(settled, true, "cart-checkout settles when YL_UTILS has no loader");
+      assert.strictEqual(shownError, "Checkout unavailable");
+
+      // 2. embedded-checkout.js: rejects with canonical error
+      vm.runInContext(embeddedSrc, env.ctx, { filename: "embedded-checkout.js" });
+      let embeddedErr = "";
+      try {
+        await env.window.YL_EMBEDDED_CHECKOUT.open("pk_test_1234567890", "cs_secret_123");
+      } catch (e) {
+        embeddedErr = e && e.message;
+      }
+      assert.strictEqual(
+        embeddedErr,
+        "Checkout utilities unavailable",
+        "embedded-checkout rejects with canonical error when loader is unavailable"
+      );
+
+      // 3. express-checkout.js: rejects with canonical error
+      vm.runInContext(expressSrc, env.ctx, { filename: "express-checkout.js" });
+      let expressErr = "";
+      try {
+        await env.window.YL_EXPRESS_CHECKOUT.loadStripeJs();
+      } catch (e) {
+        expressErr = e && e.message;
+      }
+      assert.strictEqual(
+        expressErr,
+        "Checkout utilities unavailable",
+        "express-checkout rejects with canonical error when loader is unavailable"
+      );
     } finally {
       env.cleanup();
     }

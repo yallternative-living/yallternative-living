@@ -561,7 +561,15 @@ function checkStateModuleParity(root, { ok, fail }) {
   const missingInDoc = liveModules.filter((f) => !docModules.has(f));
   const staleInDoc = [...docModules].filter((f) => !liveSet.has(f)).sort();
 
-  if (missingInDoc.length || staleInDoc.length) {
+  const detailHeadings = new Set();
+  const headingRe = /^##\s+`([^`]+\.js)`/gm;
+  while ((m = headingRe.exec(doc)) !== null) {
+    detailHeadings.add(m[1]);
+  }
+  const missingHeadings = liveModules.filter((f) => !detailHeadings.has(f));
+  const staleHeadings = [...detailHeadings].filter((f) => !liveSet.has(f)).sort();
+
+  if (missingInDoc.length || staleInDoc.length || missingHeadings.length || staleHeadings.length) {
     if (missingInDoc.length) {
       fail(
         `State module parity (${stateDirRel}/ -> ${docPath})`,
@@ -574,10 +582,24 @@ function checkStateModuleParity(root, { ok, fail }) {
         `stale state module(s) in ${docPath} not found in ${stateDirRel}/: ${staleInDoc.join(", ")}`
       );
     }
+    if (missingHeadings.length) {
+      fail(
+        `State module parity (${stateDirRel}/ -> ${docPath})`,
+        `missing "## \`<module>.js\`" detail heading(s) in ${docPath}: ${missingHeadings.join(", ")}`
+      );
+    }
+    if (staleHeadings.length) {
+      fail(
+        `State module parity (${docPath} -> ${stateDirRel}/)`,
+        `stale "## \`<module>.js\`" detail heading(s) in ${docPath} not found in ${stateDirRel}/: ${staleHeadings.join(", ")}`
+      );
+    }
     return;
   }
 
-  ok(`State module parity: all ${liveModules.length} modules in ${stateDirRel}/ match ${docPath}`);
+  ok(
+    `State module parity: all ${liveModules.length} modules in ${stateDirRel}/ match inventory table and detail headings in ${docPath}`
+  );
 }
 
 /**
@@ -5688,33 +5710,40 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
-  // 3) Order history 7-route, 503, dual-gate, 2-table, v28 columns, and state contracts
-  const expectedOrderHandlers = [
-    "handleOrdersRequestLink",
-    "handleOrdersRequestCode",
-    "handleOrdersVerifyCode",
-    "handleOrdersList",
-    "handleOrdersEmailPreferences",
-    "handleOrdersRestockCancel",
-    "handleOrderReceiptTotals"
-  ];
-  const missingOrderHandlers = expectedOrderHandlers.filter(
-    (fn) => !new RegExp(`\\bexport\\s+async\\s+function\\s+${fn}\\b`).test(ordersRouteSrc)
-  );
+  // 3) Order history dynamic route count, 503, dual-gate, 2-table, v28 columns, and state contracts
+  const cleanOrdersRouteSrc = stripJsComments(ordersRouteSrc);
+  const liveOrderHandlers = [
+    ...cleanOrdersRouteSrc.matchAll(/\bexport\s+async\s+function\s+(handle[A-Za-z0-9_]+)\b/g)
+  ].map((m) => m[1]);
+  const liveOrderRouteCount = liveOrderHandlers.length;
+  const orderRouteCountWords = {
+    1: "one",
+    2: "two",
+    3: "three",
+    4: "four",
+    5: "five",
+    6: "six",
+    7: "seven",
+    8: "eight",
+    9: "nine",
+    10: "ten"
+  };
+  const liveOrderRouteCountWord =
+    orderRouteCountWords[liveOrderRouteCount] || String(liveOrderRouteCount);
   const historyEnabledCalls = (
-    ordersRouteSrc.match(/\bhistoryEnabled\s*\(\s*env\s*,\s*ctx\s*\)/g) || []
+    cleanOrdersRouteSrc.match(/\bhistoryEnabled\s*\(\s*env\s*,\s*ctx\s*\)/g) || []
   ).length;
   if (
-    missingOrderHandlers.length > 0 ||
-    !/!env\.STATE_DB\s*\|\|\s*!config\.signingSecret/.test(ordersRouteSrc) ||
+    liveOrderRouteCount === 0 ||
+    !/!env\.STATE_DB\s*\|\|\s*!config\.signingSecret/.test(cleanOrdersRouteSrc) ||
     !/site\.enableOrderHistory\s*===\s*false\s*&&\s*site\.enableLoyaltyPoints\s*===\s*false/.test(
-      ordersRouteSrc
+      cleanOrdersRouteSrc
     ) ||
     historyEnabledCalls < 4
   ) {
     fail(
       `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
-      `could not verify ${expectedOrderHandlers.length} order handlers (missing: ${missingOrderHandlers.join(", ") || "none"}), STATE_DB/signingSecret 503 check, historyEnabled 404 gates, and dual feature gate in ${ordersRoutePath}`
+      `could not verify exported order handlers (found: ${liveOrderRouteCount}), STATE_DB/signingSecret 503 check, historyEnabled 404 gates, and dual feature gate in ${ordersRoutePath}`
     );
     return;
   }
@@ -6032,7 +6061,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
       foundFailure = true;
     }
     const orderHistoryIntro = orderHistoryWorkersSection.split(/^\| Route\b/m)[0] || "";
-    for (const introToken of ["7 routes", "receipt-totals", "restock-cancel"]) {
+    const expectedOrderRoutePhrase = `${liveOrderRouteCount} routes`;
+    for (const introToken of [expectedOrderRoutePhrase, "receipt-totals", "restock-cancel"]) {
       if (!orderHistoryIntro.includes(introToken)) {
         fail(
           `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
@@ -6042,7 +6072,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
       }
     }
     const requiredOrderTokens = [
-      "7 routes",
+      expectedOrderRoutePhrase,
       "STATE_DB",
       "MAGIC_LINK_SECRET",
       "enableOrderHistory",
@@ -6084,8 +6114,9 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
       );
       foundFailure = true;
     }
+    const expectedStateLayerRoutePhrase = `${liveOrderRouteCountWord} routes`;
     const requiredStateLayerOrderTokens = [
-      "seven routes",
+      expectedStateLayerRoutePhrase,
       "/api/orders/request-link",
       "/api/orders/request-code",
       "/api/orders/verify-code",
@@ -6372,7 +6403,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   if (foundFailure) return;
 
   ok(
-    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), /api/health schema_version probe, loyalty auth/webhook debits, ${expectedOrderHandlers.length}-route/2-table order history, REVIEW_VOTE_SALT secret, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
+    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), /api/health schema_version probe, loyalty auth/webhook debits, ${liveOrderRouteCount}-route/2-table order history, REVIEW_VOTE_SALT secret, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
   );
 }
 
@@ -10005,10 +10036,12 @@ function checkGuidesContractParity(root, { ok, fail }) {
  */
 function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const deployWorkflowPath = ".github/workflows/deploy.yml";
+  const deployStorefrontWorkflowPath = ".github/workflows/deploy-storefront.yml";
   const claimsWorkflowPath = ".github/workflows/claims-review.yml";
   const searchEnrichWorkflowPath = ".github/workflows/search-enrich.yml";
   const dailyHookWorkflowPath = ".github/workflows/daily-build-hook.yml";
   const runUnitPath = "scripts/run-unit-tests.js";
+  const workersWranglerPath = "workers/wrangler.toml";
 
   const workersReadmePath = "workers/README.md";
   const setupGuidePath = "docs/SETUP-GUIDE.md";
@@ -10017,10 +10050,12 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const todoPath = "docs/TODO.md";
 
   const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
+  const deployStorefrontWorkflowSrc = readRel(root, deployStorefrontWorkflowPath, { fail });
   const claimsWorkflowSrc = readRel(root, claimsWorkflowPath, { fail });
   const searchEnrichWorkflowSrc = readRel(root, searchEnrichWorkflowPath, { fail });
   const dailyHookWorkflowSrc = readRel(root, dailyHookWorkflowPath, { fail });
   const runUnitSrc = readRel(root, runUnitPath, { fail });
+  const workersWranglerSrc = readRel(root, workersWranglerPath, { fail });
 
   const workersReadmeDoc = readRel(root, workersReadmePath, { fail });
   const setupGuideDoc = readRel(root, setupGuidePath, { fail });
@@ -10030,10 +10065,12 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
 
   if (
     deployWorkflowSrc === null ||
+    deployStorefrontWorkflowSrc === null ||
     claimsWorkflowSrc === null ||
     searchEnrichWorkflowSrc === null ||
     dailyHookWorkflowSrc === null ||
     runUnitSrc === null ||
+    workersWranglerSrc === null ||
     workersReadmeDoc === null ||
     setupGuideDoc === null ||
     testInfraDoc === null ||
@@ -10097,6 +10134,16 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
+  const deployRunsD1Migrate = deployWorkflowSrc.includes("--migrate-d1-only");
+  const workerHasZoneRoutes = /^\s*routes\s*=\s*\[/m.test(workersWranglerSrc);
+  if (!deployRunsD1Migrate || !workerHasZoneRoutes) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath}, ${workersWranglerPath})`,
+      `could not extract D1 migration (--migrate-d1-only) from ${deployWorkflowPath} and zone routes from ${workersWranglerPath}`
+    );
+    extractionFailed = true;
+  }
+
   // 2) Non-vacuous extraction: .github/workflows/claims-review.yml
   const llmProviderMatch = /^\s*LLM_PROVIDER:\s*([a-zA-Z0-9_-]+)\s*$/m.exec(claimsWorkflowSrc);
   const llmProvider = llmProviderMatch ? llmProviderMatch[1].trim() : "";
@@ -10104,6 +10151,15 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     fail(
       `Deploy and CI docs parity (${claimsWorkflowPath})`,
       `could not extract LLM_PROVIDER from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const llmThinkingMatch = /^\s*LLM_THINKING:\s*([a-zA-Z0-9_-]+)\s*$/m.exec(claimsWorkflowSrc);
+  const llmThinking = llmThinkingMatch ? llmThinkingMatch[1].trim() : "";
+  if (!llmThinking) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract LLM_THINKING from ${claimsWorkflowPath}`
     );
     extractionFailed = true;
   }
@@ -10141,7 +10197,7 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
-  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml
+  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml -> deploy-storefront.yml
   const searchEnrichSecrets = new Set(
     [
       ...searchEnrichWorkflowSrc.matchAll(
@@ -10149,22 +10205,27 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
       )
     ].map((m) => m[1])
   );
+  const searchEnrichCallsReusable = searchEnrichWorkflowSrc.includes(
+    "uses: ./.github/workflows/deploy-storefront.yml"
+  );
   const searchEnrichActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(
-    searchEnrichWorkflowSrc
+    deployStorefrontWorkflowSrc
   );
   const searchEnrichAction = searchEnrichActionMatch ? searchEnrichActionMatch[1] : "";
-  const searchEnrichHasBuild = searchEnrichWorkflowSrc.includes(
-    "scripts/deploy-site.js --build-only"
-  );
+  const searchEnrichHasBuild =
+    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --check-version") &&
+    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
+    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
   if (
     !searchEnrichSecrets.has("CLOUDFLARE_API_TOKEN") ||
     !searchEnrichSecrets.has("CLOUDFLARE_ACCOUNT_ID") ||
+    !searchEnrichCallsReusable ||
     !searchEnrichAction ||
     !searchEnrichHasBuild
   ) {
     fail(
       `Deploy and CI docs parity (${searchEnrichWorkflowPath})`,
-      `could not extract Cloudflare deploy contract (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, scripts/deploy-site.js --build-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath}`
+      `could not extract Cloudflare deploy contract (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ${deployStorefrontWorkflowPath}, scripts/deploy-site.js --check-version/--build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployStorefrontWorkflowPath}`
     );
     extractionFailed = true;
   }
@@ -10255,6 +10316,8 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const requiredSetupTokens = [
     { token: "CLOUDFLARE_API_TOKEN", source: deployWorkflowPath },
     { token: "CLOUDFLARE_ACCOUNT_ID", source: deployWorkflowPath },
+    { token: "D1: Edit", source: deployWorkflowPath },
+    { token: "Workers Routes: Edit", source: workersWranglerPath },
     { token: deployWorkflowPath, source: deployWorkflowPath },
     { token: ".github/workflows/cms-publish.yml", source: deployWorkflowPath },
     { token: searchEnrichWorkflowPath, source: searchEnrichWorkflowPath }
@@ -10307,6 +10370,8 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const requiredClaimsTokens = [
     { token: "LLM_PROVIDER", source: claimsWorkflowPath },
     { token: llmProvider, source: claimsWorkflowPath },
+    { token: "LLM_THINKING", source: claimsWorkflowPath },
+    { token: llmThinking, source: claimsWorkflowPath },
     { token: primarySecret, source: claimsWorkflowPath },
     { token: fallbackSecret, source: claimsWorkflowPath },
     { token: "$SUMMARY_JSON", source: claimsWorkflowPath }
@@ -10402,13 +10467,232 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
 
   if (!hadFailure) {
     ok(
-      `Deploy and CI docs parity: ${workersReadmePath}, ${setupGuidePath}, ${testInfraPath}, ${agentsPath}, and ${todoPath} match ${deployWorkflowPath} (${qaWorkflowName}, ${wranglerAction}), ${claimsWorkflowPath} (${llmProvider}/${primarySecret}), ${searchEnrichWorkflowPath}, ${dailyHookWorkflowPath} ("${dailyHookName}"), and ${runUnitPath} (HEAVY_FIRST/${fixedGates.length} FIXED_GATES)`
+      `Deploy and CI docs parity: ${workersReadmePath}, ${setupGuidePath}, ${testInfraPath}, ${agentsPath}, and ${todoPath} match ${deployWorkflowPath} (${qaWorkflowName}, ${wranglerAction}, D1: Edit, Workers Routes: Edit), ${claimsWorkflowPath} (${llmProvider}/${llmThinking}/${primarySecret}), ${searchEnrichWorkflowPath}, ${dailyHookWorkflowPath} ("${dailyHookName}"), and ${runUnitPath} (HEAVY_FIRST/${fixedGates.length} FIXED_GATES)`
     );
   }
 }
 
 /**
- * Runs all thirty-nine zero-dependency code-to-documentation parity checks.
+ * 40. State README & Wrangler config parity: verifies that:
+ *     - `workers/state/README.md` matches `DEFAULT_SWEEP_DAYS` in
+ *       `workers/state/analytics-sends.js` (90-day retention, not "Permanent")
+ *       and `outcome.reason === "no-fetch"` release behavior in
+ *       `workers/routes/stripe-webhook.js` (not "UMAMI_WEBSITE_ID was unset");
+ *     - `workers/README.md` and `docs/STATE-LAYER.md` carry no retired
+ *       Square-webhook proxy phrasing ("behind the proxy", "the proxy means");
+ *     - `cms-auth/wrangler.toml`, `wrangler.toml`, and `workers/wrangler.toml`
+ *       carry no retired Netlify proxy notes or broken "#4" comment references,
+ *       reference `.github/workflows/deploy.yml`, and state the direct
+ *       `yallternativeliving.com/api/*` route on `yallternative-checkout`.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkStateAndWranglerConfigParity(root, { ok, fail }) {
+  const analyticsSendsPath = "workers/state/analytics-sends.js";
+  const stripeWebhookPath = "workers/routes/stripe-webhook.js";
+  const deployWorkflowPath = ".github/workflows/deploy.yml";
+  const rootWranglerPath = "wrangler.toml";
+  const workersWranglerPath = "workers/wrangler.toml";
+  const cmsAuthWranglerPath = "cms-auth/wrangler.toml";
+  const stateDocPath = "workers/state/README.md";
+  const workersDocPath = "workers/README.md";
+  const stateLayerDocPath = "docs/STATE-LAYER.md";
+
+  const analyticsSendsSrc = readRel(root, analyticsSendsPath, { fail });
+  const stripeWebhookSrc = readRel(root, stripeWebhookPath, { fail });
+  const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
+  const rootWranglerSrc = readRel(root, rootWranglerPath, { fail });
+  const workersWranglerSrc = readRel(root, workersWranglerPath, { fail });
+  const cmsAuthWranglerSrc = readRel(root, cmsAuthWranglerPath, { fail });
+  const stateDoc = readRel(root, stateDocPath, { fail });
+  const workersDoc = readRel(root, workersDocPath, { fail });
+  const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
+
+  if (
+    analyticsSendsSrc === null ||
+    stripeWebhookSrc === null ||
+    deployWorkflowSrc === null ||
+    rootWranglerSrc === null ||
+    workersWranglerSrc === null ||
+    cmsAuthWranglerSrc === null ||
+    stateDoc === null ||
+    workersDoc === null ||
+    stateLayerDoc === null
+  ) {
+    return;
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous extraction: DEFAULT_SWEEP_DAYS in workers/state/analytics-sends.js
+  const cleanAnalyticsSendsSrc = stripJsComments(analyticsSendsSrc);
+  const sweepDaysMatch = /\bexport\s+const\s+DEFAULT_SWEEP_DAYS\s*=\s*(\d+)\s*;/.exec(
+    cleanAnalyticsSendsSrc
+  );
+  const sweepDays = sweepDaysMatch ? Number(sweepDaysMatch[1]) : 0;
+  if (!sweepDays) {
+    fail(
+      `State README & Wrangler config parity (${analyticsSendsPath} -> ${stateDocPath})`,
+      `could not extract DEFAULT_SWEEP_DAYS from ${analyticsSendsPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous extraction: outcome.reason === "no-fetch" -> releaseAnalyticsSend in stripe-webhook.js
+  const cleanWebhookSrc = stripJsComments(stripeWebhookSrc);
+  const noFetchReleaseRe =
+    /outcome\.reason\s*===\s*["']no-fetch["'][\s\S]{0,160}\breleaseAnalyticsSend\s*\(/;
+  if (!noFetchReleaseRe.test(cleanWebhookSrc)) {
+    fail(
+      `State README & Wrangler config parity (${stripeWebhookPath} -> ${stateDocPath})`,
+      `could not extract outcome.reason === "no-fetch" releaseAnalyticsSend() guard from ${stripeWebhookPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous extraction: direct checkout route pattern in workers/wrangler.toml
+  const apiRouteMatch = /pattern\s*=\s*["']([^"']+\/api\/\*)["']/.exec(workersWranglerSrc);
+  const apiRoutePattern = apiRouteMatch ? apiRouteMatch[1] : "";
+  if (!apiRoutePattern) {
+    fail(
+      `State README & Wrangler config parity (${workersWranglerPath} -> ${cmsAuthWranglerPath})`,
+      `could not extract direct /api/* route pattern from ${workersWranglerPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous extraction: deploy.yml deploys storefront and workers/
+  if (
+    !deployWorkflowSrc.includes("cloudflare/wrangler-action") ||
+    !/workingDirectory:\s*workers\b/.test(deployWorkflowSrc)
+  ) {
+    fail(
+      `State README & Wrangler config parity (${deployWorkflowPath})`,
+      `could not extract storefront and workers/ wrangler-action deploy steps from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // A) workers/state/README.md analytics_sends 90-day retention & no-fetch release rule
+  const analyticsRow = stateDoc
+    .split(/\r?\n/)
+    .find((line) => /^\|\s*`analytics-sends\.js`\s*\|/.test(line));
+  if (!analyticsRow) {
+    fail(
+      `State README & Wrangler config parity (${analyticsSendsPath} -> ${stateDocPath})`,
+      `could not locate analytics-sends.js row in Module inventory of ${stateDocPath}`
+    );
+    hadFailure = true;
+  } else {
+    if (/\bPermanent\b/i.test(analyticsRow)) {
+      fail(
+        `State README & Wrangler config parity (${analyticsSendsPath} -> ${stateDocPath})`,
+        `stale "Permanent" claim on analytics-sends.js row in ${stateDocPath} contradicts DEFAULT_SWEEP_DAYS = ${sweepDays} in ${analyticsSendsPath}`
+      );
+      hadFailure = true;
+    }
+    if (!analyticsRow.includes(`${sweepDays}-day`)) {
+      fail(
+        `State README & Wrangler config parity (${analyticsSendsPath} -> ${stateDocPath})`,
+        `missing "${sweepDays}-day" retention on analytics-sends.js row in ${stateDocPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  const analyticsSection = extractMarkdownSection(stateDoc, /^## `analytics-sends\.js`/m, /^## `/m);
+  if (!analyticsSection) {
+    fail(
+      `State README & Wrangler config parity (${stripeWebhookPath} -> ${stateDocPath})`,
+      `could not locate "## \`analytics-sends.js\`" section in ${stateDocPath}`
+    );
+    hadFailure = true;
+  } else {
+    if (/only\s+released\s+if\s+`?UMAMI_WEBSITE_ID`?\s+was\s+unset/i.test(analyticsSection)) {
+      fail(
+        `State README & Wrangler config parity (${stripeWebhookPath} -> ${stateDocPath})`,
+        `stale release claim "only released if UMAMI_WEBSITE_ID was unset" in ${stateDocPath} contradicts outcome.reason === "no-fetch" in ${stripeWebhookPath}`
+      );
+      hadFailure = true;
+    }
+    if (!analyticsSection.includes("no-fetch")) {
+      fail(
+        `State README & Wrangler config parity (${stripeWebhookPath} -> ${stateDocPath})`,
+        `missing "no-fetch" release condition in "## \`analytics-sends.js\`" of ${stateDocPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // B) Stale Square webhook proxy phrasing in workers/README.md and docs/STATE-LAYER.md
+  if (/workers\.dev\s+hostname\s+behind\s+the\s+proxy/i.test(workersDoc)) {
+    fail(
+      `State README & Wrangler config parity (${workersWranglerPath} -> ${workersDocPath})`,
+      `stale "workers.dev hostname behind the proxy" phrasing in ${workersDocPath}`
+    );
+    hadFailure = true;
+  }
+  if (/the\s+proxy\s+means\s+`?request\.url`?\s+is\s+the\s+wrong\s+string/i.test(stateLayerDoc)) {
+    fail(
+      `State README & Wrangler config parity (${workersWranglerPath} -> ${stateLayerDocPath})`,
+      `stale "the proxy means request.url is the wrong string" phrasing in ${stateLayerDocPath}`
+    );
+    hadFailure = true;
+  }
+
+  // C) cms-auth/wrangler.toml: no retired Netlify proxy note; states direct api route
+  if (/Netlify\s+proxy/i.test(cmsAuthWranglerSrc)) {
+    fail(
+      `State README & Wrangler config parity (${workersWranglerPath} -> ${cmsAuthWranglerPath})`,
+      `retired "Netlify proxy" comment in ${cmsAuthWranglerPath}`
+    );
+    hadFailure = true;
+  }
+  if (!cmsAuthWranglerSrc.includes(apiRoutePattern)) {
+    fail(
+      `State README & Wrangler config parity (${workersWranglerPath} -> ${cmsAuthWranglerPath})`,
+      `missing direct checkout route "${apiRoutePattern}" in ${cmsAuthWranglerPath}`
+    );
+    hadFailure = true;
+  }
+
+  // D) wrangler.toml and workers/wrangler.toml: reference deploy.yml, no broken comment #4
+  if (!rootWranglerSrc.includes(deployWorkflowPath)) {
+    fail(
+      `State README & Wrangler config parity (${deployWorkflowPath} -> ${rootWranglerPath})`,
+      `missing "${deployWorkflowPath}" reference in ${rootWranglerPath}`
+    );
+    hadFailure = true;
+  }
+  if (!workersWranglerSrc.includes(deployWorkflowPath)) {
+    fail(
+      `State README & Wrangler config parity (${deployWorkflowPath} -> ${workersWranglerPath})`,
+      `missing "${deployWorkflowPath}" reference in ${workersWranglerPath}`
+    );
+    hadFailure = true;
+  }
+  if (/comment\s*#4\b/i.test(workersWranglerSrc)) {
+    fail(
+      `State README & Wrangler config parity (${workersWranglerPath})`,
+      `broken "comment #4" reference in ${workersWranglerPath}`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `State README & Wrangler config parity: ${stateDocPath} (${sweepDays}-day analytics_sends + no-fetch release), ${workersDocPath}, ${stateLayerDocPath}, ${cmsAuthWranglerPath} (${apiRoutePattern}), ${rootWranglerPath}, and ${workersWranglerPath} (${deployWorkflowPath}) match live contracts`
+    );
+  }
+}
+
+/**
+ * Runs all forty zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -10453,6 +10737,7 @@ function runDocParityChecks(root, reporters) {
   checkTestAndCiRunnerDocsParity(root, reporters);
   checkGuidesContractParity(root, reporters);
   checkDeployAndCiDocsParity(root, reporters);
+  checkStateAndWranglerConfigParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -10501,5 +10786,6 @@ module.exports = {
   checkTestAndCiRunnerDocsParity,
   checkGuidesContractParity,
   checkDeployAndCiDocsParity,
+  checkStateAndWranglerConfigParity,
   runDocParityChecks
 };

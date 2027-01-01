@@ -32,7 +32,11 @@
     shipsNothing,
     clampQty,
     normalizeBundleVariants,
-    normalizePromoCode
+    normalizePromoCode,
+    postJson,
+    serverErrorCopy,
+    freeShipThreshold,
+    getStripePublishableKey
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
@@ -40,7 +44,7 @@
   var ATT_KEY = "yl-cart-attendees-v1";
   var safeSt = (k) => {
     try {
-      return typeof globalThis < "u" ? globalThis[k] : root?.[k];
+      return globalThis[k];
     } catch {
       return null;
     }
@@ -58,7 +62,6 @@
      re-checks the code -- and the discount shown in between is recomputed
      locally from the code's own terms (see promoDiscountFor). */
   var PROMO_REVALIDATE_MS = 900;
-  var DEFAULT_FREE_SHIP = 40; // products.json shop.freeShippingThreshold
   /* Marks a known-id table built without the calendar: every ticket id
      passes it (see knownItemIds). Not a string any real id can be. */
   var ANY_TICKET = "\u0000any-ticket";
@@ -583,28 +586,8 @@
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var calculateDispatchStatus = dispatch.status;
 
-  /* Shared fetch-with-timeout + safe JSON helper (assets/js/storefront-utils.js). */
-  var fetchJsonHelper = root.YL_FETCH_JSON || utils.YL_FETCH_JSON || null;
-
-  var postJson = (url, body, timeoutMs) => {
-    return fetchJsonHelper.fetchWithTimeoutJson(
-      url,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(body)
-      },
-      timeoutMs
-    );
-  };
-
-  /* Structured Worker error-code lookup (same fallback rule as promoCopy).
-     Maps known errorCode -> cart.err_<code> / tpl.err_<code>; unknown codes
-     fall back to the server's English `error` string. */
-  var serverErrorCopy = (code, params, fallback) => {
-    if (!code || !/^[a-z0-9_]+$/.test(code)) return fallback;
-    return tr((params ? "tpl.err_" : "cart.err_") + code, params || null, fallback);
-  };
+  /* Shared POST-JSON (backed by YL_FETCH_JSON) and structured Worker error-code
+     lookup live in assets/js/storefront-utils.js (destructured from utils above). */
 
   var getCheckoutMod = () => root.YL_CART_CHECKOUT || cjsReq("./cart-checkout.js");
   var getMilestonesMod = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js");
@@ -688,13 +671,6 @@
   };
 
   var shopConfig = () => root.YL_PRODUCTS?.shop || window?.YL_PRODUCTS?.shop || {};
-
-  var freeShipThreshold = () => {
-    var raw = shopConfig().freeShippingThreshold;
-    if (raw == null || raw === "") return DEFAULT_FREE_SHIP;
-    var n = Number(raw);
-    return isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_SHIP;
-  };
 
   var giftWrapConfig = () =>
     utils.getGiftWrapConfig ? utils.getGiftWrapConfig(shopConfig()) : null;
@@ -800,14 +776,6 @@
       : loadCheckout().then(run, () => {
           throw err("Codes can't be checked right now.", "unavailable");
         });
-  };
-
-  var getStripePublishableKey = () => {
-    var content = root.YL_CONTENT || globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT;
-    var key = isStr(content?.site?.stripePublishableKey)
-      ? content.site.stripePublishableKey.trim()
-      : "";
-    return key.startsWith("pk_") && key.length >= 10 ? key : "";
   };
 
   var makeCartLine = (item) => {
@@ -1640,20 +1608,7 @@
   };
   var showCartLoadError = (msg) => {
     announce(msg);
-    if (typeof document === "undefined" || !document.body) return;
-    var el = document.getElementById("yl-lazy-load-alert");
-    if (!el) {
-      el = document.createElement("div");
-      el.id = "yl-lazy-load-alert";
-      el.setAttribute("role", "alert");
-      document.body.appendChild(el);
-    }
-    el.textContent = msg;
-    el.hidden = false;
-    clearTimeout(el._ylHideT);
-    el._ylHideT = setTimeout(() => {
-      el.hidden = true;
-    }, 5000);
+    utils.showLazyLoadAlert?.(msg);
   };
   var openDrawer = (opener) => {
     var dm = getDrawer();
