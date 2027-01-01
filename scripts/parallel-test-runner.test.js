@@ -13,7 +13,12 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { runSuite, runSuitePool, formatFailure } = require("./lib/parallel-test-runner.js");
+const {
+  runSuite,
+  runSuitePool,
+  formatFailure,
+  parseTimeoutMs
+} = require("./lib/parallel-test-runner.js");
 
 let passed = 0;
 let failed = 0;
@@ -308,6 +313,243 @@ setTimeout(() => {
         mixed.failures.length === 2,
       "collects formatted exit and signal failures",
       JSON.stringify(mixed.failures)
+    );
+  }
+
+  console.log("\n--- parseTimeoutMs and formatFailure: timeout formatting ---");
+  {
+    ok(parseTimeoutMs({}, "UNIT_SUITE_TIMEOUT_MS") === null, "unset timeout env returns null");
+    ok(
+      parseTimeoutMs({ UNIT_SUITE_TIMEOUT_MS: "   " }, "UNIT_SUITE_TIMEOUT_MS") === null,
+      "blank timeout env returns null"
+    );
+    ok(
+      parseTimeoutMs({ UNIT_SUITE_TIMEOUT_MS: "45000" }, "UNIT_SUITE_TIMEOUT_MS") === 45000,
+      "parses positive integer timeout env"
+    );
+    for (const bad of ["0", "-100", "abc", "12.5"]) {
+      let threw = false;
+      try {
+        parseTimeoutMs({ UNIT_SUITE_TIMEOUT_MS: bad }, "UNIT_SUITE_TIMEOUT_MS");
+      } catch {
+        threw = true;
+      }
+      ok(threw, `rejects invalid timeout env "${bad}"`);
+    }
+
+    ok(
+      formatFailure({
+        file: "hung.js",
+        status: null,
+        signal: "SIGTERM",
+        timedOut: true,
+        timeoutMs: 120000
+      }) === "hung.js (timed out after 120s)",
+      "formats integer-second timeout failure distinctly from signals"
+    );
+    ok(
+      formatFailure({
+        file: "hung.js",
+        status: null,
+        signal: "SIGKILL",
+        timedOut: true,
+        timeoutMs: 250
+      }) === "hung.js (timed out after 0.25s)",
+      "formats sub-second timeout failure cleanly"
+    );
+  }
+
+  console.log("\n--- runSuite: passing suite under timeout ---");
+  {
+    const res = await runSuite("pass.js", {
+      scriptsDir: tmpDir,
+      cwd: tmpDir,
+      timeoutMs: 5000,
+      killGraceMs: 200
+    });
+    ok(
+      res.ok === true && res.timedOut === false && res.timeoutMs === 5000,
+      "passing suite under timeout resolves ok=true and timedOut=false",
+      JSON.stringify({ ok: res.ok, timedOut: res.timedOut, timeoutMs: res.timeoutMs })
+    );
+  }
+
+  console.log("\n--- runSuitePool: hung suite times out and flushes partial stdout/stderr ---");
+  {
+    const hungFile = writeFixture(
+      "hung-partial.js",
+      `process.stdout.write("partial stdout before hang\\n");
+process.stderr.write("partial stderr before hang");
+setInterval(() => {}, 10000);`
+    );
+    const out = makeBufferStream();
+    const err = makeBufferStream();
+    const startedAt = Date.now();
+    const poolRes = await runSuitePool({
+      suites: [hungFile, "pass.js"],
+      maxWorkers: 1,
+      scriptsDir: tmpDir,
+      cwd: tmpDir,
+      timeoutMs: 250,
+      killGraceMs: 150,
+      stdout: out,
+      stderr: err
+    });
+    const elapsedMs = Date.now() - startedAt;
+    const hungRes = poolRes.results.find((r) => r.file === hungFile);
+    const passRes = poolRes.results.find((r) => r.file === "pass.js");
+    ok(
+      hungRes && hungRes.ok === false && hungRes.timedOut === true && hungRes.timeoutMs === 250,
+      "hung suite resolves with ok=false, timedOut=true, and timeoutMs",
+      JSON.stringify(hungRes)
+    );
+    ok(
+      elapsedMs < 3000,
+      "hung suite settles promptly within bounded timeout",
+      `elapsedMs=${elapsedMs}`
+    );
+    ok(
+      out.read().includes("--- hung-partial.js (") &&
+        out.read().includes("partial stdout before hang\n"),
+      "flushes suite banner and partial buffered stdout on timeout",
+      JSON.stringify(out.read())
+    );
+    ok(
+      err.read().includes("partial stderr before hang") &&
+        err.read().includes("[watchdog] hung-partial.js (timed out after 0.25s)"),
+      "flushes partial buffered stderr and watchdog notice on timeout",
+      JSON.stringify(err.read())
+    );
+    ok(
+      poolRes.failures.length === 1 &&
+        poolRes.failures[0] === "hung-partial.js (timed out after 0.25s)",
+      "records formatted timeout failure",
+      JSON.stringify(poolRes.failures)
+    );
+    ok(
+      passRes && passRes.ok === true && passRes.timedOut === false,
+      "subsequent suites in the pool still execute and pass after a timeout"
+    );
+  }
+
+  console.log("\n--- runSuite: SIGTERM escalation to SIGKILL with grandchild cleanup ---");
+  {
+    const grandchildPidFile = path.join(tmpDir, "grandchild.pid");
+    const stubbornFile = writeFixture(
+      "stubborn-grandchild.js",
+      `const fs = require("fs");
+const { spawn } = require("child_process");
+process.on("SIGTERM", () => {
+  process.stderr.write("ignored SIGTERM\\n");
+});
+const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 10000);"], {
+  stdio: "ignore"
+});
+fs.writeFileSync(${JSON.stringify(grandchildPidFile)}, String(child.pid), "utf8");
+process.stdout.write("spawned grandchild\\n");
+setInterval(() => {}, 10000);`
+    );
+
+    const res = await runSuite(stubbornFile, {
+      scriptsDir: tmpDir,
+      cwd: tmpDir,
+      timeoutMs: 300,
+      killGraceMs: 150
+    });
+    ok(
+      res.ok === false && res.timedOut === true && res.timeoutMs === 300,
+      "stubborn suite escalates to SIGKILL and resolves timedOut=true",
+      JSON.stringify({ ok: res.ok, timedOut: res.timedOut, signal: res.signal })
+    );
+    ok(
+      res.stdout.includes("spawned grandchild\n"),
+      "preserves stdout captured before SIGKILL",
+      JSON.stringify(res.stdout)
+    );
+    ok(
+      res.stderr.includes("ignored SIGTERM\n"),
+      "preserves stderr emitted during SIGTERM grace period",
+      JSON.stringify(res.stderr)
+    );
+
+    if (process.platform !== "win32") {
+      const grandchildPid = Number(fs.readFileSync(grandchildPidFile, "utf8").trim());
+      ok(
+        Number.isInteger(grandchildPid) && grandchildPid > 0,
+        "recorded valid grandchild PID",
+        String(grandchildPid)
+      );
+      let grandchildAlive = true;
+      const deadline = Date.now() + 1000;
+      while (Date.now() < deadline) {
+        try {
+          process.kill(grandchildPid, 0);
+          await new Promise((r) => setTimeout(r, 25));
+        } catch (err) {
+          if (err && err.code === "ESRCH") {
+            grandchildAlive = false;
+            break;
+          }
+          break;
+        }
+      }
+      if (grandchildAlive) {
+        try {
+          process.kill(grandchildPid, "SIGKILL");
+        } catch {
+          // Best-effort cleanup if assertion fails.
+        }
+      }
+      ok(
+        !grandchildAlive,
+        "SIGKILL process-group teardown leaves no surviving grandchild process",
+        `pid=${grandchildPid}`
+      );
+    }
+  }
+
+  console.log("\n--- runSuitePool: per-suite timeoutFor overrides ---");
+  {
+    const quickSlowFile = writeFixture(
+      "quick-120ms.js",
+      'setTimeout(() => { process.stdout.write("finished 120ms\\n"); }, 120);'
+    );
+    const overLimitFile = writeFixture(
+      "over-limit.js",
+      'process.stdout.write("about to hang\\n"); setInterval(() => {}, 10000);'
+    );
+    const out = makeBufferStream();
+    const err = makeBufferStream();
+    const poolRes = await runSuitePool({
+      suites: [quickSlowFile, overLimitFile],
+      maxWorkers: 2,
+      scriptsDir: tmpDir,
+      cwd: tmpDir,
+      timeoutFor: (file) => (file === quickSlowFile ? 3000 : 200),
+      killGraceMs: 100,
+      stdout: out,
+      stderr: err
+    });
+    const quickRes = poolRes.results.find((r) => r.file === quickSlowFile);
+    const overRes = poolRes.results.find((r) => r.file === overLimitFile);
+    ok(
+      quickRes &&
+        quickRes.ok === true &&
+        quickRes.timedOut === false &&
+        quickRes.timeoutMs === 3000,
+      "timeoutFor allows generous deadline for quick-120ms.js",
+      JSON.stringify(quickRes)
+    );
+    ok(
+      overRes && overRes.ok === false && overRes.timedOut === true && overRes.timeoutMs === 200,
+      "timeoutFor enforces tight deadline for over-limit.js",
+      JSON.stringify(overRes)
+    );
+    ok(
+      poolRes.failures.length === 1 &&
+        poolRes.failures[0] === "over-limit.js (timed out after 0.2s)",
+      "reports per-suite timeoutFor limit in failure summary",
+      JSON.stringify(poolRes.failures)
     );
   }
 

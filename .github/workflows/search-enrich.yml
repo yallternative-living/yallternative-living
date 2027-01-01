@@ -13,7 +13,7 @@ name: search enrichment bot
 #   node scripts/build-site-data.js   the merge is regenerated for the commit
 #   npm test                          everything else must still pass
 #   commit + push
-#   deploy-storefront                 reusable workflow (deploy-production lock)
+#   dispatch-deploy                   workflow_dispatch -> deploy.yml (deploy-production lock)
 #
 # `paths:` is products.json ALONE. Nothing else changes what a good search word
 # for a product would be, and the digest inside the enrichment file means a run
@@ -375,17 +375,19 @@ jobs:
           fi
           printf '%s' "$BODY" | node scripts/upsert-gh-issue.js --title "$TITLE"
 
-  deploy-storefront:
-    name: Deploy Storefront to Cloudflare Workers
+  dispatch-deploy:
+    name: Dispatch Storefront Deploy
     needs: enrich
     if: needs.enrich.outputs.pushed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
-      contents: read
-    uses: ./.github/workflows/deploy-storefront.yml
-    with:
-      target_ref: ${{ needs.enrich.outputs.published_head || 'main' }}
-      allow_same_sha: false
-      notify_indexnow: false
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      actions: write
+    steps:
+      - name: Dispatch Storefront Deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false

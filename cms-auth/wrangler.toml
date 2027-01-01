@@ -12,9 +12,10 @@
 # build root, and a second wrangler.toml sitting inside that root breaks the
 # checkout build -- so this one gets its own root here instead.
 #
-# It's committed on purpose, exactly like the checkout config: Workers Builds
-# reads it straight from the repo and redeploys on every push to main, so nobody
-# runs `wrangler deploy` by hand after the initial setup.
+# It's committed on purpose, exactly like the checkout config:
+# `.github/workflows/deploy.yml` deploys `cms-auth/` automatically via
+# `cloudflare/wrangler-action` after `QA checks` passes on `main` whenever
+# `cms-auth/` changes (or deploy manually with `cd cms-auth && wrangler deploy`).
 #
 # NOTHING SECRET LIVES HERE, and nothing secret ever should. GITHUB_CLIENT_ID
 # and GITHUB_CLIENT_SECRET are set as Secrets in the Cloudflare dashboard
@@ -27,10 +28,10 @@
 #        - Homepage URL:              https://yallternativeliving.com
 #        - Authorization callback URL: https://<this-worker-url>/callback
 #      Copy the Client ID; generate + copy a Client Secret.
-#   2. Workers & Pages -> Create -> Import a repository -> this repo, with the
-#      project root set to `cms-auth` (the checkout Worker's project root is
-#      `workers`; each Worker is its own Workers Builds project with its own
-#      root -- which is exactly why this folder is not under workers/).
+#   2. Deploy `cms-auth/` once via `cd cms-auth && wrangler deploy` (or let
+#      `.github/workflows/deploy.yml` deploy it via `cloudflare/wrangler-action`
+#      when `cms-auth/` changes on `main`; keeping this folder outside `workers/`
+#      keeps its `wrangler.toml` isolated from `yallternative-checkout`).
 #   3. This Worker -> Settings -> Variables and Secrets -> add two Secrets:
 #        GITHUB_CLIENT_ID       (from step 1)
 #        GITHUB_CLIENT_SECRET   (from step 1)
