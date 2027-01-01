@@ -6285,6 +6285,180 @@ async function testPreferenceCenterHardening() {
   resetPreferenceCopyCache();
 }
 
+async function testBatch57PerfOptimizations() {
+  console.log("\n16. Batch 57: birthday daily gate, batched suppression, and ship-notice batching");
+  const retention = await import("../workers/state/retention.js");
+  const emails = await import("../workers/routes/retention-emails.js");
+  const ship = await import("../workers/routes/ship-notice.js");
+  const orderEmails = await import("../workers/state/order-emails.js");
+  const ordersState = await import("../workers/state/orders.js");
+  const jobState = await import("../workers/state/job-state.js");
+
+  // 16a: suppressedEmails matches isSuppressed across bounce, manual, topic opt-out, Gmail alias, invalid
+  {
+    const env = await makeEnv({ STRIPE_BIRTHDAY_COUPON_ID: "coupon_bday_57" });
+    const db = env.STATE_DB;
+    const now = Date.UTC(2026, 5, 14, 14, 0, 0);
+    await retention.suppressEmail(db, "bounce57@example.com", "bounce", now);
+    await retention.suppressEmail(db, "manual57@example.com", "manual", now);
+    await retention.suppressEmail(db, "alice.smith+promo@gmail.com", "unsubscribe", now);
+    await retention.setEmailPreferences(
+      db,
+      "topic57@example.com",
+      { lifecycle: true, restock: true, market: true, birthday: false },
+      now
+    );
+
+    const candidates = [
+      "bounce57@example.com",
+      "manual57@example.com",
+      "alicesmith@gmail.com",
+      "topic57@example.com",
+      "ok57@example.com",
+      "not-an-email"
+    ];
+    const batched = await retention.suppressedEmails(db, candidates, "birthday");
+    for (const addr of candidates) {
+      const expected = await retention.isSuppressed(db, addr, "birthday");
+      const key = expected && addr === "not-an-email" ? addr : addr.toLowerCase();
+      eq(batched.has(key), expected, `suppressedEmails parity for ${addr}`);
+    }
+
+    // 16b: runBirthdayClub daily gate — clean run writes marker; next tick does only 1 job_state read
+    const dayStr = jobState.nyClock(now).day;
+    const monthDay = dayStr.slice(5); // MM-DD
+    await retention.saveBirthday(db, { email: "ok57@example.com", monthDay }, now);
+    await retention.saveBirthday(db, { email: "bounce57@example.com", monthDay }, now);
+
+    const first = await withMocks(async () => emails.runBirthdayClub(env, noCtx, now));
+    eq(first.minted, 1, "birthday first run mints 1 code for unsuppressed member");
+    eq(await jobState.getJobState(db, "birthday-club"), dayStr, "birthday marker set on clean run");
+
+    let queries = 0;
+    const countingDb = {
+      prepare(sql) {
+        queries++;
+        return db.prepare(sql);
+      }
+    };
+    const secondEnv = { ...env, STATE_DB: countingDb };
+    const second = await withMocks(async () =>
+      emails.runBirthdayClub(secondEnv, noCtx, now + 3600000)
+    );
+    eq(second.matched, 0, "second hourly tick skips birthday query");
+    eq(queries, 1, "second hourly tick performs only 1 job_state read");
+
+    // 16c: missing coupon config leaves marker unset
+    const db2 = (await makeEnv()).STATE_DB;
+    await retention.saveBirthday(db2, { email: "retry57@example.com", monthDay }, now);
+    const noCouponEnv = { ...(await makeEnv()), STATE_DB: db2, STRIPE_BIRTHDAY_COUPON_ID: "" };
+    await withMocks(async () => emails.runBirthdayClub(noCouponEnv, noCtx, now));
+    eq(
+      await jobState.getJobState(db2, "birthday-club"),
+      null,
+      "missing birthdayCouponId leaves job_state marker unset"
+    );
+
+    // 16d: Stripe failure leaves marker unset for next-hour retry
+    const db3 = (await makeEnv()).STATE_DB;
+    await retention.saveBirthday(db3, { email: "fail57@example.com", monthDay }, now);
+    const failEnv = {
+      ...(await makeEnv({ STRIPE_BIRTHDAY_COUPON_ID: "coupon_bday_fail" })),
+      STATE_DB: db3
+    };
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes("/promotion_codes")) {
+        return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
+      }
+      return origFetch(url, init);
+    };
+    try {
+      await emails.runBirthdayClub(failEnv, noCtx, now);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+    eq(
+      await jobState.getJobState(db3, "birthday-club"),
+      null,
+      "Stripe refusal leaves birthday-club marker unset"
+    );
+  }
+
+  // 16e: runShipNoticeSweep batches D1 pre-reads for 25 already-sent shipped intents
+  // while still merging an updated tracking URL
+  {
+    const env = await makeEnv({ STRIPE_SECRET_KEY: "sk_test_ship57" });
+    const rawDb = env.STATE_DB;
+    const now = Date.now();
+    const intents = [];
+    for (let i = 1; i <= 25; i++) {
+      const pi = `pi_batch57_${i}`;
+      await ordersState.recordOrderRow(rawDb, {
+        sessionId: `cs_batch57_${i}`,
+        email: `ship57-${i}@example.com`,
+        paymentIntent: pi,
+        created: Math.floor(now / 1000) - 3600,
+        amountTotal: 2500,
+        currency: "usd",
+        status: "shipped",
+        lineItems: [{ name: "Salve", qty: 1, unitAmount: 2500 }],
+        trackingUrl: `https://tools.usps.com/track/${i}`,
+        shippedAt: "2026-12-20"
+      });
+      await orderEmails.recordOrderEmail(rawDb, orderEmails.SHIP_NOTICE, pi, now);
+      intents.push({
+        id: pi,
+        metadata: {
+          fulfillment_status: "shipped",
+          tracking_url:
+            i === 1
+              ? "https://tools.usps.com/track/updated-1"
+              : `https://tools.usps.com/track/${i}`,
+          shipped_at: "2026-12-20"
+        }
+      });
+    }
+
+    let dbQueries = 0;
+    const countedDb = {
+      prepare(sql) {
+        dbQueries++;
+        return rawDb.prepare(sql);
+      }
+    };
+    const sweepEnv = { ...env, STATE_DB: countedDb };
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (String(url).includes("/payment_intents?")) {
+        return new Response(JSON.stringify({ data: intents, has_more: false }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      throw new Error(`Unexpected fetch in ship-notice batch test: ${url}`);
+    };
+    try {
+      const res = await ship.runShipNoticeSweep(sweepEnv, noCtx, now);
+      eq(res.shipped, 25, "sweep sees 25 shipped intents");
+      eq(res.sent, 0, "sweep sends 0 duplicate ship notices");
+      eq(res.skipped, 25, "sweep skips all 25 already-sent notices");
+      assert(
+        dbQueries <= 4,
+        `sweep uses bounded batched D1 queries (got ${dbQueries}, expected <= 4)`
+      );
+      const updated = await ordersState.findOrderByPaymentIntent(rawDb, "pi_batch57_1");
+      eq(
+        updated && updated.tracking_url,
+        "https://tools.usps.com/track/updated-1",
+        "sweep still updates orders.tracking_url when changed after send"
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  }
+}
+
 (async () => {
   await testRetentionState();
   await testCreatePromotionCode();
@@ -6302,6 +6476,7 @@ async function testPreferenceCenterHardening() {
   await testTopicPreferenceCenter();
   await testPreferenceCenterHardening();
   await testRedTeamSuppressionAndLoyalty();
+  await testBatch57PerfOptimizations();
   testConfig();
   await testFrontEnd();
 

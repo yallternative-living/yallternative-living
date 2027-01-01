@@ -56,7 +56,12 @@ function applySales(catalog) {
 // Fetch + cache the canonical catalog from the deployed site so prices here
 // always match assets/data/products.json (the single source of truth).
 export async function loadCatalog(env, ctx) {
-  const res = await fetchCachedSiteResponse(`${env.SITE_ORIGIN}/assets/data/products.json`, ctx);
+  const [res, eventsResult] = await Promise.all([
+    fetchCachedSiteResponse(`${env.SITE_ORIGIN}/assets/data/products.json`, ctx),
+    loadEvents(env, ctx)
+      .then((data) => ({ ok: true, data }))
+      .catch((err) => ({ ok: false, err }))
+  ]);
   if (!res || !res.ok) throw new Error("Could not load product catalog");
   const catalog = applySales(await res.json());
   /* When the site served this copy, in the site's own clock (Netlify's Date
@@ -81,8 +86,18 @@ export async function loadCatalog(env, ctx) {
      availabilityForCheckout does not sync a ticket-less list into the ledger
      -- that would mark every ticket row untracked and erase the sales. */
   if (!Array.isArray(catalog.products)) catalog.products = [];
-  try {
-    const events = await loadEvents(env, ctx);
+  if (eventsResult.ok) {
+    const events = eventsResult.data;
+    Object.defineProperty(catalog, "events", {
+      value: events,
+      enumerable: false,
+      configurable: true
+    });
+    Object.defineProperty(catalog, "ticketsUnavailable", {
+      value: false,
+      enumerable: false,
+      configurable: true
+    });
     const eventsFetchedAt = events && events.fetchedAt;
     /* Each ticket carries the fetch time of events.json, where its spots
        come from, so the ledger's reseed guard judges it by that file and
@@ -91,8 +106,16 @@ export async function loadCatalog(env, ctx) {
       Number.isFinite(eventsFetchedAt) ? { ...t, fetchedAt: eventsFetchedAt } : t
     );
     catalog.products = catalog.products.concat(ticketEntries);
-  } catch (err) {
-    console.warn("checkout: events.json unreachable, no tickets on sale:", err && err.message);
+  } else {
+    console.warn(
+      "checkout: events.json unreachable, no tickets on sale:",
+      eventsResult.err && eventsResult.err.message
+    );
+    Object.defineProperty(catalog, "events", {
+      value: null,
+      enumerable: false,
+      configurable: true
+    });
     Object.defineProperty(catalog, "ticketsUnavailable", {
       value: true,
       enumerable: false,

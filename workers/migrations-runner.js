@@ -31,8 +31,10 @@ export const SCHEMA_STATEMENTS = [
   // --- schema version 2: the retention layer --------------------------------
   `CREATE TABLE IF NOT EXISTS order_signals (order_id TEXT PRIMARY KEY, email TEXT NOT NULL, email_hash TEXT NOT NULL, product_ids TEXT, categories TEXT, placed_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS order_signals_email ON order_signals (email, placed_at)`,
+  `CREATE INDEX IF NOT EXISTS order_signals_email_hash_placed ON order_signals (email_hash, placed_at DESC)`,
   `CREATE TABLE IF NOT EXISTS email_queue (id TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, payload TEXT, send_after INTEGER NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, sent_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue (status, send_after)`,
+  `CREATE INDEX IF NOT EXISTS email_queue_kind_email_created ON email_queue (kind, email, created_at)`,
   `CREATE TABLE IF NOT EXISTS email_suppression (email TEXT PRIMARY KEY, reason TEXT, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS email_contacts (unsub_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS birthday_club (email TEXT PRIMARY KEY, month_day TEXT NOT NULL CHECK (length(month_day) = 5), consent_at INTEGER NOT NULL, source TEXT)`,

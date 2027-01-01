@@ -5557,7 +5557,7 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
     const file = path.join(dir, "docs/DEVELOPMENT.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "node scripts/build-site-data.js && npx prettier --write sw.js",
+      "node scripts/build-site-data.js && prettier --write sw.js",
       "node scripts/build-site-data.js && npm run format"
     );
     assert.notStrictEqual(mutated, src, "docs/DEVELOPMENT.md build-data mutator must apply");

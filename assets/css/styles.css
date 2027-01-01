@@ -658,6 +658,7 @@ section {
   }
   &.btn-block {
     width: 100%;
+    text-align: center;
   }
 }
 
@@ -4377,10 +4378,6 @@ dialog.gift-modal::backdrop {
     display: inline-flex;
     align-items: center;
   }
-}
-.btn-block {
-  width: 100%;
-  text-align: center;
 }
 
 /* Scoped and utility layout overrides for centralization */

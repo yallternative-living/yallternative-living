@@ -1075,3 +1075,46 @@ export async function emailsForHashes(db, hashes) {
   }
   return map;
 }
+
+/**
+ * Batched lookup of current shipment fields in `orders` keyed by
+ * `payment_intent`, chunked at 80 parameters.
+ *
+ * @param {object} db
+ * @param {string[]} paymentIntents
+ * @returns {Promise<Map<string, {status: string, trackingUrl: string|null, shippedAt: string|null}>>}
+ */
+export async function findShipmentsByPaymentIntents(db, paymentIntents) {
+  const map = new Map();
+  const unique = Array.from(
+    new Set(
+      (Array.isArray(paymentIntents) ? paymentIntents : [])
+        .map((id) => text(id, 255))
+        .filter(Boolean)
+    )
+  );
+  if (!db || unique.length === 0) return map;
+  const CHUNK = 80;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const slice = unique.slice(i, i + CHUNK);
+    const placeholders = slice.map(() => "?").join(", ");
+    const res = await db
+      .prepare(
+        "SELECT payment_intent, status, tracking_url, shipped_at FROM orders WHERE payment_intent IN (" +
+          placeholders +
+          ")"
+      )
+      .bind(...slice)
+      .all();
+    for (const row of (res && res.results) || []) {
+      if (row && row.payment_intent && !map.has(row.payment_intent)) {
+        map.set(row.payment_intent, {
+          status: row.status ? String(row.status).trim().toLowerCase() : "",
+          trackingUrl: row.tracking_url ? String(row.tracking_url) : null,
+          shippedAt: row.shipped_at ? String(row.shipped_at) : null
+        });
+      }
+    }
+  }
+  return map;
+}

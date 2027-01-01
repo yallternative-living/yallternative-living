@@ -131,6 +131,7 @@ CREATE TABLE IF NOT EXISTS order_signals (
 );
 
 CREATE INDEX IF NOT EXISTS order_signals_email ON order_signals (email, placed_at);
+CREATE INDEX IF NOT EXISTS order_signals_email_hash_placed ON order_signals (email_hash, placed_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- email_queue -- the send schedule. One row per (kind, subject) pair, with the
@@ -154,6 +155,7 @@ CREATE TABLE IF NOT EXISTS email_queue (
 
 -- The drain's only query: pending rows whose time has come, oldest first.
 CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue (status, send_after);
+CREATE INDEX IF NOT EXISTS email_queue_kind_email_created ON email_queue (kind, email, created_at);
 
 -- ---------------------------------------------------------------------------
 -- email_suppression -- the opt-out list, honoured by EVERY marketing send.

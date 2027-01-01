@@ -1728,12 +1728,24 @@ function checkoutErrorResponse(err, origin, env, label, errorCode) {
   return json({ error: `${label}. Please try again.`, errorCode }, 400, origin, env);
 }
 
-async function resolvePickupEvent(env, ctx, rawPickup, metadata) {
+async function resolvePickupEvent(
+  env,
+  ctx,
+  rawPickup,
+  metadata,
+  preloadedEvents = null,
+  eventsUnavailable = false
+) {
   let pickupEvent;
-  try {
-    pickupEvent = findPickupEvent(await loadEvents(env, ctx), rawPickup);
-  } catch {
+  if (eventsUnavailable) {
     pickupEvent = null;
+  } else {
+    try {
+      const events = preloadedEvents || (await loadEvents(env, ctx));
+      pickupEvent = findPickupEvent(events, rawPickup);
+    } catch {
+      pickupEvent = null;
+    }
   }
   if (pickupEvent) {
     metadata.pickup_market = truncate(pickupLabelFor(pickupEvent), 250);
@@ -1891,7 +1903,7 @@ async function evaluateCheckoutPromo(
   cartHasGiftCard,
   opts = {}
 ) {
-  const { expressEmail = null, logPrefix = "checkout" } = opts;
+  const { expressEmail = null, logPrefix = "checkout", preloadedSiteSettings = null } = opts;
   const rawDiscount =
     body && (body.discount_code !== undefined ? body.discount_code : body.discountCode);
   let cleanDiscount = "";
@@ -1914,7 +1926,10 @@ async function evaluateCheckoutPromo(
       promoOutcome: null
     };
   }
-  const promoCodesOn = (await loadSiteSettings(env, ctx)).enablePromoCodes !== false;
+  const siteSettings = preloadedSiteSettings
+    ? await preloadedSiteSettings
+    : await loadSiteSettings(env, ctx);
+  const promoCodesOn = siteSettings.enablePromoCodes !== false;
   const primaryRefuseCode = truncate(cleanDiscount || loyaltyCodes[0], 100);
   const refuse = (reason, message, code = primaryRefuseCode) => {
     throw new ClientError(message, 400, {
@@ -2566,7 +2581,18 @@ async function handleCheckout(request, env, ctx, origin) {
       }
       const isEmbedded = uiMode === "embedded";
 
-      const catalog = await loadCatalog(env, ctx);
+      const hasPromoInput = Boolean(
+        body &&
+        ((typeof body.discount_code === "string" && body.discount_code.trim()) ||
+          (typeof body.discountCode === "string" && body.discountCode.trim()) ||
+          (Array.isArray(body.loyaltyRewardCodes) && body.loyaltyRewardCodes.length > 0) ||
+          (Array.isArray(body.loyalty_reward_codes) && body.loyalty_reward_codes.length > 0))
+      );
+      const siteSettingsPromise = hasPromoInput ? loadSiteSettings(env, ctx) : null;
+      const [catalog, taxEnabled] = await Promise.all([
+        loadCatalog(env, ctx),
+        isTaxEnabled(env, ctx)
+      ]);
 
       const metadata = {
         yl_checkout_source: normalizeCheckoutSource(body && body.checkoutSource)
@@ -2587,7 +2613,14 @@ async function handleCheckout(request, env, ctx, origin) {
       const rawPickup = body && (body.pickupMarket || body.pickup_market);
       const pickupEvent =
         rawPickup && typeof rawPickup === "string"
-          ? await resolvePickupEvent(env, ctx, rawPickup, metadata)
+          ? await resolvePickupEvent(
+              env,
+              ctx,
+              rawPickup,
+              metadata,
+              catalog && !catalog.ticketsUnavailable ? catalog.events : null,
+              Boolean(catalog && catalog.ticketsUnavailable)
+            )
           : null;
       const isPickup = Boolean(pickupEvent);
 
@@ -2638,8 +2671,6 @@ async function handleCheckout(request, env, ctx, origin) {
         availability,
         isPickup
       );
-
-      const taxEnabled = await isTaxEnabled(env, ctx);
 
       const params = new URLSearchParams();
       params.append("mode", "payment");
@@ -2761,7 +2792,9 @@ async function handleCheckout(request, env, ctx, origin) {
         promoCodeMeta,
         allPromoMetas,
         promoOutcome
-      } = await evaluateCheckoutPromo(env, ctx, body, metadata, totalCents, cartHasGiftCardLine);
+      } = await evaluateCheckoutPromo(env, ctx, body, metadata, totalCents, cartHasGiftCardLine, {
+        preloadedSiteSettings: siteSettingsPromise
+      });
 
       // ---- Gift cards (up to 5), stacked with promos & covering shipping -
       const gcResult = await evaluateCheckoutGiftCards(
@@ -3353,7 +3386,10 @@ async function handleExpressCheckout(request, env, ctx, origin) {
 
     const rawPickup = body && (body.pickupMarket || body.pickup_market);
 
-    const catalog = await loadCatalog(env, ctx);
+    const [catalog, taxEnabled] = await Promise.all([
+      loadCatalog(env, ctx),
+      isTaxEnabled(env, ctx)
+    ]);
     const metadata = {
       yl_checkout_flow: "express",
       yl_checkout_source: normalizeCheckoutSource(body && body.checkoutSource)
@@ -3377,7 +3413,14 @@ async function handleExpressCheckout(request, env, ctx, origin) {
 
     const pickupEvent =
       hasPhysicalPrecheck && rawPickup && typeof rawPickup === "string" && rawPickup.trim()
-        ? await resolvePickupEvent(env, ctx, rawPickup, metadata)
+        ? await resolvePickupEvent(
+            env,
+            ctx,
+            rawPickup,
+            metadata,
+            catalog && !catalog.ticketsUnavailable ? catalog.events : null,
+            Boolean(catalog && catalog.ticketsUnavailable)
+          )
         : null;
     const isPickup = Boolean(pickupEvent && hasPhysicalPrecheck);
     const needsShipping = hasPhysicalPrecheck && !isPickup;
@@ -3463,7 +3506,6 @@ async function handleExpressCheckout(request, env, ctx, origin) {
 
     const totalGoodsDiscountCents = promoDiscountCents + gcGoodsAppliedCents;
     const chargeShippingCents = Math.max(0, shippingCents - gcShippingAppliedCents);
-    const taxEnabled = await isTaxEnabled(env, ctx);
     let taxCents = 0;
     let taxCalculationId = null;
     const pickupTaxAddress =

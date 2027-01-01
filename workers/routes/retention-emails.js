@@ -81,6 +81,7 @@ import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
 import { signToken } from "../state/magic-link.js";
 import { getOrderLineItems, hasOrders } from "../state/orders.js";
 import { checkRateLimit } from "../state/rate-limit.js";
+import { getJobState, nyClock, setJobState } from "../state/job-state.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { isOptionCounted, optionStock, optionsOf } from "../state/stock-units.js";
 import { isVariantInStock, stockLevel } from "./restock.js";
@@ -89,8 +90,8 @@ import {
   canonicalEmailForDedupe,
   dueEmails,
   enqueueEmail,
+  existingQueuedEmailIds,
   getOrderSignal,
-  getQueuedEmail,
   getWelcomeCode,
   hashEmail,
   isSuppressed,
@@ -103,6 +104,7 @@ import {
   reorderedProductIdsAfter,
   rescheduleQueuedEmail,
   saveWelcomeCode,
+  suppressedEmails,
   topicForEmailKind,
   unsubscribeId,
   unsubscribeToken
@@ -1517,10 +1519,16 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
   // are what stop a second send, so a missed 9am tick is picked up at 10.
   if (hour < BIRTHDAY_SEND_HOUR) return result;
 
+  const todayNy = nyClock(now).day;
+  if ((await getJobState(db, "birthday-club")) === todayNy) return result;
+
   const config = retentionConfig(env);
   const members = await birthdaysOn(db, monthDay, 500, now);
   result.matched = members.length;
-  if (!members.length) return result;
+  if (!members.length) {
+    await setJobState(db, "birthday-club", todayNy, now);
+    return result;
+  }
   if (!config.birthdayCouponId) {
     console.error(
       "retention: STRIPE_BIRTHDAY_COUPON_ID is not set -- birthday codes cannot be minted"
@@ -1528,11 +1536,34 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
     return result;
   }
 
-  for (const member of members) {
-    const hash = await hashEmail(member.email);
-    const queueId = `birthday:${hash}:${year}`;
-    if (await getQueuedEmail(db, queueId)) continue; // already handled this year
-    if (await isSuppressed(db, member.email, "birthday")) continue;
+  const prepared = await Promise.all(
+    members.map(async (member) => {
+      const hash = await hashEmail(member.email);
+      return { member, hash, queueId: `birthday:${hash}:${year}` };
+    })
+  );
+  const [existingIds, suppressedSet] = await Promise.all([
+    existingQueuedEmailIds(
+      db,
+      prepared.map((p) => p.queueId)
+    ),
+    suppressedEmails(
+      db,
+      prepared.map((p) => p.member.email),
+      "birthday"
+    )
+  ]);
+
+  let promoFailures = 0;
+  for (const { member, hash, queueId } of prepared) {
+    if (existingIds.has(queueId)) continue; // already handled this year
+    let normKey;
+    try {
+      normKey = normalizeEmail(member.email);
+    } catch {
+      continue;
+    }
+    if (suppressedSet.has(normKey)) continue;
 
     const promo = await createPromotionCode(
       env,
@@ -1546,6 +1577,7 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
       `birthday-${hash}-${year}`
     );
     if (!promo) {
+      promoFailures++;
       console.error(`retention: Stripe refused the birthday code for ${hash}`);
       continue;
     }
@@ -1562,6 +1594,9 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
       now
     );
     if (queued.queued) result.queued++;
+  }
+  if (promoFailures === 0 && members.length < 500) {
+    await setJobState(db, "birthday-club", todayNy, now);
   }
   return result;
 }

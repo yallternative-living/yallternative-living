@@ -462,6 +462,114 @@ async function run() {
         }
       }
     );
+
+    const fixtureEvents = require("./fixtures/catalog/events.json");
+    const narrowDesktopUpcoming = Array.from({ length: 9 }, (_, i) => {
+      const base = fixtureEvents.upcoming[i % fixtureEvents.upcoming.length];
+      return {
+        ...base,
+        id: `${base.id}-slot-${i + 1}`,
+        name: i % 2 === 0 ? `${base.name} — Extended Pickup Label ${i + 1}` : base.name,
+        url: "https://example.com/rsvp"
+      };
+    });
+
+    for (const width of [981, 1024, 1080]) {
+      for (const lang of ["en", "es"]) {
+        for (const theme of ["light", "dark"]) {
+          await checkAsync(
+            `narrow desktop ${width}x900 (${lang}, ${theme}): pickup buttons never clip and icons keep width`,
+            async () => {
+              const context = await browser.newContext({
+                viewport: { width, height: 900 },
+                serviceWorkers: "block"
+              });
+              const page = await context.newPage();
+              try {
+                await page.addInitScript(
+                  ({ initLang, initTheme }) => {
+                    localStorage.setItem("yl-lang", initLang);
+                    localStorage.setItem("yl-theme", initTheme);
+                    document.documentElement.setAttribute("data-theme", initTheme);
+                  },
+                  { initLang: lang, initTheme: theme }
+                );
+                await page.route("**/assets/js/events-data.js*", (route) =>
+                  route.fulfill({
+                    status: 200,
+                    contentType: "application/javascript; charset=utf-8",
+                    body: `window.YL_EVENTS = ${JSON.stringify({
+                      upcoming: narrowDesktopUpcoming,
+                      workshops: [],
+                      past: []
+                    })};`
+                  })
+                );
+                await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
+                await page.goto(`${baseUrl}/events.html`, { waitUntil: "domcontentloaded" });
+                await page.waitForSelector(".event-cta-main a.btn.btn-primary.btn-sm", {
+                  state: "visible",
+                  timeout: 10000
+                });
+                await page.evaluate(async () => {
+                  if (document.fonts && document.fonts.ready) {
+                    await document.fonts.ready;
+                  }
+                  if (window.YL_TRANSLATOR && window.YL_TRANSLATOR.setLanguage) {
+                    const langVal = localStorage.getItem("yl-lang");
+                    if (langVal === "es") {
+                      window.YL_TRANSLATOR.setLanguage("es");
+                    }
+                  }
+                });
+                if (lang === "es") {
+                  await page
+                    .waitForFunction(
+                      () => document.documentElement.lang.toLowerCase().startsWith("es"),
+                      { timeout: 5000 }
+                    )
+                    .catch(() => {});
+                }
+                const results = await page.evaluate(() => {
+                  const btns = Array.from(
+                    document.querySelectorAll(".event-cta-main a.btn.btn-primary.btn-sm")
+                  );
+                  return btns.map((btn, idx) => {
+                    const icon = btn.querySelector(".yl-icon");
+                    const iconRect = icon ? icon.getBoundingClientRect() : null;
+                    return {
+                      idx,
+                      text: btn.textContent.trim().slice(0, 60),
+                      scrollWidth: btn.scrollWidth,
+                      clientWidth: btn.clientWidth,
+                      iconWidth: iconRect ? Math.round(iconRect.width) : null
+                    };
+                  });
+                });
+                assert.ok(
+                  results.length >= 9,
+                  `Expected >= 9 pickup buttons, got ${results.length}`
+                );
+                for (const r of results) {
+                  assert.ok(
+                    r.scrollWidth <= r.clientWidth,
+                    `Clipped pickup button #${r.idx} (${r.text}): scrollWidth=${r.scrollWidth} > clientWidth=${r.clientWidth}`
+                  );
+                  if (r.iconWidth !== null) {
+                    assert.ok(
+                      r.iconWidth >= 12,
+                      `Squished .yl-icon in button #${r.idx}: width=${r.iconWidth}`
+                    );
+                  }
+                }
+              } finally {
+                await context.close();
+              }
+            }
+          );
+        }
+      }
+    }
   } finally {
     await browser.close();
     server.close();
