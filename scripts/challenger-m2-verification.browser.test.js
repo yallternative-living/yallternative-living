@@ -11,6 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 const { startStaticServer } = require("./serve.js");
 const { chromium, firefox, webkit } = require("playwright");
 
@@ -185,18 +186,7 @@ async function hermeticPage(owner, baseUrl) {
    be where it will stay -- the selector assertion is unchanged, the wait only
    adds the settled position on top of it -- before clicking anything inside. */
 async function waitForDrawerOpen(page) {
-  await page.waitForSelector(".yl-cart-drawer:popover-open, .yl-cart-drawer[data-open='true']", {
-    timeout: 3000
-  });
-  await page.waitForFunction(
-    () => {
-      const d = document.getElementById("yl-cart-drawer");
-      if (!d) return false;
-      const r = d.getBoundingClientRect();
-      return r.width > 0 && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5;
-    },
-    { timeout: 3000, polling: "raf" }
-  );
+  await waitForCartDrawerOpen(page, { timeout: 5000 });
 }
 
 const { installMockDomGlobals } = require("./lib/mock-dom.js");

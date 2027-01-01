@@ -11,6 +11,7 @@
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { applyPuppeteerMobileViewport } = require("./lib/mobile-viewport.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -895,17 +896,10 @@ async function run() {
             if (cartBtn) cartBtn.click();
           }
         }, setup);
-        await page.waitForFunction(
-          () => {
-            const d = document.getElementById("yl-cart-drawer");
-            return Boolean(
-              d &&
-              (d.matches(":popover-open") || d.classList.contains("open")) &&
-              d.querySelector('[data-cart-action="move-all-saved"]')
-            );
-          },
-          { timeout: 10000 }
-        );
+        await waitForCartDrawerOpen(page, {
+          readySelector: '[data-cart-action="move-all-saved"]',
+          timeout: 10000
+        });
         const cartSavedBefore = await page.evaluate((s) => {
           const link = document.querySelector(
             `#yl-cart-saved-panel a.yl-cart-saved-name[href="/products/${s.multiId}.html"]`

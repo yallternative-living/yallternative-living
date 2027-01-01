@@ -20,6 +20,7 @@ const {
   measureHorizontalOverflow,
   inspectTouchControls
 } = require("./lib/mobile-viewport.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const CHROME_PATH =
@@ -471,23 +472,14 @@ async function run() {
         JSON.stringify(drawerState)
       );
 
-      await page.waitForFunction(
-        () => {
-          const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
-          if (!btn) return false;
-          btn.scrollIntoView({ behavior: "instant", block: "center" });
-          const r = btn.getBoundingClientRect();
-          return (
-            r.width > 0 &&
-            r.height > 0 &&
-            r.left >= 0 &&
-            r.right <= window.innerWidth &&
-            r.top >= 0 &&
-            r.bottom <= window.innerHeight
-          );
-        },
-        { timeout: 3000 }
-      );
+      await waitForCartDrawerOpen(page, {
+        readySelector: ".yl-cart-loyalty-vault .yl-cart-lv-apply",
+        timeout: 5000
+      });
+      await page.evaluate(() => {
+        const btn = document.querySelector(".yl-cart-loyalty-vault .yl-cart-lv-apply");
+        if (btn) btn.scrollIntoView({ behavior: "instant", block: "center" });
+      });
       await page.click(".yl-cart-loyalty-vault .yl-cart-lv-apply");
       await page.waitForFunction(
         () => {

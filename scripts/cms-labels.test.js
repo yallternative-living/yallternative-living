@@ -3969,8 +3969,8 @@ const customerEmailIndices = visibleSiteFields
   .filter((idx) => idx !== -1);
 assert.strictEqual(
   customerEmailIndices.length,
-  6,
-  "Expected 6 'Emails to customers ·' fields in content.site"
+  7,
+  "Expected 7 'Emails to customers ·' fields in content.site"
 );
 assert.strictEqual(
   customerEmailIndices[customerEmailIndices.length - 1] - customerEmailIndices[0] + 1,

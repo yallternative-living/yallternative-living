@@ -11,6 +11,7 @@
 
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -120,11 +121,10 @@ async function openCartDrawer(browser, base, vp, apiHandler) {
     window.YLCart.addItem({ id: "miracle-balm", name: "Miracle Balm", price: 24, qty: 1 });
     window.YLCart.open();
   });
-  await page.waitForSelector("#yl-cart-drawer .yl-cart-foot-dock .yl-cart-checkout", {
-    visible: true,
+  await waitForCartDrawerOpen(page, {
+    readySelector: ".yl-cart-foot-dock .yl-cart-checkout",
     timeout: 10000
   });
-  await sleep(450);
   return { context, page };
 }
 
