@@ -937,11 +937,97 @@ async function run() {
       eq(r.data.reason, "expired", "preview on migrated pre-v20 D1: reason is expired");
     }
 
-    // D1 error fail-open on preview
+    // D1 promo-level & coupon-level exhaustion + post-release recovery on preview
+    {
+      const { reservePromoRedemption, releasePromoRedemption } =
+        await import("../workers/state/promo-redemptions.js");
+      const capDb = makeD1(new DatabaseSync(":memory:"));
+      await applyMigrations(capDb);
+
+      const singleUsePromo = mockPromo("D1CAP1", { percent: 10, maxRedemptions: 1 });
+      const sharedPromoA = mockPromo("SHAREDCAP1", { percent: 10 });
+      sharedPromoA.coupon.id = "coupon_SHAREDCAP";
+      sharedPromoA.coupon.max_redemptions = 1;
+      sharedPromoA.coupon.times_redeemed = 0;
+      const sharedPromoB = mockPromo("SHAREDCAP2", { percent: 10 });
+      sharedPromoB.coupon.id = "coupon_SHAREDCAP";
+      sharedPromoB.coupon.max_redemptions = 1;
+      sharedPromoB.coupon.times_redeemed = 0;
+
+      const capPromos = {
+        D1CAP1: singleUsePromo,
+        SHAREDCAP1: sharedPromoA,
+        SHAREDCAP2: sharedPromoB
+      };
+
+      // Promo-level cap: valid before hold, expired while held, valid again after release
+      const beforeHold = await executePreview(
+        { code: "D1CAP1", items: CART },
+        { promoCodes: capPromos, env: { STATE_DB: capDb } }
+      );
+      eq(beforeHold.status, 200, "preview D1 promo cap before hold: HTTP 200");
+      eq(beforeHold.data.valid, true, "preview D1 promo cap before hold: valid");
+
+      await reservePromoRedemption(capDb, {
+        sessionId: "cs_prev_cap_1",
+        promoId: singleUsePromo.id,
+        couponId: singleUsePromo.coupon.id,
+        code: "D1CAP1",
+        maxPromoRedemptions: 1
+      });
+      const whileHeld = await executePreview(
+        { code: "D1CAP1", items: CART },
+        { promoCodes: capPromos, env: { STATE_DB: capDb } }
+      );
+      eq(whileHeld.status, 200, "preview D1 promo cap while held: HTTP 200");
+      eq(whileHeld.data.valid, false, "preview D1 promo cap while held: valid is false");
+      eq(whileHeld.data.reason, "expired", "preview D1 promo cap while held: reason is expired");
+
+      await releasePromoRedemption(capDb, "cs_prev_cap_1");
+      const afterRelease = await executePreview(
+        { code: "D1CAP1", items: CART },
+        { promoCodes: capPromos, env: { STATE_DB: capDb } }
+      );
+      eq(afterRelease.status, 200, "preview D1 promo cap after release: HTTP 200");
+      eq(afterRelease.data.valid, true, "preview D1 promo cap after release: valid restored");
+
+      // Coupon-level cap: holding promo A exhausts sibling promo B sharing the same coupon
+      await reservePromoRedemption(capDb, {
+        sessionId: "cs_prev_shared_1",
+        promoId: sharedPromoA.id,
+        couponId: "coupon_SHAREDCAP",
+        code: "SHAREDCAP1",
+        maxCouponRedemptions: 1
+      });
+      const couponExhausted = await executePreview(
+        { code: "SHAREDCAP2", items: CART },
+        { promoCodes: capPromos, env: { STATE_DB: capDb } }
+      );
+      eq(couponExhausted.status, 200, "preview D1 coupon cap while held: HTTP 200");
+      eq(couponExhausted.data.valid, false, "preview D1 coupon cap while held: valid is false");
+      eq(
+        couponExhausted.data.reason,
+        "expired",
+        "preview D1 coupon cap while held: reason is expired"
+      );
+
+      await releasePromoRedemption(capDb, "cs_prev_shared_1");
+      const couponRestored = await executePreview(
+        { code: "SHAREDCAP2", items: CART },
+        { promoCodes: capPromos, env: { STATE_DB: capDb } }
+      );
+      eq(couponRestored.status, 200, "preview D1 coupon cap after release: HTTP 200");
+      eq(couponRestored.data.valid, true, "preview D1 coupon cap after release: valid restored");
+    }
+
+    // D1 error fail-open on preview (uncapped + capped promo hitting isPromoExhaustedInD1)
     {
       const warnings = [];
+      const errors = [];
       const origWarn = console.warn;
+      const origError = console.error;
       console.warn = (...args) => warnings.push(args.join(" "));
+      console.error = (...args) => errors.push(args.join(" "));
       try {
         resetSchemaMemo();
         const brokenDb = {
@@ -975,8 +1061,29 @@ async function run() {
           warnings.some((w) => w.includes("preview outage")),
           "preview D1 error: logs warning"
         );
+
+        const rCap = await executePreview(
+          { code: "FAILOPENCAP", items: CART },
+          {
+            promoCodes: {
+              FAILOPENCAP: mockPromo("FAILOPENCAP", { percent: 10, maxRedemptions: 1 })
+            },
+            env: { STATE_DB: brokenDb }
+          }
+        );
+        eq(rCap.status, 200, "preview D1 error on capped promo: HTTP 200");
+        eq(rCap.data.valid, true, "preview D1 error on capped promo: fails open for valid code");
+        assert(
+          errors.some(
+            (e) =>
+              e.includes("promo: could not read D1 promo_redemptions:") &&
+              e.includes("preview outage")
+          ),
+          "preview D1 error on capped promo: logs isPromoExhaustedInD1 error via console.error"
+        );
       } finally {
         console.warn = origWarn;
+        console.error = origError;
       }
     }
   }
