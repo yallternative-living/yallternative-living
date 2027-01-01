@@ -108,14 +108,17 @@ Records**), confirming zero missing mail or verification records:
      after `QA checks` passes (`yallternative-checkout` before
      `yallternative-site` when `workers/` changed, `yallternative-site`, and
      `yallternative-cms-auth` when `cms-auth/` changed).
-   - `.github/workflows/cms-publish.yml` automatically builds `dist/` and deploys
-     Savanna's batched `/admin` saves.
-   - `.github/workflows/search-enrich.yml` automatically builds `dist/` and
-     deploys updated search vocabulary and `sw.js` after pushing enrichment
-     commits to `main`.
-   All three workflows deploy via `cloudflare/wrangler-action`
-   (`wranglerVersion: "4.177.0"`). If either secret is absent, they emit a
-   warning and skip deployment cleanly.
+   - `.github/workflows/cms-publish.yml` validates and merges Savanna's batched
+     `/admin` saves, then delegates storefront builds and deploys to the
+     reusable `.github/workflows/deploy-storefront.yml` workflow.
+   - `.github/workflows/search-enrich.yml` pushes updated search vocabulary to
+     `main` and delegates storefront builds and deploys to
+     `.github/workflows/deploy-storefront.yml` (dormant
+     `.github/workflows/daily-build-hook.yml` uses the same reusable workflow).
+   All storefront and Worker workflows deploy via `cloudflare/wrangler-action`
+   (`wranglerVersion: "4.177.0"`), serialized under the shared
+   `deploy-production` lock. If either secret is absent, they emit a warning
+   and skip deployment cleanly.
 
 **F. Retire Netlify & tidy git auto-deploys**
 
