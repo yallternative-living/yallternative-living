@@ -25,7 +25,7 @@
 const fs = require("fs");
 const path = require("path");
 const { partitionBrowserSuites } = require("./integration-shards.js");
-const { runSuitePool } = require("./lib/parallel-test-runner.js");
+const { runSuitePool, parseTimeoutMs } = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
@@ -72,9 +72,15 @@ function parseWorkers(argv, env) {
   return Number(trimmed);
 }
 
+const DEFAULT_CROSS_BROWSER_TIMEOUT_MS = 300_000;
+
 let requestedWorkers = null;
+let suiteTimeoutMs = DEFAULT_CROSS_BROWSER_TIMEOUT_MS;
 try {
   requestedWorkers = parseWorkers(process.argv.slice(2), process.env);
+  suiteTimeoutMs =
+    parseTimeoutMs(process.env, "CROSS_BROWSER_SUITE_TIMEOUT_MS") ??
+    DEFAULT_CROSS_BROWSER_TIMEOUT_MS;
 } catch (err) {
   console.error(`Cross-browser test runner: ${err.message}`);
   process.exit(1);
@@ -105,6 +111,7 @@ const formatHeader = (res) =>
     maxWorkers: 1,
     scriptsDir: SCRIPTS_DIR,
     cwd: ROOT_DIR,
+    timeoutMs: suiteTimeoutMs,
     formatHeader
   });
   failures.push(...serialRes.failures);
@@ -114,6 +121,7 @@ const formatHeader = (res) =>
     maxWorkers,
     scriptsDir: SCRIPTS_DIR,
     cwd: ROOT_DIR,
+    timeoutMs: suiteTimeoutMs,
     formatHeader
   });
   failures.push(...parallelRes.failures);

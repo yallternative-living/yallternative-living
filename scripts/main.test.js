@@ -6977,6 +6977,856 @@ eq(
     }
   })();
 
+  // --- Direct Node VM runtime unit tests: assets/js/mobile-nav.js & assets/js/newsletter-signup.js ---
+  pendingAsync.push(
+    (async () => {
+      const vm = require("vm");
+      const mobileNavSrc = fsTest.readFileSync(
+        pathTest.join(projectRoot, "assets/js/mobile-nav.js"),
+        "utf8"
+      );
+      const newsletterSrc = fsTest.readFileSync(
+        pathTest.join(projectRoot, "assets/js/newsletter-signup.js"),
+        "utf8"
+      );
+
+      const flush = () =>
+        new Promise((resolve) => setImmediate(() => Promise.resolve().then(resolve)));
+
+      function makeVmDom() {
+        const docListeners = Object.create(null);
+        const winListeners = Object.create(null);
+        const vvListeners = Object.create(null);
+        const storage = new Map();
+
+        function makeEl(tagName) {
+          const tag = String(tagName || "div").toUpperCase();
+          const attrs = Object.create(null);
+          const classes = new Set();
+          const listeners = Object.create(null);
+          const styleProps = Object.create(null);
+          const el = {
+            tagName: tag,
+            nodeName: tag,
+            nodeType: 1,
+            parentNode: null,
+            children: [],
+            childNodes: [],
+            _textContent: "",
+            get textContent() {
+              return this._textContent;
+            },
+            set textContent(v) {
+              this._textContent = String(v == null ? "" : v);
+              this.children.length = 0;
+              this.childNodes.length = 0;
+            },
+            innerHTML: "",
+            value: "",
+            href: "",
+            id: "",
+            name: "",
+            type: "",
+            selected: false,
+            disabled: false,
+            removed: false,
+            focused: 0,
+            focusArgs: [],
+            style: {
+              minHeight: "",
+              maxHeight: "",
+              setProperty(k, v) {
+                styleProps[k] = String(v);
+              },
+              getPropertyValue(k) {
+                return styleProps[k] || "";
+              }
+            },
+            get nextSibling() {
+              if (!this.parentNode) return null;
+              const idx = this.parentNode.children.indexOf(this);
+              return idx >= 0 ? this.parentNode.children[idx + 1] || null : null;
+            },
+            get className() {
+              return [...classes].join(" ");
+            },
+            set className(v) {
+              classes.clear();
+              String(v || "")
+                .split(/\s+/)
+                .filter(Boolean)
+                .forEach((c) => classes.add(c));
+            },
+            classList: {
+              add: (...cs) => cs.forEach((c) => classes.add(c)),
+              remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+              contains: (c) => classes.has(c),
+              toggle: (c, force) => {
+                const on = force !== undefined ? !!force : !classes.has(c);
+                if (on) classes.add(c);
+                else classes.delete(c);
+                return on;
+              }
+            },
+            setAttribute(k, v) {
+              const key = String(k);
+              const val = String(v);
+              attrs[key] = val;
+              if (key === "id") this.id = val;
+              if (key === "class") this.className = val;
+              if (key === "href") this.href = val;
+              if (key === "name") this.name = val;
+              if (key === "type") this.type = val;
+            },
+            getAttribute(k) {
+              if (k === "href" && this.href) return this.href;
+              if (k === "id" && this.id) return this.id;
+              if (k === "name" && this.name) return this.name;
+              if (k === "type" && this.type) return this.type;
+              return Object.hasOwn(attrs, k) ? attrs[k] : null;
+            },
+            hasAttribute(k) {
+              return Object.hasOwn(attrs, k);
+            },
+            removeAttribute(k) {
+              delete attrs[k];
+            },
+            appendChild(child) {
+              if (child && child.parentNode && child.parentNode !== this) {
+                child.parentNode.removeChild(child);
+              }
+              if (child) child.parentNode = this;
+              this.children.push(child);
+              this.childNodes.push(child);
+              return child;
+            },
+            insertBefore(child, ref) {
+              if (child && child.parentNode && child.parentNode !== this) {
+                child.parentNode.removeChild(child);
+              }
+              if (child) child.parentNode = this;
+              const idx = ref ? this.children.indexOf(ref) : -1;
+              if (idx === -1) {
+                this.children.push(child);
+                this.childNodes.push(child);
+              } else {
+                this.children.splice(idx, 0, child);
+                this.childNodes.splice(idx, 0, child);
+              }
+              return child;
+            },
+            removeChild(child) {
+              const idx = this.children.indexOf(child);
+              if (idx !== -1) this.children.splice(idx, 1);
+              const cidx = this.childNodes.indexOf(child);
+              if (cidx !== -1) this.childNodes.splice(cidx, 1);
+              if (child) child.parentNode = null;
+              return child;
+            },
+            remove() {
+              this.removed = true;
+              if (this.parentNode) this.parentNode.removeChild(this);
+            },
+            addEventListener(type, fn) {
+              (listeners[type] = listeners[type] || []).push(fn);
+            },
+            dispatchEvent(ev) {
+              const event = typeof ev === "string" ? { type: ev } : ev || {};
+              event.target = event.target || this;
+              for (const fn of (listeners[event.type] || []).slice()) {
+                fn.call(this, event);
+              }
+              return true;
+            },
+            contains(other) {
+              let cur = other;
+              while (cur) {
+                if (cur === this) return true;
+                cur = cur.parentNode;
+              }
+              return false;
+            },
+            matches(sel) {
+              return matchesSel(this, sel);
+            },
+            closest(sel) {
+              let cur = this;
+              while (cur) {
+                if (matchesSel(cur, sel)) return cur;
+                cur = cur.parentNode;
+              }
+              return null;
+            },
+            querySelector(sel) {
+              return queryAll(this, sel)[0] || null;
+            },
+            querySelectorAll(sel) {
+              return queryAll(this, sel);
+            },
+            focus(arg) {
+              this.focused++;
+              this.focusArgs.push(arg);
+            },
+            getBoundingClientRect() {
+              return { top: 0, left: 0, right: 390, bottom: 64, width: 390, height: 64.4 };
+            }
+          };
+          return el;
+        }
+
+        function matchesPart(el, part) {
+          if (!el || el.nodeType !== 1) return false;
+          const s = part.trim();
+          if (!s) return false;
+          if (s.startsWith("#")) return el.id === s.slice(1);
+          if (s.startsWith(".")) return el.classList.contains(s.slice(1));
+          const attrEnds = /^([a-z]+)?\[([a-z_-]+)\$=["']([^"']+)["']\]$/i.exec(s);
+          if (attrEnds) {
+            const [, tag, attr, suffix] = attrEnds;
+            if (tag && el.tagName !== tag.toUpperCase()) return false;
+            return String(el.getAttribute(attr) || "").endsWith(suffix);
+          }
+          const attrEq = /^([a-z]+)?\[([a-z_-]+)=["']([^"']+)["']\]$/i.exec(s);
+          if (attrEq) {
+            const [, tag, attr, expected] = attrEq;
+            if (tag && el.tagName !== tag.toUpperCase()) return false;
+            return String(el.getAttribute(attr) || "") === expected;
+          }
+          return el.tagName === s.toUpperCase();
+        }
+
+        function matchesSel(el, sel) {
+          return String(sel || "")
+            .split(",")
+            .some((part) => matchesPart(el, part));
+        }
+
+        function walk(rootNode, fn) {
+          for (const child of rootNode.children || []) {
+            if (child && child.nodeType === 1) {
+              fn(child);
+              walk(child, fn);
+            }
+          }
+        }
+
+        function queryAll(rootNode, sel) {
+          const out = [];
+          walk(rootNode, (el) => {
+            if (matchesSel(el, sel)) out.push(el);
+          });
+          return out;
+        }
+
+        const documentElement = makeEl("html");
+        documentElement.clientHeight = 700;
+        const body = makeEl("body");
+        documentElement.appendChild(body);
+
+        const doc = {
+          documentElement,
+          body,
+          createElement: (tag) => makeEl(tag),
+          createTextNode: (text) => ({ nodeType: 3, textContent: String(text || "") }),
+          addEventListener(type, fn) {
+            (docListeners[type] = docListeners[type] || []).push(fn);
+          },
+          dispatchEvent(ev) {
+            const event = typeof ev === "string" ? { type: ev } : ev || {};
+            for (const fn of (docListeners[event.type] || []).slice()) {
+              fn.call(doc, event);
+            }
+            return true;
+          },
+          querySelector: (sel) => queryAll(documentElement, sel)[0] || null,
+          querySelectorAll: (sel) => queryAll(documentElement, sel)
+        };
+
+        const visualViewport = {
+          height: 800,
+          addEventListener(type, fn) {
+            (vvListeners[type] = vvListeners[type] || []).push(fn);
+          },
+          dispatchEvent(type) {
+            for (const fn of (vvListeners[type] || []).slice()) fn();
+          }
+        };
+
+        const localStorageMock = {
+          getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+          setItem: (k, v) => storage.set(k, String(v)),
+          removeItem: (k) => storage.delete(k)
+        };
+
+        const win = {
+          document: doc,
+          innerHeight: 760,
+          visualViewport,
+          localStorage: localStorageMock,
+          getComputedStyle: () => ({ borderBottomWidth: "1px" }),
+          addEventListener(type, fn) {
+            (winListeners[type] = winListeners[type] || []).push(fn);
+          },
+          dispatchEvent(type) {
+            for (const fn of (winListeners[type] || []).slice()) fn();
+          }
+        };
+        win.window = win;
+        win.globalThis = win;
+
+        const ctx = vm.createContext({
+          window: win,
+          document: doc,
+          localStorage: localStorageMock,
+          globalThis: win,
+          Promise
+        });
+
+        return { ctx, win, doc, storage, visualViewport, makeEl };
+      }
+
+      // === 1. assets/js/mobile-nav.js runtime unit tests ===
+      {
+        const env = makeVmDom();
+        vm.runInContext(mobileNavSrc, env.ctx, { filename: "mobile-nav.js" });
+        assert(
+          typeof env.win.YL_MOBILE_NAV === "function",
+          "mobile-nav.js attaches YL_MOBILE_NAV factory to window"
+        );
+
+        const header = env.makeEl("header");
+        let headerRect = { height: 64.4, bottom: 64 };
+        header.getBoundingClientRect = () => headerRect;
+        const navToggle = env.makeEl("button");
+        navToggle.className = "nav-toggle";
+        const navLinks = env.makeEl("ul");
+        navLinks.className = "nav-links";
+        const shopLi = env.makeEl("li");
+        const shopA = env.makeEl("a");
+        shopA.href = "/shop.html";
+        shopA.textContent = "Shop";
+        shopLi.appendChild(shopA);
+        navLinks.appendChild(shopLi);
+        header.appendChild(navToggle);
+        header.appendChild(navLinks);
+        env.doc.body.appendChild(header);
+
+        const mqListeners = [];
+        const navMQ = {
+          matches: true,
+          addEventListener(type, fn) {
+            if (type === "change") mqListeners.push(fn);
+          },
+          triggerChange() {
+            mqListeners.slice().forEach((fn) => fn());
+          }
+        };
+
+        let activeTheme = "dark";
+        const appliedThemes = [];
+        const siblingInertCalls = [];
+        const focusQuietlyCalls = [];
+        const restoreOpenerCalls = [];
+        const trapTabCalls = [];
+        const translateTreeCalls = [];
+        let activeTranslatorLang = "es";
+        let langResolvers = [];
+
+        env.win.YL_TRANSLATOR = {
+          LANGUAGES: [
+            { code: "en", name: "English" },
+            { code: "es", name: "Español" }
+          ],
+          getCurrentLanguage: () => activeTranslatorLang,
+          setLanguage: (code) =>
+            new Promise((resolve, reject) => {
+              langResolvers.push({ code, resolve, reject });
+            }),
+          translateTree: (el, lang) => translateTreeCalls.push({ el, lang })
+        };
+
+        let currentLabel = "Navegación principal";
+        const ctrl = env.win.YL_MOBILE_NAV({
+          navToggle,
+          navLinks,
+          navMQ,
+          a11y: {
+            setSiblingsInert: (...args) => siblingInertCalls.push(args),
+            focusQuietly: (el) => focusQuietlyCalls.push(el),
+            restoreOpener: (el) => restoreOpenerCalls.push(el)
+          },
+          tr: (_k, _v, fb) => currentLabel || fb,
+          svgAttrs: 'viewBox="0 0 24 24"',
+          currentTheme: () => activeTheme,
+          applyTheme: (next) => {
+            activeTheme = next;
+            appliedThemes.push(next);
+          },
+          rootAbsLink: (p) => "/" + p,
+          trapDialogTabFocus: (...args) => trapTabCalls.push(args)
+        });
+
+        // Secondary links, shop category chips, preferences controls, and initial non-en translateTree
+        const shopCats = navLinks.querySelector(".nav-shop-cats");
+        assert(!!shopCats, "mobile-nav inserts .nav-shop-cats chips after Shop link");
+        eq(shopCats.querySelectorAll("a").length, 5, "mobile-nav creates 5 category chips");
+        eq(
+          shopCats.querySelector("a").href,
+          "/shop.html#salves",
+          "mobile-nav resolves chip hrefs via rootAbsLink"
+        );
+        eq(
+          translateTreeCalls.length,
+          1,
+          "mobile-nav translates injected secondary links when activeLang !== 'en'"
+        );
+        eq(translateTreeCalls[0].lang, "es", "mobile-nav passes activeLang to translateTree");
+
+        // syncNavInert when closed on mobile
+        ctrl.syncNavInert();
+        assert(navLinks.hasAttribute("inert"), "syncNavInert sets inert when closed on mobile");
+        eq(navLinks.getAttribute("aria-label"), null, "syncNavInert clears aria-label when closed");
+        eq(
+          env.doc.documentElement.classList.contains("nav-open"),
+          false,
+          "syncNavSheet clears nav-open class when closed"
+        );
+        eq(navLinks.style.minHeight, "", "syncNavSheet clears minHeight when closed");
+
+        // toggle() opens drawer, syncs inert + viewport sizing, focuses first link
+        ctrl.toggle();
+        assert(navLinks.classList.contains("open"), "toggle() adds .open class");
+        eq(navToggle.getAttribute("aria-expanded"), "true", "toggle() sets aria-expanded=true");
+        eq(navToggle.getAttribute("aria-label"), "Close menu", "toggle() sets Close menu label");
+        assert(
+          navToggle.innerHTML.includes('x1="18"'),
+          "toggle() renders close SVG icon when open"
+        );
+        assert(!navLinks.hasAttribute("inert"), "toggle() removes inert when open");
+        eq(
+          navLinks.getAttribute("data-i18n-aria-label"),
+          "nav.mainNavigation",
+          "syncNavInert sets data-i18n-aria-label when modal open"
+        );
+        eq(
+          navLinks.getAttribute("aria-label"),
+          "Navegación principal",
+          "syncNavInert sets translated aria-label when modal open"
+        );
+        eq(
+          navLinks.__ylOriginalAriaLabel,
+          "Main Navigation",
+          "syncNavInert records original label"
+        );
+        assert(
+          env.doc.documentElement.classList.contains("nav-open"),
+          "syncNavSheet adds nav-open class when open"
+        );
+        eq(
+          env.doc.documentElement.style.getPropertyValue("--header-h"),
+          "64px",
+          "syncNavSheet sets rounded --header-h CSS variable"
+        );
+        eq(
+          navLinks.style.minHeight,
+          "737px",
+          "syncNavSheet computes minHeight from visualViewport - headerRect.bottom + border"
+        );
+        eq(navLinks.style.maxHeight, "737px", "syncNavSheet computes matching maxHeight");
+        eq(focusQuietlyCalls.length, 1, "toggle() focuses first link via a11y.focusQuietly");
+        assert(focusQuietlyCalls[0] === shopA, "toggle() focuses the first <a> in navLinks");
+        assert(
+          siblingInertCalls[siblingInertCalls.length - 1][0] === true,
+          "syncNavInert marks siblings inert when modal open"
+        );
+
+        // visualViewport resize & syncOpenNavSheet update room; room <= 120 leaves sizing intact
+        env.visualViewport.height = 600;
+        env.visualViewport.dispatchEvent("resize");
+        eq(navLinks.style.minHeight, "537px", "visualViewport resize recalculates sheet height");
+
+        env.visualViewport.height = 500;
+        ctrl.syncOpenNavSheet();
+        eq(navLinks.style.minHeight, "437px", "syncOpenNavSheet updates height while open");
+
+        env.visualViewport.height = 150;
+        env.win.dispatchEvent("resize");
+        eq(
+          navLinks.style.minHeight,
+          "437px",
+          "syncNavSheet does not shrink minHeight when room <= 120"
+        );
+        env.visualViewport.height = 800;
+
+        // Tab trapping while open on mobile
+        const tabEv = { type: "keydown", key: "Tab" };
+        env.doc.dispatchEvent(tabEv);
+        eq(trapTabCalls.length, 1, "Tab keydown invokes trapDialogTabFocus while open on mobile");
+        assert(trapTabCalls[0][1] === navLinks, "trapDialogTabFocus receives navLinks");
+        assert(
+          trapTabCalls[0][2].extraStops[0] === navToggle,
+          "trapDialogTabFocus includes navToggle in extraStops"
+        );
+
+        // Theme preference toggle
+        const mobileThemeBtn = navLinks.querySelector("#mobileThemeToggle");
+        assert(!!mobileThemeBtn, "mobile-nav creates #mobileThemeToggle");
+        mobileThemeBtn.dispatchEvent({ type: "click" });
+        eq(activeTheme, "light", "mobileThemeToggle switches theme from dark to light");
+        eq(env.storage.get("yl-theme"), "light", "mobileThemeToggle persists yl-theme");
+        eq(appliedThemes[0], "light", "mobileThemeToggle calls applyTheme");
+
+        // Language select with async YL_TRANSLATOR (stale request guard + rejection revert)
+        const langSelect = navLinks.querySelector("#mobileLangSelect");
+        assert(!!langSelect, "mobile-nav creates #mobileLangSelect");
+        langSelect.value = "en";
+        langSelect.dispatchEvent({ type: "change" });
+        langSelect.value = "es";
+        langSelect.dispatchEvent({ type: "change" });
+        eq(langResolvers.length, 2, "langSelect change invokes YL_TRANSLATOR.setLanguage");
+        // Resolve stale first request after second started -> must be ignored
+        langResolvers[0].resolve("en");
+        await flush();
+        eq(langSelect.value, "es", "stale setLanguage resolution does not clobber newer choice");
+        // Reject second request -> reverts to getCurrentLanguage()
+        activeTranslatorLang = "en";
+        langResolvers[1].reject(new Error("locale load failed"));
+        await flush();
+        eq(
+          langSelect.value,
+          "en",
+          "rejected setLanguage reverts select.value to getCurrentLanguage()"
+        );
+
+        // yl-language-changed event updates select and refreshes modal aria-label
+        currentLabel = "Main Navigation EN";
+        env.doc.dispatchEvent({ type: "yl-language-changed", detail: { lang: "es" } });
+        eq(langSelect.value, "es", "yl-language-changed updates mobileLangSelect value");
+        eq(
+          navLinks.getAttribute("aria-label"),
+          "Main Navigation EN",
+          "yl-language-changed refreshes aria-label while mobile nav is open"
+        );
+
+        // Escape closes with focus restore
+        env.doc.dispatchEvent({ type: "keydown", key: "Escape" });
+        assert(!navLinks.classList.contains("open"), "Escape closes mobile nav");
+        eq(navToggle.getAttribute("aria-expanded"), "false", "closeNav sets aria-expanded=false");
+        eq(navToggle.getAttribute("aria-label"), "Open menu", "closeNav resets aria-label");
+        eq(restoreOpenerCalls.length, 1, "Escape calls closeNav(true) and restores focus");
+
+        // Re-open, outside click closes without focus restore
+        ctrl.toggle();
+        const outsideEl = env.makeEl("div");
+        env.doc.body.appendChild(outsideEl);
+        env.doc.dispatchEvent({ type: "click", target: outsideEl });
+        assert(!navLinks.classList.contains("open"), "outside click closes mobile nav");
+        eq(restoreOpenerCalls.length, 1, "outside click closes without restoring opener focus");
+
+        // Re-open, clicking nav link closes without focus restore
+        ctrl.toggle();
+        shopA.dispatchEvent({ type: "click" });
+        assert(!navLinks.classList.contains("open"), "clicking nav link closes mobile nav");
+        eq(restoreOpenerCalls.length, 1, "nav link click closes without restoring opener focus");
+
+        // Re-open, switching navMQ to desktop auto-closes without focus restore
+        ctrl.toggle();
+        navMQ.matches = false;
+        navMQ.triggerChange();
+        assert(!navLinks.classList.contains("open"), "switching to desktop closes open mobile nav");
+        assert(!navLinks.hasAttribute("inert"), "desktop viewport clears inert on navLinks");
+        eq(restoreOpenerCalls.length, 1, "desktop breakpoint transition does not restore focus");
+
+        // Fallback focus paths when a11y helpers are absent + localStorage lang fallback
+        const env2 = makeVmDom();
+        vm.runInContext(mobileNavSrc, env2.ctx, { filename: "mobile-nav.js" });
+        const t2 = env2.makeEl("button");
+        const l2 = env2.makeEl("ul");
+        const li2 = env2.makeEl("li");
+        const a2 = env2.makeEl("a");
+        a2.href = "/about.html";
+        let throwOnce = true;
+        a2.focus = function (opt) {
+          if (throwOnce && opt && opt.preventScroll) {
+            throwOnce = false;
+            throw new Error("options unsupported");
+          }
+          this.focused++;
+        };
+        li2.appendChild(a2);
+        l2.appendChild(li2);
+        env2.doc.body.appendChild(t2);
+        env2.doc.body.appendChild(l2);
+        const ctrl2 = env2.win.YL_MOBILE_NAV({
+          navToggle: t2,
+          navLinks: l2,
+          navMQ: { matches: true, addEventListener: () => {} },
+          a11y: null,
+          tr: (_k, _v, fb) => fb,
+          svgAttrs: "",
+          currentTheme: () => "light",
+          applyTheme: () => {},
+          rootAbsLink: (p) => "/" + p,
+          trapDialogTabFocus: () => {}
+        });
+        ctrl2.toggle();
+        eq(a2.focused, 1, "toggle() falls back to plain firstLink.focus() if preventScroll throws");
+        ctrl2.toggle();
+        eq(t2.focused, 1, "closeNav(true) falls back to navToggle.focus() when a11y is absent");
+        const langSelect2 = l2.querySelector("#mobileLangSelect");
+        langSelect2.value = "es";
+        langSelect2.dispatchEvent({ type: "change" });
+        eq(
+          env2.storage.get("yl-lang"),
+          "es",
+          "mobileLangSelect falls back to localStorage when YL_TRANSLATOR is absent"
+        );
+      }
+
+      // === 2. assets/js/newsletter-signup.js runtime unit tests ===
+      {
+        const env = makeVmDom();
+        vm.runInContext(newsletterSrc, env.ctx, { filename: "newsletter-signup.js" });
+        assert(
+          typeof env.win.YL_NEWSLETTER_SIGNUP === "function",
+          "newsletter-signup.js attaches YL_NEWSLETTER_SIGNUP factory to window"
+        );
+
+        let nextFetchImpl = () =>
+          Promise.resolve({ ok: true, status: 200, isJson: true, data: {} });
+        const fetchCalls = [];
+        const fallbackCalls = [];
+        const focusConfirmCalls = [];
+
+        const signup = env.win.YL_NEWSLETTER_SIGNUP({
+          tr: (key, _vars, fb) => `[${key}] ${fb}`,
+          callFetchWithTimeoutJson: (url, opts) => {
+            fetchCalls.push({ url, opts });
+            return nextFetchImpl(url, opts);
+          },
+          showFormFallback: (form, msg, mail) => fallbackCalls.push({ form, msg, mail }),
+          focusConfirmation: (el) => focusConfirmCalls.push(el)
+        });
+
+        function buildNewsletterForm(action = "/api/newsletter-signup", withGlyph = true) {
+          const box = env.makeEl("div");
+          box.className = "footer-signup";
+          const form = env.makeEl("form");
+          form.action = action;
+          form.setAttribute("action", action);
+          const email = env.makeEl("input");
+          email.setAttribute("name", "email_address");
+          email.setAttribute("type", "email");
+          email.value = "  reader@example.com  ";
+          const hp = env.makeEl("input");
+          hp.setAttribute("name", "footer_website");
+          hp.value = "";
+          const btn = env.makeEl("button");
+          btn.setAttribute("type", "submit");
+          btn.textContent = "Join the List";
+          const oldNote = env.makeEl("p");
+          oldNote.className = "form-fallback-note";
+          form.appendChild(email);
+          form.appendChild(hp);
+          form.appendChild(btn);
+          form.appendChild(oldNote);
+
+          const confirmEl = env.makeEl("p");
+          confirmEl.className = "footer-signup-confirm";
+          if (withGlyph) {
+            const glyph = env.makeEl("span");
+            glyph.className = "glyph";
+            glyph.textContent = "✦";
+            confirmEl.appendChild(glyph);
+          }
+          box.appendChild(form);
+          box.appendChild(confirmEl);
+          env.doc.body.appendChild(box);
+          return { box, form, hp, btn, oldNote, confirmEl };
+        }
+
+        // 1. Placeholder action fallback (zero fetch calls)
+        {
+          const { form, hp } = buildNewsletterForm("https://app.kit.com/YOUR_KIT_FORM_ACTION_URL");
+          signup.handleSubmit(form, hp);
+          eq(fetchCalls.length, 0, "placeholder Kit action does not call fetch");
+          eq(fallbackCalls.length, 1, "placeholder Kit action shows fallback note");
+          assert(
+            /isn't connected yet/i.test(fallbackCalls[0].msg),
+            "placeholder fallback explains newsletter is not connected"
+          );
+          eq(
+            fallbackCalls[0].mail,
+            "hello@yallternativeliving.com",
+            "placeholder fallback includes hello@ mailto"
+          );
+        }
+
+        // 2. invalid_email error restores button and shows invalid_email copy without mailto
+        {
+          fallbackCalls.length = 0;
+          const { form, hp, btn } = buildNewsletterForm();
+          nextFetchImpl = () =>
+            Promise.resolve({
+              ok: false,
+              status: 400,
+              isJson: true,
+              data: { code: "invalid_email", error: "Please enter a real email." }
+            });
+          signup.handleSubmit(form, hp);
+          await flush();
+          eq(btn.disabled, false, "invalid_email restores submit button enabled state");
+          eq(btn.textContent, "Join the List", "invalid_email restores submit button label");
+          eq(fallbackCalls.length, 1);
+          assert(
+            fallbackCalls[0].msg.includes("[footer.signupInvalidEmail]"),
+            "invalid_email uses footer.signupInvalidEmail copy"
+          );
+          eq(fallbackCalls[0].mail, undefined, "invalid_email does not attach mailto fallback");
+        }
+
+        // 3. 429 rate limiting restores button and shows rate-limit copy without mailto
+        {
+          fallbackCalls.length = 0;
+          const { form, hp, btn } = buildNewsletterForm();
+          nextFetchImpl = () =>
+            Promise.resolve({
+              ok: false,
+              status: 429,
+              isJson: true,
+              data: { code: "rate_limited" }
+            });
+          signup.handleSubmit(form, hp);
+          await flush();
+          eq(btn.disabled, false, "429 restores submit button");
+          eq(btn.textContent, "Join the List", "429 restores button label");
+          assert(
+            fallbackCalls[0].msg.includes("[footer.signupRateLimited]"),
+            "429 uses footer.signupRateLimited copy"
+          );
+          eq(fallbackCalls[0].mail, undefined, "429 does not attach mailto fallback");
+        }
+
+        // 4. Generic 4xx (non-service_unavailable) vs 5xx mailto fallback
+        {
+          fallbackCalls.length = 0;
+          const f4xx = buildNewsletterForm();
+          nextFetchImpl = () =>
+            Promise.resolve({
+              ok: false,
+              status: 422,
+              isJson: true,
+              data: { code: "bad_request", error: "Email domain rejected." }
+            });
+          signup.handleSubmit(f4xx.form, f4xx.hp);
+          await flush();
+          eq(f4xx.btn.disabled, false, "4xx restores button");
+          eq(fallbackCalls[0].msg, "Email domain rejected.", "4xx surfaces serverError copy");
+          eq(fallbackCalls[0].mail, undefined, "4xx omits mailto fallback");
+
+          fallbackCalls.length = 0;
+          const f5xx = buildNewsletterForm();
+          nextFetchImpl = () =>
+            Promise.resolve({
+              ok: false,
+              status: 503,
+              isJson: true,
+              data: { code: "service_unavailable", error: "Upstream down" }
+            });
+          signup.handleSubmit(f5xx.form, f5xx.hp);
+          await flush();
+          eq(f5xx.btn.disabled, false, "5xx restores button");
+          assert(
+            fallbackCalls[0].msg.includes("[footer.signupUnavailable]"),
+            "5xx uses footer.signupUnavailable copy"
+          );
+          eq(
+            fallbackCalls[0].mail,
+            "hello@yallternativeliving.com",
+            "5xx includes mailto fallback"
+          );
+        }
+
+        // 5. welcomeDelivery === "queued" confirmation DOM updates (with and without .glyph)
+        {
+          focusConfirmCalls.length = 0;
+          const withGlyph = buildNewsletterForm("/api/newsletter-signup", true);
+          nextFetchImpl = () =>
+            Promise.resolve({
+              ok: true,
+              status: 200,
+              isJson: true,
+              data: { ok: true, welcomeDelivery: "queued" }
+            });
+          signup.handleSubmit(withGlyph.form, withGlyph.hp);
+          await flush();
+          eq(
+            withGlyph.oldNote.removed,
+            true,
+            "successful signup removes prior .form-fallback-note"
+          );
+          assert(
+            withGlyph.box.classList.contains("is-subscribed"),
+            "successful signup adds is-subscribed class"
+          );
+          eq(
+            withGlyph.confirmEl.childNodes.length,
+            2,
+            "queued confirmation preserves .glyph and appends text node"
+          );
+          assert(
+            withGlyph.confirmEl.childNodes[0].classList.contains("glyph"),
+            "first child in queued confirmation remains .glyph"
+          );
+          assert(
+            withGlyph.confirmEl.childNodes[1].textContent.includes("[footer.signupQueued]"),
+            "second child in queued confirmation has queued copy"
+          );
+          assert(
+            focusConfirmCalls[0] === withGlyph.confirmEl,
+            "focusConfirmation receives confirmEl"
+          );
+
+          const noGlyph = buildNewsletterForm("/api/newsletter-signup", false);
+          signup.handleSubmit(noGlyph.form, noGlyph.hp);
+          await flush();
+          assert(
+            noGlyph.confirmEl.textContent.includes("[footer.signupQueued]"),
+            "queued confirmation without .glyph sets confirmEl.textContent directly"
+          );
+        }
+
+        // 6. Network error restores disabled button and shows network fallback with mailto
+        {
+          fallbackCalls.length = 0;
+          const { form, hp, btn } = buildNewsletterForm();
+          let rejectFetch;
+          nextFetchImpl = () =>
+            new Promise((_res, rej) => {
+              rejectFetch = rej;
+            });
+          signup.handleSubmit(form, hp);
+          eq(btn.disabled, true, "in-flight newsletter submit disables submit button");
+          eq(btn.textContent, "Joining...", "in-flight newsletter submit updates button label");
+          rejectFetch(new Error("offline"));
+          await flush();
+          eq(btn.disabled, false, "network error restores submit button enabled state");
+          eq(btn.textContent, "Join the List", "network error restores original button label");
+          eq(fallbackCalls.length, 1);
+          assert(
+            fallbackCalls[0].msg.includes("[footer.signupNetworkError]"),
+            "network error uses footer.signupNetworkError copy"
+          );
+          eq(
+            fallbackCalls[0].mail,
+            "hello@yallternativeliving.com",
+            "network error includes mailto fallback"
+          );
+        }
+      }
+    })()
+  );
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
