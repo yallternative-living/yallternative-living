@@ -2445,6 +2445,23 @@ section {
   }
 }
 
+/* Align multi-column .review-form rows with subgrid so wrapped labels and
+   optional .review-form-note hints never shift adjacent controls out of line.
+   Kept in styles.css because reviews.css sits near its 2.8KB gzip budget. */
+@media (min-width: 601px) {
+  .review-form > .field:not(.field-wide),
+  .review-form:has(#review_variant) > .field:has(#review_rating) {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+    align-items: end;
+
+    & > :not(label, .review-attr-field-label) {
+      align-self: start;
+    }
+  }
+}
+
 /* The one-line sign-ups a shopper meets right after buying or subscribing
    (the birthday form on thank-you.html, the welcome-code form on
    welcome.html). Both were styled with inline attributes: 13.33px Arial in a
