@@ -1090,6 +1090,89 @@ async function run() {
     );
   }
 
+  // Batch 57: findPromotionCode requests expand[]=data.coupon (single Stripe call when expanded)
+  {
+    const seenUrls = [];
+    const origFetch = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      seenUrls.push(s);
+      return new Response(
+        JSON.stringify({
+          data: [
+            {
+              id: "promo_exp",
+              code: "EXP10",
+              active: true,
+              coupon: { id: "cpn_exp", percent_off: 10, valid: true }
+            }
+          ]
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+    try {
+      const found = await promo.findPromotionCode({ STRIPE_SECRET_KEY: "sk_test_exp" }, "EXP10");
+      eq(seenUrls.length, 1, "findPromotionCode makes 1 Stripe call when coupon is expanded");
+      assert(
+        seenUrls[0].includes("expand[]=data.coupon") ||
+          seenUrls[0].includes("expand%5B%5D=data.coupon"),
+        "findPromotionCode requests expand[]=data.coupon"
+      );
+      eq(found && found.coupon && found.coupon.id, "cpn_exp", "expanded coupon returned cleanly");
+    } finally {
+      global.fetch = origFetch;
+    }
+  }
+
+  // Batch 57: welcomeCodeOwnerHasOrdered issues both hash lookups concurrently
+  {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const origDb = {
+      prepare() {
+        return {
+          bind() {
+            return {
+              async first() {
+                inFlight++;
+                maxInFlight = Math.max(maxInFlight, inFlight);
+                await new Promise((r) => setTimeout(r, 15));
+                inFlight--;
+                return null;
+              }
+            };
+          }
+        };
+      }
+    };
+    const h1 = "a".repeat(64);
+    const h2 = "b".repeat(64);
+    const mig = await import("../workers/state/migrations.js");
+    const origDbWithVersion = {
+      prepare(sql) {
+        if (/schema_version/i.test(sql)) {
+          return {
+            async first() {
+              return { version: mig.SCHEMA_VERSION };
+            }
+          };
+        }
+        return origDb.prepare(sql);
+      }
+    };
+    mig.resetSchemaMemo();
+    const ordered = await promo.welcomeCodeOwnerHasOrdered(
+      { STATE_DB: origDbWithVersion },
+      { metadata: { purpose: "welcome", email_hash: h1, order_email_hash: h2 } }
+    );
+    eq(ordered, false, "parallel welcomeCodeOwnerHasOrdered returns false when neither ordered");
+    assert(
+      maxInFlight >= 2,
+      `welcomeCodeOwnerHasOrdered runs hash lookups in parallel (maxInFlight=${maxInFlight})`
+    );
+  }
+
   console.log(`\nworker-promo-preview.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

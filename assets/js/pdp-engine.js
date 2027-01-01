@@ -1363,6 +1363,24 @@
       var layout = qs(".pdp-layout");
       if (!layout) return;
 
+      var u = root.YL_UTILS;
+      var subBox = byId("pdpSubscribeBox");
+      if (subBox && u?.loadModule) {
+        u.loadModule("pdp-subscribe", "YL_PDP_SUBSCRIBE")
+          .then((m) => m?.init?.(subBox))
+          .catch(() => {});
+      }
+      var qaSec = byId("pdpQa");
+      if (qaSec && u?.loadModule) {
+        var bootQa = () =>
+          u
+            .loadModule("pdp-qa", "YL_PDP_QA")
+            .then((m) => m?.init?.(qaSec))
+            .catch(() => {});
+        if (u.observeNear) u.observeNear(qaSec, bootQa, "400px 0px");
+        else bootQa();
+      }
+
       // Quantity stepper -> the add button's data-item-quantity (cart.js reads it).
       var qtyInput = byId("pdpQty");
       var addBtn = byId("pdpAddToCart");
