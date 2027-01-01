@@ -968,6 +968,7 @@
   "orderStatus.emailUsedColon": "Email used at checkout:",
   "orderStatus.eyebrow": "Apothecary Dispatch · Landrum, SC",
   "orderStatus.lookUpButton": "Look up this order",
+  "orders.reorderedSome": "Added to your cart: {count}. Couldn't be added: {skipped}.",
   "pdp.allergyNote": "Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.",
   "pdp.availability": "Availability and how to hear when it lands",
   "pdp.baseNotes": "Base Notes",

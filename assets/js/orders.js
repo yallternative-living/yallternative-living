@@ -47,7 +47,6 @@
 
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
-  var EMAIL_PREFS_ENDPOINT = "/api/orders/email-preferences";
   var LOYALTY_REDEEM_ENDPOINT = "/api/loyalty/redeem";
   var CONTACT_EMAIL = "orders@yallternativeliving.com";
   /* sessionStorage, this tab only: holds the short-lived read-only
@@ -209,6 +208,22 @@
     return node;
   }
 
+  function add(p) {
+    for (var i = 1; i < arguments.length; i++) {
+      if (arguments[i]) p.appendChild(arguments[i]);
+    }
+    return p;
+  }
+
+  function attr(n, k, v) {
+    n.setAttribute(k, v);
+    return n;
+  }
+
+  function aEl(cls, text, href) {
+    return attr(el("a", cls, text), "href", href);
+  }
+
   /** An aria-label, with the template that translates it when it has one. */
   function mkBtn(cls, text, onClick, type) {
     var b = el("button", cls, text);
@@ -314,34 +329,110 @@
     return Math.round((baseSum + deltaSum) * (1 - pct / 100) * 100) / 100;
   }
 
+  function safeProductHref(id) {
+    var s = String(id || "").trim();
+    return /^[a-z0-9-]+$/i.test(s) ? "/products/" + s + ".html" : "";
+  }
+
+  function makeNotifyBtn(d, displayName) {
+    var labelName = displayName || d.name || d.productName || d.productId;
+    var b = mkBtn(
+      "btn btn-outline btn-sm orders-notify-btn yl-notify-toggle",
+      tr("orders.notifyMe", "Notify me")
+    );
+    attr(b, "data-notify-for", String(d.productId || ""));
+    if (d.variant) attr(b, "data-notify-variant", String(d.variant));
+    if (d.productName) attr(b, "data-notify-name", String(d.productName));
+    if (d.productImage) attr(b, "data-notify-image", String(d.productImage));
+    label(
+      b,
+      tr(
+        "orders.notifyMeAria",
+        { item: labelName },
+        "Notify me when " + labelName + " is back in stock"
+      )
+    );
+    return b;
+  }
+
+  function skipRes(name, productId, variant, reason, opts) {
+    var o = opts || {};
+    return {
+      ok: false,
+      entry: o.entry || null,
+      detail: {
+        name: name,
+        productId: productId,
+        variant: variant || "",
+        reason: reason,
+        unavailableMembers: o.missing || [],
+        isKit: Boolean(o.kit),
+        canNotify: Boolean(o.notify),
+        productName: (o.entry && o.entry.name) || "",
+        productImage: (o.entry && o.entry.image) || ""
+      }
+    };
+  }
+
+  function kitFail(reason, missing) {
+    return { cartLine: null, reason: reason, unavailableMembers: missing || [] };
+  }
+
+  function savedVariantsOf(line) {
+    return line.bundleVariants &&
+      typeof line.bundleVariants === "object" &&
+      !isArr(line.bundleVariants)
+      ? line.bundleVariants
+      : {};
+  }
+
+  function pickMemberOpt(member, pid, saved, allowSingle, missing, picked) {
+    var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
+    if (!opts || !opts.length) return { ok: true, delta: 0, picked: false };
+    var opt = matchVariantOption(opts, saved[pid]);
+    if (allowSingle && !opt && !saved[pid]) {
+      var open = opts.filter((o) => !isOptionUnavailable(o));
+      if (open.length === 1) opt = open[0];
+    }
+    if (isOptionUnavailable(opt)) {
+      var vLabel = String(saved[pid] || "").trim();
+      missing.push((member.name || pid) + (vLabel ? " (" + vLabel + ")" : ""));
+      return { ok: false, delta: 0, picked: false };
+    }
+    picked[pid] = opt.label || String(saved[pid]).trim();
+    return {
+      ok: true,
+      delta: typeof opt.priceDelta === "number" ? opt.priceDelta : 0,
+      picked: true
+    };
+  }
+
   function rebuildBundleCartLine(line, bundle) {
     if (isUnavailableEntry(bundle) || !isArr(bundle.productIds) || !bundle.productIds.length) {
-      return null;
+      return kitFail("kit_unavailable");
     }
-    var saved =
-      line.bundleVariants && typeof line.bundleVariants === "object" && !isArr(line.bundleVariants)
-        ? line.bundleVariants
-        : {};
+    var saved = savedVariantsOf(line);
     var picked = {};
     var hasPicked = false;
     var baseSum = 0;
     var deltaSum = 0;
     var firstMember = null;
+    var missing = [];
     for (var m = 0; m < bundle.productIds.length; m++) {
       var pid = String(bundle.productIds[m] || "");
       var member = catalogProduct(pid);
-      if (isUnavailableEntry(member)) return null;
+      if (isUnavailableEntry(member)) {
+        missing.push((member && member.name) || pid);
+        continue;
+      }
       if (!firstMember) firstMember = member;
       baseSum += Number(member.originalPrice) || Number(member.price) || 0;
-      var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
-      if (opts && opts.length) {
-        var opt = matchVariantOption(opts, saved[pid]);
-        if (isOptionUnavailable(opt)) return null;
-        picked[pid] = opt.label || String(saved[pid]).trim();
-        hasPicked = true;
-        if (typeof opt.priceDelta === "number") deltaSum += opt.priceDelta;
-      }
+      var pick = pickMemberOpt(member, pid, saved, false, missing, picked);
+      if (!pick.ok) continue;
+      if (pick.picked) hasPicked = true;
+      deltaSum += pick.delta;
     }
+    if (missing.length) return kitFail("kit_member_unavailable", missing);
     var cartLine = {
       id: "bundle-" + bundle.id,
       name: bundle.name || line.name || bundle.id,
@@ -351,61 +442,55 @@
       qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
     };
     if (hasPicked) cartLine.bundleVariants = picked;
-    return cartLine;
+    return { cartLine: cartLine, reason: "", unavailableMembers: [] };
   }
 
   function rebuildCustomBoxCartLine(line) {
     var ids = isArr(line.boxProductIds)
-      ? line.boxProductIds
-          .map((id) => {
-            return String(id || "").trim();
-          })
-          .filter(Boolean)
+      ? line.boxProductIds.map((id) => String(id || "").trim()).filter(Boolean)
       : [];
-    if (!ids.length) return null;
-    var cat = window.YL_PRODUCTS || {};
-    var cfg = cat.shop && cat.shop.customBox;
-    if (!cfg || !siteFlagEnabled("enableCustomBoxBuilder")) return null;
-    var minItems = Number(cfg.minItems) || 3;
-    var maxItems = Number(cfg.maxItems) || 5;
-    if (ids.length < minItems || ids.length > maxItems) return null;
+    var cfg = (window.YL_PRODUCTS || {}).shop?.customBox;
+    if (
+      !ids.length ||
+      !cfg ||
+      !siteFlagEnabled("enableCustomBoxBuilder") ||
+      ids.length < (Number(cfg.minItems) || 3) ||
+      ids.length > (Number(cfg.maxItems) || 5)
+    ) {
+      return kitFail("kit_unavailable");
+    }
     var seen = Object.create(null);
     for (var s = 0; s < ids.length; s++) {
-      if (seen[ids[s]]) return null;
+      if (seen[ids[s]]) return kitFail("kit_unavailable");
       seen[ids[s]] = true;
     }
     var eligible = isArr(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
-    var saved =
-      line.bundleVariants && typeof line.bundleVariants === "object" && !isArr(line.bundleVariants)
-        ? line.bundleVariants
-        : {};
+    var saved = savedVariantsOf(line);
     var picked = {};
     var hasPicked = false;
     var sum = 0;
     var firstMember = null;
+    var missing = [];
     for (var pid of ids) {
-      if (pid === "yallternative-gift-card" || pid === "gift-card") return null;
-      var member = catalogProduct(pid);
-      if (isUnavailableEntry(member)) return null;
-      if (eligible.length && eligible.indexOf(member.category) === -1) return null;
-      if (!firstMember) firstMember = member;
-      var delta = 0;
-      var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
-      if (opts && opts.length) {
-        var opt = matchVariantOption(opts, saved[pid]);
-        if (!opt && !saved[pid]) {
-          var openOpts = opts.filter((o) => {
-            return !isOptionUnavailable(o);
-          });
-          if (openOpts.length === 1) opt = openOpts[0];
-        }
-        if (isOptionUnavailable(opt)) return null;
-        picked[pid] = opt.label || String(saved[pid]).trim();
-        hasPicked = true;
-        if (typeof opt.priceDelta === "number") delta = opt.priceDelta;
+      if (pid === "yallternative-gift-card" || pid === "gift-card") {
+        missing.push(pid);
+        continue;
       }
-      sum += Math.max(0, (Number(member.price) || 0) + delta);
+      var member = catalogProduct(pid);
+      if (
+        isUnavailableEntry(member) ||
+        (eligible.length && eligible.indexOf(member.category) === -1)
+      ) {
+        missing.push((member && member.name) || pid);
+        continue;
+      }
+      if (!firstMember) firstMember = member;
+      var pick = pickMemberOpt(member, pid, saved, true, missing, picked);
+      if (!pick.ok) continue;
+      if (pick.picked) hasPicked = true;
+      sum += Math.max(0, (Number(member.price) || 0) + pick.delta);
     }
+    if (missing.length) return kitFail("kit_member_unavailable", missing);
     var pct = Number(cfg.discountPercent) || 0;
     var boxLine = {
       id: "custom-box",
@@ -419,92 +504,164 @@
       qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
     };
     if (hasPicked) boxLine.bundleVariants = picked;
-    return boxLine;
+    return { cartLine: boxLine, reason: "", unavailableMembers: [] };
   }
 
-  /**
-   * Converts past order line items into cart item structures for reordering.
-   *
-   * Maps lines into live catalog entries (name, price, image, category), matching
-   * purchased options and saved kit choices against current catalog options.
-   * Lines marked non-reorderable or with sold-out/removed members are skipped
-   * and tallied.
-   *
-   * @param {!Object} order Order record containing items list and metadata.
-   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number}} Reorder plan with items and skipped counts.
-   */
-  function cartLinesFor(order) {
+  function cartLinesFor(order, rowsOut) {
     var items = [];
     var skipped = 0;
     var skippedKits = 0;
+    var skippedDetails = [];
     var lines = (order && order.items) || [];
     for (var i = 0; i < lines.length; i++) {
-      var line = lines[i] || {};
-      var kit = isKitLine(line);
-      if (!line.reorderable || !line.productId) {
+      var l = lines[i] || {};
+      var pid = String(l.productId || "");
+      var name = String(l.name == null ? "Item" : l.name);
+      var wanted = String(l.variant || "").trim();
+      var kit = isKitLine(l);
+      var res = null;
+      if (!l.reorderable || !pid) {
+        res = skipRes(name, pid, wanted, kit ? "kit_legacy" : "not_reorderable", { kit: kit });
+      } else if (l.kind === "custom-box" || pid === "custom-box") {
+        var boxRes = rebuildCustomBoxCartLine(l);
+        res = boxRes.cartLine
+          ? { ok: true, cartLine: boxRes.cartLine, entry: null }
+          : skipRes(name, "custom-box", "", boxRes.reason || "kit_unavailable", {
+              kit: true,
+              missing: boxRes.unavailableMembers
+            });
+      } else {
+        var bundle = catalogBundle(pid);
+        if (bundle) {
+          var bRes = rebuildBundleCartLine(l, bundle);
+          res = bRes.cartLine
+            ? { ok: true, cartLine: bRes.cartLine, entry: null }
+            : skipRes(name || bundle.name || pid, pid, "", bRes.reason || "kit_unavailable", {
+                kit: true,
+                missing: bRes.unavailableMembers
+              });
+        } else {
+          var entry = catalogProduct(pid);
+          if (!entry) {
+            res = skipRes(name, pid, wanted, "discontinued", { kit: kit });
+          } else if (isUnavailableEntry(entry)) {
+            res = skipRes(
+              name || entry.name || entry.id,
+              entry.id,
+              wanted,
+              entry.comingSoon ? "coming_soon" : "sold_out",
+              { entry: entry, kit: kit, notify: true }
+            );
+          } else {
+            var cartLine = {
+              id: entry.id,
+              name: entry.name || l.name || entry.id,
+              price: Number(entry.price) || 0,
+              image: entry.image || "",
+              category: entry.category || "",
+              qty: Number(l.quantity) > 0 ? Math.round(Number(l.quantity)) : 1
+            };
+            if (typeof entry.stock === "number" && entry.stock > 0) cartLine.maxQty = entry.stock;
+            var options =
+              entry.variants && isArr(entry.variants.options) ? entry.variants.options : null;
+            if (options && options.length) {
+              var opt = matchVariantOption(options, wanted);
+              if (isOptionUnavailable(opt)) {
+                res = skipRes(
+                  name || entry.name || entry.id,
+                  entry.id,
+                  (opt && opt.label) || wanted,
+                  opt ? "sold_out" : "variant_unavailable",
+                  { entry: entry, notify: Boolean(opt || wanted) }
+                );
+              } else {
+                cartLine.variantName = entry.variants.name || entry.variants.label || "Option";
+                cartLine.variantLabel = opt.label || wanted;
+                cartLine.variantDelta = Number(opt.priceDelta) || 0;
+                if (typeof opt.stock === "number" && opt.stock > 0) cartLine.maxQty = opt.stock;
+              }
+            }
+            if (!res) res = { ok: true, cartLine: cartLine, entry: entry };
+          }
+        }
+      }
+      if (rowsOut) rowsOut.push(res);
+      if (res.ok && res.cartLine) {
+        items.push(res.cartLine);
+      } else {
         skipped++;
-        if (kit) skippedKits++;
-        continue;
+        if (res.detail && res.detail.isKit) skippedKits++;
+        if (res.detail) skippedDetails.push(res.detail);
       }
-      if (line.kind === "custom-box" || line.productId === "custom-box") {
-        var boxLine = rebuildCustomBoxCartLine(line);
-        if (!boxLine) {
-          skipped++;
-          skippedKits++;
-          continue;
-        }
-        items.push(boxLine);
-        continue;
-      }
-      var bundle = catalogBundle(line.productId);
-      if (bundle) {
-        var bundleLine = rebuildBundleCartLine(line, bundle);
-        if (!bundleLine) {
-          skipped++;
-          skippedKits++;
-          continue;
-        }
-        items.push(bundleLine);
-        continue;
-      }
-      var entry = catalogProduct(line.productId);
-      if (isUnavailableEntry(entry)) {
-        skipped++;
-        if (kit) skippedKits++;
-        continue;
-      }
-      var cartLine = {
-        id: entry.id,
-        name: entry.name || line.name || entry.id,
-        price: Number(entry.price) || 0,
-        image: entry.image || "",
-        category: entry.category || "",
-        qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
-      };
-      if (typeof entry.stock === "number" && entry.stock > 0) cartLine.maxQty = entry.stock;
-      var options = entry.variants && isArr(entry.variants.options) ? entry.variants.options : null;
-      if (options && options.length) {
-        var wanted = String(line.variant || "").trim();
-        var opt = matchVariantOption(options, wanted);
-        if (isOptionUnavailable(opt)) {
-          skipped++;
-          continue;
-        }
-        cartLine.variantName = entry.variants.name || entry.variants.label || "Option";
-        cartLine.variantLabel = opt.label || wanted;
-        cartLine.variantDelta = Number(opt.priceDelta) || 0;
-      }
-      items.push(cartLine);
     }
-    return { items: items, skipped: skipped, skippedKits: skippedKits };
+    return {
+      items: items,
+      skipped: skipped,
+      skippedKits: skippedKits,
+      skippedDetails: skippedDetails
+    };
   }
 
-  function appendRebuildShopLink(statusEl) {
-    if (!statusEl) return;
-    statusEl.appendChild(txt(" "));
-    var link = el("a", "orders-rebuild-link", tr("orders.rebuildInShop", "Rebuild in the shop"));
-    link.setAttribute("href", "shop.html");
-    statusEl.appendChild(link);
+  function skippedReasonText(d) {
+    if (
+      d.reason === "kit_member_unavailable" &&
+      isArr(d.unavailableMembers) &&
+      d.unavailableMembers.length
+    ) {
+      return tr(
+        "orders.unavailableMembers",
+        { items: d.unavailableMembers.join(", ") },
+        "Unavailable: " + d.unavailableMembers.join(", ")
+      );
+    }
+    var map = {
+      sold_out: ["orders.soldOut", "Sold out"],
+      coming_soon: ["orders.comingSoon", "Coming soon"],
+      variant_unavailable: ["orders.optionUnavailable", "Option unavailable"],
+      discontinued: ["orders.noLongerInShop", "No longer in the shop"]
+    };
+    var pair = map[d.reason];
+    return pair
+      ? tr(pair[0], pair[1])
+      : tr("orders.pickFreshFromShop", "Picked fresh from the shop");
+  }
+
+  function renderSkippedBanner(statusEl, summaryText, details) {
+    statusEl.textContent = "";
+    statusEl.classList.add("is-partial");
+    add(statusEl, el("p", "orders-reorder-summary", summaryText));
+    if (!details || !details.length) return;
+    var ul = el("ul", "orders-skipped-list");
+    for (var i = 0; i < details.length; i++) {
+      var d = details[i];
+      var info = add(
+        el("span", "orders-skipped-info"),
+        el("span", "orders-skipped-name", d.name || "Item"),
+        txt(" — " + skippedReasonText(d)),
+        d.isKit
+          ? aEl(
+              "orders-rebuild-link",
+              tr("orders.rebuildInShop", "Rebuild in the shop"),
+              "shop.html"
+            )
+          : catalogProduct(d.productId) && safeProductHref(d.productId)
+            ? aEl(
+                "orders-skipped-link",
+                tr("orders.viewProduct", "View product"),
+                safeProductHref(d.productId)
+              )
+            : null
+      );
+      add(
+        ul,
+        add(
+          el("li", "orders-skipped-item"),
+          info,
+          d.canNotify && d.productId ? makeNotifyBtn(d) : null
+        )
+      );
+    }
+    add(statusEl, ul);
   }
 
   /**
@@ -512,17 +669,22 @@
    *
    * @param {!Object} order Order data structure containing line items.
    * @param {?HTMLElement=} statusEl Optional DOM element for displaying status feedback.
-   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number}} Resulting reorder plan.
+   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number, skippedDetails: !Array<!Object>}} Resulting reorder plan.
    */
   function reorder(order, statusEl) {
     var plan = cartLinesFor(order);
     if (!plan.items.length) {
       if (statusEl) {
-        statusEl.textContent = tr(
+        var noneMsg = tr(
           "orders.nothingToReorder",
           "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop."
         );
-        if (plan.skippedKits > 0) appendRebuildShopLink(statusEl);
+        if (plan.skippedDetails.length) {
+          renderSkippedBanner(statusEl, noneMsg, plan.skippedDetails);
+        } else {
+          statusEl.classList.remove("is-partial");
+          statusEl.textContent = noneMsg;
+        }
       }
       return plan;
     }
@@ -530,22 +692,25 @@
       window.YLCart.addItems(plan.items);
     }
     if (statusEl) {
-      statusEl.textContent = plan.skipped
-        ? tr(
-            "orders.reorderedSome",
-            { count: plan.items.length, skipped: plan.skipped },
-            plan.items.length +
-              (plan.items.length === 1 ? " item" : " items") +
-              " added to your cart. " +
-              plan.skipped +
-              " could not be re-added (sold out, changed, or picked fresh from the shop)."
-          )
-        : tr(
-            "orders.reorderedAll",
-            { count: plan.items.length },
-            "Added to your cart. Same order, same good stuff."
-          );
-      if (plan.skippedKits > 0) appendRebuildShopLink(statusEl);
+      if (plan.skipped && plan.skippedDetails.length) {
+        var partMsg = tr(
+          "orders.reorderedSomeNamed",
+          { count: plan.items.length, skipped: plan.skipped },
+          plan.items.length +
+            (plan.items.length === 1 ? " item" : " items") +
+            " added to your cart. " +
+            plan.skipped +
+            " could not be re-added:"
+        );
+        renderSkippedBanner(statusEl, partMsg, plan.skippedDetails);
+      } else {
+        statusEl.classList.remove("is-partial");
+        statusEl.textContent = tr(
+          "orders.reorderedAll",
+          { count: plan.items.length },
+          "Added to your cart. Same order, same good stuff."
+        );
+      }
     }
     return plan;
   }
@@ -875,21 +1040,58 @@
 
     var items = isArr(order.items) ? order.items : [];
     if (items.length) {
+      var rowStates = [];
+      cartLinesFor(order, rowStates);
       var list = el("ul", "orders-items");
       for (var i = 0; i < items.length; i++) {
         var line = items[i] || {};
+        var itemName = String(line.name == null ? "Item" : line.name);
         var qty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
+        var res = rowStates[i] || {};
         var li = el("li", "orders-item");
-        li.appendChild(
-          el("span", "orders-item-name", String(line.name == null ? "Item" : line.name))
-        );
+        var main = el("div", "orders-item-main");
+        var titleRow = el("div", "orders-item-title-row");
+        var prodHref = line.reorderable && res.entry ? safeProductHref(res.entry.id) : "";
+        if (prodHref) {
+          var nameLink = el("a", "orders-item-name orders-item-link", itemName);
+          nameLink.setAttribute("href", prodHref);
+          titleRow.appendChild(nameLink);
+        } else {
+          titleRow.appendChild(el("span", "orders-item-name", itemName));
+        }
+        if (!res.ok && res.detail && res.detail.canNotify) {
+          titleRow.appendChild(
+            el(
+              "span",
+              "orders-item-stock-badge",
+              res.detail.reason === "coming_soon"
+                ? tr("orders.comingSoon", "Coming soon")
+                : tr("orders.soldOut", "Sold out")
+            )
+          );
+        }
+        main.appendChild(titleRow);
         var unit = money(line.unitCents, order.currency);
         var qtySpan = el("span", "orders-item-qty");
         qtySpan.appendChild(el("span", "orders-item-qty-count", "× " + qty));
         if (unit) {
           qtySpan.appendChild(el("span", "orders-item-unit-price", " · " + unit + " each"));
         }
-        li.appendChild(qtySpan);
+        main.appendChild(qtySpan);
+        li.appendChild(main);
+        if (res.ok && res.cartLine) {
+          var buyBtn = mkBtn(
+            "btn btn-outline btn-sm orders-buy-again-btn",
+            tr("orders.buyAgain", "Buy again"),
+            ((cl) => () => {
+              if (window.YLCart && isFn(window.YLCart.addItem)) window.YLCart.addItem(cl);
+            })(res.cartLine)
+          );
+          label(buyBtn, tr("orders.buyAgainAria", { item: itemName }, "Buy again: " + itemName));
+          li.appendChild(buyBtn);
+        } else if (res.detail && res.detail.canNotify && res.detail.productId) {
+          li.appendChild(makeNotifyBtn(res.detail, itemName));
+        }
         list.appendChild(li);
       }
       card.appendChild(list);
@@ -1024,7 +1226,7 @@
 
     card.appendChild(actions);
 
-    var note = el("p", "orders-reorder-note", "");
+    var note = el("div", "orders-reorder-note", "");
     note.setAttribute("role", "status");
     note.hidden = true;
     card.appendChild(note);
@@ -1584,262 +1786,23 @@
     return row;
   }
 
-  /**
-   * Renders the inline Email preferences card inside #ordersList so signed-in
-   * buyers can view, update, or re-enable automated email topics without
-   * leaving /orders.html. Hard-bounced and manually suppressed addresses stay
-   * read-only with a support contact notice.
-   *
-   * @param {!Object} emailPreferences State returned from /api/orders.
-   * @return {!HTMLElement}
-   */
-  function renderEmailPreferences(emailPreferences) {
-    var box = el("section", "orders-email-prefs");
-    box.setAttribute("aria-label", tr("orders.emailPrefsAria", "Email preferences"));
-
-    var isBounced = Boolean(emailPreferences && emailPreferences.bounced);
-    var isManual = Boolean(emailPreferences && emailPreferences.manualSuppressed);
-    var isReadOnly = isBounced || isManual;
-    var topicsState =
-      emailPreferences && emailPreferences.topics && typeof emailPreferences.topics === "object"
-        ? emailPreferences.topics
-        : {};
-
-    box.appendChild(
-      el("span", "orders-email-prefs-eyebrow", tr("orders.emailPrefsEyebrow", "Email preferences"))
-    );
-    box.appendChild(
-      el(
-        "h3",
-        "orders-email-prefs-title",
-        tr("orders.emailPrefsHeading", "Manage your automated emails")
-      )
-    );
-    box.appendChild(
-      el(
-        "p",
-        "orders-email-prefs-intro",
-        tr(
-          "orders.emailPrefsIntro",
-          "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through."
-        )
-      )
-    );
-
-    if (isReadOnly) {
-      var notice = el("div", "orders-email-prefs-notice");
-      notice.setAttribute("role", "status");
-      notice.appendChild(
-        el(
-          "strong",
-          "orders-email-prefs-notice-title",
-          tr("orders.emailPrefsPausedHeading", "Email delivery is paused")
-        )
-      );
-      notice.appendChild(
-        el(
-          "p",
-          "",
-          isBounced
-            ? tr(
-                "orders.emailPrefsBouncedBody",
-                "A previous email to this address bounced, so automated emails are paused and topic settings cannot be changed here."
-              )
-            : tr(
-                "orders.emailPrefsManualBody",
-                "Automated emails to this address are currently paused and topic settings cannot be changed here."
-              )
-        )
-      );
-      var supportLine = el("p", "", "");
-      supportLine.appendChild(
-        txt(tr("orders.emailPrefsSupportPrefix", "To restore delivery, email us at "))
-      );
-      var mailLink = el("a", "orders-email-prefs-support-link", CONTACT_EMAIL);
-      mailLink.href = "mailto:" + CONTACT_EMAIL;
-      supportLine.appendChild(mailLink);
-      supportLine.appendChild(
-        txt(tr("orders.emailPrefsSupportSuffix", " and we'll get you sorted out."))
-      );
-      notice.appendChild(supportLine);
-      box.appendChild(notice);
-    }
-
-    var topicDefs = [
-      {
-        id: "lifecycle",
-        label: tr("orders.emailPrefsLifecycleLabel", "Order follow-ups & loyalty"),
-        desc: tr(
-          "orders.emailPrefsLifecycleDesc",
-          "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
-        )
-      },
-      {
-        id: "restock",
-        label: tr("orders.emailPrefsRestockLabel", "Back-in-stock alerts"),
-        desc: tr(
-          "orders.emailPrefsRestockDesc",
-          "One-time notifications when a sold-out item you asked about returns."
-        )
-      },
-      {
-        id: "market",
-        label: tr("orders.emailPrefsMarketLabel", "Local market reminders"),
-        desc: tr(
-          "orders.emailPrefsMarketDesc",
-          "A day-before heads-up when we'll have a table at an upcoming market."
-        )
-      },
-      {
-        id: "birthday",
-        label: tr("orders.emailPrefsBirthdayLabel", "Birthday club rewards"),
-        desc: tr(
-          "orders.emailPrefsBirthdayDesc",
-          "Your annual birthday treat and birthday date confirmations."
-        )
-      }
-    ];
-
-    var fieldset = el("fieldset");
-    fieldset.className = "orders-email-prefs-fieldset";
-    if (isReadOnly) fieldset.disabled = true;
-    var legend = el("legend", "sr-only", tr("orders.emailPrefsLegend", "Email topics"));
-    fieldset.appendChild(legend);
-
-    var list = el("div", "orders-email-prefs-list" + (isReadOnly ? " is-readonly" : ""));
-    var checkboxes = {};
-    for (var ti = 0; ti < topicDefs.length; ti++) {
-      var def = topicDefs[ti];
-      var rowLabel = el("label", "orders-email-prefs-row");
-      var cb = el("input");
-      cb.type = "checkbox";
-      cb.className = "orders-email-prefs-check";
-      cb.name = "email_topic_" + def.id;
-      cb.setAttribute("data-topic", def.id);
-      cb.checked = !isReadOnly && Boolean(topicsState[def.id]);
-      if (isReadOnly) cb.disabled = true;
-      checkboxes[def.id] = cb;
-      rowLabel.appendChild(cb);
-
-      var textWrap = el("span", "orders-email-prefs-text");
-      textWrap.appendChild(el("span", "orders-email-prefs-label", def.label));
-      textWrap.appendChild(el("span", "orders-email-prefs-desc", def.desc));
-      rowLabel.appendChild(textWrap);
-      list.appendChild(rowLabel);
-    }
-    fieldset.appendChild(list);
-    box.appendChild(fieldset);
-
-    if (isReadOnly) return box;
-
-    var footer = el("div", "orders-email-prefs-footer");
-    var actions = el("div", "orders-email-prefs-actions");
-    var saveBtn = mkBtn(
-      "btn btn-primary btn-sm orders-email-prefs-save",
-      tr("orders.emailPrefsSaveBtn", "Save preferences")
-    );
-    var unsubBtn = mkBtn(
-      "btn btn-outline btn-sm orders-email-prefs-unsub",
-      tr("orders.emailPrefsUnsubBtn", "Unsubscribe from all emails")
-    );
-    actions.appendChild(saveBtn);
-    actions.appendChild(unsubBtn);
-    footer.appendChild(actions);
-
-    var statusEl = el("p", "orders-email-prefs-status", "");
-    statusEl.setAttribute("role", "status");
-    statusEl.setAttribute("aria-live", "polite");
-    footer.appendChild(statusEl);
-    box.appendChild(footer);
-
-    function submitPrefs(payload) {
-      var saveErr = tr(
-        "orders.emailPrefsSaveError",
-        "Could not update email preferences right now."
-      );
-      function setPrefsStatus(msg, cls) {
-        statusEl.classList.remove("is-error", "is-saved");
-        if (cls) statusEl.classList.add(cls);
-        statusEl.textContent = msg;
-      }
-      var sessionToken = readSavedSessionToken();
-      if (!sessionToken) {
-        setPrefsStatus(
-          tr(
-            "orders.emailPrefsSessionExpired",
-            "Your orders session expired. Request a fresh link to update email preferences."
+  function mountEmailPreferences(data) {
+    var m = getMod("orders-email-prefs", "YL_ORDERS_EMAIL_PREFS");
+    if (m) return m.renderEmailPreferences(data.emailPreferences, data);
+    var host = el("section", "orders-email-prefs orders-email-prefs-loading");
+    var load = () => {
+      host.textContent = "";
+      loadOrderModule("orders-email-prefs", "YL_ORDERS_EMAIL_PREFS", true).then(
+        (i) =>
+          host.parentNode?.replaceChild(
+            i.renderEmailPreferences(data.emailPreferences, data),
+            host
           ),
-          "is-error"
-        );
-        return;
-      }
-      saveBtn.disabled = unsubBtn.disabled = true;
-      setPrefsStatus(tr("orders.emailPrefsSaving", "Saving preferences…"));
-
-      request(EMAIL_PREFS_ENDPOINT, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json",
-          Authorization: "Bearer " + sessionToken
-        },
-        cache: "no-store",
-        body: JSON.stringify(payload)
-      })
-        .then((res) => {
-          if (!res || res.status !== 200 || !res.data || !res.data.emailPreferences) {
-            throw new Error((res && res.data && res.data.error) || saveErr);
-          }
-          var nextPrefs = res.data.emailPreferences;
-          if (lastRenderedOrdersData) lastRenderedOrdersData.emailPreferences = nextPrefs;
-          if (nextPrefs.bounced || nextPrefs.manualSuppressed) {
-            var readOnlyCard = renderEmailPreferences(nextPrefs);
-            if (box.parentNode) box.parentNode.replaceChild(readOnlyCard, box);
-            var noticeEl = readOnlyCard.querySelector(".orders-email-prefs-notice");
-            if (noticeEl) {
-              noticeEl.setAttribute("tabindex", "-1");
-              if (isFn(noticeEl.focus)) noticeEl.focus();
-            }
-            return;
-          }
-          if (res.data.ok !== true) {
-            throw new Error((res.data && res.data.error) || saveErr);
-          }
-          var nextTopics = nextPrefs.topics || {};
-          var anyOn = false;
-          for (var k = 0; k < topicDefs.length; k++) {
-            var id = topicDefs[k].id;
-            var on = Boolean(nextTopics[id]);
-            if (checkboxes[id]) checkboxes[id].checked = on;
-            if (on) anyOn = true;
-          }
-          saveBtn.disabled = unsubBtn.disabled = false;
-          setPrefsStatus(
-            anyOn
-              ? tr("orders.emailPrefsSaved", "Preferences saved")
-              : tr("orders.emailPrefsUnsubSaved", "Unsubscribed from automated emails"),
-            "is-saved"
-          );
-        })
-        .catch((err) => {
-          saveBtn.disabled = unsubBtn.disabled = false;
-          setPrefsStatus((err && err.message) || saveErr, "is-error");
-        });
-    }
-
-    saveBtn.addEventListener("click", () => {
-      var topics = {};
-      for (var t of topicDefs) topics[t.id] = Boolean(checkboxes[t.id]?.checked);
-      submitPrefs({ topics: topics });
-    });
-
-    unsubBtn.addEventListener("click", () => {
-      var topics = {};
-      for (var t of topicDefs) topics[t.id] = false;
-      submitPrefs({ unsubscribeAll: true, topics: topics });
-    });
-
-    return box;
+        () => showModuleLoadNotice(host, load)
+      );
+    };
+    load();
+    return host;
   }
 
   /**
@@ -1875,7 +1838,7 @@
       container.appendChild(renderReferral(data.referral));
     }
     if (data && data.emailPreferences && typeof data.emailPreferences === "object") {
-      container.appendChild(renderEmailPreferences(data.emailPreferences));
+      container.appendChild(mountEmailPreferences(data));
     }
     if (data && isArr(data.restockSignups) && data.restockSignups.length) {
       container.appendChild(mountRestockWaitlists(data));
@@ -2399,8 +2362,8 @@
     return mod?.create ? (modInst[name] = mod.create(orderModCtx())) : null;
   }
 
-  function loadOrderModule(name, globalName) {
-    var cssFn = win()?.YL_LOAD_LAZY_STYLESHEET;
+  function loadOrderModule(name, globalName, skipPanelsCss) {
+    var cssFn = !skipPanelsCss ? win()?.YL_LOAD_LAZY_STYLESHEET : null;
     var cssP = isFn(cssFn) ? cssFn("/assets/css/orders-panels.css") : null;
     var cached = getMod(name, globalName);
     if (cached) return cssP ? cssP.then(() => cached) : Promise.resolve(cached);

@@ -2167,6 +2167,18 @@
     "wish.sharedWithYou": "Compartido contigo",
     "wish.storageNote": "Los artículos guardados solo se conservan en este navegador. Toca «Agregar al carrito» en cualquiera de arriba y paga de forma segura aquí mismo.",
     "wish.title": "Guardado para más tarde",
-    "wish.viewCartCheckout": "Ver carrito y pagar"
+    "wish.viewCartCheckout": "Ver carrito y pagar",
+    "orders.buyAgain": "Comprar de nuevo",
+    "orders.buyAgainAria": "Comprar de nuevo: {item}",
+    "orders.comingSoon": "Próximamente",
+    "orders.noLongerInShop": "Ya no está en la tienda",
+    "orders.notifyMe": "Avísame",
+    "orders.notifyMeAria": "Avísame cuando {item} vuelva a estar disponible",
+    "orders.optionUnavailable": "Opción no disponible",
+    "orders.pickFreshFromShop": "Se elige directamente en la tienda",
+    "orders.reorderedSomeNamed": "Se agregaron {count} a tu carrito. {skipped} no se pudieron volver a agregar:",
+    "orders.soldOut": "Agotado",
+    "orders.unavailableMembers": "No disponible: {items}",
+    "orders.viewProduct": "Ver producto"
   }
 }

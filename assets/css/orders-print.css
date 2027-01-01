@@ -17,8 +17,16 @@
   .orders-referral,
   .orders-email-prefs,
   .orders-actions,
-  .orders-reorder-note {
+  .orders-reorder-note,
+  .orders-buy-again-btn,
+  .orders-notify-btn,
+  .orders-item-stock-badge,
+  #restock-alert-modal {
     display: none !important;
+  }
+
+  .orders-item-link {
+    text-decoration: none !important;
   }
 
   .orders-list-heading {

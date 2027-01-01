@@ -2167,6 +2167,18 @@
     "wish.sharedWithYou": "Shared With You",
     "wish.storageNote": "Saved items live in this browser only. Tap \"Add to Cart\" on anything above, then check out securely right here.",
     "wish.title": "Saved For Later",
-    "wish.viewCartCheckout": "View Cart & Checkout"
+    "wish.viewCartCheckout": "View Cart & Checkout",
+    "orders.buyAgain": "Buy again",
+    "orders.buyAgainAria": "Buy again: {item}",
+    "orders.comingSoon": "Coming soon",
+    "orders.noLongerInShop": "No longer in the shop",
+    "orders.notifyMe": "Notify me",
+    "orders.notifyMeAria": "Notify me when {item} is back in stock",
+    "orders.optionUnavailable": "Option unavailable",
+    "orders.pickFreshFromShop": "Picked fresh from the shop",
+    "orders.reorderedSomeNamed": "Added {count} to your cart. {skipped} could not be re-added:",
+    "orders.soldOut": "Sold out",
+    "orders.unavailableMembers": "Unavailable: {items}",
+    "orders.viewProduct": "View product"
   }
 }

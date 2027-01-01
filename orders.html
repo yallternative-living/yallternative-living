@@ -197,6 +197,44 @@
 
     </div>
   </section>
+
+  <!-- RESTOCK ALERT MODAL (lazy-hydrated by main.js + restock-modal.js on .yl-notify-toggle click) -->
+  <dialog id="restock-alert-modal" class="restock-alert-modal gift-modal" role="dialog" aria-modal="true" aria-labelledby="restockModalTitle">
+    <template>
+    <button type="button" class="gift-modal-close" id="closeRestockModalBtn" data-action="close-restock-modal" aria-label="Close dialog">&times;</button>
+    <div class="gift-modal-header">
+      <h2 id="restockModalTitle">Restock &amp; Launch Alert</h2>
+      <p class="muted" id="restockModalSubtitle">Get an email as soon as this item is back in stock or ready to ship.</p>
+    </div>
+    <div id="restockModalProductInfo" class="restock-product-preview">
+      <img id="restockProductImg" alt="" width="56" height="56" hidden>
+      <div>
+        <h3 id="restockProductName">Product Name</h3>
+        <span id="restockProductBadge" class="stock-badge sold-out">Sold Out</span>
+      </div>
+    </div>
+    <form id="restockAlertForm" class="restock-alert-form" novalidate>
+      <input type="hidden" id="restockProductId" name="product_id" value="">
+      <input type="hidden" id="restockProductNameInput" name="product_name" value="">
+      <input type="hidden" id="restockVariantInput" name="variant" value="">
+      <div class="field">
+        <label for="restock-email-input">Email address <span class="req">*</span></label>
+        <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
+        <span class="field-error" id="restockEmailError" aria-live="assertive" hidden></span>
+      </div>
+      <button type="submit" id="restockSubmitBtn" class="btn btn-primary btn-block"><span>Notify Me When in Stock</span></button>
+      <div class="form-hp" aria-hidden="true" inert>
+        <label for="restock-hp-field">Leave this field blank</label>
+        <input type="text" id="restock-hp-field" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+      </div>
+    </form>
+    <div id="restockSuccessMessage" class="restock-success-state" aria-live="polite" hidden>
+      <p><strong>You&rsquo;re on the list.</strong></p>
+      <p class="muted">Y'allternative Living will email you when this batch is back in stock.</p>
+      <button type="button" class="btn btn-outline btn-sm" id="restockDoneBtn">Close</button>
+    </div>
+    </template>
+  </dialog>
 </main>
 
 <footer class="site-footer">
