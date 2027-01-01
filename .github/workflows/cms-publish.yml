@@ -117,7 +117,7 @@ permissions:
 jobs:
   debounce:
     name: Debounce Window (Batching Consecutive Saves)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
       group: cms-auto-publisher-debounce
@@ -166,7 +166,7 @@ jobs:
     needs: debounce
     if: needs.debounce.outputs.pending == 'true'
     environment: main-publish
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # The two parallel browser gates (step 6) normally take ~1-2 minutes of this.
     timeout-minutes: 25
     concurrency:
@@ -755,10 +755,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-chromium-${{ runner.os }}-${{ runner.arch }}-
-            playwright-${{ runner.os }}-${{ runner.arch }}-
+            playwright-chromium-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-
+            playwright-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Playwright Chromium
         if: steps.sanity-gates.outputs.has_changes == 'true'
@@ -1051,7 +1051,7 @@ jobs:
     name: Dispatch Downstream Workflows
     needs: batch-and-publish
     if: always() && needs.batch-and-publish.outputs.pushed == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write

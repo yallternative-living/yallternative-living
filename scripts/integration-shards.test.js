@@ -386,7 +386,10 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     /-\s*name:\s*Cache Playwright Chromium\n\s*uses:\s*actions\/cache@[^\n]*\n\s*id:\s*playwright-cache\b/.test(
       integrationBlock
     ) &&
-      /key:\s*playwright-chromium-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+      /key:\s*playwright-chromium-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+        integrationBlock
+      ) &&
+      /restore-keys:\s*\|\n\s+playwright-chromium-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/.test(
         integrationBlock
       ),
     "integration uses one uniform playwright-chromium cache key with id playwright-cache on every shard"
@@ -424,7 +427,10 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
   ok(
     /id:\s*playwright-cache/.test(cmsWorkflow) &&
       cmsWorkflow.includes("path: ~/.cache/ms-playwright") &&
-      /key:\s*playwright-chromium-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+      /key:\s*playwright-chromium-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+        cmsWorkflow
+      ) &&
+      /restore-keys:\s*\|\n\s+playwright-chromium-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\n\s+playwright-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/.test(
         cmsWorkflow
       ),
     "cms-publish.yml caches ~/.cache/ms-playwright with id playwright-cache and playwright-chromium key"
@@ -449,7 +455,10 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@[^\n]*\n\s*id:\s*playwright-cache\b/.test(
       crossBrowserBlock
     ) &&
-      /key:\s*playwright-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+      /key:\s*playwright-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+        crossBrowserBlock
+      ) &&
+      /restore-keys:\s*\|\n\s+playwright-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/.test(
         crossBrowserBlock
       ),
     "cross-browser caches ~/.cache/ms-playwright with id playwright-cache and playwright key"

@@ -617,12 +617,52 @@ console.log("\n3. .github/ workflow and action pins & routing");
     !/npm ci|npm install/.test(docHygieneBlock),
     "doc-hygiene job runs without npm ci / npm install"
   );
+  const changesBlock = testYml.split(/\n {2}changes:/)[1].split(/\n {2}doc-hygiene:/)[0];
   assert(
-    /\n {2}qa:\n\s+needs: \[changes\]\n\s+if: github\.ref == 'refs\/heads\/main' \|\| needs\.changes\.outputs\.code == 'true'/.test(
+    /^\s+if:\s*github\.event_name == 'pull_request'\s*$/m.test(changesBlock),
+    "changes job is gated to pull_request events so main pushes skip it"
+  );
+  const coreFilterBlock = changesBlock.split(/\n\s+core:\n/)[1] || "";
+  assert(
+    /^\s+-\s*['"]?\.nvmrc['"]?\s*$/m.test(coreFilterBlock),
+    "test.yml core path filter includes .nvmrc"
+  );
+  assert(
+    /\n {2}qa:\n\s+needs: \[changes\]\n\s+if: \$\{\{ !cancelled\(\) && \(github\.ref == 'refs\/heads\/main' \|\| \(needs\.changes\.result == 'success' && needs\.changes\.outputs\.code == 'true'\)\) \}\}/.test(
       testYml
     ),
-    "qa job is gated on main pushes or non-doc changes"
+    "qa job is gated on main pushes or non-doc changes with !cancelled()"
   );
+  assert(
+    /\n {2}integration:\n\s+needs: \[changes\]\n\s+if: \$\{\{ !cancelled\(\) && \(github\.ref == 'refs\/heads\/main' \|\| \(needs\.changes\.result == 'success' && needs\.changes\.outputs\.core == 'true'\)\) \}\}/.test(
+      testYml
+    ),
+    "integration job is gated on main pushes or core changes with !cancelled()"
+  );
+  assert(
+    /\n {2}cross-browser:\n\s+needs: \[changes\]\n\s+if: \$\{\{ !cancelled\(\) && \(github\.ref == 'refs\/heads\/main' \|\| \(needs\.changes\.result == 'success' && needs\.changes\.outputs\.core == 'true'\)\) \}\}/.test(
+      testYml
+    ),
+    "cross-browser job is gated on main pushes or core changes with !cancelled()"
+  );
+  const browserBlock = testYml.split(/\n {2}browser:/)[1] || "";
+  assert(
+    browserBlock.includes("want_changes=success") && browserBlock.includes("want_changes=skipped"),
+    "browser aggregator requires changes=success on pull_request and changes=skipped on main push"
+  );
+  const workflowFiles = fs
+    .readdirSync(path.join(ROOT, ".github/workflows"))
+    .filter((f) => f.endsWith(".yml"))
+    .sort();
+  assert(workflowFiles.length > 0, "discovered .github/workflows/*.yml files for runner pin check");
+  workflowFiles.forEach((file) => {
+    const wf = fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8");
+    const hasUnpinnedRunner = /^\s*runs-on:\s*ubuntu-latest\b/m.test(wf);
+    assert(
+      !hasUnpinnedRunner,
+      `.github/workflows/${file} does not declare unpinned runs-on: ubuntu-latest`
+    );
+  });
   assert(
     /\nconcurrency:\n\s+group: qa-\$\{\{ github\.ref \}\}\n\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/.test(
       testYml
