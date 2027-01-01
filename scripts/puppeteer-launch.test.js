@@ -589,7 +589,15 @@ async function runAsyncTests() {
       const ctx = await fakePwBrowser.newContext();
       const page = await ctx.newPage();
 
-      // Ignored: 200 OK, external 404, same-origin /api 500
+      // Ignored: 200 OK, external 404, same-origin /api 500, and cross-engine navigation aborts
+      page.emit("requestfailed", {
+        url: () => "http://127.0.0.1:8080/assets/fonts/dm-sans-400.woff2",
+        failure: () => ({ errorText: "NS_BINDING_ABORTED" })
+      });
+      page.emit("requestfailed", {
+        url: () => "http://127.0.0.1:8080/assets/fonts/dm-sans-400.woff2",
+        failure: () => ({ errorText: "Load request cancelled" })
+      });
       page.emit("response", {
         status: () => 200,
         url: () => "http://127.0.0.1:8080/assets/css/styles.css",

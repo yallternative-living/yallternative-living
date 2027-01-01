@@ -210,6 +210,7 @@ setTimeout(() => {
         maxWorkers: 1,
         scriptsDir: tmpDir,
         cwd: tmpDir,
+        githubActions: false,
         formatHeader: (res) => `=== ${res.file} ===`,
         stdout: out,
         stderr: err
@@ -230,6 +231,7 @@ setTimeout(() => {
         maxWorkers: 1,
         scriptsDir: tmpDir,
         cwd: tmpDir,
+        githubActions: false,
         formatHeader: (res) => `=== ${res.file} ===`,
         stdout: out,
         stderr: err
@@ -250,6 +252,7 @@ setTimeout(() => {
         maxWorkers: 1,
         scriptsDir: tmpDir,
         cwd: tmpDir,
+        githubActions: false,
         formatHeader: (res) => `=== ${res.file} ===`,
         stdout: out,
         stderr: err
@@ -270,6 +273,7 @@ setTimeout(() => {
         maxWorkers: 1,
         scriptsDir: tmpDir,
         cwd: tmpDir,
+        githubActions: false,
         stdout: out,
         stderr: err
       });

@@ -393,6 +393,16 @@ async function main() {
       { width: 390, height: 844 }
     ]) {
       await page.setViewport(vp);
+      await page.mouse.move(0, 0);
+      await page.waitForFunction(
+        () => {
+          const btn = document.querySelector('#quizEmailForm button[type="submit"]');
+          if (!btn) return false;
+          const t = getComputedStyle(btn).transform;
+          return !t || t === "none";
+        },
+        { timeout: 3000 }
+      );
       const metrics = await page.evaluate(() => {
         const inp = document.querySelector("#quizEmailInput");
         const submit = document.querySelector('#quizEmailForm button[type="submit"]');

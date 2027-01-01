@@ -15,6 +15,10 @@ const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|jpe?g|webp|a
 // cross-document transition is cancelled by page.close() or a superseding navigation.
 const BENIGN_VIEW_TRANSITION_ABORT_RE =
   /^(?:AbortError:\s*)?Transition was skipped\.\s*Navigation aborted\b/i;
+// Chromium, Firefox, and WebKit emit distinct errorText values when a pending
+// asset request is cancelled by a redirect or page.close().
+const BENIGN_ABORTED_REQUEST_RE =
+  /^(?:net::ERR_ABORTED|NS_BINDING_ABORTED|Load request cancelled)$/i;
 
 /**
  * Returns true if the given hostname is a local loopback host.
@@ -194,7 +198,7 @@ function createBrowserErrorCollector(options = {}) {
         failure && typeof failure === "object" && failure.errorText
           ? String(failure.errorText)
           : "failed";
-      if (!opts.includeAborted && reason === "net::ERR_ABORTED") {
+      if (!opts.includeAborted && BENIGN_ABORTED_REQUEST_RE.test(reason)) {
         return;
       }
       const method = typeof req.method === "function" ? String(req.method() || "") : "";

@@ -600,7 +600,9 @@ async function run() {
                   ({ initLang, initTheme }) => {
                     localStorage.setItem("yl-lang", initLang);
                     localStorage.setItem("yl-theme", initTheme);
-                    document.documentElement.setAttribute("data-theme", initTheme);
+                    if (document.documentElement) {
+                      document.documentElement.setAttribute("data-theme", initTheme);
+                    }
                   },
                   { initLang: lang, initTheme: theme }
                 );
