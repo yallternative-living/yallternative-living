@@ -825,12 +825,19 @@
   var validatePickupState = () => getPickupMod()?.validatePickupState?.(state);
   var ensureEventsLoaded = () => {
     var m = getPickupMod();
-    return m
-      ? m.ensureEventsLoaded(state, loadModule)
-      : loadPickup().then(
-          (pm) => pm.ensureEventsLoaded(state, loadModule),
+    if (m) return m.ensureEventsLoaded(state, loadModule);
+    var evP = !calendarUpcoming()
+      ? loadModule("events-data", "YL_EVENTS", { v: "2.0", script: 1 }).catch(() => null)
+      : Promise.resolve(root.YL_EVENTS);
+    var timeP = !isFn(root.YL_EVENT_TIME_UTILS?.isPickupCutoffPassed)
+      ? loadModule("event-time-utils", "YL_EVENT_TIME_UTILS", { v: "2.0", script: 1 }).catch(
           () => null
-        );
+        )
+      : null;
+    return Promise.all([loadPickup().catch(() => null), evP, timeP]).then(([pm, ev]) => {
+      if (pm && ev) pm.validatePickupState(state);
+      return ev;
+    });
   };
 
   /* Cart storage was a bare JSON array, which left no room to say anything
@@ -1367,21 +1374,22 @@
       loadModule(p, k)
         .then((m) => (m && (!guard || guard()) && isDrawerOpen() && render(), m))
         .catch(() => null);
-    var compP = bgLoad("cart-composite", "YL_CART_COMPOSITE", () => !hasComp);
-    bgLoad("cart-saved", "YL_CART_SAVED");
-    bgLoad("cart-subscribe", "YL_CART_SUBSCRIBE");
-    ensureProductDetailsLoaded();
-    return Promise.all([
+    var ready = Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
       loadModule("cart-ops", "YL_CART_OPS"),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
-      hasComp ? compP : Promise.resolve(null),
+      hasComp ? bgLoad("cart-composite", "YL_CART_COMPOSITE", () => false) : Promise.resolve(null),
       ensureAttendeesLoaded(),
       ensureEventsLoaded(),
       loadRewards().catch(() => null),
       state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
+    if (!hasComp) bgLoad("cart-composite", "YL_CART_COMPOSITE", () => true);
+    bgLoad("cart-saved", "YL_CART_SAVED");
+    bgLoad("cart-subscribe", "YL_CART_SUBSCRIBE");
+    ensureProductDetailsLoaded();
+    return ready;
   };
   var isDrawerOpen = () => !!(drawerCtrl && drawerCtrl.isOpen());
   var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
