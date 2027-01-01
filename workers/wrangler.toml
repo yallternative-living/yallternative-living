@@ -301,9 +301,11 @@ new_sqlite_classes = ["GiftCardLedger", "RateLimitCounter"]
 # The Worker degrades rather than crashes if this binding is missing at
 # runtime: checkout keeps working, the webhook processes events without the
 # exactly-once claim table (every effect is idempotent on its own, see
-# workers/routes/stripe-webhook.js) and the order-status/balance routes do
-# not use it at all. What it must NOT be is present with a stale id -- that
-# fails the deploy, see the header.
+# workers/routes/stripe-webhook.js), the gift-card balance route does not use
+# it at all, and workers/routes/order-status.js degrades gracefully by skipping
+# D1 order-change/claim enrichment and backfill when STATE_DB is unavailable.
+# What it must NOT be is present with a stale id -- that fails the deploy, see
+# the header.
 [[d1_databases]]
 binding = "STATE_DB"
 database_name = "yallternative-state"

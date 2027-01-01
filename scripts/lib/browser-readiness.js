@@ -330,6 +330,193 @@ function waitForDialogClose(page, selector, options = {}) {
 }
 
 /**
+ * Waits for `#yl-cart-drawer` (or `options.selector`) to be open (`:popover-open`
+ * or `data-open="true"`), settled inside the viewport (`rect.right <= clientWidth + 0.5`),
+ * optionally containing `options.readySelector`, and free of running finite CSS
+ * transitions on the drawer subtree or its `::backdrop`.
+ *
+ * Works with both Puppeteer and Playwright pages via `waitForCondition` and
+ * `waitForAnimations`.
+ *
+ * @param {object} page Puppeteer or Playwright Page
+ * @param {object} [options]
+ * @param {string} [options.selector] Drawer selector (default `"#yl-cart-drawer"`)
+ * @param {string} [options.readySelector] Optional descendant selector that must exist inside the drawer
+ * @param {number} [options.timeout] Timeout in ms (default 5000)
+ * @param {number|string} [options.polling] Polling mode for `waitForCondition` (default `"raf"`)
+ * @param {number} [options.animationTimeout] Max wait for trailing animations in ms (default `Math.min(timeout, 3000)`)
+ * @param {string} [options.message] Optional error message prefix on timeout
+ * @returns {Promise<void>}
+ */
+async function waitForCartDrawerOpen(page, options = {}) {
+  const {
+    selector = "#yl-cart-drawer",
+    readySelector = "",
+    timeout = 5000,
+    polling = "raf",
+    animationTimeout = Math.min(timeout, 3000),
+    message = `Timed out waiting for "${selector}" to open and settle in viewport`
+  } = options;
+
+  await waitForCondition(
+    page,
+    ({ sel, readySel }) => {
+      const drawer = document.querySelector(sel);
+      if (!drawer) return false;
+
+      let isOpen;
+      try {
+        isOpen = drawer.matches(":popover-open");
+      } catch {
+        isOpen = false;
+      }
+      if (!isOpen && drawer.getAttribute("data-open") === "true") {
+        isOpen = true;
+      }
+      if (!isOpen) return false;
+      if (readySel && !drawer.querySelector(readySel)) return false;
+
+      const rect = drawer.getBoundingClientRect();
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+      if (
+        rect.width <= 0 ||
+        rect.height <= 0 ||
+        rect.left < -0.5 ||
+        rect.right > viewportWidth + 0.5
+      ) {
+        return false;
+      }
+
+      const hasRunningFiniteAnim = (anim) =>
+        Boolean(
+          anim &&
+          anim.playState === "running" &&
+          Number.isFinite(anim.effect?.getComputedTiming?.().endTime)
+        );
+
+      if (typeof drawer.getAnimations === "function") {
+        if (drawer.getAnimations({ subtree: true }).some(hasRunningFiniteAnim)) {
+          return false;
+        }
+      }
+      if (typeof document.getAnimations === "function") {
+        for (const anim of document.getAnimations()) {
+          if (!hasRunningFiniteAnim(anim)) continue;
+          const target = anim.effect && anim.effect.target;
+          const isBackdrop =
+            anim.effect &&
+            anim.effect.pseudoElement === "::backdrop" &&
+            (!target || target === drawer);
+          if (isBackdrop || (target && (target === drawer || drawer.contains(target)))) {
+            return false;
+          }
+        }
+      }
+
+      return true;
+    },
+    {
+      arg: { sel: selector, readySel: readySelector },
+      timeout,
+      polling,
+      message
+    }
+  );
+
+  await waitForAnimations(page, selector, { timeout: animationTimeout });
+}
+
+/**
+ * Waits for `#yl-cart-drawer` (or `options.selector`) to be closed (neither
+ * `:popover-open` nor `data-open="true"`), off-screen
+ * (`rect.left >= clientWidth - 0.5`), hidden (`display === "none"`), or
+ * zero-width, and free of running finite CSS transitions on the drawer or its
+ * `::backdrop`.
+ *
+ * Works with both Puppeteer and Playwright pages via `waitForCondition` and
+ * `waitForAnimations`.
+ *
+ * @param {object} page Puppeteer or Playwright Page
+ * @param {object} [options]
+ * @param {string} [options.selector] Drawer selector (default `"#yl-cart-drawer"`)
+ * @param {number} [options.timeout] Timeout in ms (default 5000)
+ * @param {number|string} [options.polling] Polling mode for `waitForCondition` (default `"raf"`)
+ * @param {number} [options.animationTimeout] Max wait for trailing animations in ms (default `Math.min(timeout, 3000)`)
+ * @param {string} [options.message] Optional error message prefix on timeout
+ * @returns {Promise<void>}
+ */
+async function waitForCartDrawerClosed(page, options = {}) {
+  const {
+    selector = "#yl-cart-drawer",
+    timeout = 5000,
+    polling = "raf",
+    animationTimeout = Math.min(timeout, 3000),
+    message = `Timed out waiting for "${selector}" to close and slide off-screen`
+  } = options;
+
+  await waitForCondition(
+    page,
+    ({ sel }) => {
+      const drawer = document.querySelector(sel);
+      if (!drawer) return true;
+
+      let isOpen;
+      try {
+        isOpen = drawer.matches(":popover-open");
+      } catch {
+        isOpen = false;
+      }
+      if (isOpen || drawer.getAttribute("data-open") === "true") {
+        return false;
+      }
+
+      const style = getComputedStyle(drawer);
+      const rect = drawer.getBoundingClientRect();
+      const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+      const offscreenOrHidden =
+        style.display === "none" || rect.width === 0 || rect.left >= viewportWidth - 0.5;
+      if (!offscreenOrHidden) return false;
+
+      const hasRunningFiniteAnim = (anim) =>
+        Boolean(
+          anim &&
+          anim.playState === "running" &&
+          Number.isFinite(anim.effect?.getComputedTiming?.().endTime)
+        );
+
+      if (typeof drawer.getAnimations === "function") {
+        if (drawer.getAnimations({ subtree: true }).some(hasRunningFiniteAnim)) {
+          return false;
+        }
+      }
+      if (typeof document.getAnimations === "function") {
+        for (const anim of document.getAnimations()) {
+          if (!hasRunningFiniteAnim(anim)) continue;
+          const target = anim.effect && anim.effect.target;
+          const isBackdrop =
+            anim.effect &&
+            anim.effect.pseudoElement === "::backdrop" &&
+            (!target || target === drawer);
+          if (isBackdrop || (target && (target === drawer || drawer.contains(target)))) {
+            return false;
+          }
+        }
+      }
+
+      return true;
+    },
+    {
+      arg: { sel: selector },
+      timeout,
+      polling,
+      message
+    }
+  );
+
+  await waitForAnimations(page, selector, { timeout: animationTimeout });
+}
+
+/**
  * Waits until scroll coordinates (`window.scrollX`/`window.scrollY` or an
  * optional scrollable container's `scrollLeft`/`scrollTop`) remain unchanged
  * across `stableFrames` consecutive animation frames.
@@ -509,6 +696,8 @@ module.exports = {
   waitForDialogState,
   waitForDialogOpen,
   waitForDialogClose,
+  waitForCartDrawerOpen,
+  waitForCartDrawerClosed,
   waitForScrollSettled,
   waitForAnimations,
   waitForFontsReady,

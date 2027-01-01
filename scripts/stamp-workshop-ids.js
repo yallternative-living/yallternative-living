@@ -356,18 +356,6 @@ function stampEventIds(events, options = {}) {
 }
 
 /**
- * Gives every workshop without an id the slug of "<name> <date>" (or, with
- * `options.previous`, the id it was published under), as the first key, and
- * re-stamps duplicated ids. Mutates `events`.
- * @param {object} events Parsed events.json.
- * @param {{previous?: object, today?: string}} [options]
- * @return {string[]} The ids written.
- */
-function stampWorkshopIds(events, options) {
-  return stampEventIds(events, options).written;
-}
-
-/**
  * Gives gift sets, categories, vibes and reviews their ids. The editor shows
  * the field read-only and blank on a new one, and these have to be stored, not
  * just worked out by the build: the checkout prices a gift set by the id in
@@ -462,4 +450,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { stampWorkshopIds, stampEventIds, stampListIds, StampError };
+module.exports = { stampEventIds, stampListIds, StampError };

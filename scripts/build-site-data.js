@@ -3802,6 +3802,1029 @@ function projectRuntimeQuiz(quiz) {
   return pickAllowedKeys(quiz, RUNTIME_QUIZ_KEYS) || {};
 }
 
+const SEARCH_SYNONYM_DEFAULTS = {
+  // Tier 1: Botanicals, herbs, ingredients
+  lavender: ["lavendar", "lavandre", "lavandula", "french lavender", "lavender oil", "sleep"],
+  magnesium: [
+    "mg",
+    "mag",
+    "magnesium oil",
+    "magnesium salve",
+    "mineral soak",
+    "transdermal",
+    "muscle"
+  ],
+  arnica: ["arnica montana", "mountain arnica", "bruise herb", "arnika", "soreness", "bruises"],
+  /* "healing" left this group on 2026-09-04: it is a 21 USC 321(g)(1)(B)
+     word and belongs to the router, not to a botanical. See the note on
+     assertNoRouterWordInSynonyms() above. */
+  calendula: ["marigold", "calendula officinalis", "calendula flower", "calendula oil"],
+  chamomile: ["camomile", "german chamomile", "matricaria", "calming tea", "soothing"],
+  frankincense: [
+    "olibanum",
+    "boswellia",
+    "frankensense",
+    "frankencense",
+    "frankinsense",
+    "frankinscense",
+    "frankinsence",
+    "resin"
+  ],
+  shea: [
+    "shea butter",
+    "karite",
+    "raw shea",
+    "african shea",
+    "shay butter",
+    "tallow",
+    "body butter",
+    "moisture"
+  ],
+  beeswax: ["cera alba", "wax", "honeycomb"],
+  peppermint: ["mint", "mentha piperita", "cooling mint", "pepermint"],
+  eucalyptus: ["eucalypt", "blue gum", "eucalyptus oil"],
+  citronella: ["citronela", "cymbopogon", "fever grass", "lemon grass", "lemongrass", "bug"],
+  lemongrass: ["lemon grass", "citronella", "cymbopogon"],
+  cedarwood: ["cedar", "red cedar", "juniperus", "woodsy"],
+  epsom: [
+    "epsom salt",
+    "epson salt",
+    "epsum salt",
+    "magnesium sulfate",
+    "bath salt",
+    "mineral salt",
+    "soak"
+  ],
+  salt: ["epsom salt", "bath salt", "lava salt", "black salt", "sea salt"],
+  tea_tree: ["melaleuca", "tea tree oil", "teatree"],
+  sage: ["white sage", "salvia apiana", "smudge", "clearing"],
+  palo_santo: ["holy wood", "sacred wood", "bursera", "smudge"],
+  lanolin: ["wool wax", "lanoline", "emollient"],
+  squalane: ["shimmer", "glow", "oil"],
+  pumice: ["exfoliant", "scrub", "pumice stone"],
+
+  /* Tier 2: Concerns, symptoms, intent.
+
+     LAY vocabulary only. "insomnia" and "anxiety" left this group on
+     2026-09-04, "arthritis"/"pain"/"joint pain" left `muscles`, "eczema"
+     left `dry_skin`, "repellent" left `bug_spray` and "treat yourself" left
+     `gift_cards`: every one of them is a MEDICAL_QUERY_TERMS word, and a
+     named disease or statutory verb sitting next to a product key is the
+     disease-to-product mapping brief section 7(b) is about. What stays is
+     what a person says about her own evening or her own skin -- "restless",
+     "wind down", "itchy", "cracked", "sore", "tired legs" -- which is
+     surface 3's whole purpose and carries the traffic. */
+  sleep: [
+    "bedtime",
+    "nighttime",
+    "tired",
+    "restless",
+    "rest",
+    "unwind",
+    "calm",
+    "relax",
+    "stress",
+    "sleepy",
+    "somnolence",
+    "wind down",
+    "wind-down",
+    "night",
+    "evening",
+    "lights out",
+    "bedtime ritual",
+    "chill",
+    "de-stress",
+    "decompress",
+    "overthinking",
+    "drowsy"
+  ],
+  muscles: [
+    "sore muscles",
+    "muscle ache",
+    "tension",
+    "stiffness",
+    "workout",
+    "gym",
+    "recovery",
+    "sore",
+    "cramps",
+    "long day",
+    "tired legs",
+    "legs",
+    "feet",
+    "neck",
+    "shoulders",
+    "back",
+    "knots",
+    "post hike",
+    "after the gym",
+    "post workout",
+    "leg day",
+    "yard work",
+    "hard day",
+    "on my feet all day"
+  ],
+  dry_skin: [
+    "dry skin",
+    "cracked heels",
+    "chapped hands",
+    "ashy",
+    "rough skin",
+    "cuticles",
+    "rash",
+    "dry",
+    "moisturizer",
+    "hydrate",
+    "barrier",
+    "cracked",
+    "chapped",
+    "flaky",
+    "itchy",
+    "windburn",
+    "winter skin",
+    "heels",
+    "elbows",
+    "knees",
+    "hands",
+    "lips",
+    "chapped lips",
+    "hardworking hands",
+    "gardener hands",
+    "mechanic hands",
+    "lotion",
+    "moisturizing",
+    "hydrating"
+  ],
+  /* No pest is named here, and that is a FIFRA rule rather than an FD&C one.
+     7 USC 136(u) makes an article a pesticide when it is intended for
+     "repelling ... any pest", and 40 CFR 152.15 reaches the claim however it
+     is made -- "(by labeling or otherwise)". "mosquito", "mosquitos",
+     "bites" and "ticks" left this group on 2026-09-04 for the router, where
+     "repellent" had already gone; brief section 7(g)'s bug-spray paragraph.
+     What is left is where a person is, not what is biting her. */
+  bug_spray: [
+    "bug spray",
+    "bugs",
+    "gnats",
+    "camping",
+    "hiking",
+    "outdoor",
+    "bug off",
+    "insect",
+    "skeeters",
+    "chiggers",
+    "no see ums",
+    "deet free",
+    "deet-free",
+    "trail",
+    "porch",
+    "picnic",
+    "bonfire",
+    "fishing",
+    "yard",
+    "backyard",
+    "summer nights"
+  ],
+  // No "hypoallergenic" and no "baby safe": both are substantiation claims
+  // (brief 7(g) -- Technical Document Annex IV rules the first out for an
+  // essential-oil line outright), and a synonym entry would map them onto
+  // these products in a shipped file. "sensitive skin" and "gentle" are
+  // the lay words shoppers actually type.
+  sensitive_skin: ["sensitive skin", "unscented", "fragrance free", "allergy", "gentle", "pure"],
+  gift_cards: [
+    "gift card",
+    "gift certificate",
+    "voucher",
+    "present",
+    "birthday",
+    "e-gift",
+    "store credit",
+    "gifting",
+    "gifts",
+    "gift for him",
+    "gift for her",
+    "gift for mom",
+    "gift for dad",
+    "gift for friend",
+    "stocking stuffer",
+    "stocking stuffers",
+    "bridesmaid gift",
+    "hostess gift",
+    "housewarming",
+    "care package",
+    "self care gift",
+    "holiday gift",
+    "christmas",
+    "valentines",
+    "mothers day",
+    "fathers day",
+    "graduation",
+    "teacher gift",
+    "last minute gift"
+  ],
+  pride: [
+    "queer",
+    "rainbow",
+    "lgbtq",
+    "stag",
+    "festival",
+    "pride gift",
+    "queer owned",
+    "lgbt",
+    "gay",
+    "trans",
+    "nonbinary",
+    "ally",
+    "parade"
+  ],
+  witchy: [
+    "spell",
+    "amulet",
+    "energy",
+    "smudge",
+    "clearing",
+    "ritual",
+    "protection",
+    "potion",
+    "magic",
+    "talisman"
+  ],
+  /* Policy and service intents are FOUR groups, deliberately, and every
+     term in each is chosen so that its INDIVIDUAL words stay on-intent.
+
+     Both halves of that matter. These used to be a single "shipping"
+     grab-bag holding "refund", "gift card balance", "balance" and
+     "landrum" side by side, and because a reverse match pulls in every
+     sibling of whatever group it matched -- tokenised down to single
+     words -- typing "refund" injected "gift", "card", "balance" and
+     "landrum" into the query. A return-policy question came back as six
+     gift sets and four farmers' markets with the return-policy FAQ
+     nowhere in the results (live audit M1).
+
+     The tokenisation itself is deliberate and is not the thing to change:
+     the ingredient and intent groups rely on it ("body butter" has to
+     contribute "body" and "butter" for shea-butter to rank first, which
+     scripts/global-search.test.js pins). So the rule here is that a
+     policy group may not carry a term with an off-intent word in it --
+     no "free shipping" (leaks "free" into every fragrance-free product),
+     no "money back" or "final sale" (leaks "money", "back", "final",
+     "sale"), and no place names. */
+  shipping: [
+    "delivery",
+    "dispatch",
+    "postage",
+    "courier",
+    "shipped",
+    "ships",
+    "shipment",
+    "transit"
+  ],
+  returns: [
+    "return",
+    "returns",
+    "return policy",
+    "refund",
+    "refunds",
+    "refunded",
+    "exchange",
+    "exchanges",
+    "exchanged"
+  ],
+  tracking: [
+    "track",
+    "tracked",
+    "order tracking",
+    "track my order",
+    "where is my order",
+    "order status"
+  ],
+  gift_card_balance: [
+    "gift card balance",
+    "check balance",
+    "card balance",
+    "remaining balance",
+    "redeem gift card"
+  ],
+
+  // Tier 3: product types and forms (added 2026-09-02 from shopper-vocabulary research;
+  // query-side only, never rendered as product copy)
+  salve: ["salves", "balm", "balms", "ointment", "herbal salve", "chapstick", "lip balm"],
+  soak: [
+    "soaks",
+    "bath soak",
+    "bath soaks",
+    "bath salts",
+    "bath salt",
+    "tub soak",
+    "foot soak",
+    "spa night",
+    "bath night",
+    "self care night",
+    "bath"
+  ],
+  bath_tea: [
+    "bath tea",
+    "tub tea",
+    "tea bath",
+    "herbal bath",
+    "botanical bath",
+    "bath sachet",
+    "bath herbs",
+    "flower bath",
+    "petal bath",
+    "steep",
+    "tea"
+  ],
+  scrub: [
+    "scrubs",
+    "body polish",
+    "exfoliator",
+    "exfoliant",
+    "exfoliate",
+    "exfoliating",
+    "exfoliation",
+    "polish",
+    "smoothing"
+  ],
+  body_butter: [
+    "body butter",
+    "whipped butter",
+    "whipped body butter",
+    "body cream",
+    "body lotion",
+    "lotion",
+    "cream",
+    "butter",
+    "fluffy",
+    "whipped"
+  ],
+  shimmer_oil: [
+    "body shimmer",
+    "shimmer oil",
+    "glow oil",
+    "glitter oil",
+    "body glitter",
+    "highlighter",
+    "illuminator",
+    "bronzer",
+    "bronzing oil"
+  ],
+  beard: [
+    "beard salve",
+    "beard balm",
+    "beard oil",
+    "beard butter",
+    "beard conditioner",
+    "beard care",
+    "mustache",
+    "moustache",
+    "facial hair",
+    "stubble",
+    "grooming",
+    "barber",
+    "for him",
+    "mens",
+    "boyfriend",
+    "husband",
+    "dad"
+  ],
+  room_spray: [
+    "room spray",
+    "room mist",
+    "linen spray",
+    "pillow spray",
+    "air freshener",
+    "home fragrance",
+    "space clearing",
+    "smudge spray",
+    "sage spray",
+    "cleansing spray",
+    "clearing mist",
+    "clearing spray",
+    "aura spray",
+    "energy spray",
+    "house blessing",
+    "porch sweep",
+    "banishing",
+    "smokeless",
+    "mist",
+    "spray"
+  ],
+  keychain: [
+    "key chain",
+    "keyring",
+    "key ring",
+    "spell jar",
+    "protection jar",
+    "charm",
+    "car charm",
+    "bag charm",
+    "keychains",
+    "wax sealed",
+    "witch bottle"
+  ],
+  apparel: [
+    "tee",
+    "t-shirt",
+    "tshirt",
+    "t shirt",
+    "shirt",
+    "shirts",
+    "tank",
+    "tank top",
+    "merch",
+    "clothing",
+    "clothes",
+    "graphic tee",
+    "unisex tee",
+    "racerback",
+    "rainbow stag",
+    "wear"
+  ],
+  vegan: [
+    "plant based",
+    "plant-based",
+    "beeswax free",
+    "no beeswax",
+    "vegan friendly",
+    "no animal products",
+    "cruelty free"
+  ],
+  unscented: [
+    "fragrance free",
+    "scent free",
+    "no scent",
+    "no fragrance",
+    "plain",
+    "kids",
+    "babies",
+    "sensitive"
+  ],
+  coming_soon: [
+    "coming soon",
+    "preorder",
+    "pre-order",
+    "pre order",
+    "waitlist",
+    "notify me",
+    "restock",
+    "back in stock",
+    "upcoming",
+    "new products",
+    "new arrivals",
+    "whats new",
+    "new"
+  ],
+  events: [
+    "pop up",
+    "popup",
+    "pop-up",
+    "market",
+    "markets",
+    "farmers market",
+    "flea market",
+    "vendor",
+    "booth",
+    "fair",
+    "faire",
+    "in person",
+    "where to find",
+    "meet you",
+    "upcoming events",
+    "calendar",
+    "spartanburg",
+    "greenville",
+    "upstate",
+    "south carolina"
+  ],
+
+  deodorant: [
+    "deoderant",
+    "cream deodorant",
+    "aluminum free",
+    "aluminium free",
+    "underarm",
+    "underarms",
+    "pit cream",
+    "body odor",
+    "odor",
+    "sweat",
+    "feral"
+  ],
+
+  // Tier 4: scent families (match the product scent labels)
+  bourbon: ["bourbon vanilla", "whiskey", "whisky", "boozy", "vanilla", "smoky", "warm", "cozy"],
+  citrus: [
+    "citrusy",
+    "lemon",
+    "orange",
+    "grapefruit",
+    "bergamot",
+    "bright",
+    "zesty",
+    "sunny",
+    "summer"
+  ],
+  woodsy: ["woody", "woods", "forest", "pine", "earthy", "cabin", "campfire", "herbal", "green"],
+  floral: ["flowery", "flowers", "rose", "jasmine", "meadow", "botanical", "petals"],
+  // "clean" left out on purpose: as a scent word it is harmless, but the
+  // same string is the "clean formulation" claim DGCCRF lists as unlawful
+  // (brief 7(g)), and a shipped table cannot tell the two senses apart.
+  fresh: ["crisp", "rain", "airy", "light scent", "subtle"],
+
+  // Tier 5: brand and place words shoppers use
+  southern: [
+    "appalachian",
+    "appalachia",
+    "carolina",
+    "landrum",
+    "upstate sc",
+    "holler",
+    "yall",
+    "y all",
+    "yallternative"
+  ],
+  goth: ["gothic", "southern gothic", "punk", "emo", "alternative", "moody", "edgy", "dark"]
+};
+
+/* ---------- Shared Storefront Bundle Emitters (10 *-data.js bundles) ----------
+   Pure, deterministic string emitters shared between buildSiteData() (live
+   assets/js/*-data.js) and scripts/build-fixture-catalog.js (checked-in
+   scripts/fixtures/catalog/*-data.js) so fixture bundles cannot drift from
+   the live build contract. */
+
+function emitProductsDataBundle(catalog, ingredientGlossary, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated shop products catalog source of truth.\n" +
+    " * Wrap of assets/data/products.json into a global variable YL_PRODUCTS.\n" +
+    " * Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_PRODUCTS = " +
+    JSON.stringify(projectClientCatalog(catalog), null, 2) +
+    ";\nwindow.YL_INGREDIENT_GLOSSARY = " +
+    JSON.stringify(buildClientIngredientGlossary(catalog, ingredientGlossary), null, 2) +
+    ";\n"
+  );
+}
+
+function emitProductsDetailsDataBundle(catalog, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated lazy product details (scentProfile, storage, and pairsWith).\n" +
+    " * Loaded on demand into global variable YL_PRODUCT_DETAILS.\n" +
+    " * Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_PRODUCT_DETAILS = " +
+    JSON.stringify(projectProductDetails(catalog), null, 2) +
+    ";\n"
+  );
+}
+
+function emitEventsDataBundle(events, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  const splitEvents = splitEventsForClient(events);
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated events and markets appearances data.\n" +
+    " * Wrap of assets/data/events.json (upcoming events and past workshops)\n" +
+    " * into a global variable YL_EVENTS.\n" +
+    " * Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_EVENTS = " +
+    JSON.stringify(splitEvents.coreEvents, null, 2) +
+    ";\n"
+  );
+}
+
+function emitEventsPastDataBundle(events, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  const splitEvents = splitEventsForClient(events);
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated archived non-workshop markets data.\n" +
+    " * Loaded on events.html and lazy-loaded by global search to merge archived\n" +
+    " * market appearances into window.YL_EVENTS.past without duplicates.\n" +
+    " * Do not hand-edit this file.\n" +
+    " */\n" +
+    "(function (list) {\n" +
+    "  window.YL_EVENTS_PAST = list;\n" +
+    "  var ev = (window.YL_EVENTS = window.YL_EVENTS || { upcoming: [], workshops: [], past: [] });\n" +
+    "  var past = Array.isArray(ev.past) ? ev.past : (ev.past = []);\n" +
+    "  var seen = Object.create(null);\n" +
+    "  var keyOf = function (item) {\n" +
+    '    return item && (item.id || (item.name || "") + "|" + (item.date || ""));\n' +
+    "  };\n" +
+    "  for (var i = 0; i < past.length; i++) {\n" +
+    "    var existingKey = keyOf(past[i]);\n" +
+    "    if (existingKey) seen[existingKey] = 1;\n" +
+    "  }\n" +
+    "  for (var j = 0; j < list.length; j++) {\n" +
+    "    var item = list[j];\n" +
+    "    var key = keyOf(item);\n" +
+    "    if (!item || (key && seen[key])) continue;\n" +
+    "    if (key) seen[key] = 1;\n" +
+    "    past.push(item);\n" +
+    "  }\n" +
+    "})(" +
+    JSON.stringify(splitEvents.pastMarkets, null, 2) +
+    ");\n"
+  );
+}
+
+function emitSiteReviewsDataBundle(siteReviews, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  const reviewsList = Array.isArray(siteReviews)
+    ? siteReviews
+    : siteReviews && Array.isArray(siteReviews.reviews)
+      ? siteReviews.reviews
+      : [];
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated site-submitted customer reviews data.\n" +
+    " * Wrap of assets/data/site-reviews.json into a global variable YL_SITE_REVIEWS.\n" +
+    " * Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_SITE_REVIEWS = " +
+    JSON.stringify(reviewsList, null, 2) +
+    ";\n"
+  );
+}
+
+function emitContentDataBundle(content, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  const runtimeContent = projectRuntimeContent(content);
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated runtime site content/config.\n" +
+    " * Allowlisted runtime projection of assets/data/content.json\n" +
+    " * into a global variable YL_CONTENT.\n" +
+    " * Do not hand-edit this file -- edit assets/data/content.json (or use\n" +
+    " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_CONTENT = " +
+    JSON.stringify(runtimeContent, null, 2) +
+    ";\n"
+  );
+}
+
+function emitQuizDataBundle(quiz, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  const runtimeQuiz = projectRuntimeQuiz(quiz);
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated Apothecary Quiz runtime data (shop-only).\n" +
+    " * Allowlisted runtime projection of assets/data/quiz.json attached to\n" +
+    " * window.YL_CONTENT.quiz.\n" +
+    " * Do not hand-edit this file -- edit assets/data/quiz.json (or use\n" +
+    " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
+    " */\n" +
+    "(window.YL_CONTENT = window.YL_CONTENT || {}).quiz = " +
+    JSON.stringify(runtimeQuiz, null, 2) +
+    ";\n"
+  );
+}
+
+function emitJournalDataBundle(journal, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  const published = Boolean(opts && opts.published);
+  const src = journal && typeof journal === "object" ? journal : { posts: [] };
+  const journalForPages = published ? src : Object.assign({}, src, { posts: [] });
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated Apothecary Journal data.\n" +
+    " * Wrap of assets/data/journal/*.json (plus content.json's journal wording) into YL_JOURNAL.\n" +
+    " * Posts are only included while site.enableJournal is on in content.json.\n" +
+    " * Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_JOURNAL = " +
+    JSON.stringify(journalForPages, null, 2) +
+    ";\n"
+  );
+}
+
+function emitSocialFeedDataBundle(socialFeed, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated Social Feed data.\n" +
+    " * Wrap of assets/data/social-feed.json into a global variable YL_SOCIAL_FEED.\n" +
+    " * Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_SOCIAL_FEED = " +
+    JSON.stringify(socialFeed, null, 2) +
+    ";\n"
+  );
+}
+
+function emitSearchDataBundle(params, opts) {
+  const preamble = (opts && opts.preamble) || "";
+  const catalog = (params && params.catalog) || {};
+  const content = (params && params.content) || {};
+  const journal = (params && params.journal) || { posts: [] };
+  const products = Array.isArray(catalog.products) ? catalog.products : [];
+  const bundles = Array.isArray(catalog.bundles) ? catalog.bundles : [];
+  const faq = Array.isArray(catalog.faq) ? catalog.faq : [];
+  const searchEnrichment = (params && params.searchEnrichment) || {};
+  const journalPublished =
+    params && params.journalPublished !== undefined
+      ? Boolean(params.journalPublished)
+      : Boolean(content.site && content.site.enableJournal);
+
+  const categoryLabel =
+    (params && params.categoryLabel) ||
+    (catalog.categories || []).reduce(function (acc, c) {
+      if (c && c.id) acc[c.id] = c.label;
+      return acc;
+    }, {});
+
+  const productsById =
+    (params && params.productsById) ||
+    products.reduce(function (acc, p) {
+      if (p && p.id) acc[p.id] = p;
+      return acc;
+    }, {});
+
+  const productOverlays = {};
+  products.forEach(function (p) {
+    const overlay = {};
+    const autoKw = enrichedKeywordsOnly(p.keywords, (searchEnrichment[p.id] || {}).keywords);
+    if (autoKw.length) {
+      overlay.autoKeywords = autoKw;
+    }
+    const ingLabel = resolveIngredientsLabel(p);
+    if (ingLabel && ingLabel !== "Ingredients") {
+      overlay.ingredientsLabel = ingLabel;
+    }
+    const mergedKw = mergeEnrichedKeywords(p.keywords, []);
+    if (mergedKw.length) {
+      overlay.keywords = mergedKw;
+    }
+    const expectedCatLabel = categoryLabel[p.category] || p.category || "Apothecary";
+    const runtimeCatLabel =
+      (
+        (catalog.categories || []).find(function (c) {
+          return c && c.id === p.category;
+        }) || {}
+      ).label ||
+      p.category ||
+      "Apothecary";
+    if (expectedCatLabel !== runtimeCatLabel) {
+      overlay.categoryLabel = expectedCatLabel;
+    }
+    if (Object.keys(overlay).length) {
+      productOverlays[p.id] = overlay;
+    }
+  });
+
+  const bundleOverlays = {};
+  bundles.forEach(function (b) {
+    const pricing = bundlePricing(b, productsById) || { fullPrice: 0, bundlePrice: 0 };
+    const overlay = { originalPrice: pricing.fullPrice };
+    if (pricing.bundlePrice !== b.price) {
+      overlay.price = pricing.bundlePrice;
+    }
+    bundleOverlays[b.id] = overlay;
+  });
+
+  const searchJournalSource = journalPublished
+    ? Array.isArray(journal)
+      ? journal
+      : journal.posts || []
+    : [];
+  const searchJournal = searchJournalSource.map(function (post) {
+    return {
+      id: post.id,
+      title: post.title,
+      date: post.date,
+      image: post.image || "assets/img/sleep-salve.jpg",
+      readTime: post.readingTime || post.readTime || "4 min read",
+      tags: Array.isArray(post.tags) ? post.tags : [],
+      excerpt: post.excerpt || post.lede || "",
+      content: (post.content || "")
+        .replace(/[#*`_[\]()]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+      featuredProductId: post.featuredProductId || "",
+      url: JOURNAL_PAGE_DIR + "/" + encodeURIComponent(post.id) + ".html"
+    };
+  });
+
+  const searchFaq = faq.map(function (f, idx) {
+    return {
+      id: "faq-" + idx,
+      question: f.question,
+      answer: markdownToPlainText(f.answer),
+      category: f.category || "General",
+      keywords: Array.isArray(f.keywords) ? f.keywords : [],
+      url: "faq.html#faq-" + idx
+    };
+  });
+
+  const ownerSynonyms = buildSearchSynonyms(
+    SEARCH_SYNONYM_DEFAULTS,
+    (content.search || {}).extraSynonyms
+  );
+  const autoSynonyms = {};
+  try {
+    const botSynonyms = buildSearchSynonyms(
+      {},
+      enrichedQuerySynonyms(
+        searchEnrichment,
+        products.map(function (p) {
+          return p.id;
+        })
+      )
+    );
+    Object.keys(botSynonyms).forEach(function (key) {
+      const owned = new Set(ownerSynonyms[key] || []);
+      const extras = botSynonyms[key].filter(function (term) {
+        return !owned.has(term);
+      });
+      if (extras.length) autoSynonyms[key] = extras;
+    });
+  } catch (e) {
+    throw new Error(
+      SEARCH_ENRICHMENT_PATH +
+        " carries a query synonym this build refuses: " +
+        e.message +
+        "\n        That file is generated by scripts/search-enrich.js -- fix the rule in" +
+        "\n        scripts/lib/search-enrichment-rules.js, or delete the entry and re-run the bot.",
+      { cause: e }
+    );
+  }
+  const searchSynonyms = ownerSynonyms;
+
+  const searchRules = require("./lib/search-enrichment-rules.js");
+  const medicalQueryTerms = searchRules.medicalQueryTermList();
+  if (
+    !Array.isArray(medicalQueryTerms) ||
+    !medicalQueryTerms.length ||
+    medicalQueryTerms.some(function (t) {
+      return typeof t !== "string" || !t.trim();
+    })
+  ) {
+    throw new Error(
+      "search-enrichment-rules.medicalQueryTermList() must return a non-empty array of " +
+        "strings -- the client's medical-query note is silent without it."
+    );
+  }
+
+  Object.keys(searchSynonyms).forEach(function (key) {
+    searchRules.assertQuerySideClean(key, searchSynonyms[key]);
+  });
+  Object.keys(autoSynonyms).forEach(function (key) {
+    searchRules.assertQuerySideClean(key, autoSynonyms[key]);
+  });
+
+  const searchIndexPayload = {
+    version: "2026.09.04",
+    productOverlays: productOverlays,
+    bundleOverlays: bundleOverlays,
+    journal: searchJournal,
+    faq: searchFaq,
+    synonyms: searchSynonyms,
+    autoSynonyms: autoSynonyms,
+    medicalQueryTerms: medicalQueryTerms
+  };
+
+  return (
+    preamble +
+    "/**\n" +
+    " * @fileoverview Auto-generated Global Search Index.\n" +
+    " * Generated by scripts/build-site-data.js -- Do not hand-edit.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_SEARCH_INDEX = (function () {\n" +
+    "  var data = " +
+    JSON.stringify(searchIndexPayload, null, 2) +
+    ";\n" +
+    "  var hasOwn = Object.prototype.hasOwnProperty;\n" +
+    '  var catalog = (typeof window !== "undefined" && window.YL_PRODUCTS) || {};\n' +
+    "  var rawProducts = Array.isArray(catalog.products) ? catalog.products : [];\n" +
+    "  var rawBundles = Array.isArray(catalog.bundles) ? catalog.bundles : [];\n" +
+    "  var catLabels = {};\n" +
+    "  if (Array.isArray(catalog.categories)) {\n" +
+    "    catalog.categories.forEach(function (c) {\n" +
+    "      if (c && c.id) catLabels[c.id] = c.label;\n" +
+    "    });\n" +
+    "  }\n" +
+    "  var prodById = {};\n" +
+    "  var pOverlays = data.productOverlays || {};\n" +
+    "  var hydratedProducts = rawProducts.map(function (p) {\n" +
+    "    prodById[p.id] = p;\n" +
+    "    var o = hasOwn.call(pOverlays, p.id) ? pOverlays[p.id] : {};\n" +
+    "    return {\n" +
+    "      id: p.id,\n" +
+    "      name: p.name,\n" +
+    "      category: p.category,\n" +
+    '      categoryLabel: o.categoryLabel || catLabels[p.category] || p.category || "Apothecary",\n' +
+    "      price: p.price,\n" +
+    "      originalPrice: p.originalPrice || null,\n" +
+    "      image: p.image,\n" +
+    "      inStock: p.inStock !== false && p.stock !== 0,\n" +
+    "      comingSoon: !!p.comingSoon,\n" +
+    "      estimatedBatchDate: p.estimatedBatchDate || null,\n" +
+    "      featured: !!p.featured,\n" +
+    "      bestseller: !!p.bestseller,\n" +
+    '      blurb: p.blurb || p.description || "",\n' +
+    "      ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],\n" +
+    '      ingredientsLabel: o.ingredientsLabel || "Ingredients",\n' +
+    '      scent: p.scent || "",\n' +
+    "      tags: Array.isArray(p.tags) ? p.tags : [],\n" +
+    "      concerns: Array.isArray(p.concerns) ? p.concerns : [],\n" +
+    "      keywords: Array.isArray(o.keywords) ? o.keywords : Array.isArray(p.keywords) ? p.keywords : [],\n" +
+    "      autoKeywords: Array.isArray(o.autoKeywords) ? o.autoKeywords : [],\n" +
+    "      variants: p.variants || null,\n" +
+    "      pairsWith: Array.isArray(p.pairsWith) ? p.pairsWith : [],\n" +
+    '      url: "products/" + p.id + ".html"\n' +
+    "    };\n" +
+    "  });\n" +
+    "  var bOverlays = data.bundleOverlays || {};\n" +
+    '  var bundleTags = ["bundle", "gift-set", "bestseller"];\n' +
+    '  var bundleKeywords = ["bundle", "set", "gift set", "package", "gift", "deal", "discount", "gift box"];\n' +
+    "  var hydratedBundles = rawBundles.map(function (b) {\n" +
+    "    var bo = hasOwn.call(bOverlays, b.id) ? bOverlays[b.id] : {};\n" +
+    "    var firstId = Array.isArray(b.productIds) && b.productIds.length ? b.productIds[0] : null;\n" +
+    "    var firstProd = firstId && hasOwn.call(prodById, firstId) ? prodById[firstId] : null;\n" +
+    "    return {\n" +
+    '      id: "bundle-" + b.id,\n' +
+    "      name: b.name,\n" +
+    '      category: "gift-sets",\n' +
+    '      categoryLabel: "Gift Sets & Bundles",\n' +
+    "      price: bo.price != null ? bo.price : b.price || 0,\n" +
+    "      originalPrice: bo.originalPrice != null ? bo.originalPrice : 0,\n" +
+    '      image: b.image || (firstProd && firstProd.image) || "assets/img/gift-card.png",\n' +
+    "      inStock: true,\n" +
+    "      comingSoon: false,\n" +
+    "      estimatedBatchDate: null,\n" +
+    "      featured: !!b.featured,\n" +
+    '      blurb: b.description || b.blurb || "Curated botanical bundle with special multi-item savings.",\n' +
+    "      ingredients: [],\n" +
+    '      scent: "",\n' +
+    "      tags: bundleTags.slice(),\n" +
+    "      concerns: [],\n" +
+    "      keywords: bundleKeywords.slice(),\n" +
+    "      variants: null,\n" +
+    '      url: "shop.html#bundle-" + b.id\n' +
+    "    };\n" +
+    "  });\n" +
+    '  var eventsData = (typeof window !== "undefined" && window.YL_EVENTS) || {};\n' +
+    "  var upcoming = Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];\n" +
+    "  var past = Array.isArray(eventsData.past) ? eventsData.past : [];\n" +
+    "  var upcomingIds = {};\n" +
+    "  upcoming.forEach(function (u) {\n" +
+    "    if (u && u.id) upcomingIds[u.id] = true;\n" +
+    "  });\n" +
+    "  var hydratedEvents = upcoming.concat(past).map(function (ev) {\n" +
+    "    return {\n" +
+    "      id: ev.id,\n" +
+    "      name: ev.name,\n" +
+    "      title: ev.name,\n" +
+    "      date: ev.date,\n" +
+    "      dateLabel: ev.dateLabel || ev.date,\n" +
+    "      endDate: ev.endDate || null,\n" +
+    '      type: ev.type || "Market",\n' +
+    '      location: ev.location || "",\n' +
+    '      zip: ev.zip || "",\n' +
+    '      note: ev.note || "",\n' +
+    '      description: ev.note || "",\n' +
+    "      isUpcoming: hasOwn.call(upcomingIds, ev.id),\n" +
+    '      url: "events.html#" + ev.id\n' +
+    "    };\n" +
+    "  });\n" +
+    "  return {\n" +
+    "    version: data.version,\n" +
+    "    products: hydratedProducts.concat(hydratedBundles),\n" +
+    "    journal: data.journal,\n" +
+    "    events: hydratedEvents,\n" +
+    "    faq: data.faq,\n" +
+    "    synonyms: data.synonyms,\n" +
+    "    autoSynonyms: data.autoSynonyms,\n" +
+    "    medicalQueryTerms: data.medicalQueryTerms\n" +
+    "  };\n" +
+    "})();\n"
+  );
+}
+
 function buildSiteData() {
   PRODUCTS_BY_ID = {};
   const CATALOG = loadCatalog();
@@ -4268,19 +5291,7 @@ function buildSiteData() {
    would need a real HTTP server and CORS headers just to open the site
    locally. Never hand-edit this file -- edit products.json instead (by
    hand, or through the CMS at /admin) and re-run this script. */
-  const productsDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated shop products catalog source of truth.\n" +
-    " * Wrap of assets/data/products.json into a global variable YL_PRODUCTS.\n" +
-    " * Do not hand-edit this file.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_PRODUCTS = " +
-    JSON.stringify(projectClientCatalog(CATALOG), null, 2) +
-    ";\nwindow.YL_INGREDIENT_GLOSSARY = " +
-    JSON.stringify(buildClientIngredientGlossary(CATALOG, INGREDIENT_GLOSSARY), null, 2) +
-    ";\n";
-  writeFile("assets/js/products-data.js", productsDataJs);
+  writeFile("assets/js/products-data.js", emitProductsDataBundle(CATALOG, INGREDIENT_GLOSSARY));
 
   /* ---------- 1a) assets/js/products-details-data.js ----------
    Lazy companion script holding scentProfile (read only by product-compare.js),
@@ -4288,17 +5299,7 @@ function buildSiteData() {
    by cart-drawer.js) keyed by product id. Loaded on demand via <script> tag
    for file:// compatibility without inflating the core products-data.js payload
    on every page. */
-  const productsDetailsDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated lazy product details (scentProfile, storage, and pairsWith).\n" +
-    " * Loaded on demand into global variable YL_PRODUCT_DETAILS.\n" +
-    " * Do not hand-edit this file.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_PRODUCT_DETAILS = " +
-    JSON.stringify(projectProductDetails(CATALOG), null, 2) +
-    ";\n";
-  writeFile("assets/js/products-details-data.js", productsDetailsDataJs);
+  writeFile("assets/js/products-details-data.js", emitProductsDetailsDataBundle(CATALOG));
 
   /* ---------- 1b) assets/js/events-data.js & assets/js/events-past-data.js ----------
    window.YL_EVENTS wrapper around assets/data/events.json (the canonical,
@@ -4308,66 +5309,14 @@ function buildSiteData() {
    by global search, which merges entries into window.YL_EVENTS.past without
    duplicates. Never hand-edit either file -- edit events.json (by hand, or via
    /admin) and re-run this script. */
-  const splitEvents = splitEventsForClient(EVENTS);
-  const eventsDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated events and markets appearances data.\n" +
-    " * Wrap of assets/data/events.json (upcoming events and past workshops)\n" +
-    " * into a global variable YL_EVENTS.\n" +
-    " * Do not hand-edit this file.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_EVENTS = " +
-    JSON.stringify(splitEvents.coreEvents, null, 2) +
-    ";\n";
-  writeFile("assets/js/events-data.js", eventsDataJs);
-
-  const eventsPastDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated archived non-workshop markets data.\n" +
-    " * Loaded on events.html and lazy-loaded by global search to merge archived\n" +
-    " * market appearances into window.YL_EVENTS.past without duplicates.\n" +
-    " * Do not hand-edit this file.\n" +
-    " */\n" +
-    "(function (list) {\n" +
-    "  window.YL_EVENTS_PAST = list;\n" +
-    "  var ev = (window.YL_EVENTS = window.YL_EVENTS || { upcoming: [], workshops: [], past: [] });\n" +
-    "  var past = Array.isArray(ev.past) ? ev.past : (ev.past = []);\n" +
-    "  var seen = Object.create(null);\n" +
-    "  var keyOf = function (item) {\n" +
-    '    return item && (item.id || (item.name || "") + "|" + (item.date || ""));\n' +
-    "  };\n" +
-    "  for (var i = 0; i < past.length; i++) {\n" +
-    "    var existingKey = keyOf(past[i]);\n" +
-    "    if (existingKey) seen[existingKey] = 1;\n" +
-    "  }\n" +
-    "  for (var j = 0; j < list.length; j++) {\n" +
-    "    var item = list[j];\n" +
-    "    var key = keyOf(item);\n" +
-    "    if (!item || (key && seen[key])) continue;\n" +
-    "    if (key) seen[key] = 1;\n" +
-    "    past.push(item);\n" +
-    "  }\n" +
-    "})(" +
-    JSON.stringify(splitEvents.pastMarkets, null, 2) +
-    ");\n";
-  writeFile("assets/js/events-past-data.js", eventsPastDataJs);
+  writeFile("assets/js/events-data.js", emitEventsDataBundle(EVENTS));
+  writeFile("assets/js/events-past-data.js", emitEventsPastDataBundle(EVENTS));
 
   /* ---------- 1c) assets/js/site-reviews-data.js ----------
    window.YL_SITE_REVIEWS wrapper around assets/data/site-reviews.json (the
    canonical, CMS-edited source). Generated -- never hand-edit; edit
    site-reviews.json (by hand, or via /admin) and re-run this script. */
-  const reviewsDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated site-submitted customer reviews data.\n" +
-    " * Wrap of assets/data/site-reviews.json into a global variable YL_SITE_REVIEWS.\n" +
-    " * Do not hand-edit this file.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_SITE_REVIEWS = " +
-    JSON.stringify(SITE_REVIEWS, null, 2) +
-    ";\n";
-  writeFile("assets/js/site-reviews-data.js", reviewsDataJs);
+  writeFile("assets/js/site-reviews-data.js", emitSiteReviewsDataBundle(SITE_REVIEWS));
 
   /* ---------- assets/js/content-data.js ----------
    window.YL_CONTENT runtime projection of assets/data/content.json.
@@ -4377,39 +5326,14 @@ function buildSiteData() {
    journal, and search. Project through an explicit allowlist so build-only
    static HTML copy and Worker-only automation settings never leak into the
    core browser bundle. Shop-only quiz copy lives in assets/js/quiz-data.js. */
-  const runtimeContent = projectRuntimeContent(CONTENT);
-  const contentDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated runtime site content/config.\n" +
-    " * Allowlisted runtime projection of assets/data/content.json\n" +
-    " * into a global variable YL_CONTENT.\n" +
-    " * Do not hand-edit this file -- edit assets/data/content.json (or use\n" +
-    " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_CONTENT = " +
-    JSON.stringify(runtimeContent, null, 2) +
-    ";\n";
-  writeFile("assets/js/content-data.js", contentDataJs);
+  writeFile("assets/js/content-data.js", emitContentDataBundle(CONTENT));
 
   /* ---------- assets/js/quiz-data.js ----------
    Shop-only runtime projection of assets/data/quiz.json, loaded on shop.html
    immediately after assets/js/content-data.js so window.YL_CONTENT.quiz stays
    identical for shop-tools.js and main.js without shipping quiz copy on the
    other 39 pages or in the service worker precache. */
-  const runtimeQuiz = projectRuntimeQuiz(CONTENT.quiz);
-  const quizDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated Apothecary Quiz runtime data (shop-only).\n" +
-    " * Allowlisted runtime projection of assets/data/quiz.json attached to\n" +
-    " * window.YL_CONTENT.quiz.\n" +
-    " * Do not hand-edit this file -- edit assets/data/quiz.json (or use\n" +
-    " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
-    " */\n" +
-    "(window.YL_CONTENT = window.YL_CONTENT || {}).quiz = " +
-    JSON.stringify(runtimeQuiz, null, 2) +
-    ";\n";
-  writeFile("assets/js/quiz-data.js", quizDataJs);
+  writeFile("assets/js/quiz-data.js", emitQuizDataBundle(CONTENT.quiz));
 
   /* With the Journal switched off in /admin the page is unlinked, noindexed
    and out of the sitemap -- but both posts still shipped here in full, so an
@@ -4419,19 +5343,10 @@ function buildSiteData() {
    on. Same gate is applied to the search index, feed.xml and the service
    worker's precache below. */
   const journalPublished = !!SITE_CONFIG.enableJournal;
-  const journalForPages = journalPublished ? JOURNAL : Object.assign({}, JOURNAL, { posts: [] });
-  const journalDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated Apothecary Journal data.\n" +
-    " * Wrap of assets/data/journal/*.json (plus content.json's journal wording) into YL_JOURNAL.\n" +
-    " * Posts are only included while site.enableJournal is on in content.json.\n" +
-    " * Do not hand-edit this file.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_JOURNAL = " +
-    JSON.stringify(journalForPages, null, 2) +
-    ";\n";
-  writeFile("assets/js/journal-data.js", journalDataJs);
+  writeFile(
+    "assets/js/journal-data.js",
+    emitJournalDataBundle(JOURNAL, { published: journalPublished })
+  );
 
   /* Small compiled reference index of non-draft journal posts' featuredProductId
      and SERP fields so /admin can show inbound journal notices and check
@@ -4455,17 +5370,7 @@ function buildSiteData() {
   };
   writeFile("assets/data/journal-refs.json", JSON.stringify(journalRefs, null, 2) + "\n");
 
-  const socialFeedDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated Social Feed data.\n" +
-    " * Wrap of assets/data/social-feed.json into a global variable YL_SOCIAL_FEED.\n" +
-    " * Do not hand-edit this file.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_SOCIAL_FEED = " +
-    JSON.stringify(SOCIAL_FEED, null, 2) +
-    ";\n";
-  writeFile("assets/js/social-feed-data.js", socialFeedDataJs);
+  writeFile("assets/js/social-feed-data.js", emitSocialFeedDataBundle(SOCIAL_FEED));
 
   /* ---------- assets/js/locales-data.js + assets/js/locales/<code>.js ----------
    Split, on purpose, and the split is the point.
@@ -4754,869 +5659,15 @@ function buildSiteData() {
   /* ==== BEGIN search-enrichment merge ==== */
   const SEARCH_ENRICHMENT = readSearchEnrichment(SEARCH_ENRICHMENT_PATH);
   /* ==== END search-enrichment merge ==== */
-  const productOverlays = {};
-  PRODUCTS.forEach(function (p) {
-    const overlay = {};
-    const autoKw = enrichedKeywordsOnly(p.keywords, (SEARCH_ENRICHMENT[p.id] || {}).keywords);
-    if (autoKw.length) {
-      overlay.autoKeywords = autoKw;
-    }
-    const ingLabel = resolveIngredientsLabel(p);
-    if (ingLabel && ingLabel !== "Ingredients") {
-      overlay.ingredientsLabel = ingLabel;
-    }
-    const mergedKw = mergeEnrichedKeywords(p.keywords, []);
-    if (mergedKw.length) {
-      overlay.keywords = mergedKw;
-    }
-    const expectedCatLabel = CATEGORY_LABEL[p.category] || p.category || "Apothecary";
-    const runtimeCatLabel =
-      (
-        (CATALOG.categories || []).find(function (c) {
-          return c && c.id === p.category;
-        }) || {}
-      ).label ||
-      p.category ||
-      "Apothecary";
-    if (expectedCatLabel !== runtimeCatLabel) {
-      overlay.categoryLabel = expectedCatLabel;
-    }
-    if (Object.keys(overlay).length) {
-      productOverlays[p.id] = overlay;
-    }
+  const searchDataJs = emitSearchDataBundle({
+    catalog: CATALOG,
+    content: CONTENT,
+    journal: JOURNAL,
+    journalPublished: journalPublished,
+    searchEnrichment: SEARCH_ENRICHMENT,
+    categoryLabel: CATEGORY_LABEL,
+    productsById: PRODUCTS_BY_ID
   });
-
-  const bundleOverlays = {};
-  BUNDLES.forEach(function (b) {
-    const pricing = bundlePricing(b, PRODUCTS_BY_ID) || { fullPrice: 0, bundlePrice: 0 };
-    const overlay = { originalPrice: pricing.fullPrice };
-    if (pricing.bundlePrice !== b.price) {
-      overlay.price = pricing.bundlePrice;
-    }
-    bundleOverlays[b.id] = overlay;
-  });
-
-  const searchJournalSource = journalPublished
-    ? Array.isArray(JOURNAL)
-      ? JOURNAL
-      : JOURNAL.posts || []
-    : [];
-  const searchJournal = searchJournalSource.map(function (post) {
-    return {
-      id: post.id,
-      title: post.title,
-      date: post.date,
-      image: post.image || "assets/img/sleep-salve.jpg",
-      readTime: post.readingTime || post.readTime || "4 min read",
-      tags: Array.isArray(post.tags) ? post.tags : [],
-      excerpt: post.excerpt || post.lede || "",
-      content: (post.content || "")
-        .replace(/[#*`_[\]()]/g, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
-      featuredProductId: post.featuredProductId || "",
-      url: JOURNAL_PAGE_DIR + "/" + encodeURIComponent(post.id) + ".html"
-    };
-  });
-
-  const searchFaq = FAQ.map(function (f, idx) {
-    return {
-      id: "faq-" + idx,
-      question: f.question,
-      answer: markdownToPlainText(f.answer),
-      category: f.category || "General",
-      keywords: Array.isArray(f.keywords) ? f.keywords : [],
-      url: "faq.html#faq-" + idx
-    };
-  });
-
-  const searchSynonymDefaults = {
-    // Tier 1: Botanicals, herbs, ingredients
-    lavender: ["lavendar", "lavandre", "lavandula", "french lavender", "lavender oil", "sleep"],
-    magnesium: [
-      "mg",
-      "mag",
-      "magnesium oil",
-      "magnesium salve",
-      "mineral soak",
-      "transdermal",
-      "muscle"
-    ],
-    arnica: ["arnica montana", "mountain arnica", "bruise herb", "arnika", "soreness", "bruises"],
-    /* "healing" left this group on 2026-09-04: it is a 21 USC 321(g)(1)(B)
-       word and belongs to the router, not to a botanical. See the note on
-       assertNoRouterWordInSynonyms() above. */
-    calendula: ["marigold", "calendula officinalis", "calendula flower", "calendula oil"],
-    chamomile: ["camomile", "german chamomile", "matricaria", "calming tea", "soothing"],
-    frankincense: [
-      "olibanum",
-      "boswellia",
-      "frankensense",
-      "frankencense",
-      "frankinsense",
-      "frankinscense",
-      "frankinsence",
-      "resin"
-    ],
-    shea: [
-      "shea butter",
-      "karite",
-      "raw shea",
-      "african shea",
-      "shay butter",
-      "tallow",
-      "body butter",
-      "moisture"
-    ],
-    beeswax: ["cera alba", "wax", "honeycomb"],
-    peppermint: ["mint", "mentha piperita", "cooling mint", "pepermint"],
-    eucalyptus: ["eucalypt", "blue gum", "eucalyptus oil"],
-    citronella: ["citronela", "cymbopogon", "fever grass", "lemon grass", "lemongrass", "bug"],
-    lemongrass: ["lemon grass", "citronella", "cymbopogon"],
-    cedarwood: ["cedar", "red cedar", "juniperus", "woodsy"],
-    epsom: [
-      "epsom salt",
-      "epson salt",
-      "epsum salt",
-      "magnesium sulfate",
-      "bath salt",
-      "mineral salt",
-      "soak"
-    ],
-    salt: ["epsom salt", "bath salt", "lava salt", "black salt", "sea salt"],
-    tea_tree: ["melaleuca", "tea tree oil", "teatree"],
-    sage: ["white sage", "salvia apiana", "smudge", "clearing"],
-    palo_santo: ["holy wood", "sacred wood", "bursera", "smudge"],
-    lanolin: ["wool wax", "lanoline", "emollient"],
-    squalane: ["shimmer", "glow", "oil"],
-    pumice: ["exfoliant", "scrub", "pumice stone"],
-
-    /* Tier 2: Concerns, symptoms, intent.
-
-       LAY vocabulary only. "insomnia" and "anxiety" left this group on
-       2026-09-04, "arthritis"/"pain"/"joint pain" left `muscles`, "eczema"
-       left `dry_skin`, "repellent" left `bug_spray` and "treat yourself" left
-       `gift_cards`: every one of them is a MEDICAL_QUERY_TERMS word, and a
-       named disease or statutory verb sitting next to a product key is the
-       disease-to-product mapping brief section 7(b) is about. What stays is
-       what a person says about her own evening or her own skin -- "restless",
-       "wind down", "itchy", "cracked", "sore", "tired legs" -- which is
-       surface 3's whole purpose and carries the traffic. */
-    sleep: [
-      "bedtime",
-      "nighttime",
-      "tired",
-      "restless",
-      "rest",
-      "unwind",
-      "calm",
-      "relax",
-      "stress",
-      "sleepy",
-      "somnolence",
-      "wind down",
-      "wind-down",
-      "night",
-      "evening",
-      "lights out",
-      "bedtime ritual",
-      "chill",
-      "de-stress",
-      "decompress",
-      "overthinking",
-      "drowsy"
-    ],
-    muscles: [
-      "sore muscles",
-      "muscle ache",
-      "tension",
-      "stiffness",
-      "workout",
-      "gym",
-      "recovery",
-      "sore",
-      "cramps",
-      "long day",
-      "tired legs",
-      "legs",
-      "feet",
-      "neck",
-      "shoulders",
-      "back",
-      "knots",
-      "post hike",
-      "after the gym",
-      "post workout",
-      "leg day",
-      "yard work",
-      "hard day",
-      "on my feet all day"
-    ],
-    dry_skin: [
-      "dry skin",
-      "cracked heels",
-      "chapped hands",
-      "ashy",
-      "rough skin",
-      "cuticles",
-      "rash",
-      "dry",
-      "moisturizer",
-      "hydrate",
-      "barrier",
-      "cracked",
-      "chapped",
-      "flaky",
-      "itchy",
-      "windburn",
-      "winter skin",
-      "heels",
-      "elbows",
-      "knees",
-      "hands",
-      "lips",
-      "chapped lips",
-      "hardworking hands",
-      "gardener hands",
-      "mechanic hands",
-      "lotion",
-      "moisturizing",
-      "hydrating"
-    ],
-    /* No pest is named here, and that is a FIFRA rule rather than an FD&C one.
-       7 USC 136(u) makes an article a pesticide when it is intended for
-       "repelling ... any pest", and 40 CFR 152.15 reaches the claim however it
-       is made -- "(by labeling or otherwise)". "mosquito", "mosquitos",
-       "bites" and "ticks" left this group on 2026-09-04 for the router, where
-       "repellent" had already gone; brief section 7(g)'s bug-spray paragraph.
-       What is left is where a person is, not what is biting her. */
-    bug_spray: [
-      "bug spray",
-      "bugs",
-      "gnats",
-      "camping",
-      "hiking",
-      "outdoor",
-      "bug off",
-      "insect",
-      "skeeters",
-      "chiggers",
-      "no see ums",
-      "deet free",
-      "deet-free",
-      "trail",
-      "porch",
-      "picnic",
-      "bonfire",
-      "fishing",
-      "yard",
-      "backyard",
-      "summer nights"
-    ],
-    // No "hypoallergenic" and no "baby safe": both are substantiation claims
-    // (brief 7(g) -- Technical Document Annex IV rules the first out for an
-    // essential-oil line outright), and a synonym entry would map them onto
-    // these products in a shipped file. "sensitive skin" and "gentle" are
-    // the lay words shoppers actually type.
-    sensitive_skin: ["sensitive skin", "unscented", "fragrance free", "allergy", "gentle", "pure"],
-    gift_cards: [
-      "gift card",
-      "gift certificate",
-      "voucher",
-      "present",
-      "birthday",
-      "e-gift",
-      "store credit",
-      "gifting",
-      "gifts",
-      "gift for him",
-      "gift for her",
-      "gift for mom",
-      "gift for dad",
-      "gift for friend",
-      "stocking stuffer",
-      "stocking stuffers",
-      "bridesmaid gift",
-      "hostess gift",
-      "housewarming",
-      "care package",
-      "self care gift",
-      "holiday gift",
-      "christmas",
-      "valentines",
-      "mothers day",
-      "fathers day",
-      "graduation",
-      "teacher gift",
-      "last minute gift"
-    ],
-    pride: [
-      "queer",
-      "rainbow",
-      "lgbtq",
-      "stag",
-      "festival",
-      "pride gift",
-      "queer owned",
-      "lgbt",
-      "gay",
-      "trans",
-      "nonbinary",
-      "ally",
-      "parade"
-    ],
-    witchy: [
-      "spell",
-      "amulet",
-      "energy",
-      "smudge",
-      "clearing",
-      "ritual",
-      "protection",
-      "potion",
-      "magic",
-      "talisman"
-    ],
-    /* Policy and service intents are FOUR groups, deliberately, and every
-       term in each is chosen so that its INDIVIDUAL words stay on-intent.
-
-       Both halves of that matter. These used to be a single "shipping"
-       grab-bag holding "refund", "gift card balance", "balance" and
-       "landrum" side by side, and because a reverse match pulls in every
-       sibling of whatever group it matched -- tokenised down to single
-       words -- typing "refund" injected "gift", "card", "balance" and
-       "landrum" into the query. A return-policy question came back as six
-       gift sets and four farmers' markets with the return-policy FAQ
-       nowhere in the results (live audit M1).
-
-       The tokenisation itself is deliberate and is not the thing to change:
-       the ingredient and intent groups rely on it ("body butter" has to
-       contribute "body" and "butter" for shea-butter to rank first, which
-       scripts/global-search.test.js pins). So the rule here is that a
-       policy group may not carry a term with an off-intent word in it --
-       no "free shipping" (leaks "free" into every fragrance-free product),
-       no "money back" or "final sale" (leaks "money", "back", "final",
-       "sale"), and no place names. */
-    shipping: [
-      "delivery",
-      "dispatch",
-      "postage",
-      "courier",
-      "shipped",
-      "ships",
-      "shipment",
-      "transit"
-    ],
-    returns: [
-      "return",
-      "returns",
-      "return policy",
-      "refund",
-      "refunds",
-      "refunded",
-      "exchange",
-      "exchanges",
-      "exchanged"
-    ],
-    tracking: [
-      "track",
-      "tracked",
-      "order tracking",
-      "track my order",
-      "where is my order",
-      "order status"
-    ],
-    gift_card_balance: [
-      "gift card balance",
-      "check balance",
-      "card balance",
-      "remaining balance",
-      "redeem gift card"
-    ],
-
-    // Tier 3: product types and forms (added 2026-09-02 from shopper-vocabulary research;
-    // query-side only, never rendered as product copy)
-    salve: ["salves", "balm", "balms", "ointment", "herbal salve", "chapstick", "lip balm"],
-    soak: [
-      "soaks",
-      "bath soak",
-      "bath soaks",
-      "bath salts",
-      "bath salt",
-      "tub soak",
-      "foot soak",
-      "spa night",
-      "bath night",
-      "self care night",
-      "bath"
-    ],
-    bath_tea: [
-      "bath tea",
-      "tub tea",
-      "tea bath",
-      "herbal bath",
-      "botanical bath",
-      "bath sachet",
-      "bath herbs",
-      "flower bath",
-      "petal bath",
-      "steep",
-      "tea"
-    ],
-    scrub: [
-      "scrubs",
-      "body polish",
-      "exfoliator",
-      "exfoliant",
-      "exfoliate",
-      "exfoliating",
-      "exfoliation",
-      "polish",
-      "smoothing"
-    ],
-    body_butter: [
-      "body butter",
-      "whipped butter",
-      "whipped body butter",
-      "body cream",
-      "body lotion",
-      "lotion",
-      "cream",
-      "butter",
-      "fluffy",
-      "whipped"
-    ],
-    shimmer_oil: [
-      "body shimmer",
-      "shimmer oil",
-      "glow oil",
-      "glitter oil",
-      "body glitter",
-      "highlighter",
-      "illuminator",
-      "bronzer",
-      "bronzing oil"
-    ],
-    beard: [
-      "beard salve",
-      "beard balm",
-      "beard oil",
-      "beard butter",
-      "beard conditioner",
-      "beard care",
-      "mustache",
-      "moustache",
-      "facial hair",
-      "stubble",
-      "grooming",
-      "barber",
-      "for him",
-      "mens",
-      "boyfriend",
-      "husband",
-      "dad"
-    ],
-    room_spray: [
-      "room spray",
-      "room mist",
-      "linen spray",
-      "pillow spray",
-      "air freshener",
-      "home fragrance",
-      "space clearing",
-      "smudge spray",
-      "sage spray",
-      "cleansing spray",
-      "clearing mist",
-      "clearing spray",
-      "aura spray",
-      "energy spray",
-      "house blessing",
-      "porch sweep",
-      "banishing",
-      "smokeless",
-      "mist",
-      "spray"
-    ],
-    keychain: [
-      "key chain",
-      "keyring",
-      "key ring",
-      "spell jar",
-      "protection jar",
-      "charm",
-      "car charm",
-      "bag charm",
-      "keychains",
-      "wax sealed",
-      "witch bottle"
-    ],
-    apparel: [
-      "tee",
-      "t-shirt",
-      "tshirt",
-      "t shirt",
-      "shirt",
-      "shirts",
-      "tank",
-      "tank top",
-      "merch",
-      "clothing",
-      "clothes",
-      "graphic tee",
-      "unisex tee",
-      "racerback",
-      "rainbow stag",
-      "wear"
-    ],
-    vegan: [
-      "plant based",
-      "plant-based",
-      "beeswax free",
-      "no beeswax",
-      "vegan friendly",
-      "no animal products",
-      "cruelty free"
-    ],
-    unscented: [
-      "fragrance free",
-      "scent free",
-      "no scent",
-      "no fragrance",
-      "plain",
-      "kids",
-      "babies",
-      "sensitive"
-    ],
-    coming_soon: [
-      "coming soon",
-      "preorder",
-      "pre-order",
-      "pre order",
-      "waitlist",
-      "notify me",
-      "restock",
-      "back in stock",
-      "upcoming",
-      "new products",
-      "new arrivals",
-      "whats new",
-      "new"
-    ],
-    events: [
-      "pop up",
-      "popup",
-      "pop-up",
-      "market",
-      "markets",
-      "farmers market",
-      "flea market",
-      "vendor",
-      "booth",
-      "fair",
-      "faire",
-      "in person",
-      "where to find",
-      "meet you",
-      "upcoming events",
-      "calendar",
-      "spartanburg",
-      "greenville",
-      "upstate",
-      "south carolina"
-    ],
-
-    deodorant: [
-      "deoderant",
-      "cream deodorant",
-      "aluminum free",
-      "aluminium free",
-      "underarm",
-      "underarms",
-      "pit cream",
-      "body odor",
-      "odor",
-      "sweat",
-      "feral"
-    ],
-
-    // Tier 4: scent families (match the product scent labels)
-    bourbon: ["bourbon vanilla", "whiskey", "whisky", "boozy", "vanilla", "smoky", "warm", "cozy"],
-    citrus: [
-      "citrusy",
-      "lemon",
-      "orange",
-      "grapefruit",
-      "bergamot",
-      "bright",
-      "zesty",
-      "sunny",
-      "summer"
-    ],
-    woodsy: ["woody", "woods", "forest", "pine", "earthy", "cabin", "campfire", "herbal", "green"],
-    floral: ["flowery", "flowers", "rose", "jasmine", "meadow", "botanical", "petals"],
-    // "clean" left out on purpose: as a scent word it is harmless, but the
-    // same string is the "clean formulation" claim DGCCRF lists as unlawful
-    // (brief 7(g)), and a shipped table cannot tell the two senses apart.
-    fresh: ["crisp", "rain", "airy", "light scent", "subtle"],
-
-    // Tier 5: brand and place words shoppers use
-    southern: [
-      "appalachian",
-      "appalachia",
-      "carolina",
-      "landrum",
-      "upstate sc",
-      "holler",
-      "yall",
-      "y all",
-      "yallternative"
-    ],
-    goth: ["gothic", "southern gothic", "punk", "emo", "alternative", "moody", "edgy", "dark"]
-  };
-
-  /* ==== BEGIN search-enrichment merge ====
-     Owner synonyms stay in `index.synonyms` (bidirectional curated ranking).
-     Bot querySynonyms go through the SAME buildSearchSynonyms() and
-     assertQuerySideClean() checks so banned/medical words still throw and
-     veto, then ship separately in `index.autoSynonyms` so the client uses
-     them for reverse recall only and never lets bot phrases pollute forward
-     expansion of curated queries like "sleep" or "goth". */
-  const ownerSynonyms = buildSearchSynonyms(
-    searchSynonymDefaults,
-    (CONTENT.search || {}).extraSynonyms
-  );
-  const autoSynonyms = {};
-  try {
-    const botSynonyms = buildSearchSynonyms(
-      {},
-      enrichedQuerySynonyms(
-        SEARCH_ENRICHMENT,
-        PRODUCTS.map(function (p) {
-          return p.id;
-        })
-      )
-    );
-    Object.keys(botSynonyms).forEach(function (key) {
-      const owned = new Set(ownerSynonyms[key] || []);
-      const extras = botSynonyms[key].filter(function (term) {
-        return !owned.has(term);
-      });
-      if (extras.length) autoSynonyms[key] = extras;
-    });
-  } catch (e) {
-    throw new Error(
-      SEARCH_ENRICHMENT_PATH +
-        " carries a query synonym this build refuses: " +
-        e.message +
-        "\n        That file is generated by scripts/search-enrich.js -- fix the rule in" +
-        "\n        scripts/lib/search-enrichment-rules.js, or delete the entry and re-run the bot.",
-      { cause: e }
-    );
-  }
-  const searchSynonyms = ownerSynonyms;
-  /* ==== END search-enrichment merge ==== */
-
-  /* ==== BEGIN medical-query router (surface 4) ====
-     The words the client recognises as a medical query -- named diseases and
-     treatment verbs -- shipped as a PLAIN ARRAY OF STRINGS and nothing else.
-     They map to no product, no concern and no URL here: the client uses them to
-     recognise the query, strip those words out of the matching, and render a
-     fixed note saying we make comfort products and not medicines (legal brief
-     2026-09-04, section 7(c)).
-
-     Three properties of this emission are load-bearing, and each is a rule the
-     brief states rather than a preference:
-
-       - it comes from scripts/lib/search-enrichment-rules.js and NEVER from
-         content.json, so the CMS cannot grow it. Section 7(c)(5) is explicit
-         that the moment the site PRESENTS these conditions instead of merely
-         recognising them -- a chip row, a "popular searches" module, a
-         suggestions dropdown, a browsable list -- it becomes MHRA Appendix 9's
-         "lists of adverse medical conditions which take a consumer to a page
-         displaying a product". Nothing downstream may render it;
-         scripts/medical-query-router.browser.test.js asserts that it does not.
-       - it is a flat list with no destinations attached, so it cannot become a
-         disease-to-product mapping in a shipped file (section 7(b));
-       - it reaches no other emitter. generateSitemap() below is built from
-         pages and products, so no query term can ever become a URL, and no
-         static page is generated per term.
-
-     The require is lazy for a real reason: search-enrichment-rules.js imports
-     SEARCH_SYNONYM_BANNED from THIS file, so a top-level require here would
-     hand it a module.exports that is still empty. By the time buildSiteData()
-     runs, the exports at the bottom of this file are assigned and the cycle
-     resolves cleanly. */
-  const searchRules = require("./lib/search-enrichment-rules.js");
-  const medicalQueryTerms = searchRules.medicalQueryTermList();
-  if (
-    !Array.isArray(medicalQueryTerms) ||
-    !medicalQueryTerms.length ||
-    medicalQueryTerms.some(function (t) {
-      return typeof t !== "string" || !t.trim();
-    })
-  ) {
-    throw new Error(
-      "search-enrichment-rules.medicalQueryTermList() must return a non-empty array of " +
-        "strings -- the client's medical-query note is silent without it."
-    );
-  }
-
-  /* THE SURFACE-3 / SURFACE-4 SEPARATION, ENFORCED ON THE EMITTED FILE.
-     Surface 4 exists because a disease word may be RECOGNISED and must not be
-     WIRED to a product. The synonym table is exactly a wiring: `{ dry_skin:
-     ["eczema"] }` in assets/js/search-data.js is a disease-to-product mapping
-     in a shipped file whether or not any UI can reach it -- which is what
-     brief section 7(b) warns about and what C-657/11 para 58 holds is
-     advertising notwithstanding that "the metatags are invisible to the
-     internet user".
-
-     So the two lists may not overlap, and this refuses the build if they do.
-     It runs on the MERGED table rather than on searchSynonymDefaults alone,
-     because the CMS's search.extraSynonyms and the enrichment bot both land in
-     the same object: SEARCH_SYNONYM_BANNED is eleven words and stops the worst
-     of them, and assertQuerySideClean is the other twenty-two plus the
-     substantiation list. Matching is by whole word through the rules module's
-     own containsPhrase(), so "joint pain" is caught by "pain" and "manicure"
-     is not caught by "cure".
-
-     The check lives in the rules module so the enrichment bot can run the
-     SAME function per entry before it ever writes a file. This stayed the
-     last line of defence and became one nobody trips over. */
-  Object.keys(searchSynonyms).forEach(function (key) {
-    searchRules.assertQuerySideClean(key, searchSynonyms[key]);
-  });
-  Object.keys(autoSynonyms).forEach(function (key) {
-    searchRules.assertQuerySideClean(key, autoSynonyms[key]);
-  });
-  /* ==== END medical-query router ==== */
-
-  const searchIndexPayload = {
-    version: "2026.09.04",
-    productOverlays: productOverlays,
-    bundleOverlays: bundleOverlays,
-    journal: searchJournal,
-    faq: searchFaq,
-    synonyms: searchSynonyms,
-    autoSynonyms: autoSynonyms,
-    medicalQueryTerms: medicalQueryTerms
-  };
-
-  const searchDataJs =
-    "/**\n" +
-    " * @fileoverview Auto-generated Global Search Index.\n" +
-    " * Generated by scripts/build-site-data.js -- Do not hand-edit.\n" +
-    " * @const {!Object}\n" +
-    " */\n" +
-    "window.YL_SEARCH_INDEX = (function () {\n" +
-    "  var data = " +
-    JSON.stringify(searchIndexPayload, null, 2) +
-    ";\n" +
-    "  var hasOwn = Object.prototype.hasOwnProperty;\n" +
-    '  var catalog = (typeof window !== "undefined" && window.YL_PRODUCTS) || {};\n' +
-    "  var rawProducts = Array.isArray(catalog.products) ? catalog.products : [];\n" +
-    "  var rawBundles = Array.isArray(catalog.bundles) ? catalog.bundles : [];\n" +
-    "  var catLabels = {};\n" +
-    "  if (Array.isArray(catalog.categories)) {\n" +
-    "    catalog.categories.forEach(function (c) {\n" +
-    "      if (c && c.id) catLabels[c.id] = c.label;\n" +
-    "    });\n" +
-    "  }\n" +
-    "  var prodById = {};\n" +
-    "  var pOverlays = data.productOverlays || {};\n" +
-    "  var hydratedProducts = rawProducts.map(function (p) {\n" +
-    "    prodById[p.id] = p;\n" +
-    "    var o = hasOwn.call(pOverlays, p.id) ? pOverlays[p.id] : {};\n" +
-    "    return {\n" +
-    "      id: p.id,\n" +
-    "      name: p.name,\n" +
-    "      category: p.category,\n" +
-    '      categoryLabel: o.categoryLabel || catLabels[p.category] || p.category || "Apothecary",\n' +
-    "      price: p.price,\n" +
-    "      originalPrice: p.originalPrice || null,\n" +
-    "      image: p.image,\n" +
-    "      inStock: p.inStock !== false && p.stock !== 0,\n" +
-    "      comingSoon: !!p.comingSoon,\n" +
-    "      estimatedBatchDate: p.estimatedBatchDate || null,\n" +
-    "      featured: !!p.featured,\n" +
-    "      bestseller: !!p.bestseller,\n" +
-    '      blurb: p.blurb || p.description || "",\n' +
-    "      ingredients: Array.isArray(p.ingredients) ? p.ingredients : [],\n" +
-    '      ingredientsLabel: o.ingredientsLabel || "Ingredients",\n' +
-    '      scent: p.scent || "",\n' +
-    "      tags: Array.isArray(p.tags) ? p.tags : [],\n" +
-    "      concerns: Array.isArray(p.concerns) ? p.concerns : [],\n" +
-    "      keywords: Array.isArray(o.keywords) ? o.keywords : Array.isArray(p.keywords) ? p.keywords : [],\n" +
-    "      autoKeywords: Array.isArray(o.autoKeywords) ? o.autoKeywords : [],\n" +
-    "      variants: p.variants || null,\n" +
-    "      pairsWith: Array.isArray(p.pairsWith) ? p.pairsWith : [],\n" +
-    '      url: "products/" + p.id + ".html"\n' +
-    "    };\n" +
-    "  });\n" +
-    "  var bOverlays = data.bundleOverlays || {};\n" +
-    '  var bundleTags = ["bundle", "gift-set", "bestseller"];\n' +
-    '  var bundleKeywords = ["bundle", "set", "gift set", "package", "gift", "deal", "discount", "gift box"];\n' +
-    "  var hydratedBundles = rawBundles.map(function (b) {\n" +
-    "    var bo = hasOwn.call(bOverlays, b.id) ? bOverlays[b.id] : {};\n" +
-    "    var firstId = Array.isArray(b.productIds) && b.productIds.length ? b.productIds[0] : null;\n" +
-    "    var firstProd = firstId && hasOwn.call(prodById, firstId) ? prodById[firstId] : null;\n" +
-    "    return {\n" +
-    '      id: "bundle-" + b.id,\n' +
-    "      name: b.name,\n" +
-    '      category: "gift-sets",\n' +
-    '      categoryLabel: "Gift Sets & Bundles",\n' +
-    "      price: bo.price != null ? bo.price : b.price || 0,\n" +
-    "      originalPrice: bo.originalPrice != null ? bo.originalPrice : 0,\n" +
-    '      image: b.image || (firstProd && firstProd.image) || "assets/img/gift-card.png",\n' +
-    "      inStock: true,\n" +
-    "      comingSoon: false,\n" +
-    "      estimatedBatchDate: null,\n" +
-    "      featured: !!b.featured,\n" +
-    '      blurb: b.description || b.blurb || "Curated botanical bundle with special multi-item savings.",\n' +
-    "      ingredients: [],\n" +
-    '      scent: "",\n' +
-    "      tags: bundleTags.slice(),\n" +
-    "      concerns: [],\n" +
-    "      keywords: bundleKeywords.slice(),\n" +
-    "      variants: null,\n" +
-    '      url: "shop.html#bundle-" + b.id\n' +
-    "    };\n" +
-    "  });\n" +
-    '  var eventsData = (typeof window !== "undefined" && window.YL_EVENTS) || {};\n' +
-    "  var upcoming = Array.isArray(eventsData.upcoming) ? eventsData.upcoming : [];\n" +
-    "  var past = Array.isArray(eventsData.past) ? eventsData.past : [];\n" +
-    "  var upcomingIds = {};\n" +
-    "  upcoming.forEach(function (u) {\n" +
-    "    if (u && u.id) upcomingIds[u.id] = true;\n" +
-    "  });\n" +
-    "  var hydratedEvents = upcoming.concat(past).map(function (ev) {\n" +
-    "    return {\n" +
-    "      id: ev.id,\n" +
-    "      name: ev.name,\n" +
-    "      title: ev.name,\n" +
-    "      date: ev.date,\n" +
-    "      dateLabel: ev.dateLabel || ev.date,\n" +
-    "      endDate: ev.endDate || null,\n" +
-    '      type: ev.type || "Market",\n' +
-    '      location: ev.location || "",\n' +
-    '      zip: ev.zip || "",\n' +
-    '      note: ev.note || "",\n' +
-    '      description: ev.note || "",\n' +
-    "      isUpcoming: hasOwn.call(upcomingIds, ev.id),\n" +
-    '      url: "events.html#" + ev.id\n' +
-    "    };\n" +
-    "  });\n" +
-    "  return {\n" +
-    "    version: data.version,\n" +
-    "    products: hydratedProducts.concat(hydratedBundles),\n" +
-    "    journal: data.journal,\n" +
-    "    events: hydratedEvents,\n" +
-    "    faq: data.faq,\n" +
-    "    synonyms: data.synonyms,\n" +
-    "    autoSynonyms: data.autoSynonyms,\n" +
-    "    medicalQueryTerms: data.medicalQueryTerms\n" +
-    "  };\n" +
-    "})();\n";
   writeFile("assets/js/search-data.js", searchDataJs);
 
   /* ---------- 2) Bundle referential integrity check ----------
@@ -15170,6 +15221,17 @@ if (typeof module !== "undefined" && module.exports) {
     RUNTIME_QUIZ_KEYS: RUNTIME_QUIZ_KEYS,
     projectRuntimeContent: projectRuntimeContent,
     projectRuntimeQuiz: projectRuntimeQuiz,
+    SEARCH_SYNONYM_DEFAULTS: SEARCH_SYNONYM_DEFAULTS,
+    emitProductsDataBundle: emitProductsDataBundle,
+    emitProductsDetailsDataBundle: emitProductsDetailsDataBundle,
+    emitEventsDataBundle: emitEventsDataBundle,
+    emitEventsPastDataBundle: emitEventsPastDataBundle,
+    emitSiteReviewsDataBundle: emitSiteReviewsDataBundle,
+    emitContentDataBundle: emitContentDataBundle,
+    emitQuizDataBundle: emitQuizDataBundle,
+    emitJournalDataBundle: emitJournalDataBundle,
+    emitSocialFeedDataBundle: emitSocialFeedDataBundle,
+    emitSearchDataBundle: emitSearchDataBundle,
     isPastWorkshopEvent: isPastWorkshopEvent,
     splitEventsForClient: splitEventsForClient,
     buildSiteData: buildSiteData

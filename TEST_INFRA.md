@@ -103,7 +103,7 @@ runs without installing Playwright browsers and still passes.
   - `scripts/text-layout-narrow.browser.test.js` (320/375/430px) and
     `scripts/text-layout-wide.browser.test.js` (768/1024/1440px), backed by the
     shared full-sweep CLI runner `scripts/text-layout-check.js` (ephemeral port;
-    20 pages x 6 viewports across 320-1440px, also invoked directly by
+    21 pages x 6 viewports across 320-1440px — 17 `TOP_PAGES` plus 4 `productPages()`, 126 renders — also invoked directly by
     `.github/workflows/cms-publish.yml`), measuring the line boxes of every
     heading, button label, form label and accordion summary. Two gates: no
     string may be clipped by its own box (a hard zero, `.btn` is `nowrap` +

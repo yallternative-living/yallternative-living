@@ -93,6 +93,14 @@ function buildPaginatedMockTree(baseTree, totalProducts = 28) {
   return [...baseTree, ...extraEntries];
 }
 
+const IPHONE_SE_PORTRAIT = {
+  width: 320,
+  height: 568,
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true
+};
+
 const MOTO_G5_PORTRAIT = {
   width: 360,
   height: 640,
@@ -155,9 +163,17 @@ const MOCK_FULFILLMENT_ORDERS = [
     claims: [
       {
         id: "clm_test_1002",
-        claim_type: "damaged",
+        claim_type: "exchange",
         resolution: "replacement",
         status: "submitted",
+        items: [
+          {
+            name: "Appalachian Pine & Wild Sage Cleansing Spray",
+            variant: "4 oz Amber Glass Spray Bottle",
+            quantity: 1,
+            requestedVariant: "8 oz Refillable Aluminum Bottle (Extra-Long-Variant-Label-For-Wrap)"
+          }
+        ],
         notes:
           "Lid cracked in transit. Photo: https://example.com/claims/2026/very-long-unbroken-evidence-identifier-for-mobile-wrap-verification",
         photo_count: 1
@@ -167,6 +183,13 @@ const MOCK_FULFILLMENT_ORDERS = [
         claim_type: "missing_item",
         resolution: "replacement",
         status: "resolved",
+        items: [
+          {
+            name: "Magnesium Muscle & Sleep Salve",
+            variant: "2 oz Travel Tin",
+            quantity: 2
+          }
+        ],
         notes: "Travel salve tin missing from parcel.",
         resolution_note:
           "Replacement shipped via https://tools.usps.com/go/TrackConfirmAction?tLabels=940011189922345678901234567890",
@@ -2348,6 +2371,25 @@ async function verifyFulfillmentMobileErgonomics(
           scrollW: el.scrollWidth,
           clientW: el.clientWidth
         }));
+        const claimItemLists = Array.from(ws.querySelectorAll(".order-claim-items-list")).map(
+          (el) => ({
+            scrollW: el.scrollWidth,
+            clientW: el.clientWidth
+          })
+        );
+        const holdNoteInputs = Array.from(ws.querySelectorAll(".order-hold-note-input")).map(
+          (el) => {
+            const r = el.getBoundingClientRect();
+            const cs = window.getComputedStyle(el);
+            return {
+              id: el.id || "",
+              hasLabel: Boolean(el.id && ws.querySelector(`label[for="${el.id}"]`)),
+              width: r.width,
+              height: r.height,
+              fontSize: parseFloat(cs.fontSize)
+            };
+          }
+        );
         const qaTextareas = Array.from(ws.querySelectorAll("textarea.fulfillment-qa-answer")).map(
           (el) => ({
             id: el.id || "",
@@ -2361,6 +2403,25 @@ async function verifyFulfillmentMobileErgonomics(
           }
         );
         const filterBar = document.getElementById("fulfillment-filter-bar");
+        const tabList = ws.querySelector(".fulfillment-tabs");
+        const tabListCs = tabList ? window.getComputedStyle(tabList) : null;
+        const fulfillmentTabs = Array.from(ws.querySelectorAll(".fulfillment-tab")).map((el) => {
+          const cs = window.getComputedStyle(el);
+          return {
+            id: el.id || "",
+            text: (el.textContent || "").trim(),
+            flexShrink: cs.flexShrink,
+            scrollW: el.scrollWidth,
+            clientW: el.clientWidth
+          };
+        });
+        let tabListScrollable = false;
+        if (tabList && tabList.scrollWidth > tabList.clientWidth) {
+          const prevScrollLeft = tabList.scrollLeft;
+          tabList.scrollTo({ left: tabList.scrollWidth, behavior: "instant" });
+          tabListScrollable = tabList.scrollLeft > 0;
+          tabList.scrollTo({ left: prevScrollLeft, behavior: "instant" });
+        }
         return {
           docScrollW: document.documentElement.scrollWidth,
           docClientW: document.documentElement.clientWidth,
@@ -2372,13 +2433,21 @@ async function verifyFulfillmentMobileErgonomics(
           bodyClientW: body.clientWidth,
           innerWidth: window.innerWidth,
           holdButtons: ws.querySelectorAll(".order-hold-btn").length,
+          holdNoteInputs,
           claimButtons: ws.querySelectorAll(".order-claim-btn").length,
           claimNoteInputs: ws.querySelectorAll(".order-claim-note-input").length,
           claimItems,
+          claimItemLists,
+          claimExchangeBadges: ws.querySelectorAll(".order-claim-item-exchange").length,
           waitlistBadges: ws.querySelectorAll(".inventory-waitlist-badge").length,
           filterBarHidden: Boolean(filterBar && filterBar.hidden),
           qaTextareas,
           qaActionGaps,
+          fulfillmentTabs,
+          tabListOverflowX: tabListCs ? tabListCs.overflowX : "",
+          tabListScrollW: tabList ? tabList.scrollWidth : 0,
+          tabListClientW: tabList ? tabList.clientWidth : 0,
+          tabListScrollable,
           controls
         };
       });
@@ -2389,9 +2458,35 @@ async function verifyFulfillmentMobileErgonomics(
         );
       }
       if (tab.id === "fulfillment-tab-unfulfilled") {
+        if (audit.holdNoteInputs.length < 1) {
+          throw new Error(
+            `[${label} / ${tab.name}] Expected hold note input (.order-hold-note-input) to render`
+          );
+        }
+        const badHoldInputs = audit.holdNoteInputs.filter(
+          (inp) => !inp.hasLabel || inp.width < 43.5 || inp.height < 43.5 || inp.fontSize < 16
+        );
+        if (badHoldInputs.length > 0) {
+          throw new Error(
+            `[${label} / ${tab.name}] .order-hold-note-input ergonomics/label failed: ${JSON.stringify(badHoldInputs)}`
+          );
+        }
         if (audit.claimButtons < 1 || audit.claimNoteInputs < 1) {
           throw new Error(
             `[${label} / ${tab.name}] Expected claim controls (.order-claim-btn & .order-claim-note-input) to render`
+          );
+        }
+        if (audit.claimItemLists.length < 2 || audit.claimExchangeBadges < 1) {
+          throw new Error(
+            `[${label} / ${tab.name}] Expected claim item lists (.order-claim-items-list) and exchange callout (.order-claim-item-exchange) to render, got lists=${audit.claimItemLists.length} exchange=${audit.claimExchangeBadges}`
+          );
+        }
+        const overflowingClaimLists = audit.claimItemLists.filter(
+          (cl) => cl.scrollW > cl.clientW + 1
+        );
+        if (overflowingClaimLists.length > 0) {
+          throw new Error(
+            `[${label} / ${tab.name}] .order-claim-items-list horizontal overflow: ${JSON.stringify(overflowingClaimLists)}`
           );
         }
         const overflowingClaims = audit.claimItems.filter((ci) => ci.scrollW > ci.clientW + 1);
@@ -2422,6 +2517,40 @@ async function verifyFulfillmentMobileErgonomics(
         if (audit.qaActionGaps.length < 3 || tightGaps.length > 0) {
           throw new Error(
             `[${label} / ${tab.name}] Expected .fulfillment-card-actions gap >= 8px, got ${JSON.stringify(audit.qaActionGaps)}`
+          );
+        }
+      }
+
+      if (audit.fulfillmentTabs.length !== tabs.length) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected ${tabs.length} .fulfillment-tab buttons, found ${audit.fulfillmentTabs.length}`
+        );
+      }
+      const badFlexShrink = audit.fulfillmentTabs.filter((t) => t.flexShrink !== "0");
+      if (badFlexShrink.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] .fulfillment-tab must set flex-shrink: 0: ${JSON.stringify(badFlexShrink)}`
+        );
+      }
+      const clippedTabs = audit.fulfillmentTabs.filter((t) => t.scrollW > t.clientW);
+      if (clippedTabs.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] .fulfillment-tab label clipped (scrollWidth > clientWidth): ${JSON.stringify(clippedTabs)}`
+        );
+      }
+      const tabsExceedViewport = audit.tabListScrollW > audit.tabListClientW;
+      if (viewport.width <= 320 && !tabsExceedViewport) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected .fulfillment-tabs to overflow horizontally on ${viewport.width}px viewport (${audit.tabListScrollW} <= ${audit.tabListClientW})`
+        );
+      }
+      if (tabsExceedViewport) {
+        if (
+          (audit.tabListOverflowX !== "auto" && audit.tabListOverflowX !== "scroll") ||
+          !audit.tabListScrollable
+        ) {
+          throw new Error(
+            `[${label} / ${tab.name}] .fulfillment-tabs must scroll horizontally when tabs exceed width (overflowX=${audit.tabListOverflowX}, scrollW=${audit.tabListScrollW}, clientW=${audit.tabListClientW}, scrollable=${audit.tabListScrollable})`
           );
         }
       }
@@ -2505,12 +2634,15 @@ async function verifyFulfillmentMobileErgonomics(
           const confirmBtn = document.querySelector(".order-claim-confirm-btn");
           if (confirmBtn) confirmBtn.click();
         });
-        await page.waitForFunction(() => {
-          const pill = document.querySelector(
-            '.order-claim-item .order-claim-status-pill[data-claim-status="under_review"]'
-          );
-          return Boolean(pill);
-        });
+        await page.waitForFunction(
+          () => {
+            const pill = document.querySelector(
+              '.order-claim-item .order-claim-status-pill[data-claim-status="under_review"]'
+            );
+            return Boolean(pill);
+          },
+          { timeout: 10000 }
+        );
         const postConfirmAudit = await page.evaluate(() => {
           const item = document.querySelector(".order-claim-item");
           const active = document.activeElement;
@@ -3766,6 +3898,7 @@ async function runCmsUsabilitySuite(label, runnerFn) {
 
 module.exports = {
   CONCURRENCY,
+  IPHONE_SE_PORTRAIT,
   MOTO_G5_PORTRAIT,
   MOTO_G5_LANDSCAPE,
   buildPaginatedMockTree,

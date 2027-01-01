@@ -1662,13 +1662,23 @@ function checkOwnerAlertParity(root, { ok, fail }) {
   }
 
   const docKeys = new Map();
+  const docSites = new Map();
   const lines = section.split(/\r?\n/);
   for (const line of lines) {
     if (!line.trim().startsWith("|")) continue;
-    const rowMatch = /^\|\s*[^|]+\|\s*`([^`]+)`\s*\|/.exec(line);
+    const rowMatch = /^\|\s*([^|]+)\|\s*`([^`]+)`\s*\|/.exec(line);
     if (!rowMatch) continue;
-    const rawKey = rowMatch[1].trim();
-    docKeys.set(normalizeAlertKeyPattern(rawKey), rawKey);
+    const siteCell = rowMatch[1].trim();
+    const rawKey = rowMatch[2].trim();
+    const normKey = normalizeAlertKeyPattern(rawKey);
+    docKeys.set(normKey, rawKey);
+    const siteFileMatch = /`([^`]+\.js)`/.exec(siteCell);
+    if (siteFileMatch) {
+      const rawSite = siteFileMatch[1].trim();
+      docSites.set(normKey, rawSite.startsWith("workers/") ? rawSite : `workers/${rawSite}`);
+    } else {
+      docSites.set(normKey, null);
+    }
   }
 
   if (docKeys.size === 0) {
@@ -1772,8 +1782,32 @@ function checkOwnerAlertParity(root, { ok, fail }) {
     return;
   }
 
+  const siteMismatches = [];
+  for (const [normKey, rawKey] of docKeys.entries()) {
+    const liveFiles = liveKeys.get(normKey);
+    if (!liveFiles) continue;
+    const docSite = docSites.get(normKey);
+    if (!docSite || !liveFiles.has(docSite)) {
+      siteMismatches.push({
+        rawKey,
+        docSite: docSite || "(missing .js file)",
+        liveFiles: [...liveFiles].sort()
+      });
+    }
+  }
+  if (siteMismatches.length > 0) {
+    const detail = siteMismatches
+      .map((m) => `"${m.rawKey}" attributed to ${m.docSite} (live: ${m.liveFiles.join(", ")})`)
+      .join(", ");
+    fail(
+      `Owner alert parity (workers/ -> ${docPath})`,
+      `stale alertOwner() source file attribution in ${docPath}: ${detail}`
+    );
+    return;
+  }
+
   ok(
-    `Owner alert parity: all ${liveKeys.size} alertOwner() key patterns across workers/ match ${docPath}`
+    `Owner alert parity: all ${liveKeys.size} alertOwner() key patterns and source file attributions across workers/ match ${docPath}`
   );
 }
 
@@ -5145,6 +5179,10 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const apothecaryQuizPath = "assets/js/apothecary-quiz.js";
   const adminIndexPath = "admin/index.html";
   const fulfillmentPath = "admin/fulfillment.js";
+  const checkoutInternalsPath = "workers/checkout-internals.js";
+  const fulfillmentRoutePath = "workers/routes/fulfillment.js";
+  const claimsRoutePath = "workers/routes/claims.js";
+  const allergenProfilePath = "assets/js/allergen-profile.js";
 
   const adminConfigSrc = readRel(root, adminConfigPath, { fail });
   const editingGuideSrc = readRel(root, editingGuidePath, { fail });
@@ -5153,6 +5191,10 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const apothecaryQuizSrc = readRel(root, apothecaryQuizPath, { fail });
   const adminIndexSrc = readRel(root, adminIndexPath, { fail });
   const fulfillmentSrc = readRel(root, fulfillmentPath, { fail });
+  const checkoutInternalsSrc = readRel(root, checkoutInternalsPath, { fail });
+  const fulfillmentRouteSrc = readRel(root, fulfillmentRoutePath, { fail });
+  const claimsRouteSrc = readRel(root, claimsRoutePath, { fail });
+  const allergenProfileSrc = readRel(root, allergenProfilePath, { fail });
 
   if (
     adminConfigSrc === null ||
@@ -5161,7 +5203,11 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     checkoutSrc === null ||
     apothecaryQuizSrc === null ||
     adminIndexSrc === null ||
-    fulfillmentSrc === null
+    fulfillmentSrc === null ||
+    checkoutInternalsSrc === null ||
+    fulfillmentRouteSrc === null ||
+    claimsRouteSrc === null ||
+    allergenProfileSrc === null
   ) {
     return;
   }
@@ -5676,6 +5722,219 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
       }
     }
 
+    // Order Holds parity: HOLD SHIPMENT, WORKSHOP SEAT TRANSFER, Mark Resolved, Decline Request,
+    // and automated buyer status email from admin/fulfillment.js + workers/routes/fulfillment.js.
+    const holdRequiredLabels = [
+      "HOLD SHIPMENT",
+      "WORKSHOP SEAT TRANSFER",
+      "Mark Resolved",
+      "Decline Request"
+    ];
+    const hasHoldUiContract = holdRequiredLabels.every((lbl) => fulfillmentSrc.includes(lbl));
+    const hasHoldRouteContract =
+      fulfillmentRouteSrc.includes("handleResolveChangeRequest") &&
+      fulfillmentRouteSrc.includes("changeRequestStatusUpdateEmail") &&
+      fulfillmentRouteSrc.includes("cancelScheduledGiftCardDeliveries");
+    if (!hasHoldUiContract || !hasHoldRouteContract) {
+      fail(
+        `Editor docs hidden-key & drift guard (${fulfillmentPath})`,
+        `could not verify Order Holds contract (HOLD SHIPMENT, WORKSHOP SEAT TRANSFER, Mark Resolved, Decline Request, handleResolveChangeRequest) in ${fulfillmentPath} and ${fulfillmentRoutePath}`
+      );
+      foundFailure = true;
+    } else {
+      for (const holdLabel of holdRequiredLabels) {
+        if (!helpBoldLabels.has(holdLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${helpHtmlPath})`,
+            `${helpHtmlPath} must document Order Holds label <b>${holdLabel}</b>`
+          );
+          foundFailure = true;
+        }
+        if (!editingGuideSrc.includes(holdLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${editingGuidePath})`,
+            `${editingGuidePath} must document Order Holds label "${holdLabel}"`
+          );
+          foundFailure = true;
+        }
+      }
+      const buyerStatusEmailRe = /buyer\s+status\s+email/i;
+      if (!buyerStatusEmailRe.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentRoutePath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must document that closing a hold sends an automated buyer status email`
+        );
+        foundFailure = true;
+      }
+      if (!buyerStatusEmailRe.test(editingGuideSrc)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentRoutePath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must document that closing a hold sends an automated buyer status email`
+        );
+        foundFailure = true;
+      }
+    }
+
+    // Exchange claim replacement variants parity (workers/routes/claims.js).
+    const hasExchangeVariantContract =
+      /\brequestedVariant\b/.test(claimsRouteSrc) &&
+      /claimType\s*===\s*["']exchange["']/.test(claimsRouteSrc);
+    if (!hasExchangeVariantContract) {
+      fail(
+        `Editor docs hidden-key & drift guard (${claimsRoutePath})`,
+        `could not verify exchange claim replacement-variant contract (requestedVariant) in ${claimsRoutePath}`
+      );
+      foundFailure = true;
+    } else {
+      const claimedItemsRe = /claimed\s+line\s+items/i;
+      const replacementVariantRe = /replacement-variant/i;
+      for (const [docPath, text] of [
+        [helpHtmlPath, helpVisibleText],
+        [editingGuidePath, editingGuideSrc]
+      ]) {
+        if (!claimedItemsRe.test(text) || !replacementVariantRe.test(text)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${claimsRoutePath} -> ${docPath})`,
+            `${docPath} must document claimed line items and replacement-variant choices on exchange claims`
+          );
+          foundFailure = true;
+        }
+      }
+    }
+
+    // Subscribe & Save 10% parity (workers/checkout-internals.js): four eligible categories,
+    // 10% discount, 30/60/90-day cadences, and /orders.html customer self-service.
+    const subCatsMatch = /SUBSCRIBE_ELIGIBLE_CATEGORIES\s*=\s*new\s+Set\(\[([^\]]+)\]\)/.exec(
+      checkoutInternalsSrc
+    );
+    const subCats = subCatsMatch
+      ? [...subCatsMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+      : [];
+    const subDiscountMatch = /SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT\s*=\s*(\d+)/.exec(
+      checkoutInternalsSrc
+    );
+    const hasSubIntervals =
+      checkoutInternalsSrc.includes('"every-30-days"') &&
+      checkoutInternalsSrc.includes('"every-60-days"') &&
+      checkoutInternalsSrc.includes('"every-90-days"');
+    if (subCats.length < 4 || !subDiscountMatch || !hasSubIntervals) {
+      fail(
+        `Editor docs hidden-key & drift guard (${checkoutInternalsPath})`,
+        `could not verify SUBSCRIBE_ELIGIBLE_CATEGORIES, SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT, and 30/60/90-day SUBSCRIBE_INTERVALS in ${checkoutInternalsPath}`
+      );
+      foundFailure = true;
+    } else {
+      const subDiscountPct = subDiscountMatch[1];
+      const subTitleRe = new RegExp(`Subscribe\\s*(?:&|&amp;)\\s*Save\\s*${subDiscountPct}%`, "i");
+      const subCadenceRe = /\b30\b[\s\S]{0,20}\b60\b[\s\S]{0,20}\b90\b[\s\S]{0,20}day/i;
+      for (const [docPath, text] of [
+        [helpHtmlPath, helpVisibleText],
+        [editingGuidePath, editingGuideSrc]
+      ]) {
+        const missingCats = subCats.filter(
+          (cat) => !new RegExp(`\\b${escapeRe(cat)}\\b`, "i").test(text)
+        );
+        if (
+          !subTitleRe.test(text) ||
+          missingCats.length > 0 ||
+          !subCadenceRe.test(text) ||
+          !text.includes("/orders.html")
+        ) {
+          fail(
+            `Editor docs hidden-key & drift guard (${checkoutInternalsPath} -> ${docPath})`,
+            `${docPath} must document Subscribe & Save ${subDiscountPct}% (${subCats.join(", ")}), 30/60/90-day cadences, and /orders.html self-service`
+          );
+          foundFailure = true;
+        }
+      }
+    }
+
+    // Persistent shopper allergen profile & PDP warning banner parity
+    // (assets/js/allergen-profile.js + admin/config.yml Allergens & exclusions).
+    const hasAllergenProfileContract =
+      allergenProfileSrc.includes("syncPdpConflicts") &&
+      allergenProfileSrc.includes("pdpAllergenBanner");
+    const allergensFieldMatch = /\bname:\s*allergens\b[\s\S]{0,120}\blabel:\s*"([^"]+)"/.exec(
+      adminConfigSrc
+    );
+    const allergensLabel = allergensFieldMatch ? allergensFieldMatch[1] : "";
+    if (!hasAllergenProfileContract || !allergensLabel) {
+      fail(
+        `Editor docs hidden-key & drift guard (${allergenProfilePath})`,
+        `could not verify syncPdpConflicts/pdpAllergenBanner in ${allergenProfilePath} and Allergens & exclusions label in ${adminConfigPath}`
+      );
+      foundFailure = true;
+    } else {
+      if (!helpBoldLabels.has(allergensLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must document <b>${allergensLabel}</b>`
+        );
+        foundFailure = true;
+      }
+      if (!editingGuideSrc.includes(allergensLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must document "${allergensLabel}"`
+        );
+        foundFailure = true;
+      }
+      const persistAllergenRe = /allergen\s+exclusions\s+persist/i;
+      const pdpBannerRe = /warning\s+banner/i;
+      for (const [docPath, text] of [
+        [helpHtmlPath, helpVisibleText],
+        [editingGuidePath, editingGuideSrc]
+      ]) {
+        if (!persistAllergenRe.test(text) || !pdpBannerRe.test(text)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${allergenProfilePath} -> ${docPath})`,
+            `${docPath} must document persistent shopper allergen exclusions and PDP warning banners`
+          );
+          foundFailure = true;
+        }
+      }
+    }
+
+    // Internal code/storage identifiers for holds, claims, subscriptions, and allergen profiles
+    // must not leak into editor-facing prose.
+    const forbiddenInternalIds = [
+      "requestedVariant",
+      "resolution_note",
+      "yallternative-gift-card",
+      "yl_allergen_profile_v1"
+    ];
+    for (const internalId of forbiddenInternalIds) {
+      const idRe = new RegExp(`\\b${escapeRe(internalId)}\\b`);
+      if (idRe.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${helpHtmlPath})`,
+          `internal identifier "${internalId}" must not be exposed in ${helpHtmlPath}`
+        );
+        foundFailure = true;
+      }
+      if (idRe.test(editorFacingGuide)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${editingGuidePath})`,
+          `internal identifier "${internalId}" must not be exposed in editor-facing prose in ${editingGuidePath}`
+        );
+        foundFailure = true;
+      }
+    }
+    if (/`allergens`/.test(editorFacingGuide)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${editingGuidePath})`,
+        `raw YAML key "\`allergens\`" must not be exposed in editor-facing prose in ${editingGuidePath}`
+      );
+      foundFailure = true;
+    }
+    if (/<code>\s*allergens\s*<\/code>|`allergens`/.test(helpWithoutComments)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${helpHtmlPath})`,
+        `raw YAML key "allergens" must not be exposed in code markup in ${helpHtmlPath}`
+      );
+      foundFailure = true;
+    }
+
     // Pickup cutoff parity: pickupCutoffHours in admin/config.yml (Upcoming pop-ups &
     // Workshops & classes) must be documented by its human label in admin/help.html and
     // docs/EDITING-GUIDE.md without leaking the raw YAML key name.
@@ -6150,6 +6409,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const stateDocPath = "workers/state/README.md";
   const stateLayerDocPath = "docs/STATE-LAYER.md";
   const analyticsDocPath = "docs/ANALYTICS.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
 
   const checkoutSrc = readRel(root, checkoutPath, { fail });
   const retentionSrc = readRel(root, retentionPath, { fail });
@@ -6168,6 +6428,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const stateDoc = readRel(root, stateDocPath, { fail });
   const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
   const analyticsDoc = readRel(root, analyticsDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
 
   if (
     checkoutSrc === null ||
@@ -6185,7 +6446,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     workersDoc === null ||
     stateDoc === null ||
     stateLayerDoc === null ||
-    analyticsDoc === null
+    analyticsDoc === null ||
+    devDoc === null
   ) {
     return;
   }
@@ -6270,11 +6532,13 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     !/\bsweepExpiredOrderAuthCodes\b/.test(cleanSteps) ||
     !/\brunWorkshopReminders\b/.test(cleanSteps) ||
     !/\bpurgePastWorkshopAttendeePii\b/.test(cleanSteps) ||
-    !dailyJobs.includes("workshop-attendees sweep")
+    !dailyJobs.includes("workshop-attendees sweep") ||
+    !allCronJobs.includes("winback") ||
+    !/\brunWinback\b/.test(cleanSteps)
   ) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
-      `could not locate sweepExpiredOrderAuthCodes, runWorkshopReminders, and workshop-attendees sweep (purgePastWorkshopAttendeePii) in scheduled() in ${checkoutPath}`
+      `could not locate sweepExpiredOrderAuthCodes, runWorkshopReminders, winback (runWinback), and workshop-attendees sweep (purgePastWorkshopAttendeePii) in scheduled() in ${checkoutPath}`
     );
     return;
   }
@@ -6367,6 +6631,40 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     ...cleanOrdersRouteSrc.matchAll(/\bexport\s+async\s+function\s+(handle[A-Za-z0-9_]+)\b/g)
   ].map((m) => m[1]);
   const liveOrderRouteCount = liveOrderHandlers.length;
+  const sendOrderLinkMatch = /\bexport\s+async\s+function\s+sendOrderLink\s*\(/.exec(
+    cleanOrdersRouteSrc
+  );
+  const sendOrderLinkParams = sendOrderLinkMatch
+    ? extractBalancedBlock(
+        cleanOrdersRouteSrc,
+        sendOrderLinkMatch.index + sendOrderLinkMatch[0].length - 1,
+        "(",
+        ")"
+      )
+    : null;
+  const sendOrderLinkOpenBrace = sendOrderLinkParams
+    ? cleanOrdersRouteSrc.indexOf(
+        "{",
+        sendOrderLinkMatch.index + sendOrderLinkMatch[0].length - 1 + sendOrderLinkParams.length
+      )
+    : -1;
+  const sendOrderLinkBody =
+    sendOrderLinkOpenBrace >= 0
+      ? extractBalancedBlock(cleanOrdersRouteSrc, sendOrderLinkOpenBrace, "{", "}")
+      : null;
+  if (
+    !sendOrderLinkBody ||
+    !/\bhasPendingRestockSignups\b/.test(sendOrderLinkBody) ||
+    !/["']bounce["']/.test(sendOrderLinkBody) ||
+    !/["']invalid["']/.test(sendOrderLinkBody) ||
+    !/\bfunction\s+switchedOff\s*\(/.test(cleanOrdersRouteSrc)
+  ) {
+    fail(
+      `Worker runtime contract parity (${ordersRoutePath} -> ${devDocPath})`,
+      `could not verify sendOrderLink() (hasPendingRestockSignups, "bounce"/"invalid" suppression) and switchedOff() gate in ${ordersRoutePath}`
+    );
+    return;
+  }
   const orderRouteCountWords = {
     1: "one",
     2: "two",
@@ -6809,6 +7107,50 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     }
   }
 
+  const devOrdersSection = extractMarkdownSection(devDoc, /^## 22\./m, /^## 23\./m);
+  if (!devOrdersSection) {
+    fail(
+      `Worker runtime contract parity (${ordersRoutePath} -> ${devDocPath})`,
+      `could not locate section "## 22." in ${devDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    const devOrdersNorm = devOrdersSection.replace(/\s+/g, " ");
+    if (/\bboth\s+routes\s+answer\s+404\b/i.test(devOrdersNorm)) {
+      fail(
+        `Worker runtime contract parity (${ordersRoutePath} -> ${devDocPath})`,
+        `stale "both routes answer 404" claim in section 22 of ${devDocPath} contradicts ${liveOrderRouteCount} exported order route handlers gated by switchedOff() in ${ordersRoutePath}`
+      );
+      foundFailure = true;
+    }
+    if (
+      !new RegExp(`\\ball\\s+${liveOrderRouteCount}\\b`).test(devOrdersNorm) ||
+      !devOrdersNorm.includes("switchedOff()")
+    ) {
+      fail(
+        `Worker runtime contract parity (${ordersRoutePath} -> ${devDocPath})`,
+        `missing "all ${liveOrderRouteCount}" / "switchedOff()" order handler count in section 22 of ${devDocPath}`
+      );
+      foundFailure = true;
+    }
+    if (/not\s+on\s+the\s+suppression\s+list/i.test(devOrdersNorm)) {
+      fail(
+        `Worker runtime contract parity (${ordersRoutePath} -> ${devDocPath})`,
+        `stale "not on the suppression list" claim in section 22 of ${devDocPath} contradicts bounce/invalid-only suppression in sendOrderLink() in ${ordersRoutePath}`
+      );
+      foundFailure = true;
+    }
+    for (const token of ["hasPendingRestockSignups", '"bounce"', '"invalid"']) {
+      if (!devOrdersNorm.includes(token)) {
+        fail(
+          `Worker runtime contract parity (${ordersRoutePath} -> ${devDocPath})`,
+          `missing sendOrderLink() contract token ${token} in section 22 of ${devDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
   // D) Cron counts, ordering, and missing jobs
   const cronWorkersSection = extractMarkdownSection(
     workersDoc,
@@ -6861,6 +7203,31 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const stateLayerWorkshopMatches = stateLayerDoc.match(/\brunWorkshopReminders\b/g) || [];
   const stateLayerWorkshopSweepMatches =
     stateLayerDoc.match(/\bpurgePastWorkshopAttendeePii\b/g) || [];
+  const stateLayerWinbackMatches = stateLayerDoc.match(/\brunWinback\b/g) || [];
+  const stateLayerNorm = stateLayerDoc.replace(/\s+/g, " ");
+  const expectedStateLayerCronSummaryRe = new RegExp(
+    `\\(${totalCronSteps}\\s+steps:\\s+${dailySweepCount}\\s+daily-gated\\s+maintenance\\s+sweeps\\s+plus\\s+${hourlyJobCount}\\s+hourly\\/cadence\\s+jobs\\)`
+  );
+  const expectedStateLayerCronRunsRe = new RegExp(
+    `runs\\s+${totalCronSteps}\\s+steps\\s*\\(${dailySweepCount}\\s+daily-gated\\s+maintenance\\s+sweeps\\s+plus\\s+${hourlyJobCount}\\s+hourly\\/cadence\\s+jobs\\)`
+  );
+  if (
+    !expectedStateLayerCronSummaryRe.test(stateLayerNorm) ||
+    !expectedStateLayerCronRunsRe.test(stateLayerNorm)
+  ) {
+    fail(
+      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+      `missing cron step counts "${totalCronSteps} steps" (${dailySweepCount} daily-gated maintenance sweeps plus ${hourlyJobCount} hourly/cadence jobs) across §4.6 and §5 of ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+  if (stateLayerWinbackMatches.length < 2) {
+    fail(
+      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+      `missing "runWinback" (winback job) across cron sections (§4.6, §5) of ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
   if (stateLayerSweepMatches.length < 3) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
@@ -7188,6 +7555,13 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
     );
     return;
   }
+  if (/["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/.test(mainCodeOnly)) {
+    fail(
+      `Project quiz and ritual parity (${mainPath} -> ${docPath})`,
+      `unexpected assets/css/quiz.css stylesheet loader in ${mainPath} (expected lazy load in ${quizBootstrapPath})`
+    );
+    return;
+  }
   if (!/<script\b[^>]*src=["']assets\/js\/quiz-data\.js(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
     fail(
       `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
@@ -7207,6 +7581,20 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
       fail(
         `Project quiz and ritual parity (${quizCssPath}, ${stylesCssPath} -> ${docPath})`,
         `stale claim "${m[0]}" in ${docPath} places quiz styles in ${stylesCssPath} instead of shop-only ${quizCssPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 6a2) Reject stale claim attributing assets/css/quiz.css lazy-loading to assets/js/main.js
+  const staleQuizCssMainRe = /assets\/css\/quiz\.css[^\n]*`?(?:assets\/js\/)?main\.js`?/i;
+  for (const line of lines) {
+    const m = staleQuizCssMainRe.exec(line);
+    if (m) {
+      fail(
+        `Project quiz and ritual parity (${quizCssPath}, ${quizBootstrapPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} attributes ${quizCssPath} lazy-loading to ${mainPath} instead of ${quizBootstrapPath}`
       );
       foundFailure = true;
       break;
@@ -7244,7 +7632,8 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
 
   // 6d) Require current contract tokens in PROJECT.md
   const requiredTokens = [
-    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${mainPath}` },
+    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${quizBootstrapPath}` },
+    { token: "assets/js/shop-quiz-bootstrap.js", source: quizBootstrapPath },
     { token: "assets/js/quiz-data.js", source: `${buildPath}, ${shopHtmlPath}` },
     { token: "RUNTIME_QUIZ_KEYS", source: buildPath }
   ];
@@ -8760,6 +9149,8 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   const shopToolsPath = "assets/js/shop-tools.js";
   const shopFiltersPath = "assets/js/shop-filters.js";
   const shopSearchEnginePath = "assets/js/shop-search-engine.js";
+  const eventsMarketAlertsPath = "assets/js/events-market-alerts.js";
+  const eventsEnginePath = "assets/js/events-engine.js";
   const globalSearchPath = "assets/js/global-search.js";
   const globalSearchTestPath = "scripts/global-search.test.js";
   const pkgPath = "package.json";
@@ -8767,6 +9158,7 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   const agentsDocPath = "AGENTS.md";
   const devDocPath = "docs/DEVELOPMENT.md";
   const testInfraDocPath = "TEST_INFRA.md";
+  const workersDocPath = "workers/README.md";
 
   const cartDrawerSrc = readRel(root, cartDrawerPath, { fail });
   const cartSrc = readRel(root, cartPath, { fail });
@@ -8774,6 +9166,8 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   const shopToolsSrc = readRel(root, shopToolsPath, { fail });
   const shopFiltersSrc = readRel(root, shopFiltersPath, { fail });
   const shopSearchEngineSrc = readRel(root, shopSearchEnginePath, { fail });
+  const eventsMarketAlertsSrc = readRel(root, eventsMarketAlertsPath, { fail });
+  const eventsEngineSrc = readRel(root, eventsEnginePath, { fail });
   const globalSearchSrc = readRel(root, globalSearchPath, { fail });
   const globalSearchTestSrc = readRel(root, globalSearchTestPath, { fail });
   const pkgRaw = readRel(root, pkgPath, { fail });
@@ -8781,6 +9175,7 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   const agentsDoc = readRel(root, agentsDocPath, { fail });
   const devDoc = readRel(root, devDocPath, { fail });
   const testInfraDoc = readRel(root, testInfraDocPath, { fail });
+  const workersDoc = readRel(root, workersDocPath, { fail });
 
   if (
     !cartDrawerSrc ||
@@ -8789,13 +9184,16 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
     !shopToolsSrc ||
     !shopFiltersSrc ||
     !shopSearchEngineSrc ||
+    !eventsMarketAlertsSrc ||
+    !eventsEngineSrc ||
     !globalSearchSrc ||
     !globalSearchTestSrc ||
     !pkgRaw ||
     !projectDoc ||
     !agentsDoc ||
     !devDoc ||
-    !testInfraDoc
+    !testInfraDoc ||
+    !workersDoc
   ) {
     return;
   }
@@ -8841,25 +9239,61 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   }
 
   // 3) Non-vacuous source contract: shop-filters.js owns buildFilters(), shop-search-engine.js owns SYNONYM_GROUPS, CATEGORY_TERMS, SPANISH_SEARCH_ALIASES
-  if (!shopFiltersSrc.includes("function buildFilters(")) {
+  const shopFiltersCode = stripJsComments(shopFiltersSrc);
+  if (!shopFiltersCode.includes("function buildFilters(")) {
     fail(
       `Frontend module and test stack parity (${shopFiltersPath})`,
       `could not extract function buildFilters( from ${shopFiltersPath}`
     );
     extractionFailed = true;
   }
+  if (
+    /\bSYNONYM_GROUPS\b/.test(shopFiltersCode) ||
+    /\bSPANISH_SEARCH_ALIASES\b/.test(shopFiltersCode)
+  ) {
+    fail(
+      `Frontend module and test stack parity (${shopFiltersPath})`,
+      `unexpected SYNONYM_GROUPS or SPANISH_SEARCH_ALIASES in ${shopFiltersPath} (expected in ${shopSearchEnginePath})`
+    );
+    extractionFailed = true;
+  }
+  const shopSearchEngineCode = stripJsComments(shopSearchEngineSrc);
   const requiredSearchEngineSymbols = [
     "SYNONYM_GROUPS",
     "CATEGORY_TERMS",
     "SPANISH_SEARCH_ALIASES"
   ];
   const missingSearchEngineSymbols = requiredSearchEngineSymbols.filter(
-    (sym) => !shopSearchEngineSrc.includes(sym)
+    (sym) => !shopSearchEngineCode.includes(sym)
   );
   if (missingSearchEngineSymbols.length > 0) {
     fail(
       `Frontend module and test stack parity (${shopSearchEnginePath})`,
       `could not extract ${missingSearchEngineSymbols.join(", ")} from ${shopSearchEnginePath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3b) Non-vacuous source contract: events-market-alerts.js owns MARKET_ALERT_CONSENT & /api/market-alerts
+  const eventsMarketAlertsCode = stripJsComments(eventsMarketAlertsSrc);
+  const eventsEngineCode = stripJsComments(eventsEngineSrc);
+  if (
+    !/\bMARKET_ALERT_CONSENT\b/.test(eventsMarketAlertsCode) ||
+    !eventsMarketAlertsCode.includes("/api/market-alerts")
+  ) {
+    fail(
+      `Frontend module and test stack parity (${eventsMarketAlertsPath})`,
+      `could not extract MARKET_ALERT_CONSENT and /api/market-alerts from ${eventsMarketAlertsPath}`
+    );
+    extractionFailed = true;
+  }
+  if (
+    /\bMARKET_ALERT_CONSENT\b/.test(eventsEngineCode) ||
+    eventsEngineCode.includes("/api/market-alerts")
+  ) {
+    fail(
+      `Frontend module and test stack parity (${eventsEnginePath})`,
+      `unexpected MARKET_ALERT_CONSENT or /api/market-alerts in ${eventsEnginePath} (expected in ${eventsMarketAlertsPath})`
     );
     extractionFailed = true;
   }
@@ -8962,8 +9396,13 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
     },
     {
       re: /The\s+index\s+is\s+English-only|"dormir"\s+and\s+"pomada"\s+both\s+return\s+0\s+rows/i,
-      source: `${globalSearchPath}, ${shopFiltersPath}`,
+      source: `${globalSearchPath}, ${shopSearchEnginePath}`,
       detail: "stale English-only search claim contradicting SPANISH_SEARCH_ALIASES"
+    },
+    {
+      re: /SPANISH_SEARCH_ALIASES[\s\S]{0,120}shop-filters\.js/i,
+      source: `${globalSearchPath}, ${shopSearchEnginePath}`,
+      detail: "stale shop-filters.js attribution for SPANISH_SEARCH_ALIASES"
     }
   ];
   for (const { re, source, detail } of projectStalePatterns) {
@@ -8980,9 +9419,9 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
     { token: "assets/js/cart-drawer.js", source: cartDrawerPath },
     { token: "assets/js/apothecary-quiz.js", source: quizPath },
     { token: "assets/js/shop-tools.js", source: shopToolsPath },
-    { token: "SPANISH_SEARCH_ALIASES", source: `${globalSearchPath}, ${shopFiltersPath}` },
+    { token: "SPANISH_SEARCH_ALIASES", source: `${globalSearchPath}, ${shopSearchEnginePath}` },
     { token: "assets/js/global-search.js", source: globalSearchPath },
-    { token: "assets/js/shop-filters.js", source: shopFiltersPath },
+    { token: "assets/js/shop-search-engine.js", source: shopSearchEnginePath },
     { token: "dormir", source: globalSearchPath },
     { token: "pomada", source: globalSearchPath }
   ];
@@ -9007,6 +9446,11 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
       re: /Every\s+other\s+browser\s+suite\s+here\s+drives\s+Puppeteer/i,
       source: "scripts/*.browser.test.js",
       detail: "stale Puppeteer-only browser suite claim"
+    },
+    {
+      re: /shop-filters\.js`?\s*\([^)\n]*query-time\s+search\s+synonyms/i,
+      source: shopSearchEnginePath,
+      detail: "stale shop-filters.js query-time search synonyms attribution"
     }
   ];
   for (const { re, source, detail } of agentsStalePatterns) {
@@ -9024,6 +9468,8 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
     { token: "assets/js/apothecary-quiz.js", source: quizPath },
     { token: "assets/js/cart-drawer.js", source: cartDrawerPath },
     { token: "assets/js/shop-filters.js", source: shopFiltersPath },
+    { token: "assets/js/shop-search-engine.js", source: shopSearchEnginePath },
+    { token: "SYNONYM_GROUPS", source: shopSearchEnginePath },
     { token: "puppeteer-core", source: pkgPath }
   ];
   for (const { token, source } of agentsRequiredTokens) {
@@ -9137,9 +9583,30 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
     }
   }
 
+  // --- Doc 5: workers/README.md (events-market-alerts.js / MARKET_ALERT_CONSENT) ---
+  const workersMarketAlertStaleRe =
+    /fetch\s+upgrade\s+in\s+`?assets\/js\/events-engine\.js`?|assets\/js\/events-engine\.js`?'?s?\s+`?MARKET_ALERT_CONSENT`?/i;
+  const staleWorkersMarketMatch = workersMarketAlertStaleRe.exec(workersDoc);
+  if (staleWorkersMarketMatch) {
+    fail(
+      `Frontend module and test stack parity (${eventsMarketAlertsPath} -> ${workersDocPath})`,
+      `stale events-engine.js market-alerts attribution ("${staleWorkersMarketMatch[0]}") in ${workersDocPath} contradicts ${eventsMarketAlertsPath}`
+    );
+    hadFailure = true;
+  }
+  for (const token of [eventsMarketAlertsPath, "MARKET_ALERT_CONSENT"]) {
+    if (!workersDoc.includes(token)) {
+      fail(
+        `Frontend module and test stack parity (${eventsMarketAlertsPath} -> ${workersDocPath})`,
+        `missing required token "${token}" in ${workersDocPath} (live contract in ${eventsMarketAlertsPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
   if (!hadFailure) {
     ok(
-      `Frontend module and test stack parity: ${projectDocPath}, ${agentsDocPath}, ${devDocPath}, and ${testInfraDocPath} match split frontend modules (${cartDrawerPath}, ${quizPath}, ${shopToolsPath}, ${shopFiltersPath}), SPANISH_SEARCH_ALIASES in ${globalSearchPath}, ${playwrightSuites.length} Playwright (${multiEngineSuites.length} multi-engine) browser suites, and puppeteer-core in ${pkgPath}`
+      `Frontend module and test stack parity: ${projectDocPath}, ${agentsDocPath}, ${devDocPath}, ${testInfraDocPath}, and ${workersDocPath} match split frontend modules (${cartDrawerPath}, ${quizPath}, ${shopToolsPath}, ${shopFiltersPath}, ${shopSearchEnginePath}, ${eventsMarketAlertsPath}), SPANISH_SEARCH_ALIASES in ${globalSearchPath}, ${playwrightSuites.length} Playwright (${multiEngineSuites.length} multi-engine) browser suites, and puppeteer-core in ${pkgPath}`
     );
   }
 }
@@ -9766,10 +10233,12 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
   const textLayoutCheckPath = "scripts/text-layout-check.js";
   const textLayoutNarrowPath = "scripts/text-layout-narrow.browser.test.js";
   const textLayoutWidePath = "scripts/text-layout-wide.browser.test.js";
+  const siteMetadataPath = "scripts/lib/site-metadata.js";
   const pkgPath = "package.json";
   const agentsDocPath = "AGENTS.md";
   const testInfraDocPath = "TEST_INFRA.md";
   const devDocPath = "docs/DEVELOPMENT.md";
+  const projectDocPath = "PROJECT.md";
 
   const runUnitSrc = readRel(root, runUnitPath, { fail });
   const runIntegSrc = readRel(root, runIntegPath, { fail });
@@ -9780,10 +10249,12 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
   const textLayoutCheckSrc = readRel(root, textLayoutCheckPath, { fail });
   const textLayoutNarrowSrc = readRel(root, textLayoutNarrowPath, { fail });
   const textLayoutWideSrc = readRel(root, textLayoutWidePath, { fail });
+  const siteMetadataSrc = readRel(root, siteMetadataPath, { fail });
   const pkgRaw = readRel(root, pkgPath, { fail });
   const agentsDoc = readRel(root, agentsDocPath, { fail });
   const testInfraDoc = readRel(root, testInfraDocPath, { fail });
   const devDoc = readRel(root, devDocPath, { fail });
+  const projectDoc = readRel(root, projectDocPath, { fail });
 
   if (
     runUnitSrc === null ||
@@ -9795,10 +10266,12 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
     textLayoutCheckSrc === null ||
     textLayoutNarrowSrc === null ||
     textLayoutWideSrc === null ||
+    siteMetadataSrc === null ||
     pkgRaw === null ||
     agentsDoc === null ||
     testInfraDoc === null ||
-    devDoc === null
+    devDoc === null ||
+    projectDoc === null
   ) {
     return;
   }
@@ -9885,6 +10358,49 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
     );
     extractionFailed = true;
   }
+  const cleanSiteMetadataSrc = stripJsComments(siteMetadataSrc);
+  const topPagesMatch = /\bconst\s+TOP_PAGES\s*=\s*(?:Object\.freeze\s*\(\s*)?\[/.exec(
+    cleanSiteMetadataSrc
+  );
+  const topPagesBlock = topPagesMatch
+    ? extractBalancedBlock(
+        cleanSiteMetadataSrc,
+        topPagesMatch.index + topPagesMatch[0].length - 1,
+        "[",
+        "]"
+      )
+    : null;
+  const topPages = topPagesBlock
+    ? [...topPagesBlock.matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+    : [];
+  if (topPages.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${siteMetadataPath})`,
+      `could not extract non-empty TOP_PAGES array from ${siteMetadataPath}`
+    );
+    extractionFailed = true;
+  }
+  const cleanTextLayoutCheckSrc = stripJsComments(textLayoutCheckSrc);
+  const defaultViewportsMatch = /\bconst\s+DEFAULT_VIEWPORTS\s*=\s*\[([^\]]+)\]/.exec(
+    cleanTextLayoutCheckSrc
+  );
+  const defaultViewports = defaultViewportsMatch
+    ? defaultViewportsMatch[1]
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    : [];
+  const productPagesSliceMatch = /\.slice\(\s*0\s*,\s*(\d+)\s*\)/.exec(cleanTextLayoutCheckSrc);
+  const productPageCount = productPagesSliceMatch ? Number(productPagesSliceMatch[1]) : 0;
+  if (defaultViewports.length === 0 || productPageCount === 0) {
+    fail(
+      `Test and CI runner docs parity (${textLayoutCheckPath})`,
+      `could not extract DEFAULT_VIEWPORTS (${defaultViewports.length}) and productPages() slice count (${productPageCount}) from ${textLayoutCheckPath}`
+    );
+    extractionFailed = true;
+  }
+  const expectedSweepPages = topPages.length + productPageCount;
+  const expectedSweepRenders = expectedSweepPages * defaultViewports.length;
 
   // 2) Non-vacuous extraction: FIXED_GATES & HEAVY_FIRST in scripts/run-unit-tests.js
   const cleanRunUnitSrc = stripJsComments(runUnitSrc);
@@ -10051,6 +10567,29 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
       );
       hadFailure = true;
     }
+  }
+  const projectPageCountMatch = /\b(\d+)\s+built\s+static\s+HTML\s+pages\b/.exec(projectDoc);
+  const documentedProjectPages = projectPageCountMatch ? Number(projectPageCountMatch[1]) : null;
+  if (documentedProjectPages !== topPages.length) {
+    fail(
+      `Test and CI runner docs parity (${siteMetadataPath} -> ${projectDocPath})`,
+      `static HTML page count mismatch in ${projectDocPath}: found "${projectPageCountMatch ? projectPageCountMatch[0] : "missing"}" but TOP_PAGES in ${siteMetadataPath} has ${topPages.length} pages`
+    );
+    hadFailure = true;
+  }
+  const sweepCountMatch = /\b(\d+)\s+pages\s*x\s*(\d+)\s+viewports\b/.exec(testInfraDoc);
+  const documentedSweepPages = sweepCountMatch ? Number(sweepCountMatch[1]) : null;
+  const documentedSweepViewports = sweepCountMatch ? Number(sweepCountMatch[2]) : null;
+  if (
+    documentedSweepPages !== expectedSweepPages ||
+    documentedSweepViewports !== defaultViewports.length ||
+    !testInfraDoc.includes(`${expectedSweepRenders} renders`)
+  ) {
+    fail(
+      `Test and CI runner docs parity (${siteMetadataPath}, ${textLayoutCheckPath} -> ${testInfraDocPath})`,
+      `text-layout sweep count mismatch in ${testInfraDocPath}: found "${sweepCountMatch ? sweepCountMatch[0] : "missing"}" but live buildPages() runs ${expectedSweepPages} pages x ${defaultViewports.length} viewports (${expectedSweepRenders} renders)`
+    );
+    hadFailure = true;
   }
 
   // --- Invariant 2: FIXED_GATES & HEAVY_FIRST in TEST_INFRA.md ---
@@ -10259,11 +10798,14 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
 function checkGuidesContractParity(root, { ok, fail }) {
   const analyticsDocPath = "docs/ANALYTICS.md";
   const devDocPath = "docs/DEVELOPMENT.md";
+  const setupDocPath = "docs/SETUP-GUIDE.md";
   const editingDocPath = "docs/EDITING-GUIDE.md";
   const adminConfigPath = "admin/config.yml";
   const siteWorkerPath = "site-worker/index.js";
   const analyticsProxyPath = "scripts/lib/analytics-proxy.js";
   const workerAnalyticsPath = "workers/routes/analytics.js";
+  const checkoutPath = "workers/checkout.js";
+  const checkoutDiscountsPath = "workers/routes/checkout-discounts.js";
   const pkgPath = "package.json";
   const indexHtmlPath = "index.html";
   const mainJsPath = "assets/js/main.js";
@@ -10274,11 +10816,14 @@ function checkGuidesContractParity(root, { ok, fail }) {
 
   const analyticsDoc = readRel(root, analyticsDocPath, { fail });
   const devDoc = readRel(root, devDocPath, { fail });
+  const setupDoc = readRel(root, setupDocPath, { fail });
   const editingDoc = readRel(root, editingDocPath, { fail });
   const adminConfigSrc = readRel(root, adminConfigPath, { fail });
   const siteWorkerSrc = readRel(root, siteWorkerPath, { fail });
   const analyticsProxySrc = readRel(root, analyticsProxyPath, { fail });
   const workerAnalyticsSrc = readRel(root, workerAnalyticsPath, { fail });
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  const checkoutDiscountsSrc = readRel(root, checkoutDiscountsPath, { fail });
   const pkgRaw = readRel(root, pkgPath, { fail });
   const indexHtmlSrc = readRel(root, indexHtmlPath, { fail });
   const mainJsSrc = readRel(root, mainJsPath, { fail });
@@ -10290,11 +10835,14 @@ function checkGuidesContractParity(root, { ok, fail }) {
   if (
     analyticsDoc === null ||
     devDoc === null ||
+    setupDoc === null ||
     editingDoc === null ||
     adminConfigSrc === null ||
     siteWorkerSrc === null ||
     analyticsProxySrc === null ||
     workerAnalyticsSrc === null ||
+    checkoutSrc === null ||
+    checkoutDiscountsSrc === null ||
     pkgRaw === null ||
     indexHtmlSrc === null ||
     mainJsSrc === null ||
@@ -10442,6 +10990,34 @@ function checkGuidesContractParity(root, { ok, fail }) {
     fail(
       `Guides contract parity (${mainJsPath}, ${productCardGridJsPath} -> ${devDocPath})`,
       `could not extract addToCartHTML() from ${mainJsPath} and cardHTML() from ${productCardGridJsPath}`
+    );
+    extractionFailed = true;
+  }
+  if (/\bfunction\s+cardHTML\s*\(/.test(mainJsCode)) {
+    fail(
+      `Guides contract parity (${mainJsPath}, ${productCardGridJsPath} -> ${devDocPath})`,
+      `unexpected function cardHTML() in ${mainJsPath} (expected in ${productCardGridJsPath})`
+    );
+    extractionFailed = true;
+  }
+
+  // 6b) Non-vacuous extraction: workers/checkout.js never sets allow_promotion_codes; checkout-discounts.js enforces enablePromoCodes
+  const cleanCheckoutCode = stripJsComments(checkoutSrc);
+  if (/\ballow_promotion_codes\b/.test(cleanCheckoutCode)) {
+    fail(
+      `Guides contract parity (${checkoutPath} -> ${devDocPath}, ${setupDocPath}, ${editingDocPath})`,
+      `unexpected "allow_promotion_codes" found in ${checkoutPath}; update guides and parity check if Stripe hosted promo codes were intentionally re-enabled`
+    );
+    extractionFailed = true;
+  }
+  const cleanCheckoutDiscountsCode = stripJsComments(checkoutDiscountsSrc);
+  if (
+    !/\benablePromoCodes\b/.test(cleanCheckoutDiscountsCode) ||
+    !/refuse\(\s*["']disabled["']/.test(cleanCheckoutDiscountsCode)
+  ) {
+    fail(
+      `Guides contract parity (${checkoutDiscountsPath} -> ${devDocPath}, ${setupDocPath}, ${editingDocPath})`,
+      `could not extract enablePromoCodes disabled-switch refusal in ${checkoutDiscountsPath}`
     );
     extractionFailed = true;
   }
@@ -10619,17 +11195,64 @@ function checkGuidesContractParity(root, { ok, fail }) {
     hadFailure = true;
   }
 
-  // --- Contract 6: docs/DEVELOPMENT.md no product-card Etsy listing links ---
+  // --- Contract 6: docs/DEVELOPMENT.md no product-card Etsy listing links & cardHTML() module attribution ---
+  const devDocNorm = devDoc.replace(/\s+/g, " ");
   if (!cardsRenderEtsyLink) {
-    const devDocNorm = devDoc.replace(/\s+/g, " ");
     const staleEtsyLinkMatch =
       /or\s+view\s+the\s+listing\s+on\s+Etsy(?:\s*↗)?|direct\s+listing\s+link\s+on\s+every\s+product/i.exec(
         devDocNorm
       );
     if (staleEtsyLinkMatch) {
       fail(
-        `Guides contract parity (${mainJsPath} -> ${devDocPath})`,
-        `stale product-card Etsy link claim "${staleEtsyLinkMatch[0]}" in ${devDocPath} contradicts addToCartHTML()/cardHTML() in ${mainJsPath}`
+        `Guides contract parity (${mainJsPath}, ${productCardGridJsPath} -> ${devDocPath})`,
+        `stale product-card Etsy link claim "${staleEtsyLinkMatch[0]}" in ${devDocPath} contradicts addToCartHTML() in ${mainJsPath} and cardHTML() in ${productCardGridJsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+  const staleCardHtmlMainMatch = /`?cardHTML\(\)`?\s+in\s+`?(?:assets\/js\/)?main\.js`?/i.exec(
+    devDocNorm
+  );
+  if (staleCardHtmlMainMatch) {
+    fail(
+      `Guides contract parity (${productCardGridJsPath} -> ${devDocPath})`,
+      `stale cardHTML() attribution "${staleCardHtmlMainMatch[0]}" in ${devDocPath} contradicts ${productCardGridJsPath}`
+    );
+    hadFailure = true;
+  }
+  if (!devDoc.includes(productCardGridJsPath)) {
+    fail(
+      `Guides contract parity (${productCardGridJsPath} -> ${devDocPath})`,
+      `missing "${productCardGridJsPath}" attribution for cardHTML() in ${devDocPath}`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 6b: No allow_promotion_codes or Stripe hosted promo field claims across guides ---
+  const staleHostedPromoRe =
+    /\ballow_promotion_codes\b|Stripe(?:'|’)?s\s+own\s+code\s+field[^\n.]*(?:still\s+works|keeps?\s+working|is\s+off\s+for\s+that\s+checkout)/i;
+  for (const [guidePath, guideContent] of [
+    [devDocPath, devDoc],
+    [setupDocPath, setupDoc],
+    [editingDocPath, editingDoc]
+  ]) {
+    const stalePromoMatch = staleHostedPromoRe.exec(guideContent.replace(/\s+/g, " "));
+    if (stalePromoMatch) {
+      fail(
+        `Guides contract parity (${checkoutPath}, ${checkoutDiscountsPath} -> ${guidePath})`,
+        `stale Stripe hosted promo field claim "${stalePromoMatch[0]}" in ${guidePath} contradicts ${checkoutPath} (no allow_promotion_codes) and ${checkoutDiscountsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+  for (const [guidePath, guideContent] of [
+    [devDocPath, devDoc],
+    [setupDocPath, setupDoc]
+  ]) {
+    if (!guideContent.includes(checkoutDiscountsPath)) {
+      fail(
+        `Guides contract parity (${checkoutDiscountsPath} -> ${guidePath})`,
+        `missing "${checkoutDiscountsPath}" promo validation reference in ${guidePath}`
       );
       hadFailure = true;
     }
@@ -11216,6 +11839,7 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
 function checkStateAndWranglerConfigParity(root, { ok, fail }) {
   const analyticsSendsPath = "workers/state/analytics-sends.js";
   const stripeWebhookPath = "workers/routes/stripe-webhook.js";
+  const orderStatusRoutePath = "workers/routes/order-status.js";
   const deployWorkflowPath = ".github/workflows/deploy.yml";
   const rootWranglerPath = "wrangler.toml";
   const workersWranglerPath = "workers/wrangler.toml";
@@ -11226,6 +11850,7 @@ function checkStateAndWranglerConfigParity(root, { ok, fail }) {
 
   const analyticsSendsSrc = readRel(root, analyticsSendsPath, { fail });
   const stripeWebhookSrc = readRel(root, stripeWebhookPath, { fail });
+  const orderStatusRouteSrc = readRel(root, orderStatusRoutePath, { fail });
   const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
   const rootWranglerSrc = readRel(root, rootWranglerPath, { fail });
   const workersWranglerSrc = readRel(root, workersWranglerPath, { fail });
@@ -11237,6 +11862,7 @@ function checkStateAndWranglerConfigParity(root, { ok, fail }) {
   if (
     analyticsSendsSrc === null ||
     stripeWebhookSrc === null ||
+    orderStatusRouteSrc === null ||
     deployWorkflowSrc === null ||
     rootWranglerSrc === null ||
     workersWranglerSrc === null ||
@@ -11295,6 +11921,17 @@ function checkStateAndWranglerConfigParity(root, { ok, fail }) {
     fail(
       `State README & Wrangler config parity (${deployWorkflowPath})`,
       `could not extract storefront and workers/ wrangler-action deploy steps from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous extraction: STATE_DB references in workers/routes/order-status.js
+  const cleanOrderStatusSrc = stripJsComments(orderStatusRouteSrc);
+  const orderStatusStateDbRefs = (cleanOrderStatusSrc.match(/\bSTATE_DB\b/g) || []).length;
+  if (orderStatusStateDbRefs === 0) {
+    fail(
+      `State README & Wrangler config parity (${orderStatusRoutePath} -> ${workersWranglerPath})`,
+      `could not extract STATE_DB references from ${orderStatusRoutePath}`
     );
     extractionFailed = true;
   }
@@ -11405,6 +12042,17 @@ function checkStateAndWranglerConfigParity(root, { ok, fail }) {
     fail(
       `State README & Wrangler config parity (${workersWranglerPath})`,
       `broken "comment #4" reference in ${workersWranglerPath}`
+    );
+    hadFailure = true;
+  }
+  const staleOrderStatusStateDbMatch =
+    /order-status(?:\/balance)?\s+routes?\s+do\s+not\s+use\s+(?:it|STATE_DB)/i.exec(
+      workersWranglerSrc.replace(/\s+/g, " ")
+    );
+  if (staleOrderStatusStateDbMatch) {
+    fail(
+      `State README & Wrangler config parity (${orderStatusRoutePath} -> ${workersWranglerPath})`,
+      `stale comment "${staleOrderStatusStateDbMatch[0]}" in ${workersWranglerPath} contradicts ${orderStatusStateDbRefs} STATE_DB references in ${orderStatusRoutePath}`
     );
     hadFailure = true;
   }
