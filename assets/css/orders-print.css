@@ -17,7 +17,11 @@
   .orders-referral,
   .orders-email-prefs,
   .orders-actions,
-  .orders-reorder-note {
+  .orders-reorder-note,
+  .orders-item-review-wrap,
+  .orders-item-review-link,
+  .orders-toolbar,
+  .orders-pagination {
     display: none !important;
   }
 

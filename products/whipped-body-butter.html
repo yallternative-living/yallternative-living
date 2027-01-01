@@ -306,14 +306,14 @@
         <h2 class="pdp-section-title">Ingredients</h2>
         <p class="muted pdp-ingredients-lead"><small>Listed in descending order of predominance, the way they appear on the label.</small></p>
         <ul class="pdp-ingredients-list">
-          <li>Shea Butter</li>
-          <li>Mango Butter</li>
-          <li>Coconut Oil</li>
-          <li>Sweet Almond Oil</li>
-          <li>Cornstarch</li>
-          <li>Optiphen (Preservative)</li>
-          <li>Citrus Peach Fragrance</li>
-          <li>Mica (Color)</li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Shea Butter</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Shea Butter">What it is</summary><p class="ing-glossary-note">Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Mango Butter</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Mango Butter">What it is</summary><p class="ing-glossary-note">Firm, silky seed butter that melts slowly on contact for cushiony texture.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Coconut Oil</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Coconut Oil">What it is</summary><p class="ing-glossary-note">Solid-at-room-temp plant oil that melts on contact and provides rich slip.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Sweet Almond Oil</span><span class="ing-badge ing-badge--allergen" data-allergen="tree-nuts">Tree Nut</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Sweet Almond Oil">What it is</summary><p class="ing-glossary-note">Light, fast-gliding nut oil used as a nourishing base for salves, balms, and scrubs.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Cornstarch</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Cornstarch">What it is</summary><p class="ing-glossary-note">Plant-derived starch that absorbs moisture and softens skin feel in deodorants and balms.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Optiphen (Preservative)</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Optiphen (Preservative)">What it is</summary><p class="ing-glossary-note">Paraben- and formaldehyde-free preservative keeping water-based formulas fresh.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Citrus Peach Fragrance</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Citrus Peach Fragrance">What it is</summary><p class="ing-glossary-note">Bright, fruity fragrance oil blend formulated for skin-contact products.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Mica (Color)</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Mica (Color)">What it is</summary><p class="ing-glossary-note">Naturally occurring mineral pigment ground finely to add shimmer and soft tint.</p></details></li>
         </ul>
       </div>
       <div class="pdp-accordions-group" role="group" aria-label="Product usage, care, and safety guidelines">
@@ -432,6 +432,23 @@
           </div>
         </form>
       </div>
+    </section>
+    <section class="pdp-qa" id="pdpQa" data-product-id="whipped-body-butter" aria-labelledby="pdpQaHeading">
+      <div class="pdp-qa-head">
+        <h2 id="pdpQaHeading">Questions &amp; Answers</h2>
+        <button type="button" class="btn btn-outline btn-sm" id="pdpQaToggleBtn" aria-expanded="false" aria-controls="pdpQaForm">Ask a Question</button>
+      </div>
+      <ul class="pdp-qa-list" id="pdpQaList">
+      </ul>
+      <form class="pdp-qa-form" id="pdpQaForm" data-turnstile-action="product_question" hidden>
+        <div class="field"><label for="qa_name">Your name</label><input type="text" id="qa_name" name="askerName" required maxlength="80" autocomplete="name"></div>
+        <div class="field"><label for="qa_email">Email <small class="muted">(optional, never published — get notified when answered)</small></label><input type="email" id="qa_email" name="askerEmail" autocomplete="email"></div>
+        <div class="field"><label for="qa_question">Your question</label><textarea id="qa_question" name="question" rows="3" required minlength="10" maxlength="800" placeholder="Ask about scent, texture, or ingredients..."></textarea></div>
+        <div class="form-hp" aria-hidden="true" inert><label for="qa_website">Leave blank</label><input type="text" id="qa_website" name="qa_website" tabindex="-1" autocomplete="off"></div>
+        <div class="yl-turnstile-slot"></div>
+        <button type="submit" class="btn btn-primary btn-sm">Submit question</button>
+        <p class="muted" id="pdpQaStatus" role="status" aria-live="polite" hidden></p>
+      </form>
     </section>
     <section class="pdp-related section-tight" aria-labelledby="pdpRelatedHeading">
       <div class="section-head">

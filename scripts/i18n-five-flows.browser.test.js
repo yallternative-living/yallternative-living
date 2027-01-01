@@ -16,6 +16,7 @@
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const { waitForAnimationFrames, waitForFontsReady } = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const CAPTURE = process.env.CAPTURE_SCREENSHOTS === "1";
@@ -33,8 +34,6 @@ function check(desc, ok, extra = "") {
   }
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function waitForSpanish(page) {
   await page.waitForFunction(
     () =>
@@ -43,7 +42,8 @@ async function waitForSpanish(page) {
       window.YL_T("promo.bannerSaved", null, "") !== "",
     { timeout: 10000 }
   );
-  await sleep(150);
+  await waitForFontsReady(page);
+  await waitForAnimationFrames(page, 3);
 }
 
 async function switchLang(page, lang) {
@@ -57,7 +57,8 @@ async function switchLang(page, lang) {
     { timeout: 10000 },
     lang
   );
-  await sleep(250);
+  await waitForFontsReady(page);
+  await waitForAnimationFrames(page, 3);
 }
 
 async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
@@ -153,7 +154,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         if (btn) btn.click();
         else if (window.YL_CART && window.YL_CART.open) window.YL_CART.open();
       });
-      await sleep(300);
+      await waitForAnimationFrames(page, 4);
       const stagedDetail = await page.evaluate(
         () => document.querySelector("#yl-cart-drawer")?.textContent || ""
       );
@@ -176,7 +177,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
 
       // Scroll down to trigger mobile sticky bar
       await page.evaluate(() => window.scrollTo(0, 900));
-      await sleep(350);
+      await waitForAnimationFrames(page, 4);
 
       const stickyEs = await page.evaluate(() => {
         const el = document.querySelector(".pdp-sticky-variant-trigger-text");
@@ -301,7 +302,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
             const sec = document.querySelector("#pdpBundlesSection");
             if (sec) sec.scrollIntoView({ block: "start" });
           });
-          await sleep(250);
+          await waitForAnimationFrames(page, 3);
           await page.screenshot({ path: "/tmp/es-flow3-pdp-bundles-390.png" });
         }
         await switchLang(page, "en");
@@ -344,7 +345,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         if (btns[0]) btns[0].click();
         if (btns[1]) btns[1].click();
       });
-      await sleep(250);
+      await waitForAnimationFrames(page, 3);
 
       const trayEs = await page.evaluate(() => {
         const bar = document.querySelector("#ylCompareBar");
@@ -379,7 +380,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
 
       // Open compare modal
       await page.evaluate(() => document.querySelector(".yl-compare-open-btn")?.click());
-      await sleep(300);
+      await waitForAnimationFrames(page, 4);
 
       const modalEs = await page.evaluate(() => {
         const m = document.querySelector("#ylCompareModal");
@@ -444,7 +445,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
 
       // Close modal before Flow 5
       await page.evaluate(() => document.querySelector(".yl-compare-close-btn")?.click());
-      await sleep(200);
+      await waitForAnimationFrames(page, 3);
 
       // ---------------------------------------------------------------------
       // Flow 5: Custom box builder progress slots, summary, aria-labels & alert
@@ -457,7 +458,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       await page
         .waitForSelector("#custom-box-section .custom-box-slot", { timeout: 5000 })
         .catch(() => {});
-      await sleep(300);
+      await waitForAnimationFrames(page, 4);
 
       const boxInitial = await page.evaluate(() => {
         const sec = document.querySelector("#custom-box-section");
@@ -513,7 +514,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
           hasVariantItem: radios.length > 0
         };
       });
-      await sleep(250);
+      await waitForAnimationFrames(page, 3);
 
       const boxSelected = await page.evaluate(() => {
         const sum =
@@ -530,7 +531,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
 
       if (picked.hasVariantItem) {
         await page.evaluate(() => document.querySelector("#customBoxAdd")?.click());
-        await sleep(250);
+        await waitForAnimationFrames(page, 3);
         const boxErrEs = await page.evaluate(() => {
           const el = document.querySelector("#custom-box-section [role='alert']");
           return el && !el.hidden ? el.textContent.trim() : "";
@@ -679,7 +680,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         const openGiftBtn = document.querySelector("#openGiftCardModalBtn, [data-open-gift-card]");
         if (openGiftBtn) openGiftBtn.click();
       });
-      await sleep(250);
+      await waitForAnimationFrames(page, 3);
       const shopEs = await page.evaluate(() => {
         const callout = document.querySelector("#shopLoyaltyCallout");
         const giftTabs = document.querySelector("#giftCardModal .gift-modal-tabs");
@@ -730,7 +731,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         if (btn) btn.click();
         else if (window.YL_CART && window.YL_CART.open) window.YL_CART.open();
       });
-      await sleep(350);
+      await waitForAnimationFrames(page, 4);
       const editBoxEs = await page.evaluate(
         () =>
           document.querySelector("#yl-cart-drawer .yl-cart-edit-box-btn")?.textContent?.trim() || ""
@@ -798,10 +799,10 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       );
       if (CAPTURE) {
         await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
-        await sleep(200);
+        await waitForAnimationFrames(page, 3);
         await page.screenshot({ path: "/tmp/es-flow6-events-1280.png" });
         await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
-        await sleep(200);
+        await waitForAnimationFrames(page, 3);
       }
       await switchLang(page, "en");
       const eventsEnSlides = await page.evaluate(() =>
@@ -1065,7 +1066,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       await page.evaluate(() => {
         document.querySelector("#open-apothecary-quiz-btn")?.click();
       });
-      await sleep(300);
+      await waitForAnimationFrames(page, 4);
       await page.evaluate(() => {
         const step4 = document.querySelector("#quiz-step-4");
         if (step4) {
@@ -1074,7 +1075,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
           });
         }
       });
-      await sleep(200);
+      await waitForAnimationFrames(page, 3);
       const quizStep4Es = await page.evaluate(() => ({
         modalHeading: document.querySelector("#apothecaryModalHeading")?.textContent?.trim() || "",
         step4Heading: document.querySelector("#quiz-step-4-heading")?.textContent?.trim() || "",
@@ -1165,7 +1166,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
           el.textContent.trim()
         ),
         ingredients: [...document.querySelectorAll(".pdp-ingredients-list li")].map((el) =>
-          el.textContent.trim()
+          (el.querySelector(".ing-name") || el).textContent.trim()
         )
       }));
       check(
@@ -1194,17 +1195,20 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         await page.evaluate(() => {
           document.querySelector(".pdp-scent-profile")?.scrollIntoView({ block: "start" });
         });
-        await sleep(250);
+        await waitForAnimationFrames(page, 3);
         await page.screenshot({ path: "/tmp/es-flow7-sleep-salve-1280.png" });
       }
 
       await switchLang(page, "en");
-      const sleepSalveEn = await page.evaluate(() => ({
-        notes: [...document.querySelectorAll(".scent-notes-grid .note-desc")].map((el) =>
-          el.textContent.trim()
-        ),
-        firstIng: document.querySelector(".pdp-ingredients-list li")?.textContent?.trim() || ""
-      }));
+      const sleepSalveEn = await page.evaluate(() => {
+        const firstLi = document.querySelector(".pdp-ingredients-list li");
+        return {
+          notes: [...document.querySelectorAll(".scent-notes-grid .note-desc")].map((el) =>
+            el.textContent.trim()
+          ),
+          firstIng: (firstLi?.querySelector(".ing-name") || firstLi)?.textContent?.trim() || ""
+        };
+      });
       check(
         "7k: sleep-salve scent notes and ingredients restore cleanly to English",
         JSON.stringify(sleepSalveEn.notes) ===

@@ -840,7 +840,6 @@
   "footer.tagline": "Handmade self-care for the black sheep & bold hearts. Mixed, poured, and stirred in small batches.",
   "footer.terms": "Terms of Service",
   "footer.tiktok": "TikTok (opens in new tab)",
-  "form.badEmail": "Please enter a valid email address.",
   "form.emailInstead": "That didn't go through. Please email us instead:",
   "form.messageFailed": "Could not send your message right now. Please email us directly at",
   "form.reviewFailed": "Could not send your review right now. Please email it directly to",
