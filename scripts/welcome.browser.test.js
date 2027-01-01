@@ -530,6 +530,219 @@ async function run() {
       );
       await page.close();
     }
+
+    {
+      /* 8. Storefront announcement CTA, floating teaser pill, lazy modal, submission, dismissal, focus, and axe wcag22aa */
+      const axeSrc = fs.readFileSync(require.resolve("axe-core"), "utf8");
+      const openStorefrontPage = async (pagePath, opts = {}) => {
+        const ctx = await browser.createBrowserContext();
+        const page = await ctx.newPage();
+        const closePage = page.close.bind(page);
+        page.close = async () => {
+          await closePage();
+          await ctx.close();
+        };
+        if (opts.mobile) {
+          await applyPuppeteerMobileViewport(page, "iphone");
+        } else {
+          await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+        }
+        const signupCalls = [];
+        await page.setRequestInterception(true);
+        page.on("request", (req) => {
+          const url = req.url();
+          if (url === base + "/sw.js") {
+            return req.abort("blockedbyclient").catch(() => {});
+          }
+          if (url.includes("/api/newsletter-signup")) {
+            let body;
+            try {
+              body = JSON.parse(req.postData() || "{}");
+            } catch {
+              body = {};
+            }
+            signupCalls.push(body);
+            return req
+              .respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  ok: true,
+                  message: "You're on the list, y'all! Keep an eye on your inbox."
+                })
+              })
+              .catch(() => {});
+          }
+          return req.continue().catch(() => {});
+        });
+        await page.goto(base + pagePath, { waitUntil: "networkidle2", timeout: 45000 });
+        return { page, signupCalls };
+      };
+
+      // 8a. Index page: zero modal assets on initial load, triggers visible, lazy-load on click, keyboard trap + Escape focus restore, axe wcag22aa dark & light
+      {
+        const { page, signupCalls } = await openStorefrontPage("/index.html");
+        const initial = await page.evaluate(() => ({
+          hasPill: !!document.getElementById("yl-welcome-pill"),
+          hasAnnBtn: !!document.querySelector('[data-welcome-trigger="announcement"]'),
+          hasModal: !!document.getElementById("yl-welcome-modal"),
+          hasFooterSignup: !!document.getElementById("footerSignup"),
+          modalResources: performance
+            .getEntriesByType("resource")
+            .map((e) => e.name)
+            .filter((n) => n.includes("welcome-modal."))
+        }));
+        check(
+          "index.html renders announcement trigger, floating pill, and #footerSignup with zero modal DOM on initial load",
+          initial.hasPill && initial.hasAnnBtn && !initial.hasModal && initial.hasFooterSignup,
+          JSON.stringify(initial)
+        );
+        check(
+          "index.html downloads zero welcome-modal.js or welcome-modal.css before trigger click",
+          initial.modalResources.length === 0,
+          initial.modalResources.join(", ")
+        );
+
+        // Open via floating pill trigger
+        await page.click('[data-welcome-trigger="pill"]');
+        await page.waitForSelector("dialog#yl-welcome-modal[open]", { timeout: 5000 });
+        const afterOpen = await page.evaluate(() => ({
+          activeId: document.activeElement ? document.activeElement.id : "",
+          title: document.getElementById("yl-welcome-modal-title")?.textContent?.trim() || "",
+          modalResources: performance
+            .getEntriesByType("resource")
+            .map((e) => e.name)
+            .filter((n) => n.includes("welcome-modal."))
+        }));
+        check(
+          "clicking teaser pill lazy-loads welcome-modal.js + welcome-modal.css and focuses email input",
+          afterOpen.modalResources.some((u) => u.includes("welcome-modal.js")) &&
+            afterOpen.modalResources.some((u) => u.includes("welcome-modal.css")) &&
+            afterOpen.activeId === "yl-welcome-email" &&
+            afterOpen.title.includes("10% Off"),
+          JSON.stringify(afterOpen)
+        );
+
+        // Axe wcag22aa in dark and light themes with modal open
+        await page.addScriptTag({ content: axeSrc });
+        for (const theme of ["dark", "light"]) {
+          await page.evaluate((t) => {
+            document.documentElement.setAttribute("data-theme", t);
+          }, theme);
+          const violations = await page.evaluate(async () => {
+            const res = await window.axe.run(document.getElementById("yl-welcome-modal"), {
+              runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] }
+            });
+            return res.violations.map((v) => `${v.id}: ${v.help}`);
+          });
+          check(
+            `open welcome modal passes axe wcag22aa in ${theme} theme`,
+            violations.length === 0,
+            violations.join("; ")
+          );
+        }
+        await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+
+        // Escape closes modal and restores focus to pill trigger
+        await page.keyboard.press("Escape");
+        await page.waitForFunction(
+          () => !document.getElementById("yl-welcome-modal")?.hasAttribute("open"),
+          { timeout: 3000 }
+        );
+        const restored = await page.evaluate(() =>
+          document.activeElement?.getAttribute("data-welcome-trigger")
+        );
+        check(
+          "Escape closes welcome modal and restores focus to exact opener (pill)",
+          restored === "pill",
+          `activeElement trigger=${restored}`
+        );
+
+        // Open via announcement bar trigger and submit valid email
+        await page.click('[data-welcome-trigger="announcement"]');
+        await page.waitForSelector("dialog#yl-welcome-modal[open]", { timeout: 5000 });
+        await page.type("#yl-welcome-email", "newfriend@example.com");
+        await page.click(".yl-welcome-submit");
+        await page.waitForSelector(".yl-welcome-modal-body.is-subscribed", { timeout: 5000 });
+        const subState = await page.evaluate(() => ({
+          pillGone: !document.getElementById("yl-welcome-pill"),
+          stored: window.localStorage.getItem("yl_newsletter_subscribed"),
+          confirmText:
+            document.querySelector("#yl-welcome-modal .footer-signup-confirm")?.textContent || ""
+        }));
+        check(
+          "submitting welcome modal posts to /api/newsletter-signup, shows confirmation, persists flag, and hides pill",
+          signupCalls.length === 1 &&
+            signupCalls[0].email_address === "newfriend@example.com" &&
+            subState.pillGone &&
+            subState.stored === "1" &&
+            subState.confirmText.includes("You're on the list"),
+          JSON.stringify({ signupCalls, subState })
+        );
+
+        // Reload stays subscribed (pill stays hidden)
+        await page.reload({ waitUntil: "networkidle2", timeout: 45000 });
+        const pillAfterReload = await page.evaluate(
+          () => !!document.getElementById("yl-welcome-pill")
+        );
+        check("floating pill stays hidden on reload after subscribing", !pillAfterReload);
+        await page.close();
+      }
+
+      // 8b. Shop page: dismissing pill hides it immediately & across reloads while keeping announcement trigger
+      {
+        const { page } = await openStorefrontPage("/shop.html");
+        await page.waitForSelector("#yl-welcome-pill .yl-welcome-pill-dismiss", { timeout: 5000 });
+        await page.click("#yl-welcome-pill .yl-welcome-pill-dismiss");
+        const dismissedNow = await page.evaluate(() => ({
+          pillGone: !document.getElementById("yl-welcome-pill"),
+          ts: window.localStorage.getItem("yl_welcome_pill_dismissed_at"),
+          hasAnnBtn: !!document.querySelector('[data-welcome-trigger="announcement"]'),
+          hasFooterSignup: !!document.getElementById("footerSignup")
+        }));
+        check(
+          "dismissing pill on shop.html hides pill immediately and keeps announcement CTA + #footerSignup",
+          dismissedNow.pillGone &&
+            Number(dismissedNow.ts) > 0 &&
+            dismissedNow.hasAnnBtn &&
+            dismissedNow.hasFooterSignup,
+          JSON.stringify(dismissedNow)
+        );
+        await page.reload({ waitUntil: "networkidle2", timeout: 45000 });
+        const stillHidden = await page.evaluate(() => !document.getElementById("yl-welcome-pill"));
+        check("dismissed pill stays hidden across reload", stillHidden);
+        await page.close();
+      }
+
+      // 8c. First generated product page shows pill + announcement trigger; suppressed pages hide pill
+      {
+        const pdpFile = fs
+          .readdirSync(path.join(ROOT, "products"))
+          .sort()
+          .find((f) => f.endsWith(".html"));
+        check("at least one generated product HTML page exists", Boolean(pdpFile));
+        if (pdpFile) {
+          const { page } = await openStorefrontPage(`/products/${pdpFile}`);
+          const pdpState = await page.evaluate(() => ({
+            hasPill: !!document.getElementById("yl-welcome-pill"),
+            hasAnnBtn: !!document.querySelector('[data-welcome-trigger="announcement"]')
+          }));
+          check(
+            "product page renders both announcement trigger and floating teaser pill",
+            pdpState.hasPill && pdpState.hasAnnBtn,
+            JSON.stringify(pdpState)
+          );
+          await page.close();
+        }
+      }
+
+      for (const suppressedPath of ["/welcome.html", "/thank-you.html", "/orders.html"]) {
+        const { page } = await openStorefrontPage(suppressedPath);
+        const hasPill = await page.evaluate(() => !!document.getElementById("yl-welcome-pill"));
+        check(`floating pill is suppressed on ${suppressedPath}`, !hasPill);
+        await page.close();
+      }
+    }
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));

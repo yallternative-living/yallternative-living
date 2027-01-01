@@ -66,7 +66,8 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "sore-muscles"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Medium"
     },
     {
       "id": "backroad-soak",
@@ -127,7 +128,8 @@ window.YL_PRODUCTS = {
         "sore-muscles",
         "sleep-relaxation"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Strong"
     },
     {
       "id": "tank-top",
@@ -261,7 +263,8 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Unscented"
     },
     {
       "id": "sleep-salve",
@@ -303,7 +306,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation",
         "sore-muscles"
-      ]
+      ],
+      "intensity": "Medium"
     },
     {
       "id": "beard-salve",
@@ -338,7 +342,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "dry-skin",
         "daily-glow"
-      ]
+      ],
+      "intensity": "Strong"
     },
     {
       "id": "cream-deodorant",
@@ -377,7 +382,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "daily-glow"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Medium"
     },
     {
       "id": "shimmer-oil",
@@ -441,7 +447,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "daily-glow"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Medium"
     },
     {
       "id": "shea-butter",
@@ -497,7 +504,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation",
         "dry-skin"
-      ]
+      ],
+      "intensity": "Medium"
     },
     {
       "id": "hand-scrub",
@@ -548,7 +556,8 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "sore-muscles"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Strong"
     },
     {
       "id": "lavender-soak",
@@ -601,7 +610,8 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "sore-muscles"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Medium"
     },
     {
       "id": "protection-keychain",
@@ -697,7 +707,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "outdoor-defense"
       ],
-      "inStock": true
+      "inStock": true,
+      "intensity": "Strong"
     },
     {
       "id": "sugar-scrub",
@@ -731,7 +742,8 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
-      "estimatedBatchDate": "To be announced"
+      "estimatedBatchDate": "To be announced",
+      "intensity": "Medium"
     },
     {
       "id": "whipped-body-butter",
@@ -767,7 +779,8 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
-      "estimatedBatchDate": "To be announced"
+      "estimatedBatchDate": "To be announced",
+      "intensity": "Medium"
     },
     {
       "id": "cleansing-spray",
@@ -808,7 +821,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation"
       ],
-      "estimatedBatchDate": "To be announced"
+      "estimatedBatchDate": "To be announced",
+      "intensity": "Subtle"
     },
     {
       "id": "bath-tea",
@@ -852,7 +866,8 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "dry-skin"
       ],
-      "estimatedBatchDate": "To be announced"
+      "estimatedBatchDate": "To be announced",
+      "intensity": "Subtle"
     },
     {
       "id": "porch-sweep-spray",
@@ -880,7 +895,8 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation"
       ],
-      "estimatedBatchDate": "To be announced"
+      "estimatedBatchDate": "To be announced",
+      "intensity": "Medium"
     },
     {
       "id": "not-today-satan-spell-bottle",

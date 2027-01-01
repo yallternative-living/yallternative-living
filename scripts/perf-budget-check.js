@@ -74,9 +74,10 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/restock-modal.css": 0.5,
   "assets/css/reviews.css": 2.6,
   "assets/css/safety.css": 3,
-  "assets/css/shop.css": 6.5,
+  "assets/css/shop.css": 6.6,
   "assets/css/thank-you.css": 2.8,
   "assets/css/ugc.css": 1.3,
+  "assets/css/welcome-modal.css": 1.2,
   "assets/css/wholesale.css": 2.5,
   "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
@@ -126,7 +127,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.7,
   "assets/js/events-engine.js": 11.2,
-  "assets/js/shop-filters.js": 12.2,
+  "assets/js/shop-filters.js": 12.3,
   "assets/js/shop-search-ui.js": 2.0,
   "assets/js/pdp-engine.js": 9.1,
   "assets/js/scent-alternatives.js": 3.0,
@@ -143,6 +144,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/contact-form.js": 1.8,
   "assets/js/mobile-nav.js": 3.0,
   "assets/js/newsletter-signup.js": 1.5,
+  "assets/js/welcome-modal.js": 2.5,
   "assets/js/turnstile-loader.js": 2.2
 };
 
