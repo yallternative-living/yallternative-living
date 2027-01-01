@@ -68,19 +68,6 @@ var sveltiaPinsLib = require("./lib/sveltia-pins");
 
 var ROOT = path.join(__dirname, "..");
 
-/* The Cloudflare Worker that answers the whole money path, and the same-origin
-   prefix the browser actually calls.
-
-   All `/api/*` requests are handled directly by `yallternative-checkout`
-   (`workers/wrangler.toml`) via a Cloudflare Worker Route on
-   `yallternativeliving.com/api/*`. `workers/checkout-internals.js`'s
-   `routeOf()` accepts both `/api/<route>` and stripped `/<route>`.
-
-   API_PREFIX must stay consistent with CHECKOUT_URL in assets/js/cart.js: a
-   silent mismatch breaks checkout with no visible error until someone tries to
-   pay. */
-var API_PREFIX = "/api";
-
 /* The Netlify Functions that used to live under /.netlify/functions/ are
    deleted; their code moved into the Worker (audit C-1 deleted redeem-points
    outright). Nothing is emitted for those old URLs -- `site-worker/index.js`
@@ -88,55 +75,6 @@ var API_PREFIX = "/api";
    docs/STATE-LAYER.md for the route each one became. */
 var BASELINE_PATH = path.join(__dirname, "inline-script-hashes.json");
 
-/* Paths that must never be served. The FIRST line of defence is that they
-   are not in the publish directory at all (`scripts/prepare-publish.js` builds
-   `dist/` from an explicit allow-list); `site-worker/index.js` answers 404
-   for anything absent from `dist/`. `/admin/*` is deliberately absent: the
-   CMS is served. */
-var BASE_BLOCKED_PATHS = [
-  "/scripts/*",
-  "/docs/*",
-  "/workers/*",
-  "/cms-auth/*",
-  "/netlify/*",
-  "/.github/*",
-  "/.githooks/*",
-  "/.claude/*",
-  "/netlify.toml",
-  "/package.json",
-  "/package-lock.json",
-  // One rule per file, not "/*.md": Netlify only honours a trailing "*"
-  // splat, so a "/*.md" rule matched nothing and README.md was served
-  // (200, text/markdown) on the live domain. qa-check.js asserts every
-  // git-tracked top-level .md file appears here.
-  "/README.md",
-  "/AGENTS.md",
-  "/PROJECT.md",
-  "/TEST_INFRA.md",
-  "/eslint.config.mjs",
-  "/.gitignore",
-  "/.nvmrc",
-  "/.prettierignore",
-  "/.prettierrc.json",
-  "/run-launch-checks.command"
-];
-
-/* The Apothecary Journal is gated off (site.enableJournal in
-   assets/data/content.json). With it off, build-site-data.js still emits
-   journal.html -- noindex, with an empty grid -- and feed.xml as a
-   well-formed RSS document containing zero <item>s and a lastBuildDate frozen
-   at whenever the last post was written. Both answered 200 on the live domain
-   with no inbound link from any of the 65 pages (live audit 2026-09-02, L-2).
-   An orphan page and an empty feed that a reader can subscribe to and never
-   hear from are worse than a clean 404, so while the flag is off they are
-   served as 404s. Turning the flag back on and redeploying removes these two
-   rules automatically: Netlify runs this script on every
-   build, right after build-site-data.js. scripts/qa-check.js asserts the flag
-   and these rules agree, so the two cannot drift. */
-/* "/journal/*" is the per-post pages (journal/<slug>.html). build-site-data.js
-   removes them while the flag is off, but a CDN can still be holding one
-   from the previous deploy, so the rule closes the whole prefix. */
-var JOURNAL_PATHS = ["/journal.html", "/feed.xml", "/journal/*"];
 function journalEnabled(root) {
   var targetRoot = root || ROOT;
   try {
@@ -150,7 +88,6 @@ function journalEnabled(root) {
     return true;
   }
 }
-var BLOCKED_PATHS = BASE_BLOCKED_PATHS.concat(journalEnabled(ROOT) ? [] : JOURNAL_PATHS);
 
 function liveChatEnabled(root) {
   var targetRoot = root || ROOT;
@@ -239,16 +176,6 @@ function shippedHtmlPages(root) {
       });
   });
   return pages;
-}
-
-/* The two first-party analytics proxy paths, as [from, to] pairs. Handled
-   at runtime by `site-worker/index.js` (because Cloudflare `_redirects` does
-   not proxy external origins with status 200). */
-function analyticsProxyRules() {
-  return [
-    [analyticsProxy.ANALYTICS_SCRIPT_PATH, analyticsProxy.UMAMI_SCRIPT_URL],
-    [analyticsProxy.ANALYTICS_SEND_PATH, analyticsProxy.UMAMI_SEND_URL]
-  ];
 }
 
 /* [["/index.html", "/"], ["/shop", "/shop.html"], ["/products/bug-spray", "/products/bug-spray.html"], ...] */
@@ -835,12 +762,9 @@ if (typeof module !== "undefined" && module.exports) {
     readBaseline: readBaseline,
     findUnapprovedHashes: findUnapprovedHashes,
     BASELINE_PATH: BASELINE_PATH,
-    API_PREFIX: API_PREFIX,
-    BLOCKED_PATHS: BLOCKED_PATHS,
     CLEAN_URL_SKIP: CLEAN_URL_SKIP,
     shippedHtmlPages: shippedHtmlPages,
     cleanUrlRedirects: cleanUrlRedirects,
-    analyticsProxyRules: analyticsProxyRules,
     journalEnabled: journalEnabled,
     run: run
   };

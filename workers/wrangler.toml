@@ -1,10 +1,12 @@
 # Cloudflare Worker config for the checkout backend.
 #
 # This is the single Wrangler configuration reference for the checkout Worker.
-# Deployed locally via `npm run deploy:worker` (or `npx wrangler deploy` from
-# `workers/`). If Cloudflare Workers Builds git integration is connected in the
-# dashboard, scope it to production branch `main` and build watch paths
-# `workers/*` (see comment #4 below).
+# Deployed automatically after `QA checks` passes on `main` via
+# `.github/workflows/deploy.yml` (whenever `workers/` changed), and locally via
+# `npm run deploy:worker` (or `npx wrangler deploy` from `workers/`). If
+# Cloudflare Workers Builds git integration is also connected in the dashboard,
+# scope it to production branch `main` and build watch paths `workers/*` (see
+# step #3 below).
 #
 # Nothing secret lives here, and nothing secret ever should. STRIPE_SECRET_KEY
 # is set as a Secret in the Cloudflare dashboard (Settings -> Variables and
@@ -204,7 +206,8 @@ crons = ["7 * * * *"]
 # ---------------------------------------------------------------------------
 # LIVE AS OF PHASE B. The D1 id below is the real one (created 2026-09-02).
 # ---------------------------------------------------------------------------
-# Workers Builds redeploys this Worker from this file on every push to main. A
+# `.github/workflows/deploy.yml` (and any connected Workers Builds git
+# integration) redeploys this Worker from this file on `main`. A
 # [[d1_databases]] block whose id does not exist fails `wrangler deploy`
 # outright, which would mean the next urgent checkout fix silently never
 # ships -- so if the database is ever recreated, update the id here in the

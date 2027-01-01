@@ -55,15 +55,7 @@
 import { ClientError, bearerToken, clientIp, escapeHtml, json, readJson } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import {
-  burnToken,
-  openSubject,
-  openText,
-  sealSubject,
-  sealText,
-  signToken,
-  verifyToken
-} from "../state/magic-link.js";
+import { burnToken, sealSubject, sealText, signToken } from "../state/magic-link.js";
 import { bytesToHex, hexToBytes, hmacSha256, timingSafeEqualBytes } from "../state/crypto.js";
 import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import {
@@ -112,7 +104,15 @@ import {
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
 import { getReferralSummaryForBuyer } from "./referrals.js";
+import {
+  ORDERS_SESSION_EMAIL_DOMAIN,
+  ORDERS_SESSION_PURPOSE,
+  resolveEmailForOrdersSession,
+  verifyOrdersSession
+} from "./orders-session.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
+
+export { ORDERS_SESSION_EMAIL_DOMAIN, ORDERS_SESSION_PURPOSE };
 
 export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
 /** Per address, per day: 3 per 10 minutes alone still allows 432 unasked-for
@@ -125,8 +125,6 @@ export const ORDERS_RESTOCK_CANCEL_RATE_LIMIT = { limit: 15, period: 60 };
 export const ORDERS_VERIFY_EMAIL_RATE_LIMIT = { limit: 10, period: 600 };
 export const ORDERS_TOKEN_PURPOSE = "orders";
 export const ORDERS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
-export const ORDERS_SESSION_PURPOSE = "orders-session";
-export const ORDERS_SESSION_EMAIL_DOMAIN = "orders-session-email";
 export const ORDERS_SESSION_TTL_SECONDS = 30 * 60;
 export const ORDERS_CODE_TTL_SECONDS = 10 * 60;
 export const ORDERS_CODE_MAX_ATTEMPTS = 5;
@@ -576,14 +574,13 @@ export async function handleOrdersList(request, env, origin, ctx) {
   const usingMagicLink = queryToken.length > 0;
   const token = usingMagicLink ? queryToken : headerToken;
   const purpose = usingMagicLink ? ORDERS_TOKEN_PURPOSE : ORDERS_SESSION_PURPOSE;
-  const check = await verifyToken(config.signingSecret, token, { purpose });
+  const auth = await verifyOrdersSession(config.signingSecret, token, { purpose });
   // One message for every refusal: expired, tampered, wrong purpose, a points
   // token, an email-bearing token -- saying which would say something.
-  if (!check.valid || !check.subject) {
+  if (!auth) {
     return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
   }
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  const { emailHash } = auth;
 
   await ensureSchema(env.STATE_DB);
   // Read first, burn last: nothing here moves money, so the moment between
@@ -663,12 +660,12 @@ export async function handleOrdersList(request, env, origin, ctx) {
 
   let sessionToken = null;
   if (usingMagicLink) {
-    const first = await burnToken(env.STATE_DB, check.tokenId, check.expiresAt);
+    const first = await burnToken(env.STATE_DB, auth.tokenId, auth.expiresAt);
     if (!first) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
     const session = await signToken(config.signingSecret, {
       subject: await sealSubject(config.signingSecret, emailHash),
       purpose: ORDERS_SESSION_PURPOSE,
-      ...(check.scope ? { scope: check.scope } : {}),
+      ...(auth.scope ? { scope: auth.scope } : {}),
       ttlSeconds: ORDERS_SESSION_TTL_SECONDS
     });
     sessionToken = session.token;
@@ -679,13 +676,12 @@ export async function handleOrdersList(request, env, origin, ctx) {
   let emailPreferences = null;
   let restockSignups = [];
   const site = await loadSiteSettings(env, ctx);
-  let buyerEmail = await emailForHash(env.STATE_DB, emailHash);
-  if (!buyerEmail && check.scope) {
-    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
-    if (unsealed && (await hashEmail(unsealed)) === emailHash) {
-      buyerEmail = unsealed;
-    }
-  }
+  const buyerEmail = await resolveEmailForOrdersSession(
+    env.STATE_DB,
+    config.signingSecret,
+    emailHash,
+    auth.scope
+  );
   if (buyerEmail) {
     const [prefs, signups] = await Promise.all([
       getEmailPreferences(env.STATE_DB, buyerEmail),
@@ -806,14 +802,11 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
   }
 
   const token = bearerToken(request);
-  const check = await verifyToken(config.signingSecret, token, {
-    purpose: ORDERS_SESSION_PURPOSE
-  });
-  if (!check.valid || !check.subject) {
+  const auth = await verifyOrdersSession(config.signingSecret, token);
+  if (!auth) {
     return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
   }
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  const { emailHash } = auth;
 
   const addrLimit = await checkRateLimit(env, `orders-email-prefs:h:${emailHash}`, {
     ...ORDERS_EMAIL_PREFS_RATE_LIMIT,
@@ -851,13 +844,12 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
   }
 
   await ensureSchema(env.STATE_DB);
-  let buyerEmail = await emailForHash(env.STATE_DB, emailHash);
-  if (!buyerEmail && check.scope) {
-    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
-    if (unsealed && (await hashEmail(unsealed)) === emailHash) {
-      buyerEmail = unsealed;
-    }
-  }
+  const buyerEmail = await resolveEmailForOrdersSession(
+    env.STATE_DB,
+    config.signingSecret,
+    emailHash,
+    auth.scope
+  );
   if (!buyerEmail) {
     return json(
       { error: "We could not find an email address for this session." },
@@ -901,14 +893,11 @@ export async function handleOrdersRestockCancel(request, env, origin, ctx) {
   }
 
   const token = bearerToken(request);
-  const check = await verifyToken(config.signingSecret, token, {
-    purpose: ORDERS_SESSION_PURPOSE
-  });
-  if (!check.valid || !check.subject) {
+  const auth = await verifyOrdersSession(config.signingSecret, token);
+  if (!auth) {
     return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
   }
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  const { emailHash } = auth;
 
   const addrLimit = await checkRateLimit(env, `orders-restock-cancel:h:${emailHash}`, {
     ...ORDERS_RESTOCK_CANCEL_RATE_LIMIT,
@@ -925,13 +914,12 @@ export async function handleOrdersRestockCancel(request, env, origin, ctx) {
   }
 
   await ensureSchema(env.STATE_DB);
-  let buyerEmail = await emailForHash(env.STATE_DB, emailHash);
-  if (!buyerEmail && check.scope) {
-    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
-    if (unsealed && (await hashEmail(unsealed)) === emailHash) {
-      buyerEmail = unsealed;
-    }
-  }
+  const buyerEmail = await resolveEmailForOrdersSession(
+    env.STATE_DB,
+    config.signingSecret,
+    emailHash,
+    auth.scope
+  );
   if (!buyerEmail) {
     return json(
       { error: "We could not find an email address for this session." },
@@ -974,14 +962,11 @@ export async function handleOrderReceiptTotals(request, env, origin, ctx) {
   }
 
   const token = bearerToken(request);
-  const check = await verifyToken(config.signingSecret, token, {
-    purpose: ORDERS_SESSION_PURPOSE
-  });
-  if (!check.valid || !check.subject) {
+  const auth = await verifyOrdersSession(config.signingSecret, token);
+  if (!auth) {
     return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
   }
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  const { emailHash } = auth;
 
   const addrLimit = await checkRateLimit(env, `orders-receipt-totals:h:${emailHash}`, {
     ...ORDERS_RECEIPT_TOTALS_RATE_LIMIT,
