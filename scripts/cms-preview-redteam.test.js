@@ -103,6 +103,7 @@ const {
   ReviewsPreview,
   ContentPreview,
   QuizPreview,
+  WholesalePreview,
   SocialFeedPreview,
   ALL_PREVIEWS,
   SEARCH_CHIP_ICON_SPECS,
@@ -8741,6 +8742,100 @@ runTest(
       "Catch Me Locally",
       "Populated findUs.eyebrow must override the fallback label"
     );
+  }
+);
+
+runTest(
+  "WholesalePreview renders all editable wholesale.json fields, resolves product names/MSRP, and handles empty data safely",
+  () => {
+    assert.strictEqual(
+      ALL_PREVIEWS.wholesale,
+      WholesalePreview,
+      "ALL_PREVIEWS must register WholesalePreview under wholesale"
+    );
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        { id: "frankincense-salve", name: "Y'all Heal Now Salve", price: 20 },
+        { id: "backroad-soak", name: "Backroad Recovery Soak", price: 16 }
+      ]
+    });
+    const sample = {
+      eyebrow: "Stockist Partnership",
+      heroTitle: "Stock Y'allternative Living in Your Shop",
+      heroIntro: "Small-batch botanical salves and soaks from Landrum, SC.",
+      termsTitle: "Wholesale Program Terms",
+      openingMinimum: "$200",
+      reorderMinimum: "$100",
+      wholesaleMargin: "50% off MSRP",
+      marginTiers: [
+        { tier: "$200–$400", margin: "50% off MSRP" },
+        { tier: "$750+", margin: "52% off MSRP + complimentary testers" }
+      ],
+      leadTime: "5 to 7 business days",
+      testerPolicy: "1 free tester per 6-unit case",
+      shippingTerms: "Orders ship from Landrum, SC via UPS Ground or USPS Priority.",
+      responseTime: "Replies within two business days.",
+      wholesaleEmail: "wholesale@yallternativeliving.com",
+      bestsellersEyebrow: "Shelf Staples",
+      bestsellersTitle: "Wholesale-Ready Bestsellers",
+      featuredProducts: [
+        { id: "frankincense-salve", casePack: "6-pack" },
+        { id: "unknown-sku", casePack: "12-pack" }
+      ],
+      formEyebrow: "New Account Inquiry",
+      formTitle: "Apply for a Stockist Account",
+      formIntro: "Share a few details about your shop below.",
+      supportEyebrow: "Apothecary Desk",
+      supportTitle: "Direct Wholesale Support",
+      supportIntro: "The Landrum studio handles all stockist accounts in-house."
+    };
+    const vdom = new WholesalePreview({ entry: { data: sample } }).render();
+    const text = extractText(vdom);
+    for (const expected of [
+      sample.eyebrow,
+      sample.heroTitle,
+      sample.heroIntro,
+      sample.termsTitle,
+      sample.openingMinimum,
+      sample.reorderMinimum,
+      sample.wholesaleMargin,
+      "$200–$400",
+      "$750+",
+      "52% off MSRP + complimentary testers",
+      sample.leadTime,
+      sample.testerPolicy,
+      sample.shippingTerms,
+      sample.responseTime,
+      sample.wholesaleEmail,
+      sample.bestsellersEyebrow,
+      sample.bestsellersTitle,
+      "Y'all Heal Now Salve",
+      "MSRP $20",
+      "6-pack",
+      "unknown-sku",
+      "12-pack",
+      sample.formEyebrow,
+      sample.formTitle,
+      sample.formIntro,
+      sample.supportEyebrow,
+      sample.supportTitle,
+      sample.supportIntro
+    ]) {
+      assert(text.includes(expected), `WholesalePreview must render "${expected}"`);
+    }
+
+    const emptyVdom = new WholesalePreview({ entry: { data: {} } }).render();
+    const emptyText = extractText(emptyVdom);
+    assert(
+      emptyText.includes("No wholesale terms configured yet."),
+      "WholesalePreview must render empty terms note"
+    );
+    assert(
+      emptyText.includes("No featured wholesale SKUs selected yet."),
+      "WholesalePreview must render empty featured SKUs note"
+    );
+    resetCatalogData();
   }
 );
 

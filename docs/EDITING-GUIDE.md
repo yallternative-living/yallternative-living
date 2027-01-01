@@ -584,6 +584,13 @@ Shoppers on the Shop page can take a 4-step quiz — three preference questions 
 4. Internal technical identifiers stay hidden and managed automatically behind the scenes.
 5. To edit the homepage `“Apothecary Matchmaker” quiz banner` wording (eyebrow, heading, text, and button label), go to **Site Settings → Homepage**. To show or hide both the Shop quiz and the homepage quiz banner together, toggle **Site Settings → Switches & branding → Shop · Show the product quiz**.
 
+#### H. Wholesale & Stockists (Wholesale & Stockists)
+Prospective boutiques, apothecaries, and curated general stores can review wholesale terms and submit a stockist account inquiry on `wholesale.html`.
+1. Open **Wholesale & Stockists** in the sidebar.
+2. Edit the hero header (**Program eyebrow**, **Page title**, **Page intro**) and program terms (**Terms section title**, **Opening order minimum**, **Reorder minimum**, **Wholesale margin**, **Volume margin tiers**, **Small-batch lead time**, **Tester & display policy**, **US shipping terms**, **Inquiry response time**, and **Wholesale email**).
+3. Under **Featured wholesale-ready products**, select which catalog items appear as wholesale bestsellers and set each item's **Case pack** (for example, `6-pack`). Live retail prices (MSRP) and product photos pull automatically from **Products**.
+4. Update the inquiry form intro (**Form eyebrow**, **Form heading**, **Form intro**) and direct support panel (**Support panel eyebrow**, **Support panel heading**, **Support panel intro**) on the same screen, check the live **Wholesale & Stockists Preview**, and click **Save**.
+
 ---
 
 ## 4. Photos & Media
@@ -653,6 +660,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
 | **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |
+| **Update wholesale terms & featured SKUs** | `Wholesale & Stockists` | Updates minimums, margins, volume tiers, lead time, shipping/tester policies, featured SKUs, and form/support wording on `wholesale.html` |
 | **Choose where "something broke" alerts go** | `Site Settings` → `Switches & branding` → `Emails to me · Where shop alerts go` | Failures behind the scenes are emailed there (blank = the order mailbox), at most one per problem every six hours |
 
 ---

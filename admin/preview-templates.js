@@ -5676,15 +5676,34 @@
       var data = resolveEntryData(this.props);
       var tiers = Array.isArray(data.marginTiers) ? data.marginTiers : [];
       var featured = Array.isArray(data.featuredProducts) ? data.featuredProducts : [];
+      var shippingTerms = safeString(data.shippingTerms, "");
+      var responseTime = safeString(data.responseTime, "");
+      var wholesaleEmail = safeString(data.wholesaleEmail, "");
       var terms = [
         ["Opening Order Minimum", safeString(data.openingMinimum, "")],
         ["Reorder Minimum", safeString(data.reorderMinimum, "")],
         ["Wholesale Margin", safeString(data.wholesaleMargin, "")],
         ["Small-Batch Lead Time", safeString(data.leadTime, "")],
-        ["Testers & Display", safeString(data.testerPolicy, "")]
+        ["Testers & Display", safeString(data.testerPolicy, "")],
+        ["US Shipping Terms", shippingTerms],
+        ["Inquiry Response Time", responseTime],
+        ["Wholesale Email", wholesaleEmail]
       ].filter(function (row) {
         return row[1];
       });
+      var validTiers = tiers.filter(function (t) {
+        return t && (safeString(t.tier, "") || safeString(t.margin, ""));
+      });
+      var validFeatured = featured.filter(function (f) {
+        return f && safeString(f.id, "");
+      });
+      var formEyebrow = safeString(data.formEyebrow, "New Account Inquiry");
+      var formTitle = safeString(data.formTitle, "Apply for a Stockist Account");
+      var formIntro = safeString(data.formIntro, "");
+      var supportEyebrow = safeString(data.supportEyebrow, "Apothecary Desk");
+      var supportTitle = safeString(data.supportTitle, "Direct Wholesale Support");
+      var supportIntro = safeString(data.supportIntro, "");
+
       return renderPreviewShell(
         this,
         "Wholesale & Stockists Preview",
@@ -5715,33 +5734,80 @@
                   })
                 )
               : hP("cms-muted-note", "No wholesale terms configured yet."),
-            tiers.length
-              ? hP(
-                  "cms-muted-note",
-                  "Volume tiers: " +
-                    tiers
-                      .map(function (t) {
-                        return (
-                          safeString(t && t.tier, "") + " (" + safeString(t && t.margin, "") + ")"
-                        );
-                      })
-                      .join(" · ")
+            validTiers.length
+              ? hDiv(
+                  "cms-wholesale-tiers",
+                  h("h4", { className: "cms-sub-heading" }, "Volume Margin Tiers"),
+                  hDiv(
+                    "cms-kv-list",
+                    validTiers.map(function (t, idx) {
+                      return hDiv(
+                        { className: "cms-kv-row", key: "tier-" + idx },
+                        hSpan("cms-kv-label", safeString(t.tier, "Tier " + (idx + 1))),
+                        hSpan("cms-kv-value", safeString(t.margin, ""))
+                      );
+                    })
+                  )
                 )
-              : null,
-            featured.length
-              ? hP(
-                  "cms-muted-note",
-                  "Featured SKUs: " +
-                    featured
-                      .map(function (f) {
-                        return (
-                          safeString(f && f.id, "") +
-                          " (" +
-                          safeString(f && f.casePack, "6-pack") +
-                          ")"
-                        );
-                      })
-                      .join(", ")
+              : null
+          ),
+          renderSectionCard(
+            {
+              eyebrow: safeString(data.bestsellersEyebrow, "Shelf Staples"),
+              title: safeString(data.bestsellersTitle, "Wholesale-Ready Bestsellers")
+            },
+            validFeatured.length
+              ? hDiv(
+                  "cms-kv-list",
+                  validFeatured.map(function (f, idx) {
+                    var prodId = safeString(f.id, "");
+                    var prod = resolveProductById(prodId);
+                    var prodName =
+                      prod && safeString(prod.name, "") ? safeString(prod.name, "") : prodId;
+                    var msrp =
+                      prod && typeof prod.price === "number" && isFinite(prod.price)
+                        ? " · MSRP $" + prod.price
+                        : "";
+                    var casePack = safeString(f.casePack, "6-pack");
+                    return hDiv(
+                      { className: "cms-kv-row", key: "featured-" + idx },
+                      hSpan("cms-kv-label", prodName),
+                      hSpan("cms-kv-value", casePack + msrp)
+                    );
+                  })
+                )
+              : hP("cms-muted-note", "No featured wholesale SKUs selected yet.")
+          ),
+          renderSectionCard(
+            {
+              eyebrow: formEyebrow,
+              title: formTitle
+            },
+            formIntro ? hP("cms-section-copy", formIntro) : null
+          ),
+          renderSectionCard(
+            {
+              eyebrow: supportEyebrow,
+              title: supportTitle
+            },
+            supportIntro ? hP("cms-section-copy", supportIntro) : null,
+            wholesaleEmail || responseTime
+              ? hDiv(
+                  "cms-kv-list",
+                  wholesaleEmail
+                    ? hDiv(
+                        { className: "cms-kv-row", key: "support-email" },
+                        hSpan("cms-kv-label", "Wholesale Email"),
+                        hSpan("cms-kv-value", wholesaleEmail)
+                      )
+                    : null,
+                  responseTime
+                    ? hDiv(
+                        { className: "cms-kv-row", key: "support-response" },
+                        hSpan("cms-kv-label", "Response Time"),
+                        hSpan("cms-kv-value", responseTime)
+                      )
+                    : null
                 )
               : null
           )

@@ -4,7 +4,7 @@
 # Y'ALLTERNATIVE LIVING -- Sveltia CMS configuration
 # ----------------------------------------------------------------------
 # This is the editor Savanna uses at /admin instead of hand-editing JSON
-# files in a text editor. The 7 everyday sections live in the primary
+# files in a text editor. The 8 everyday sections live in the primary
 # /admin sidebar (in this order), on purpose, so Savanna sees exactly
 # what she can do at a glance instead of hunting through one generic
 # "catalog" menu:
@@ -15,6 +15,7 @@
 #   - Customer Reviews             -- assets/data/site-reviews.json
 #   - Site Settings                -- assets/data/content.json
 #   - Quiz                         -- assets/data/quiz.json
+#   - Wholesale & Stockists        -- assets/data/wholesale.json
 # Social Feed Backup (assets/data/social-feed.json, admin: true) lives
 # under Administration → Site Settings.
 #

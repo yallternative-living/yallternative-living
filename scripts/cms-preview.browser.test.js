@@ -373,6 +373,7 @@ async function run() {
             "reviews",
             "content",
             "quiz",
+            "wholesale",
             "socialFeed"
           ].filter((k) => typeof window.YL_CMS_PREVIEWS[k] === "function")
         : []
@@ -383,15 +384,15 @@ async function run() {
       !registration.hasH ||
       !registration.hasUtils ||
       !registration.hasMarkdownParse ||
-      registration.previewKeys.length !== 8
+      registration.previewKeys.length !== 9
     ) {
       throw new Error(`Missing expected CMS/preview globals: ${JSON.stringify(registration)}`);
     }
     console.log(
-      "  ✓ Sveltia CMS globals, shared YL_MARKDOWN.parseMarkdown, and all 8 preview templates present"
+      "  ✓ Sveltia CMS globals, shared YL_MARKDOWN.parseMarkdown, and all 9 preview templates present"
     );
 
-    // 1b. Render all 8 preview templates in both Dark and Light themes using real React/Sveltia h()
+    // 1b. Render all 9 preview templates in both Dark and Light themes using real React/Sveltia h()
     const previewRenderCheck = await page.evaluate(async () => {
       // Wait briefly for catalog-config.json & products.json fetch to settle
       await new Promise((r) => setTimeout(r, 200));
@@ -512,6 +513,30 @@ async function run() {
         quiz: {
           title: "Find Your Match",
           questions: [{ title: "Step 1", options: [{ label: "Gothic Calm" }] }]
+        },
+        wholesale: {
+          eyebrow: "Stockist Partnership",
+          heroTitle: "Stock Y'allternative Living in Your Shop",
+          heroIntro: "Handmade small-batch botanical salves and mineral soaks.",
+          termsTitle: "Wholesale Program Terms",
+          openingMinimum: "$200",
+          reorderMinimum: "$100",
+          wholesaleMargin: "50% off MSRP",
+          marginTiers: [{ tier: "$200–$400", margin: "50% off MSRP" }],
+          leadTime: "5 to 7 business days",
+          testerPolicy: "1 free tester per 6-unit case",
+          shippingTerms: "Ships from Landrum, SC.",
+          responseTime: "Replies within two business days.",
+          wholesaleEmail: "wholesale@yallternativeliving.com",
+          bestsellersEyebrow: "Shelf Staples",
+          bestsellersTitle: "Wholesale-Ready Bestsellers",
+          featuredProducts: [{ id: "frankincense-salve", casePack: "6-pack" }],
+          formEyebrow: "New Account Inquiry",
+          formTitle: "Apply for a Stockist Account",
+          formIntro: "Share a few details about your shop.",
+          supportEyebrow: "Apothecary Desk",
+          supportTitle: "Direct Wholesale Support",
+          supportIntro: "Handled in-house in Landrum, SC."
         },
         socialFeed: {
           posts: [{ image: "assets/img/shea-butter.jpg", caption: "Fresh batch!", handle: "@yall" }]
@@ -858,7 +883,7 @@ async function run() {
       );
     }
     console.log(
-      "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings and variant stock badges)"
+      "  ✓ All 9 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings and variant stock badges)"
     );
 
     // 1b. ContentPreview parity: all 5 banner accents (with computed light/dark styles),

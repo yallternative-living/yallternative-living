@@ -1505,7 +1505,8 @@ for (const requiredHelpLabel of [
   "Save as draft",
   "Drafts",
   "Reply from Savanna",
-  "Customer photos"
+  "Customer photos",
+  "Wholesale & Stockists"
 ]) {
   assert(
     helpNameSet.has(requiredHelpLabel),
@@ -5893,6 +5894,16 @@ assert(
       slug: "quiz",
       path: "assets/data/quiz.json"
     });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/wholesale"), {
+      kind: "wholesale",
+      slug: "wholesale",
+      path: "assets/data/wholesale.json"
+    });
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "_singletons", slug: "wholesale" } }),
+      "wholesale",
+      "wholesale singleton must resolve as a pre-save validation target"
+    );
     assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/socialFeed"), {
       kind: "socialFeed",
       slug: "socialFeed",
