@@ -2826,6 +2826,439 @@ async function runAllSuites() {
     }
   );
 
+  // ----------------------------------------------------
+  // Suite: Browser-like VM (no CommonJS require)
+  // Exercises loadScript(), ensureEngine(), ensureLocale(),
+  // script-tag cleanup on error/timeout, and boot termination.
+  // ----------------------------------------------------
+  await suite(
+    "Browser-like VM: loadScript, ensureLocale cleanup, and non-English boot termination",
+    async () => {
+      const fs = require("fs");
+      const path = require("path");
+      const vm = require("vm");
+
+      const translatorSource = fs.readFileSync(
+        path.resolve(__dirname, "..", "assets/js/translator.js"),
+        "utf8"
+      );
+      const engineSource = fs.readFileSync(
+        path.resolve(__dirname, "..", "assets/js/translator-engine.js"),
+        "utf8"
+      );
+
+      const flushMicrotasks = async (rounds = 8) => {
+        for (let i = 0; i < rounds; i++) {
+          await Promise.resolve();
+        }
+      };
+
+      function createBrowserVm({ search = "", storedLang = null, onScriptAppend }) {
+        const storageMap = new Map();
+        if (storedLang !== null) storageMap.set("yl-lang", storedLang);
+        const timers = new Map();
+        let nextTimerId = 1;
+        const requestedSrcs = [];
+
+        const head = {
+          childNodes: [],
+          appendChild(child) {
+            child.parentNode = head;
+            head.childNodes.push(child);
+            requestedSrcs.push(child.src);
+            if (typeof onScriptAppend === "function") {
+              onScriptAppend(child, ctx, vmContext);
+            }
+            return child;
+          },
+          removeChild(child) {
+            const idx = head.childNodes.indexOf(child);
+            if (idx !== -1) head.childNodes.splice(idx, 1);
+            child.parentNode = null;
+            return child;
+          }
+        };
+
+        const docAttrs = new Map();
+        const doc = {
+          readyState: "complete",
+          head,
+          body: head,
+          documentElement: {
+            setAttribute(k, v) {
+              docAttrs.set(k, String(v));
+            },
+            getAttribute(k) {
+              return docAttrs.has(k) ? docAttrs.get(k) : null;
+            }
+          },
+          createElement(tag) {
+            return {
+              tagName: String(tag).toUpperCase(),
+              src: "",
+              async: true,
+              parentNode: null,
+              onload: null,
+              onerror: null,
+              setAttribute() {},
+              getAttribute() {
+                return null;
+              }
+            };
+          },
+          querySelector() {
+            return null;
+          },
+          querySelectorAll() {
+            return [];
+          },
+          getElementById() {
+            return null;
+          },
+          addEventListener() {},
+          dispatchEvent() {}
+        };
+
+        const localStorage = {
+          getItem(k) {
+            return storageMap.has(k) ? storageMap.get(k) : null;
+          },
+          setItem(k, v) {
+            storageMap.set(k, String(v));
+          },
+          removeItem(k) {
+            storageMap.delete(k);
+          }
+        };
+
+        const ctx = {
+          URLSearchParams,
+          navigator: { language: "en-US", languages: ["en-US"] },
+          localStorage,
+          document: doc,
+          Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+          NodeFilter: {
+            SHOW_ALL: 0xffffffff,
+            SHOW_ELEMENT: 0x1,
+            SHOW_TEXT: 0x4,
+            FILTER_ACCEPT: 1,
+            FILTER_REJECT: 2,
+            FILTER_SKIP: 3
+          },
+          setTimeout(fn, delay) {
+            const id = nextTimerId++;
+            timers.set(id, { id, fn, delay });
+            return id;
+          },
+          clearTimeout(id) {
+            timers.delete(id);
+          },
+          YL_LOCALES: {
+            en: {
+              meta: { code: "en", dir: "ltr", name: "English" },
+              phrases: { "nav.shop": "Shop" },
+              _isPartialEager: true
+            }
+          }
+        };
+        ctx.window = ctx;
+        ctx.globalThis = ctx;
+        ctx.location = { hostname: "yallternativeliving.com", search };
+
+        const vmContext = vm.createContext(ctx);
+        vm.runInContext(translatorSource, vmContext, { filename: "assets/js/translator.js" });
+
+        return {
+          ctx,
+          vmContext,
+          head,
+          timers,
+          requestedSrcs,
+          localStorage,
+          runTimersByDelay(delay) {
+            for (const [id, entry] of Array.from(timers.entries())) {
+              if (entry.delay === delay) {
+                timers.delete(id);
+                entry.fn();
+              }
+            }
+          },
+          countScripts(sub) {
+            return head.childNodes.filter((n) => String(n.src || "").includes(sub)).length;
+          },
+          countRequests(sub) {
+            return requestedSrcs.filter((s) => String(s || "").includes(sub)).length;
+          }
+        };
+      }
+
+      // Helper to populate standard chunks inside a VM context
+      function hydrateScriptInVm(script, vmContext, ctx, options = {}) {
+        const src = String(script.src || "");
+        if (src.includes("/assets/js/translator-engine.js")) {
+          if (options.failEngine) {
+            queueMicrotask(() => script.onerror && script.onerror());
+            return;
+          }
+          if (options.hangEngine) return;
+          queueMicrotask(() => {
+            vm.runInContext(engineSource, vmContext, {
+              filename: "assets/js/translator-engine.js"
+            });
+            script.onload && script.onload();
+          });
+          return;
+        }
+        if (src.includes("/assets/js/locales-data.js")) {
+          if (options.failLocalesData) {
+            queueMicrotask(() => script.onerror && script.onerror());
+            return;
+          }
+          if (options.hangLocalesData) return;
+          queueMicrotask(() => {
+            ctx.YL_BRAND_GLOSSARY = { protectedTerms: ["Y'allternative Living"] };
+            script.onload && script.onload();
+          });
+          return;
+        }
+        if (src.includes("/assets/js/locales/en-index.js")) {
+          if (options.failEnIndex) {
+            queueMicrotask(() => script.onerror && script.onerror());
+            return;
+          }
+          if (options.hangEnIndex) return;
+          queueMicrotask(() => {
+            ctx.YL_LOCALES.en._hasFullIndex = true;
+            script.onload && script.onload();
+          });
+          return;
+        }
+        if (src.includes("/assets/js/locales/es.js")) {
+          if (options.failEs) {
+            queueMicrotask(() => script.onerror && script.onerror());
+            return;
+          }
+          if (options.hangEs) return;
+          queueMicrotask(() => {
+            ctx.YL_LOCALES.es = {
+              meta: { code: "es", dir: "ltr", name: "Español" },
+              phrases: { "nav.shop": "Tienda" }
+            };
+            script.onload && script.onload();
+          });
+        }
+      }
+
+      // 1. Single onerror failure on translator-engine.js cleans up <script> and recovers on retry
+      {
+        const opts = { failEngine: true };
+        const harness = createBrowserVm({
+          onScriptAppend(script, ctx, vmContext) {
+            hydrateScriptInVm(script, vmContext, ctx, opts);
+          }
+        });
+        await flushMicrotasks();
+        assert.strictEqual(
+          harness.requestedSrcs.length,
+          0,
+          "English boot must not request any lazy scripts"
+        );
+
+        const first = await harness.ctx.YL_TRANSLATOR.setLanguage("es");
+        assert.strictEqual(first, "en", "setLanguage fails closed on translator-engine.js onerror");
+        assert.strictEqual(
+          harness.countScripts("translator-engine.js"),
+          0,
+          "failed translator-engine.js <script> must be removed from head"
+        );
+        assert.strictEqual(
+          harness.countRequests("es.js"),
+          0,
+          "es.js must not be requested when translator-engine.js fails"
+        );
+        assert.strictEqual(harness.timers.size, 0, "no pending timers remain after onerror");
+
+        opts.failEngine = false;
+        const second = await harness.ctx.YL_TRANSLATOR.setLanguage("es");
+        assert.strictEqual(second, "es", "retry succeeds once translator-engine.js loads");
+        assert.strictEqual(
+          harness.countScripts("translator-engine.js"),
+          1,
+          "exactly one translator-engine.js <script> remains after retry"
+        );
+        assert.strictEqual(
+          harness.countScripts("locales-data.js"),
+          1,
+          "exactly one locales-data.js <script> remains (not duplicated on retry)"
+        );
+        assert.strictEqual(
+          harness.countScripts("en-index.js"),
+          1,
+          "exactly one en-index.js <script> remains"
+        );
+        assert.strictEqual(harness.countScripts("es.js"), 1, "exactly one es.js <script> remains");
+      }
+
+      // 2. 10s timeout in loadScript() (locales-data.js) and ensureLocale() (es.js) cleans up <script>
+      {
+        const opts = { hangLocalesData: true, failEnIndex: true, hangEs: true };
+        const harness = createBrowserVm({
+          onScriptAppend(script, ctx, vmContext) {
+            hydrateScriptInVm(script, vmContext, ctx, opts);
+          }
+        });
+        await flushMicrotasks();
+
+        const firstPromise = harness.ctx.YL_TRANSLATOR.setLanguage("es");
+        await flushMicrotasks();
+        assert.strictEqual(
+          harness.countScripts("locales-data.js"),
+          1,
+          "hanging locales-data.js <script> is in head before timeout"
+        );
+        assert.strictEqual(
+          harness.countScripts("es.js"),
+          1,
+          "hanging es.js <script> is in head before timeout"
+        );
+        assert.strictEqual(
+          harness.countScripts("en-index.js"),
+          0,
+          "onerror en-index.js <script> is removed immediately"
+        );
+
+        // Fire 10s fetch timeouts for locales-data.js and es.js
+        harness.runTimersByDelay(10000);
+        const first = await firstPromise;
+        assert.strictEqual(first, "en", "setLanguage fails closed on script timeouts");
+        assert.strictEqual(
+          harness.countScripts("locales-data.js"),
+          0,
+          "timed-out locales-data.js <script> must be removed from head"
+        );
+        assert.strictEqual(
+          harness.countScripts("es.js"),
+          0,
+          "timed-out es.js <script> must be removed from head"
+        );
+        assert.strictEqual(
+          harness.countScripts("en-index.js"),
+          0,
+          "failed en-index.js <script> remains absent"
+        );
+        assert.strictEqual(harness.timers.size, 0, "no pending timers remain after timeouts");
+
+        // Recover all three failed chunks on retry
+        opts.hangLocalesData = false;
+        opts.failEnIndex = false;
+        opts.hangEs = false;
+        const retry = await harness.ctx.YL_TRANSLATOR.setLanguage("es");
+        assert.strictEqual(retry, "es", "retry succeeds after timeout and onerror recovery");
+        assert.strictEqual(harness.countScripts("translator-engine.js"), 1);
+        assert.strictEqual(harness.countScripts("locales-data.js"), 1);
+        assert.strictEqual(harness.countScripts("en-index.js"), 1);
+        assert.strictEqual(harness.countScripts("es.js"), 1);
+      }
+
+      // 3. Booting with ?lang=es or stored yl-lang="es" while translator-engine.js fails
+      //    terminates cleanly with zero 50ms timers and zero es.js requests.
+      for (const bootCfg of [
+        { label: "?lang=es", search: "?lang=es", storedLang: null },
+        { label: 'stored yl-lang="es"', search: "", storedLang: "es" }
+      ]) {
+        const opts = { failEngine: true };
+        const harness = createBrowserVm({
+          search: bootCfg.search,
+          storedLang: bootCfg.storedLang,
+          onScriptAppend(script, ctx, vmContext) {
+            hydrateScriptInVm(script, vmContext, ctx, opts);
+          }
+        });
+        await flushMicrotasks();
+
+        assert.strictEqual(
+          harness.ctx.YL_TRANSLATOR.getCurrentLanguage(),
+          "en",
+          `${bootCfg.label}: failed boot stays in English`
+        );
+        assert.strictEqual(
+          harness.countRequests("translator-engine.js"),
+          1,
+          `${bootCfg.label}: translator-engine.js requested once`
+        );
+        assert.strictEqual(
+          harness.countRequests("es.js"),
+          0,
+          `${bootCfg.label}: es.js never requested when engine fails`
+        );
+        assert.strictEqual(
+          harness.countScripts("translator-engine.js"),
+          0,
+          `${bootCfg.label}: zero orphaned translator-engine.js <script> tags`
+        );
+        assert.strictEqual(
+          harness.timers.size,
+          0,
+          `${bootCfg.label}: zero pending 50ms polling timers after failed boot`
+        );
+      }
+
+      // 4. Booting with ?lang=es while locales-data.js fails persistently (even when es.js
+      //    populates YL_LOCALES.es.phrases) triggers only 1 request and 0 polling timers.
+      {
+        const opts = { failLocalesData: true };
+        const harness = createBrowserVm({
+          search: "?lang=es",
+          onScriptAppend(script, ctx, vmContext) {
+            hydrateScriptInVm(script, vmContext, ctx, opts);
+          }
+        });
+        await flushMicrotasks();
+
+        assert.strictEqual(
+          harness.ctx.YL_TRANSLATOR.getCurrentLanguage(),
+          "en",
+          "?lang=es with persistent locales-data.js failure stays in English"
+        );
+        assert.ok(
+          harness.ctx.YL_LOCALES.es && harness.ctx.YL_LOCALES.es.phrases,
+          "control: es.js populated YL_LOCALES.es.phrases (the condition that previously triggered the 50ms retry storm)"
+        );
+        assert.strictEqual(
+          harness.countRequests("locales-data.js"),
+          1,
+          "locales-data.js requested exactly once (no re-entrant retry storm)"
+        );
+        assert.strictEqual(
+          harness.countScripts("locales-data.js"),
+          0,
+          "zero orphaned locales-data.js <script> tags remain"
+        );
+        assert.strictEqual(
+          harness.timers.size,
+          0,
+          "zero pending 50ms polling timers remain after locales-data.js boot failure"
+        );
+
+        // User later retries setLanguage("es") once connectivity returns
+        opts.failLocalesData = false;
+        const recovered = await harness.ctx.YL_TRANSLATOR.setLanguage("es");
+        assert.strictEqual(recovered, "es", "manual retry succeeds once locales-data.js recovers");
+        assert.strictEqual(
+          harness.countRequests("locales-data.js"),
+          2,
+          "only locales-data.js is retried"
+        );
+        assert.strictEqual(
+          harness.countRequests("translator-engine.js"),
+          1,
+          "translator-engine.js is not re-fetched"
+        );
+        assert.strictEqual(harness.countScripts("locales-data.js"), 1);
+      }
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");
