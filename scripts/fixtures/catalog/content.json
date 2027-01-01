@@ -54,6 +54,7 @@
     "usageGuideDelayDays": 4,
     "enableReplenishmentEmails": true,
     "replenishmentDelayDays": 40,
+    "enableWinbackEmails": false,
     "enableJournal": false,
     "enableSocialFeed": true,
     "instagramFeedId": "wLcvOTDHfwF50KITgjht",
