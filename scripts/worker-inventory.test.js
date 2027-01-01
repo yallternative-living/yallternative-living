@@ -26,6 +26,8 @@ const {
 
 const workerModule = require("../workers/checkout.js");
 const worker = workerModule.default || workerModule;
+const webhooksModule = require("../workers/webhooks.js");
+const webhooksWorker = webhooksModule.default || webhooksModule;
 
 let passed = 0;
 let failed = 0;
@@ -1257,7 +1259,7 @@ async function run() {
       let res;
       try {
         await capture(async () => {
-          res = await worker.fetch(
+          res = await webhooksWorker.fetch(
             new Request("https://yallternativeliving.com/api/stripe-webhook", {
               method: "POST",
               headers: {

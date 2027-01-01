@@ -560,6 +560,7 @@ async function testOrdersState() {
 async function testCheckoutAndWebhook() {
   console.log("\n3. Checkout metadata and webhook persistence");
   const worker = (await import("../workers/checkout.js")).default;
+  const webhooksWorker = (await import("../workers/webhooks.js")).default;
   const { listOrders } = await import("../workers/state/orders.js");
   const { hashEmail } = await import("../workers/state/retention.js");
   const env = await makeEnv();
@@ -606,7 +607,7 @@ async function testCheckoutAndWebhook() {
   ];
   await withMocks(
     async (calls) => {
-      const res = await worker.fetch(
+      const res = await webhooksWorker.fetch(
         webhookRequest(completedEvent("evt_o1", "cs_test_persist", "Hooked@Example.com")),
         env,
         noCtx
@@ -641,7 +642,7 @@ async function testCheckoutAndWebhook() {
 
   await withMocks(
     async () => {
-      const again = await worker.fetch(
+      const again = await webhooksWorker.fetch(
         webhookRequest(completedEvent("evt_o2", "cs_test_persist", "hooked@example.com")),
         env,
         noCtx
@@ -657,7 +658,7 @@ async function testCheckoutAndWebhook() {
   );
 
   await withMocks(async () => {
-    await worker.fetch(
+    await webhooksWorker.fetch(
       webhookRequest(
         completedEvent("evt_o3", "cs_test_unpaid", "hooked@example.com", {
           payment_status: "unpaid"
@@ -678,7 +679,7 @@ async function testCheckoutAndWebhook() {
   // redelivery fills the lines in. Before, the row froze at "[]" for good.
   await withMocks(
     async () => {
-      const res = await worker.fetch(
+      const res = await webhooksWorker.fetch(
         webhookRequest(completedEvent("evt_o4", "cs_test_blip", "blip@example.com")),
         env,
         noCtx
@@ -692,7 +693,7 @@ async function testCheckoutAndWebhook() {
   eq(blip.line_items_json, "[]", "...with no lines yet");
   await withMocks(
     async () => {
-      const res = await worker.fetch(
+      const res = await webhooksWorker.fetch(
         webhookRequest(completedEvent("evt_o4", "cs_test_blip", "blip@example.com")),
         env,
         noCtx
@@ -709,7 +710,7 @@ async function testCheckoutAndWebhook() {
   // failing the event would fail it identically for three days of retries.
   await withMocks(
     async () => {
-      const res = await worker.fetch(
+      const res = await webhooksWorker.fetch(
         webhookRequest(completedEvent("evt_o5", "cs_test_gone", "gone@example.com")),
         env,
         noCtx
@@ -749,7 +750,7 @@ async function testCheckoutAndWebhook() {
     }
   };
   await withMocks(async () => {
-    const res = await worker.fetch(
+    const res = await webhooksWorker.fetch(
       webhookRequest(refundEvent("evt_r1", { amount_refunded: 500, refunded: false })),
       env,
       noCtx
@@ -763,7 +764,7 @@ async function testCheckoutAndWebhook() {
     "...and leaves the status alone"
   );
   await withMocks(async () => {
-    const res = await worker.fetch(
+    const res = await webhooksWorker.fetch(
       webhookRequest(refundEvent("evt_r2", { amount_refunded: 5100, refunded: true })),
       env,
       noCtx
@@ -2914,7 +2915,8 @@ async function testKitChoiceMetadataAndReorderability() {
         yl_bundle_variants: rawBoxVariants
       })
     ];
-    const whRes = await worker.fetch(
+    const webhooksWorker = (await import("../workers/webhooks.js")).default;
+    const whRes = await webhooksWorker.fetch(
       webhookRequest(completedEvent("evt_kit_rt", "cs_test_kit_rt", "kits@example.com")),
       env,
       noCtx

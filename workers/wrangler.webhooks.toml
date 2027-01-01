@@ -1,0 +1,129 @@
+# Cloudflare Worker config for the dedicated server-to-server webhooks Worker.
+#
+# Handles Stripe, Square, and Kit webhooks (`workers/webhooks.js`) on exact
+# zone routes that Cloudflare matches ahead of the `yallternativeliving.com/api/*`
+# catch-all on `yallternative-checkout` (`workers/wrangler.toml`).
+#
+# Deployed automatically after `QA checks` passes on `main` via
+# `.github/workflows/deploy.yml` (immediately after `yallternative-checkout` so
+# cross-Worker Durable Object bindings never dangle), and locally via
+# `npm run deploy:worker` (or `npx wrangler deploy --config wrangler.webhooks.toml`
+# from `workers/`).
+#
+# Nothing secret lives here, and nothing secret ever should. Set the following
+# Secrets on `yallternative-webhooks` in the Cloudflare dashboard (Settings ->
+# Variables and Secrets) or via
+# `npx wrangler secret put NAME --config wrangler.webhooks.toml` from `workers/`:
+#   - STRIPE_SECRET_KEY
+#   - STRIPE_WEBHOOK_SECRET
+#   - RESEND_API_KEY
+#   - MAGIC_LINK_SECRET
+#   - SQUARE_WEBHOOK_SIGNATURE_KEY
+#   - SQUARE_ACCESS_TOKEN
+#   - KIT_API_KEY
+#   - KIT_WEBHOOK_SECRET
+
+name = "yallternative-webhooks"
+account_id = "82a609d5472582e7e8da06e7396002d0"
+main = "webhooks.js"
+compatibility_date = "2026-01-01"
+# Required so same-zone fetches to https://yallternativeliving.com/assets/data/*.json
+# go out through the public edge and hit `yallternative-site` instead of failing
+# with Cloudflare Error 1042.
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+
+# Exact zone routes take precedence over `yallternativeliving.com/api/*` in
+# `workers/wrangler.toml` (Cloudflare routes most-specific pattern first).
+routes = [
+  { pattern = "yallternativeliving.com/api/stripe-webhook", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/square-webhook", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/kit-webhook", zone_name = "yallternativeliving.com" }
+]
+
+# workers_dev: OFF in production so webhook traffic only enters through the
+# exact zone routes above.
+workers_dev = false
+
+# preview_urls: OFF. Never expose extra internet-facing copies of webhook
+# endpoints with live Stripe/Square/Kit secrets bound.
+preview_urls = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.2
+
+[vars]
+SITE_ORIGIN = "https://yallternativeliving.com"
+ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
+UMAMI_WEBSITE_ID = "a134e5d8-e8e5-4a8e-90e9-c21e9dba5acb"
+LOYALTY_REDEEM_THRESHOLD = "100"
+LOYALTY_REWARD_CENTS = "500"
+STRIPE_WELCOME_COUPON_ID = "bp6jmXLh"
+STRIPE_BIRTHDAY_COUPON_ID = "xOE7mT0X"
+KIT_FORM_ID = "9867317"
+
+# Cross-Worker Durable Object bindings: `yallternative-checkout` owns the
+# GiftCardLedger and RateLimitCounter classes and SQLite migrations, so this
+# config references them via `script_name` and declares no `[[migrations]]`.
+[[durable_objects.bindings]]
+name = "GIFT_CARD_LEDGER"
+class_name = "GiftCardLedger"
+script_name = "yallternative-checkout"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMIT_COUNTER"
+class_name = "RateLimitCounter"
+script_name = "yallternative-checkout"
+
+# Direct D1 binding to the shared state database (schema applied before deploy
+# via `workers/wrangler.toml` / `scripts/deploy-site.js --deploy-worker`).
+[[d1_databases]]
+binding = "STATE_DB"
+database_name = "yallternative-state"
+database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"
+
+# ===========================================================================
+# STAGING -- `npx wrangler deploy --config wrangler.webhooks.toml --env staging`
+# ===========================================================================
+[env.staging]
+name = "yallternative-webhooks-staging"
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+workers_dev = true
+preview_urls = false
+
+[env.staging.observability]
+enabled = true
+
+[env.staging.vars]
+SITE_ORIGIN = "https://yallternative-site-staging.y-allternative-living.workers.dev"
+ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
+UMAMI_WEBSITE_ID = ""
+LOYALTY_REDEEM_THRESHOLD = "100"
+LOYALTY_REWARD_CENTS = "500"
+KIT_FORM_ID = "9867317"
+
+[[env.staging.durable_objects.bindings]]
+name = "GIFT_CARD_LEDGER"
+class_name = "GiftCardLedger"
+script_name = "yallternative-checkout-staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "RATE_LIMIT_COUNTER"
+class_name = "RateLimitCounter"
+script_name = "yallternative-checkout-staging"
+
+# Bind only once `yallternative-state-staging` exists (matching workers/wrangler.toml):
+# [[env.staging.d1_databases]]
+# binding = "STATE_DB"
+# database_name = "yallternative-state-staging"
+# database_id = "paste-the-id-here"

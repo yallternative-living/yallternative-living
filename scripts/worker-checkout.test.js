@@ -5017,7 +5017,7 @@ async function runWorkerCheckoutTests() {
     eq(badStack.status, 400, "non-loyalty marketing code rejected in loyalty_reward_codes");
 
     // 7) Red-team #2: settleRedemption isolates per-promo failures and propagates commit error for retry
-    const workerMod = await import("../workers/checkout.js");
+    const webhooksMod = await import("../workers/webhooks.js");
     const whSecret = "whsec_batch50_test";
     const makeSignedEvent = async (eventObj) => {
       const payload = JSON.stringify(eventObj);
@@ -5102,7 +5102,7 @@ async function runWorkerCheckoutTests() {
       return { ok: true, status: 200, json: async () => ({}) };
     };
     try {
-      const whRes = await workerMod.default.fetch(
+      const whRes = await webhooksMod.default.fetch(
         await makeSignedEvent({
           id: "evt_batch50_partial_1",
           type: "checkout.session.completed",
@@ -5202,7 +5202,7 @@ async function runWorkerCheckoutTests() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const workerMod = await import("../workers/checkout.js");
+    const webhooksMod = await import("../workers/webhooks.js");
     const whSecret = "whsec_batch51_deact";
     const makeSignedEvent = async (eventObj) => {
       const payload = JSON.stringify(eventObj);
@@ -5273,7 +5273,7 @@ async function runWorkerCheckoutTests() {
       return { ok: true, status: 200, json: async () => ({}) };
     };
     try {
-      const res = await workerMod.default.fetch(
+      const res = await webhooksMod.default.fetch(
         await makeSignedEvent({
           id: "evt_c1_deact_false_1",
           type: "checkout.session.completed",

@@ -144,6 +144,7 @@ console.log("\n2. Negative drift detection across all 9 contracts");
 test("detects undocumented route added to ROUTES in workers/checkout.js", () => {
   withTempDir((dir) => {
     const checkoutPath = copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/webhooks.js");
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
@@ -3273,6 +3274,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
 test("Worker runtime contract parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
   const fixtureFiles = [
     "workers/checkout.js",
+    "workers/webhooks.js",
     "workers/routes/retention.js",
     "workers/routes/retention-emails.js",
     "workers/routes/orders.js",
@@ -4986,7 +4988,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
 test("checkCheckoutModuleAttributionParity passes on clean fixture and catches doc drift, stale size, and vacuous extraction", () => {
   function seedCheckoutAttributionFixture(dir) {
     copyRel(dir, "workers/checkout-internals.js");
-    copyRel(dir, "workers/routes/stripe-webhook.js");
+    copyRel(dir, "workers/routes/pickup-helpers.js");
     copyRel(dir, "workers/README.md");
     copyRel(dir, "docs/STATE-LAYER.md");
     copyRel(dir, "docs/DEVELOPMENT.md");
@@ -5081,10 +5083,10 @@ test("checkCheckoutModuleAttributionParity passes on clean fixture and catches d
       file: "docs/DEVELOPMENT.md",
       mutate: (s) =>
         s.replace(
-          "`pickupLabelFor()` in `workers/routes/stripe-webhook.js`",
+          "`pickupLabelFor()` in `workers/routes/pickup-helpers.js`",
           "`pickupLabelFor()` in `workers/checkout.js`"
         ),
-      expectedTokens: ["pickupLabelFor", "workers/routes/stripe-webhook.js", "docs/DEVELOPMENT.md"]
+      expectedTokens: ["pickupLabelFor", "workers/routes/pickup-helpers.js", "docs/DEVELOPMENT.md"]
     },
     {
       name: "applySales() misattributed to workers/checkout.js in docs/DEVELOPMENT.md",
@@ -5184,7 +5186,7 @@ test("checkCheckoutModuleAttributionParity passes on clean fixture and catches d
         s.replace("export function resolveBundlePriceDollars(", "export function bundlePrice(")
     },
     {
-      file: "workers/routes/stripe-webhook.js",
+      file: "workers/routes/pickup-helpers.js",
       symbol: "pickupLabelFor",
       mutate: (s) => s.replace("export function pickupLabelFor(", "export function marketLabelFor(")
     }
@@ -6284,6 +6286,7 @@ test("checkWorkerRuntimeContractParity dynamically detects an 8th exported handl
   withTempDir((dir) => {
     [
       "workers/checkout.js",
+      "workers/webhooks.js",
       "workers/routes/http.js",
       "workers/routes/retention.js",
       "workers/routes/retention-emails.js",

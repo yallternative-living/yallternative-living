@@ -63,7 +63,7 @@ const makeEnv = createWorkerEnvFactory({
    ========================================================================== */
 async function testBuyerOrderConfirmation() {
   console.log("\n1. First-party branded buyer order confirmation email");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/webhooks.js")).default;
   const { buyerOrderConfirmationEmail, emailBuyerOrderConfirmation } =
     await import("../workers/routes/stripe-webhook.js");
 
@@ -615,7 +615,7 @@ async function testBuyerOrderConfirmation() {
    ========================================================================== */
 async function testDisputeWebhooks() {
   console.log("\n2. charge.dispute.created & charge.dispute.closed");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/webhooks.js")).default;
   const { recordOrderRow, mergeShipment } = await import("../workers/state/orders.js");
   const { enqueueEmail, markEmailSent } = await import("../workers/state/retention.js");
 
@@ -876,7 +876,7 @@ async function testDisputeWebhooks() {
    ========================================================================== */
 async function testPaymentIntentFailed() {
   console.log("\n3. payment_intent.payment_failed");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/webhooks.js")).default;
   const env = await makeEnv();
 
   const logs = [];

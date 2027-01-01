@@ -45,7 +45,7 @@ import {
   pickupEventLocation,
   pickupGoogleMapsUrl,
   workshopGoogleCalendarUrl
-} from "./stripe-webhook.js";
+} from "./pickup-helpers.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,

@@ -437,31 +437,42 @@ function extractYamlChildKeys(yaml, rootKey) {
  */
 function checkWorkerRouteParity(root, { ok, fail }) {
   const srcPath = "workers/checkout.js";
+  const webhooksPath = "workers/webhooks.js";
   const docPath = "workers/README.md";
   const src = readRel(root, srcPath, { fail });
+  const webhooksSrc = readRel(root, webhooksPath, { fail });
   const doc = readRel(root, docPath, { fail });
-  if (src === null || doc === null) return;
+  if (src === null || webhooksSrc === null || doc === null) return;
 
-  const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(src);
-  if (!routesMatch) {
-    fail("Worker route parity", `could not locate \`const ROUTES = { ... }\` in ${srcPath}`);
-    return;
-  }
-  const block = extractBalancedBlock(src, routesMatch.index + routesMatch[0].length - 1, "{", "}");
-  if (!block) {
-    fail("Worker route parity", `could not parse balanced ROUTES object in ${srcPath}`);
-    return;
-  }
-
-  const cleanBlock = stripJsComments(block);
   const liveRoutes = new Set();
   if (/["']\/checkout["']/.test(src)) {
     liveRoutes.add("/checkout");
   }
-  const keyRe = /["'](\/[^"']+)["']\s*:/g;
-  let m;
-  while ((m = keyRe.exec(cleanBlock)) !== null) {
-    liveRoutes.add(m[1]);
+  for (const [workerPath, workerSrc] of [
+    [srcPath, src],
+    [webhooksPath, webhooksSrc]
+  ]) {
+    const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(workerSrc);
+    if (!routesMatch) {
+      fail("Worker route parity", `could not locate \`const ROUTES = { ... }\` in ${workerPath}`);
+      return;
+    }
+    const block = extractBalancedBlock(
+      workerSrc,
+      routesMatch.index + routesMatch[0].length - 1,
+      "{",
+      "}"
+    );
+    if (!block) {
+      fail("Worker route parity", `could not parse balanced ROUTES object in ${workerPath}`);
+      return;
+    }
+    const cleanBlock = stripJsComments(block);
+    const keyRe = /["'](\/[^"']+)["']\s*:/g;
+    let m;
+    while ((m = keyRe.exec(cleanBlock)) !== null) {
+      liveRoutes.add(m[1]);
+    }
   }
 
   if (liveRoutes.size === 0) {
@@ -5776,25 +5787,34 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
 
   // --- Non-vacuous source extraction guards ---
 
-  // 1) Endpoint count & cron steps from workers/checkout.js
-  const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(checkoutSrc);
-  const routesBlock = routesMatch
-    ? extractBalancedBlock(checkoutSrc, routesMatch.index + routesMatch[0].length - 1, "{", "}")
-    : null;
-  if (!routesBlock) {
-    fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
-      `could not extract ROUTES object from ${checkoutPath}`
-    );
-    return;
-  }
-  const cleanRoutes = stripJsComments(routesBlock);
+  // 1) Endpoint count & cron steps from workers/checkout.js (+ workers/webhooks.js ROUTES)
+  const webhooksPath = "workers/webhooks.js";
+  const webhooksSrc = readRel(root, webhooksPath, { fail });
+  if (webhooksSrc === null) return;
   const routeKeys = [];
-  const routeKeyRe = /["'](\/[^"']+)["']\s*:/g;
-  let m;
-  while ((m = routeKeyRe.exec(cleanRoutes)) !== null) {
-    routeKeys.push(m[1]);
+  for (const [workerPath, workerSrc] of [
+    [checkoutPath, checkoutSrc],
+    [webhooksPath, webhooksSrc]
+  ]) {
+    const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(workerSrc);
+    const routesBlock = routesMatch
+      ? extractBalancedBlock(workerSrc, routesMatch.index + routesMatch[0].length - 1, "{", "}")
+      : null;
+    if (!routesBlock) {
+      fail(
+        `Worker runtime contract parity (${workerPath} -> ${workersDocPath})`,
+        `could not extract ROUTES object from ${workerPath}`
+      );
+      return;
+    }
+    const cleanRoutes = stripJsComments(routesBlock);
+    const routeKeyRe = /["'](\/[^"']+)["']\s*:/g;
+    let rm;
+    while ((rm = routeKeyRe.exec(cleanRoutes)) !== null) {
+      routeKeys.push(rm[1]);
+    }
   }
+  let m;
   const hasCheckoutEndpoint = /["']\/checkout["']/.test(checkoutSrc);
   if (routeKeys.length === 0 || !hasCheckoutEndpoint) {
     fail(
@@ -8728,20 +8748,20 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
  */
 function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
   const internalsPath = "workers/checkout-internals.js";
-  const webhookPath = "workers/routes/stripe-webhook.js";
+  const pickupHelpersPath = "workers/routes/pickup-helpers.js";
   const checkoutPath = "workers/checkout.js";
   const workersReadmePath = "workers/README.md";
   const stateLayerDocPath = "docs/STATE-LAYER.md";
   const devDocPath = "docs/DEVELOPMENT.md";
 
   const internalsSrc = readRel(root, internalsPath, { fail });
-  const webhookSrc = readRel(root, webhookPath, { fail });
+  const pickupHelpersSrc = readRel(root, pickupHelpersPath, { fail });
   const workersReadme = readRel(root, workersReadmePath, { fail });
   const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
   const devDoc = readRel(root, devDocPath, { fail });
   if (
     internalsSrc === null ||
-    webhookSrc === null ||
+    pickupHelpersSrc === null ||
     workersReadme === null ||
     stateLayerDoc === null ||
     devDoc === null
@@ -8750,7 +8770,7 @@ function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
   }
 
   const internalsCode = stripJsComments(internalsSrc);
-  const webhookCode = stripJsComments(webhookSrc);
+  const pickupHelpersCode = stripJsComments(pickupHelpersSrc);
 
   // 1) Non-vacuous source verification before comparing against documentation
   const sourceContracts = [
@@ -8803,8 +8823,8 @@ function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
       pattern: /\bexport\s+function\s+resolveBundlePriceDollars\s*\(/
     },
     {
-      source: webhookPath,
-      code: webhookCode,
+      source: pickupHelpersPath,
+      code: pickupHelpersCode,
       symbol: "pickupLabelFor",
       pattern: /\bexport\s+function\s+pickupLabelFor\s*\(/
     }
@@ -8931,8 +8951,8 @@ function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
       stalePattern:
         /`pickupLabelFor\(\)`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`pickupLabelFor\(\)`/,
       validPattern:
-        /`pickupLabelFor\(\)`[\s\S]{0,40}`workers\/routes\/stripe-webhook\.js`|`workers\/routes\/stripe-webhook\.js`[\s\S]{0,40}`pickupLabelFor\(\)`/,
-      owner: webhookPath
+        /`pickupLabelFor\(\)`[\s\S]{0,40}`workers\/routes\/pickup-helpers\.js`|`workers\/routes\/pickup-helpers\.js`[\s\S]{0,40}`pickupLabelFor\(\)`/,
+      owner: pickupHelpersPath
     },
     {
       symbol: "applySales",
@@ -9001,7 +9021,7 @@ function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
 
   if (!hadFailure) {
     ok(
-      `Checkout module attribution parity: ${workersReadmePath}, ${stateLayerDocPath}, and ${devDocPath} attribute all 9 tracked checkout symbols to ${internalsPath} and ${webhookPath} without stale ~211 KiB claims`
+      `Checkout module attribution parity: ${workersReadmePath}, ${stateLayerDocPath}, and ${devDocPath} attribute all 9 tracked checkout symbols to ${internalsPath} and ${pickupHelpersPath} without stale ~211 KiB claims`
     );
   }
 }

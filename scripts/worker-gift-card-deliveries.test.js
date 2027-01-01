@@ -309,6 +309,7 @@ async function testCheckoutMetadata() {
 async function testWebhookCronOrdersAndResend() {
   console.log("\n3. Webhook issuance, hourly cron, suppression bypass, GET /api/orders & Resend");
   const { default: worker } = await import("../workers/checkout.js");
+  const { default: webhooksWorker } = await import("../workers/webhooks.js");
   const { deriveGiftCardCode, parseGiftCardDeliverOn } =
     await import("../workers/routes/gift-cards.js");
   const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
@@ -373,7 +374,7 @@ async function testWebhookCronOrdersAndResend() {
       },
       body: payloadStr
     });
-    const res = await worker.fetch(req, env, ctx);
+    const res = await webhooksWorker.fetch(req, env, ctx);
     await Promise.all(pending.splice(0));
     eq(res.status, 200, "stripe-webhook processes mixed scheduled + immediate gift card order");
 
@@ -1973,6 +1974,7 @@ async function testSqlGuardsAndRouteLookupResponses() {
 async function testGiftCardThemesEndToEnd() {
   console.log("\n9. Occasion themes: checkout metadata, D1 persistence, cron & resend emails");
   const { default: worker } = await import("../workers/checkout.js");
+  const { default: webhooksWorker } = await import("../workers/webhooks.js");
   const { parseGiftCardDeliverOn } = await import("../workers/routes/gift-cards.js");
   const { runScheduledGiftCardDeliveries } =
     await import("../workers/routes/gift-card-deliveries.js");
@@ -2089,7 +2091,7 @@ async function testGiftCardThemesEndToEnd() {
 
   const payloadStr = JSON.stringify(webhookEvent);
   await withMockFetch({}, async ({ sentEmails }) => {
-    const whRes = await worker.fetch(
+    const whRes = await webhooksWorker.fetch(
       new Request(`${SITE}/api/stripe-webhook`, {
         method: "POST",
         headers: {

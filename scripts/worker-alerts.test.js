@@ -416,7 +416,7 @@ async function testDegrade() {
    ========================================================================== */
 async function testWiredWebhook() {
   console.log("\n5a. a webhook handler that throws after the claim alerts the shop");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/webhooks.js")).default;
   const quiet = console.error;
   console.error = () => {};
   try {

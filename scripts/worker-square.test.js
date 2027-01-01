@@ -30,6 +30,8 @@ const { collectingCtx, createWorkerEnvFactory } = require("./lib/worker-test-env
 const ROOT = path.resolve(__dirname, "..");
 const workerModule = require("../workers/checkout.js");
 const worker = workerModule.default || workerModule;
+const webhooksModule = require("../workers/webhooks.js");
+const webhooksWorker = webhooksModule.default || webhooksModule;
 
 let passed = 0;
 let failed = 0;
@@ -373,7 +375,7 @@ async function post(env, ctx, event, { signature } = {}) {
     headers,
     body
   });
-  const res = await worker.fetch(req, env, ctx);
+  const res = await webhooksWorker.fetch(req, env, ctx);
   let json;
   try {
     json = await res.json();
@@ -618,7 +620,7 @@ async function run() {
     const getReq = new Request("https://yallternative-checkout.workers.dev/square-webhook", {
       method: "GET"
     });
-    eq((await worker.fetch(getReq, env, ctx)).status, 405, "GET is not allowed");
+    eq((await webhooksWorker.fetch(getReq, env, ctx)).status, 405, "GET is not allowed");
     await ctx.settle();
     square.restore();
   }
@@ -1347,7 +1349,11 @@ async function run() {
       "checkout.js's cron runs the reconcile"
     );
     assert(/"square-sales sweep"[\s\S]{0,200}sweepSquareSales/.test(source), "...and the sweep");
-    assert(/"\/square-webhook": handleSquareWebhook/.test(source), "...and routes /square-webhook");
+    const webhooksSource = fs.readFileSync(path.join(ROOT, "workers", "webhooks.js"), "utf8");
+    assert(
+      /"\/square-webhook": handleSquareWebhook/.test(webhooksSource),
+      "...and webhooks.js routes /square-webhook"
+    );
     await ctx.settle();
     square.restore();
   }

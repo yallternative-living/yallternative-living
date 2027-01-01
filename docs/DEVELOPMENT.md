@@ -604,7 +604,7 @@ as a trust signal (reviews and sale count) but is no longer the only way to buy.
   order to a cheaper jurisdiction. All of these paths are covered in
   `scripts/backend-functions.test.js`.
 
-  One coupling to know about: `pickupLabelFor()` in `workers/routes/stripe-webhook.js`
+  One coupling to know about: `pickupLabelFor()` in `workers/routes/pickup-helpers.js`
   must stay byte-identical to the `<option>` label cart.js builds for the
   pickup dropdown. Change one and change the other; the test suite pins both.
 

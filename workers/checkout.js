@@ -248,7 +248,7 @@ import {
   isRewardPromoRevoked,
   welcomeCodeOwnerHasOrdered
 } from "./routes/promo-preview.js";
-import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
+import { pickupLabelFor } from "./routes/pickup-helpers.js";
 import { handleOrderStatus } from "./routes/order-status.js";
 import { handleOrderSummary } from "./routes/order-summary.js";
 import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
@@ -269,7 +269,7 @@ import {
   sweepExpiredPendingAttendees,
   validateWorkshopAttendees
 } from "./state/workshop-attendees.js";
-import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
+import { runSquareReconcile } from "./routes/square-webhook.js";
 import {
   handleOrderReceiptTotals,
   handleOrdersEmailPreferences,
@@ -321,7 +321,6 @@ import {
   handleBirthdayClub,
   handleBirthdayConfirm,
   handleBirthdayConfirmGet,
-  handleKitWebhook,
   handleLoyaltyBalance,
   handleLoyaltyRedeem,
   handleNewsletterSignup,
@@ -1404,12 +1403,8 @@ const ROUTES = {
       availabilityForCheckout,
       resolveGiftWrap
     }),
-  "/stripe-webhook": handleStripeWebhook,
-  // The market register (routes/square-webhook.js): a Square sale counts the
-  // same inventory ledger down, a full refund puts it back. Server-to-server,
-  // authenticated by Square's signature like the Stripe route above; answers
-  // 404 until SQUARE_WEBHOOK_SIGNATURE_KEY is set.
-  "/square-webhook": handleSquareWebhook,
+  // Stripe, Square, and Kit server-to-server webhooks live in the dedicated
+  // `yallternative-webhooks` Worker (`workers/webhooks.js` + `workers/wrangler.webhooks.toml`).
   "/order-status": handleOrderStatus,
   "/order-summary": handleOrderSummary,
   "/restock": handleRestock,
@@ -1432,7 +1427,6 @@ const ROUTES = {
   // and answers 503 without it rather than pretending to have stored anything.
   "/unsubscribe": handleUnsubscribe,
   "/newsletter-signup": handleNewsletterSignup,
-  "/kit-webhook": handleKitWebhook,
   "/welcome-code": handleWelcomeCode,
   "/birthday-club": handleBirthdayClub,
   // The link a member's "change my birthday" email carries. GET renders a

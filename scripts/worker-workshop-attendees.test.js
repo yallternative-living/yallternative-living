@@ -73,6 +73,7 @@ async function run() {
   const { runWorkshopReminders } = await import("../workers/routes/workshop-reminders.js");
   const workerMod = await import("../workers/checkout.js");
   const worker = workerMod.default;
+  const webhooksWorker = (await import("../workers/webhooks.js")).default;
 
   await test("validateWorkshopAttendees validates length caps, emails, and non-buyer names", async () => {
     const ok = attState.validateWorkshopAttendees(
@@ -317,7 +318,7 @@ async function run() {
         body: raw
       });
       const pending = [];
-      const res = await worker.fetch(req, env, { waitUntil: (p) => pending.push(p) });
+      const res = await webhooksWorker.fetch(req, env, { waitUntil: (p) => pending.push(p) });
       await Promise.all(pending);
       assert.strictEqual(res.status, 200);
 

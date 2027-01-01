@@ -1433,15 +1433,15 @@ function bumpPatchSemver(version) {
   // Negative unit test 2: drifting WRANGLER_VERSION (site #1: scripts/deploy-site.js) reports package.json + all 4 workflow steps
   const bumpedVersion = bumpPatchSemver(WRANGLER_VERSION);
   const bumpedRes = checkWranglerVersionParity(ROOT, bumpedVersion, {
-    minWorkflowSteps: 3,
+    minWorkflowSteps: 4,
     requiredWorkflows: EXPECTED_WRANGLER_WORKFLOWS
   });
   assert(
     !bumpedRes.ok &&
       bumpedRes.errors.some((e) => e.includes("package.json") && e.includes("preview:cf")) &&
       EXPECTED_WRANGLER_WORKFLOWS.every((f) => bumpedRes.errors.some((e) => e.includes(f))) &&
-      bumpedRes.errors.length === 4,
-    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 3 workflow steps",
+      bumpedRes.errors.length === 5,
+    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 4 workflow steps",
     `got ${bumpedRes.errors.length} error(s): ${bumpedRes.errors.join("; ")}`
   );
 

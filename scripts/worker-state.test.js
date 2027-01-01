@@ -2736,7 +2736,6 @@ async function testRouter() {
   for (const route of [
     "/api/checkout",
     "/api/gift-card-balance",
-    "/api/stripe-webhook",
     "/api/order-status",
     "/api/restock"
   ]) {
@@ -2755,6 +2754,52 @@ async function testRouter() {
       `OPTIONS ${route} echoes the allowed origin`
     );
   }
+
+  for (const movedRoute of ["/api/stripe-webhook", "/api/square-webhook", "/api/kit-webhook"]) {
+    const movedRes = await worker.fetch(post(movedRoute, {}), env, noCtx);
+    eq(movedRes.status, 404, `checkout.js returns 404 for moved webhook route ${movedRoute}`);
+  }
+
+  const webhooksWorker = (await import("../workers/webhooks.js")).default;
+  for (const whRoute of ["/api/stripe-webhook", "/api/square-webhook", "/api/kit-webhook"]) {
+    const whPreflight = await webhooksWorker.fetch(
+      new Request(`https://yallternativeliving.com${whRoute}`, {
+        method: "OPTIONS",
+        headers: { Origin: "https://yallternativeliving.com" }
+      }),
+      env,
+      noCtx
+    );
+    eq(whPreflight.status, 204, `OPTIONS ${whRoute} on webhooks.js is a 204 preflight`);
+    eq(
+      whPreflight.headers.get("Access-Control-Allow-Origin"),
+      "https://yallternativeliving.com",
+      `OPTIONS ${whRoute} on webhooks.js echoes the allowed origin`
+    );
+  }
+
+  const whNotFound = await webhooksWorker.fetch(post("/api/checkout", {}), env, noCtx);
+  eq(whNotFound.status, 404, "webhooks.js returns 404 for non-webhook routes");
+  eq(whNotFound.headers.get("Cache-Control"), "no-store", "webhooks.js 404 is no-store");
+
+  const whWrongMethod = await webhooksWorker.fetch(
+    new Request("https://yallternativeliving.com/api/stripe-webhook", { method: "GET" }),
+    env,
+    noCtx
+  );
+  eq(whWrongMethod.status, 405, "webhooks.js returns 405 for GET on POST-only webhook");
+
+  const whHostile = await webhooksWorker.fetch(
+    post("/api/stripe-webhook", {}, { Origin: "https://evil.example" }),
+    env,
+    noCtx
+  );
+  eq(whHostile.status, 403, "webhooks.js refuses cross-site Origin with 403");
+  eq(
+    whHostile.headers.get("Access-Control-Allow-Origin"),
+    "https://yallternativeliving.com",
+    "webhooks.js 403 does not echo attacker origin"
+  );
 
   const wrongMethod = await worker.fetch(
     new Request("https://yallternativeliving.com/api/restock", { method: "GET" }),
@@ -2891,7 +2936,7 @@ async function testBalanceRoute() {
 
 async function testWebhookRoute() {
   console.log("\n11. POST /api/stripe-webhook");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/webhooks.js")).default;
   const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
   const { verifyStripeSignature } = await import("../workers/routes/stripe-webhook.js");
   const { getEvent } = await import("../workers/state/webhook-events.js");
@@ -4166,6 +4211,7 @@ async function testRestockRoute() {
 async function testEndToEndMoneyPath() {
   console.log("\n14. End to end: buy a card, spend it, check what is left");
   const worker = (await import("../workers/checkout.js")).default;
+  const webhooksWorker = (await import("../workers/webhooks.js")).default;
   const env = await makeRouteEnv();
 
   const catalog = {
@@ -4249,7 +4295,7 @@ async function testEndToEndMoneyPath() {
       return null;
     },
     async () => {
-      const res = await worker.fetch(
+      const res = await webhooksWorker.fetch(
         post("/api/stripe-webhook", completed, {
           "Stripe-Signature": signStripeWebhook(completed, WEBHOOK_SECRET)
         }),
@@ -4332,7 +4378,7 @@ async function testEndToEndMoneyPath() {
     async (url) =>
       url.includes("api.resend.com") ? { ok: true, status: 200, json: async () => ({}) } : null,
     async () => {
-      const res = await worker.fetch(
+      const res = await webhooksWorker.fetch(
         post("/api/stripe-webhook", spend, {
           "Stripe-Signature": signStripeWebhook(spend, WEBHOOK_SECRET)
         }),
@@ -4393,7 +4439,7 @@ function testCloudflareRouting() {
 
 async function testMultiCardWebhookLifecycle(makeDb) {
   console.log("\n16. Multi-card webhook lifecycle + D1 promo redemptions");
-  const { default: worker } = await import("../workers/checkout.js");
+  const { default: worker } = await import("../workers/webhooks.js");
   const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
   const { reservePromoRedemption, countPromoRedemptions } =
     await import("../workers/state/promo-redemptions.js");

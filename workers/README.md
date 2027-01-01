@@ -11,8 +11,10 @@
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
 all **54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`
-in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
-live behind the same router:
+across `workers/checkout.js` (50 routes) and the dedicated `yallternative-webhooks`
+Worker in `workers/webhooks.js` (3 server-to-server webhook routes:
+`/api/stripe-webhook`, `/api/square-webhook`, `/api/kit-webhook`)) live behind
+the `/api/*` edge surface:
 
 | Route                                 | What it does                                                                        |
 | ------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -151,7 +153,7 @@ which method is best for _Steven doing it_, not about avoiding a
 terminal for someone who was never going to run these commands
 regardless.
 
-**`.github/workflows/deploy.yml` (GitHub Actions + `cloudflare/wrangler-action`) is the active automated production deploy path for this repo.** After `QA checks` passes on `main`, it deploys `yallternative-checkout` (`workers/`, whenever `workers/` changed since live `_version.txt`, after running the D1 schema check), `yallternative-site` (root `wrangler.toml`), and `yallternative-cms-auth` (`cms-auth/`, whenever `cms-auth/` changed), then verifies live `_version.txt`, `sw.js`, minified CSS, and `/api/health`. Option B (Wrangler CLI / `npm run deploy:worker`) remains the manual/local fallback, and Option A (Cloudflare Workers Builds) is documented below only as an optional dashboard-only alternative — not the configured path.
+**`.github/workflows/deploy.yml` (GitHub Actions + `cloudflare/wrangler-action`) is the active automated production deploy path for this repo.** After `QA checks` passes on `main`, it deploys `yallternative-checkout` (`workers/wrangler.toml`) followed immediately by `yallternative-webhooks` (`workers/wrangler.webhooks.toml`) whenever `workers/` changed since live `_version.txt` (after running the D1 schema check), `yallternative-site` (root `wrangler.toml`), and `yallternative-cms-auth` (`cms-auth/`, whenever `cms-auth/` changed), then verifies live `_version.txt`, `sw.js`, minified CSS, and `/api/health`. Option B (Wrangler CLI / `npm run deploy:worker`) remains the manual/local fallback, and Option A (Cloudflare Workers Builds) is documented below only as an optional dashboard-only alternative — not the configured path.
 
 ### Option B, Wrangler CLI (fallback: well-tested, long track record)
 
@@ -298,6 +300,38 @@ Security notes already handled in the code: CORS is locked to your origins,
 prices are re-derived from `products.json` (client prices are ignored),
 quantities are integer-clamped 1–99, and both `products` and `bundles` are
 searched.
+
+## Dedicated Webhooks Worker (`yallternative-webhooks`), `workers/webhooks.js`
+
+Server-to-server provider callbacks are isolated in their own Cloudflare Worker
+(`workers/webhooks.js`, configured by `workers/wrangler.webhooks.toml`) so
+webhook bursts stay decoupled from shopper checkout traffic and
+`workers/checkout.js` stays well under its 190 KB gzip-9 bundle budget.
+
+- **Exact zone routes** (matched by Cloudflare ahead of the
+  `yallternativeliving.com/api/*` catch-all on `yallternative-checkout`, with
+  `workers_dev = false`, `preview_urls = false`, `minify = true`, and
+  `compatibility_flags = ["global_fetch_strictly_public"]`):
+  - `POST https://yallternativeliving.com/api/stripe-webhook` (`workers/routes/stripe-webhook.js`)
+  - `POST https://yallternativeliving.com/api/square-webhook` (`workers/routes/square-webhook.js`)
+  - `POST https://yallternativeliving.com/api/kit-webhook` (`workers/routes/retention.js`)
+- **State bindings:** binds `STATE_DB` (D1 `yallternative-state`) directly and
+  references `GIFT_CARD_LEDGER` (`GiftCardLedger`) and `RATE_LIMIT_COUNTER`
+  (`RateLimitCounter`) via cross-Worker `script_name = "yallternative-checkout"`
+  Durable Object bindings. `yallternative-checkout` owns the Durable Object
+  classes, SQLite migrations, and hourly `scheduled()` cron (including
+  `runSquareReconcile`), so CI and `npm run deploy:worker` always deploy
+  `yallternative-checkout` before `yallternative-webhooks`.
+- **Required dashboard secrets** (set via Cloudflare Dashboard ->
+  `yallternative-webhooks` -> Settings -> Variables and Secrets, or
+  `npx wrangler secret put NAME --config wrangler.webhooks.toml` from `workers/`):
+  `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,
+  `MAGIC_LINK_SECRET`, `SQUARE_WEBHOOK_SIGNATURE_KEY`, `SQUARE_ACCESS_TOKEN`,
+  `KIT_API_KEY`, and `KIT_WEBHOOK_SECRET`.
+- **Non-secret `[vars]`** (committed in `workers/wrangler.webhooks.toml`):
+  `SITE_ORIGIN`, `ORDER_NOTIFY_EMAIL`, `UMAMI_WEBSITE_ID`,
+  `LOYALTY_REDEEM_THRESHOLD`, `LOYALTY_REWARD_CENTS`,
+  `STRIPE_WELCOME_COUPON_ID`, `STRIPE_BIRTHDAY_COUPON_ID`, and `KIT_FORM_ID`.
 
 ## Sign-in Worker (CMS login), `../cms-auth/sveltia-auth.js`
 

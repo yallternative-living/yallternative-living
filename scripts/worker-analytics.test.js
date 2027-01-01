@@ -591,20 +591,22 @@ function fetchSpy(response) {
   /* ==================================================================== 5 */
   console.log("\n5. configuration");
 
-  await it("wrangler.toml's UMAMI_WEBSITE_ID matches the id the site build emits", () => {
-    const toml = fs.readFileSync(path.join(ROOT, "workers/wrangler.toml"), "utf8");
-    const m = /^UMAMI_WEBSITE_ID\s*=\s*"([^"]*)"/m.exec(toml);
-    assert.ok(m, "wrangler.toml declares UMAMI_WEBSITE_ID in [vars]");
+  await it("wrangler configs' UMAMI_WEBSITE_ID matches the id the site build emits", () => {
     const content = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
     );
     const siteId = String((content.site || {}).umamiWebsiteId || "").trim();
     assert.ok(siteId, "content.json holds a website id (this check is pointless without one)");
-    assert.strictEqual(
-      m[1],
-      siteId,
-      "the Worker and the site must report to the SAME website, or revenue lands in a dashboard nobody reads"
-    );
+    for (const rel of ["workers/wrangler.toml", "workers/wrangler.webhooks.toml"]) {
+      const toml = fs.readFileSync(path.join(ROOT, rel), "utf8");
+      const m = /^UMAMI_WEBSITE_ID\s*=\s*"([^"]*)"/m.exec(toml);
+      assert.ok(m, `${rel} declares UMAMI_WEBSITE_ID in [vars]`);
+      assert.strictEqual(
+        m[1],
+        siteId,
+        `${rel} and the site must report to the SAME website, or revenue lands in a dashboard nobody reads`
+      );
+    }
   });
 
   await it("the cron sweeps the claim table, so it is not the one table that grows forever", () => {

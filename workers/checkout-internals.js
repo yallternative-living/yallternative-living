@@ -13,7 +13,7 @@
 import { ClientError, stripControlChars } from "./routes/http.js";
 import { stripeFetch } from "./routes/stripe.js";
 import { alertOwner } from "./routes/alerts.js";
-import { pickupLabelFor } from "./routes/stripe-webhook.js";
+import { pickupLabelFor } from "./routes/pickup-helpers.js";
 import { easternToday, ticketEntriesOf } from "./state/tickets.js";
 import { fetchCachedSiteResponse, responseServedAt } from "./state/site-fetch.js";
 import { findVariantOption, normalizeVariantLabel, productStock } from "./state/stock-units.js";

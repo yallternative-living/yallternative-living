@@ -1928,8 +1928,9 @@ async function testRoutes() {
       eq(calls.resend.length, 0, "does NOT email welcome code before confirmation");
 
       // Unconfigured webhook returns 404
+      const webhooksWorker = (await import("../workers/webhooks.js")).default;
       const noSecretEnv = await makeEnv();
-      const unconfHook = await worker.fetch(
+      const unconfHook = await webhooksWorker.fetch(
         new Request(`${SITE}/api/kit-webhook`, { method: "POST", body: "{}" }),
         noSecretEnv,
         noCtx
@@ -1937,7 +1938,7 @@ async function testRoutes() {
       eq(unconfHook.status, 404, "/api/kit-webhook answers 404 when KIT_WEBHOOK_SECRET is unset");
 
       // Bad signature returns 401
-      const badHook = await worker.fetch(
+      const badHook = await webhooksWorker.fetch(
         new Request(`${SITE}/api/kit-webhook`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Kit-Signature": "deadbeef" },
@@ -1958,7 +1959,7 @@ async function testRoutes() {
         subscriber: { email_address: "doubleopt@example.com", state: "active" }
       });
       const sig = bytesToHex(await hmacSha256(doubleOptInEnv.KIT_WEBHOOK_SECRET, webhookPayload));
-      const goodHook = await worker.fetch(
+      const goodHook = await webhooksWorker.fetch(
         new Request(`${SITE}/api/kit-webhook`, {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Kit-Signature": sig },
@@ -3030,7 +3031,7 @@ async function testCheckoutSessionParams() {
 
 async function testWebhookWiring() {
   console.log("\n9. Webhook: order signal, sequence, points, recovery");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/webhooks.js")).default;
   const state = await import("../workers/state/retention.js");
   const { balance } = await import("../workers/state/loyalty.js");
   const env = await makeEnv();
@@ -3840,7 +3841,7 @@ async function testFrontEnd() {
 
 async function testShipNotice() {
   console.log("\n13. The ship notice (payment_intent.updated)");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/webhooks.js")).default;
   const mod = await import("../workers/routes/ship-notice.js");
   const retention = await import("../workers/routes/retention-emails.js");
   const orderEmails = await import("../workers/state/order-emails.js");
@@ -6323,7 +6324,7 @@ async function testItemizedRecoveryAndFollowup() {
   console.log("\n17. Itemized cart recovery & 24-hour follow-up");
   const mod = await import("../workers/routes/retention-emails.js");
   const state = await import("../workers/state/retention.js");
-  const worker = (await import("../workers/checkout.js")).default;
+  const webhooksWorker = (await import("../workers/webhooks.js")).default;
 
   // 1) parseRecoveryCartItems: products, variants + priceDelta, bundles, custom-box, unknown IDs
   const productIndex = new Map([
@@ -6455,7 +6456,7 @@ async function testItemizedRecoveryAndFollowup() {
     }
   };
   await withMocks(async () => {
-    const res = await worker.fetch(webhookRequest(expiredHosted), env, noCtx);
+    const res = await webhooksWorker.fetch(webhookRequest(expiredHosted), env, noCtx);
     eq(res.status, 200, "hosted expired session webhook accepted");
   });
   const row1 = await db
