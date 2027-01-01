@@ -1628,6 +1628,147 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   font-size: 13px;
 }
 
+.fulfillment-workspace .order-claims-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid var(--fw-border);
+  background: var(--fw-surface-alt);
+}
+
+.fulfillment-workspace .order-claims-heading {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fw-muted);
+}
+
+.fulfillment-workspace .order-claim-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--fw-border);
+  background: var(--fw-surface);
+}
+
+.fulfillment-workspace .order-claim-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fulfillment-workspace .order-claim-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.fulfillment-workspace .order-claim-ref {
+  font-variant-numeric: tabular-nums;
+  color: var(--fw-badge-ink);
+}
+
+.fulfillment-workspace .order-claim-meta {
+  font-size: 13px;
+  color: var(--fw-muted);
+}
+
+.fulfillment-workspace .order-claim-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--fw-surface-alt);
+  border: 1px solid var(--fw-border);
+  color: var(--fw-ink);
+}
+
+.fulfillment-workspace .order-claim-status-pill[data-claim-status="resolved"],
+.fulfillment-workspace .order-claim-status-pill[data-claim-status="closed"] {
+  background: rgba(47, 79, 57, 0.22);
+  border-color: rgba(110, 180, 130, 0.55);
+}
+
+.fulfillment-workspace .order-claim-status-pill[data-claim-status="rejected"] {
+  background: var(--fw-error-bg);
+  border-color: var(--fw-error-ink);
+  color: var(--fw-error-ink);
+}
+
+.fulfillment-workspace .order-claim-customer-note,
+.fulfillment-workspace .order-claim-resolution-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fw-ink);
+}
+
+.fulfillment-workspace .order-claim-note-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fulfillment-workspace .order-claim-note-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fw-muted);
+}
+
+.fulfillment-workspace .order-claim-note-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--fw-border);
+  background: var(--fw-surface-alt);
+  color: var(--fw-ink);
+  font-size: 13px;
+}
+
+.fulfillment-workspace .order-claim-actions,
+.fulfillment-workspace .order-claim-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fulfillment-workspace .order-claim-actions[hidden],
+.fulfillment-workspace .order-claim-confirm[hidden] {
+  display: none;
+}
+
+.fulfillment-workspace .order-claim-confirm-text {
+  font-size: 13px;
+  font-weight: 600;
+  flex: 1 1 200px;
+}
+
+.fulfillment-workspace .order-claim-confirm-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fulfillment-workspace .order-claim-btn,
+.fulfillment-workspace .order-claim-confirm-btn,
+.fulfillment-workspace .order-claim-cancel-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
 .fulfillment-workspace .order-tracking-row {
   display: flex;
   flex-wrap: wrap;

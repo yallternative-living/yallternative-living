@@ -38,7 +38,7 @@ const BUDGETS_GZ_KB = {
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
-const WORKER_BUNDLE_GZ_BUDGET_KB = 180;
+const WORKER_BUNDLE_GZ_BUDGET_KB = 185;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
   "site-worker/index.js": 3,

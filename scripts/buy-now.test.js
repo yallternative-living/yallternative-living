@@ -543,6 +543,46 @@ test("classifyCheckoutRefusal and reconcileCheckoutRefusal clear single or all g
   assert.strictEqual(resAll.message, "Gift card balance changed");
   assert.deepStrictEqual(ctxAll.state.appliedGiftCards, []);
   assert.strictEqual(ctxAll.calls.saved, 1);
+
+  // HTTP 409 with errorCode="pickup_market_unavailable" keeps gift cards intact,
+  // clears the stale pickup selection, opens options, and surfaces the warning.
+  const ctxPickup = makeCtx();
+  ctxPickup.state.appliedGiftCards = [{ code: "YALL-1111" }];
+  ctxPickup.state.isPickup = true;
+  ctxPickup.state.pickupMarket = "Closed Market — Today (Landrum, SC)";
+  ctxPickup.state.optionsOpen = false;
+  const resPickup = YL_BUY_NOW.handleCheckoutRefusal(
+    { status: 409 },
+    {
+      errorCode: "pickup_market_unavailable",
+      reason: "cutoff_passed",
+      error: "Pre-order pickup for this market has closed."
+    },
+    ctxPickup
+  );
+  assert.strictEqual(resPickup.err.clearGiftCard, undefined);
+  assert.strictEqual(resPickup.err.pickupUnavailable, true);
+  assert.deepStrictEqual(ctxPickup.state.appliedGiftCards, [{ code: "YALL-1111" }]);
+  assert.strictEqual(ctxPickup.state.isPickup, false);
+  assert.strictEqual(ctxPickup.state.pickupMarket, "");
+  assert.strictEqual(ctxPickup.state.optionsOpen, true);
+  assert.ok(resPickup.message.includes("Pre-order pickup for this market has closed."));
+  assert.strictEqual(ctxPickup.calls.saved, 1);
+
+  // HTTP 503 with retryable=true surfaces the retryable verification error.
+  const retryable503 = YL_BUY_NOW.checkoutRefusal(
+    { status: 503 },
+    {
+      errorCode: "pickup_verification_unavailable",
+      retryable: true,
+      error: "Unable to verify market pickup availability right now."
+    },
+    makeCtx()
+  );
+  assert.strictEqual(retryable503.checkoutStatus, 503);
+  assert.ok(
+    retryable503.shopperMessage.includes("Unable to verify market pickup availability right now.")
+  );
 });
 
 test("Buy Now preserves saved cart promo on item-scoped refusal but clears on globally dead promo", () => {

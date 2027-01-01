@@ -536,6 +536,28 @@ assert(
   "Card contains Reserve / Pick Up at This Booth button"
 );
 assert(
+  cardHtml.includes("event-pickup-cutoff") && cardHtml.includes("Pre-order pickup closes"),
+  "Pre-cutoff card displays pickup cutoff deadline"
+);
+{
+  const closedCardHtml = main.eventCardHTML(sampleEvent, {
+    nowMs: Date.parse("2099-08-15T12:00:00-04:00")
+  });
+  assert(
+    !closedCardHtml.includes("Reserve / Pick Up at This Booth") &&
+      !closedCardHtml.includes("pickup_market="),
+    "Post-cutoff card hides the booth pickup CTA"
+  );
+  assert(
+    closedCardHtml.includes("Pre-order pickup for this market has closed"),
+    "Post-cutoff card shows closed pickup notice"
+  );
+  assert(
+    closedCardHtml.includes("Add to Google Calendar"),
+    "Post-cutoff card still keeps calendar links for the live event"
+  );
+}
+assert(
   cardHtml.includes("shop.html?pickup_market=test-harbor-night-market#shop-catalog"),
   "Card contains deep link to shop.html with pickup_market and #shop-catalog anchor"
 );

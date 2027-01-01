@@ -68,7 +68,7 @@ const LEGACY_SLEEP_RATCHET = Object.freeze({
   "minified-build.browser.test.js": 2,
   "mobile-shop-layout.browser.test.js": 1,
   "mobile-variant-select-font-size.browser.test.js": 6,
-  "modal-cart-handoff.browser.test.js": 12,
+  "modal-cart-handoff.browser.test.js": 11,
   "orders-page.browser.test.js": 4,
   "pdp-bundles.browser.test.js": 12,
   "pdp-buy-box-interactions.browser.test.js": 4,

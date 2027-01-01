@@ -39,6 +39,7 @@
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
  *   POST /api/fulfillment/change-request  resolve or decline an order hold (routes/fulfillment.js)
+ *   POST /api/fulfillment/claim           update an order claim status + notify buyer (routes/fulfillment.js)
  *   POST /api/fulfill-order          mark an order fulfilled     (routes/fulfillment.js)
  *   GET  /api/health                 service health check        (routes/health.js)
  *   POST /api/client-report          client error reports        (routes/client-report.js)
@@ -292,6 +293,7 @@ import {
   handleFulfillmentInventoryGet,
   handleFulfillmentInventorySet,
   handleResolveChangeRequest,
+  handleUpdateClaimStatus,
   sweepKnownTokens
 } from "./routes/fulfillment.js";
 import { handleHealth } from "./routes/health.js";
@@ -385,7 +387,6 @@ import {
   boxChoiceLabels,
   bundleMapOf,
   findEntry,
-  findPickupEvent,
   getVolumePricingRules,
   hasTaxableExpressItems,
   hasVariantOptions,
@@ -393,6 +394,7 @@ import {
   itemMatchesVolumeRule,
   loadCatalog,
   loadEvents,
+  lookupPickupEvent,
   productMapOf,
   resolveBoxVariantChoices,
   resolveCustomBoxCents,
@@ -1444,6 +1446,7 @@ const ROUTES = {
   "/fulfillment/orders": handleUnfulfilledOrders,
   "/fulfillment/inventory": handleFulfillmentInventorySet,
   "/fulfillment/change-request": handleResolveChangeRequest,
+  "/fulfillment/claim": handleUpdateClaimStatus,
   "/fulfill-order": handleFulfillOrder,
   "/quiz-routine-email": handleQuizRoutineEmail,
   "/product-questions": handleProductQuestionPost,
@@ -1755,23 +1758,33 @@ async function resolvePickupEvent(
   preloadedEvents = null,
   eventsUnavailable = false
 ) {
-  let pickupEvent;
-  if (eventsUnavailable) {
-    pickupEvent = null;
-  } else {
-    try {
-      const events = preloadedEvents || (await loadEvents(env, ctx));
-      pickupEvent = findPickupEvent(events, rawPickup);
-    } catch {
-      pickupEvent = null;
-    }
+  const unavailableError = () =>
+    new ClientError(
+      "Unable to verify market pickup availability right now. Please try again in a moment, or switch to shipping.",
+      503,
+      { errorCode: "pickup_verification_unavailable", retryable: true }
+    );
+  if (eventsUnavailable) throw unavailableError();
+  let events;
+  try {
+    events = preloadedEvents || (await loadEvents(env, ctx));
+  } catch {
+    throw unavailableError();
   }
-  if (pickupEvent) {
-    metadata.pickup_market = truncate(pickupLabelFor(pickupEvent), 250);
-  } else {
-    metadata.pickup_market_rejected = "true";
+  const lookup = lookupPickupEvent(events, rawPickup);
+  if (lookup.ok && lookup.event) {
+    metadata.pickup_market = truncate(pickupLabelFor(lookup.event), 250);
+    return lookup.event;
   }
-  return pickupEvent;
+  const reason = lookup.reason || "unknown_market";
+  const message =
+    reason === "cutoff_passed"
+      ? "Pre-order pickup for this market has closed. Please choose another upcoming market or switch to shipping."
+      : "That pickup market is no longer available. Please choose another upcoming market or switch to shipping.";
+  throw new ClientError(message, 409, {
+    errorCode: "pickup_market_unavailable",
+    reason
+  });
 }
 
 async function prepareCheckoutLineItems(env, catalog, items, body, metadata) {
@@ -2617,31 +2630,11 @@ async function handleCheckout(request, env, ctx, origin) {
         yl_checkout_source: normalizeCheckoutSource(body && body.checkoutSource)
       }; // Stripe session-level metadata (gift recipient/sender/message)
 
-      // Market pickup, validated on EVERY checkout rather than only when tax
-      // is on. Claiming a pickup waives the shipping charge and (below) the
-      // shipping-address form, so an unchecked label was a free-shipping
-      // switch any client could flip by sending a string; and a made-up
-      // market on the packing list is a physical order nobody can hand over.
-      // The label is re-derived from events.json exactly as cart.js renders
-      // it -- anything that doesn't match a real upcoming market is ignored
-      // (ordinary shipped order) and flagged in metadata so a legitimate
-      // mismatch, e.g. a market pulled from the calendar mid-session, is
-      // visible in the Stripe dashboard instead of silent. A calendar that
-      // won't load is treated the same way: it can't be honoured, so it
-      // falls back to the shipped flow rather than trusting the client.
+      // Market pickup is validated after prepareCheckoutLineItems so digital-only
+      // orders (gift cards / workshop tickets) ignore stale pickup labels, while
+      // physical orders reject closed or unknown markets with HTTP 409 instead of
+      // silently adding $10 shipping.
       const rawPickup = body && (body.pickupMarket || body.pickup_market);
-      const pickupEvent =
-        rawPickup && typeof rawPickup === "string"
-          ? await resolvePickupEvent(
-              env,
-              ctx,
-              rawPickup,
-              metadata,
-              catalog && !catalog.ticketsUnavailable ? catalog.events : null,
-              Boolean(catalog && catalog.ticketsUnavailable)
-            )
-          : null;
-      const isPickup = Boolean(pickupEvent);
 
       // The language the shopper was reading the shop in, sent by cart.js from
       // the same `yl-lang` preference assets/js/translator.js writes. Without
@@ -2679,6 +2672,22 @@ async function handleCheckout(request, env, ctx, origin) {
         availability,
         allocation
       } = await prepareCheckoutLineItems(env, catalog, items, body, metadata);
+
+      const hasPhysicalPrecheck = lineItems.some(
+        (li) => !li.isGiftCard && !li.isTicket && li.unitAmount * li.qty > 0
+      );
+      const pickupEvent =
+        hasPhysicalPrecheck && rawPickup && typeof rawPickup === "string" && rawPickup.trim()
+          ? await resolvePickupEvent(
+              env,
+              ctx,
+              rawPickup,
+              metadata,
+              catalog && !catalog.ticketsUnavailable ? catalog.events : null,
+              Boolean(catalog && catalog.ticketsUnavailable)
+            )
+          : null;
+      const isPickup = Boolean(pickupEvent);
 
       const { totalCents, hasPhysicalItems, shippingCents } = computeCheckoutPricing(
         body,
@@ -2932,11 +2941,12 @@ async function handleCheckout(request, env, ctx, origin) {
         }
         params.append("discounts[0][promotion_code]", appliedPromotionCodeId);
       }
-      // Storefront cart-link recovery for tracked-stock carts. Stripe hosted
-      // recovery stays off whenever checkoutHolds is non-empty so expired
-      // sessions never bypass /api/checkout's live stock checks. Instead, carry
-      // the compact ?cart= string in metadata so checkout.session.expired can
-      // email a /shop.html?cart=...&recovery=1 link. Omitted when the cart has
+      // Compact ?cart= string in metadata for itemized recovery emails (both
+      // Stripe hosted recovery and storefront cart-link recovery for tracked
+      // stock). Stripe hosted recovery stays off whenever checkoutHolds is
+      // non-empty so expired sessions never bypass /api/checkout's live stock
+      // checks; checkout.session.expired falls back to /shop.html?cart=...&recovery=1
+      // when Stripe emitted no hosted recovery URL. Omitted when the cart has
       // gift cards, workshop tickets, or market pickup, or when it would exceed
       // Stripe's 500-char value cap (490 headroom) or MAX_METADATA_KEYS
       // (reserving 1 key when an order_note is present).
@@ -2955,7 +2965,7 @@ async function handleCheckout(request, env, ctx, origin) {
         activeGiftCardRedemptions.length === 0 &&
         !appliedGiftCardCouponId;
       if (
-        allowStorefrontRecovery &&
+        (allowHostedRecovery || allowStorefrontRecovery) &&
         recoveryCart &&
         recoveryCart.length <= 490 &&
         Object.keys(metadata).length < MAX_METADATA_KEYS - (hasPendingOrderNote ? 1 : 0)

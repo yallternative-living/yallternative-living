@@ -301,16 +301,45 @@ async function run() {
       const addSel =
         "#globalSearchResultsList .search-add-btn.yl-add-item:not(.search-variant-trigger)";
       await page.waitForSelector(addSel, { visible: true, timeout: 5000 });
+      await page.evaluate((sel) => {
+        window.__ylSearchAddSeen = null;
+        const btn = document.querySelector(sel);
+        if (!btn) return;
+        const record = () => {
+          if (btn.classList.contains("is-added")) {
+            window.__ylSearchAddSeen = {
+              btnAdded: true,
+              btnText: btn.textContent.trim()
+            };
+          }
+        };
+        const obs = new MutationObserver(() => {
+          record();
+          if (window.__ylSearchAddSeen) obs.disconnect();
+        });
+        obs.observe(btn, { attributes: true, attributeFilter: ["class"], childList: true });
+      }, addSel);
       await page.click(addSel);
-      await sleep(200);
+      await page.waitForFunction(
+        (sel) => {
+          const btn = document.querySelector(sel);
+          return !!(
+            window.__ylSearchAddSeen ||
+            (btn && btn.classList.contains("is-added") && btn.textContent.includes("Added"))
+          );
+        },
+        { timeout: 5000 },
+        addSel
+      );
 
       const searchState = await page.evaluate((sel) => {
         const modal = document.getElementById("global-search-modal");
         const btn = document.querySelector(sel);
+        const seen = window.__ylSearchAddSeen;
         return {
           modalOpen: !!modal && modal.hasAttribute("open"),
-          btnAdded: !!btn && btn.classList.contains("is-added"),
-          btnText: btn ? btn.textContent.trim() : ""
+          btnAdded: !!seen?.btnAdded || (!!btn && btn.classList.contains("is-added")),
+          btnText: seen?.btnText || (btn ? btn.textContent.trim() : "")
         };
       }, addSel);
       const drawerState = await readDrawerAndFocus(page);

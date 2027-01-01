@@ -815,6 +815,35 @@ function seedPublishDir(outDir) {
     db.close();
   });
 
+  await test("workers/migrations/v31.sql upgrades a v30-shaped order_claims table cleanly", () => {
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE order_claims (
+        id          TEXT PRIMARY KEY,
+        session_id  TEXT NOT NULL,
+        email_hash  TEXT NOT NULL,
+        claim_type  TEXT NOT NULL,
+        resolution  TEXT NOT NULL,
+        items_json  TEXT NOT NULL,
+        notes       TEXT NOT NULL,
+        photo_count INTEGER NOT NULL DEFAULT 0,
+        status      TEXT NOT NULL DEFAULT 'open',
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+      );
+    `);
+    const migDir = path.resolve(__dirname, "..", "workers", "migrations");
+    db.exec(fs.readFileSync(path.join(migDir, "v31.sql"), "utf8"));
+    const cols = db
+      .prepare("PRAGMA table_info(order_claims)")
+      .all()
+      .map((r) => r.name);
+    assert.ok(cols.includes("resolution_note"));
+    assert.ok(cols.includes("is_gift_recipient"));
+    db.close();
+  });
+
   await test("runD1SchemaMigration throws on non-missing-table probe failure", () => {
     const calls = [];
     const workersDir = path.resolve(__dirname, "..", "workers");

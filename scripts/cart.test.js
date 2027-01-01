@@ -1214,9 +1214,63 @@ assert(
   );
   eq(
     internals.pickupDetailFor(market),
-    { when: "December 13, 2026 · Sunday, 11am to 4pm", where: "The Depot, Landrum, SC" },
-    "the detail line carries the weekday, the hours, the venue and the town"
+    {
+      when: "December 13, 2026 · Sunday, 11am to 4pm",
+      where: "The Depot, Landrum, SC",
+      cutoff: ""
+    },
+    "the detail line carries the weekday, the hours, the venue and the town (cutoff empty without event-time-utils)"
   );
+  {
+    const prevEtu = mockWindow.YL_EVENT_TIME_UTILS;
+    mockWindow.YL_EVENT_TIME_UTILS = require("../assets/js/event-time-utils.js");
+    const detailWithCutoff = internals.pickupDetailFor(market);
+    assert(
+      detailWithCutoff.cutoff.startsWith("Order by ") &&
+        detailWithCutoff.cutoff.includes("Dec 12") &&
+        detailWithCutoff.cutoff.includes("ET"),
+      "pickupDetailFor formats evening-before Eastern cutoff when event-time-utils is loaded"
+    );
+    eq(
+      internals.pickupDetailFor({ name: "Standing Market" }).cutoff,
+      "",
+      "dateless standing market has no cutoff text"
+    );
+    const prevEvents = mockWindow.YL_EVENTS;
+    mockWindow.YL_EVENTS = {
+      upcoming: [
+        {
+          id: "closed-today",
+          name: "Today Market",
+          date: "2027-02-13",
+          dateLabel: "February 13, 2027 · Saturday, 11am–6pm",
+          location: "Anderson, SC"
+        },
+        {
+          id: "open-future",
+          name: "Future Market",
+          date: "2027-02-20",
+          dateLabel: "February 20, 2027 · Saturday, 11am–6pm",
+          location: "Rock Hill, SC"
+        },
+        {
+          id: "standing",
+          name: "Standing Market",
+          dateLabel: "Saturdays 9am–12pm",
+          location: "Landrum, SC"
+        }
+      ]
+    };
+    const filtered = internals.upcomingPickupEvents(Date.parse("2027-02-13T10:00:00-05:00"));
+    eq(
+      filtered.map((e) => e.id),
+      ["open-future", "standing"],
+      "upcomingPickupEvents excludes same-day post-cutoff markets while keeping open and dateless markets"
+    );
+    mockWindow.YL_EVENTS = prevEvents;
+    if (prevEtu === undefined) delete mockWindow.YL_EVENT_TIME_UTILS;
+    else mockWindow.YL_EVENT_TIME_UTILS = prevEtu;
+  }
   eq(
     internals.pickupOptionText({ name: "Mystery Market", dateLabel: "Sometime soon" }),
     "Mystery Market",
@@ -1229,7 +1283,7 @@ assert(
   );
   eq(
     internals.pickupDetailFor({ name: "Bare Market" }),
-    { when: "", where: "Landrum, SC" },
+    { when: "", where: "Landrum, SC", cutoff: "" },
     "a market with no venue or town falls back to Landrum, as the label does"
   );
   eq(
@@ -1239,7 +1293,7 @@ assert(
     Array(2).fill("The Depot, Landrum, SC. Ticket holders only."),
     "a ticketed workshop says who can collect there"
   );
-  eq(internals.pickupDetailFor(null), { when: "", where: "" }, "no market, no detail");
+  eq(internals.pickupDetailFor(null), { when: "", where: "", cutoff: "" }, "no market, no detail");
 }
 
 mockWindow.YL_PRODUCTS = null;

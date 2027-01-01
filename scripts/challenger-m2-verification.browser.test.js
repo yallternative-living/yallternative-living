@@ -264,6 +264,7 @@ async function runAdversarialSuite() {
       const cardButtons = await page.$$eval(".event-card", (cards) => {
         return cards.map((card) => {
           const pickupBtn = card.querySelector('a[href*="pickup_market="]');
+          const cutoffEl = card.querySelector(".event-pickup-cutoff");
           const gcalBtn = card.querySelector('a[href*="calendar.google.com"]');
           const icsBtn = card.querySelector('a[download$=".ics"]');
           const gmapsLink = card.querySelector('a.event-map-link[href*="google.com/maps"]');
@@ -275,6 +276,7 @@ async function runAdversarialSuite() {
             name: card.querySelector("h3") ? card.querySelector("h3").textContent.trim() : "",
             hasPickupBtn: !!pickupBtn,
             pickupHref: pickupBtn ? pickupBtn.getAttribute("href") : null,
+            cutoffText: cutoffEl ? cutoffEl.textContent.trim() : "",
             hasGcalBtn: !!gcalBtn,
             gcalHref: gcalBtn ? gcalBtn.getAttribute("href") : null,
             hasIcsBtn: !!icsBtn,
@@ -324,6 +326,14 @@ async function runAdversarialSuite() {
               c.pickupHref.includes("shop.html?pickup_market=") &&
               c.pickupHref.endsWith("#shop-catalog")
           )
+      );
+      check(
+        `[${vp.name}] All upcoming event cards display Eastern-time pickup cutoff deadline`,
+        upcomingCards.length >= 1 &&
+          upcomingCards.every(
+            (c) => c.cutoffText.includes("Pre-order pickup closes") && c.cutoffText.includes("ET")
+          ),
+        JSON.stringify(upcomingCards.map((c) => c.cutoffText))
       );
 
       check(
@@ -761,6 +771,16 @@ async function runAdversarialSuite() {
         `Deep link to ${targetEvent.name}: cart select has matching option selected`,
         selectedOptionText.includes(targetEvent.name),
         `got "${selectedOptionText}"`
+      );
+
+      const pickupCutoffDetail = await testPage.$eval("#yl-cart-pickup-detail", (el) => {
+        const cutoffNode = el.querySelector(".yl-cart-pickup-cutoff");
+        return cutoffNode ? cutoffNode.textContent.trim() : "";
+      });
+      check(
+        `Deep link to ${targetEvent.name}: #yl-cart-pickup-detail displays Eastern-time cutoff deadline`,
+        pickupCutoffDetail.startsWith("Order by ") && pickupCutoffDetail.includes("ET"),
+        `got "${pickupCutoffDetail}"`
       );
 
       // Verify cart state object via window.YLCart

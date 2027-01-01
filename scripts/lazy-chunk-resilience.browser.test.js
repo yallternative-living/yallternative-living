@@ -587,7 +587,25 @@ async function run() {
         );
         check("shop page renders footer newsletter form on mobile", hasNewsletterForm === true);
 
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              document
+                .querySelector(".footer-signup-form")
+                ?.scrollIntoView?.({ behavior: "instant", block: "center" });
+              requestAnimationFrame(() => requestAnimationFrame(resolve));
+            })
+        );
         await page.type('.footer-signup-form input[type="email"]', "resilience@example.com");
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              document
+                .querySelector('.footer-signup-form button[type="submit"]')
+                ?.scrollIntoView?.({ behavior: "instant", block: "center" });
+              requestAnimationFrame(() => requestAnimationFrame(resolve));
+            })
+        );
         await page.click('.footer-signup-form button[type="submit"]');
 
         const alertInfo = await waitFor(page, () => {
@@ -607,6 +625,15 @@ async function run() {
           JSON.stringify({ alertInfo, newsletterReqs })
         );
 
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              document
+                .querySelector('.footer-signup-form button[type="submit"]')
+                ?.scrollIntoView?.({ behavior: "instant", block: "center" });
+              requestAnimationFrame(() => requestAnimationFrame(resolve));
+            })
+        );
         await page.click('.footer-signup-form button[type="submit"]');
         const newsletterRecovered = await waitFor(
           page,
@@ -681,11 +708,15 @@ async function run() {
             return !!(opt && opt.getAttribute("aria-expanded") === "false");
           });
           if (optionsCollapsed) {
-            await page.evaluate(() => {
-              document
-                .querySelector(".yl-cart-options-toggle")
-                ?.scrollIntoView?.({ block: "center" });
-            });
+            await page.evaluate(
+              () =>
+                new Promise((resolve) => {
+                  document
+                    .querySelector(".yl-cart-options-toggle")
+                    ?.scrollIntoView?.({ behavior: "instant", block: "center" });
+                  requestAnimationFrame(() => requestAnimationFrame(resolve));
+                })
+            );
             await page.click(".yl-cart-options-toggle");
           }
           await page.evaluate(() => {

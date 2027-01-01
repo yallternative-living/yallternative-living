@@ -1832,6 +1832,7 @@
     if (s === "under_review") return tr("orders.claimStatusReview", "Under review");
     if (s === "approved") return tr("orders.claimStatusApproved", "Approved");
     if (s === "resolved" || s === "closed") return tr("orders.claimStatusResolved", "Resolved");
+    if (s === "rejected") return tr("orders.claimStatusRejected", "Declined");
     return tr("orders.claimStatusSubmitted", "Submitted");
   }
 
@@ -2062,11 +2063,28 @@
     for (var i = 0; i < list.length; i++) {
       var c = list[i] || {};
       if (!c.id) continue;
-      var badge = el("span", "orders-claim-badge");
-      badge.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
-      badge.appendChild(
-        txt(" · " + claimTypeLabel(c.claimType) + " · " + claimStatusLabel(c.status))
+      var st = String(c.status || "submitted")
+        .trim()
+        .toLowerCase();
+      var badge = el("div", "orders-claim-badge");
+      badge.setAttribute("data-claim-status", st);
+      var row = el("div", "orders-claim-badge-row");
+      var head = el("span", "orders-claim-badge-head");
+      head.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
+      head.appendChild(txt(" · " + claimTypeLabel(c.claimType)));
+      row.appendChild(head);
+      var upd = placedOn(c.updatedAt);
+      row.appendChild(
+        el(
+          "span",
+          "orders-claim-status-pill",
+          claimStatusLabel(st) +
+            (upd ? " · " + tr("orders.claimUpdatedOn", { date: upd }, "Updated " + upd) : "")
+        )
       );
+      badge.appendChild(row);
+      var note = isStr(c.resolutionNote) ? c.resolutionNote.trim() : "";
+      if (note) badge.appendChild(el("p", "orders-claim-note", note));
       container.appendChild(badge);
     }
   }
