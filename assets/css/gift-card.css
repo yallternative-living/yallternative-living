@@ -211,9 +211,6 @@
   color: var(--ink);
   box-shadow: 0 2px 10px oklch(from var(--whiskey) l c h / 0.35);
 }
-.pdp-layout-gc .theme-swatch.active {
-  border-color: var(--rose-dim);
-}
 
 .custom-input-wrap {
   margin-top: 10px;

@@ -2676,7 +2676,7 @@ section {
   }
   &.active {
     background: #a93b4f;
-    border-color: #a93b4f;
+    border-color: rgba(255, 255, 255, 0.6);
     animation: heartPop 0.3s ease-out;
     & svg {
       fill: currentColor;

@@ -24,7 +24,8 @@
  *      .orders-claim-body, and .yl-cart-upsell-list at 768x1024, 1024x900, and 1280x800 in dark and
  *      light themes.
  *  14. WCAG 2.2 SC 1.4.11 non-text contrast (>= 3.0:1) for .event-share-btn, .carousel-pause,
- *      .pdp-layout-gc .preset-btn.active (plus >= 4.5:1 text), and .wish-btn across dark & light themes.
+ *      .pdp-layout-gc .preset-btn.active and .theme-swatch.active (plus >= 4.5:1 text), and
+ *      .wish-btn / .wish-btn.active across dark & light themes.
  */
 
 const path = require("path");
@@ -2327,7 +2328,7 @@ async function run() {
         }
       }
 
-      // 14b. Gift card PDP: .pdp-layout-gc .preset-btn.active (1280x800, dark & light)
+      // 14b. Gift card PDP: .pdp-layout-gc .preset-btn.active & .theme-swatch.active (1280x800, dark & light)
       const gcPdpPath = pdpTargets.find((t) => t.path.includes("gift-card")).path;
       for (const theme of focusThemes) {
         const ctx = await openThemedContext(1280, 800, theme);
@@ -2346,35 +2347,63 @@ async function run() {
               presetM.textContrast >= 4.5,
             JSON.stringify(presetM)
           );
+          await p.waitForSelector(".pdp-layout-gc .theme-swatch.active", { state: "visible" });
+          const swatchM = await measureControlContrast(p, ".pdp-layout-gc .theme-swatch.active");
+          check(
+            `Gift card PDP (1280x800 ${theme}): .pdp-layout-gc .theme-swatch.active >= 3.0:1 border and >= 4.5:1 text`,
+            swatchM.found &&
+              swatchM.visible &&
+              swatchM.borderContrast >= 3.0 &&
+              swatchM.borderOverSelfContrast >= 3.0 &&
+              swatchM.textContrast >= 4.5,
+            JSON.stringify(swatchM)
+          );
         } finally {
           await ctx.close();
         }
       }
 
-      // 14c. Wishlist heart overlay (.wish-btn) border contrast in dark mode on /, /shop.html, and PDP
+      // 14c. Wishlist heart (.wish-btn & .wish-btn.active) contrast in dark & light modes on /, /shop.html, and PDP
       const relatedPdpPath = pdpTargets.find((t) => !t.path.includes("gift-card")).path;
       for (const wishTarget of [
-        { label: "/index.html", path: "/index.html" },
-        { label: "/shop.html", path: "/shop.html" },
-        { label: relatedPdpPath, path: relatedPdpPath }
+        { label: "/index.html", path: "/index.html", isCardOverlay: true },
+        { label: "/shop.html", path: "/shop.html", isCardOverlay: true },
+        { label: relatedPdpPath, path: relatedPdpPath, isCardOverlay: false }
       ]) {
-        const ctx = await openThemedContext(1280, 800, "dark");
-        const p = await ctx.newPage();
-        await enableLocalOnlyRequestInterception(p);
-        try {
-          await p.goto(`${baseUrl}${wishTarget.path}`, { waitUntil: "networkidle" });
-          await p.waitForSelector(".wish-btn", { state: "visible" });
-          const wishM = await measureControlContrast(p, ".wish-btn");
-          check(
-            `Wishlist overlay (${wishTarget.label} dark): .wish-btn border contrast >= 3.0:1`,
-            wishM.found &&
-              wishM.visible &&
-              wishM.borderContrast >= 3.0 &&
-              wishM.borderOverSelfContrast >= 3.0,
-            JSON.stringify(wishM)
-          );
-        } finally {
-          await ctx.close();
+        for (const theme of focusThemes) {
+          const ctx = await openThemedContext(1280, 800, theme);
+          const p = await ctx.newPage();
+          await enableLocalOnlyRequestInterception(p);
+          try {
+            await p.goto(`${baseUrl}${wishTarget.path}`, { waitUntil: "networkidle" });
+            await p.waitForSelector(".wish-btn", { state: "visible" });
+            if (theme === "dark") {
+              const wishM = await measureControlContrast(p, ".wish-btn");
+              check(
+                `Wishlist overlay (${wishTarget.label} dark): .wish-btn border contrast >= 3.0:1`,
+                wishM.found &&
+                  wishM.visible &&
+                  wishM.borderContrast >= 3.0 &&
+                  wishM.borderOverSelfContrast >= 3.0,
+                JSON.stringify(wishM)
+              );
+            }
+            await p.locator(".wish-btn").first().click();
+            await p.waitForSelector(".wish-btn.active", { state: "visible" });
+            const activeM = await measureControlContrast(p, ".wish-btn.active");
+            const activeNonTextOk =
+              theme === "dark"
+                ? activeM.borderContrast >= 3.0 &&
+                  (!wishTarget.isCardOverlay || activeM.borderOverSelfContrast >= 3.0)
+                : Math.max(activeM.borderContrast, activeM.fillContrast) >= 3.0;
+            check(
+              `Wishlist button (${wishTarget.label} ${theme}): .wish-btn.active non-text contrast >= 3.0:1`,
+              activeM.found && activeM.visible && activeNonTextOk,
+              JSON.stringify(activeM)
+            );
+          } finally {
+            await ctx.close();
+          }
         }
       }
     }
