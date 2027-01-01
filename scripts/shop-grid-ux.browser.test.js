@@ -2554,6 +2554,184 @@ async function runSection12(browser, base, vp) {
   }
 }
 
+async function runSection13(browser, base) {
+  log(
+    `\n13. Scent intensity filter pills, card badges, URL sync, and phone sheet [${DESKTOP.name} & ${PHONE.name}]`
+  );
+  const page = await openPage(browser, base, DESKTOP, "/shop.html");
+  try {
+    const initial = await page.evaluate(() => {
+      const row = document.getElementById("intensityFilterRow");
+      const pills = row ? Array.from(row.querySelectorAll(".concern-pill[data-intensity]")) : [];
+      const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const tierCounts = {};
+      let withIntensity = 0;
+      let withoutIntensity = 0;
+      products.forEach((p) => {
+        if (p.intensity) {
+          withIntensity++;
+          tierCounts[p.intensity] = (tierCounts[p.intensity] || 0) + 1;
+        } else {
+          withoutIntensity++;
+        }
+      });
+      const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+      const badgeMismatches = [];
+      cards.forEach((c) => {
+        const id = c.getAttribute("data-id");
+        const p = products.find((x) => x.id === id);
+        const badge = c.querySelector(".card-intensity-badge");
+        if (p && p.intensity) {
+          if (!badge || badge.textContent.trim() !== "Scent: " + p.intensity) {
+            badgeMismatches.push(id);
+          }
+        } else if (badge) {
+          badgeMismatches.push(id + ":unexpected");
+        }
+      });
+      return {
+        values: pills.map((b) => b.getAttribute("data-intensity")),
+        pressed: pills
+          .filter((b) => b.getAttribute("aria-pressed") === "true")
+          .map((b) => b.getAttribute("data-intensity")),
+        inControls: !!(row && row.closest("#shopControls")),
+        tierCounts,
+        withIntensity,
+        withoutIntensity,
+        badgeMismatches
+      };
+    });
+    check(
+      "desktop renders all five intensity pills in #shopControls with All Intensities active",
+      initial.inControls &&
+        JSON.stringify(initial.values) ===
+          JSON.stringify(["all", "Unscented", "Subtle", "Medium", "Strong"]) &&
+        JSON.stringify(initial.pressed) === JSON.stringify(["all"]),
+      JSON.stringify(initial)
+    );
+    check(
+      "every scented card displays its intensity badge and non-scented cards omit it",
+      initial.withIntensity > 0 &&
+        initial.withoutIntensity > 0 &&
+        initial.badgeMismatches.length === 0,
+      JSON.stringify(initial.badgeMismatches)
+    );
+
+    for (const tier of ["Unscented", "Subtle", "Medium", "Strong"]) {
+      const snap = await readGridSnapshot(page);
+      await page.click(`#intensityFilterRow [data-intensity="${tier}"]`);
+      await waitForGridUpdate(page, snap, 1000);
+      const state = await page.evaluate((t) => {
+        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+        const chip = document.querySelector(
+          '#shopActiveFiltersList .shop-chip[data-chip="intensity"]'
+        );
+        return {
+          count: cards.length,
+          allHaveBadge: cards.every(
+            (c) => c.querySelector(".card-intensity-badge")?.textContent.trim() === "Scent: " + t
+          ),
+          chipText: chip ? chip.querySelector("span")?.textContent.trim() : "",
+          search: window.location.search
+        };
+      }, tier);
+      check(
+        `selecting ${tier} filters to exact catalog count, renders chip, and syncs ?intensity=${tier}`,
+        state.count === (initial.tierCounts[tier] || 0) &&
+          state.allHaveBadge &&
+          state.chipText === tier &&
+          state.search === `?intensity=${tier}`,
+        JSON.stringify(state)
+      );
+    }
+
+    const beforeRemove = await readGridSnapshot(page);
+    await page.click('#shopActiveFiltersList .shop-chip[data-chip="intensity"]');
+    await waitForGridUpdate(page, beforeRemove, 1000);
+    const afterRemove = await page.evaluate(() => ({
+      search: window.location.search,
+      allPressed:
+        document
+          .querySelector('#intensityFilterRow [data-intensity="all"]')
+          ?.getAttribute("aria-pressed") === "true"
+    }));
+    check(
+      "removing the intensity chip resets to All Intensities and clears ?intensity=",
+      afterRemove.allPressed && !afterRemove.search.includes("intensity="),
+      JSON.stringify(afterRemove)
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+
+  const deepPage = await openPage(
+    browser,
+    base,
+    DESKTOP,
+    "/shop.html?intensity=Subtle&utm_source=test"
+  );
+  try {
+    const deep = await deepPage.evaluate(() => {
+      const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const expected = products.filter((p) => p.intensity === "Subtle").map((p) => p.id);
+      const rendered = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map(
+        (c) => c.getAttribute("data-id")
+      );
+      const chip = document.querySelector(
+        '#shopActiveFiltersList .shop-chip[data-chip="intensity"]'
+      );
+      return {
+        expected,
+        rendered,
+        pressed:
+          document
+            .querySelector('#intensityFilterRow [data-intensity="Subtle"]')
+            ?.getAttribute("aria-pressed") === "true",
+        chipText: chip ? chip.querySelector("span")?.textContent.trim() : "",
+        search: window.location.search
+      };
+    });
+    check(
+      "opening /shop.html?intensity=Subtle&utm_source=test hydrates pill, chip, filtered grid, and keeps utm_source=",
+      deep.pressed &&
+        deep.chipText === "Subtle" &&
+        deep.search.includes("utm_source=test") &&
+        JSON.stringify(deep.rendered.slice().sort()) ===
+          JSON.stringify(deep.expected.slice().sort()),
+      JSON.stringify(deep)
+    );
+  } finally {
+    await deepPage.browserContext().close();
+  }
+
+  const phonePage = await openPage(browser, base, PHONE, "/shop.html");
+  try {
+    await phonePage.click("#shopFilterOpenBtn");
+    await waitForSheetState(phonePage, true);
+    const mobileSheet = await phonePage.evaluate(() => {
+      const row = document.getElementById("intensityFilterRow");
+      const slot = document.getElementById("shopSheetIntensitySlot");
+      const pills = row ? Array.from(row.querySelectorAll(".concern-pill[data-intensity]")) : [];
+      const minHeight = pills.reduce(
+        (min, b) => Math.min(min, Math.round(b.getBoundingClientRect().height)),
+        Infinity
+      );
+      return {
+        movedIntoSheet: !!(row && slot && slot.contains(row)),
+        pillCount: pills.length,
+        minHeight
+      };
+    });
+    check(
+      "phone moves #intensityFilterRow into #shopSheetIntensitySlot with >=44px touch targets",
+      mobileSheet.movedIntoSheet && mobileSheet.pillCount === 5 && mobileSheet.minHeight >= 44,
+      JSON.stringify(mobileSheet)
+    );
+  } finally {
+    await phonePage.browserContext().close();
+  }
+}
+
 async function run() {
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -2697,6 +2875,9 @@ async function run() {
       emitAfter9.push(slot);
       poolTasks.push({ slot, priority: 3 + i, fn: () => runSection12(browser, base, vp) });
     }
+    // §13
+    emitAfter9.push("s13");
+    poolTasks.push({ slot: "s13", priority: 5, fn: () => runSection13(browser, base) });
 
     poolTasks.sort((a, b) => a.priority - b.priority);
     const results = await runPool(poolTasks, CONCURRENCY);

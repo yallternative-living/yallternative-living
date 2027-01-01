@@ -1995,13 +1995,37 @@ section {
 /* Real per-product Etsy review data (see products-data.js/apply-etsy-
    snapshot.js) -- only rendered for products that actually have >=1 real
    review, so this never appears next to an empty/fabricated rating. */
+.card-rating-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: -2px 0 0;
+}
+
 .card-rating {
   display: flex;
   align-items: center;
   gap: 1px;
   font-size: 0.85rem;
   color: var(--whiskey);
-  margin: -4px 0 0;
+  margin: 0;
+}
+
+.card-intensity-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.42);
+  background: oklch(from var(--whiskey) l c h / 0.14);
+  color: var(--whiskey);
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
 /* Only ever rendered when Savanna has set a real p.stock number -- see
@@ -2499,10 +2523,18 @@ section {
     & .card-title-link::after {
       content: none;
     }
+    & .card-rating-row {
+      margin: 0;
+      gap: 4px 6px;
+    }
     & .card-rating {
       flex-wrap: wrap;
       margin: 0;
       font-size: 0.75rem;
+    }
+    & .card-intensity-badge {
+      padding: 2px 7px;
+      font-size: var(--font-size-micro);
     }
     & .card-rating > span:first-child {
       --ss: 0.78rem;

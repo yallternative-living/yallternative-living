@@ -5288,6 +5288,11 @@ assert(
     !Object.hasOwn(salve, "scentProfile"),
     "projectClientCatalog omits scentProfile (moved to products-details-data.js)"
   );
+  eq(
+    salve.intensity,
+    "Medium",
+    "projectClientCatalog emits compact intensity string from scentProfile.intensity"
+  );
   assert(
     !Object.hasOwn(salve, "keywords"),
     "projectClientCatalog omits keywords (moved to search-data.js)"
@@ -5309,8 +5314,16 @@ assert(
   );
   assert(!Object.hasOwn(giftCard, "scentProfile"), "projectClientCatalog omits null scentProfile");
   assert(
+    !Object.hasOwn(giftCard, "intensity"),
+    "projectClientCatalog omits intensity when scentProfile is null"
+  );
+  assert(
     !Object.hasOwn(tee, "usageGuide"),
     "projectClientCatalog omits usageGuide when storage is absent"
+  );
+  assert(
+    !Object.hasOwn(tee, "intensity"),
+    "projectClientCatalog omits intensity when scentProfile is absent"
   );
 
   const details = buildScript.projectProductDetails(input);

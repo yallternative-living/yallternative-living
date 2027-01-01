@@ -72,14 +72,7 @@
     var escAttr =
       typeof cssAttrEsc === "function"
         ? cssAttrEsc
-        : function (value) {
-            return String(value == null ? "" : value)
-              .replace(/["\\]/g, "\\$&")
-              .replace(/\n/g, "\\a ")
-              .replace(/\r/g, "\\d ")
-              .replace(/\f/g, "\\c ")
-              .replace(/\0/g, "\\fffd ");
-          };
+        : (v) => String(v == null ? "" : v).replace(/["\\]/g, "\\$&");
     function findAttrEl(container, attr, val) {
       if (!container) return null;
       try {
@@ -89,9 +82,9 @@
         /* fall through to attribute scan */
       }
       return (
-        [...container.querySelectorAll("[" + attr + "]")].find((el) => {
-          return el.getAttribute(attr) === val;
-        }) || null
+        [...container.querySelectorAll("[" + attr + "]")].find(
+          (el) => el.getAttribute(attr) === val
+        ) || null
       );
     }
     function parsePickupMarketParam(param, events) {
@@ -373,6 +366,7 @@
         filter: "all",
         concern: "all",
         price: "all",
+        intensity: "all",
         sort: sortSelect ? sortSelect.value : "featured",
         query: "",
         scent: "all",
@@ -384,6 +378,7 @@
 
       var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
       var priceRow = byId("priceFilterRow");
+      var intensityRow = byId("intensityFilterRow");
       var attrWrap = byId("attributeFiltersWrap");
       var tagRow = byId("tagFilterRow");
       var allergenRow = byId("allergenFilterRow");
@@ -1445,21 +1440,18 @@
                 });
 
           if (state.concern && state.concern !== "all") {
-            filtered = filtered.filter((p) => {
-              return Array.isArray(p.concerns) && p.concerns.includes(state.concern);
-            });
+            filtered = filtered.filter(
+              (p) => Array.isArray(p.concerns) && p.concerns.includes(state.concern)
+            );
           }
-
           if (state.price && state.price !== "all") {
-            filtered = filtered.filter((p) => {
-              return productMatchesPrice(p, state.price);
-            });
+            filtered = filtered.filter((p) => productMatchesPrice(p, state.price));
           }
-
           if (state.scent && state.scent !== "all") {
-            filtered = filtered.filter((p) => {
-              return (p.scent || "") === state.scent;
-            });
+            filtered = filtered.filter((p) => (p.scent || "") === state.scent);
+          }
+          if (state.intensity && state.intensity !== "all") {
+            filtered = filtered.filter((p) => p.intensity === state.intensity);
           }
 
           if (state.tags.length || state.excl.length || state.inStock) {
@@ -1718,6 +1710,7 @@
         if (state.price !== "all") {
           chips.push({ kind: "price", label: btnLabel(priceRow, "data-price", state.price) });
         }
+        if (state.intensity !== "all") chips.push({ kind: "intensity", label: state.intensity });
         if (state.scent !== "all") chips.push({ kind: "scent", label: state.scent });
         state.tags.forEach((t) => {
           chips.push({ kind: "tag", value: t, label: btnLabel(tagRow, "data-tag", t) });
@@ -1787,16 +1780,17 @@
           .join("");
       }
 
+      var singleRows = [
+        [row, "data-filter", "filter", ".filter-pill", "category"],
+        [concernRow, "data-concern", "concern", ".concern-pill", "concern"],
+        [priceRow, "data-price", "price", ".concern-pill[data-price]", "price"],
+        [intensityRow, "data-intensity", "intensity", ".concern-pill[data-intensity]", "intensity"]
+      ];
+
       function clearOneFilter(kind, value) {
-        var allPill;
-        if (kind === "category") {
-          allPill = row.querySelector('.filter-pill[data-filter="all"]');
-          if (allPill) allPill.click();
-        } else if (kind === "concern" && concernRow) {
-          allPill = concernRow.querySelector('.concern-pill[data-concern="all"]');
-          if (allPill) allPill.click();
-        } else if (kind === "price" && priceRow) {
-          allPill = priceRow.querySelector('.concern-pill[data-price="all"]');
+        var target = singleRows.find((r) => r[4] === kind);
+        if (target) {
+          var allPill = target[0] && target[0].querySelector("[" + target[1] + '="all"]');
           if (allPill) allPill.click();
         } else if (kind === "scent" && scentSelect) {
           scentSelect.value = "all";
@@ -1825,39 +1819,18 @@
         });
       }
 
-      row.addEventListener("click", (e) => {
-        var btn = e.target.closest(".filter-pill");
-        if (!btn) return;
-        var nextFilter = btn.getAttribute("data-filter");
-        if (nextFilter === state.filter) return;
-        state.filter = nextFilter;
-        syncBtns(row, "data-filter", [state.filter]);
-        renderFromUser();
+      singleRows.forEach((r) => {
+        if (!r[0]) return;
+        r[0].addEventListener("click", (e) => {
+          var btn = e.target.closest(r[3]);
+          if (!btn) return;
+          var next = btn.getAttribute(r[1]);
+          if (next === state[r[2]]) return;
+          state[r[2]] = next;
+          syncBtns(r[0], r[1], [next]);
+          renderFromUser();
+        });
       });
-
-      if (concernRow) {
-        concernRow.addEventListener("click", (e) => {
-          var btn = e.target.closest(".concern-pill");
-          if (!btn) return;
-          var nextConcern = btn.getAttribute("data-concern");
-          if (nextConcern === state.concern) return;
-          state.concern = nextConcern;
-          syncBtns(concernRow, "data-concern", [state.concern]);
-          renderFromUser();
-        });
-      }
-
-      if (priceRow) {
-        priceRow.addEventListener("click", (e) => {
-          var btn = e.target.closest(".concern-pill[data-price]");
-          if (!btn) return;
-          var nextPrice = btn.getAttribute("data-price");
-          if (nextPrice === state.price) return;
-          state.price = nextPrice;
-          syncBtns(priceRow, "data-price", [state.price]);
-          renderFromUser();
-        });
-      }
 
       function toggleListValue(list, val) {
         var idx = list.indexOf(val);
@@ -1897,6 +1870,7 @@
        anything else on the query string (?lang=, ?market-alerts=) is kept.
        A category hash (#soaks) is dropped once a category is chosen here,
        because the hash would win over ?category= on the next load. */
+      var hasId = (list, id) => !!id && list.some((c) => c.id === id);
       var urlSyncReady = false;
       function syncShopUrl() {
         if (!urlSyncReady || typeof history === "undefined" || !history.replaceState) return;
@@ -1911,24 +1885,20 @@
           setOrDrop("category", state.filter, state.filter === "all");
           setOrDrop("concern", state.concern, state.concern === "all");
           setOrDrop("price", state.price, state.price === "all");
+          setOrDrop("intensity", state.intensity, state.intensity === "all");
           setOrDrop("scent", state.scent, state.scent === "all");
           setOrDrop("tags", state.tags.join(","), !state.tags.length);
           setOrDrop("exclude", state.excl.join(","), !state.excl.length);
           setOrDrop("inStock", "1", !state.inStock);
           setOrDrop("sort", state.sort, !sortSelect || state.sort === sortSelect.options[0].value);
-          setOrDrop("q", String(state.query || "").trim(), !String(state.query || "").trim());
+          var trimmedQ = String(state.query || "").trim();
+          setOrDrop("q", trimmedQ, !trimmedQ);
           var hash = window.location.hash.replace("#", "");
-          var hashIsCategory = categories.some((c) => {
-            return c.id === hash;
-          });
-          var hashIsConcern = concerns.some((c) => {
-            return c.id === hash;
-          });
           var query = params.toString();
           var next =
             window.location.pathname +
             (query ? "?" + query : "") +
-            (hash && !hashIsCategory && !hashIsConcern ? "#" + hash : "");
+            (hash && !hasId(categories, hash) && !hasId(concerns, hash) ? "#" + hash : "");
           var current = window.location.pathname + window.location.search + window.location.hash;
           if (next !== current) history.replaceState(history.state, "", next);
         } catch {
@@ -1942,9 +1912,10 @@
       }
 
       function clearFilters() {
-        state.filter = "all";
-        state.concern = "all";
-        state.price = "all";
+        singleRows.forEach((r) => {
+          state[r[2]] = "all";
+          syncBtns(r[0], r[1], ["all"]);
+        });
         state.scent = "all";
         state.tags = [];
         state.excl = [];
@@ -1954,9 +1925,6 @@
         if (shopSearchEl) shopSearchEl.value = "";
         var scentSelectEl = scentSelect || byId("scentSelect");
         if (scentSelectEl) scentSelectEl.value = "all";
-        syncBtns(row, "data-filter", ["all"]);
-        syncBtns(concernRow, "data-concern", ["all"]);
-        syncBtns(priceRow, "data-price", ["all"]);
         syncAttrButtons();
       }
 
@@ -2055,17 +2023,13 @@
         if (shopSearchWarmPromise) return;
         shopSearchWarmSettled = false;
         var jobs = [];
-        if (needIdx && typeof ensureSearchIndexLoaded === "function") {
-          jobs.push(Promise.resolve(ensureSearchIndexLoaded()).catch(() => null));
-        }
-        if (needMedical && typeof ensureMedicalQueryRouterLoaded === "function") {
-          jobs.push(Promise.resolve(ensureMedicalQueryRouterLoaded()).catch(() => null));
-        }
-        if (needUi) {
-          jobs.push(Promise.resolve(ensureShopSearchUiLoaded()).catch(() => null));
-        } else if (needMod && typeof ensureGlobalSearchLoaded === "function") {
-          jobs.push(Promise.resolve(ensureGlobalSearchLoaded()).catch(() => null));
-        }
+        var pushJob = (ok, fn) => {
+          if (ok && typeof fn === "function") jobs.push(Promise.resolve(fn()).catch(() => null));
+        };
+        pushJob(needIdx, ensureSearchIndexLoaded);
+        pushJob(needMedical, ensureMedicalQueryRouterLoaded);
+        pushJob(needUi, ensureShopSearchUiLoaded);
+        pushJob(!needUi && needMod, ensureGlobalSearchLoaded);
         shopSearchWarmPromise = Promise.all(jobs).then(() => {
           shopSearchWarmPromise = null;
           shopSearchWarmSettled = true;
@@ -2189,23 +2153,13 @@
             quizVibeShopConcern(urlVibe, window.YL_CONTENT && window.YL_CONTENT.quiz) ||
             urlVibe ||
             searchParams.get("concern");
-          if (
-            urlConcern &&
-            concerns.some((c) => {
-              return c.id === urlConcern;
-            })
-          ) {
+          if (hasId(concerns, urlConcern)) {
             state.concern = urlConcern;
             syncBtns(concernRow, "data-concern", [urlConcern]);
           }
 
           var urlCat = searchParams.get("category") || searchParams.get("filter");
-          if (
-            urlCat &&
-            categories.some((c) => {
-              return c.id === urlCat;
-            })
-          ) {
+          if (hasId(categories, urlCat)) {
             state.filter = urlCat;
             syncBtns(row, "data-filter", [urlCat]);
           }
@@ -2223,15 +2177,21 @@
             state.scent = urlScent;
           }
           var urlPrice = searchParams.get("price");
-          if (
-            urlPrice &&
-            priceRow &&
-            [...priceRow.querySelectorAll("[data-price]")].some((b) => {
-              return b.getAttribute("data-price") === urlPrice;
-            })
-          ) {
+          if (urlPrice && priceRow && findAttrEl(priceRow, "data-price", urlPrice)) {
             state.price = urlPrice;
             syncBtns(priceRow, "data-price", [urlPrice]);
+          }
+          var urlInt = (searchParams.get("intensity") || "").trim().toLowerCase();
+          var matchedIntBtn =
+            urlInt &&
+            urlInt !== "all" &&
+            intensityRow &&
+            [...intensityRow.querySelectorAll("[data-intensity]")].find(
+              (b) => (b.getAttribute("data-intensity") || "").toLowerCase() === urlInt
+            );
+          if (matchedIntBtn) {
+            state.intensity = matchedIntBtn.getAttribute("data-intensity");
+            syncBtns(intensityRow, "data-intensity", [state.intensity]);
           }
           var readListParam = function (key, root, attr, dest) {
             var raw = searchParams.get(key);
@@ -2265,16 +2225,8 @@
        and nothing else (2026-12 audit). */
       function applyHashFilter() {
         var hash = window.location.hash.replace("#", "");
-        var hashIsCategory =
-          hash &&
-          categories.some((c) => {
-            return c.id === hash;
-          });
-        var hashIsConcern =
-          hash &&
-          concerns.some((c) => {
-            return c.id === hash;
-          });
+        var hashIsCategory = hasId(categories, hash);
+        var hashIsConcern = hasId(concerns, hash);
 
         if (hashIsCategory) {
           state.filter = hash;
@@ -2338,13 +2290,12 @@
         if (!card) return;
         card.setAttribute("tabindex", "-1");
         card.focus({ preventScroll: true });
-        card.scrollIntoView({ behavior: "instant", block: "center" });
+        var centerCard = () => card.scrollIntoView({ behavior: "instant", block: "center" });
+        centerCard();
         if (typeof window.requestAnimationFrame === "function") {
-          window.requestAnimationFrame(function () {
-            card.scrollIntoView({ behavior: "instant", block: "center" });
-            window.requestAnimationFrame(function () {
-              card.scrollIntoView({ behavior: "instant", block: "center" });
-            });
+          window.requestAnimationFrame(() => {
+            centerCard();
+            window.requestAnimationFrame(centerCard);
           });
         }
       }
@@ -2403,6 +2354,7 @@
 
         var moves = [
           { node: byId("filterRow"), slot: "shopSheetCategorySlot" },
+          { node: intensityRow, slot: "shopSheetIntensitySlot" },
           { node: qs("#shopControls .shop-sort"), slot: "shopSheetSortSlot" },
           { node: byId("shopCount"), slot: "shopMobileCountSlot" }
         ].filter((m) => {
@@ -2481,6 +2433,14 @@
           });
         }
 
+        function focusNoScroll(el) {
+          try {
+            el.focus({ preventScroll: true });
+          } catch {
+            el.focus();
+          }
+        }
+
         function openSheet(trigger, focusTarget) {
           lastTrigger = trigger || document.activeElement;
           sheet._ylOpener = lastTrigger;
@@ -2499,11 +2459,7 @@
           setExpanded(true);
           var target = focusTarget && !focusTarget.hidden ? focusTarget : closeBtn;
           if (target && typeof target.focus === "function") {
-            try {
-              target.focus({ preventScroll: true });
-            } catch {
-              target.focus();
-            }
+            focusNoScroll(target);
             /* The sheet body scrolls; a control below the fold (Sort sits under
              the category and concern groups) would be focused but unseen. */
             if (target !== closeBtn && typeof target.scrollIntoView === "function") {
@@ -2535,15 +2491,10 @@
               /* preventScroll: handing focus back to the sticky Filter button
                walked the page 6px (scroll-padding) every time the sheet
                closed, changed or not. */
-              try {
-                back.focus({ preventScroll: true });
-              } catch {
-                back.focus();
-              }
+              focusNoScroll(back);
             } else {
               var landing = byId("shopSearch");
-              if (landing && typeof landing.focus === "function")
-                landing.focus({ preventScroll: true });
+              if (landing && typeof landing.focus === "function") focusNoScroll(landing);
             }
           }
           if (anchorWhenSheetCloses) {
@@ -2574,21 +2525,13 @@
         if (closeBtn) closeBtn.addEventListener("click", closeSheet);
         if (applyBtn) applyBtn.addEventListener("click", closeSheet);
 
-        filterOpenBtn.addEventListener("click", () => {
-          if (sheet.open) {
-            closeSheet();
-            return;
-          }
-          openSheet(filterOpenBtn, closeBtn);
-        });
+        function toggleSheet(trigger, focusTarget) {
+          if (sheet.open) closeSheet();
+          else openSheet(trigger, focusTarget);
+        }
+        filterOpenBtn.addEventListener("click", () => toggleSheet(filterOpenBtn, closeBtn));
         if (sortOpenBtn) {
-          sortOpenBtn.addEventListener("click", () => {
-            if (sheet.open) {
-              closeSheet();
-              return;
-            }
-            openSheet(sortOpenBtn, sortSelect);
-          });
+          sortOpenBtn.addEventListener("click", () => toggleSheet(sortOpenBtn, sortSelect));
         }
 
         watchHeaderBottom(applyBarTop);

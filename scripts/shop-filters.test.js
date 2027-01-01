@@ -85,6 +85,16 @@ function buildShopMarkup(extraTagButtonsHtml = "", bundlesListInnerHtml = "") {
         <div class="shop-toolbar">
           <div id="filterRow" class="filter-row"></div>
         </div>
+        <div class="shop-intensity-bar" id="intensityFilterWrap">
+          <span class="shop-sheet-label attr-filter-label" id="intensityFilterLabel">Scent Intensity</span>
+          <div id="intensityFilterRow" class="filter-row concern-filter-row" role="group" aria-labelledby="intensityFilterLabel">
+            <button class="concern-pill active" type="button" data-intensity="all" aria-pressed="true">All Intensities</button>
+            <button class="concern-pill" type="button" data-intensity="Unscented" aria-pressed="false">Unscented</button>
+            <button class="concern-pill" type="button" data-intensity="Subtle" aria-pressed="false">Subtle</button>
+            <button class="concern-pill" type="button" data-intensity="Medium" aria-pressed="false">Medium</button>
+            <button class="concern-pill" type="button" data-intensity="Strong" aria-pressed="false">Strong</button>
+          </div>
+        </div>
       </div>
 
       <div class="shop-active-filters" id="shopActiveFilters" role="group" hidden>
@@ -97,6 +107,7 @@ function buildShopMarkup(extraTagButtonsHtml = "", bundlesListInnerHtml = "") {
       <dialog class="shop-filter-sheet" id="shopFilterSheet">
         <div class="shop-sheet-body" id="shopFilterSheetBody">
           <div id="shopSheetCategorySlot"></div>
+          <div id="shopSheetIntensitySlot"></div>
           <div id="shopSheetConcernSlot">
             <div id="concernFilterWrap">
               <div id="concernFilterRow" class="filter-row concern-filter-row" role="group"></div>
@@ -1117,6 +1128,151 @@ test("Shop search matches products via lazy YL_SEARCH_INDEX keywords when p.keyw
     assert.ok(
       renderedIds.includes(target.id),
       `Expected ${target.id} to match via lazy YL_SEARCH_INDEX keywords (got ${renderedIds.join(", ")})`
+    );
+  } finally {
+    env.close();
+  }
+});
+
+test("Scent intensity filter pills narrow results, render badges, compose with filters, and sync chips", () => {
+  const env = createShopEnv({
+    mutateCatalog(cat) {
+      const tiers = ["Unscented", "Subtle", "Medium", "Strong"];
+      cat.products.forEach((p, i) => {
+        if (p.category === "apparel" || p.category === "gift-cards") {
+          delete p.intensity;
+        } else {
+          p.intensity = tiers[i % tiers.length];
+        }
+      });
+    }
+  });
+  try {
+    const expectedStrong = env.catalog.products
+      .filter((p) => p.intensity === "Strong")
+      .map((p) => p.id);
+    const nonScented = env.catalog.products.filter((p) => !p.intensity).map((p) => p.id);
+    assert.ok(expectedStrong.length > 0, "Fixture should have Strong products");
+    assert.ok(nonScented.length > 0, "Fixture should have non-scented products");
+
+    // Initial render shows badge on scented cards and omits it on non-scented cards
+    const strongCard = env.doc.querySelector(
+      `#shopGrid article.card[data-id="${expectedStrong[0]}"]`
+    );
+    assert.strictEqual(
+      strongCard.querySelector(".card-intensity-badge")?.textContent.trim(),
+      "Scent: Strong"
+    );
+    const plainCard = env.doc.querySelector(`#shopGrid article.card[data-id="${nonScented[0]}"]`);
+    assert.strictEqual(plainCard.querySelector(".card-intensity-badge"), null);
+
+    // Click Strong pill
+    const strongBtn = env.doc.querySelector('#intensityFilterRow [data-intensity="Strong"]');
+    strongBtn.click();
+    assert.strictEqual(strongBtn.getAttribute("aria-pressed"), "true");
+    assert.strictEqual(
+      env.doc
+        .querySelector('#intensityFilterRow [data-intensity="all"]')
+        .getAttribute("aria-pressed"),
+      "false"
+    );
+    assert.deepStrictEqual(env.getGridIds().sort(), expectedStrong.slice().sort());
+    assert.strictEqual(env.win.location.search, "?intensity=Strong");
+    assert.ok(
+      env.getActiveChips().some((c) => c.kind === "intensity" && c.label === "Strong"),
+      "Strong intensity chip should render"
+    );
+
+    // Non-scented items are excluded when any intensity is active
+    nonScented.forEach((id) => {
+      assert.ok(!env.getGridIds().includes(id), `Non-scented ${id} should be excluded`);
+    });
+
+    // Compose with category filter
+    const targetCat = env.catalog.products.find((p) => p.intensity === "Strong").category;
+    const expectedComposed = env.catalog.products
+      .filter((p) => p.intensity === "Strong" && p.category === targetCat)
+      .map((p) => p.id);
+    env.doc.querySelector(`#filterRow [data-filter="${targetCat}"]`).click();
+    assert.deepStrictEqual(env.getGridIds().sort(), expectedComposed.slice().sort());
+
+    // Remove intensity chip via clearOneFilter
+    env.doc.querySelector('#shopActiveFiltersList .shop-chip[data-chip="intensity"]').click();
+    assert.strictEqual(
+      env.doc
+        .querySelector('#intensityFilterRow [data-intensity="all"]')
+        .getAttribute("aria-pressed"),
+      "true"
+    );
+    assert.ok(!env.win.location.search.includes("intensity="));
+
+    // Select Subtle then Clear all
+    env.doc.querySelector('#intensityFilterRow [data-intensity="Subtle"]').click();
+    assert.ok(env.win.location.search.includes("intensity=Subtle"));
+    env.doc.getElementById("shopClearFiltersBtn").click();
+    assert.strictEqual(
+      env.doc
+        .querySelector('#intensityFilterRow [data-intensity="all"]')
+        .getAttribute("aria-pressed"),
+      "true"
+    );
+    assert.strictEqual(env.getGridIds().length, env.catalog.products.length);
+  } finally {
+    env.close();
+  }
+});
+
+test("?intensity= URL deep-link validates case-insensitively, preserves other params, and honors popstate", () => {
+  const env = createShopEnv({
+    query: "?intensity=subtle&lang=es",
+    mutateCatalog(cat) {
+      cat.products.forEach((p, i) => {
+        p.intensity = i === 0 ? "Subtle" : i === 1 ? "Strong" : undefined;
+      });
+    }
+  });
+  try {
+    const subtleId = env.catalog.products[0].id;
+    const strongId = env.catalog.products[1].id;
+    assert.deepStrictEqual(env.getGridIds(), [subtleId]);
+    assert.strictEqual(
+      env.doc
+        .querySelector('#intensityFilterRow [data-intensity="Subtle"]')
+        .getAttribute("aria-pressed"),
+      "true"
+    );
+    assert.ok(
+      env.getActiveChips().some((c) => c.kind === "intensity" && c.label === "Subtle"),
+      "Deep-linked Subtle chip should render"
+    );
+
+    // Changing filter preserves unrelated query param (?lang=es)
+    env.doc.querySelector('#intensityFilterRow [data-intensity="Strong"]').click();
+    assert.deepStrictEqual(env.getGridIds(), [strongId]);
+    const params = new URLSearchParams(env.win.location.search);
+    assert.strictEqual(params.get("intensity"), "Strong");
+    assert.strictEqual(params.get("lang"), "es");
+
+    // popstate restores ?intensity=Subtle
+    env.win.history.pushState(null, "", "/shop.html?intensity=Subtle&lang=es");
+    env.win.dispatchEvent(new env.win.Event("popstate"));
+    assert.deepStrictEqual(env.getGridIds(), [subtleId]);
+    assert.strictEqual(
+      env.doc
+        .querySelector('#intensityFilterRow [data-intensity="Subtle"]')
+        .getAttribute("aria-pressed"),
+      "true"
+    );
+
+    // Invalid ?intensity= falls back to All Intensities
+    env.win.history.pushState(null, "", "/shop.html?intensity=nuclear");
+    env.win.dispatchEvent(new env.win.Event("popstate"));
+    assert.strictEqual(env.getGridIds().length, env.catalog.products.length);
+    assert.strictEqual(
+      env.doc
+        .querySelector('#intensityFilterRow [data-intensity="all"]')
+        .getAttribute("aria-pressed"),
+      "true"
     );
   } finally {
     env.close();

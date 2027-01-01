@@ -3630,6 +3630,18 @@
     );
   }
 
+  function intensityBadgeHTML(p) {
+    var intensity = p && typeof p.intensity === "string" ? p.intensity.trim() : "";
+    if (!intensity) return "";
+    return (
+      '<span class="card-intensity-badge" data-intensity="' +
+      attrEsc(intensity) +
+      '">Scent: ' +
+      attrEsc(intensity) +
+      "</span>"
+    );
+  }
+
   /* Real, per-product ingredient/materials lists -- gathered from each
      listing's own Etsy description (never the generic reused "Materials"
      tag alone, which turned out to be copy-pasted boilerplate across a
@@ -3912,7 +3924,9 @@
       '.html">' +
       attrEsc(p.name) +
       "</a></h3>" +
-      ratingHTML(p) +
+      (ratingHTML(p) || intensityBadgeHTML(p)
+        ? '<div class="card-rating-row">' + ratingHTML(p) + intensityBadgeHTML(p) + "</div>"
+        : "") +
       '<p class="card-blurb">' +
       attrEsc(p.blurb) +
       "</p>" +
