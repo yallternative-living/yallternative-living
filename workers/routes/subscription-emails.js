@@ -31,6 +31,18 @@ import {
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const MULTI_ITEM_SUMMARY_RE = /(?:\(\+\d+\s+more\)|\s+\+\s+\d+\s+more\b)/i;
+
+function hasMultipleSubscribeItems(raw) {
+  if (Array.isArray(raw)) return raw.length > 1;
+  if (typeof raw !== "string" || !raw.trim()) return false;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 1;
+  } catch {
+    return false;
+  }
+}
 
 const CADENCE_LABELS = {
   "every-30-days": "Every 30 days",
@@ -106,12 +118,17 @@ function extractInvoiceDetails(inv, subRow) {
     Number(line && line.quantity) ||
     1;
 
+  const isMultiItem =
+    MULTI_ITEM_SUMMARY_RE.test(baseName) || hasMultipleSubscribeItems(md.yl_subscribe_items);
+
   let productLabel = baseName;
-  if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
-    productLabel = `${productLabel} (${variant})`;
-  }
-  if (qty > 1 && !/\(\+\d+\s+more\)/i.test(productLabel)) {
-    productLabel = `${productLabel} × ${qty}`;
+  if (!isMultiItem) {
+    if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
+      productLabel = `${productLabel} (${variant})`;
+    }
+    if (qty > 1) {
+      productLabel = `${productLabel} × ${qty}`;
+    }
   }
 
   const intervalKey =

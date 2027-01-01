@@ -2527,6 +2527,368 @@ async function run() {
     }
   });
 
+  await test("multi-item subscription renewal and payment-failed emails omit variant and qty suffixes while single-item preserves them", async () => {
+    resetSchemaMemo();
+    const { sendSubscriptionRenewalNotice, sendSubscriptionPaymentFailedEmail } =
+      await import("../workers/routes/subscription-emails.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+
+    const sentEmails = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        sentEmails.push(JSON.parse(String(init.body || "{}")));
+        return new Response(JSON.stringify({ id: `re_lbl_${sentEmails.length}` }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      // 1. Producer multi-item format ("<name> + <n> more") WITH yl_variant_label + yl_quantity
+      const multiWithVariantInv = {
+        id: "in_multi_var_1",
+        customer_email: "multi@example.com",
+        amount_due: 3200,
+        next_payment_attempt: 1900002000,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve + 1 more",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_interval_key: "every-30-days"
+          }
+        }
+      };
+      const renewRes = await sendSubscriptionRenewalNotice(multiWithVariantInv, "sub_multi_1", env);
+      assert.strictEqual(renewRes.sent, true);
+      const renewBody = sentEmails.at(-1);
+      assert.ok(
+        renewBody.text.includes("Item: Sleep Salve + 1 more\n"),
+        "renewal plain text renders clean multi-item summary without variant or qty"
+      );
+      assert.ok(
+        renewBody.html.includes("Sleep Salve + 1 more") &&
+          !renewBody.html.includes("(2 oz)") &&
+          !renewBody.html.includes("× 2"),
+        "renewal HTML omits variant and × qty for multi-item summary"
+      );
+
+      const failRes = await sendSubscriptionPaymentFailedEmail(
+        multiWithVariantInv,
+        "sub_multi_1",
+        env
+      );
+      assert.strictEqual(failRes.sent, true);
+      const failBody = sentEmails.at(-1);
+      assert.ok(
+        failBody.text.includes("Item: Sleep Salve + 1 more\n"),
+        "payment-failed plain text renders clean multi-item summary without variant or qty"
+      );
+      assert.ok(
+        failBody.html.includes("Sleep Salve + 1 more") &&
+          !failBody.html.includes("(2 oz)") &&
+          !failBody.html.includes("× 2"),
+        "payment-failed HTML omits variant and × qty for multi-item summary"
+      );
+
+      // 2. Producer multi-item format WITHOUT yl_variant_label
+      const multiNoVariantInv = {
+        id: "in_multi_novar_1",
+        customer_email: "multi@example.com",
+        amount_due: 3200,
+        next_payment_attempt: 1900002100,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve + 1 more",
+            yl_quantity: "2",
+            yl_interval_key: "every-30-days"
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(multiNoVariantInv, "sub_multi_2", env);
+      const noVarRenew = sentEmails.at(-1);
+      assert.ok(
+        noVarRenew.text.includes("Item: Sleep Salve + 1 more\n") &&
+          !noVarRenew.html.includes("× 2"),
+        "renewal omits × qty for multi-item summary without variant"
+      );
+      await sendSubscriptionPaymentFailedEmail(multiNoVariantInv, "sub_multi_2", env);
+      const noVarFail = sentEmails.at(-1);
+      assert.ok(
+        noVarFail.text.includes("Item: Sleep Salve + 1 more\n") && !noVarFail.html.includes("× 2"),
+        "payment-failed omits × qty for multi-item summary without variant"
+      );
+
+      // 3. Legacy "(+<n> more)" format
+      const legacyMultiInv = {
+        id: "in_multi_legacy_1",
+        customer_email: "multi@example.com",
+        amount_due: 3200,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve (+1 more)",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2"
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(legacyMultiInv, "sub_multi_legacy", env);
+      const legacyBody = sentEmails.at(-1);
+      assert.ok(
+        legacyBody.text.includes("Item: Sleep Salve (+1 more)\n") &&
+          !legacyBody.html.includes("(2 oz)") &&
+          !legacyBody.html.includes("× 2"),
+        "legacy (+N more) summary omits variant and × qty"
+      );
+
+      // 4. Multi-item detected via yl_subscribe_items (>1 item) even without "+ N more" name
+      const jsonMultiInv = {
+        id: "in_multi_json_1",
+        customer_email: "multi@example.com",
+        amount_due: 3600,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve Bundle",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_subscribe_items: JSON.stringify([
+              { id: "sleep-salve", q: 1, v: "2 oz" },
+              { id: "bath-soak", q: 1 }
+            ])
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(jsonMultiInv, "sub_multi_json", env);
+      const jsonBody = sentEmails.at(-1);
+      assert.ok(
+        jsonBody.text.includes("Item: Sleep Salve Bundle\n") &&
+          !jsonBody.html.includes("(2 oz)") &&
+          !jsonBody.html.includes("× 2"),
+        "yl_subscribe_items with >1 item suppresses variant and × qty"
+      );
+
+      // 5. Single-item subscription with variant + qty > 1 preserves "Item: Sleep Salve (2 oz) × 2"
+      const singleItemInv = {
+        id: "in_single_qty2_1",
+        customer_email: "single@example.com",
+        amount_due: 3600,
+        next_payment_attempt: 1900002200,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_subscribe_items: JSON.stringify([{ id: "sleep-salve", q: 2, v: "2 oz" }]),
+            yl_interval_key: "every-30-days"
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(singleItemInv, "sub_single_1", env);
+      const singleRenew = sentEmails.at(-1);
+      assert.ok(
+        singleRenew.text.includes("Item: Sleep Salve (2 oz) × 2\n") &&
+          singleRenew.html.includes("Sleep Salve (2 oz) × 2"),
+        "single-item renewal keeps variant and × qty"
+      );
+      await sendSubscriptionPaymentFailedEmail(singleItemInv, "sub_single_1", env);
+      const singleFail = sentEmails.at(-1);
+      assert.ok(
+        singleFail.text.includes("Item: Sleep Salve (2 oz) × 2\n") &&
+          singleFail.html.includes("Sleep Salve (2 oz) × 2"),
+        "single-item payment-failed keeps variant and × qty"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("subscription email guards: resend-unconfigured, no-email, isAddressBlocked without STATE_DB, invoice.upcoming Resend 500 throw, and sendId fallbacks", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { orderEmailSent, SUB_RENEWAL_NOTICE } = await import("../workers/state/order-emails.js");
+    const { sendSubscriptionRenewalNotice, subscriptionInvoiceSendId } =
+      await import("../workers/routes/subscription-emails.js");
+
+    // 1. subscriptionInvoiceSendId timestamp & fallbackSuffix chain
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", { id: "in_explicit_1", period_end: 1700000001 }),
+      "sub_fb_1:in_explicit_1"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        next_payment_attempt: 1700000010,
+        period_end: 1700000020
+      }),
+      "sub_fb_1:1700000010"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        period_end: 1700000020,
+        lines: { data: [{ period: { start: 1700000030, end: 1700000040 } }] },
+        created: 1700000050
+      }),
+      "sub_fb_1:1700000020"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        lines: { data: [{ period: { start: 1700000030, end: 1700000040 } }] },
+        created: 1700000050
+      }),
+      "sub_fb_1:1700000030"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        lines: { data: [{ period: { end: 1700000040 } }] },
+        created: 1700000050
+      }),
+      "sub_fb_1:1700000040"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", { created: 1700000050 }),
+      "sub_fb_1:1700000050"
+    );
+    assert.strictEqual(subscriptionInvoiceSendId("sub_fb_1", {}, "upcoming"), "sub_fb_1:upcoming");
+    assert.strictEqual(subscriptionInvoiceSendId("sub_fb_1", {}, "!!!"), "sub_fb_1:cycle");
+
+    let resendCalls = 0;
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/v1/customers/cus_no_email")) {
+        return new Response(JSON.stringify({ id: "cus_no_email", email: "" }), { status: 200 });
+      }
+      if (s.includes("api.resend.com/emails")) {
+        resendCalls++;
+        return new Response(JSON.stringify({ id: `re_guard_${resendCalls}` }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      // 2. RESEND_API_KEY unset -> reason: "resend-unconfigured"
+      const noResendEnv = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          RESEND_API_KEY: "",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      const unconfigured = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_no_key",
+          customer_email: "buyer@example.com",
+          amount_due: 1800
+        },
+        "sub_guard_1",
+        noResendEnv
+      );
+      assert.strictEqual(unconfigured.sent, false);
+      assert.strictEqual(unconfigured.reason, "resend-unconfigured");
+      assert.strictEqual(unconfigured.sendId, "sub_guard_1:in_no_key");
+      assert.strictEqual(resendCalls, 0);
+
+      // 3. Unresolvable subscriber email -> reason: "no-email"
+      const configuredEnv = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          RESEND_API_KEY: "re_test_123",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      await ensureSchema(configuredEnv.STATE_DB);
+      const noEmail = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_no_email",
+          customer: "cus_no_email",
+          amount_due: 1800
+        },
+        "sub_guard_2",
+        configuredEnv
+      );
+      assert.strictEqual(noEmail.sent, false);
+      assert.strictEqual(noEmail.reason, "no-email");
+      assert.strictEqual(noEmail.sendId, "sub_guard_2:in_no_email");
+      assert.strictEqual(resendCalls, 0);
+
+      // 4. isAddressBlocked without STATE_DB (fallback regex check)
+      const noDbEnv = {
+        STATE_DB: null,
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      };
+      const blockedNoDb = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_nodb_bad",
+          customer_email: "not-a-valid-address",
+          amount_due: 1800
+        },
+        "sub_guard_3",
+        noDbEnv
+      );
+      assert.strictEqual(blockedNoDb.sent, false);
+      assert.strictEqual(blockedNoDb.reason, "suppressed");
+      assert.strictEqual(resendCalls, 0);
+
+      const allowedNoDb = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_nodb_ok",
+          customer_email: "valid@example.com",
+          amount_due: 1800
+        },
+        "sub_guard_3",
+        noDbEnv
+      );
+      assert.strictEqual(allowedNoDb.sent, true);
+      assert.strictEqual(resendCalls, 1);
+
+      // 5. Resend non-OK throws on invoice.upcoming and does NOT record order_emails
+      global.fetch = async (url) => {
+        if (String(url).includes("api.resend.com/emails")) {
+          return new Response("resend unavailable", { status: 502 });
+        }
+        return new Response("not found", { status: 404 });
+      };
+      await assert.rejects(
+        () =>
+          processStripeEvent(
+            {
+              id: "evt_up_502",
+              type: "invoice.upcoming",
+              data: {
+                object: {
+                  subscription: "sub_guard_502",
+                  customer_email: "retry@example.com",
+                  amount_due: 1800,
+                  next_payment_attempt: 1900009999
+                }
+              }
+            },
+            configuredEnv,
+            null
+          ),
+        /Resend refused/
+      );
+      assert.strictEqual(
+        await orderEmailSent(
+          configuredEnv.STATE_DB,
+          SUB_RENEWAL_NOTICE,
+          "sub_guard_502:1900009999"
+        ),
+        false,
+        "must not record order_emails when Resend refuses invoice.upcoming delivery"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   await test("multi-item cadence updates preserve per-item prices and handle single-item fallback, no-ops, 502s, and resumes_at precedence", async () => {
     resetSchemaMemo();
     const { default: worker } = await import("../workers/checkout.js");

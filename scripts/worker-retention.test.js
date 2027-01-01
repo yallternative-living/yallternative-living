@@ -190,7 +190,11 @@ async function withMocks(fn, options = {}) {
     if (u.includes("api.stripe.com/v1/promotion_codes")) {
       const params = new URLSearchParams(body);
       calls.promoBodies.push({ params, headers: (opts && opts.headers) || {} });
-      if (options.promoFails) {
+      if (
+        typeof options.promoFails === "function"
+          ? options.promoFails(calls.promoBodies.length, params)
+          : options.promoFails
+      ) {
         return { ok: false, status: 400, json: async () => ({ error: { message: "no" } }) };
       }
       promoSeq += 1;
@@ -7282,6 +7286,203 @@ async function testWinbackFlow() {
   });
   const cronRow = await state.getQueuedEmail(cronEnv.STATE_DB, `winback:${cronHash}:cs_wb_cron`);
   assert(cronRow !== null, "workers/checkout.js scheduled() runs winback and enqueues the send");
+
+  // --- 17f: custom winbackEmailIntro HTML escaping ---
+  const xssIntro = '  Fresh <script>alert("xss")</script> & "cozy" small batches  ';
+  const customRendered = winback.winbackEmail("BACK-ESC", SITE, xssIntro);
+  assert(
+    !customRendered.html.includes("<script>alert("),
+    "winbackEmail HTML never injects raw <script> from custom winbackEmailIntro"
+  );
+  assert(
+    customRendered.html.includes(
+      "Fresh &lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt; &amp; &quot;cozy&quot; small batches"
+    ),
+    "winbackEmail HTML escapes angle brackets, quotes, and ampersands in custom winbackEmailIntro"
+  );
+  assert(
+    customRendered.text.includes('Fresh <script>alert("xss")</script> & "cozy" small batches'),
+    "winbackEmail plain text preserves trimmed custom winbackEmailIntro"
+  );
+
+  // --- 17g: promoFailures > 0 withholds setJobState and retries cleanly without duplicates ---
+  const { getJobState, nyClock } = await import("../workers/state/job-state.js");
+  const todayNy = nyClock(morning).day;
+  const retryEnv = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_retry" });
+  const rdb = retryEnv.STATE_DB;
+  await state.recordOrder(
+    rdb,
+    { orderId: "cs_wb_retry_1", email: "retry-first@example.com" },
+    morning - 95 * DAY
+  );
+  await state.recordOrder(
+    rdb,
+    { orderId: "cs_wb_retry_2", email: "retry-second@example.com" },
+    morning - 85 * DAY
+  );
+  const retryFirstHash = await state.hashEmail("retry-first@example.com");
+  const retrySecondHash = await state.hashEmail("retry-second@example.com");
+
+  const retryTick1 = await withMocks(
+    async (calls) => {
+      const res = await winback.runWinback(retryEnv, noCtx, morning);
+      eq(calls.promoBodies.length, 2, "tick 1 attempts promo minting for both candidates");
+      return res;
+    },
+    { promoFails: (callIdx) => callIdx === 2 }
+  );
+  eq(retryTick1.matched, 2, "tick 1 matches 2 lapsed buyers");
+  eq(retryTick1.minted, 1, "tick 1 mints 1 code before second fails");
+  eq(retryTick1.queued, 1, "tick 1 enqueues only the succeeded buyer");
+  eq(
+    await getJobState(rdb, winback.WINBACK_JOB_NAME),
+    null,
+    "promoFailures > 0 withholds setJobState so the next hourly tick retries"
+  );
+  assert(
+    (await state.getQueuedEmail(rdb, `winback:${retryFirstHash}:cs_wb_retry_1`)) !== null,
+    "succeeded buyer is already enqueued after tick 1"
+  );
+  eq(
+    await state.getQueuedEmail(rdb, `winback:${retrySecondHash}:cs_wb_retry_2`),
+    null,
+    "failed buyer is not enqueued after tick 1"
+  );
+
+  const retryTick2 = await withMocks(async (calls) => {
+    const res = await winback.runWinback(retryEnv, noCtx, morning + 3600000);
+    eq(calls.promoBodies.length, 1, "tick 2 mints only for the previously-failed buyer");
+    eq(
+      calls.promoBodies[0].headers["Idempotency-Key"],
+      `winback-${retrySecondHash}-cs_wb_retry_2`,
+      "tick 2 does not duplicate the already-enqueued buyer"
+    );
+    return res;
+  });
+  eq(retryTick2.matched, 1, "tick 2 matches only the remaining unqueued buyer");
+  eq(retryTick2.minted, 1, "tick 2 mints the remaining buyer");
+  eq(retryTick2.queued, 1, "tick 2 enqueues the remaining buyer");
+  eq(
+    await getJobState(rdb, winback.WINBACK_JOB_NAME),
+    todayNy,
+    "clean retry advances job_state to todayNy"
+  );
+  assert(
+    (await state.getQueuedEmail(rdb, `winback:${retrySecondHash}:cs_wb_retry_2`)) !== null,
+    "failed buyer is enqueued after tick 2 retry"
+  );
+
+  // --- 17h: WINBACK_BATCH_LIMIT withholds setJobState until the final partial batch ---
+  const batchEnv = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_batch" });
+  const bdb = batchEnv.STATE_DB;
+  const totalBuyers = winback.WINBACK_BATCH_LIMIT + 1;
+  const insertStmt = bdb.prepare(
+    "INSERT INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, ?, ?, '', '', ?)"
+  );
+  for (let i = 0; i < totalBuyers; i++) {
+    const idx = String(i).padStart(4, "0");
+    await insertStmt
+      .bind(
+        `cs_wb_batch_${idx}`,
+        `batch-${idx}@example.com`,
+        `hash_batch_${idx}`,
+        morning - 100 * DAY + i * 1000
+      )
+      .run();
+  }
+  const batchTick1 = await withMocks(async () => winback.runWinback(batchEnv, noCtx, morning));
+  eq(batchTick1.matched, winback.WINBACK_BATCH_LIMIT, "batch tick 1 caps at WINBACK_BATCH_LIMIT");
+  eq(batchTick1.minted, winback.WINBACK_BATCH_LIMIT, "batch tick 1 mints 500 codes");
+  eq(batchTick1.queued, winback.WINBACK_BATCH_LIMIT, "batch tick 1 enqueues 500 buyers");
+  eq(
+    await getJobState(bdb, winback.WINBACK_JOB_NAME),
+    null,
+    "hitting WINBACK_BATCH_LIMIT withholds setJobState so the next tick continues"
+  );
+
+  const batchTick2 = await withMocks(async () =>
+    winback.runWinback(batchEnv, noCtx, morning + 3600000)
+  );
+  eq(batchTick2.matched, 1, "batch tick 2 picks up the 501st buyer");
+  eq(batchTick2.minted, 1, "batch tick 2 mints 1 code");
+  eq(batchTick2.queued, 1, "batch tick 2 enqueues 1 buyer");
+  eq(
+    await getJobState(bdb, winback.WINBACK_JOB_NAME),
+    todayNy,
+    "partial final batch advances job_state to todayNy"
+  );
+
+  // --- 17i: both coupon IDs unset returns early without advancing job_state ---
+  const noCouponEnv = await makeEnv({
+    STRIPE_WINBACK_COUPON_ID: undefined,
+    STRIPE_WELCOME_COUPON_ID: undefined
+  });
+  await state.recordOrder(
+    noCouponEnv.STATE_DB,
+    { orderId: "cs_wb_nocoupon", email: "nocoupon@example.com" },
+    morning - 80 * DAY
+  );
+  const noCouponRes = await withMocks(async (calls) => {
+    const res = await winback.runWinback(noCouponEnv, noCtx, morning);
+    eq(calls.promoBodies.length, 0, "unset coupons mint zero Stripe codes");
+    return res;
+  });
+  eq(noCouponRes.matched, 0, "unset coupons returns before querying candidates");
+  eq(noCouponRes.queued, 0, "unset coupons queues zero rows");
+  eq(
+    await getJobState(noCouponEnv.STATE_DB, winback.WINBACK_JOB_NAME),
+    null,
+    "unset coupons does not advance job_state"
+  );
+
+  // --- 17j: zero candidates advances job_state ---
+  const emptyEnv = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_empty" });
+  const emptyRes = await withMocks(async (calls) => {
+    const res = await winback.runWinback(emptyEnv, noCtx, morning);
+    eq(calls.promoBodies.length, 0, "zero candidates mints zero codes");
+    return res;
+  });
+  eq(emptyRes.matched, 0, "zero candidates reports matched=0");
+  eq(emptyRes.queued, 0, "zero candidates reports queued=0");
+  eq(
+    await getJobState(emptyEnv.STATE_DB, winback.WINBACK_JOB_NAME),
+    todayNy,
+    "zero candidates advances job_state to todayNy"
+  );
+
+  // --- 17k: malformed rows (bad email, empty order_id) are skipped while valid rows proceed ---
+  const malformedEnv = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_malformed" });
+  const mdb = malformedEnv.STATE_DB;
+  const badInsert = mdb.prepare(
+    "INSERT INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, ?, ?, '', '', ?)"
+  );
+  await badInsert.bind("cs_wb_bad_email", "not-an-email", "hash_bad", morning - 90 * DAY).run();
+  await badInsert
+    .bind("   ", "blank-order@example.com", "hash_blank_order", morning - 88 * DAY)
+    .run();
+  await badInsert
+    .bind("cs_wb_valid_nohash", "valid-nohash@example.com", "", morning - 85 * DAY)
+    .run();
+  const validNoHashDigest = await state.hashEmail("valid-nohash@example.com");
+
+  const malformedRes = await withMocks(async (calls) => {
+    const res = await winback.runWinback(malformedEnv, noCtx, morning);
+    eq(calls.promoBodies.length, 1, "only the valid row mints a promo code");
+    return res;
+  });
+  eq(malformedRes.matched, 3, "malformed test matches all 3 raw order_signals rows");
+  eq(malformedRes.skipped, 2, "invalid email and blank order_id rows are skipped");
+  eq(malformedRes.minted, 1, "valid row with missing email_hash still mints");
+  eq(malformedRes.queued, 1, "valid row with missing email_hash still enqueues");
+  assert(
+    (await state.getQueuedEmail(mdb, `winback:${validNoHashDigest}:cs_wb_valid_nohash`)) !== null,
+    "valid row computes fallback email_hash and enqueues cleanly"
+  );
+  eq(
+    await getJobState(mdb, winback.WINBACK_JOB_NAME),
+    todayNy,
+    "skipping malformed rows still advances job_state to todayNy"
+  );
 }
 
 (async () => {
