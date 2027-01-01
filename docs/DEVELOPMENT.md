@@ -1177,8 +1177,10 @@ the deployed site.
 are self-hosted from `assets/fonts/` as five static `.woff2` files:
 `gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`,
 `dm-sans-600.woff2`, and `dm-sans-700.woff2`. Their `@font-face` rules and
-metric-matched system fallbacks (`DM Sans Fallback`, `Gloock Fallback`) are
-declared directly in `assets/css/styles.css` with `font-display: swap`. This removes all third-party
+metric-matched system fallbacks (`DM Sans Fallback`, `Gloock Fallback`), plus
+`Gloock Serif Fallback` for `Times New Roman` and `Liberation Serif` on systems
+without Georgia, are declared directly in `assets/css/styles.css` with
+`font-display: swap`. This removes all third-party
 font DNS/TLS round trips at runtime, keeps visitor IPs off third-party font
 CDNs (see the Fonts section of `privacy.html`), and avoids layout shift on font
 swap without racing the hero LCP image preload. To refresh or inspect the font
