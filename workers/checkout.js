@@ -374,6 +374,7 @@ import {
   withD1Retry
 } from "./state/job-state.js";
 import { drainEmailQueue, runBirthdayClub } from "./routes/retention-emails.js";
+import { runWinback } from "./routes/winback.js";
 import { sweepExpiredOrderAuthCodes } from "./state/orders.js";
 import { sweepAnalyticsSends } from "./state/analytics-sends.js";
 import { sweepOrderEmails } from "./state/order-emails.js";
@@ -4100,6 +4101,7 @@ export default {
         // transient errors on hourly sweeps still alert immediately.
         const cronCadence = {
           "birthday club": "daily",
+          winback: "daily",
           "low-stock check": "daily",
           "order digest": "daily",
           "market reminders": "daily",
@@ -4248,6 +4250,7 @@ export default {
              orders marked shipped instead (routes/ship-notice.js). */
           ["ship-notice sweep", () => runShipNoticeSweep(env, ctx)],
           ["birthday club", () => runBirthdayClub(env, ctx)],
+          ["winback", () => runWinback(env, ctx, now)],
           ["restock alerts", () => runRestockAlerts(env, ctx)],
           ["low-stock check", () => runLowStockCheck(env, ctx, now)],
           ["order digest", () => runOrderDigest(env, ctx)],

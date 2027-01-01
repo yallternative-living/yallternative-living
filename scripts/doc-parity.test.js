@@ -3417,14 +3417,14 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       expectedTokens: ["workers/state/orders.js", "workers/state/README.md", "bundleVariants"]
     },
     {
-      name: "stale 11 hourly/cadence jobs count in workers/README.md",
+      name: "stale 12 hourly/cadence jobs count in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
-          "9 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
+          "9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs",
+          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "12 hourly/cadence jobs"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "13 hourly/cadence jobs"]
     },
     {
       name: "stale section 2e cron order in workers/README.md",

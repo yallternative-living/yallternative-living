@@ -143,3 +143,18 @@ export async function updateSubscriptionStatus(db, subscriptionId, patch = {}) {
     .run();
   return Boolean(res && res.meta && res.meta.changes > 0);
 }
+
+/** Subscription statuses considered active for marketing exclusion (e.g. winback). */
+export const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due"];
+
+/** True when `emailHash` has any active, trialing, or past-due subscription row. */
+export async function hasActiveSubscription(db, emailHash) {
+  if (!db || !emailHash) return false;
+  const row = await db
+    .prepare(
+      "SELECT 1 AS found FROM subscriptions WHERE email_hash = ? AND status IN ('active', 'trialing', 'past_due') LIMIT 1"
+    )
+    .bind(String(emailHash))
+    .first();
+  return Boolean(row);
+}
