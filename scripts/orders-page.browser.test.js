@@ -4179,6 +4179,27 @@ async function main() {
 
     /* ------------------------------------------------------------ 13 */
     console.log("\nScenario 13: lazy-loading order sub-flows, caching, and retry recovery");
+    const unauthLazyPage = await pageWith(browser, base, {});
+    await unauthLazyPage.page.setBypassServiceWorker(true);
+    const unauthSubflows = [];
+    unauthLazyPage.page.on("request", (req) => {
+      const u = req.url();
+      if (
+        /\/assets\/js\/orders-(loyalty|reorder|email-prefs|waitlists|gift-cards|gift-receipt|claim-drawer|change-request)\.js/.test(
+          u
+        )
+      ) {
+        unauthSubflows.push(new URL(u).pathname);
+      }
+    });
+    await unauthLazyPage.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    check(
+      "unauthenticated orders.html loads neither orders-loyalty.js nor orders-reorder.js",
+      unauthSubflows.length === 0,
+      JSON.stringify(unauthSubflows)
+    );
+    await unauthLazyPage.context.close();
+
     const lazyPage = await pageWith(browser, base, {
       list: () => ({ status: 200, body: CHANGE_ORDERS })
     });

@@ -38,6 +38,10 @@
   var isArr = Array.isArray;
   var byId = (id) => document.getElementById(id);
   var txt = (s) => document.createTextNode(s);
+  var low = (s) =>
+    String(s || "")
+      .trim()
+      .toLowerCase();
   var win = () => (typeof window !== "undefined" ? window : null);
   var cjsReq = (p) =>
     typeof module !== "undefined" && module.exports && isFn(require) ? require(p) : null;
@@ -47,7 +51,6 @@
 
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
-  var LOYALTY_REDEEM_ENDPOINT = "/api/loyalty/redeem";
   var CONTACT_EMAIL = "orders@yallternativeliving.com";
   /* sessionStorage, this tab only: holds the short-lived read-only
      sessionToken minted when the one-time emailed link is burned (plus
@@ -153,12 +156,8 @@
    * @return {string} Localized status label.
    */
   function statusWords(status, delivery) {
-    var s = String(status || "")
-      .trim()
-      .toLowerCase();
-    var d = String(delivery || "")
-      .trim()
-      .toLowerCase();
+    var s = low(status);
+    var d = low(delivery);
     if (s === "shipped" || s === "fulfilled") {
       if (d === "pickup") return tr("orders.pickedUp", "Picked up");
       if (d === "workshop") return tr("orders.attended", "Attended");
@@ -208,22 +207,6 @@
     return node;
   }
 
-  function add(p) {
-    for (var i = 1; i < arguments.length; i++) {
-      if (arguments[i]) p.appendChild(arguments[i]);
-    }
-    return p;
-  }
-
-  function attr(n, k, v) {
-    n.setAttribute(k, v);
-    return n;
-  }
-
-  function aEl(cls, text, href) {
-    return attr(el("a", cls, text), "href", href);
-  }
-
   /** An aria-label, with the template that translates it when it has one. */
   function mkBtn(cls, text, onClick, type) {
     var b = el("button", cls, text);
@@ -256,463 +239,29 @@
     );
   }
 
-  /* ---------------------------------------------------------- the catalog */
-
-  function catalogProduct(id) {
-    var cat = window.YL_PRODUCTS || {};
-    var list = isArr(cat.products) ? cat.products : [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === id) return list[i];
-    }
-    return null;
-  }
-
-  function catalogBundle(id) {
-    var bare = String(id || "").replace(/^bundle-/, "");
-    if (!bare) return null;
-    var cat = window.YL_PRODUCTS || {};
-    var list = isArr(cat.bundles) ? cat.bundles : [];
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === bare) return list[i];
-    }
-    return null;
-  }
-
-  function isUnavailableEntry(entry) {
-    return (
-      !entry ||
-      entry.inStock === false ||
-      entry.comingSoon === true ||
-      (typeof entry.stock === "number" && entry.stock <= 0)
-    );
-  }
-
-  function isOptionUnavailable(opt) {
-    return (
-      !opt ||
-      opt.inStock === false ||
-      opt.soldOut === true ||
-      (typeof opt.stock === "number" && opt.stock <= 0)
-    );
-  }
-
-  function matchVariantOption(options, wanted) {
-    var clean = String(wanted || "").trim();
-    if (!clean) return null;
-    for (var k = 0; k < options.length; k++) {
-      var o = options[k] || {};
-      if (o.label === clean || o.name === clean || o.id === clean) return o;
-    }
-    return null;
-  }
-
-  function isKitLine(line) {
-    var kind = String((line && line.kind) || "");
-    var pid = String((line && line.productId) || "");
-    return (
-      kind === "gift-set" ||
-      kind === "bundle" ||
-      kind === "custom-box" ||
-      pid === "custom-box" ||
-      Boolean(pid && catalogBundle(pid))
-    );
-  }
-
-  function liveBundlePrice(bundle, baseSum, deltaSum) {
-    var utils = window.YL_UTILS;
-    if (utils && isFn(utils.bundlePriceFor)) {
-      return utils.bundlePriceFor(bundle, baseSum, deltaSum);
-    }
-    var explicit = Number(bundle.price);
-    if (explicit > 0) return Math.round((explicit + deltaSum) * 100) / 100;
-    var pct = Number(bundle.discountPercent) || 0;
-    return Math.round((baseSum + deltaSum) * (1 - pct / 100) * 100) / 100;
-  }
-
-  function safeProductHref(id) {
-    var s = String(id || "").trim();
-    return /^[a-z0-9-]+$/i.test(s) ? "/products/" + s + ".html" : "";
-  }
-
-  function makeNotifyBtn(d, displayName) {
-    var labelName = displayName || d.name || d.productName || d.productId;
-    var b = mkBtn(
-      "btn btn-outline btn-sm orders-notify-btn yl-notify-toggle",
-      tr("orders.notifyMe", "Notify me")
-    );
-    attr(b, "data-notify-for", String(d.productId || ""));
-    if (d.variant) attr(b, "data-notify-variant", String(d.variant));
-    if (d.productName) attr(b, "data-notify-name", String(d.productName));
-    if (d.productImage) attr(b, "data-notify-image", String(d.productImage));
-    label(
-      b,
-      tr(
-        "orders.notifyMeAria",
-        { item: labelName },
-        "Notify me when " + labelName + " is back in stock"
-      )
-    );
-    return b;
-  }
-
-  function skipRes(name, productId, variant, reason, opts) {
-    var o = opts || {};
-    return {
-      ok: false,
-      entry: o.entry || null,
-      detail: {
-        name: name,
-        productId: productId,
-        variant: variant || "",
-        reason: reason,
-        unavailableMembers: o.missing || [],
-        isKit: Boolean(o.kit),
-        canNotify: Boolean(o.notify),
-        productName: (o.entry && o.entry.name) || "",
-        productImage: (o.entry && o.entry.image) || ""
-      }
-    };
-  }
-
-  function kitFail(reason, missing) {
-    return { cartLine: null, reason: reason, unavailableMembers: missing || [] };
-  }
-
-  function savedVariantsOf(line) {
-    return line.bundleVariants &&
-      typeof line.bundleVariants === "object" &&
-      !isArr(line.bundleVariants)
-      ? line.bundleVariants
-      : {};
-  }
-
-  function pickMemberOpt(member, pid, saved, allowSingle, missing, picked) {
-    var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
-    if (!opts || !opts.length) return { ok: true, delta: 0, picked: false };
-    var opt = matchVariantOption(opts, saved[pid]);
-    if (allowSingle && !opt && !saved[pid]) {
-      var open = opts.filter((o) => !isOptionUnavailable(o));
-      if (open.length === 1) opt = open[0];
-    }
-    if (isOptionUnavailable(opt)) {
-      var vLabel = String(saved[pid] || "").trim();
-      missing.push((member.name || pid) + (vLabel ? " (" + vLabel + ")" : ""));
-      return { ok: false, delta: 0, picked: false };
-    }
-    picked[pid] = opt.label || String(saved[pid]).trim();
-    return {
-      ok: true,
-      delta: typeof opt.priceDelta === "number" ? opt.priceDelta : 0,
-      picked: true
-    };
-  }
-
-  function rebuildBundleCartLine(line, bundle) {
-    if (isUnavailableEntry(bundle) || !isArr(bundle.productIds) || !bundle.productIds.length) {
-      return kitFail("kit_unavailable");
-    }
-    var saved = savedVariantsOf(line);
-    var picked = {};
-    var hasPicked = false;
-    var baseSum = 0;
-    var deltaSum = 0;
-    var firstMember = null;
-    var missing = [];
-    for (var m = 0; m < bundle.productIds.length; m++) {
-      var pid = String(bundle.productIds[m] || "");
-      var member = catalogProduct(pid);
-      if (isUnavailableEntry(member)) {
-        missing.push((member && member.name) || pid);
-        continue;
-      }
-      if (!firstMember) firstMember = member;
-      baseSum += Number(member.originalPrice) || Number(member.price) || 0;
-      var pick = pickMemberOpt(member, pid, saved, false, missing, picked);
-      if (!pick.ok) continue;
-      if (pick.picked) hasPicked = true;
-      deltaSum += pick.delta;
-    }
-    if (missing.length) return kitFail("kit_member_unavailable", missing);
-    var cartLine = {
-      id: "bundle-" + bundle.id,
-      name: bundle.name || line.name || bundle.id,
-      price: liveBundlePrice(bundle, baseSum, deltaSum),
-      image: bundle.image || (firstMember && firstMember.image) || "",
-      category: bundle.category || "",
-      qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
-    };
-    if (hasPicked) cartLine.bundleVariants = picked;
-    return { cartLine: cartLine, reason: "", unavailableMembers: [] };
-  }
-
-  function rebuildCustomBoxCartLine(line) {
-    var ids = isArr(line.boxProductIds)
-      ? line.boxProductIds.map((id) => String(id || "").trim()).filter(Boolean)
-      : [];
-    var cfg = (window.YL_PRODUCTS || {}).shop?.customBox;
-    if (
-      !ids.length ||
-      !cfg ||
-      !siteFlagEnabled("enableCustomBoxBuilder") ||
-      ids.length < (Number(cfg.minItems) || 3) ||
-      ids.length > (Number(cfg.maxItems) || 5)
-    ) {
-      return kitFail("kit_unavailable");
-    }
-    var seen = Object.create(null);
-    for (var s = 0; s < ids.length; s++) {
-      if (seen[ids[s]]) return kitFail("kit_unavailable");
-      seen[ids[s]] = true;
-    }
-    var eligible = isArr(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
-    var saved = savedVariantsOf(line);
-    var picked = {};
-    var hasPicked = false;
-    var sum = 0;
-    var firstMember = null;
-    var missing = [];
-    for (var pid of ids) {
-      if (pid === "yallternative-gift-card" || pid === "gift-card") {
-        missing.push(pid);
-        continue;
-      }
-      var member = catalogProduct(pid);
-      if (
-        isUnavailableEntry(member) ||
-        (eligible.length && eligible.indexOf(member.category) === -1)
-      ) {
-        missing.push((member && member.name) || pid);
-        continue;
-      }
-      if (!firstMember) firstMember = member;
-      var pick = pickMemberOpt(member, pid, saved, true, missing, picked);
-      if (!pick.ok) continue;
-      if (pick.picked) hasPicked = true;
-      sum += Math.max(0, (Number(member.price) || 0) + pick.delta);
-    }
-    if (missing.length) return kitFail("kit_member_unavailable", missing);
-    var pct = Number(cfg.discountPercent) || 0;
-    var boxLine = {
-      id: "custom-box",
-      name: "Build-Your-Own Box (" + ids.length + " items)",
-      price: Math.round(sum * (1 - pct / 100) * 100) / 100,
-      image: (firstMember && firstMember.image) || "assets/img/gift-card.png",
-      category: "",
-      variantLabel: "",
-      variantDelta: 0,
-      boxProductIds: ids.slice(),
-      qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
-    };
-    if (hasPicked) boxLine.bundleVariants = picked;
-    return { cartLine: boxLine, reason: "", unavailableMembers: [] };
-  }
+  /* ---------------------------------------------------------- lazy reorder */
 
   function cartLinesFor(order, rowsOut) {
-    var items = [];
-    var skipped = 0;
-    var skippedKits = 0;
-    var skippedDetails = [];
-    var lines = (order && order.items) || [];
-    for (var i = 0; i < lines.length; i++) {
-      var l = lines[i] || {};
-      var pid = String(l.productId || "");
-      var name = String(l.name == null ? "Item" : l.name);
-      var wanted = String(l.variant || "").trim();
-      var kit = isKitLine(l);
-      var res = null;
-      if (!l.reorderable || !pid) {
-        res = skipRes(name, pid, wanted, kit ? "kit_legacy" : "not_reorderable", { kit: kit });
-      } else if (l.kind === "custom-box" || pid === "custom-box") {
-        var boxRes = rebuildCustomBoxCartLine(l);
-        res = boxRes.cartLine
-          ? { ok: true, cartLine: boxRes.cartLine, entry: null }
-          : skipRes(name, "custom-box", "", boxRes.reason || "kit_unavailable", {
-              kit: true,
-              missing: boxRes.unavailableMembers
-            });
-      } else {
-        var bundle = catalogBundle(pid);
-        if (bundle) {
-          var bRes = rebuildBundleCartLine(l, bundle);
-          res = bRes.cartLine
-            ? { ok: true, cartLine: bRes.cartLine, entry: null }
-            : skipRes(name || bundle.name || pid, pid, "", bRes.reason || "kit_unavailable", {
-                kit: true,
-                missing: bRes.unavailableMembers
-              });
-        } else {
-          var entry = catalogProduct(pid);
-          if (!entry) {
-            res = skipRes(name, pid, wanted, "discontinued", { kit: kit });
-          } else if (isUnavailableEntry(entry)) {
-            res = skipRes(
-              name || entry.name || entry.id,
-              entry.id,
-              wanted,
-              entry.comingSoon ? "coming_soon" : "sold_out",
-              { entry: entry, kit: kit, notify: true }
-            );
-          } else {
-            var cartLine = {
-              id: entry.id,
-              name: entry.name || l.name || entry.id,
-              price: Number(entry.price) || 0,
-              image: entry.image || "",
-              category: entry.category || "",
-              qty: Number(l.quantity) > 0 ? Math.round(Number(l.quantity)) : 1
-            };
-            if (typeof entry.stock === "number" && entry.stock > 0) cartLine.maxQty = entry.stock;
-            var options =
-              entry.variants && isArr(entry.variants.options) ? entry.variants.options : null;
-            if (options && options.length) {
-              var opt = matchVariantOption(options, wanted);
-              if (isOptionUnavailable(opt)) {
-                res = skipRes(
-                  name || entry.name || entry.id,
-                  entry.id,
-                  (opt && opt.label) || wanted,
-                  opt ? "sold_out" : "variant_unavailable",
-                  { entry: entry, notify: Boolean(opt || wanted) }
-                );
-              } else {
-                cartLine.variantName = entry.variants.name || entry.variants.label || "Option";
-                cartLine.variantLabel = opt.label || wanted;
-                cartLine.variantDelta = Number(opt.priceDelta) || 0;
-                if (typeof opt.stock === "number" && opt.stock > 0) cartLine.maxQty = opt.stock;
-              }
-            }
-            if (!res) res = { ok: true, cartLine: cartLine, entry: entry };
+    var rm = getMod("orders-reorder", "YL_ORDERS_REORDER");
+    return rm
+      ? rm.cartLinesFor(order, rowsOut)
+      : { items: [], skipped: 0, skippedKits: 0, skippedDetails: [] };
+  }
+
+  function reorder(order, statusEl) {
+    var rm = getMod("orders-reorder", "YL_ORDERS_REORDER");
+    if (rm) return rm.reorder(order, statusEl);
+    var load = () =>
+      loadOrderModule("orders-reorder", "YL_ORDERS_REORDER", true).then(
+        (loaded) => loaded.reorder(order, statusEl),
+        () => {
+          if (statusEl) {
+            statusEl.textContent = "";
+            showModuleLoadNotice(statusEl, load);
           }
         }
-      }
-      if (rowsOut) rowsOut.push(res);
-      if (res.ok && res.cartLine) {
-        items.push(res.cartLine);
-      } else {
-        skipped++;
-        if (res.detail && res.detail.isKit) skippedKits++;
-        if (res.detail) skippedDetails.push(res.detail);
-      }
-    }
-    return {
-      items: items,
-      skipped: skipped,
-      skippedKits: skippedKits,
-      skippedDetails: skippedDetails
-    };
-  }
-
-  function skippedReasonText(d) {
-    if (
-      d.reason === "kit_member_unavailable" &&
-      isArr(d.unavailableMembers) &&
-      d.unavailableMembers.length
-    ) {
-      return tr(
-        "orders.unavailableMembers",
-        { items: d.unavailableMembers.join(", ") },
-        "Unavailable: " + d.unavailableMembers.join(", ")
       );
-    }
-    var map = {
-      sold_out: ["orders.soldOut", "Sold out"],
-      coming_soon: ["orders.comingSoon", "Coming soon"],
-      variant_unavailable: ["orders.optionUnavailable", "Option unavailable"],
-      discontinued: ["orders.noLongerInShop", "No longer in the shop"]
-    };
-    var pair = map[d.reason];
-    return pair
-      ? tr(pair[0], pair[1])
-      : tr("orders.pickFreshFromShop", "Picked fresh from the shop");
-  }
-
-  function renderSkippedBanner(statusEl, summaryText, details) {
-    statusEl.textContent = "";
-    statusEl.classList.add("is-partial");
-    add(statusEl, el("p", "orders-reorder-summary", summaryText));
-    if (!details || !details.length) return;
-    var ul = el("ul", "orders-skipped-list");
-    for (var i = 0; i < details.length; i++) {
-      var d = details[i];
-      var info = add(
-        el("span", "orders-skipped-info"),
-        el("span", "orders-skipped-name", d.name || "Item"),
-        txt(" — " + skippedReasonText(d)),
-        d.isKit
-          ? aEl(
-              "orders-rebuild-link",
-              tr("orders.rebuildInShop", "Rebuild in the shop"),
-              "shop.html"
-            )
-          : catalogProduct(d.productId) && safeProductHref(d.productId)
-            ? aEl(
-                "orders-skipped-link",
-                tr("orders.viewProduct", "View product"),
-                safeProductHref(d.productId)
-              )
-            : null
-      );
-      add(
-        ul,
-        add(
-          el("li", "orders-skipped-item"),
-          info,
-          d.canNotify && d.productId ? makeNotifyBtn(d) : null
-        )
-      );
-    }
-    add(statusEl, ul);
-  }
-
-  /**
-   * Adds eligible items from a past order into the active shopping cart.
-   *
-   * @param {!Object} order Order data structure containing line items.
-   * @param {?HTMLElement=} statusEl Optional DOM element for displaying status feedback.
-   * @return {{items: !Array<!Object>, skipped: number, skippedKits: number, skippedDetails: !Array<!Object>}} Resulting reorder plan.
-   */
-  function reorder(order, statusEl) {
-    var plan = cartLinesFor(order);
-    if (!plan.items.length) {
-      if (statusEl) {
-        var noneMsg = tr(
-          "orders.nothingToReorder",
-          "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop."
-        );
-        if (plan.skippedDetails.length) {
-          renderSkippedBanner(statusEl, noneMsg, plan.skippedDetails);
-        } else {
-          statusEl.classList.remove("is-partial");
-          statusEl.textContent = noneMsg;
-        }
-      }
-      return plan;
-    }
-    if (window.YLCart && isFn(window.YLCart.addItems)) {
-      window.YLCart.addItems(plan.items);
-    }
-    if (statusEl) {
-      if (plan.skipped && plan.skippedDetails.length) {
-        var partMsg = tr(
-          "orders.reorderedSomeNamed",
-          { count: plan.items.length, skipped: plan.skipped },
-          plan.items.length +
-            (plan.items.length === 1 ? " item" : " items") +
-            " added to your cart. " +
-            plan.skipped +
-            " could not be re-added:"
-        );
-        renderSkippedBanner(statusEl, partMsg, plan.skippedDetails);
-      } else {
-        statusEl.classList.remove("is-partial");
-        statusEl.textContent = tr(
-          "orders.reorderedAll",
-          { count: plan.items.length },
-          "Added to your cart. Same order, same good stuff."
-        );
-      }
-    }
-    return plan;
+    return load();
   }
 
   /* ---------------------------------------------------------- rendering */
@@ -852,61 +401,45 @@
   function matchOrderWorkshops(order) {
     var data = win()?.YL_EVENTS;
     if (!data) return [];
-    var pool = (isArr(data.workshops) ? data.workshops : []).concat(
-      isArr(data.upcoming) ? data.upcoming : [],
-      isArr(data.past) ? data.past : []
-    );
+    var ws = isArr(data.workshops) ? data.workshops : [];
+    var past = isArr(data.past) ? data.past : [];
+    var pool = ws.concat(isArr(data.upcoming) ? data.upcoming : [], past);
     if (!pool.length) return [];
     var o = order || {};
     var ids = [];
-    if (isArr(o.workshopIds)) {
-      for (var i = 0; i < o.workshopIds.length; i++) {
-        var id = String(o.workshopIds[i] || "").trim();
-        if (id && ids.indexOf(id) === -1) ids.push(id);
-      }
-    }
+    var addId = (v) => {
+      var id = String(v || "").trim();
+      if (id && !ids.includes(id)) ids.push(id);
+    };
+    if (isArr(o.workshopIds)) o.workshopIds.forEach(addId);
     var items = isArr(o.items) ? o.items : [];
-    for (var j = 0; j < items.length; j++) {
-      var pid = isStr(items[j]?.productId) ? items[j].productId.trim() : "";
-      if (pid.indexOf("ticket-") === 0) {
-        var wid = pid.slice(7).trim();
-        if (wid && ids.indexOf(wid) === -1) ids.push(wid);
-      }
+    for (var item of items) {
+      var pid = isStr(item?.productId) ? item.productId.trim() : "";
+      if (pid.startsWith("ticket-")) addId(pid.slice(7));
     }
     var matched = [];
     var seen = Object.create(null);
-    var add = (ev) => {
-      var key = ev.id || ev.name;
+    var pushEv = (ev) => {
+      var key = ev && (ev.id || ev.name);
       if (key && !seen[key]) {
         seen[key] = true;
         matched.push(ev);
       }
     };
-    for (var k = 0; k < ids.length; k++) {
-      for (var p = 0; p < pool.length; p++) {
-        if (pool[p] && pool[p].id === ids[k]) {
-          add(pool[p]);
-          break;
-        }
-      }
+    for (var id of ids) {
+      var hit = pool.find((ev) => ev && ev.id === id);
+      if (hit) pushEv(hit);
     }
     if (!matched.length && items.length) {
-      var workshopOnlyPool = (isArr(data.workshops) ? data.workshops : []).concat(
-        (isArr(data.past) ? data.past : []).filter((ev) => {
-          return ev && ev.kind === "workshop";
-        })
-      );
-      var orderIsWorkshop =
-        String(o.delivery || "")
-          .trim()
-          .toLowerCase() === "workshop";
+      var workshopPool = ws.concat(past.filter((ev) => ev && ev.kind === "workshop"));
+      var orderIsWorkshop = low(o.delivery) === "workshop";
       for (var it of items) {
-        if (!orderIsWorkshop && (!it || it.kind !== "ticket")) continue;
-        var name = String((it && it.name) || "").toLowerCase();
+        if (!orderIsWorkshop && it?.kind !== "ticket") continue;
+        var name = String(it?.name || "").toLowerCase();
         if (!name) continue;
-        for (var q = 0; q < workshopOnlyPool.length; q++) {
-          var wn = String((workshopOnlyPool[q] && workshopOnlyPool[q].name) || "").toLowerCase();
-          if (wn && name.indexOf(wn) !== -1) add(workshopOnlyPool[q]);
+        for (var ev of workshopPool) {
+          var wn = String(ev?.name || "").toLowerCase();
+          if (wn && name.includes(wn)) pushEv(ev);
         }
       }
     }
@@ -916,73 +449,50 @@
   function renderWorkshopCard(container, order, safeUrlFn) {
     if (!container || !order) return null;
     var workshops = matchOrderWorkshops(order);
-    var isWorkshop =
-      String(order.delivery || "")
-        .trim()
-        .toLowerCase() === "workshop";
-    if (!workshops.length && !isWorkshop) return null;
+    if (!workshops.length && low(order.delivery) !== "workshop") return null;
     var doc = container.ownerDocument || document;
-    var safeUrl = typeof safeUrlFn === "function" ? safeUrlFn : safeLinkUrl;
-    var wCard = doc.createElement("div");
-    wCard.className = "yl-workshop-card";
+    var safeUrl = isFn(safeUrlFn) ? safeUrlFn : safeLinkUrl;
+    var mk = (tag, cls, text) => {
+      var n = doc.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    };
+    var mapLink = (href, text) => {
+      var a = mk("a", "", text);
+      a.setAttribute("href", href);
+      a.setAttribute("target", "_blank");
+      a.setAttribute("rel", "noopener noreferrer");
+      return a;
+    };
+    var wCard = mk("div", "yl-workshop-card");
     if (workshops.length) {
-      for (var wi = 0; wi < workshops.length; wi++) {
-        var ev = workshops[wi];
-        var wItem = doc.createElement("div");
-        wItem.className = "yl-workshop-item";
-        var wName = doc.createElement("strong");
-        wName.className = "yl-workshop-name";
-        wName.textContent = ev.name || "Workshop";
-        wItem.appendChild(wName);
-        if (ev.dateLabel) {
-          var wDate = doc.createElement("p");
-          wDate.className = "yl-workshop-meta";
-          wDate.textContent = String(ev.dateLabel);
-          wItem.appendChild(wDate);
-        }
+      for (var ev of workshops) {
+        var wItem = mk("div", "yl-workshop-item");
+        wItem.appendChild(mk("strong", "yl-workshop-name", ev.name || "Workshop"));
+        if (ev.dateLabel) wItem.appendChild(mk("p", "yl-workshop-meta", String(ev.dateLabel)));
         var locParts = [ev.venue, ev.address, ev.location].filter(Boolean).join(", ");
-        var loc = ev.zip && locParts.indexOf(ev.zip) === -1 ? locParts + " " + ev.zip : locParts;
+        var loc = ev.zip && !locParts.includes(ev.zip) ? locParts + " " + ev.zip : locParts;
         if (loc) {
-          var wLoc = doc.createElement("p");
-          wLoc.className = "yl-workshop-meta";
-          wLoc.textContent = loc;
-          wItem.appendChild(wLoc);
-          var gUrl = safeUrl(
-            "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(loc)
-          );
-          var aUrl = safeUrl("https://maps.apple.com/?daddr=" + encodeURIComponent(loc));
+          wItem.appendChild(mk("p", "yl-workshop-meta", loc));
+          var q = encodeURIComponent(loc);
+          var gUrl = safeUrl("https://www.google.com/maps/dir/?api=1&destination=" + q);
+          var aUrl = safeUrl("https://maps.apple.com/?daddr=" + q);
           if (gUrl || aUrl) {
-            var links = doc.createElement("p");
-            links.className = "yl-workshop-links";
-            if (gUrl) {
-              var gl = doc.createElement("a");
-              gl.setAttribute("href", gUrl);
-              gl.setAttribute("target", "_blank");
-              gl.setAttribute("rel", "noopener noreferrer");
-              gl.textContent = "Google Maps";
-              links.appendChild(gl);
-            }
+            var links = mk("p", "yl-workshop-links");
+            if (gUrl) links.appendChild(mapLink(gUrl, "Google Maps"));
             if (gUrl && aUrl) links.appendChild(doc.createTextNode(" \u00b7 "));
-            if (aUrl) {
-              var al = doc.createElement("a");
-              al.setAttribute("href", aUrl);
-              al.setAttribute("target", "_blank");
-              al.setAttribute("rel", "noopener noreferrer");
-              al.textContent = "Apple Maps";
-              links.appendChild(al);
-            }
+            if (aUrl) links.appendChild(mapLink(aUrl, "Apple Maps"));
             wItem.appendChild(links);
           }
         }
         wCard.appendChild(wItem);
       }
     } else {
-      var fb = doc.createElement("p");
-      fb.className = "yl-workshop-meta";
+      var fb = mk("p", "yl-workshop-meta");
       fb.appendChild(doc.createTextNode("View workshop venue & schedule on our "));
-      var evLink = doc.createElement("a");
+      var evLink = mk("a", "", "Events page");
       evLink.setAttribute("href", "events.html");
-      evLink.textContent = "Events page";
       fb.appendChild(evLink);
       fb.appendChild(doc.createTextNode("."));
       wCard.appendChild(fb);
@@ -1039,18 +549,33 @@
     card.appendChild(badgesWrap);
     paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
 
-    var itemsNode = fm()?.renderOrderItems?.(order, {
+    var itemHelpers = (rm) => ({
       el,
       money,
       tr,
       shortOrderRef,
-      cartLinesFor,
-      safeProductHref,
+      cartLinesFor: rm ? rm.cartLinesFor : null,
+      safeProductHref: rm ? rm.safeProductHref : null,
       mkBtn,
       label,
-      makeNotifyBtn
+      makeNotifyBtn: rm ? rm.makeNotifyBtn : null
     });
-    if (itemsNode) card.appendChild(itemsNode);
+    var reorderMod = getMod("orders-reorder", "YL_ORDERS_REORDER");
+    var itemsNode = fm()?.renderOrderItems?.(order, itemHelpers(reorderMod));
+    if (itemsNode) {
+      card.appendChild(itemsNode);
+      if (!reorderMod && isArr(order.items) && order.items.length && isFn(utils.loadModule)) {
+        loadOrderModule("orders-reorder", "YL_ORDERS_REORDER", true).then(
+          (rm) => {
+            var nextItems = fm()?.renderOrderItems?.(order, itemHelpers(rm));
+            if (nextItems && itemsNode.parentNode) {
+              itemsNode.parentNode.replaceChild(nextItems, itemsNode);
+            }
+          },
+          () => {}
+        );
+      }
+    }
 
     var totalsCtl = isFn(win()?.YL_ORDER_TOTALS?.mountOrderTotals)
       ? win().YL_ORDER_TOTALS.mountOrderTotals(document, card, order, {
@@ -1184,18 +709,6 @@
     return card;
   }
 
-  /**
-   * Resolves the configured loyalty points plural name from storefront-utils.
-   *
-   * @return {string} Normalized points name, falling back to "Alt-Points".
-   */
-  function getLoyaltyPointsName() {
-    var u = win()?.YL_UTILS || cjsReq("./storefront-utils.js");
-    var cfg = u && isFn(u.getLoyaltyConfig) ? u.getLoyaltyConfig() : null;
-    var name = isStr(cfg?.name) ? cfg.name.trim() : "";
-    return name || "Alt-Points";
-  }
-
   var inMemorySessionToken = "";
 
   function readSavedSessionToken() {
@@ -1209,547 +722,49 @@
     return inMemorySessionToken || "";
   }
 
-  function formatShortDate(ms) {
-    var n = Number(ms);
-    if (!isFinite(n) || n <= 0) return "";
-    var d = new Date(n);
-    if (isNaN(d.getTime())) return "";
-    try {
-      return d.toLocaleDateString(inSpanish() ? "es" : undefined, {
-        month: "short",
-        day: "numeric"
-      });
-    } catch (e) {
-      void e;
-      return d.toISOString().slice(5, 10);
-    }
-  }
-
-  function formatRewardExpiry(expiresAtSec) {
-    var exp = Number(expiresAtSec);
-    if (!isFinite(exp) || exp <= 0) return "";
-    var days = Math.ceil((exp * 1000 - Date.now()) / 86400000);
-    if (days <= 0) return tr("orders.rewardExpiresToday", "Expires today");
-    if (days === 1) return tr("orders.rewardExpiresOneDay", "Expires in 1 day");
-    return tr("orders.rewardExpiresDays", { days: days }, "Expires in " + days + " days");
-  }
-
-  function formatLoyaltyActivity(entry) {
-    var reason = String((entry && entry.reason) || "").toLowerCase();
-    var oid = isStr(entry?.orderId) ? entry.orderId.trim() : "";
-    if (reason === "order" && oid) {
-      var shortId = oid
-        .replace(/^cs_(?:test|live)_/, "")
-        .slice(-8)
-        .toUpperCase();
-      return tr("orders.loyaltyActivityOrder", { id: shortId }, "Order #" + shortId);
-    }
-    if (reason === "redemption") {
-      return tr("orders.loyaltyActivityClaimed", "Reward claimed");
-    }
-    if (reason === "payout_restored" || reason === "redemption_failed") {
-      return tr("orders.loyaltyActivityRestored", "Points restored");
-    }
-    if (reason === "order_refunded" || reason === "refund") {
-      return tr("orders.loyaltyActivityRefunded", "Order refunded");
-    }
-    if (reason === "order_disputed") {
-      return tr("orders.loyaltyActivityDisputed", "Order disputed");
-    }
-    if (reason === "birthday") {
-      return tr("orders.loyaltyActivityBirthday", "Birthday bonus");
-    }
-    return Number(entry && entry.points) >= 0
-      ? tr("orders.loyaltyActivityEarned", "Points earned")
-      : tr("orders.loyaltyActivityUsed", "Points used");
-  }
-
-  function formatDollarsFull(cents) {
-    var n = Number(cents);
-    if (!isFinite(n) || n <= 0) return "";
-    return "$" + (Math.round(n) / 100).toFixed(2);
-  }
-
-  /**
-   * Renders the loyalty points balance card, active reward codes vault, manual
-   * redemption button, and points history table for the order history view.
-   *
-   * @param {!Object} loyalty Loyalty account snapshot from GET /api/orders.
-   * @return {!HTMLElement} The rendered loyalty balance container DOM node.
-   */
-  function renderLoyalty(loyalty) {
-    var box = el("section", "orders-loyalty");
-    box.setAttribute("aria-labelledby", "orders-loyalty-heading");
-    var points = Math.max(0, Number(loyalty.balance) || 0);
-    var threshold = Number(loyalty.threshold) || 100;
-    var rewardCents = Number(loyalty.rewardCents) || 500;
-    var name = getLoyaltyPointsName();
-    var reward = money(rewardCents, "usd") || "$5";
-    var toGo = Number(loyalty.pointsToReward);
-    var canRedeem =
-      loyalty.canRedeem === true || (loyalty.canRedeem !== false && points >= threshold);
-    var rewards = isArr(loyalty.rewards) ? loyalty.rewards : [];
-    var entries = isArr(loyalty.entries) ? loyalty.entries : [];
-
-    var balText = tr("orders.points", { name: name, points: points }, name + " balance: " + points);
-    var balP = el("p", "orders-loyalty-balance", balText);
-    balP.id = "orders-loyalty-heading";
-    box.appendChild(balP);
-
-    var head = el("div", "orders-loyalty-head");
-    var summary = el("div", "orders-loyalty-summary");
-
-    if (canRedeem) {
-      var remaining = Math.max(0, points - threshold);
-      summary.appendChild(
-        el(
-          "p",
-          "muted orders-loyalty-sub",
-          remaining > 0
-            ? tr(
-                "orders.pointsRemainAfterRedeem",
-                { remaining: remaining, reward: reward },
-                remaining + " points remain after redeeming one " + reward + " reward."
-              )
-            : tr(
-                "orders.pointsReadyToRedeem",
-                { reward: reward },
-                "Ready to redeem for one " + reward + " reward."
-              )
-        )
-      );
-    } else if (isFinite(toGo) && toGo > 0 && reward) {
-      summary.appendChild(
-        el(
-          "p",
-          "muted orders-loyalty-sub",
-          tr(
-            "orders.pointsToGo",
-            { points: toGo, reward: reward },
-            toGo + " more points until your next " + reward + " reward."
-          )
-        )
-      );
-    } else if (reward) {
-      summary.appendChild(
-        el(
-          "p",
-          "muted orders-loyalty-sub",
-          tr("orders.pointsReady", "Your next reward code is on its way, or already in your inbox.")
-        )
-      );
-    }
-    head.appendChild(summary);
-
-    var statusEl = el("p", "orders-loyalty-status");
-    statusEl.setAttribute("role", "status");
-    statusEl.setAttribute("aria-live", "polite");
-
-    if (canRedeem) {
-      var redeemBtn = mkBtn(
-        "btn btn-primary orders-loyalty-redeem-btn",
-        tr(
-          "orders.redeemPointsBtn",
-          { threshold: threshold, reward: reward },
-          "Redeem " + threshold + " points for " + reward
-        )
-      );
-      redeemBtn.addEventListener("click", () => {
-        var sessionToken = readSavedSessionToken();
-        if (!sessionToken) {
-          statusEl.textContent = tr(
-            "orders.redeemSessionExpired",
-            "Your orders session expired. Request a fresh link to redeem points."
-          );
-          statusEl.classList.add("is-error");
-          return;
-        }
-        redeemBtn.disabled = true;
-        statusEl.classList.remove("is-error");
-        statusEl.textContent = tr("orders.redeemingPoints", "Issuing your reward code…");
-        var idemKey =
-          typeof crypto !== "undefined" && isFn(crypto.randomUUID)
-            ? crypto.randomUUID()
-            : "ord-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
-        fetch(LOYALTY_REDEEM_ENDPOINT, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer " + sessionToken
-          },
-          body: JSON.stringify({ idempotencyKey: idemKey })
-        })
-          .then((r) => {
-            return r
-              .json()
-              .catch(() => {
-                return null;
-              })
-              .then((j) => {
-                return { ok: r.ok, data: j };
-              });
-          })
-          .then((res) => {
-            if (!res.ok || !res.data || !res.data.ok) {
-              throw new Error(
-                (res.data && res.data.error) ||
-                  tr("orders.redeemFailed", "Could not redeem points right now.")
-              );
-            }
-            var nextLoyalty = res.data.loyalty || loyalty;
-            if (lastRenderedOrdersData) lastRenderedOrdersData.loyalty = nextLoyalty;
-            win()?.YL_LOYALTY_DRAWER?.setSnapshot?.(nextLoyalty);
-            var nextBox = renderLoyalty(nextLoyalty);
-            var nextStatus = nextBox.querySelector(".orders-loyalty-status");
-            if (nextStatus && res.data.reward && res.data.reward.code) {
-              nextStatus.textContent = tr(
-                "orders.redeemSuccess",
-                { code: res.data.reward.code },
-                "Reward code " + res.data.reward.code + " is ready below."
-              );
-            }
-            if (box.parentNode) box.parentNode.replaceChild(nextBox, box);
-          })
-          .catch((err) => {
-            redeemBtn.disabled = false;
-            statusEl.classList.add("is-error");
-            statusEl.textContent =
-              (err && err.message) ||
-              tr("orders.redeemFailed", "Could not redeem points right now.");
-          });
-      });
-      head.appendChild(redeemBtn);
-    }
-
-    box.appendChild(head);
-    box.appendChild(statusEl);
-
-    if (rewards.length > 0) {
-      var vaultWrap = el("div", "orders-loyalty-rewards");
-      vaultWrap.appendChild(
-        el(
-          "h3",
-          "orders-loyalty-section-title",
-          tr("orders.activeRewardsHeading", "Active reward codes")
-        )
-      );
-      for (var i = 0; i < rewards.length; i++) {
-        var rewardRow = renderRewardRow(rewards[i], rewardCents, statusEl);
-        if (rewardRow) vaultWrap.appendChild(rewardRow);
-      }
-      box.appendChild(vaultWrap);
-    }
-
-    if (entries.length > 0) {
-      var histWrap = el("div", "orders-loyalty-history");
-      histWrap.appendChild(
-        el(
-          "h3",
-          "orders-loyalty-section-title",
-          tr("orders.pointsHistoryHeading", "Points history")
-        )
-      );
-      var tableWrap = el("div", "orders-loyalty-table-wrap");
-      var table = el("table", "orders-loyalty-table");
-      var thead = el("thead");
-      var headRow = el("tr");
-      headRow.appendChild(el("th", "", tr("orders.historyColDate", "Date")));
-      headRow.appendChild(el("th", "", tr("orders.historyColActivity", "Activity")));
-      headRow.appendChild(
-        el("th", "orders-loyalty-pts-col", tr("orders.historyColPoints", "Points"))
-      );
-      thead.appendChild(headRow);
-      table.appendChild(thead);
-
-      var tbody = el("tbody");
-      var shown = Math.min(entries.length, 15);
-      for (var j = 0; j < shown; j++) {
-        var entry = entries[j] || {};
-        var trEl = el("tr");
-        trEl.appendChild(el("td", "orders-loyalty-date-cell", formatShortDate(entry.createdAt)));
-        trEl.appendChild(el("td", "orders-loyalty-activity-cell", formatLoyaltyActivity(entry)));
-        var ptsVal = Number(entry.points) || 0;
-        var ptsCell = el(
-          "td",
-          "orders-loyalty-pts-cell " + (ptsVal >= 0 ? "is-credit" : "is-debit"),
-          (ptsVal > 0 ? "+" : "") + ptsVal
-        );
-        trEl.appendChild(ptsCell);
-        tbody.appendChild(trEl);
-      }
-      table.appendChild(tbody);
-      tableWrap.appendChild(table);
-      histWrap.appendChild(tableWrap);
-      box.appendChild(histWrap);
-    }
-
-    return box;
-  }
-
-  /**
-   * Renders the Refer a Friend card alongside Alt-Points in the order portal.
-   *
-   * @param {!Object} referral Referral link and counts returned from /api/orders.
-   * @return {!HTMLElement}
-   */
-  function renderReferral(referral) {
-    var box = el("section", "orders-referral");
-    box.setAttribute("aria-label", tr("orders.referralAria", "Refer a Friend"));
-
-    var head = el("div", "orders-referral-head");
-    var titleWrap = el("div", "orders-referral-copy");
-    titleWrap.appendChild(
-      el("span", "orders-referral-eyebrow", tr("orders.referralEyebrow", "Refer a Friend"))
-    );
-    titleWrap.appendChild(
-      el("p", "orders-referral-title", tr("orders.referralTitle", "Give $5, Get $5"))
-    );
-    titleWrap.appendChild(
-      el(
-        "p",
-        "muted",
-        tr(
-          "orders.referralDesc",
-          "Send a friend $5 off their first $20+ order. Once they check out, your $5 off code appears here, in your cart, and by email."
-        )
-      )
-    );
-    head.appendChild(titleWrap);
-
-    var completed = Math.max(0, Math.round(Number(referral.completedReferrals) || 0));
-    var earned = Math.max(0, Math.round(Number(referral.earnedRewards) || 0));
-    var stats = el("div", "orders-referral-stats");
-    var statCompleted = el("div", "orders-referral-stat");
-    statCompleted.appendChild(el("span", "orders-referral-stat-val", String(completed)));
-    statCompleted.appendChild(
-      el(
-        "span",
-        "orders-referral-stat-label",
-        tr("orders.referralCompletedLabel", completed === 1 ? "Referral" : "Referrals")
-      )
-    );
-    var statEarned = el("div", "orders-referral-stat");
-    statEarned.appendChild(el("span", "orders-referral-stat-val", String(earned)));
-    statEarned.appendChild(
-      el(
-        "span",
-        "orders-referral-stat-label",
-        tr("orders.referralRewardsLabel", earned === 1 ? "$5 reward" : "$5 rewards")
-      )
-    );
-    stats.appendChild(statCompleted);
-    stats.appendChild(statEarned);
-    head.appendChild(stats);
-    box.appendChild(head);
-
-    var shareUrl = String(referral.shareUrl || "").trim();
-    var code = String(referral.code || "").trim();
-    if (shareUrl) {
-      var row = el("div", "orders-referral-input-row");
-      var input = el("input");
-      input.type = "text";
-      input.readOnly = true;
-      input.className = "orders-referral-input";
-      input.value = shareUrl;
-      input.setAttribute("aria-label", tr("orders.referralLinkAria", "Your referral link"));
-      row.appendChild(input);
-
-      var statusNote = el("span", "sr-only", "");
-      statusNote.setAttribute("role", "status");
-      statusNote.setAttribute("aria-live", "polite");
-
-      var copyBtn = mkBtn(
-        "btn btn-primary btn-sm orders-referral-copy-btn",
-        tr("orders.referralCopy", "Copy Link")
-      );
-      var doCopy = () => {
-        var finish = () => {
-          copyBtn.textContent = tr("orders.referralCopied", "Copied!");
-          statusNote.textContent = tr("orders.referralCopiedStatus", "Referral link copied.");
-          win()?.setTimeout?.(() => {
-            copyBtn.textContent = tr("orders.referralCopy", "Copy Link");
-          }, 1800);
-        };
-        if (
-          typeof navigator !== "undefined" &&
-          navigator.clipboard &&
-          isFn(navigator.clipboard.writeText)
-        ) {
-          navigator.clipboard.writeText(shareUrl).then(finish, finish);
-        } else {
-          if (isFn(input.select)) input.select();
-          finish();
-        }
-      };
-      copyBtn.addEventListener("click", doCopy);
-      row.appendChild(copyBtn);
-
-      var shareBtn = mkBtn(
-        "btn btn-outline btn-sm orders-referral-share-btn",
-        tr("orders.referralShare", "Share"),
-        () => {
-          if (typeof navigator !== "undefined" && isFn(navigator.share)) {
-            navigator
-              .share({
-                title: "Give $5, Get $5 at Y'allternative Living",
-                text:
-                  "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living" +
-                  (code ? " with code " + code : "") +
-                  ":",
-                url: shareUrl
-              })
-              .catch(() => {});
-          } else {
-            doCopy();
-          }
-        }
-      );
-      row.appendChild(shareBtn);
-      box.appendChild(row);
-      box.appendChild(statusNote);
-    }
-
-    if (code) {
-      var codeLine = el("p", "muted orders-referral-code-line", "");
-      codeLine.appendChild(txt(tr("orders.referralCodePrefix", "Or share code ")));
-      codeLine.appendChild(el("code", "orders-referral-code", code));
-      box.appendChild(codeLine);
-    }
-
-    var activeRewards = isArr(referral.activeRewards) ? referral.activeRewards : [];
-    var discountCents = Number(referral.discountCents) || 500;
-    if (activeRewards.length > 0) {
-      var rewardsWrap = el("div", "orders-referral-rewards orders-loyalty-rewards");
-      rewardsWrap.appendChild(
-        el(
-          "h3",
-          "orders-loyalty-section-title",
-          tr("orders.activeReferralRewardsHeading", "Active referral rewards")
-        )
-      );
-      var rewardStatusEl = el("p", "orders-loyalty-status orders-referral-reward-status");
-      rewardStatusEl.setAttribute("role", "status");
-      rewardStatusEl.setAttribute("aria-live", "polite");
-      rewardsWrap.appendChild(rewardStatusEl);
-
-      for (var ri = 0; ri < activeRewards.length; ri++) {
-        var rwRow = renderRewardRow(activeRewards[ri], discountCents, rewardStatusEl, {
-          row: "orders-referral-reward-row",
-          copyBtn: "orders-referral-reward-copy-btn",
-          applyBtn: "orders-referral-reward-apply-btn"
-        });
-        if (rwRow) rewardsWrap.appendChild(rwRow);
-      }
-      box.appendChild(rewardsWrap);
-    }
-
-    return box;
-  }
-
-  function renderRewardRow(rw, fallbackCents, statusEl, extraClasses) {
-    if (!rw || !rw.code) return null;
-    var extra = extraClasses || {};
-    var codeStr = String(rw.code);
-    var row = el("div", "orders-loyalty-reward-row" + (extra.row ? " " + extra.row : ""));
-    var info = el("div", "orders-loyalty-reward-info");
-    info.appendChild(el("code", "orders-loyalty-code", codeStr));
-    var offText = formatDollarsFull(rw.amountCents || fallbackCents);
-    if (offText) {
-      info.appendChild(
-        el(
-          "span",
-          "orders-loyalty-reward-amount",
-          tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
-        )
-      );
-    }
-    var expText = formatRewardExpiry(rw.expiresAt);
-    if (expText) {
-      info.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
-    }
-    row.appendChild(info);
-
-    var actions = el("div", "orders-loyalty-reward-actions");
-    var copyLabel = tr("orders.copyCodeBtn", "Copy code");
-    var copyBtn = mkBtn(
-      "btn orders-loyalty-copy-btn" + (extra.copyBtn ? " " + extra.copyBtn : ""),
-      copyLabel,
-      () => {
-        var done = () => {
-          copyBtn.textContent = tr("orders.copiedCodeBtn", "Copied");
-          statusEl.classList.remove("is-error");
-          statusEl.textContent = tr(
-            "orders.copiedCodeNotice",
-            { code: codeStr },
-            "Copied " + codeStr + " to clipboard."
-          );
-          win()?.setTimeout?.(() => {
-            copyBtn.textContent = copyLabel;
-          }, 1800);
-        };
-        if (navigator.clipboard && isFn(navigator.clipboard.writeText)) {
-          navigator.clipboard.writeText(codeStr).then(done, done);
-        } else {
-          done();
-        }
-      }
-    );
-    actions.appendChild(copyBtn);
-
-    var applyBtn = mkBtn(
-      "btn btn-primary orders-loyalty-apply-btn" + (extra.applyBtn ? " " + extra.applyBtn : ""),
-      tr("orders.applyToCartBtn", "Apply to cart"),
-      () => {
-        var applyFn =
-          window.YLCart &&
-          (isFn(window.YLCart.applyLoyaltyReward)
-            ? window.YLCart.applyLoyaltyReward
-            : isFn(window.YLCart.applyPromoCode)
-              ? window.YLCart.applyPromoCode
-              : null);
-        if (applyFn) {
-          var applied = applyFn({
-            valid: true,
-            code: codeStr,
-            kind: "amount",
-            amountOffCents: Number(rw.amountCents) || fallbackCents,
-            minimumAmountCents: 0,
-            firstTimeOnly: false
-          });
-          if (applied) {
-            statusEl.classList.remove("is-error");
-            statusEl.textContent = tr(
-              "orders.rewardAppliedNotice",
-              { code: codeStr },
-              "Applied " + codeStr + " to your cart."
-            );
-            window.YLCart.open?.();
-          }
-        }
-      }
-    );
-    actions.appendChild(applyBtn);
-    row.appendChild(actions);
-    return row;
-  }
-
-  function mountEmailPreferences(data) {
-    var m = getMod("orders-email-prefs", "YL_ORDERS_EMAIL_PREFS");
-    if (m) return m.renderEmailPreferences(data.emailPreferences, data);
-    var host = el("section", "orders-email-prefs orders-email-prefs-loading");
+  function mountLazyPanel(name, globalName, cls, renderFn, skipCss, tag) {
+    var m = getMod(name, globalName);
+    if (m) return renderFn(m);
+    var host = el(tag || "section", cls + " " + cls + "-loading");
     var load = () => {
       host.textContent = "";
-      loadOrderModule("orders-email-prefs", "YL_ORDERS_EMAIL_PREFS", true).then(
-        (i) =>
-          host.parentNode?.replaceChild(
-            i.renderEmailPreferences(data.emailPreferences, data),
-            host
-          ),
+      loadOrderModule(name, globalName, skipCss).then(
+        (i) => host.parentNode?.replaceChild(renderFn(i), host),
         () => showModuleLoadNotice(host, load)
       );
     };
     load();
     return host;
+  }
+
+  function renderLoyalty(loyalty) {
+    return mountLazyPanel(
+      "orders-loyalty",
+      "YL_ORDERS_LOYALTY",
+      "orders-loyalty",
+      (m) => m.renderLoyalty(loyalty),
+      true
+    );
+  }
+
+  function renderReferral(referral) {
+    return mountLazyPanel(
+      "orders-loyalty",
+      "YL_ORDERS_LOYALTY",
+      "orders-referral",
+      (m) => m.renderReferral(referral),
+      true
+    );
+  }
+
+  function mountEmailPreferences(data) {
+    return mountLazyPanel(
+      "orders-email-prefs",
+      "YL_ORDERS_EMAIL_PREFS",
+      "orders-email-prefs",
+      (m) => m.renderEmailPreferences(data.emailPreferences, data),
+      true
+    );
   }
 
   /**
@@ -1826,9 +841,7 @@
   }
 
   function claimStatusLabel(status) {
-    var s = String(status || "submitted")
-      .trim()
-      .toLowerCase();
+    var s = low(status || "submitted");
     if (s === "under_review") return tr("orders.claimStatusReview", "Under review");
     if (s === "approved") return tr("orders.claimStatusApproved", "Approved");
     if (s === "resolved" || s === "closed") return tr("orders.claimStatusResolved", "Resolved");
@@ -1844,43 +857,32 @@
   };
 
   function findActiveChangeRequest(order) {
-    if (!order || !isArr(order.changeRequests)) return null;
-    for (var req of order.changeRequests) {
-      if (!req || typeof req !== "object") continue;
-      var s = String(req.status || "pending")
-        .trim()
-        .toLowerCase();
-      if (!CLOSED_CHANGE_REQUEST_STATUSES[s]) return req;
-    }
-    return null;
+    return (
+      (isArr(order?.changeRequests) &&
+        order.changeRequests.find(
+          (r) =>
+            r &&
+            typeof r === "object" &&
+            !CLOSED_CHANGE_REQUEST_STATUSES[low(r.status || "pending")]
+        )) ||
+      null
+    );
   }
 
   function hasSentGiftCardDelivery(order) {
-    if (!order || !isArr(order.giftCardDeliveries)) return false;
-    for (var card of order.giftCardDeliveries) {
-      if (
-        card &&
-        typeof card === "object" &&
-        String(card.status || "")
-          .trim()
-          .toLowerCase() === "sent"
-      ) {
-        return true;
-      }
-    }
-    return false;
+    return Boolean(
+      isArr(order?.giftCardDeliveries) &&
+      order.giftCardDeliveries.some((c) => c && typeof c === "object" && low(c.status) === "sent")
+    );
+  }
+
+  function orderTracking(order) {
+    return String(order.trackingUrl || order.fulfillment?.trackingUrl || "").trim();
   }
 
   function isProcessingWithoutTracking(order) {
-    if (!order || !order.sessionId) return false;
-    var track = String(
-      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
-    ).trim();
-    if (track) return false;
-    var delivery = String(order.delivery || "")
-      .trim()
-      .toLowerCase();
-    if (delivery === "digital" && hasSentGiftCardDelivery(order)) return false;
+    if (!order?.sessionId || orderTracking(order)) return false;
+    if (low(order.delivery) === "digital" && hasSentGiftCardDelivery(order)) return false;
     if (isArr(order.allowedChangeActions)) {
       if (order.allowedChangeActions.length > 0) return true;
       if (!findActiveChangeRequest(order)) return false;
@@ -1892,20 +894,12 @@
       (isStr(order.fulfillment?.status) && order.fulfillment.status) ||
       order.status ||
       "processing";
-    var s = String(rawStatus).trim().toLowerCase();
-    return s === "processing";
+    return low(rawStatus) === "processing";
   }
 
   function getAllowedChangeActions(order) {
-    if (!order || !order.sessionId) return [];
-    var track = String(
-      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
-    ).trim();
-    if (track) return [];
-    if (findActiveChangeRequest(order)) return [];
-    var delivery = String(order.delivery || "")
-      .trim()
-      .toLowerCase();
+    if (!order?.sessionId || orderTracking(order) || findActiveChangeRequest(order)) return [];
+    var delivery = low(order.delivery);
     var sentGc = hasSentGiftCardDelivery(order);
 
     if (isArr(order.allowedChangeActions)) {
@@ -1914,7 +908,7 @@
         if (act === "cancel_order" && sentGc) continue;
         if (
           (act === "cancel_order" || act === "edit_address" || act === "transfer_seat") &&
-          filtered.indexOf(act) === -1
+          !filtered.includes(act)
         ) {
           filtered.push(act);
         }
@@ -1939,24 +933,16 @@
   function getChangeActionMeta(order, orderRef) {
     var actions = getAllowedChangeActions(order);
     var eligible = actions.length > 0;
-    var ref = orderRef != null ? String(orderRef).trim() : shortOrderRef(order && order.sessionId);
-    var delivery = String((order && order.delivery) || "")
-      .trim()
-      .toLowerCase();
-    var hasTransfer = actions.indexOf("transfer_seat") !== -1;
+    var ref = orderRef != null ? String(orderRef).trim() : shortOrderRef(order?.sessionId);
+    var delivery = low(order?.delivery);
+    var hasTransfer = actions.includes("transfer_seat");
+    var hasCancel = actions.includes("cancel_order");
+    var hasAddr = actions.includes("edit_address");
     var isWorkshop = delivery === "workshop" || hasTransfer;
-    var transferOnly =
-      eligible &&
-      hasTransfer &&
-      actions.indexOf("cancel_order") === -1 &&
-      actions.indexOf("edit_address") === -1;
-    var editAddressOnly =
-      eligible &&
-      actions.indexOf("edit_address") !== -1 &&
-      actions.indexOf("cancel_order") === -1 &&
-      !hasTransfer;
+    var transferOnly = eligible && hasTransfer && !hasCancel && !hasAddr;
+    var editAddressOnly = eligible && hasAddr && !hasCancel && !hasTransfer;
     var cancelOnly = eligible
-      ? actions.length === 1 && actions[0] === "cancel_order"
+      ? actions.length === 1 && hasCancel
       : delivery === "pickup" || delivery === "digital";
 
     var btnLabel = isWorkshop
@@ -2051,29 +1037,25 @@
       return;
     }
     container.hidden = false;
-    for (var j = 0; j < changes.length; j++) {
-      var req = changes[j] || {};
-      if (!req.id) continue;
+    for (var req of changes) {
+      if (!req?.id) continue;
       var changeBadge = el("span", "orders-claim-badge orders-change-badge");
       changeBadge.setAttribute("data-change-type", String(req.requestType || ""));
       changeBadge.appendChild(el("span", "orders-claim-badge-ref", String(req.id)));
       changeBadge.appendChild(txt(" · " + changeRequestBadgeLabel(req.requestType)));
       container.appendChild(changeBadge);
     }
-    for (var i = 0; i < list.length; i++) {
-      var c = list[i] || {};
-      if (!c.id) continue;
-      var st = String(c.status || "submitted")
-        .trim()
-        .toLowerCase();
+    for (var c of list) {
+      if (!c?.id) continue;
+      var st = low(c.status || "submitted");
       var badge = el("div", "orders-claim-badge");
       badge.setAttribute("data-claim-status", st);
       var row = el("div", "orders-claim-badge-row");
       var head = el("span", "orders-claim-badge-head");
       head.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
       head.appendChild(txt(" · " + claimTypeLabel(c.claimType)));
-      row.appendChild(head);
       var upd = placedOn(c.updatedAt);
+      row.appendChild(head);
       row.appendChild(
         el(
           "span",
@@ -2282,13 +1264,19 @@
       modCtx ||
       (modCtx = {
         el: el,
+        mkBtn: mkBtn,
         label: label,
         tr: tr,
         inSpanish: inSpanish,
+        money: money,
+        siteFlagEnabled: siteFlagEnabled,
         request: request,
         utils: utils,
         placedOn: placedOn,
         readSession: readSavedSessionToken,
+        onLoyaltyUpdate: (nextLoyalty) => {
+          if (lastRenderedOrdersData) lastRenderedOrdersData.loyalty = nextLoyalty;
+        },
         token: () => {
           return claimSessionToken;
         },
@@ -2369,61 +1357,21 @@
     host.appendChild(box);
   }
 
-  var pendingGiftCards = [];
-  function flushPendingGiftCards(inst) {
-    var items = pendingGiftCards.splice(0, pendingGiftCards.length);
-    for (var entry of items) {
-      if (entry.placeholder && entry.placeholder.parentNode) {
-        entry.placeholder.parentNode.replaceChild(
-          inst.renderGiftCardDeliveries(entry.order),
-          entry.placeholder
-        );
-      }
-    }
-  }
-
-  function loadGiftCardsInto(placeholder, order) {
-    placeholder.textContent = "";
-    if (
-      !pendingGiftCards.some((item) => {
-        return item.placeholder === placeholder;
-      })
-    ) {
-      pendingGiftCards.push({ placeholder: placeholder, order: order });
-    }
-    return loadOrderModule("orders-gift-cards", "YL_ORDERS_GIFT_CARDS").then(
-      (inst) => {
-        var rendered = inst.renderGiftCardDeliveries(order);
-        placeholder.parentNode?.replaceChild(rendered, placeholder);
-        flushPendingGiftCards(inst);
-        return rendered;
-      },
-      () => showModuleLoadNotice(placeholder, () => loadGiftCardsInto(placeholder, order))
+  function mountGiftCardDeliveries(order) {
+    return mountLazyPanel(
+      "orders-gift-cards",
+      "YL_ORDERS_GIFT_CARDS",
+      "orders-gift-cards",
+      (m) => m.renderGiftCardDeliveries(order),
+      false,
+      "div"
     );
   }
 
-  function mountGiftCardDeliveries(order) {
-    var inst = getMod("orders-gift-cards", "YL_ORDERS_GIFT_CARDS");
-    if (inst) return inst.renderGiftCardDeliveries(order);
-    var placeholder = el("div", "orders-gift-cards orders-gift-cards-loading");
-    loadGiftCardsInto(placeholder, order);
-    return placeholder;
-  }
-
   function mountRestockWaitlists(data) {
-    var m = getMod("orders-waitlists", "YL_ORDERS_WAITLISTS");
-    if (m) return m.renderRestockWaitlists(data.restockSignups, data);
-    var host = el("section", "orders-waitlists orders-waitlists-loading");
-    var load = () => {
-      host.textContent = "";
-      loadOrderModule("orders-waitlists", "YL_ORDERS_WAITLISTS").then(
-        (i) =>
-          host.parentNode?.replaceChild(i.renderRestockWaitlists(data.restockSignups, data), host),
-        () => showModuleLoadNotice(host, load)
-      );
-    };
-    load();
-    return host;
+    return mountLazyPanel("orders-waitlists", "YL_ORDERS_WAITLISTS", "orders-waitlists", (m) =>
+      m.renderRestockWaitlists(data.restockSignups, data)
+    );
   }
 
   var pendingDrawerSeq = 0;

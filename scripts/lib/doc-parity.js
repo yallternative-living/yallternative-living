@@ -9813,7 +9813,7 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
  *        Etsy listing link -> `docs/DEVELOPMENT.md` does not claim product cards
  *        render `"or view the listing on Etsy"` links.
  *     7. `workers/state/orders.js` (`REORDERABLE_KINDS`) and
- *        `assets/js/orders.js` (`cartLinesFor`, `rebuildBundleCartLine`,
+ *        `assets/js/orders-reorder.js` (`cartLinesFor`, `rebuildBundleCartLine`,
  *        `rebuildCustomBoxCartLine`) reorder custom boxes and gift sets ->
  *        `docs/DEVELOPMENT.md` documents kit reorder support while skipping
  *        gift cards and unavailable options.
@@ -9834,7 +9834,7 @@ function checkGuidesContractParity(root, { ok, fail }) {
   const indexHtmlPath = "index.html";
   const mainJsPath = "assets/js/main.js";
   const ordersStatePath = "workers/state/orders.js";
-  const ordersJsPath = "assets/js/orders.js";
+  const ordersJsPath = "assets/js/orders-reorder.js";
   const redirectsPath = "_redirects";
 
   const analyticsDoc = readRel(root, analyticsDocPath, { fail });
@@ -10006,7 +10006,7 @@ function checkGuidesContractParity(root, { ok, fail }) {
     (addToCartBody && /on\s+Etsy|etsyUrl/i.test(addToCartBody)) ||
     (cardHtmlBody && /on\s+Etsy|etsyUrl/i.test(cardHtmlBody));
 
-  // 7) Non-vacuous extraction: REORDERABLE_KINDS in workers/state/orders.js and kit rebuilders in assets/js/orders.js
+  // 7) Non-vacuous extraction: REORDERABLE_KINDS in workers/state/orders.js and kit rebuilders in assets/js/orders-reorder.js
   const ordersStateCode = stripJsComments(ordersStateSrc);
   const reorderKindsMatch = /\bREORDERABLE_KINDS\s*=\s*(\[[^\]]+\])/.exec(ordersStateCode);
   const reorderKinds = reorderKindsMatch
