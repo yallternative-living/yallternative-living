@@ -529,6 +529,87 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
       JSON.stringify(enPhrases[quizKey])
     );
   }
+
+  const esPhrases = locales.es.phrases;
+
+  const giftSetsKey = keyFor(
+    "Gift sets are fixed pairings I put together on purpose, priced a few dollars under what the " +
+      "pieces cost on their own. If a set includes something that comes in more than one size or " +
+      "scent, you pick those right on the set's card before it goes in the cart. Want to choose " +
+      "your own mix? Scroll to Pick & Mix Your Box on the"
+  );
+  assert(giftSetsKey !== null, "the gift-sets FAQ answer is in the dictionary");
+  if (giftSetsKey) {
+    const value = esPhrases[giftSetsKey];
+    assert(
+      value.indexOf("Elige y combina tu caja") !== -1 &&
+        value.indexOf("Pick & Mix Your Box") === -1,
+      "giftSetsAreFixed [es] uses the Spanish label 'Elige y combina tu caja'",
+      JSON.stringify(value)
+    );
+  }
+
+  const softPlaceKey = keyFor(
+    "A soft place to land: the unscented, essential-oil-free Miracle Balm for wherever skin " +
+      "needs backup, paired with my raw-shea body butter for everywhere else. For new parents, " +
+      "sensitive skin, and anybody having a rough go."
+  );
+  assert(softPlaceKey !== null, "the 'soft place to land' bundle description is in the dictionary");
+  if (softPlaceKey) {
+    const value = esPhrases[softPlaceKey];
+    assert(
+      value.indexOf("Miracle Balm") !== -1 &&
+        !/Bálsamo Milagro/i.test(value) &&
+        !/donde aterrizar/i.test(value),
+      "softPlaceToLand [es] preserves 'Miracle Balm' and avoids the literal calque",
+      JSON.stringify(value)
+    );
+  }
+
+  /* Seven Spanish keys that previously used first-person plural (nosotros/nuestro)
+     where the English uses Savanna's singular or neutral brand voice. */
+  const esVoiceChecks = [
+    {
+      english: "Can't Wait To Hear From You",
+      banned: /\bqueremos\b/i
+    },
+    {
+      english: "Follow Along For The Live Schedule",
+      banned: /\bsíguenos\b/i
+    },
+    {
+      english: "for real-time updates on where the table lands next.",
+      banned: /\bnuestra\b/i
+    },
+    {
+      english: "Reach out",
+      banned: /\bescríbenos\b/i
+    },
+    {
+      english:
+        "Based in Landrum, SC, in the foothills—popping up at local markets and events all season.",
+      banned: /\bestamos\b/i
+    },
+    {
+      english: "Follow Along",
+      banned: /\bacompáñanos\b/i
+    },
+    {
+      english: "Here's 10% off your first order, as promised.",
+      banned: /\bprometimos\b/i
+    }
+  ];
+  esVoiceChecks.forEach(({ english, banned }) => {
+    const key = keyFor(english);
+    assert(key !== null, "voice-audited key exists for " + JSON.stringify(english));
+    if (!key) return;
+    const value = esPhrases[key];
+    assert(
+      !banned.test(value),
+      key + " [es] avoids first-person plural form " + banned,
+      JSON.stringify(value)
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------

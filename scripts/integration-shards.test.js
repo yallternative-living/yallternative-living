@@ -386,6 +386,39 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     !cmsWorkflow.includes("puppeteer/install.mjs"),
     "cms-publish.yml does not run puppeteer/install.mjs"
   );
+  const crossBrowserBlock = workflow.split(/\n {2}cross-browser:/)[1].split(/\n {2}browser:/)[0];
+  ok(
+    /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@[^\n]*\n\s*id:\s*playwright-cache\b/.test(
+      crossBrowserBlock
+    ) &&
+      /key:\s*playwright-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+        crossBrowserBlock
+      ),
+    "cross-browser caches ~/.cache/ms-playwright with id playwright-cache and playwright key"
+  );
+  const crossBrowserInstallStep =
+    crossBrowserBlock
+      .split(/-\s*name:\s*Install Playwright engines\b/)[1]
+      ?.split(/\n\s*-\s*(?:name|run|uses):/)[0] || "";
+  ok(
+    crossBrowserInstallStep.includes("steps.playwright-cache.outputs.cache-hit") &&
+      crossBrowserInstallStep.includes('require("playwright").chromium.executablePath()') &&
+      crossBrowserInstallStep.includes('require("playwright").firefox.executablePath()') &&
+      crossBrowserInstallStep.includes('require("playwright").webkit.executablePath()') &&
+      /! -x\s+"\$CHROMIUM_BIN"/.test(crossBrowserInstallStep) &&
+      /! -x\s+"\$FIREFOX_BIN"/.test(crossBrowserInstallStep) &&
+      /! -x\s+"\$WEBKIT_BIN"/.test(crossBrowserInstallStep) &&
+      /\bnpx playwright install chromium firefox webkit\b/.test(crossBrowserInstallStep) &&
+      !/npx playwright install --with-deps\b/.test(crossBrowserBlock),
+    "cross-browser gates Playwright install on cache-hit and executable checks without --with-deps"
+  );
+  ok(
+    /\bldd\b/.test(crossBrowserInstallStep) &&
+      crossBrowserInstallStep.includes("not found") &&
+      crossBrowserInstallStep.includes("MiniBrowser") &&
+      /\bnpx playwright install-deps\b/.test(crossBrowserInstallStep),
+    "cross-browser gates npx playwright install-deps on ldd missing-lib checks including WebKit ELF binaries"
+  );
   ok(
     /\n {2}browser:\n\s+needs: \[changes, qa, integration, cross-browser\]/.test(workflow),
     "the browser check waits on integration and cross-browser"

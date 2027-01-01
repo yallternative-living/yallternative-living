@@ -1074,8 +1074,10 @@
   display: flex;
   gap: 10px;
   overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: 4px;
+  scroll-snap-type: x proximity;
+  /* Exceeds the ~39px peek of the 3rd card so Tab scrolls it fully into view
+     (and Shift+Tab back to card 1) with room for the outer focus ring. */
+  scroll-padding-inline: 44px;
   margin-inline: -2px;
   padding: 4px 4px 6px;
   scrollbar-width: thin;
