@@ -1801,6 +1801,37 @@ it("stockListeners skips search re-render for empty or unrelated ids and refresh
     }
   );
 
+  const makeGlobalSearch = require(path.join(ROOT, "assets", "js", "global-search.js"));
+  const gsHelpers = makeGlobalSearch({});
+
+  it("formatEventBadge formats single-day, same-month range, cross-month range, and TBD fallback", () => {
+    assert.deepStrictEqual(
+      gsHelpers.formatEventBadge({ date: "2027-01-30" }),
+      { month: "JAN", day: "30" },
+      "single-day event should return uppercase month and numeric day"
+    );
+    assert.deepStrictEqual(
+      gsHelpers.formatEventBadge({ date: "2027-04-17", endDate: "2027-04-18" }),
+      { month: "APR", day: "17\u201318" },
+      "same-month multi-day event should return compact day range"
+    );
+    assert.deepStrictEqual(
+      gsHelpers.formatEventBadge({ date: "2027-04-30", endDate: "2027-05-02" }),
+      { month: "APR", day: "30" },
+      "cross-month range should return start day in tile"
+    );
+    assert.deepStrictEqual(
+      gsHelpers.formatEventBadge({ date: "" }),
+      { month: "", day: "TBD" },
+      "missing ISO date should fall back to TBD"
+    );
+    assert.deepStrictEqual(
+      gsHelpers.formatEventBadge({ date: "not-a-date" }),
+      { month: "", day: "TBD" },
+      "invalid ISO date should fall back to TBD"
+    );
+  });
+
   console.log(`\n==================================================`);
   console.log(`Global Search Tests: ${passed} passed, ${failed} failed.`);
   console.log(`==================================================\n`);

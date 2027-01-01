@@ -4531,7 +4531,13 @@ async function main() {
       JSON.stringify({ giftModReqs, text: giftViewState && giftViewState.text })
     );
     await giftLazyPage.select("#giftClaimType", "damaged");
+    await giftLazyPage.$eval("#giftRecipientEmail", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
     await giftLazyPage.type("#giftRecipientEmail", "recipient@example.com");
+    await giftLazyPage.$eval("#giftClaimSubmitBtn", (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
     await giftLazyPage.click("#giftClaimSubmitBtn");
     const giftPhotoErr = await waitFor(giftLazyPage, () => {
       const box = document.getElementById("giftClaimError");
