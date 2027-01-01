@@ -357,6 +357,14 @@ Use **Orders & Fulfillment** — the button at the bottom left of `/admin` (hidd
 
 Need a spreadsheet of orders for bookkeeping or market records? Switch to the **All Orders** tab in **Orders & Fulfillment** and click **Export CSV**.
 
+#### Handling Order Claims
+
+When a shopper submits a damaged-item, wrong-item, or exchange claim, an **Order Claim** section appears directly on that order card under **To Ship** and **All Orders**:
+
+- Each claim displays a status pill (**Submitted**, **Under review**, **Approved**, **Resolved**, **Closed**, or **Declined**) along with the shopper's note and any uploaded photo count.
+- Before updating an open claim, you can enter an optional **Resolution note** (up to 500 characters, shown to the shopper).
+- Click **Under Review**, **Approve**, **Resolve**, or **Decline** to update the status. Each button shows an inline confirmation (**Confirm** / **Cancel**) before saving and emails the shopper a status update — except gift-recipient claims, which send no buyer email.
+
 #### Moderating Product Q&A
 
 Per-product shopper questions live in **Orders & Fulfillment → Product Q&A** (separate from the store-wide questions in **Shop & Catalog Settings → FAQ**). Open a question, type your reply in the answer box, and click **Publish** to post it immediately or **Reject** to hide it. Publishing updates the product page right away without waiting for a CMS publish and emails the asker with a link to the answer when they provided an email address.
@@ -462,7 +470,8 @@ customer's Alt-Points balance and how far they are from the next reward code.
 2. Click **Add Event** under **Upcoming pop-ups**.
 3. Fill in the event title, start date (and end date if multi-day), friendly date label (e.g. `Saturday, Oct 12 · 9am–2pm`), location, and event link.
 4. **⚠️ Crucial Sales Tax Note**: Always enter the **5-digit ZIP code** for any market where customers can select "Local Market Pickup" during online checkout. Sales tax in South Carolina is based on the exact pickup location, so the ZIP code ensures accurate tax calculation.
-5. **Share your upcoming schedule:** Open **Orders & Fulfillment** and click **Copy Market Post** in the header bar (on narrow or short screens, open **More** → **Copy Market Post**) to copy your upcoming markets and workshops as a ready-to-paste Instagram or Facebook post.
+5. **Pickup cutoff (hours before start)** (optional): Enter a whole number from `0` to `168` to choose how many hours before event start (in Eastern Time) online booth pickup closes. Leave it blank to use the default cutoff of **6 PM ET the evening before** the first day.
+6. **Share your upcoming schedule:** Open **Orders & Fulfillment** and click **Copy Market Post** in the header bar (on narrow or short screens, open **More** → **Copy Market Post**) to copy your upcoming markets and workshops as a ready-to-paste Instagram or Facebook post.
 
 #### A2. Workshops & Classes — selling tickets on the website
 Your own ticketed nights (like Potions & Pour Decisions) live in their own list, and people can buy tickets right on the site — no Square link to build.
@@ -474,6 +483,7 @@ Your own ticketed nights (like Potions & Pour Decisions) live in their own list,
    - **Ticket price ($)** — per person, e.g. `60`.
    - **Tickets available** — how many the website can sell. It counts down by itself as people buy. Only change it to correct the number left (say, after selling a few in person).
    - **Town**, **Venue**, **Street address** and **ZIP** — the ZIP also lets shoppers pick up online orders at the workshop.
+   - **Pickup cutoff (hours before start)** (optional) — enter `0`–`168` hours before the workshop starts in Eastern Time to control when online pickup closes. Leave blank for the default **6 PM ET the evening before**.
    - **Short description** — one or two sentences that sell the night. Leave out the price, date and "limited spots": the card already shows those.
    - **What's included** — one short item per line (e.g. `An 8 oz botanical bath soak, your scents`).
    - **Good to know** — one line (e.g. `No experience needed. 21+ for the wine; mocktails for everyone.`).
@@ -635,6 +645,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Change free shipping minimum** | `Shop & Catalog Settings` → `Shop details & shipping` → `Free shipping threshold` | Progress bar & checkout threshold update |
 | **Update or pause gift wrapping** | `Shop & Catalog Settings` → `Shop details & shipping` → `Gift wrapping` | Toggle `Enable gift wrapping` or set `Gift wrap price` (`$0.01`–`$100.00`) and wording; preview updates live |
 | **Add market / pop-up date** | `Markets & Pop-Ups` → Add event (include ZIP code!) | Shows on event list & calculates pickup tax |
+| **Set a market or workshop pickup cutoff** | `Markets & Pop-Ups` → `Upcoming pop-ups` or `Workshops & classes` → `Pickup cutoff (hours before start)` | Closes online pickup `0`–`168` hours before event start in Eastern Time (blank = 6 PM ET the evening before) |
 | **Copy upcoming markets for social** | `Orders & Fulfillment` → `Copy Market Post` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Copy Market Post`) | Copies upcoming markets and workshops as a ready-to-paste Instagram or Facebook post |
 | **Sell tickets to a workshop** | `Markets & Pop-Ups` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
 | **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |
@@ -649,6 +660,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Moderate product Q&A** | `Orders & Fulfillment` → `Product Q&A` → answer box → `Publish` or `Reject` | Publishes right away on the product page (and emails the asker) or hides it; store-wide FAQ stays in `Shop & Catalog Settings` → `FAQ` |
 | **Edit homepage discovery or quiz banner** | `Site Settings` → `Homepage` → `“Shop by Category” discovery section` or `“Apothecary Matchmaker” quiz banner` | Updates the homepage sections; `Shop · Show the product quiz` toggles both the Shop quiz and the homepage quiz banner |
 | **Export orders to CSV** | `Orders & Fulfillment` → `All Orders` → `Export CSV` | Downloads a CSV spreadsheet of orders |
+| **Review or resolve an order claim** | `Orders & Fulfillment` → `To Ship` or `All Orders` → `Order Claim` → optional `Resolution note` → `Under Review`, `Approve`, `Resolve`, or `Decline` | Confirms inline, updates the status pill, and emails the shopper (gift-recipient claims send no buyer email) |
 | **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
 | **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |

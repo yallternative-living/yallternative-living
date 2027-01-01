@@ -2979,6 +2979,52 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "docs/EDITING-GUIDE.md",
       mutate: (src) => src.replace(/Product Q&A/g, "Shopper Messages"),
       expectedToken: "Product Q&A"
+    },
+    {
+      name: "omitted Order Claims action button in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Under Review</b>", "<b>In Progress</b>"),
+      expectedToken: "Under Review"
+    },
+    {
+      name: "omitted Order Claims action button in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Under Review/g, "In Progress"),
+      expectedToken: "Under Review"
+    },
+    {
+      name: "omitted Pickup cutoff (hours before start) in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace("<b>Pickup cutoff (hours before start)</b>", "<b>Pre-order closing time</b>"),
+      expectedToken: "Pickup cutoff (hours before start)"
+    },
+    {
+      name: "omitted Pickup cutoff (hours before start) in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(/Pickup cutoff \(hours before start\)/g, "Pre-order closing time"),
+      expectedToken: "Pickup cutoff (hours before start)"
+    },
+    {
+      name: "leaked raw YAML key pickupCutoffHours in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Markets and workshops</h2>",
+          "<h2>Markets and workshops</h2><p>Set pickupCutoffHours on the event.</p>"
+        ),
+      expectedToken: "pickupCutoffHours"
+    },
+    {
+      name: "leaked raw YAML key pickupCutoffHours in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### A. Pop-Up Markets & Pride Events (Markets & Pop-Ups)",
+          "#### A. Pop-Up Markets & Pride Events (Markets & Pop-Ups)\nSet pickupCutoffHours here."
+        ),
+      expectedToken: "pickupCutoffHours"
     }
   ];
 
@@ -3075,6 +3121,18 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/index.html",
       mutate: (src) => src.replace('class="fulfillment-tabs"', 'class="fulfillment-other-tabs"'),
       expectedToken: ".fulfillment-tabs"
+    },
+    {
+      name: "removed CLAIM_ACTION_BUTTONS from admin/fulfillment.js",
+      file: "admin/fulfillment.js",
+      mutate: (src) => src.replace("CLAIM_ACTION_BUTTONS", "REMOVED_CLAIM_ACTIONS"),
+      expectedToken: "CLAIM_ACTION_BUTTONS"
+    },
+    {
+      name: "removed pickupCutoffHours from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace(/name: pickupCutoffHours/g, "name: removedCutoff"),
+      expectedToken: "pickupCutoffHours"
     }
   ];
 

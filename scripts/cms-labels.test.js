@@ -1482,10 +1482,11 @@ const onScreen = new Set(["Save", "New", "Delete"]); // Sveltia's own buttons
   }
 })(config);
 const adminScreens = screenText(
-  (adminHtml + fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8")).replace(
-    /<[^>]*>/g,
-    "|"
-  )
+  adminHtml.replace(/<[^>]*>/g, "|") +
+    "|" +
+    fs
+      .readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8")
+      .replace(/<\/?[a-zA-Z][^>]*>/g, "|")
 );
 const helpNames = [...helpHtml.matchAll(/<b>([\s\S]*?)<\/b>/g)].map((m) => screenText(m[1]));
 assert(helpNames.length >= 40, `the help page names ${helpNames.length} things on screen`);
