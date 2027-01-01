@@ -509,6 +509,70 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
     JSON.stringify(finalOverflow)
   );
 
+  if (routePath === "/reviews.html") {
+    await page.goto(`${baseUrl}/reviews.html?order=ab12cd34`, { waitUntil: "networkidle2" });
+    const hubExtras = await page.evaluate(() => {
+      const orderInput = document.querySelector('#reviewForm input[name="orderRef"]');
+      const dryPill = document.querySelector(
+        '#reviewForm .review-attr-pill[data-attr-input="review_skin_type"][data-attr-value="Dry"]'
+      );
+      const subtlePill = document.querySelector(
+        '#reviewForm .review-attr-pill[data-attr-input="review_scent_feel"][data-attr-value="Subtle"]'
+      );
+      const skinHidden = document.querySelector("#review_skin_type");
+      const scentHidden = document.querySelector("#review_scent_feel");
+      const filterBtn = document.querySelector(
+        '.review-attr-filters button[data-attr="skinType"][data-val="Dry"]'
+      );
+      dryPill?.click();
+      subtlePill?.click();
+      const afterClick = {
+        skin: skinHidden?.value,
+        scent: scentHidden?.value,
+        dryPressed: dryPill?.getAttribute("aria-pressed"),
+        subtlePressed: subtlePill?.getAttribute("aria-pressed")
+      };
+      dryPill?.click();
+      filterBtn?.click();
+      const filterPressed = filterBtn?.getAttribute("aria-pressed");
+      const bannerText = document.querySelector("#reviewsCountBanner")?.textContent || "";
+      const pillRect = dryPill ? dryPill.getBoundingClientRect() : { height: 0 };
+      const filterRect = filterBtn ? filterBtn.getBoundingClientRect() : { height: 0 };
+      return {
+        orderType: orderInput?.type,
+        orderVal: orderInput?.value,
+        afterClick,
+        afterToggleOffSkin: skinHidden?.value,
+        filterPressed,
+        bannerText,
+        pillHeight: Math.round(pillRect.height),
+        filterHeight: Math.round(filterRect.height)
+      };
+    });
+    check(
+      `${label}: visible orderRef input prefills uppercase code from ?order=`,
+      hubExtras.orderType === "text" && hubExtras.orderVal === "AB12CD34",
+      JSON.stringify(hubExtras)
+    );
+    check(
+      `${label}: cosmetic attribute pills toggle hidden inputs and aria-pressed cleanly`,
+      hubExtras.afterClick.skin === "Dry" &&
+        hubExtras.afterClick.scent === "Subtle" &&
+        hubExtras.afterClick.dryPressed === "true" &&
+        hubExtras.afterClick.subtlePressed === "true" &&
+        hubExtras.afterToggleOffSkin === "",
+      JSON.stringify(hubExtras)
+    );
+    check(
+      `${label}: attribute filter chips toggle active state, update count banner, and meet >=44px mobile touch height`,
+      hubExtras.filterPressed === "true" &&
+        hubExtras.bannerText.includes("Skin: Dry") &&
+        hubExtras.pillHeight >= 44 &&
+        hubExtras.filterHeight >= 44,
+      JSON.stringify(hubExtras)
+    );
+  }
+
   await page.close();
 }
 

@@ -35,6 +35,12 @@ import {
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { hashEmail } from "../state/retention.js";
+import {
+  findOrderForEmailHash,
+  findSessionIdByShortRef,
+  listOrders,
+  shortOrderRef
+} from "../state/orders.js";
 import { sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 import {
@@ -72,6 +78,136 @@ export function normalizeContactTopic(raw) {
 
 export const MAX_REVIEW_PHOTOS = 3;
 export const MAX_REVIEW_REQUEST_BYTES = MAX_PHOTO_REQUEST_BYTES;
+
+export const REVIEW_SKIN_TYPES = Object.freeze(["Dry", "Normal", "Sensitive", "Oily/Combo"]);
+export const REVIEW_SCENT_FEELS = Object.freeze(["Subtle", "Balanced", "Bold"]);
+
+const CANCELLED_ORDER_STATUSES = new Set(["cancelled", "canceled", "refunded", "disputed_lost"]);
+
+/**
+ * Validates an optional cosmetic-safe review attribute against a strict allowlist.
+ * Returns "" when omitted/blank, the canonical allowlisted string when valid,
+ * or null when a non-empty unknown value is provided.
+ */
+export function normalizeReviewAttribute(raw, allowlist) {
+  const val = typeof raw === "string" ? raw.trim() : "";
+  if (!val) return "";
+  const lower = val.toLowerCase();
+  const match = (allowlist || []).find((entry) => entry.toLowerCase() === lower);
+  return match || null;
+}
+
+function matchReviewedProductOnOrder(order, product, productId) {
+  if (!order || !Array.isArray(order.items) || order.items.length === 0) return null;
+  const status = String(order.status || "")
+    .trim()
+    .toLowerCase();
+  if (CANCELLED_ORDER_STATUSES.has(status)) return null;
+
+  const targetId = String(productId || "")
+    .trim()
+    .toLowerCase();
+  const targetProd = String(product || "")
+    .trim()
+    .toLowerCase();
+
+  // Whole-shop review matches any non-cancelled order with items.
+  if ((!targetId && !targetProd) || targetProd === "general / whole shop") {
+    return { matched: true, matchedProductId: "" };
+  }
+
+  for (const item of order.items) {
+    if (!item || typeof item !== "object") continue;
+    const itemId = String(item.productId || "")
+      .trim()
+      .toLowerCase();
+    const itemName = String(item.name || "")
+      .trim()
+      .toLowerCase();
+
+    if (itemId && (itemId === targetId || itemId === targetProd)) {
+      return { matched: true, matchedProductId: item.productId || "" };
+    }
+    if (
+      Array.isArray(item.boxProductIds) &&
+      item.boxProductIds.some((pid) => {
+        const clean = String(pid || "")
+          .trim()
+          .toLowerCase();
+        return clean && (clean === targetId || clean === targetProd);
+      })
+    ) {
+      return { matched: true, matchedProductId: targetId || targetProd };
+    }
+    if (item.bundleVariants && typeof item.bundleVariants === "object") {
+      const bundleKey = Object.keys(item.bundleVariants).find((k) => {
+        const clean = String(k || "")
+          .trim()
+          .toLowerCase();
+        return clean && (clean === targetId || clean === targetProd);
+      });
+      if (bundleKey) {
+        return { matched: true, matchedProductId: bundleKey };
+      }
+    }
+    if (
+      targetProd &&
+      itemName &&
+      (itemName === targetProd ||
+        itemName.startsWith(`${targetProd} -`) ||
+        itemName.startsWith(`${targetProd} (`) ||
+        itemName.startsWith(`${targetProd} —`))
+    ) {
+      return { matched: true, matchedProductId: item.productId || "" };
+    }
+  }
+  return null;
+}
+
+/**
+ * Checks D1 `orders` using `emailHash` (never raw email) to confirm whether
+ * the reviewer purchased the reviewed product. Fails closed (`d1Verified: false`)
+ * on missing bindings, unmatched orders/products, or transient D1 errors.
+ */
+export async function verifyReviewAgainstD1Orders(
+  env,
+  { emailHash, orderRef = "", product = "", productId = "" }
+) {
+  const unverified = { d1Verified: false, matchedOrderRef: "", matchedProductId: "" };
+  const db = env && env.STATE_DB;
+  if (!db || !emailHash) return unverified;
+
+  try {
+    let orders = [];
+    if (orderRef) {
+      const sessionId = await findSessionIdByShortRef(db, emailHash, orderRef);
+      if (sessionId) {
+        const order = await findOrderForEmailHash(db, sessionId, emailHash);
+        if (order) orders = [order];
+      }
+    } else {
+      orders = await listOrders(db, emailHash);
+    }
+
+    for (const order of orders) {
+      const hit = matchReviewedProductOnOrder(order, product, productId);
+      if (hit && hit.matched) {
+        const ref = shortOrderRef(order.sessionId);
+        return {
+          d1Verified: true,
+          matchedOrderRef: ref ? `#${ref}` : "",
+          matchedProductId: hit.matchedProductId || ""
+        };
+      }
+    }
+  } catch (err) {
+    console.error(
+      "contact route (review): D1 order verification unavailable, defaulting to unverified:",
+      err && err.message
+    );
+  }
+  return unverified;
+}
 
 const MAX_FIELD = 5000;
 const MAX_EMAIL = 254;
@@ -141,11 +277,17 @@ export function buildNotificationEmail(
     name,
     email,
     product,
+    productId = "",
     variant = "",
     orderRef = "",
     rating,
     message,
     photoCount = 0,
+    skinType = "",
+    scentFeel = "",
+    d1Verified = false,
+    matchedOrderRef = "",
+    matchedProductId = "",
     topic = "",
     organization = "",
     quantity = "",
@@ -161,6 +303,36 @@ export function buildNotificationEmail(
     ? `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)} (${starCount}/5)`
     : "";
   const bodyLabel = kind === "review" ? "Review" : "Message";
+  const isD1Verified = Boolean(d1Verified);
+  const d1VerificationLabel = `d1Verified: ${isD1Verified ? "true" : "false"}${
+    isD1Verified && matchedOrderRef ? ` (${matchedOrderRef})` : ""
+  }`;
+  const slugRe = /^[a-z0-9][a-z0-9-]*$/;
+  const resolvedProductId =
+    (slugRe.test(matchedProductId) && matchedProductId) ||
+    (slugRe.test(productId) && productId) ||
+    (slugRe.test(product) && product) ||
+    "";
+  const reviewJsonSnippet =
+    kind === "review"
+      ? JSON.stringify(
+          {
+            ...(resolvedProductId ? { productId: resolvedProductId } : {}),
+            ...(variant ? { variant } : {}),
+            name,
+            rating: starCount || 5,
+            text: message,
+            date: new Date().toISOString().slice(0, 10),
+            featured: false,
+            verifiedBuyer: isD1Verified,
+            ...(isD1Verified && matchedOrderRef ? { orderRef: matchedOrderRef } : {}),
+            ...(skinType ? { skinType } : {}),
+            ...(scentFeel ? { scentFeel } : {})
+          },
+          null,
+          2
+        )
+      : "";
   const rows = [
     ["From", name, false],
     ["Email", email || "(not given)", Boolean(email)],
@@ -179,6 +351,10 @@ export function buildNotificationEmail(
           ["Product", product || "General / whole shop", false],
           ["Variant", variant, false],
           ["Order Ref", orderRef, false],
+          ["D1 Verification", d1VerificationLabel, false],
+          ["Matched Order Ref", isD1Verified ? matchedOrderRef : "", false],
+          ["Skin Type", skinType, false],
+          ["Scent Strength", scentFeel, false],
           ["Rating", ratingDisplay, false],
           ...(photoCount > 0
             ? [
@@ -215,11 +391,20 @@ export function buildNotificationEmail(
     : "";
   const replyButtonHtml = email ? renderEmailButton(replyHref, `Reply to ${subjectName}`) : "";
 
+  const jsonSnippetHtml = reviewJsonSnippet
+    ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;margin-top:20px;padding-top:16px;">' +
+      '<p class="yl-muted" style="margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#5b4d3d;">site-reviews.json snippet</p>' +
+      '<pre style="margin:0;padding:12px;border-radius:6px;background:#f3ecdf;color:#221a14;font-size:12px;line-height:1.5;overflow-x:auto;white-space:pre-wrap;word-break:break-word;">' +
+      escapeHtml(reviewJsonSnippet) +
+      "</pre></div>"
+    : "";
+
   const bodyHtml =
     renderKeyValueTable(formattedRows, { width: 76, nowrap: true, raw: true }) +
     '<div class="yl-rule yl-body" style="border-top:1px solid #e3d8c4;padding-top:20px;font-size:15px;line-height:1.65;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
     escapeHtml(message).replace(/\n/g, "<br>") +
     "</div>" +
+    jsonSnippetHtml +
     replyButtonHtml;
 
   const subject =
@@ -238,7 +423,10 @@ export function buildNotificationEmail(
       : "Sent from yallternativeliving.com. No email address was included with this review."
   });
 
-  const text = rows.map(([k, v]) => `${k}: ${v}`).join("\n") + `\n\n${bodyLabel}:\n${message}`;
+  const text =
+    rows.map(([k, v]) => `${k}: ${v}`).join("\n") +
+    `\n\n${bodyLabel}:\n${message}` +
+    (reviewJsonSnippet ? `\n\nsite-reviews.json snippet:\n${reviewJsonSnippet}` : "");
 
   return { subject, html, text };
 }
@@ -401,7 +589,14 @@ async function handleSubmission(kind, request, env, origin) {
     true
   );
   const product = pickField(data, ["product", "productName", "productId"], MAX_PRODUCT);
+  const productId = kind === "review" ? pickField(data, ["productId", "product_id"], 80) : "";
   const variant = kind === "review" ? pickField(data, ["variant"], 100) : "";
+  const rawSkinType = kind === "review" ? pickField(data, ["skinType", "skin_type"], 40) : "";
+  const rawScentFeel = kind === "review" ? pickField(data, ["scentFeel", "scent_feel"], 40) : "";
+  const skinType =
+    kind === "review" ? normalizeReviewAttribute(rawSkinType, REVIEW_SKIN_TYPES) : "";
+  const scentFeel =
+    kind === "review" ? normalizeReviewAttribute(rawScentFeel, REVIEW_SCENT_FEELS) : "";
   const rawReviewOrderRef =
     kind === "review" ? pickField(data, ["orderRef", "order_ref", "order"], 32) : "";
   const reviewOrderRefMatch = /^#?([A-Za-z0-9]{8})$/.exec(rawReviewOrderRef.trim());
@@ -463,6 +658,30 @@ async function handleSubmission(kind, request, env, origin) {
     );
   }
 
+  if (kind === "review" && skinType === null) {
+    return done(
+      {
+        ok: false,
+        sent: false,
+        error: "Please select a valid skin type (Dry, Normal, Sensitive, or Oily/Combo)."
+      },
+      400,
+      "error"
+    );
+  }
+
+  if (kind === "review" && scentFeel === null) {
+    return done(
+      {
+        ok: false,
+        sent: false,
+        error: "Please select a valid scent strength (Subtle, Balanced, or Bold)."
+      },
+      400,
+      "error"
+    );
+  }
+
   let attachments = [];
   if (kind === "review" && uploadedFiles.length > 0) {
     try {
@@ -491,10 +710,11 @@ async function handleSubmission(kind, request, env, origin) {
     );
   }
 
-  if (email) {
+  const emailHash = email ? await hashEmail(email) : "";
+  if (emailHash) {
     let byRecipient = { success: true };
     try {
-      byRecipient = await checkRateLimit(env, `form:to:${await hashEmail(email)}`, {
+      byRecipient = await checkRateLimit(env, `form:to:${emailHash}`, {
         ...CONTACT_RECIPIENT_RATE_LIMIT,
         failOpen: true
       });
@@ -533,15 +753,26 @@ async function handleSubmission(kind, request, env, origin) {
     );
   }
 
+  const d1Check =
+    kind === "review" && emailHash
+      ? await verifyReviewAgainstD1Orders(env, { emailHash, orderRef, product, productId })
+      : { d1Verified: false, matchedOrderRef: "", matchedProductId: "" };
+
   const notification = buildNotificationEmail(kind, {
     name,
     email,
     product,
+    productId,
     variant,
     orderRef,
     rating,
     message,
     photoCount: attachments.length,
+    skinType: skinType || "",
+    scentFeel: scentFeel || "",
+    d1Verified: d1Check.d1Verified,
+    matchedOrderRef: d1Check.matchedOrderRef,
+    matchedProductId: d1Check.matchedProductId,
     topic,
     organization,
     quantity,

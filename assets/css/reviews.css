@@ -107,6 +107,41 @@
 
 .reviews-hub-chips {
   margin-top: -8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.review-attr-filters,
+.review-attr-group,
+.review-attr-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.review-attr-filters {
+  gap: 8px 16px;
+}
+.review-attr-filter-label,
+.review-attr-field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+.review-attr-field-label {
+  display: block;
+  margin-bottom: 8px;
+}
+.review-attr-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--hide);
+}
+@media (max-width: 600px) {
+  .review-attr-divider {
+    display: none;
+  }
 }
 
 .reviews-select-group {
@@ -196,7 +231,14 @@
   justify-content: flex-end;
   gap: 6px;
 }
-.review-variant-tag {
+.review-card-attrs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+.review-variant-tag,
+.review-attr-badge {
   display: inline-flex;
   align-items: center;
   font-size: 0.75rem;
@@ -393,8 +435,10 @@
   }
 }
 
-@media (pointer: coarse) {
-  .review-rating-chips .filter-pill {
+@media (max-width: 1024px), (pointer: coarse) {
+  .review-rating-chips .filter-pill,
+  .review-attr-filters .filter-pill,
+  .review-attr-pills .filter-pill {
     min-height: 44px;
   }
 }
@@ -655,6 +699,7 @@
 
   .badge-verified,
   .review-variant-tag,
+  .review-attr-badge,
   .review-helpful-btn {
     border: 1px solid CanvasText;
     background: Canvas;

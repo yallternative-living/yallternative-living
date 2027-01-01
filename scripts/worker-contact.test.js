@@ -9,6 +9,7 @@
  */
 
 const assert = require("assert");
+const { makeMemoryD1 } = require("./lib/d1-emulator.js");
 
 let passed = 0;
 let failed = 0;
@@ -79,6 +80,9 @@ async function run() {
   const { CONFIRMATIONS, DEFAULT_CONTACT_EMAIL, DEFAULT_REVIEW_EMAIL, parseSubmission } =
     await import("../workers/routes/contact.js");
   const { ClientError } = await import("../workers/routes/http.js");
+  const { recordOrderRow, shortOrderRef } = await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
 
   const originalFetch = global.fetch;
   let resendCalls = [];
@@ -966,6 +970,213 @@ async function run() {
           !resendCalls[0].body.html.includes("Order Reference"),
         "blank order_ref omits Order Reference row from notification text and HTML"
       );
+
+      // 15. POST /api/review D1 order verification + cosmetic-safe shopper attributes
+      console.log("15. Review D1 order verification and cosmetic-safe shopper attributes");
+      resetSchemaMemo();
+      const db = makeMemoryD1();
+      await applyMigrations(db);
+      const buyerEmail = "buyer.verified@example.com";
+      const buyerHash = await hashEmail(buyerEmail);
+      const paidSessionId = "cs_live_verified_review_order_1122aabb";
+      const paidRef = shortOrderRef(paidSessionId);
+      await recordOrderRow(db, {
+        sessionId: paidSessionId,
+        email: buyerEmail,
+        emailHash: buyerHash,
+        customerName: "Morgan",
+        status: "delivered",
+        amountTotal: 2400,
+        currency: "usd",
+        items: [{ productId: "sleep-salve", name: "Hush Y'all Magnesium Sleep Salve", quantity: 1 }]
+      });
+      const cancelledSessionId = "cs_live_cancelled_review_order_9988ccdd";
+      await recordOrderRow(db, {
+        sessionId: cancelledSessionId,
+        email: "cancelled@example.com",
+        emailHash: await hashEmail("cancelled@example.com"),
+        customerName: "Jordan",
+        status: "cancelled",
+        amountTotal: 2400,
+        currency: "usd",
+        items: [{ productId: "sleep-salve", name: "Hush Y'all Magnesium Sleep Salve", quantity: 1 }]
+      });
+      const d1Env = () => ({ ...baseEnv(), STATE_DB: db });
+
+      // 15a. Matched by email_hash + product without orderRef -> d1Verified: true + JSON snippet
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const d1MatchRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Morgan",
+            email: buyerEmail,
+            product: "sleep-salve",
+            rating: "5",
+            skinType: "Dry",
+            scentFeel: "Balanced",
+            review: "Rich balm that melted right in before bed."
+          },
+          { ip: "198.51.100.70" }
+        ),
+        d1Env()
+      );
+      eq(d1MatchRes.status, 200, "D1 verified review returns 200");
+      ok(
+        resendCalls[0].body.text.includes(`D1 Verification: d1Verified: true (#${paidRef})`) &&
+          resendCalls[0].body.text.includes(`Matched Order Ref: #${paidRef}`) &&
+          resendCalls[0].body.text.includes("Skin Type: Dry") &&
+          resendCalls[0].body.text.includes("Scent Strength: Balanced") &&
+          resendCalls[0].body.html.includes("d1Verified: true"),
+        "D1 verified moderation email includes verification badge, matched ref, and attributes"
+      );
+      const snippetMatch = resendCalls[0].body.text.match(
+        /site-reviews\.json snippet:\n(\{[\s\S]*?\n\})/
+      );
+      ok(Boolean(snippetMatch), "moderation email includes formatted site-reviews.json JSON block");
+      const parsedSnippet = snippetMatch ? JSON.parse(snippetMatch[1]) : {};
+      eq(parsedSnippet.verifiedBuyer, true, "verified JSON snippet sets verifiedBuyer: true");
+      eq(
+        parsedSnippet.orderRef,
+        `#${paidRef}`,
+        "verified JSON snippet includes matched short orderRef"
+      );
+      eq(parsedSnippet.skinType, "Dry", "verified JSON snippet includes skinType");
+      eq(parsedSnippet.scentFeel, "Balanced", "verified JSON snippet includes scentFeel");
+      ok(
+        Boolean(snippetMatch) && !snippetMatch[1].includes(buyerEmail),
+        "site-reviews.json snippet never leaks raw customer email"
+      );
+
+      // 15b. Matched via explicit orderRef + email_hash path
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const d1RefRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Morgan",
+            email: buyerEmail,
+            product: "Hush Y'all Magnesium Sleep Salve",
+            orderRef: `#${paidRef.toLowerCase()}`,
+            rating: "5",
+            review: "Confirming with my 8-character order code."
+          },
+          { ip: "198.51.100.71" }
+        ),
+        d1Env()
+      );
+      eq(d1RefRes.status, 200, "D1 verified review with orderRef returns 200");
+      ok(
+        resendCalls[0].body.text.includes(`D1 Verification: d1Verified: true (#${paidRef})`) &&
+          resendCalls[0].body.text.includes(`Matched Order Ref: #${paidRef}`),
+        "D1 lookup by short orderRef + email_hash verifies matching order"
+      );
+
+      // 15c. Unmatched product for known email -> d1Verified: false, verifiedBuyer: false, no orderRef
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const wrongProdRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Morgan",
+            email: buyerEmail,
+            product: "beard-salve",
+            orderRef: paidRef,
+            rating: "4",
+            review: "Trying another product I haven't ordered yet."
+          },
+          { ip: "198.51.100.72" }
+        ),
+        d1Env()
+      );
+      eq(wrongProdRes.status, 200, "unmatched product review still submits with 200");
+      ok(
+        resendCalls[0].body.text.includes("D1 Verification: d1Verified: false"),
+        "wrong product for buyer email reports d1Verified: false"
+      );
+      const unverifiedMatch = resendCalls[0].body.text.match(
+        /site-reviews\.json snippet:\n(\{[\s\S]*?\n\})/
+      );
+      const unverifiedSnippet = unverifiedMatch ? JSON.parse(unverifiedMatch[1]) : {};
+      eq(
+        unverifiedSnippet.verifiedBuyer,
+        false,
+        "unmatched JSON snippet defaults verifiedBuyer to false"
+      );
+      eq(
+        "orderRef" in unverifiedSnippet,
+        false,
+        "unmatched JSON snippet omits orderRef even if user submitted one"
+      );
+
+      // 15d. Cancelled order is not verified
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const cancelledRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Jordan",
+            email: "cancelled@example.com",
+            product: "sleep-salve",
+            rating: "5",
+            review: "Testing cancelled order exclusion."
+          },
+          { ip: "198.51.100.73" }
+        ),
+        d1Env()
+      );
+      eq(cancelledRes.status, 200, "cancelled order review submits with 200");
+      ok(
+        resendCalls[0].body.text.includes("D1 Verification: d1Verified: false"),
+        "cancelled order is never marked d1Verified: true"
+      );
+
+      // 15e. Strict allowlist validation rejects unknown skinType / scentFeel with HTTP 400
+      mockResend([]);
+      const badSkinRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Alex",
+            product: "sleep-salve",
+            rating: "5",
+            skinType: "Eczema-prone",
+            review: "Testing medical skinType rejection."
+          },
+          { ip: "198.51.100.74" }
+        ),
+        d1Env()
+      );
+      eq(badSkinRes.status, 400, "unknown skinType returns HTTP 400");
+      const badSkinBody = await badSkinRes.json();
+      ok(
+        badSkinBody.ok === false && /skin type/i.test(badSkinBody.error || ""),
+        "unknown skinType returns clear error message"
+      );
+      eq(resendCalls.length, 0, "unknown skinType does not send Resend email");
+
+      mockResend([]);
+      const badScentRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Alex",
+            product: "sleep-salve",
+            rating: "5",
+            scentFeel: "Overpowering",
+            review: "Testing unknown scentFeel rejection."
+          },
+          { ip: "198.51.100.75" }
+        ),
+        d1Env()
+      );
+      eq(badScentRes.status, 400, "unknown scentFeel returns HTTP 400");
+      const badScentBody = await badScentRes.json();
+      ok(
+        badScentBody.ok === false && /scent/i.test(badScentBody.error || ""),
+        "unknown scentFeel returns clear error message"
+      );
+      eq(resendCalls.length, 0, "unknown scentFeel does not send Resend email");
     }
   } finally {
     global.fetch = originalFetch;

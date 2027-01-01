@@ -203,6 +203,22 @@
           <button class="filter-pill" type="button" data-rating="1" aria-pressed="false">1★</button>
           <button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button>
         </div>
+        <div class="review-attr-filters">
+          <div class="review-attr-group" role="group" aria-label="Filter reviews by skin type">
+            <span class="review-attr-filter-label">Skin type:</span>
+            <button class="filter-pill" type="button" data-attr="skinType" data-val="Dry" aria-pressed="false">Dry</button>
+            <button class="filter-pill" type="button" data-attr="skinType" data-val="Normal" aria-pressed="false">Normal</button>
+            <button class="filter-pill" type="button" data-attr="skinType" data-val="Sensitive" aria-pressed="false">Sensitive</button>
+            <button class="filter-pill" type="button" data-attr="skinType" data-val="Oily/Combo" aria-pressed="false">Oily/Combo</button>
+          </div>
+          <span class="review-attr-divider" aria-hidden="true"></span>
+          <div class="review-attr-group" role="group" aria-label="Filter reviews by scent strength">
+            <span class="review-attr-filter-label">Scent:</span>
+            <button class="filter-pill" type="button" data-attr="scentFeel" data-val="Subtle" aria-pressed="false">Subtle</button>
+            <button class="filter-pill" type="button" data-attr="scentFeel" data-val="Balanced" aria-pressed="false">Balanced</button>
+            <button class="filter-pill" type="button" data-attr="scentFeel" data-val="Bold" aria-pressed="false">Bold</button>
+          </div>
+        </div>
       </div>
 
       <!-- Live Count Announcement -->
@@ -268,12 +284,17 @@
             <input type="email" id="review_email" name="email" placeholder="you@email.com" autocomplete="email">
           </div>
           <div class="field">
+            <label for="review_order_ref">Order Number <small class="muted">(optional, e.g. #A1B2C3D4)</small></label>
+            <input type="text" id="review_order_ref" name="orderRef" placeholder="#A1B2C3D4" maxlength="16" autocomplete="off" aria-describedby="review_order_ref_hint">
+            <p id="review_order_ref_hint" class="review-form-note">Used automatically to verify your buyer badge</p>
+          </div>
+          <div class="field">
             <label for="review_product">Which Product? <span class="req">*</span></label>
             <select id="review_product" name="product" required>
               <option value="General / whole shop">General / whole shop</option>
             </select>
           </div>
-          <div class="field">
+          <div class="field field-wide">
             <label for="review_rating">Rating <span class="req">*</span></label>
             <select id="review_rating" name="rating" required>
               <option value="">Select a rating</option>
@@ -283,6 +304,25 @@
               <option value="2" data-i18n="reviews.opt2Stars">★★☆☆☆ 2 stars</option>
               <option value="1" data-i18n="reviews.opt1Star">★☆☆☆☆ 1 star</option>
             </select>
+          </div>
+          <div class="field">
+            <span class="review-attr-field-label" id="reviewSkinLabel">Skin Type <small class="muted">(optional)</small></span>
+            <input type="hidden" id="review_skin_type" name="skinType" value="">
+            <div class="review-attr-pills" role="group" aria-labelledby="reviewSkinLabel">
+              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_skin_type" data-attr-value="Dry" aria-pressed="false">Dry</button>
+              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_skin_type" data-attr-value="Normal" aria-pressed="false">Normal</button>
+              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_skin_type" data-attr-value="Sensitive" aria-pressed="false">Sensitive</button>
+              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_skin_type" data-attr-value="Oily/Combo" aria-pressed="false">Oily/Combo</button>
+            </div>
+          </div>
+          <div class="field">
+            <span class="review-attr-field-label" id="reviewScentLabel">Scent Strength <small class="muted">(optional)</small></span>
+            <input type="hidden" id="review_scent_feel" name="scentFeel" value="">
+            <div class="review-attr-pills" role="group" aria-labelledby="reviewScentLabel">
+              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_scent_feel" data-attr-value="Subtle" aria-pressed="false">Subtle</button>
+              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_scent_feel" data-attr-value="Balanced" aria-pressed="false">Balanced</button>
+              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_scent_feel" data-attr-value="Bold" aria-pressed="false">Bold</button>
+            </div>
           </div>
           <div class="field field-wide">
             <label for="review_text">Your Review <span class="req">*</span></label>

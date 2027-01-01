@@ -1871,6 +1871,22 @@ singletons:
               hint: "Optional size, scent, or blend the reviewer bought (e.g. '2 oz')."
             }
           - {
+              name: skinType,
+              label: "Skin type",
+              widget: select,
+              options: ["Dry", "Normal", "Sensitive", "Oily/Combo"],
+              required: false,
+              hint: "Optional cosmetic-safe skin type shared by the reviewer."
+            }
+          - {
+              name: scentFeel,
+              label: "Scent strength",
+              widget: select,
+              options: ["Subtle", "Balanced", "Bold"],
+              required: false,
+              hint: "Optional scent strength impression shared by the reviewer."
+            }
+          - {
               name: helpfulCount,
               label: "Seed helpful count",
               widget: number,

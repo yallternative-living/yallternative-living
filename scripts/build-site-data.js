@@ -14180,6 +14180,14 @@ function renderReviewCardHtmlStatic(r, product) {
     variantTagHtml || verifiedBadgeHtml
       ? '<div class="review-card-badges">' + variantTagHtml + verifiedBadgeHtml + "</div>"
       : "";
+  const attrTagsHtml =
+    (r.skinType
+      ? '<span class="review-attr-badge">Skin: ' + escapeHtml(r.skinType) + "</span>"
+      : "") +
+    (r.scentFeel
+      ? '<span class="review-attr-badge">Scent: ' + escapeHtml(r.scentFeel) + "</span>"
+      : "");
+  const attrsHtml = attrTagsHtml ? '<div class="review-card-attrs">' + attrTagsHtml + "</div>" : "";
 
   let productLabel = "";
   if (product) {
@@ -14221,6 +14229,7 @@ function renderReviewCardHtmlStatic(r, product) {
     " out of 5 stars.</span>" +
     badgesHtml +
     "</div>" +
+    attrsHtml +
     "<p>&ldquo;" +
     escapeHtml(r.text || "") +
     "&rdquo;</p>" +

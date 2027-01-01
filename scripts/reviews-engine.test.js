@@ -1337,15 +1337,83 @@ console.log(
     "Generated frankincense-salve.html renders search, variant filter, Most helpful sort, review_variant, and Helpful buttons"
   );
 
-  // reviews.html also includes Most helpful sort option
+  // reviews.html also includes Most helpful sort option, attribute filter chips, and visible orderRef/attribute form fields
   var hubHtml = fs.readFileSync(path.join(__dirname, "..", "reviews.html"), "utf8");
   assert.ok(
-    hubHtml.includes('<option value="helpful">Sort: Most helpful</option>'),
-    "reviews.html includes Most helpful sort option"
+    hubHtml.includes('<option value="helpful">Sort: Most helpful</option>') &&
+      hubHtml.includes('class="review-attr-filters"') &&
+      hubHtml.includes('data-attr="skinType" data-val="Dry"') &&
+      hubHtml.includes('data-attr="scentFeel" data-val="Balanced"') &&
+      hubHtml.includes('id="review_order_ref"') &&
+      hubHtml.includes('id="review_skin_type"') &&
+      hubHtml.includes('id="review_scent_feel"'),
+    "reviews.html includes Most helpful sort, attribute filter chips, visible orderRef, and cosmetic attribute selectors"
+  );
+
+  // 19. Cosmetic-safe shopper attributes (skinType & scentFeel) filtering and card badges
+  var attrSample = [
+    {
+      id: "attr-1",
+      productId: "frankincense-salve",
+      name: "Riley",
+      rating: 5,
+      text: "Melts right in.",
+      date: "2026-04-01",
+      skinType: "Dry",
+      scentFeel: "Subtle",
+      verifiedBuyer: true
+    },
+    {
+      id: "attr-2",
+      productId: "frankincense-salve",
+      name: "Sam",
+      rating: 4,
+      text: "Earthy finish.",
+      date: "2026-04-02",
+      skinType: "Sensitive",
+      scentFeel: "Bold",
+      verifiedBuyer: false
+    },
+    {
+      id: "attr-3",
+      productId: "frankincense-salve",
+      name: "Pat",
+      rating: 5,
+      text: "No attributes set.",
+      date: "2026-04-03",
+      verifiedBuyer: false
+    }
+  ];
+  assert.deepStrictEqual(
+    eng.filterReviews(attrSample, "", "all", prods, { skinType: "Dry" }).map((r) => r.id),
+    ["attr-1"],
+    "filterReviews filters by skinType"
+  );
+  assert.deepStrictEqual(
+    eng.filterReviews(attrSample, "", "all", prods, { scentFeel: "Bold" }).map((r) => r.id),
+    ["attr-2"],
+    "filterReviews filters by scentFeel"
+  );
+  assert.deepStrictEqual(
+    eng.filterReviews(attrSample, "subtle", "all", prods, {}).map((r) => r.id),
+    ["attr-1"],
+    "filterReviews keyword search matches scentFeel/skinType"
+  );
+  var attrCard = eng.renderReviewCardHtml(attrSample[0], prods["frankincense-salve"], {});
+  assert.ok(
+    attrCard.includes('<div class="review-card-attrs">') &&
+      attrCard.includes('<span class="review-attr-badge">Skin: Dry</span>') &&
+      attrCard.includes('<span class="review-attr-badge">Scent: Subtle</span>'),
+    "renderReviewCardHtml renders Skin and Scent attribute badges"
+  );
+  var plainCard = eng.renderReviewCardHtml(attrSample[2], prods["frankincense-salve"], {});
+  assert.ok(
+    !plainCard.includes("review-card-attrs"),
+    "renderReviewCardHtml omits attribute badge row when neither skinType nor scentFeel is set"
   );
 
   console.log(
-    "  ✓ Helpfulness sort, variant filtering, variant tags, Helpful button markup, and generated PDP controls"
+    "  ✓ Helpfulness sort, variant filtering, variant tags, Helpful button markup, shopper attribute badges/filters, and generated PDP controls"
   );
 })();
 
