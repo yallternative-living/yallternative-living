@@ -80,8 +80,7 @@ function writeRel(destDir, relPath, content) {
   return dst;
 }
 
-/* ---------- 1) Live repository parity across all 9 contract surfaces ---------- */
-console.log("\n1. Live repository code-to-documentation parity");
+/* ---------- 1) Live repository parity across all contract surfaces ---------- */
 
 const liveChecks = [
   ["Worker HTTP route parity", docParity.checkWorkerRouteParity],
@@ -129,6 +128,10 @@ const liveChecks = [
   ["State README & Wrangler config parity", docParity.checkStateAndWranglerConfigParity]
 ];
 
+console.log(
+  `\n1. Live repository code-to-documentation parity across all ${liveChecks.length} contract surfaces`
+);
+
 liveChecks.forEach(([name, checkFn]) => {
   test(name + " passes on live repository", () => {
     const c = makeCollector();
@@ -139,7 +142,7 @@ liveChecks.forEach(([name, checkFn]) => {
 });
 
 /* ---------- 2) Negative drift detection tests (isolated temp fixtures) ---------- */
-console.log("\n2. Negative drift detection across all 9 contracts");
+console.log(`\n2. Negative drift detection across all ${liveChecks.length} contracts`);
 
 test("detects undocumented route added to ROUTES in workers/checkout.js", () => {
   withTempDir((dir) => {
@@ -278,6 +281,35 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
     assert.ok(
       cActive.fails.some((f) => f.includes("invoice.finalized") && f.includes("workers/README.md")),
       "failure must name invoice.finalized and workers/README.md: " + cActive.fails.join("; ")
+    );
+  });
+
+  // Stated subscribable event count drift in workers/README.md must fail
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    const readmePath = copyRel(dir, "workers/README.md");
+    const doc = fs.readFileSync(readmePath, "utf8");
+    const mutated = doc.replace(
+      "Subscribe to all **15 active events**",
+      "Subscribe to all **10 active events**"
+    );
+    assert.notStrictEqual(mutated, doc, "workers/README.md count mutation must apply");
+    fs.writeFileSync(readmePath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStripeWebhookEventParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected failure on stale subscribable event count in workers/README.md"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/README.md") &&
+          f.includes("10") &&
+          f.includes("15 subscribable active events")
+      ),
+      "failure must name workers/README.md and count mismatch: " + c.fails.join("; ")
     );
   });
 });
@@ -528,7 +560,8 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "cms-auth/wrangler.toml",
       "scripts/minify-assets.js",
       "_redirects",
-      "workers/checkout.js"
+      "workers/checkout.js",
+      "scripts/lib/site-metadata.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -895,6 +928,42 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         `vacuous failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/DEVELOPMENT.md: ${c.fails.join("; ")}`
       );
     });
+  });
+
+  // Negative fixture: omitting wholesale.html from Section 2 fails
+  withTempDir((dir) => {
+    seedDevGuideFixture(dir);
+    const devFile = path.join(dir, "docs/DEVELOPMENT.md");
+    const before = fs.readFileSync(devFile, "utf8");
+    const mutated = before.replace(/^\s*wholesale\.html[^\n]*\n/m, "");
+    assert.notStrictEqual(mutated, before, "wholesale.html removal mutation must apply");
+    fs.writeFileSync(devFile, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkDevelopmentGuideParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when wholesale.html is omitted from Section 2");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/lib/site-metadata.js") &&
+          f.includes("wholesale.html") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "failure must name site-metadata.js, wholesale.html, and docs/DEVELOPMENT.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction: TOP_PAGES removed from scripts/lib/site-metadata.js fails
+  withTempDir((dir) => {
+    seedDevGuideFixture(dir);
+    writeRel(dir, "scripts/lib/site-metadata.js", "const TOP_PAGES = Object.freeze([]);\n");
+    const c = makeCollector();
+    docParity.checkDevelopmentGuideParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("scripts/lib/site-metadata.js") && f.includes("TOP_PAGES")),
+      "expected vacuous TOP_PAGES failure: " + c.fails.join("; ")
+    );
   });
 });
 
@@ -1730,6 +1799,37 @@ test("detects refund, async-hold, cart-recovery, and hosted-recovery drift in do
         c.fails.join("; ")
     );
   });
+
+  // Negative fixture: omitting customer.subscription.* and invoice.* from docs/STATE-LAYER.md fails
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const stateDocFile = path.join(dir, "docs/STATE-LAYER.md");
+    const before = fs.readFileSync(stateDocFile, "utf8");
+    const mutated = before.replace(
+      "`charge.dispute.*`, `customer.subscription.*`, and `invoice.*`",
+      "and `charge.dispute.*`"
+    );
+    assert.notStrictEqual(mutated, before, "STATE-LAYER webhook family mutator must apply");
+    fs.writeFileSync(stateDocFile, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected failure when subscription/invoice families are omitted"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("customer.subscription.*") &&
+          f.includes("invoice.*") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name stripe-webhook.js, missing families, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
 });
 
 test("Setup guide Stripe webhook parity passes on clean fixture and detects removed events", () => {
@@ -1763,6 +1863,29 @@ test("Setup guide Stripe webhook parity passes on clean fixture and detects remo
           f.includes("docs/SETUP-GUIDE.md")
       ),
       "failure must name source, missing event, and docs/SETUP-GUIDE.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture: stale subscribable event count ("ten") in docs/SETUP-GUIDE.md fails
+  withTempDir((dir) => {
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    const doc = fs.readFileSync(setupPath, "utf8");
+    const mutated = doc.replace("choose **fifteen** events", "choose **ten** events");
+    assert.notStrictEqual(mutated, doc, "SETUP-GUIDE count mutation must apply");
+    fs.writeFileSync(setupPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideWebhookParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when SETUP-GUIDE.md states ten events");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("docs/SETUP-GUIDE.md") &&
+          f.includes('"ten"') &&
+          f.includes("15 subscribable active events")
+      ),
+      "failure must name docs/SETUP-GUIDE.md and count mismatch: " + c.fails.join("; ")
     );
   });
 });
@@ -1924,12 +2047,18 @@ test("Setup guide hidden fields parity passes on clean fixture and rejects owner
   });
 });
 
-test("Owner guide login label parity passes on clean fixture and rejects Sign in with Token", () => {
-  const guideFiles = ["docs/SETUP-GUIDE.md", "docs/EDITING-GUIDE.md", "README.md"];
+test("Owner guide login label parity passes on clean fixture and rejects Sign in with Token or swapped Option A/B", () => {
+  const guideFiles = [
+    "docs/SETUP-GUIDE.md",
+    "docs/EDITING-GUIDE.md",
+    "README.md",
+    "workers/README.md"
+  ];
 
   // Positive fixture: clean copy passes
   withTempDir((dir) => {
     copyRel(dir, "admin/cms-labels.js");
+    copyRel(dir, "docs/DEVELOPMENT.md");
     guideFiles.forEach((rel) => copyRel(dir, rel));
     const c = makeCollector();
     docParity.checkOwnerGuideLoginLabelParity(dir, c);
@@ -1937,10 +2066,11 @@ test("Owner guide login label parity passes on clean fixture and rejects Sign in
     assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
   });
 
-  // Negative fixtures: reintroducing "Sign in with Token" in any of the 3 owner guides fails
+  // Negative fixtures: reintroducing "Sign in with Token" in any of the 4 guides fails
   guideFiles.forEach((targetDoc) => {
     withTempDir((dir) => {
       copyRel(dir, "admin/cms-labels.js");
+      copyRel(dir, "docs/DEVELOPMENT.md");
       guideFiles.forEach((rel) => copyRel(dir, rel));
       fs.appendFileSync(
         path.join(dir, targetDoc),
@@ -1961,6 +2091,44 @@ test("Owner guide login label parity passes on clean fixture and rejects Sign in
         `failure must name admin/cms-labels.js, Sign in with Token, and ${targetDoc}: ${c.fails.join("; ")}`
       );
     });
+  });
+
+  // Negative fixture: swapping Option A and Option B in workers/README.md fails
+  withTempDir((dir) => {
+    copyRel(dir, "admin/cms-labels.js");
+    copyRel(dir, "docs/DEVELOPMENT.md");
+    guideFiles.forEach((rel) => copyRel(dir, rel));
+    const workersFile = path.join(dir, "workers/README.md");
+    const before = fs.readFileSync(workersFile, "utf8");
+    const mutated = before
+      .replace("(DEVELOPMENT.md section 20, Option A)", "(DEVELOPMENT.md section 20, Option B)")
+      .replace("DEVELOPMENT.md section 20\n> Option B)", "DEVELOPMENT.md section 20\n> Option A)");
+    assert.notStrictEqual(mutated, before, "workers/README.md Option A/B mutator must apply");
+    fs.writeFileSync(workersFile, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkOwnerGuideLoginLabelParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when Option A and Option B are swapped");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("docs/DEVELOPMENT.md") &&
+          f.includes("workers/README.md") &&
+          f.includes("Option A")
+      ),
+      "failure must name docs/DEVELOPMENT.md, workers/README.md, and Option A: " +
+        c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("docs/DEVELOPMENT.md") &&
+          f.includes("workers/README.md") &&
+          f.includes("Option B")
+      ),
+      "failure must name docs/DEVELOPMENT.md, workers/README.md, and Option B: " +
+        c.fails.join("; ")
+    );
   });
 });
 
@@ -3022,6 +3190,116 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
           "#### A. Pop-Up Markets & Pride Events (Markets & Pop-Ups)\nSet pickupCutoffHours here."
         ),
       expectedToken: "pickupCutoffHours"
+    },
+    {
+      name: "omitted Skin type in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Skin type</b>", "<b>Skin profile</b>"),
+      expectedToken: "Skin type"
+    },
+    {
+      name: "omitted Scent strength in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Scent strength</b>", "<b>Aroma level</b>"),
+      expectedToken: "Scent strength"
+    },
+    {
+      name: "omitted Skin type in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Skin type/g, "Skin profile"),
+      expectedToken: "Skin type"
+    },
+    {
+      name: "omitted Scent strength in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Scent strength/g, "Aroma level"),
+      expectedToken: "Scent strength"
+    },
+    {
+      name: "leaked raw YAML key skinType in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Reviews and the Journal</h2>",
+          "<h2>Reviews and the Journal</h2><p>Set skinType on the review.</p>"
+        ),
+      expectedToken: "skinType"
+    },
+    {
+      name: "leaked raw YAML key scentFeel in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### B. Publishing Customer Reviews (Customer Reviews)",
+          "#### B. Publishing Customer Reviews (Customer Reviews)\nSet scentFeel here."
+        ),
+      expectedToken: "scentFeel"
+    },
+    {
+      name: "omitted Welcome 10% Off Offer (Pill & Banner Trigger) in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<b>Welcome 10% Off Offer (Pill &amp; Banner Trigger)</b>",
+          "<b>Welcome Discount Controls</b>"
+        ),
+      expectedToken: "Welcome 10% Off Offer (Pill & Banner Trigger)"
+    },
+    {
+      name: "omitted Show welcome offer triggers in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace("<b>Show welcome offer triggers</b>", "<b>Enable promo pill</b>"),
+      expectedToken: "Show welcome offer triggers"
+    },
+    {
+      name: "omitted Floating pill label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Floating pill label</b>", "<b>Corner pill text</b>"),
+      expectedToken: "Floating pill label"
+    },
+    {
+      name: "omitted Announcement bar trigger label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace("<b>Announcement bar trigger label</b>", "<b>Top bar button text</b>"),
+      expectedToken: "Announcement bar trigger label"
+    },
+    {
+      name: "omitted Welcome 10% Off Offer (Pill & Banner Trigger) in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          /Welcome 10% Off Offer \(Pill & Banner Trigger\)/g,
+          "Welcome Discount Controls"
+        ),
+      expectedToken: "Welcome 10% Off Offer (Pill & Banner Trigger)"
+    },
+    {
+      name: "omitted Announcement bar trigger label in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Announcement bar trigger label/g, "Top bar button text"),
+      expectedToken: "Announcement bar trigger label"
+    },
+    {
+      name: "leaked raw YAML key welcomeOffer in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Words and photos</h2>",
+          "<h2>Words and photos</h2><p>Edit welcomeOffer in Site Settings.</p>"
+        ),
+      expectedToken: "welcomeOffer"
+    },
+    {
+      name: "leaked raw YAML key welcomeOffer in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### E. Site Settings (Site Settings)",
+          "#### E. Site Settings (Site Settings)\nEdit welcomeOffer here."
+        ),
+      expectedToken: "welcomeOffer"
     }
   ];
 
@@ -3130,6 +3408,24 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/config.yml",
       mutate: (src) => src.replace(/name: pickupCutoffHours/g, "name: removedCutoff"),
       expectedToken: "pickupCutoffHours"
+    },
+    {
+      name: "removed skinType from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace(/name: skinType/g, "name: removedSkinType"),
+      expectedToken: "skinType"
+    },
+    {
+      name: "removed scentFeel from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace(/name: scentFeel/g, "name: removedScentFeel"),
+      expectedToken: "scentFeel"
+    },
+    {
+      name: "removed welcomeOffer from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: welcomeOffer", "- name: removedWelcomeOffer"),
+      expectedToken: "welcomeOffer"
     }
   ];
 
@@ -6213,6 +6509,64 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
     assert.ok(
       c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("LLM_THINKING")),
       "expected TEST_INFRA.md LLM_THINKING drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 9 (docs/TODO.md reintroduces deleted deploy-storefront.yml and Repository secrets, drops main-publish)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "docs/TODO.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(/main-publish/g, "repository-scope")
+      .replace(/environment secrets/gi, "repository secrets")
+      .replace(/\.github\/workflows\/deploy\.yml/g, ".github/workflows/deploy-storefront.yml");
+    assert.notStrictEqual(mutated, src, "docs/TODO.md drift mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/TODO.md") && f.includes("deploy-storefront.yml")),
+      "expected docs/TODO.md deploy-storefront.yml failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/TODO.md") && f.includes("Repository secrets")),
+      "expected docs/TODO.md Repository secrets failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/TODO.md") && f.includes("main-publish")),
+      "expected docs/TODO.md main-publish failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/TODO.md") && f.includes(".github/workflows/deploy.yml")),
+      "expected docs/TODO.md deploy.yml failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 10 (TEST_INFRA.md reintroduces stale search-enrich.yml wrangler-action / --build-only claims and drops gh workflow run deploy.yml)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      /holds no Cloudflare secrets[\s\S]*?so `deploy\.yml` handles the `main-publish` Cloudflare build and deploy\./,
+      "checks `CLOUDFLARE_API_TOKEN`, runs `node scripts/deploy-site.js --build-only`, and deploys via `cloudflare/wrangler-action`."
+    );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md search-enrich drift mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("gh workflow run deploy.yml")),
+      "expected TEST_INFRA.md gh workflow run deploy.yml failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("cloudflare/wrangler-action")),
+      "expected TEST_INFRA.md wrangler-action failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("deploy-site.js --build-only")),
+      "expected TEST_INFRA.md deploy-site.js --build-only failure: " + c.fails.join("; ")
     );
   });
 

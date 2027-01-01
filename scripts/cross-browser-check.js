@@ -52,6 +52,17 @@
 const fs = require("fs");
 const path = require("path");
 const { startStaticServer } = require("./serve.js");
+const {
+  wrapBrowserWithErrorCollector,
+  formatCollectedError
+} = require("./lib/browser-error-collector.js");
+const {
+  waitForCondition,
+  waitUntil,
+  waitForAnimationFrames,
+  waitForFontsReady,
+  waitForIntentionalCooldown
+} = require("./lib/browser-readiness.js");
 
 let playwright;
 try {
@@ -70,8 +81,6 @@ const ROOT = path.resolve(__dirname, "..");
 // always run exclusively (1 active context per engine process).
 const STATIC_CONTEXT_CONCURRENCY = process.env.CI ? 1 : 2;
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 function isAllowedCrossBrowserUrl(rawUrl, baseUrl) {
   return (
     rawUrl === baseUrl ||
@@ -79,6 +88,17 @@ function isAllowedCrossBrowserUrl(rawUrl, baseUrl) {
     rawUrl.startsWith("data:") ||
     rawUrl.startsWith("blob:")
   );
+}
+
+function isExpectedBlockedMainJsError(entry) {
+  if (!entry || entry.type !== "requestfailed" || typeof entry.url !== "string") {
+    return false;
+  }
+  try {
+    return new URL(entry.url).pathname === "/assets/js/main.js";
+  } catch {
+    return false;
+  }
 }
 
 function createSemaphore(limit) {
@@ -290,6 +310,7 @@ function buildEngineTasks(engine, browser, baseUrl) {
     {
       label: "main.js blocked",
       phase: "exclusive",
+      ignoreExpectedError: isExpectedBlockedMainJsError,
       run: async ({ check }) => {
         const context = await makeContext(browser, baseUrl);
         try {
@@ -300,7 +321,15 @@ function buildEngineTasks(engine, browser, baseUrl) {
             r.abort();
           });
           await page.goto(`${baseUrl}/about.html`, { waitUntil: "domcontentloaded" });
-          await sleep(1200);
+          await waitUntil(() => intercepted, { timeout: 5000, interval: 25 }).catch(() => {});
+          await waitForCondition(
+            page,
+            () => Boolean(document.querySelector(".about-founder .reveal")),
+            {
+              timeout: 5000
+            }
+          ).catch(() => {});
+          await waitForAnimationFrames(page, 2);
           const story = await page.evaluate(() => {
             const section = document.querySelector(".about-founder");
             const el = document.querySelector(".about-founder .reveal");
@@ -343,14 +372,22 @@ function buildEngineTasks(engine, browser, baseUrl) {
         });
         try {
           const page = await context.newPage();
-          const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message.split("\n")[0]));
           await page.route("**/main.js*", async (r) => {
-            await sleep(1500);
+            await waitForIntentionalCooldown(
+              1500,
+              "simulate slow-network main.js arrival after initial paint"
+            );
             r.continue();
           });
           await page.goto(`${baseUrl}/about.html`, { waitUntil: "domcontentloaded" });
-          await sleep(2600);
+          await waitForCondition(
+            page,
+            () =>
+              window.__sampleCount > 0 &&
+              document.querySelectorAll(".reveal-armed:not(.in)").length > 0,
+            { timeout: 10000 }
+          ).catch(() => {});
+          await waitForAnimationFrames(page, 4);
           const result = await page.evaluate(() => {
             const el = document.querySelector(".about-founder .reveal");
             return {
@@ -381,11 +418,6 @@ function buildEngineTasks(engine, browser, baseUrl) {
             result.armed > 0,
             `${result.armed} armed`
           );
-          check(
-            `${engine.name}: ${variant.label} -- no page errors`,
-            errors.length === 0,
-            errors.join("; ")
-          );
         } finally {
           await context.close().catch(() => {});
         }
@@ -402,7 +434,11 @@ function buildEngineTasks(engine, browser, baseUrl) {
       try {
         const page = await context.newPage();
         await page.goto(`${baseUrl}/about.html`, { waitUntil: "domcontentloaded" });
-        await sleep(1200);
+        await waitForCondition(
+          page,
+          () => document.querySelectorAll(".reveal-armed:not(.in)").length > 0,
+          { timeout: 5000 }
+        ).catch(() => {});
         const armed = await page.evaluate(
           () => document.querySelectorAll(".reveal-armed:not(.in)").length
         );
@@ -442,7 +478,7 @@ function buildEngineTasks(engine, browser, baseUrl) {
         for (let y = 0; ; y += 400) {
           await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
           if (!(await renderedFrame())) framesMissed++;
-          await sleep(120);
+          await waitForAnimationFrames(page, 2);
           steps++;
           const height = await page.evaluate(() => document.documentElement.scrollHeight);
           if (y >= height || steps > 200) break;
@@ -476,12 +512,16 @@ function buildEngineTasks(engine, browser, baseUrl) {
                 return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${[...el.classList].join(".")} (opacity ${getComputedStyle(el).opacity}, ${where})`;
               })
           );
-        let stuck = await listStuck();
-        const settleBy = Date.now() + 5000;
-        while (stuck.length && Date.now() < settleBy) {
-          await sleep(200);
-          stuck = await listStuck();
-        }
+        await waitForCondition(
+          page,
+          () =>
+            [...document.querySelectorAll(".reveal")].every(
+              (el) =>
+                el.getBoundingClientRect().height === 0 || getComputedStyle(el).opacity === "1"
+            ),
+          { timeout: 5000, polling: 100 }
+        ).catch(() => {});
+        const stuck = await listStuck();
         check(
           `${engine.name}: every reveal fires once scrolled past`,
           stuck.length === 0,
@@ -506,16 +546,7 @@ function buildEngineTasks(engine, browser, baseUrl) {
         // Wait for full load, web fonts, and two painted frames so font swaps
         // cannot shift the link out from under the pointer during hover.
         await page.goto(`${baseUrl}/about.html`, { waitUntil: "load" });
-        await page.evaluate(async () => {
-          const timeout = new Promise((r) => setTimeout(r, 3000));
-          const ready = (async () => {
-            if (document.fonts && document.fonts.ready) {
-              await document.fonts.ready;
-            }
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-          })();
-          await Promise.race([ready, timeout]);
-        });
+        await waitForFontsReady(page, { timeout: 3000, frames: 2 });
         const atRest = await page.evaluate(() =>
           [...document.querySelectorAll(".nav-links a")].map(
             (a) => getComputedStyle(a, "::after").transform
@@ -550,13 +581,19 @@ function buildEngineTasks(engine, browser, baseUrl) {
         await page.hover('.nav-links a[href="shop.html"]');
         let hovered = await readHoverState();
         let rehovered = false;
-        const hoverDeadline = Date.now() + 3000;
-        while (hovered.shop !== "matrix(1, 0, 0, 1, 0, 0)" && Date.now() < hoverDeadline) {
-          if (!hovered.matchesHover && !rehovered) {
-            rehovered = true;
-            await page.hover('.nav-links a[href="shop.html"]');
-          }
-          await sleep(100);
+        if (hovered.shop !== "matrix(1, 0, 0, 1, 0, 0)") {
+          await waitUntil(
+            async () => {
+              hovered = await readHoverState();
+              if (hovered.shop === "matrix(1, 0, 0, 1, 0, 0)") return true;
+              if (!hovered.matchesHover && !rehovered) {
+                rehovered = true;
+                await page.hover('.nav-links a[href="shop.html"]');
+              }
+              return false;
+            },
+            { timeout: 3000, interval: 50 }
+          ).catch(() => {});
           hovered = await readHoverState();
         }
         check(
@@ -585,8 +622,11 @@ function buildEngineTasks(engine, browser, baseUrl) {
       });
       try {
         const page = await context.newPage();
-        await page.goto(`${baseUrl}/index.html`, { waitUntil: "domcontentloaded" });
-        await sleep(800);
+        await page.goto(`${baseUrl}/index.html`, { waitUntil: "load" });
+        await waitForCondition(page, () => Boolean(document.querySelector(".nav-toggle")), {
+          timeout: 5000
+        });
+        await waitForAnimationFrames(page, 2);
         await page.click(".nav-toggle");
         await page.waitForSelector(".nav-links.open", { timeout: 5000 });
         await page.waitForFunction(
@@ -651,7 +691,7 @@ function buildEngineTasks(engine, browser, baseUrl) {
           content:
             ".site-header { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }"
         });
-        await sleep(100);
+        await waitForAnimationFrames(page, 2);
         const noBackdrop = await measureDrawer();
         check(
           `${engine.name}: mobile .nav-links.open stays flush below .site-header without backdrop-filter`,
@@ -674,8 +714,17 @@ function buildEngineTasks(engine, browser, baseUrl) {
       });
       try {
         const tabletPage = await tabletCtx.newPage();
-        await tabletPage.goto(`${baseUrl}/admin/index.html`, { waitUntil: "domcontentloaded" });
-        await sleep(300);
+        await tabletPage.goto(`${baseUrl}/admin/index.html`, { waitUntil: "load" });
+        await waitForCondition(
+          tabletPage,
+          () =>
+            Boolean(
+              document.getElementById("fulfillment-toggle") &&
+              document.getElementById("cms-overlay-dock")
+            ),
+          { timeout: 5000 }
+        ).catch(() => {});
+        await waitForAnimationFrames(tabletPage, 2);
         const tabletMetrics = await tabletPage.evaluate(() => {
           const fulfillment = document.getElementById("fulfillment-toggle");
           const dock = document.getElementById("cms-overlay-dock");
@@ -710,8 +759,13 @@ function buildEngineTasks(engine, browser, baseUrl) {
       });
       try {
         const landscapePage = await landscapeCtx.newPage();
-        await landscapePage.goto(`${baseUrl}/admin/index.html`, { waitUntil: "domcontentloaded" });
-        await sleep(300);
+        await landscapePage.goto(`${baseUrl}/admin/index.html`, { waitUntil: "load" });
+        await waitForCondition(
+          landscapePage,
+          () => Boolean(document.getElementById("unsaved-guard-dialog")),
+          { timeout: 5000 }
+        ).catch(() => {});
+        await waitForAnimationFrames(landscapePage, 2);
         const landscapeMetrics = await landscapePage.evaluate(() => {
           const dlg = document.getElementById("unsaved-guard-dialog");
           if (!dlg) return null;
@@ -775,14 +829,23 @@ async function runMobileProfile(browser, profile, baseUrl, check, log) {
   const context = await makeContext(browser, baseUrl, { device, sampleFrames: true });
   try {
     const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message.split("\n")[0]));
     await page.route("**/main.js*", async (r) => {
-      await sleep(1500);
+      await waitForIntentionalCooldown(
+        1500,
+        "simulate slow-network main.js arrival on mobile profile"
+      );
       r.continue();
     });
     await page.goto(`${baseUrl}/about.html`, { waitUntil: "domcontentloaded" });
-    await sleep(2600);
+    await waitForCondition(
+      page,
+      () =>
+        window.__sampleCount > 0 &&
+        document.querySelectorAll(".reveal-armed:not(.in)").length > 0 &&
+        Boolean(document.querySelector(".nav-toggle")),
+      { timeout: 10000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 4);
     const result = await page.evaluate(() => ({
       min: window.__minOpacity,
       story: getComputedStyle(document.querySelector(".about-founder .reveal")).opacity,
@@ -796,7 +859,6 @@ async function runMobileProfile(browser, profile, baseUrl, check, log) {
       `min ${result.min} story ${result.story}`
     );
     check(`${profile.name}: no horizontal overflow`, !result.hScroll, "page scrolls sideways");
-    check(`${profile.name}: no page errors`, errors.length === 0, errors.join("; "));
 
     await page.click(".nav-toggle");
     await page.waitForSelector(".nav-links.open", { timeout: 5000 });
@@ -858,7 +920,7 @@ async function executeEngineBundle(engine, attachedProfiles, baseUrl) {
 
   let browser;
   try {
-    browser = await engine.type().launch(engine.options());
+    browser = wrapBrowserWithErrorCollector(await engine.type().launch(engine.options()));
   } catch (e) {
     const reason = e.message.split("\n")[0];
     engineBucket.check(
@@ -909,11 +971,27 @@ async function executeEngineBundle(engine, attachedProfiles, baseUrl) {
     await Promise.allSettled(
       staticTasks.map(({ task, idx }) => staticSemaphore.run(() => runDesktopTask(task, idx)))
     );
+    const staticErrors = browser.consumeErrors();
+    engineBucket.check(
+      `${engine.name}: static desktop checks -- no runtime or asset errors`,
+      staticErrors.length === 0,
+      staticErrors.map(formatCollectedError).join("; ")
+    );
 
     // Run all rAF/hover/timing-sensitive desktop sections and mobile profiles
     // strictly sequentially (1 active context per engine process).
     for (const { task, idx } of exclusiveTasks) {
       await runDesktopTask(task, idx);
+      const rawErrors = browser.consumeErrors();
+      const taskErrors =
+        typeof task.ignoreExpectedError === "function"
+          ? rawErrors.filter((entry) => !task.ignoreExpectedError(entry))
+          : rawErrors;
+      desktopBuckets[idx].check(
+        `${engine.name}: ${task.label} -- no runtime or asset errors`,
+        taskErrors.length === 0,
+        taskErrors.map(formatCollectedError).join("; ")
+      );
     }
 
     for (const profile of attachedProfiles) {
@@ -927,6 +1005,12 @@ async function executeEngineBundle(engine, attachedProfiles, baseUrl) {
           `${e.message.split("\n")[0]}`
         );
       }
+      const profileErrors = browser.consumeErrors();
+      bucket.check(
+        `${profile.name}: no runtime or asset errors`,
+        profileErrors.length === 0,
+        profileErrors.map(formatCollectedError).join("; ")
+      );
     }
 
     const engineResult = engineBucket.toResult(engine.name);

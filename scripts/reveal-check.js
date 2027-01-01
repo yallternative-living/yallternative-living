@@ -30,17 +30,25 @@
 
 /* global document, window, getComputedStyle, scrollY */
 
+const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
+const { TOP_PAGES } = require("./lib/site-metadata.js");
 
 const PORT = 8087;
 const ROOT = path.resolve(__dirname, "..");
 const BASE = `http://127.0.0.1:${PORT}`;
 
-/* Pages whose above-the-fold content is server-rendered .reveal markup.
-   about.html is the original offender and the reason this file exists. */
-const PAGES = ["about.html", "index.html", "shop.html", "events.html", "contact.html"];
+/* Derive pages from TOP_PAGES by filtering to HTML files that contain .reveal
+   elements (automatically includes wholesale.html and excludes pages like
+   welcome.html that have zero .reveal elements). */
+const PAGES = TOP_PAGES.filter((pageName) => {
+  const filePath = path.join(ROOT, pageName);
+  if (!fs.existsSync(filePath)) return false;
+  const html = fs.readFileSync(filePath, "utf8");
+  return /\bclass\s*=\s*["'][^"']*\breveal\b[^"']*["']/.test(html);
+});
 
 let passed = 0;
 const failures = [];

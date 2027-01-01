@@ -107,6 +107,7 @@ runs.
   privacy.html          Plain-language privacy policy (see section 14)
   terms.html            Terms & conditions
   safety.html           Cosmetic safety / adverse-event reporting (/safety)
+  wholesale.html        Wholesale inquiries & stockist details (/wholesale)
   welcome.html          Newsletter confirmation welcome page
   offline.html          Service-worker offline fallback
   404.html              Custom not-found page
