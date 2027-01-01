@@ -42,17 +42,18 @@
     var cu = getCheckoutUtils();
     if (cu) return Promise.resolve(cu);
     var u = (typeof window !== "undefined" && window.YL_UTILS) || (root && root.YL_UTILS) || utils;
-    var p =
-      u && fn(u.loadCheckoutUtils)
-        ? u.loadCheckoutUtils()
-        : u && fn(u.loadModule)
-          ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
-          : null;
-    if (p) {
-      return p.then(function (m) {
-        loadedCheckoutUtils = m;
-        return m;
-      });
+    if (u && fn(u.loadModule)) {
+      return u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS").then(
+        function (m) {
+          loadedCheckoutUtils = m;
+          return m;
+        },
+        function (e) {
+          throw e instanceof Error && e.message !== "Unavailable"
+            ? e
+            : new Error("Checkout utilities unavailable");
+        }
+      );
     }
     return Promise.reject(new Error("Checkout utilities unavailable"));
   }

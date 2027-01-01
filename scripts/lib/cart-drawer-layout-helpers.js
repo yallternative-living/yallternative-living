@@ -1139,7 +1139,7 @@ async function testScrollLock(browser, base) {
       { timeout: 3000 }
     ).catch(() => {});
     await waitForAnimations(page, "#yl-cart-drawer");
-    await page.evaluate(() => window.scrollTo(0, 600));
+    await page.evaluate(() => window.scrollTo({ top: 600, behavior: "instant" }));
     await waitForDomState(page, () => Math.round(window.scrollY) === 600, { timeout: 3000 }).catch(
       () => {}
     );
@@ -1155,10 +1155,12 @@ async function testScrollLock(browser, base) {
       `${tag}: control: the page is long enough to scroll and the gesture moves it (${start.y} -> ${moved.y})`,
       start.max > 1500 && start.y === 600 && moved.y > start.y + 200
     );
-    await page.evaluate(() => {
-      window.scrollTo(0, 600);
-      window.YLCart.open();
-    });
+    await page.evaluate(() => window.scrollTo({ top: 600, behavior: "instant" }));
+    await waitForDomState(page, () => Math.round(window.scrollY) === 600, { timeout: 3000 }).catch(
+      () => {}
+    );
+    await waitForScrollSettled(page, { stableFrames: 2 });
+    await page.evaluate(() => window.YLCart.open());
     await waitForDomState(
       page,
       () => document.getElementById("yl-cart-drawer").matches(":popover-open"),

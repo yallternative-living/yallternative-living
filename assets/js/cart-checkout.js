@@ -16,8 +16,9 @@
     typeof module !== "undefined" && module.exports && isFn(require) ? require(p) : null;
   var env = () => (typeof window !== "undefined" ? window : root);
   var getUtils = () => env().YL_UTILS || root.YL_UTILS || cjsReq("./storefront-utils.js") || {};
+  var getCart = () => env().YLCart || root.YLCart || cjsReq("./cart.js") || {};
   var tr = (...a) => getUtils().tr(...a);
-  var normalizeGiftCardCode = (v) => getUtils().normalizeGiftCardCode(v);
+  var normalizeGiftCardCode = (v) => getCart().normalizeGiftCardCode(v);
 
   var CHECKOUT_LOCALES = ["en", "es"];
   var { MAX_GIFT_CARDS, GIFT_CARD_ID, TICKET_ID_PREFIX, GIFT_CARD_THROTTLED } = getUtils();
@@ -31,10 +32,10 @@
   var clampQty = (qty, maxQty) => getUtils().clampQty(qty, maxQty);
   var normalizeBundleVariants = (raw) => getUtils().normalizeBundleVariants(raw);
   var normalizePromoCode = (raw) => getUtils().normalizePromoCode(raw);
-  var getStripePublishableKey = () => getUtils().getStripePublishableKey();
+  var getStripePublishableKey = () => getCart().getStripePublishableKey();
   var postJson = (url, body, timeoutMs) => getUtils().postJson(url, body, timeoutMs);
   var serverErrorCopy = (code, params, fallback) =>
-    getUtils().serverErrorCopy(code, params, fallback);
+    getCart().serverErrorCopy(code, params, fallback);
 
   var checkoutLocale = () => {
     var w = env();
@@ -219,11 +220,13 @@
     var cu = getCheckoutUtils();
     if (cu) return Promise.resolve(cu);
     var u = getUtils();
-    return isFn(u.loadCheckoutUtils)
-      ? u.loadCheckoutUtils()
-      : isFn(u.loadModule)
-        ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
-        : Promise.reject(new Error("Checkout utilities unavailable"));
+    return isFn(u.loadModule)
+      ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS").catch((e) => {
+          throw e instanceof Error && e.message !== "Unavailable"
+            ? e
+            : new Error("Checkout utilities unavailable");
+        })
+      : Promise.reject(new Error("Checkout utilities unavailable"));
   };
   var recentCheckoutSessions = (now) =>
     getCheckoutUtils()?.readCheckoutSessions?.(21e5, now, lsOf()) || [];

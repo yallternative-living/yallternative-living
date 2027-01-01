@@ -127,10 +127,7 @@
       ? require
       : null;
   var SPANISH_SEARCH_ALIASES = {};
-  var searchIndexLoadPromise = null;
   var productDetailsLoadPromise = null;
-  var globalSearch = null;
-  var globalSearchModalReady = false;
   function loadLazyModule(name, globalName, opts) {
     return utils.loadModule(name, globalName, Object.assign({ v: "2.0" }, opts));
   }
@@ -1475,146 +1472,11 @@
     );
   }
 
-  /* ---------- Shop-card photo gallery ----------
-     Most products now have a couple of extra real Etsy listing photos
-     in p.images (in addition to the primary p.image). Products with no
-     extras just render the single <picture> as before -- this only
-     kicks in once there's more than one photo to show. Dots are real
-     <button>s (native keyboard/AT support) sized to a 24x24 hit target
-     per WCAG 2.2's target-size guidance, even though the visible dot
-     itself stays small.
-
-     Only the first (active) slide gets real <picture>/<img> markup up
-     front. The rest are left as empty placeholders carrying the image
-     path in data-image, hydrated into real markup on first interaction
-     (see hydrateGallerySlide below). This matters because these six
-     "extra photo" products are also the homepage's featured picks --
-     native loading="lazy" fires off viewport PROXIMITY, not CSS
-     visibility, so eagerly rendering every alt photo's <img> would
-     silently download 3-4x the bytes for every featured card the
-     moment the homepage loads, even though most visitors never click
-     a dot. */
-  /* How wide a card's photo really is: two columns on a phone since the
-     2026-12 shop audit (it was one, at 100vw), two on a tablet, three above. */
-  var CARD_IMAGE_SIZES = "(max-width: 980px) 50vw, 33vw";
-
-  /**
-   * Generates the multi-image gallery HTML markup for a product card.
-   * @param {!Object} p Product data object.
-   * @param {Object=} opts Display options such as eager loading.
-   * @return {string} HTML markup string for the card photo gallery.
-   */
   function imgItemSrc(x) {
     return typeof x === "string" ? x : (x && x.photo) || "";
   }
   function imgItemAlt(x) {
     return x && typeof x === "object" && typeof x.alt === "string" ? x.alt.trim() : "";
-  }
-
-  function cardGalleryHTML(p, opts) {
-    opts = opts || {};
-    // eager: true is passed for the first three above-the-fold cards on an
-    // initial, unfiltered load (see renderCards); highPriority: true is passed
-    // only for the first card so only the primary LCP candidate gets
-    // fetchpriority="high".
-    var firstSlideOpts = opts.eager
-      ? {
-          width: 600,
-          height: 510,
-          loading: "eager",
-          fetchpriority: opts.highPriority ? "high" : undefined
-        }
-      : { width: 600, height: 510 };
-    firstSlideOpts.sizes = CARD_IMAGE_SIZES;
-    var extra = Array.isArray(p.images) ? p.images : [];
-    var allImages = [{ photo: p.image, alt: p.imageAlt || "" }].concat(
-      extra
-        .map((it) => {
-          return { photo: imgItemSrc(it), alt: imgItemAlt(it) };
-        })
-        .filter((it) => {
-          return Boolean(it.photo);
-        })
-    );
-    /* The photo is a link to the product's own page (2026-12 shop audit:
-       a tap on the photo opened a lightbox, and the only way to the product
-       was an 18px-tall title). It is the SAME destination as the title link
-       right below it, so it is kept out of the tab order and hidden from
-       assistive tech: one tab stop and one announced link per product, the
-       title, whose text is the product's name. A mouse or a finger gets the
-       whole photo; the lightbox lives on the product page's own gallery. */
-    var linkOpen =
-      '<a class="card-media-link" href="/products/' +
-      attrEsc(p.id) +
-      '.html" tabindex="-1" aria-hidden="true">';
-    if (allImages.length <= 1) {
-      return linkOpen + pictureHTML(p, firstSlideOpts) + "</a>";
-    }
-    var slides = allImages
-      .map((item, i) => {
-        if (i === 0) {
-          var o = Object.assign({}, firstSlideOpts, { imagePath: item.photo });
-          return (
-            '<div class="card-gallery-slide active" data-idx="0">' + pictureHTML(p, o) + "</div>"
-          );
-        }
-        return (
-          '<div class="card-gallery-slide" data-idx="' +
-          i +
-          '" data-image="' +
-          attrEsc(item.photo) +
-          '"' +
-          (item.alt ? ' data-alt="' + attrEsc(item.alt) + '"' : "") +
-          "></div>"
-        );
-      })
-      .join("");
-    /* One tab stop for the whole strip (roving tabindex: the pressed dot is
-       the one in the tab order, Left/Right move between them -- see the
-       keydown listener by the dot click handler). Four dots per card used to
-       be four stops on every one of 22 cards. */
-    var dots = allImages
-      .map((_, i) => {
-        return (
-          '<button type="button" class="card-gallery-dot' +
-          (i === 0 ? " active" : "") +
-          '"' +
-          ' data-idx="' +
-          i +
-          '"' +
-          ' tabindex="' +
-          (i === 0 ? "0" : "-1") +
-          '"' +
-          ' data-i18n-tpl-aria-label="tpl.viewPhotoOf" data-i18n-vars="' +
-          i18nVarsAttr({ n: i + 1, total: allImages.length, product: p.name }) +
-          '"' +
-          ' aria-label="View photo ' +
-          (i + 1) +
-          " of " +
-          allImages.length +
-          " for " +
-          attrEsc(p.name) +
-          '"' +
-          ' aria-pressed="' +
-          (i === 0 ? "true" : "false") +
-          '"></button>'
-        );
-      })
-      .join("");
-    return (
-      '<div class="card-gallery" data-count="' +
-      allImages.length +
-      '" data-product-id="' +
-      attrEsc(p.id) +
-      '">' +
-      linkOpen +
-      slides +
-      "</a>" +
-      '<div class="card-gallery-dots">' +
-      dots +
-      "</div>" +
-      "</div>"
-    );
   }
 
   /* ---------- "Add to Cart" button builder ----------
@@ -1830,15 +1692,6 @@
      is a common, reasonable urgency-signal convention (roughly the point a
      shopper should worry it might sell out before they act), not a magic
      number tied to real analytics. */
-
-  /* Volume-rule matching lives in assets/js/product-card-utils.js so the
-     storefront, static build, and Sveltia CMS preview stay in step with
-     itemMatchesRule() in assets/js/cart.js / workers/checkout.js. */
-  function getMatchingVolumeRule(p, selectedVariantLabel) {
-    return matchVolumeRule
-      ? matchVolumeRule(p, getVolumePricingRules(), selectedVariantLabel)
-      : null;
-  }
 
   var LOW_STOCK_THRESHOLD = 5;
 
@@ -2144,48 +1997,6 @@
     read(0);
   }
 
-  /* Re-renders just the cards whose count moved, in place, so filters,
-     sort and scroll position are untouched. A card already revealed keeps
-     its `in` class, so nothing painted is hidden again (the reveal gate's
-     one rule). */
-  function refreshLiveCards(ids) {
-    var map = getProductMap();
-    ids.forEach(function (id) {
-      var p = map.get(id);
-      if (!p) return;
-      var cards = qsa('article.card[data-id="' + cssAttrEsc(id) + '"]');
-      [...cards].forEach(function (old) {
-        var holder = document.createElement("div");
-        holder.innerHTML = cardHTML(p, { eager: true });
-        var fresh = holder.firstElementChild;
-        if (!fresh || !old.parentNode) return;
-        if (old.classList.contains("in")) fresh.classList.add("in");
-        /* A keyboard user may be ON this card when the live count lands;
-           replacing the node dropped focus to <body>. Re-find the same
-           control in the fresh card by its classes and put focus back. */
-        var active = document.activeElement;
-        var refocus = null;
-        if (active && old.contains(active)) {
-          var classes = String(active.className || "")
-            .trim()
-            .split(/\s+/)
-            .filter(Boolean);
-          refocus = active.tagName.toLowerCase() + (classes.length ? "." + classes.join(".") : "");
-        }
-        old.parentNode.replaceChild(fresh, old);
-        if (refocus) {
-          var again;
-          try {
-            again = fresh.querySelector(refocus);
-          } catch {
-            again = null;
-          }
-          again?.focus?.({ preventScroll: true });
-        }
-      });
-    });
-  }
-
   /* Price with an honest markdown: when a category sale is active
      (p.sale + p.originalPrice, both baked by build-site-data.js), show the
      sale price with the pre-sale price struck through -- the exact pattern
@@ -2280,43 +2091,6 @@
       html += ' <s class="original-price">' + formatMoney(vp.originalPrice) + "</s>";
     }
     return html + "</span>";
-  }
-
-  function unitPriceHTML(p, variantLabel) {
-    var opts = p && p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var opt = (variantLabel ? findVariantOption(p, variantLabel) : null) || cardDefaultOption(p);
-    var fn =
-      cardUtils && typeof cardUtils.getUnitPricing === "function" ? cardUtils.getUnitPricing : null;
-    if (!opt || !fn) return "";
-    var d = Number(opt.priceDelta);
-    var price = p.price + (Number.isFinite(d) ? d : 0);
-    var up = fn(opt.label, price, opts, p.price);
-    if (!up) return "";
-    var ps = "$" + up.perUnit.toFixed(2);
-    var isSoak = up.unit === "soak";
-    var isEach = up.unit === "each";
-    var unitKey = isSoak
-      ? "tpl.unitPricePerSoak"
-      : isEach
-        ? "tpl.unitPriceEach"
-        : "tpl.unitPricePerOz";
-    var unitFallback = ps + (isSoak ? " per soak" : isEach ? " each" : " per oz");
-    var html =
-      "<span" +
-      i18nTplAttr(unitKey, { price: ps }) +
-      ">" +
-      attrEsc(i18nTr(unitKey, { price: ps }, unitFallback)) +
-      "</span>";
-    if (up.savingsPct > 0) {
-      var pct = String(up.savingsPct);
-      html +=
-        ' <span class="yl-compare-savings"' +
-        i18nTplAttr("tpl.savePct", { pct: pct }) +
-        ">" +
-        attrEsc(i18nTr("tpl.savePct", { pct: pct }, "Save " + pct + "%")) +
-        "</span>";
-    }
-    return html;
   }
 
   /* ---------- Size/scent/blend picker (only for products that have one) ----------
@@ -2772,33 +2546,167 @@
     a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR, opts);
   }
 
+  function bootMod(globalKey, cjsPath, deps) {
+    var make = (typeof window !== "undefined" && window[globalKey]) || (cjsReq && cjsReq(cjsPath));
+    return typeof make === "function" ? make(deps) : null;
+  }
+
+  var _sharedDeps = null;
+  function getSharedDeps(extra) {
+    if (!_sharedDeps) {
+      _sharedDeps = {
+        EAGER_CARD_COUNT,
+        LIVE_INVENTORY_URL,
+        LOW_STOCK_THRESHOLD,
+        MAX_REVIEW_PHOTOS,
+        SPANISH_SEARCH_ALIASES,
+        _S,
+        a11y,
+        addToCartHTML,
+        addWish,
+        attachSwipe,
+        attrEsc,
+        bundleMembersAvailable,
+        bundlePriceFor,
+        bundleVariantMembers,
+        byId,
+        callFetchWithTimeoutJson,
+        cardDefaultOption,
+        cardDisplayPrice,
+        cardFlagHTML,
+        cardHasPicker,
+        cardPriceHTML,
+        cardUtils,
+        cjsReq,
+        classifyWorkshopTicket,
+        closeWishDrawer,
+        compareAscii,
+        cssAttrEsc,
+        damerauLevenshtein,
+        dismissWelcomePill,
+        ensureCss,
+        ensureGlobalSearchLoaded,
+        ensureMedicalQueryRouterLoaded,
+        ensureProductDetailsLoaded,
+        ensureSearchIndexLoaded,
+        ensureShopSearchUiLoaded,
+        escapeRegExp,
+        eventDateLabelWithTime,
+        eventEndMs,
+        eventIsOver,
+        eventStartMs,
+        fetchLiveInventory,
+        findVariantOption,
+        focusElementFallback,
+        formatMoney,
+        getActiveVariantForWishBtn,
+        getCompareIds,
+        getDispatchBadgeHTML,
+        getEasternOffsetForDate,
+        getHdrBottom: function () {
+          return hdrBottom;
+        },
+        getIndividualProductMap,
+        getLoyaltyConfig,
+        getProdFrom,
+        getProductMap,
+        getShopBundles,
+        getShopFilters,
+        getShopToolsDeps,
+        getVolumePricingRules,
+        getWishlist,
+        hasMedicalQueryRouter: function () {
+          return !!medicalQueryRouter;
+        },
+        hasProductCompare: function () {
+          return !!productCompare;
+        },
+        i18nTplAttr,
+        i18nTr,
+        i18nVarsAttr,
+        imgItemAlt,
+        imgItemSrc,
+        isInCompare,
+        isNewsletterSubscribed,
+        isSoldOutProduct,
+        isVariantElSoldOut,
+        isWelcomePillDismissed,
+        isWelcomePillSuppressedPath,
+        isWished,
+        labelEndClock,
+        labelStartClock,
+        lazyLoadFail,
+        liveStockEnabled,
+        loadLazyModule,
+        loadLazyStylesheet,
+        loadScentAlts,
+        lowStockBadgeHTML,
+        loyaltyPointsForPrice,
+        markOptionSoldOut,
+        markReveal,
+        matchVolumeRule,
+        medicalQueryRoute,
+        medicalQueryTerms,
+        normalizeSearchDiacritics,
+        normalizeWishlist,
+        notifyLazyLoadError,
+        onLang: function (fn) {
+          if (typeof document !== "undefined") document.addEventListener("yl-language-changed", fn);
+        },
+        onStockChange: function (listener) {
+          stockListeners.push(listener);
+        },
+        pictureHTML,
+        priceFromHTML,
+        priceHTML,
+        pricePrefixFrom,
+        qs,
+        qsa,
+        quizVibeShopConcern,
+        renderMedicalNote,
+        replaceSpanishSearchPhrases,
+        resetFormTurnstile,
+        rootAbsImage,
+        rootAbsLink,
+        safeImageSrc,
+        safeLinkUrl,
+        safeUrl,
+        saveWishlist,
+        scheduleHeaderBottom,
+        setMedicalNoindex,
+        setTpl,
+        showFormFallback,
+        siteFlagEnabled,
+        sizeStockBadgeHTML,
+        sizeStockLeft,
+        stockBadgeHTML,
+        stockListeners,
+        submitNewsletterForm,
+        syncWishButtons,
+        todayInEastern,
+        toggleWish,
+        tr,
+        trapDialogTabFocus,
+        updateAnnouncementCrowding,
+        updateWishBadge,
+        utils,
+        variantAttrs,
+        variantSelectHTML,
+        waitForFormTurnstile,
+        watchHeaderBottom,
+        wireReveal,
+        wishHeartSVG,
+        wishKey
+      };
+    }
+    return extra ? Object.assign({}, _sharedDeps, extra) : _sharedDeps;
+  }
+
   /* ---------- Wishlist drawer (lazy-loaded assets/js/wishlist-drawer.js) ---------- */
   var wishlistDrawer = null;
   function ensureWishlistDrawerInstance(fn) {
     if (!wishlistDrawer && typeof fn === "function") {
-      wishlistDrawer = fn({
-        byId: byId,
-        attrEsc: attrEsc,
-        tr: tr,
-        a11y: a11y,
-        _S: _S,
-        getProductMap: getProductMap,
-        getIndividualProductMap: getIndividualProductMap,
-        findVariantOption: findVariantOption,
-        sizeStockLeft: sizeStockLeft,
-        pictureHTML: pictureHTML,
-        cardPriceHTML: cardPriceHTML,
-        addToCartHTML: addToCartHTML,
-        getWishlist: getWishlist,
-        normalizeWishlist: normalizeWishlist,
-        wishKey: wishKey,
-        saveWishlist: saveWishlist,
-        syncWishButtons: syncWishButtons,
-        addWish: addWish,
-        toggleWish: toggleWish,
-        updateWishBadge: updateWishBadge,
-        trapDialogTabFocus: trapDialogTabFocus
-      });
+      wishlistDrawer = fn(getSharedDeps());
     }
     return wishlistDrawer;
   }
@@ -2872,38 +2780,6 @@
   syncWishButtons();
   hydrateSharedWishlist();
 
-  /* ---------- Shop-card photo gallery: on-demand hydration ----------
-     A slide with a data-image attribute hasn't had its real <picture>
-     built yet (see cardGalleryHTML above). Building it here, the first
-     time it's actually needed, is what keeps the extra photos from
-     costing bandwidth on every page load. Safe to call repeatedly --
-     it's a no-op once the slide's data-image attribute is gone. */
-  function hydrateGallerySlide(gallery, slide) {
-    if (!slide) return;
-    var imgPath = slide.getAttribute("data-image");
-    if (!imgPath) return;
-    var productId = gallery.getAttribute("data-product-id");
-    var p = getProductMap().get(productId);
-    if (!p) return;
-    // Differentiate alt text per photo (index > 0) instead of repeating
-    // the product name identically on every slide -- a screen-reader
-    // user stepping through the gallery dots otherwise hears the exact
-    // same announcement for every photo with no way to tell them apart.
-    var idx = parseInt(slide.getAttribute("data-idx"), 10);
-    var total = parseInt(gallery.getAttribute("data-count"), 10);
-    var alt =
-      slide.getAttribute("data-alt") ||
-      (idx > 0 && total > 1 ? p.name + ", photo " + (idx + 1) + " of " + total : p.name);
-    slide.innerHTML = pictureHTML(p, {
-      width: 600,
-      height: 510,
-      imagePath: imgPath,
-      alt: alt,
-      sizes: CARD_IMAGE_SIZES
-    });
-    slide.removeAttribute("data-image");
-  }
-
   /* ---------- Photo Lightbox Modal (lazy-loaded from assets/js/lightbox.js) ---------- */
   var lightboxCtrl = null;
   var lightboxOpenSeq = 0;
@@ -2924,18 +2800,13 @@
       .then(function (res) {
         var fn = res[0];
         if (!lightboxCtrl && typeof fn === "function") {
-          lightboxCtrl = fn({
-            _S: _S,
-            attachSwipe: attachSwipe,
-            byId: byId,
-            getProductMap: getProductMap,
-            imgItemAlt: imgItemAlt,
-            pictureHTML: pictureHTML,
-            tr: tr,
-            onClose: function () {
-              lightboxOpenSeq++;
-            }
-          });
+          lightboxCtrl = fn(
+            getSharedDeps({
+              onClose: function () {
+                lightboxOpenSeq++;
+              }
+            })
+          );
         }
         if (lightboxCtrl && openSeq === lightboxOpenSeq) {
           lightboxCtrl.open(images, startSrc, productId, alts, dialogLabel, opener);
@@ -2946,69 +2817,22 @@
       });
   };
 
-  /* ---------- Shop-card photo gallery: dot clicks ----------
-     Delegated so it works for cards rendered now, later (re-filtered/
-     re-sorted), or added by any future page -- no per-card listener
-     bookkeeping needed. */
-  document.addEventListener("click", (e) => {
-    /* Dots only. A click on the photo itself is a real link to the product
-       page now (.card-media-link, see cardGalleryHTML); the lightbox it used
-       to open belongs to the product page's gallery. */
-    var dot = e.target.closest(".card-gallery-dot");
-    if (!dot) return;
-    var gallery = dot.closest(".card-gallery");
-    if (!gallery) return;
-    var idx = dot.getAttribute("data-idx");
-    gallery.setAttribute("data-gallery-pinned", "true");
-    var targetSlide = gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]');
-    hydrateGallerySlide(gallery, targetSlide);
-    gallery.querySelectorAll(".card-gallery-slide").forEach((slide) => {
-      slide.classList.toggle("active", slide.getAttribute("data-idx") === idx);
-    });
-    gallery.querySelectorAll(".card-gallery-dot").forEach((d) => {
-      var active = d === dot;
-      d.classList.toggle("active", active);
-      d.setAttribute("aria-pressed", active ? "true" : "false");
-      /* Roving tabindex: the pressed dot is the strip's one tab stop. */
-      d.setAttribute("tabindex", active ? "0" : "-1");
-    });
-  });
-
   /* The box builder is in assets/js/shop-tools.js (loaded by shop.html); the
-     Apothecary Quiz is lazy-loaded on demand from assets/js/apothecary-quiz.js. */
-  var shopToolsDeps = {
-    attrEsc: attrEsc,
-    cssAttrEsc: cssAttrEsc,
-    i18nVarsAttr: i18nVarsAttr,
-    i18nTplAttr: i18nTplAttr,
-    i18nTr: i18nTr,
-    variantAttrs: variantAttrs,
-    onLang: function (fn) {
-      document.addEventListener("yl-language-changed", fn);
-    },
-    formatMoney: formatMoney,
-    pictureHTML: pictureHTML,
-    wireReveal: wireReveal,
-    rootAbsLink: rootAbsLink,
-    pricePrefixFrom: pricePrefixFrom,
-    priceFromHTML: priceFromHTML,
-    getProductMap: getProductMap,
-    bundlePriceFor: bundlePriceFor,
-    getLoyaltyConfig: getLoyaltyConfig,
-    loyaltyPointsForPrice: loyaltyPointsForPrice,
-    quizParamName: quizParamName,
-    onStockChange: function (listener) {
-      stockListeners.push(listener);
+     Apothecary Quiz bootstrap is in assets/js/shop-quiz-bootstrap.js (shop.html). */
+  var shopToolsDeps = null;
+  function getShopToolsDeps() {
+    if (!shopToolsDeps) {
+      shopToolsDeps = getSharedDeps({
+        quizParamName: function (q, idx) {
+          return shopQuizBootstrap
+            ? shopQuizBootstrap.quizParamName(q, idx)
+            : (q && q.name) || "quiz-" + ((q && q.id) || "step" + (idx + 1));
+        }
+      });
     }
-  };
-  var shopTools = (function () {
-    var make = window.YL_SHOP_TOOLS;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./shop-tools.js");
-    }
-    if (typeof make !== "function") return null;
-    return make(shopToolsDeps);
-  })();
+    return shopToolsDeps;
+  }
+  var shopTools = bootMod("YL_SHOP_TOOLS", "./shop-tools.js", getShopToolsDeps());
   if (shopTools) shopTools.initCustomBox();
 
   function loadScentAlts() {
@@ -3050,18 +2874,7 @@
         .then(function (res) {
           var fn = res[0];
           if (!restockModal && typeof fn === "function") {
-            restockModal = fn({
-              byId: byId,
-              getProductMap: getProductMap,
-              rootAbsImage: rootAbsImage,
-              trapDialogTabFocus: trapDialogTabFocus,
-              focusElementFallback: focusElementFallback,
-              showFormFallback: showFormFallback,
-              waitForFormTurnstile: waitForFormTurnstile,
-              resetFormTurnstile: resetFormTurnstile,
-              callFetchWithTimeoutJson: callFetchWithTimeoutJson,
-              loadScentAlts: loadScentAlts
-            });
+            restockModal = fn(getSharedDeps());
           }
           if (restockModal && reqId === pendingRestockReqId) {
             restockModal.open(productId, variant, fallback, opener);
@@ -3071,196 +2884,6 @@
           if (reqId === pendingRestockReqId) lazyLoadFail("open restock alerts");
         });
     });
-  }
-
-  /* Left/Right on a gallery dot moves to its neighbour and shows that photo.
-     The strip is one tab stop (roving tabindex, see cardGalleryHTML), so the
-     arrows are how a keyboard reaches the other photos. Dots a narrow card
-     hides (styles.css shows three on a phone) are skipped. Delegated to match
-     the click handler, so it covers cards re-rendered after a filter/sort. */
-  document.addEventListener("keydown", function (e) {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    var dot = e.target?.closest?.(".card-gallery-dot");
-    if (!dot || !dot.parentNode) return;
-    var dots = Array.from(dot.parentNode.querySelectorAll(".card-gallery-dot")).filter(
-      function (d) {
-        return d === dot || d.offsetParent !== null;
-      }
-    );
-    var at = dots.indexOf(dot);
-    if (at === -1 || dots.length < 2) return;
-    var next = dots[(at + (e.key === "ArrowRight" ? 1 : dots.length - 1)) % dots.length];
-    e.preventDefault();
-    next.click();
-    next.focus();
-  });
-
-  /* Pre-hydrate on hover/keyboard-focus (before the click/Enter actually
-     lands) so desktop users seeing the dots up close never see a blank
-     flash -- mouseover/focusin both bubble, unlike mouseenter/focus, so
-     one delegated listener each covers every card. Harmless no-op on
-     touch devices, which just hydrate at click time above. */
-  function prefetchGallerySlide(dot) {
-    var gallery = dot.closest(".card-gallery");
-    if (!gallery) return;
-    var idx = dot.getAttribute("data-idx");
-    hydrateGallerySlide(
-      gallery,
-      gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]')
-    );
-  }
-  function supportsFineHover() {
-    return (
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(hover: hover) and (pointer: fine)").matches
-    );
-  }
-  document.addEventListener("mouseover", (e) => {
-    var dot = e.target?.closest?.(".card-gallery-dot");
-    if (dot) prefetchGallerySlide(dot);
-    if (!supportsFineHover()) return;
-    var gallery = e.target?.closest?.(".card-gallery");
-    if (gallery) {
-      hydrateGallerySlide(gallery, gallery.querySelector('.card-gallery-slide[data-idx="1"]'));
-    }
-  });
-  document.addEventListener("mouseout", (e) => {
-    var gallery = e.target?.closest?.(".card-gallery");
-    if (!gallery || !gallery.hasAttribute("data-gallery-pinned")) return;
-    if (e.relatedTarget && gallery.contains(e.relatedTarget)) return;
-    gallery.removeAttribute("data-gallery-pinned");
-  });
-  document.addEventListener("focusin", (e) => {
-    var dot = e.target?.closest?.(".card-gallery-dot");
-    if (dot) prefetchGallerySlide(dot);
-  });
-
-  /* ---------- Variant picker: keep price + Add to Cart button in sync ----------
-     Delegated "change" listener (change bubbles, so this covers every
-     card without per-select bookkeeping). Reads the chosen <option>'s
-     data-delta, adds it to the <select>'s own data-base-price, and pushes
-     both the visible price and the Add to Cart button's data-item-price /
-     data-item-custom1-value up to date before the shopper can click
-     Add to Cart. */
-  document.addEventListener("change", (e) => {
-    var pill = e.target?.closest?.(".variant-pill-input");
-    if (pill) {
-      var group = pill.closest(".variant-pill-group");
-      if (group) syncVariantSelection(group, pill);
-      return;
-    }
-    var select = e.target?.closest?.(".variant-select");
-    if (!select) return;
-    syncVariantSelection(select);
-  });
-
-  function isDisabledOption(opt) {
-    return !!opt && (opt.disabled || opt.getAttribute("aria-disabled") === "true");
-  }
-
-  function restoreVariantSelection(control) {
-    var card = control?.closest?.(".card") ?? null;
-    var addBtn = card ? card.querySelector(".yl-add-item") : null;
-    var carried = addBtn ? addBtn.getAttribute("data-item-custom1-value") : null;
-    if (control.options) {
-      var opts = control.options || [];
-      var firstAvailable = -1;
-      for (var i = 0; i < opts.length; i++) {
-        if (isDisabledOption(opts[i])) continue;
-        if (carried !== null && opts[i].value === carried) {
-          control.selectedIndex = i;
-          return;
-        }
-        if (firstAvailable === -1) firstAvailable = i;
-      }
-      if (firstAvailable !== -1) control.selectedIndex = firstAvailable;
-      return;
-    }
-    var radios = control.querySelectorAll ? control.querySelectorAll('input[type="radio"]') : [];
-    var firstRadio = null;
-    for (var j = 0; j < radios.length; j++) {
-      if (isDisabledOption(radios[j])) continue;
-      if (carried !== null && radios[j].value === carried) {
-        radios[j].checked = true;
-        return;
-      }
-      if (!firstRadio) firstRadio = radios[j];
-    }
-    if (firstRadio) firstRadio.checked = true;
-  }
-
-  /**
-   * Applies the chosen variant option to its card: visible price, loyalty
-   * points, Add button's variant, stock badge, and multi-buy note.
-   * @param {!Element} control A `.variant-pill-group` or legacy `.variant-select`.
-   * @param {Element=} chosenRadio The checked radio input when using pills.
-   */
-  function syncVariantSelection(control, chosenRadio) {
-    var opt =
-      chosenRadio ||
-      (control.options
-        ? control.options[control.selectedIndex]
-        : control.querySelector('input[type="radio"]:checked'));
-    if (!opt) return;
-    if (isDisabledOption(opt)) {
-      restoreVariantSelection(control);
-      return;
-    }
-    var delta = parseFloat(opt.getAttribute("data-delta")) || 0;
-    var basePrice = parseFloat(control.getAttribute("data-base-price")) || 0;
-    var newPrice = basePrice + delta;
-    var card = control.closest(".card");
-    if (!card) return;
-    var priceEl = card.querySelector(".card-foot .price");
-    if (priceEl) priceEl.textContent = formatMoney(newPrice);
-    var loyalty = getLoyaltyConfig();
-    var pointsTag = card.querySelector(".alt-points-badge");
-    if (pointsTag) {
-      var nextPts = loyaltyPointsForPrice(newPrice, 1, loyalty);
-      var ptsUnit = nextPts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
-      setTpl(pointsTag, loyalty.emoji + " Earn " + nextPts + " " + ptsUnit, "tpl.earnPoints", {
-        emoji: loyalty.emoji,
-        points: String(nextPts),
-        unit: ptsUnit
-      });
-    }
-    var addBtn = card.querySelector(".yl-add-item");
-    if (addBtn) {
-      addBtn.setAttribute("data-item-custom1-value", opt.value);
-    }
-    /* Sizes counted separately: the badge and the cap follow the size. */
-    var sizedProduct = card.getAttribute("data-id")
-      ? getProductMap().get(card.getAttribute("data-id"))
-      : null;
-    if (sizedProduct && sizedProduct.stockByOption === true) {
-      var sizeLeft = sizeStockLeft(sizedProduct, opt.value);
-      if (addBtn) {
-        if (sizeLeft > 0) addBtn.setAttribute("data-item-max-quantity", String(sizeLeft));
-        else addBtn.removeAttribute("data-item-max-quantity");
-      }
-      var sizeBadge = card.querySelector(".card-size-stock");
-      if (sizeBadge) sizeBadge.innerHTML = sizeStockBadgeHTML(sizedProduct, opt.value);
-    }
-
-    /* The multi-buy note is per-variant: the cart only counts a 2oz salve
-       toward the 2oz tier, so leaving "2+ for $14.99 each" on screen after
-       the shopper picks 1oz promises a price the cart will not give them. */
-    var cardId = card.getAttribute("data-id");
-    var volumeProduct = cardId ? getProductMap().get(cardId) : null;
-    var stillQualifies = volumeProduct ? !!getMatchingVolumeRule(volumeProduct, opt.value) : false;
-    var volumeNote = card.querySelector(".volume-pricing-note");
-    if (volumeNote) volumeNote.hidden = !stillQualifies;
-
-    if (cardId) syncWishButtons(cardId);
-
-    /* Which size/scent people actually pick, before they add anything. Two
-       properties, both drawn from the catalogue rather than from anything the
-       shopper typed. */
-    if (cardId && typeof window.plausible === "function") {
-      window.plausible("Variant Selected", {
-        props: { product: cardId, variant: opt.value || "default" }
-      });
-    }
   }
 
   /* ---------- Conversion tracking (custom events) ----------
@@ -3351,70 +2974,6 @@
      full-page navigation away and back, so there's no in-page event to
      listen for. */
 
-  /* ---------- Tag pills HTML ---------- */
-  function tagIcon(paths, label) {
-    return (
-      '<svg class="yl-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      paths +
-      "</svg>" +
-      label
-    );
-  }
-  var TAG_LABELS = {
-    vegan: tagIcon(
-      '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path>',
-      "Vegan"
-    ),
-    unscented: tagIcon(
-      '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
-      "Unscented"
-    ),
-    "essential-oil-free": tagIcon(
-      '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
-      "EO-Free"
-    ),
-    "sensitive-safe": tagIcon(
-      '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>',
-      "Sensitive Safe"
-    ),
-    "cruelty-free": tagIcon(
-      '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
-      "Cruelty-Free"
-    ),
-    organic: tagIcon(
-      '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 3.5 1 9.8a7 7 0 0 1-9 8.2Z"/><path d="M19 2c-2.26 4.33-5.27 7.14-8 10"/>',
-      "Organic"
-    ),
-    "locally-sourced": tagIcon(
-      '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
-      "Locally Sourced"
-    ),
-    "instant-delivery": tagIcon(
-      '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
-      "Instant delivery"
-    )
-  };
-  function tagPillsHTML(p) {
-    /* "bestseller" is worn as the flag on the photo (cardFlagHTML); as a pill
-       it printed the raw tag, lower-case, among the attribute pills. */
-    var tags = (p.tags || []).filter((t) => {
-      return t !== "bestseller";
-    });
-    if (!tags.length) return "";
-    return (
-      '<div class="tag-pills">' +
-      tags
-        .map((t) => {
-          /* TAG_LABELS covers the tags the shop uses today, but `tags` is a
-             free-text list in /admin: an unlisted tag fell through to the raw
-             value and landed in the card on the home and shop pages. */
-          return '<span class="tag-pill">' + (TAG_LABELS[t] || attrEsc(t)) + "</span>";
-        })
-        .join("") +
-      "</div>"
-    );
-  }
-
   /* ==================== MEDICAL-QUERY ROUTER (lazy-loaded assets/js/medical-query-router.js) ==================== */
   var medicalQueryRouter = null;
   function ensureMedicalQueryRouterInstance(fn) {
@@ -3458,150 +3017,16 @@
     if (medicalQueryRouter) medicalQueryRouter.setMedicalNoindex(source, wanted);
   }
 
-  /* ---------- Shop: render products from products.json + filter/sort ---------- */
-  var shopGrid = byId("shopGrid");
-  var featuredGrid = byId("featuredGrid");
-  var notFoundPopularGrid = byId("notFoundPopularGrid");
-  var notFoundPopularSection = byId("notFoundPopularSection");
-  var filterRow = byId("filterRow");
-  var sortSelect = byId("sortSelect");
-  var shopCount = byId("shopCount");
-  var shopSearch = byId("shopSearch");
-
-  if (shopGrid || featuredGrid || notFoundPopularGrid) {
-    // Data ships as a plain <script> global (assets/js/products-data.js),
-    // not a fetch() of JSON -- so the catalog renders instantly whether
-    // the site is opened straight off disk (file://) or from a live host.
-    var data = window.YL_PRODUCTS;
-    if (data) {
-      // Not eager here -- the homepage's own hero image is the real LCP
-      // element and already carries its own preload + fetchpriority=high;
-      // eagerly loading featured-grid photos too would just compete with
-      // it for bandwidth at the moment that matters most.
-      if (featuredGrid) {
-        var featuredProducts = pickFeatured(data.products);
-        if (canHydrateStaticCards(featuredGrid, featuredProducts)) {
-          hydrateStaticCards(featuredGrid, featuredProducts, { eagerFirst: false });
-        } else {
-          renderCards(featuredGrid, featuredProducts, { eagerFirst: false });
-        }
-      }
-      if (notFoundPopularGrid)
-        renderNotFoundPopular(notFoundPopularGrid, notFoundPopularSection, data);
-      if (shopGrid) {
-        var sf = getShopFilters();
-        if (filterRow && sf) {
-          sf.buildFilters(
-            filterRow,
-            data.categories,
-            shopGrid,
-            data.products,
-            sortSelect,
-            shopCount,
-            shopSearch
-          );
-        } else {
-          renderCards(shopGrid, data.products);
-        }
-      }
-      /* The shop's filters (buildFilters -> render) already drew the sets
-         for the filters in the URL; drawing them again here, unfiltered,
-         put all eight back under ?scent=, ?concern= or ?q= and showed the
-         section under a category that hides it (2026-12 audit). */
-      var sbCatalog = getShopBundles();
-      if (!(shopGrid && filterRow) && sbCatalog) sbCatalog.renderBundles(data);
-      var sfPickup = getShopFilters();
-      if (sfPickup) sfPickup.handlePickupMarketDeepLink();
-
-      // The static cards are painted; now the live count, once. Only the
-      // cards whose number moved are re-rendered (see fetchLiveInventory).
-      fetchLiveInventory(data.products, refreshLiveCards);
-    } else {
-      if (notFoundPopularGrid)
-        renderNotFoundPopular(notFoundPopularGrid, notFoundPopularSection, null);
-      console.warn("Product data (assets/js/products-data.js) did not load.");
+  /* ---------- Product-card grid engine (extracted to assets/js/product-card-grid.js) ---------- */
+  var productCardGrid = null;
+  function getProductCardGrid() {
+    if (!productCardGrid) {
+      productCardGrid = bootMod("YL_PRODUCT_CARD_GRID", "./product-card-grid.js", getSharedDeps());
     }
+    return productCardGrid;
   }
-
-  /* Sort is independent of category -- applied after filtering, never
-     instead of it. "featured" keeps the catalog's own listed order. */
-  function sortProducts(list, mode) {
-    var arr = list.slice();
-    // Sort on the price the card shows: a "From $14" card sorted as its $20
-    // base used to land after a $19 one (2026-12 audit).
-    var shown = cardDisplayPrice;
-    if (mode === "price-asc")
-      arr.sort(function (a, b) {
-        return shown(a) - shown(b);
-      });
-    else if (mode === "price-desc")
-      arr.sort(function (a, b) {
-        return shown(b) - shown(a);
-      });
-    else if (mode === "name-asc")
-      arr.sort(function (a, b) {
-        return compareAscii(a.name, b.name);
-      });
-    else if (mode === "rating-desc") {
-      arr.sort(function (a, b) {
-        var av = a && a.rating && a.rating.count >= 1 ? a.rating.value : -1;
-        var bv = b && b.rating && b.rating.count >= 1 ? b.rating.value : -1;
-        return (
-          bv - av ||
-          ((b && b.rating && b.rating.count) || 0) - ((a && a.rating && a.rating.count) || 0)
-        );
-      });
-    }
-    /* Whatever the order, what can be bought comes before what cannot be
-       bought yet: "Price: Low to High" put two Coming Soon placeholders at
-       positions 3 and 4 of 22 (2026-12 shop audit). A stable partition, so
-       each half keeps the order the sort above gave it -- and the catalogue's
-       own order under "featured". */
-    var buyable = [];
-    var later = [];
-    arr.forEach((p) => {
-      (p && p.comingSoon ? later : buyable).push(p);
-    });
-    return buyable.concat(later);
-  }
-
-  function pickFeatured(products) {
-    if (!Array.isArray(products)) return [];
-    return products.filter((p) => {
-      return p.featured === true;
-    });
-  }
-
-  function pickNotFoundPopular(products, limit) {
-    if (!Array.isArray(products)) return [];
-    var max = typeof limit === "number" ? limit : 3;
-    var available = products.filter((p) => {
-      return p && !p.comingSoon && !isSoldOutProduct(p);
-    });
-    var bestsellers = available.filter((p) => {
-      return p.bestseller === true || (Array.isArray(p.tags) && p.tags.includes("bestseller"));
-    });
-    var featured = available.filter((p) => {
-      return p.featured === true && !bestsellers.includes(p);
-    });
-    var rest = available.filter((p) => {
-      return !bestsellers.includes(p) && !featured.includes(p);
-    });
-    return bestsellers.concat(featured, rest).slice(0, max);
-  }
-
-  function renderNotFoundPopular(grid, section, catalogData) {
-    if (!grid) return 0;
-    var picks = catalogData ? pickNotFoundPopular(catalogData.products, 3) : [];
-    if (!picks.length) {
-      grid.innerHTML = "";
-      if (section) section.hidden = true;
-      return 0;
-    }
-    if (section) section.hidden = false;
-    renderCards(grid, picks, { eagerFirst: false });
-    return picks.length;
-  }
+  var pgBoot = getProductCardGrid();
+  if (pgBoot) pgBoot.initGrids();
 
   /* ---------- Bundles / gift sets (shop.html only) ----------
      Real component products at a computed discount -- see products-data.js
@@ -3643,214 +3068,13 @@
   /* ---------- Shop bundles engine (extracted to assets/js/shop-bundles.js) ---------- */
   var shopBundles;
   function getShopBundles() {
-    if (shopBundles) return shopBundles;
-    var make = typeof window !== "undefined" ? window.YL_SHOP_BUNDLES : null;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./shop-bundles.js");
+    if (!shopBundles) {
+      shopBundles = bootMod("YL_SHOP_BUNDLES", "./shop-bundles.js", getSharedDeps());
+      if (shopBundles) shopBundles.initShopBundles();
     }
-    if (typeof make !== "function") return null;
-    shopBundles = make({
-      attrEsc,
-      bundleMembersAvailable,
-      bundlePriceFor,
-      bundleVariantMembers,
-      byId,
-      cardDisplayPrice,
-      formatMoney,
-      getProdFrom,
-      getProductMap,
-      i18nTr,
-      i18nVarsAttr,
-      markOptionSoldOut,
-      pictureHTML,
-      qs,
-      qsa,
-      wireReveal
-    });
-    shopBundles.initShopBundles();
     return shopBundles;
   }
   getShopBundles();
-
-  /* Only rendered for products carrying real per-listing Etsy review data
-     (products-data.js's p.rating, kept in sync by scripts/apply-etsy-
-     snapshot.js) -- never a fabricated or shop-wide number. Visual stars
-     are aria-hidden with a proper sr-only equivalent, same pattern used
-     for the testimonial stars on index.html and the shop-page trust line.
-
-     Threshold used to be 3+ reviews, which hid the star row on most of the
-     catalog (a 1-2 review product showed nothing at all despite having real
-     Etsy history to draw on -- see docs/archive/2026-09-01/research/research-K-
-     reviews-ugc.md §3/§5: the steep conversion lift is 0->a few reviews,
-     not 12->32, so hiding social proof at exactly the volume this shop
-     actually has was the wrong call). Now shows from 1 review, with the
-     count spelled out ("5.0 · 1 review") so a single review never reads as
-     a shop-wide average. */
-  function ratingHTML(p) {
-    if (!p.rating || !(p.rating.count >= 1)) return "";
-    var full = Math.max(0, Math.min(5, Math.round(Number(p.rating.value) || 0)));
-    var stars = "";
-    for (var i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
-    var reviewWord = p.rating.count === 1 ? "review" : "reviews";
-    var valueText = p.rating.value.toFixed(1);
-    var plural = p.rating.count === 1 ? "One" : "Other";
-    var ratingVars = i18nVarsAttr({ value: valueText, count: p.rating.count });
-    return (
-      '<div class="card-rating">' +
-      '<span data-stars="' +
-      full +
-      '" aria-hidden="true">' +
-      stars +
-      "</span>" +
-      /* Visible, but aria-hidden: the sr-only span right after it already
-         announces this same information in full sentence form, so a screen
-         reader would otherwise hear the count twice. Both spans carry a
-         value AND a count in the middle, so no single English phrase
-         matches every product's version of either -- each gets its own
-         tpl.* key (see translator.js's file-header comment). */
-      '<span class="card-rating-count" aria-hidden="true" data-i18n-tpl="tpl.cardRatingVisible' +
-      plural +
-      '" data-i18n-vars="' +
-      ratingVars +
-      '">' +
-      valueText +
-      " &middot; " +
-      p.rating.count +
-      " " +
-      reviewWord +
-      "</span>" +
-      '<span class="sr-only" data-i18n-tpl="tpl.cardRatingSr' +
-      plural +
-      '" data-i18n-vars="' +
-      ratingVars +
-      '">Rated ' +
-      valueText +
-      " out of 5 stars, " +
-      p.rating.count +
-      " " +
-      reviewWord +
-      "</span>" +
-      "</div>"
-    );
-  }
-
-  function intensityBadgeHTML(p) {
-    var intensity = p && typeof p.intensity === "string" ? p.intensity.trim() : "";
-    if (!intensity) return "";
-    return (
-      '<span class="card-intensity-badge" data-intensity="' +
-      attrEsc(intensity) +
-      '">Scent: ' +
-      attrEsc(intensity) +
-      "</span>"
-    );
-  }
-
-  /* Real, per-product ingredient/materials lists -- gathered from each
-     listing's own Etsy description (never the generic reused "Materials"
-     tag alone, which turned out to be copy-pasted boilerplate across a
-     few unrelated listings; see products-data.js entries for the
-     product-specific source used instead). Rendered collapsed by
-     default via <details> so it adds real value without bloating every
-     card -- only shoppers who want to check for an allergen expand it. */
-  function ingredientsHTML(p) {
-    if (!p.ingredients || !p.ingredients.length) return "";
-    /* "Show Botanical Ingredients Info" in the CMS was read by nothing, so the
-       disclosure was permanently on. Gated here rather than by a build-time
-       style rule because these cards are rendered by JS -- skipping the markup
-       outright is cheaper than emitting it and hiding it. Defaults to on when
-       the flag is absent, matching the CMS default. */
-    var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    if (site.enableIngredientsModal === false) return "";
-    var label =
-      (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
-      (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
-    return (
-      '<details class="card-ingredients" data-ingredients-for="' +
-      attrEsc(p.id) +
-      '"><summary>' +
-      attrEsc(label) +
-      "</summary></details>"
-    );
-  }
-
-  document.addEventListener(
-    "toggle",
-    (e) => {
-      var el = e.target;
-      if (!el?.open || !el.classList?.contains("card-ingredients") || el.querySelector?.("ul"))
-        return;
-      var p = getProductMap().get(
-        el.getAttribute("data-ingredients-for") || el.closest?.(".card")?.getAttribute("data-id")
-      );
-      if (!p?.ingredients?.length) return;
-      var label =
-        (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
-        (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
-      var isTopical =
-        p.category !== "apparel" &&
-        p.category !== "gift-cards" &&
-        p.category !== "potions" &&
-        label !== "Materials";
-      var g = window.YL_INGREDIENT_GLOSSARY;
-      var gItems = (g && g.items) || null;
-      var gLabels = (g && g.allergens) || {};
-      el.insertAdjacentHTML(
-        "beforeend",
-        "<ul>" +
-          p.ingredients
-            .map((i) => {
-              var entry =
-                gItems &&
-                gItems[
-                  String(i || "")
-                    .trim()
-                    .toLowerCase()
-                ];
-              if (!entry) return "<li>" + attrEsc(i) + "</li>";
-              var badges =
-                isTopical && Array.isArray(entry.a)
-                  ? entry.a
-                      .map(
-                        (k) =>
-                          '<span class="ing-badge ing-badge--allergen" data-allergen="' +
-                          attrEsc(k) +
-                          '">' +
-                          attrEsc(gLabels[k] || k) +
-                          "</span>"
-                      )
-                      .join("")
-                  : "";
-              var details = entry.n
-                ? '<details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: ' +
-                  attrEsc(i) +
-                  '">What it is</summary><p class="ing-glossary-note">' +
-                  attrEsc(entry.n) +
-                  "</p></details>"
-                : "";
-              if (!badges && !details) return "<li>" + attrEsc(i) + "</li>";
-              return (
-                '<li class="ing-item"><span class="ing-row"><span class="ing-name">' +
-                attrEsc(i) +
-                "</span>" +
-                badges +
-                "</span>" +
-                details +
-                "</li>"
-              );
-            })
-            .join("") +
-          "</ul>" +
-          (p.ingredientsNote
-            ? '<p class="ingredients-note">' + attrEsc(p.ingredientsNote) + "</p>"
-            : "") +
-          '<p class="ingredients-caveat">Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.</p>'
-      );
-      var lang = window.YL_TRANSLATOR?.getCurrentLanguage?.();
-      if (lang && lang !== "en") window.YL_TRANSLATOR.translateTree?.(el, lang);
-    },
-    true
-  );
 
   function getDispatchBadgeHTML(p) {
     var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
@@ -3883,302 +3107,6 @@
     );
   }
 
-  function renderPointsBadgeHTML(price, loyalty) {
-    if (!loyalty || !loyalty.enabled) return "";
-    var badge = utils.formatLoyaltyBadgeText
-      ? utils.formatLoyaltyBadgeText(price, loyalty)
-      : (function () {
-          var pts = loyaltyPointsForPrice(price, 1, loyalty);
-          var unit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
-          return {
-            points: pts,
-            unit: unit,
-            text: loyalty.emoji + " Earn " + pts + " " + unit
-          };
-        })();
-    return (
-      '<span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="' +
-      i18nVarsAttr({ emoji: loyalty.emoji, points: String(badge.points), unit: badge.unit }) +
-      '">' +
-      attrEsc(badge.text) +
-      "</span>"
-    );
-  }
-
-  function cardHTML(p, opts) {
-    opts = opts || {};
-    var loyalty = getLoyaltyConfig();
-    var shownPrice = cardDisplayPrice(p);
-    var defaultOpt = cardDefaultOption(p);
-    var unavailable = !!p.comingSoon || isSoldOutProduct(p);
-    var pointsBadgeHTML = renderPointsBadgeHTML(shownPrice, loyalty);
-    var dispatchHTML = getDispatchBadgeHTML(p);
-    var catLabel =
-      {
-        apparel: "Apparel",
-        salves: "Salves & Balms",
-        body: "Body & Skin",
-        soaks: "Soaks",
-        potions: "Potions & Spellwork",
-        ritual: "Ritual & Home",
-        "gift-cards": "Gift Cards"
-      }[p.category] || p.category;
-    var wished = isWished(p.id, defaultOpt ? defaultOpt.label : "");
-    /* Compare sits on the category line, in the card's body. It used to be
-       emitted inside .card-media with no slot there at all, so it landed
-       below the photo's overflow:hidden box: on every card, invisible and
-       untappable, and tabbing to it scrolled the photo out of its own frame
-       (2026-12 shop audit). styles.css hides it on a phone's two-column
-       card, where three products side by side do not fit a screen anyway. */
-    var compareHTML = "";
-    if (
-      p.id !== "yallternative-gift-card" &&
-      (productCompare ||
-        (typeof window !== "undefined" && typeof window.YL_PRODUCT_COMPARE === "function"))
-    ) {
-      var comparing = isInCompare(p.id);
-      compareHTML =
-        '<button class="card-compare-btn' +
-        (comparing ? " is-comparing" : "") +
-        '" type="button" data-id="' +
-        attrEsc(p.id) +
-        '" data-compare-id="' +
-        attrEsc(p.id) +
-        '" aria-pressed="' +
-        (comparing ? "true" : "false") +
-        '" aria-label="' +
-        (comparing ? "Comparing " + attrEsc(p.name) : "Compare " + attrEsc(p.name)) +
-        '">' +
-        '<svg class="yl-icon" width="14" height="14" ' +
-        _S.a +
-        '><path d="M18 20V10M12 20V4M6 20v-6"/></svg>' +
-        "<span>" +
-        (comparing ? "Comparing" : "Compare") +
-        "</span></button>";
-    }
-    /* The multi-buy deal, said once (it used to be a full-width bar in the
-       Add to Cart fill AND this sentence). Asked of the option the picker
-       opens on, so it is true of the price printed beside it. */
-    var vRule = unavailable
-      ? null
-      : getMatchingVolumeRule(p, defaultOpt ? defaultOpt.label : undefined);
-    var volumeNoteHTML = "";
-    if (vRule) {
-      var promoFormatted =
-        vRule.label || vRule.minQuantity + "+ for " + formatMoney(vRule.unitPrice) + " each";
-      volumeNoteHTML =
-        '<p class="volume-pricing-note" data-i18n-tpl="tpl.volumeNote" data-i18n-vars="' +
-        i18nVarsAttr({
-          base: formatMoney(shownPrice),
-          min: String(vRule.minQuantity),
-          price: formatMoney(vRule.unitPrice)
-        }) +
-        '">' +
-        formatMoney(shownPrice) +
-        " each · " +
-        attrEsc(promoFormatted) +
-        " (Mix &amp; Match)</p>";
-    }
-    return (
-      '<article class="card reveal' +
-      (unavailable ? " card-unavailable" : "") +
-      '" data-id="' +
-      attrEsc(p.id) +
-      '" data-category="' +
-      attrEsc(p.category) +
-      '">' +
-      '<div class="card-media">' +
-      cardGalleryHTML(p, { eager: !!opts.eager, highPriority: !!opts.highPriority }) +
-      cardFlagHTML(p) +
-      /* aria-label carries the product name in the middle, so it needs the
-         tpl mechanism (see translator.js's file header); syncWishButtons()
-         above keeps these two attributes in sync every time the button
-         toggles, product name and all. */
-      '<button class="wish-btn' +
-      (wished ? " active" : "") +
-      '" type="button" data-id="' +
-      attrEsc(p.id) +
-      '" aria-pressed="' +
-      (wished ? "true" : "false") +
-      '" data-i18n-tpl-aria-label="' +
-      (wished ? "tpl.removeFromSaved" : "tpl.saveForLater") +
-      '" data-i18n-vars="' +
-      i18nVarsAttr({ product: p.name }) +
-      '" aria-label="' +
-      (wished
-        ? "Remove " + attrEsc(p.name) + " from saved items"
-        : "Save " + attrEsc(p.name) + " for later") +
-      '">' +
-      wishHeartSVG +
-      "</button>" +
-      "</div>" +
-      '<div class="card-body">' +
-      '<div class="card-topline">' +
-      '<span class="card-cat">' +
-      attrEsc(catLabel) +
-      "</span>" +
-      compareHTML +
-      "</div>" +
-      /* The name links to the product's own page: every product has a real,
-         indexable page now and the card is how shoppers and crawlers reach
-         it. The photo above links to the same page (cardGalleryHTML); this
-         is the one of the two a keyboard and a screen reader meet. */
-      '<h3><a class="card-title-link" href="/products/' +
-      attrEsc(p.id) +
-      '.html">' +
-      attrEsc(p.name) +
-      "</a></h3>" +
-      (ratingHTML(p) || intensityBadgeHTML(p)
-        ? '<div class="card-rating-row">' + ratingHTML(p) + intensityBadgeHTML(p) + "</div>"
-        : "") +
-      '<p class="card-blurb">' +
-      attrEsc(p.blurb) +
-      "</p>" +
-      tagPillsHTML(p) +
-      ingredientsHTML(p) +
-      '<div class="card-foot">' +
-      (cardHasPicker(p) ? variantSelectHTML(p) : "") +
-      volumeNoteHTML +
-      (dispatchHTML || pointsBadgeHTML
-        ? '<div class="card-meta">' + dispatchHTML + pointsBadgeHTML + "</div>"
-        : "") +
-      '<div class="card-foot-row">' +
-      '<div class="card-price-block">' +
-      cardPriceHTML(p) +
-      stockBadgeHTML(p) +
-      "</div>" +
-      addToCartHTML(p, "", { notifyOnly: true }) +
-      "</div>" +
-      "</div>" +
-      "</div>" +
-      "</article>"
-    );
-  }
-
-  function renderCards(container, products, opts) {
-    opts = opts || {};
-    var eagerFirst = opts.eagerFirst !== false;
-    if (!products || !products.length) {
-      container.innerHTML =
-        /* --paper-dim is a TEXT colour, not a surface (see the palette at the
-           top of styles.css). Used as a background here it painted a light tan
-           panel, and the body copy below is --paper-muted, which resolves to
-           that same --paper-dim -- identical foreground and background, so the
-           "we couldn't find anything" message was invisible. Only ever visible
-           on a zero-result search, which is why it survived this long. */
-        '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
-        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' +
-        _S.b +
-        ' style="color: var(--whiskey);">' +
-        _S.search +
-        '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
-        '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
-        '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
-        '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
-        "</div>";
-      var resetBtn = container.querySelector("#resetFiltersBtn");
-      if (resetBtn) {
-        resetBtn.addEventListener("click", () => {
-          var searchInput = byId("shopSearch") || byId("shopSearch");
-          if (searchInput) {
-            searchInput.value = "";
-            searchInput.dispatchEvent(new Event("input"));
-          }
-          var allPill = qs('.filter-pill[data-filter="all"]');
-          if (allPill) {
-            allPill.click();
-          }
-          var allConcernPill = qs('.concern-pill[data-concern="all"]');
-          if (allConcernPill) {
-            allConcernPill.click();
-          }
-          var scentSelect = byId("scentSelect");
-          if (scentSelect) {
-            scentSelect.value = "all";
-            scentSelect.dispatchEvent(new Event("change"));
-          }
-        });
-      }
-      return;
-    }
-    container.innerHTML = products
-      .map((p, i) => {
-        return cardHTML(p, {
-          eager: eagerFirst && i < EAGER_CARD_COUNT,
-          highPriority: eagerFirst && i === 0
-        });
-      })
-      .join("");
-    wireReveal(container, eagerFirst);
-  }
-
-  function directStaticCards(container) {
-    if (!container || typeof container.querySelectorAll !== "function") return [];
-    return Array.from(container.querySelectorAll("article.card[data-id]")).filter((el) => {
-      return el.parentNode === container;
-    });
-  }
-
-  function canHydrateStaticCards(container, products) {
-    if (!products || !products.length) return false;
-    var cards = directStaticCards(container);
-    if (cards.length !== products.length) return false;
-    for (var i = 0; i < products.length; i++) {
-      if (cards[i].getAttribute("data-id") !== products[i].id) return false;
-    }
-    return true;
-  }
-
-  function hydrateStaticCards(container, products, opts) {
-    var eagerFirst = !opts || opts.eagerFirst !== false;
-    var cards = directStaticCards(container);
-    var loyalty = getLoyaltyConfig();
-    var compareIds = getCompareIds();
-    for (var i = 0; i < products.length; i++) {
-      var p = products[i];
-      var card = cards[i];
-      if (!card) continue;
-      var cBtn = compareIds.length && card.querySelector(".card-compare-btn");
-      if (cBtn) {
-        var cmp = compareIds.includes(p.id);
-        cBtn.classList.toggle("is-comparing", cmp);
-        cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
-        cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
-        var cSpan = cBtn.querySelector("span");
-        if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
-      }
-      var foot = card.querySelector(".card-foot");
-      if (foot) {
-        var metaHtml =
-          getDispatchBadgeHTML(p) + renderPointsBadgeHTML(cardDisplayPrice(p), loyalty);
-        var metaEl = foot.querySelector(".card-meta");
-        if (metaHtml) {
-          if (!metaEl) {
-            metaEl = document.createElement("div");
-            metaEl.className = "card-meta";
-            var footRow = foot.querySelector(".card-foot-row");
-            foot.insertBefore(metaEl, footRow || null);
-          }
-          metaEl.innerHTML = metaHtml;
-        } else if (metaEl && metaEl.parentNode) {
-          metaEl.parentNode.removeChild(metaEl);
-        }
-        if (p.stockByOption === true) {
-          var priceBlock = foot.querySelector(".card-price-block");
-          if (priceBlock) priceBlock.innerHTML = cardPriceHTML(p) + stockBadgeHTML(p);
-          var addBtn = foot.querySelector(".yl-add-item");
-          var defOpt = cardDefaultOption(p);
-          var cap = sizeStockLeft(p, defOpt ? defOpt.label : null);
-          if (addBtn && typeof cap === "number" && cap > 0) {
-            addBtn.setAttribute("data-item-max-quantity", String(cap));
-          }
-        }
-      }
-    }
-    syncWishButtons();
-    wireReveal(container, eagerFirst);
-  }
-
   /* ---------- Customer Reviews Engine (extracted to assets/js/reviews-engine.js) ---------- */
   document.addEventListener("click", function (e) {
     var btn =
@@ -4205,84 +3133,16 @@
     }
   });
 
-  var reviewsEngine = (function () {
-    var make = window.YL_REVIEWS_ENGINE;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./reviews-engine.js");
-    }
-    if (typeof make !== "function") return null;
-    return make({
-      byId: byId,
-      qs: qs,
-      qsa: qsa,
-      attrEsc: attrEsc,
-      rootAbsLink: rootAbsLink,
-      i18nVarsAttr: i18nVarsAttr,
-      setTpl: setTpl,
-      tr: tr,
-      wireReveal: wireReveal,
-      focusElementFallback: focusElementFallback,
-      MAX_REVIEW_PHOTOS: MAX_REVIEW_PHOTOS
-    });
-  })();
+  var reviewsEngine = bootMod("YL_REVIEWS_ENGINE", "./reviews-engine.js", getSharedDeps());
   if (reviewsEngine) reviewsEngine.initReviewsEngine();
 
   /* ---------- Milestone 6: Dedicated Order Status Page Controller ----------
      Extracted to assets/js/order-status.js (loaded only by orders.html). */
-  var orderStatus = (function () {
-    var make = window.YL_ORDER_STATUS;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./order-status.js");
-    }
-    if (typeof make !== "function") return null;
-    return make({
-      byId: byId,
-      attrEsc: attrEsc,
-      safeLinkUrl: safeLinkUrl,
-      formatMoney: formatMoney,
-      setTpl: setTpl,
-      siteFlagEnabled: siteFlagEnabled,
-      trapDialogTabFocus: trapDialogTabFocus
-    });
-  })();
+  var orderStatus = bootMod("YL_ORDER_STATUS", "./order-status.js", getSharedDeps());
   if (orderStatus) orderStatus.initOrderStatusPage();
 
   /* ---------- Events & workshops engine (extracted to assets/js/events-engine.js) ---------- */
-  var eventsEngine = (function () {
-    var make = typeof window !== "undefined" ? window.YL_EVENTS_ENGINE : null;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./events-engine.js");
-    }
-    if (typeof make !== "function") return null;
-    return make({
-      LIVE_INVENTORY_URL: LIVE_INVENTORY_URL,
-      LOW_STOCK_THRESHOLD: LOW_STOCK_THRESHOLD,
-      _S: _S,
-      attachSwipe: attachSwipe,
-      attrEsc: attrEsc,
-      byId: byId,
-      callFetchWithTimeoutJson: callFetchWithTimeoutJson,
-      classifyWorkshopTicket: classifyWorkshopTicket,
-      escapeRegExp: escapeRegExp,
-      eventDateLabelWithTime: eventDateLabelWithTime,
-      eventEndMs: eventEndMs,
-      eventIsOver: eventIsOver,
-      eventStartMs: eventStartMs,
-      getEasternOffsetForDate: getEasternOffsetForDate,
-      i18nVarsAttr: i18nVarsAttr,
-      labelEndClock: labelEndClock,
-      labelStartClock: labelStartClock,
-      liveStockEnabled: liveStockEnabled,
-      markReveal: markReveal,
-      resetFormTurnstile: resetFormTurnstile,
-      safeUrl: safeUrl,
-      siteFlagEnabled: siteFlagEnabled,
-      todayInEastern: todayInEastern,
-      tr: tr,
-      waitForFormTurnstile: waitForFormTurnstile,
-      wireReveal: wireReveal
-    });
-  })();
+  var eventsEngine = bootMod("YL_EVENTS_ENGINE", "./events-engine.js", getSharedDeps());
   if (eventsEngine) eventsEngine.initEventsPage();
   function markReveal(container) {
     wireReveal(container);
@@ -4315,76 +3175,39 @@
   var shopFilters = null;
   function getShopFilters() {
     if (shopFilters) return shopFilters;
-    var make = typeof window !== "undefined" ? window.YL_SHOP_FILTERS : null;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./shop-filters.js");
-    }
-    if (typeof make !== "function") return null;
     var sb = getShopBundles();
-    shopFilters = make({
-      EAGER_CARD_COUNT: EAGER_CARD_COUNT,
-      SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
-      _S: _S,
-      a11y: a11y,
-      attrEsc: attrEsc,
-      bundleBasePrice: sb ? sb.bundleBasePrice : undefined,
-      bundlesHTML: sb ? sb.bundlesHTML : undefined,
-      byId: byId,
-      canHydrateStaticCards: canHydrateStaticCards,
-      cardHTML: cardHTML,
-      compareAscii: compareAscii,
-      cssAttrEsc: cssAttrEsc,
-      damerauLevenshtein: damerauLevenshtein,
-      directStaticCards: directStaticCards,
-      ensureSearchIndexLoaded: ensureSearchIndexLoaded,
-      ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
-      ensureShopSearchEngineLoaded: ensureShopSearchEngineLoaded,
-      getShopSearchEngine: function () {
-        if (!shopSearchEngine && typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
-          ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
-        }
-        return shopSearchEngine;
-      },
-      ensureShopSearchUiLoaded: ensureShopSearchUiLoaded,
-      getShopSearchUi: function () {
-        return shopSearchUi;
-      },
-      hasGlobalSearch: function () {
-        return !!globalSearch;
-      },
-      ensureMedicalQueryRouterLoaded: ensureMedicalQueryRouterLoaded,
-      hasMedicalQueryRouter: function () {
-        return !!medicalQueryRouter;
-      },
-      filterBundlesList: sb ? sb.filterBundlesList : undefined,
-      getActiveVariantForWishBtn: getActiveVariantForWishBtn,
-      getCompareIds: getCompareIds,
-      getHdrBottom: function () {
-        return hdrBottom;
-      },
-      getProductMap: getProductMap,
-      getWishlist: getWishlist,
-      hydrateStaticCards: hydrateStaticCards,
-      isWished: isWished,
-      matchList: sb ? sb.matchList : undefined,
-      medicalQueryRoute: medicalQueryRoute,
-      normalizeSearchDiacritics: normalizeSearchDiacritics,
-      productMatchesPrice: sb ? sb.productMatchesPrice : undefined,
-      qs: qs,
-      qsa: qsa,
-      quizVibeShopConcern: quizVibeShopConcern,
-      renderBundles: sb ? sb.renderBundles : undefined,
-      renderCards: renderCards,
-      renderMedicalNote: renderMedicalNote,
-      replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
-      scheduleHeaderBottom: scheduleHeaderBottom,
-      setMedicalNoindex: setMedicalNoindex,
-      setTpl: setTpl,
-      sortProducts: sortProducts,
-      syncWishButtons: syncWishButtons,
-      watchHeaderBottom: watchHeaderBottom,
-      wireReveal: wireReveal
-    });
+    var pg = getProductCardGrid();
+    shopFilters = bootMod(
+      "YL_SHOP_FILTERS",
+      "./shop-filters.js",
+      getSharedDeps({
+        bundleBasePrice: sb ? sb.bundleBasePrice : undefined,
+        bundlesHTML: sb ? sb.bundlesHTML : undefined,
+        canHydrateStaticCards: pg ? pg.canHydrateStaticCards : undefined,
+        cardHTML: pg ? pg.cardHTML : undefined,
+        directStaticCards: pg ? pg.directStaticCards : undefined,
+        ensureShopSearchEngineLoaded: ensureShopSearchEngineLoaded,
+        getShopSearchEngine: function () {
+          if (!shopSearchEngine && typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
+            ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
+          }
+          return shopSearchEngine;
+        },
+        filterBundlesList: sb ? sb.filterBundlesList : undefined,
+        getShopSearchUi: function () {
+          return searchBootstrap ? searchBootstrap.getShopSearchUi() : null;
+        },
+        hasGlobalSearch: function () {
+          return !!(searchBootstrap && searchBootstrap.getGlobalSearch());
+        },
+        hydrateStaticCards: pg ? pg.hydrateStaticCards : undefined,
+        matchList: sb ? sb.matchList : undefined,
+        productMatchesPrice: sb ? sb.productMatchesPrice : undefined,
+        renderBundles: sb ? sb.renderBundles : undefined,
+        renderCards: pg ? pg.renderCards : undefined,
+        sortProducts: pg ? pg.sortProducts : undefined
+      })
+    );
     return shopFilters;
   }
 
@@ -4764,87 +3587,52 @@
   announcementBar();
   watchAnnouncementHeight(qs(".announcement-bar"));
 
-  /* ---------- Welcome 10% Off Floating Teaser Pill + Lazy Modal ---------- */
-  var welcomeModal = null;
-  var pendingWelcomeReqId = 0;
-  function openWelcomeModal(opener) {
-    if (welcomeModal) {
-      welcomeModal.open(opener);
-      return;
+  /* ---------- Welcome 10% Off Floating Teaser Pill + Lazy Modal (assets/js/welcome-pill.js) ---------- */
+  var welcomePill = null;
+  function ensureWelcomePillInstance(fn) {
+    if (!welcomePill && typeof fn === "function") {
+      welcomePill = fn(getSharedDeps());
     }
-    var reqId = ++pendingWelcomeReqId;
-    Promise.all([
-      loadLazyModule("welcome-modal", "YL_WELCOME_MODAL"),
-      loadLazyStylesheet("welcome-modal").catch(function () {})
-    ])
-      .then(function (res) {
-        var fn = res[0];
-        if (!welcomeModal && typeof fn === "function") {
-          welcomeModal = fn({
-            byId: byId,
-            submitNewsletterForm: submitNewsletterForm,
-            trapDialogTabFocus: trapDialogTabFocus,
-            isNewsletterSubscribed: isNewsletterSubscribed
-          });
-        }
-        if (welcomeModal && reqId === pendingWelcomeReqId) {
-          welcomeModal.open(opener);
-        }
-      })
-      .catch(function () {
-        if (reqId === pendingWelcomeReqId) lazyLoadFail("open the welcome offer");
-      });
+    return welcomePill;
   }
-
+  if (typeof window !== "undefined" && window.YL_WELCOME_PILL) {
+    ensureWelcomePillInstance(window.YL_WELCOME_PILL);
+  } else if (cjsReq) {
+    ensureWelcomePillInstance(cjsReq("./welcome-pill.js"));
+  }
+  function loadWelcomePill() {
+    if (welcomePill) return Promise.resolve(welcomePill);
+    return loadLazyModule("welcome-pill", "YL_WELCOME_PILL").then(ensureWelcomePillInstance);
+  }
   function initWelcomeOfferPill() {
-    var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    var welcomeOffer = siteCfg.welcomeOffer;
+    if (welcomePill) return welcomePill.initWelcomeOfferPill();
+    var welcomeOffer =
+      window.YL_CONTENT && window.YL_CONTENT.site && window.YL_CONTENT.site.welcomeOffer;
     if (!welcomeOffer || welcomeOffer.enabled !== true) return null;
     if (isWelcomePillSuppressedPath(window.location && window.location.pathname)) return null;
     if (isNewsletterSubscribed() || isWelcomePillDismissed()) return null;
-    var existing = byId("yl-welcome-pill");
-    if (existing) return existing;
-
-    var pillLabel =
-      typeof welcomeOffer.pillLabel === "string" && welcomeOffer.pillLabel.trim()
-        ? welcomeOffer.pillLabel.trim()
-        : "Get 10% Off";
-
-    var pill = document.createElement("div");
-    pill.id = "yl-welcome-pill";
-    pill.className = "yl-welcome-pill";
-    pill.setAttribute("role", "region");
-    pill.setAttribute("aria-label", "First-order discount offer");
-
-    var trigger = document.createElement("button");
-    trigger.type = "button";
-    trigger.className = "yl-welcome-pill-trigger";
-    trigger.setAttribute("data-welcome-trigger", "pill");
-    trigger.setAttribute("aria-haspopup", "dialog");
-    trigger.textContent = pillLabel;
-
-    var dismiss = document.createElement("button");
-    dismiss.type = "button";
-    dismiss.className = "yl-welcome-pill-dismiss";
-    dismiss.setAttribute("aria-label", "Dismiss 10% off teaser");
-    dismiss.innerHTML =
-      '<svg class="yl-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
-    dismiss.addEventListener("click", function (e) {
-      e.preventDefault();
-      dismissWelcomePill();
-    });
-
-    pill.appendChild(trigger);
-    pill.appendChild(dismiss);
-    if (document.body) document.body.appendChild(pill);
-    return pill;
+    var boot = function () {
+      loadWelcomePill()
+        .then(function (mod) {
+          if (mod) mod.initWelcomeOfferPill();
+        })
+        .catch(function () {});
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(boot);
+    else setTimeout(boot, 0);
+    return null;
   }
-
   document.addEventListener("click", function (e) {
     var trigger = e.target?.closest?.("[data-welcome-trigger]");
     if (!trigger) return;
     e.preventDefault();
-    openWelcomeModal(trigger);
+    loadWelcomePill()
+      .then(function (mod) {
+        if (mod) mod.openWelcomeModal(trigger);
+      })
+      .catch(function () {
+        lazyLoadFail("open the welcome offer");
+      });
   });
   initWelcomeOfferPill();
 
@@ -5221,265 +4009,20 @@
      assets/js/event-time-utils.js (loaded above as eventTimeUtils). */
 
   /* ---------- Market countdown ticker (extracted to assets/js/countdown-ticker.js) ---------- */
-  var countdownTicker = (function () {
-    var make = typeof window !== "undefined" ? window.YL_COUNTDOWN_TICKER : null;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./countdown-ticker.js");
-    }
-    if (typeof make !== "function") return null;
-    return make({
-      _S,
-      attrEsc,
-      byId,
-      eventEndMs,
-      eventStartMs,
-      rootAbsLink,
-      todayInEastern,
-      updateAnnouncementCrowding
-    });
-  })();
+  var countdownTicker = bootMod("YL_COUNTDOWN_TICKER", "./countdown-ticker.js", getSharedDeps());
   if (siteFlagEnabled("enableCountdownTicker") && countdownTicker) {
     countdownTicker.initCountdownTicker();
   }
 
-  /* ---------- R4: Apothecary Recommendation Quiz Controller ---------- */
+  /* ---------- R4: Apothecary Quiz bootstrap (shop.html only: assets/js/shop-quiz-bootstrap.js) ---------- */
+  var shopQuizBootstrap = bootMod(
+    "YL_SHOP_QUIZ_BOOTSTRAP",
+    "./shop-quiz-bootstrap.js",
+    getSharedDeps()
+  );
+  if (shopQuizBootstrap) shopQuizBootstrap.initApothecaryQuizLazy();
 
-  /**
-   * The radio-group name of one quiz question. MUST stay the same rule as
-   * quizParamName() in scripts/build-site-data.js, which names the inputs
-   * buildQuizFlowHtml() writes and this reads. Questions added in /admin
-   * carry neither `name` nor `id` (the CMS offers neither field), and while
-   * this side used "quiz-" + q.id the build named them "quiz-step<N>" -- so
-   * the scorer looked for `quiz-undefined`, found nothing, and silently
-   * scored the first answer whatever the shopper picked. The shipped
-   * questions all have a `name`, so their inputs are unchanged.
-   * @param {?Object} q A question from quiz.json.
-   * @param {number} idx Its position in quiz.questions (0-based).
-   * @return {string}
-   */
-  function quizParamName(q, idx) {
-    return (q && q.name) || "quiz-" + ((q && q.id) || "step" + (idx + 1));
-  }
-
-  var apothecaryQuiz = null;
-  var apothecaryQuizApi = null;
-
-  function ensureApothecaryQuiz(fn) {
-    if (!apothecaryQuiz && typeof fn === "function") {
-      apothecaryQuiz = fn(shopToolsDeps);
-    }
-    return apothecaryQuiz;
-  }
-
-  if (typeof window !== "undefined" && window.YL_APOTHECARY_QUIZ) {
-    ensureApothecaryQuiz(window.YL_APOTHECARY_QUIZ);
-  } else if (cjsReq) {
-    ensureApothecaryQuiz(cjsReq("./apothecary-quiz.js"));
-  }
-
-  function loadApothecaryQuiz() {
-    var modPromise = apothecaryQuiz
-      ? Promise.resolve(apothecaryQuiz)
-      : loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
-          return ensureApothecaryQuiz(fn);
-        });
-    return Promise.all([
-      modPromise,
-      loadLazyStylesheet("/assets/css/quiz.css"),
-      loadLazyStylesheet("lightbox").catch(function () {})
-    ]).then(function (results) {
-      return results[0];
-    });
-  }
-
-  function initApothecaryQuizLazy() {
-    if (!siteFlagEnabled("enableApothecaryQuiz")) return;
-    if (!byId("apothecary-quiz-section")) return;
-    if (apothecaryQuiz) {
-      apothecaryQuizApi = apothecaryQuiz.initApothecaryQuiz() || {};
-      return;
-    }
-    var pendingOpen = null;
-    var openBtn = byId("open-apothecary-quiz-btn");
-    var entryLink = byId("shop-quiz-entry-link");
-
-    var activateQuiz = function (openOpts) {
-      if (openOpts) pendingOpen = openOpts;
-      loadApothecaryQuiz()
-        .then(function (mod) {
-          if (!mod) return;
-          if (!apothecaryQuizApi) {
-            apothecaryQuizApi = mod.initApothecaryQuiz() || {};
-          }
-          var req = pendingOpen;
-          pendingOpen = null;
-          if (req) {
-            if (typeof apothecaryQuizApi.openQuizModal === "function") {
-              apothecaryQuizApi.openQuizModal(req.opener);
-            }
-            if (req.closeFilterSheet) {
-              var fs = byId("shopFilterSheet");
-              if (fs && fs.open && typeof fs.close === "function") fs.close();
-            }
-          }
-        })
-        .catch(function () {
-          var failedReq = pendingOpen;
-          pendingOpen = null;
-          notifyLazyLoadError(
-            "Couldn't load the Apothecary Quiz right now. Please check your connection and try again."
-          );
-          if (failedReq && failedReq.scrollOnFail) {
-            var fsFail = byId("shopFilterSheet");
-            if (fsFail && fsFail.open && typeof fsFail.close === "function") fsFail.close();
-            var quizSec = byId("apothecary-quiz-section");
-            if (quizSec && typeof quizSec.scrollIntoView === "function") {
-              quizSec.scrollIntoView({ behavior: "smooth", block: "start" });
-            }
-          }
-        });
-    };
-
-    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-      document.addEventListener("keydown", function (e) {
-        if (e.key === "Escape" && pendingOpen) pendingOpen = null;
-      });
-    }
-
-    if (openBtn) {
-      openBtn.addEventListener("click", function () {
-        if (apothecaryQuizApi) return;
-        activateQuiz({ opener: document.activeElement || openBtn });
-      });
-    }
-    if (entryLink) {
-      entryLink.addEventListener("click", function (e) {
-        if (apothecaryQuizApi) return;
-        if (e && typeof e.preventDefault === "function") e.preventDefault();
-        var fs = byId("shopFilterSheet");
-        var opener = (fs && fs._ylOpener) || byId("shopFilterOpenBtn");
-        activateQuiz({ opener: opener, closeFilterSheet: true, scrollOnFail: true });
-      });
-    }
-
-    var isQuizHash = function () {
-      var h = String(
-        (typeof window !== "undefined" && window.location && window.location.hash) || ""
-      ).toLowerCase();
-      return h === "#quiz";
-    };
-    var hasQuizQuery = /(?:^|[?&])quiz=/.test(
-      String((typeof window !== "undefined" && window.location && window.location.search) || "")
-    );
-    if (hasQuizQuery) {
-      activateQuiz(null);
-    } else if (isQuizHash()) {
-      activateQuiz({ opener: openBtn || null });
-    }
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("hashchange", function () {
-        if (!isQuizHash()) return;
-        if (apothecaryQuizApi) {
-          if (typeof apothecaryQuizApi.openQuizModal === "function") {
-            apothecaryQuizApi.openQuizModal(openBtn || null);
-          }
-        } else {
-          activateQuiz({ opener: openBtn || null });
-        }
-      });
-    }
-  }
-  initApothecaryQuizLazy();
-  /* ==================== GLOBAL SEARCH SUITE (lazy-loaded assets/js/global-search.js) ==================== */
-
-  function ensureSearchIndexLoaded() {
-    var hasIdx = typeof window !== "undefined" && !!window.YL_SEARCH_INDEX;
-    var hasEvents = typeof window !== "undefined" && !!window.YL_EVENTS;
-    var hasPastEvents = typeof window !== "undefined" && !!window.YL_EVENTS_PAST;
-    if (hasIdx && hasEvents && hasPastEvents && medicalQueryRouter) {
-      if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
-      return Promise.resolve(window.YL_SEARCH_INDEX);
-    }
-    if (typeof document === "undefined" || typeof document.createElement !== "function") {
-      return Promise.resolve(getSearchIndex());
-    }
-    if (searchIndexLoadPromise) return searchIndexLoadPromise;
-    var loadSearchDataScript = function (replaceExisting) {
-      return new Promise(function (resolve) {
-        var existing =
-          typeof document.querySelector === "function" ? qs('script[src*="search-data.js"]') : null;
-        if (replaceExisting && existing && existing.parentNode) {
-          existing.parentNode.removeChild(existing);
-          existing = null;
-        }
-        var finish = function () {
-          resolve(
-            typeof window !== "undefined" && window.YL_SEARCH_INDEX
-              ? window.YL_SEARCH_INDEX
-              : getSearchIndex()
-          );
-        };
-        if (existing) {
-          existing.addEventListener("load", finish, { once: true });
-          existing.addEventListener("error", finish, { once: true });
-          return;
-        }
-        var s = document.createElement("script");
-        s.src = "/assets/js/search-data.js?v=2.0";
-        s.async = true;
-        s.addEventListener("load", finish, { once: true });
-        s.addEventListener(
-          "error",
-          function () {
-            resolve(getSearchIndex());
-          },
-          { once: true }
-        );
-        (document.head || document.body || document.documentElement).appendChild(s);
-      });
-    };
-    var idxPromise =
-      hasIdx && hasEvents && hasPastEvents
-        ? Promise.resolve(window.YL_SEARCH_INDEX)
-        : hasEvents && hasPastEvents
-          ? loadSearchDataScript(false)
-          : (hasEvents
-              ? Promise.resolve(window.YL_EVENTS)
-              : loadLazyModule("events-data", "YL_EVENTS", { script: 1 }).catch(function () {
-                  return null;
-                })
-            )
-              .then(function () {
-                if (typeof window === "undefined" || !window.YL_EVENTS || window.YL_EVENTS_PAST) {
-                  return null;
-                }
-                return loadLazyModule("events-past-data", "YL_EVENTS_PAST", { script: 1 }).catch(
-                  function () {
-                    return null;
-                  }
-                );
-              })
-              .then(function () {
-                var gotNewEvents =
-                  typeof window !== "undefined" &&
-                  ((!hasEvents && !!window.YL_EVENTS) ||
-                    (!hasPastEvents && !!window.YL_EVENTS_PAST));
-                var reload = hasIdx && gotNewEvents;
-                return hasIdx && !reload ? window.YL_SEARCH_INDEX : loadSearchDataScript(reload);
-              });
-    var medPromise = ensureMedicalQueryRouterLoaded().catch(function () {
-      return null;
-    });
-    searchIndexLoadPromise = Promise.all([idxPromise, medPromise]).then(function (res) {
-      searchIndexLoadPromise = null;
-      if (typeof window !== "undefined" && window.YL_SEARCH_INDEX && globalSearch) {
-        globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
-      }
-      return res[0];
-    });
-    return searchIndexLoadPromise;
-  }
-
+  /* ==================== GLOBAL SEARCH SUITE (lazy-loaded assets/js/global-search-bootstrap.js) ==================== */
   function ensureProductDetailsLoaded() {
     if (typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) {
       return Promise.resolve(window.YL_PRODUCT_DETAILS);
@@ -5524,75 +4067,40 @@
     return productDetailsLoadPromise;
   }
 
-  function ensureGlobalSearchInstance(fn) {
-    if (!globalSearch && typeof fn === "function") {
-      globalSearch = fn({
-        byId: byId,
-        qs: qs,
-        qsa: qsa,
-        attrEsc: attrEsc,
-        i18nVarsAttr: i18nVarsAttr,
-        formatMoney: formatMoney,
-        tr: tr,
-        safeLinkUrl: safeLinkUrl,
-        rootAbsImage: rootAbsImage,
-        rootAbsLink: rootAbsLink,
-        todayInEastern: todayInEastern,
-        _S: _S,
-        normalizeSearchDiacritics: normalizeSearchDiacritics,
-        ensureSearchIndexLoaded: ensureSearchIndexLoaded,
-        isSearchIndexLoading: function () {
-          return !!searchIndexLoadPromise;
-        },
-        getProductMap: getProductMap,
-        bundlePriceFor: bundlePriceFor,
-        bundleMembersAvailable: bundleMembersAvailable,
-        bundleVariantMembers: bundleVariantMembers,
-        pricePrefixFrom: pricePrefixFrom,
-        priceFromHTML: priceFromHTML,
-        medicalQueryTerms: medicalQueryTerms,
-        medicalQueryRoute: medicalQueryRoute,
-        renderMedicalNote: renderMedicalNote,
-        setMedicalNoindex: setMedicalNoindex,
-        hasMedicalQueryRouter: function () {
-          return !!medicalQueryRouter;
-        },
-        stockListeners: stockListeners,
-        closeWishDrawer: closeWishDrawer,
-        trapDialogTabFocus: trapDialogTabFocus
-      });
-      if (globalSearch && globalSearch.SPANISH_SEARCH_ALIASES) {
-        Object.assign(SPANISH_SEARCH_ALIASES, globalSearch.SPANISH_SEARCH_ALIASES);
-      }
+  var searchBootstrap = null;
+  function ensureSearchBootstrapInstance(fn) {
+    if (!searchBootstrap && typeof fn === "function") {
+      searchBootstrap = fn(getSharedDeps());
     }
-    return globalSearch;
+    return searchBootstrap;
   }
-  if (typeof window !== "undefined" && window.YL_GLOBAL_SEARCH) {
-    ensureGlobalSearchInstance(window.YL_GLOBAL_SEARCH);
+  if (typeof window !== "undefined" && window.YL_GLOBAL_SEARCH_BOOTSTRAP) {
+    ensureSearchBootstrapInstance(window.YL_GLOBAL_SEARCH_BOOTSTRAP);
   } else if (cjsReq) {
-    ensureGlobalSearchInstance(cjsReq("./global-search.js"));
+    ensureSearchBootstrapInstance(cjsReq("./global-search-bootstrap.js"));
   }
-  function ensureGlobalSearchLoaded() {
-    if (globalSearch) return Promise.resolve(globalSearch);
-    return Promise.all([
-      loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
-      loadLazyStylesheet("global-search")
-    ]).then(function (res) {
-      return ensureGlobalSearchInstance(res[0]);
+  function ensureSearchBootstrapLoaded() {
+    if (searchBootstrap) return Promise.resolve(searchBootstrap);
+    return loadLazyModule("global-search-bootstrap", "YL_GLOBAL_SEARCH_BOOTSTRAP").then(
+      ensureSearchBootstrapInstance
+    );
+  }
+  function ensureSearchIndexLoaded() {
+    if (searchBootstrap) return searchBootstrap.ensureSearchIndexLoaded();
+    return ensureSearchBootstrapLoaded().then(function (b) {
+      return b ? b.ensureSearchIndexLoaded() : getSearchIndex();
     });
   }
-
-  var shopSearchUi = null;
+  function ensureGlobalSearchLoaded() {
+    if (searchBootstrap) return searchBootstrap.ensureGlobalSearchLoaded();
+    return ensureSearchBootstrapLoaded().then(function (b) {
+      return b ? b.ensureGlobalSearchLoaded() : null;
+    });
+  }
   function ensureShopSearchUiLoaded() {
-    if (shopSearchUi) return Promise.resolve(shopSearchUi);
-    return Promise.all([
-      ensureGlobalSearchLoaded(),
-      loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
-    ]).then(function (res) {
-      if (!shopSearchUi && typeof res[1] === "function") {
-        shopSearchUi = res[1]({ gs: res[0], _S: _S, byId: byId, attrEsc: attrEsc });
-      }
-      return shopSearchUi;
+    if (searchBootstrap) return searchBootstrap.ensureShopSearchUiLoaded();
+    return ensureSearchBootstrapLoaded().then(function (b) {
+      return b ? b.ensureShopSearchUiLoaded() : null;
     });
   }
 
@@ -5622,14 +4130,14 @@
   }
 
   function replaceSpanishSearchPhrases(tokens) {
-    if (globalSearch) return globalSearch.replaceSpanishSearchPhrases(tokens);
+    if (searchBootstrap) return searchBootstrap.replaceSpanishSearchPhrases(tokens);
     return { tokens: Array.isArray(tokens) ? tokens.slice() : [], changed: false };
   }
   function damerauLevenshtein(a, b, maxDist) {
-    return globalSearch ? globalSearch.damerauLevenshtein(a, b, maxDist) : (maxDist || 0) + 1;
+    return searchBootstrap ? searchBootstrap.damerauLevenshtein(a, b, maxDist) : (maxDist || 0) + 1;
   }
   function getSearchIndex() {
-    if (globalSearch) return globalSearch.getSearchIndex();
+    if (searchBootstrap) return searchBootstrap.getSearchIndex();
     return {
       version: "fallback",
       products: (typeof window !== "undefined" && window.PRODUCTS) || [],
@@ -5640,76 +4148,73 @@
     };
   }
   function initGlobalSearchModal() {
-    if (!globalSearch) return;
-    globalSearchModalReady = true;
-    globalSearch.initGlobalSearchModal();
+    if (searchBootstrap) searchBootstrap.initGlobalSearchModal();
   }
 
-  /* Lightweight search trigger stub: listens for clicks and Cmd+K / Ctrl+K
-     before global-search.js has loaded, fetches global-search.js and
-     search-data.js in parallel, then hands off all subsequent events to
-     global-search.js's modal controller. */
+  /* Minimal delegated trigger hook: loads global-search-bootstrap.js on first
+     click, focus, Cmd+K/Ctrl+K, or `/` shortcut. */
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    var pendingSearchAction = null;
-    var triggerLazySearch = function (action) {
-      pendingSearchAction = action;
+    var pendingSearchReq = null;
+    var dispatchSearch = function (action) {
       if (action && action.open) {
         var m = byId("global-search-modal");
         if (m && window.YL_UTILS && typeof window.YL_UTILS.hydrateDialog === "function") {
           window.YL_UTILS.hydrateDialog(m);
         }
       }
-      ensureSearchIndexLoaded();
-      ensureGlobalSearchLoaded()
-        .then(function (mod) {
-          if (!mod) return;
-          if (!globalSearchModalReady) {
-            globalSearchModalReady = true;
-            mod.initGlobalSearchModal();
-          }
-          var act = pendingSearchAction;
-          pendingSearchAction = null;
-          if (act && act.open) {
-            mod.openModal(act.query, act.focusEl, act.recordChip);
-          }
+      if (searchBootstrap) {
+        pendingSearchReq = null;
+        searchBootstrap.triggerLazySearch(action);
+        return;
+      }
+      pendingSearchReq = action;
+      ensureSearchBootstrapLoaded()
+        .then(function (b) {
+          var act = pendingSearchReq;
+          pendingSearchReq = null;
+          if (b && act) b.triggerLazySearch(act);
         })
         .catch(function () {
-          pendingSearchAction = null;
+          pendingSearchReq = null;
           lazyLoadFail("load search");
         });
     };
+    var searchNotReady = function () {
+      return !(searchBootstrap && searchBootstrap.isModalReady()) && !!byId("global-search-modal");
+    };
 
     document.addEventListener("click", function (e) {
-      if (globalSearchModalReady || !e.target || typeof e.target.closest !== "function") return;
-      if (!byId("global-search-modal")) return;
+      if (!searchNotReady() || !e.target?.closest) return;
       var trigger = e.target.closest("#globalSearchTrigger, [data-action='open-global-search']");
       if (trigger) {
         e.preventDefault();
-        triggerLazySearch({
-          open: true,
-          query: undefined,
-          focusEl: document.activeElement,
-          recordChip: false
-        });
+        dispatchSearch({ open: true, focusEl: document.activeElement, recordChip: false });
         return;
       }
       var chip = e.target.closest(".search-chip");
       if (chip && !chip.closest("[data-shop-search-scope]")) {
         e.preventDefault();
-        var query = chip.getAttribute("data-search-query") || chip.textContent.trim();
-        triggerLazySearch({
+        dispatchSearch({
           open: true,
-          query: query,
+          query: chip.getAttribute("data-search-query") || chip.textContent.trim(),
           focusEl: document.activeElement,
           recordChip: true
         });
       }
     });
 
+    document.addEventListener("focusin", function (e) {
+      if (!searchNotReady() || !e.target?.closest) return;
+      if (e.target.closest("#globalSearchTrigger, [data-action='open-global-search']")) {
+        ensureSearchBootstrapLoaded().catch(function () {});
+      }
+    });
+
     document.addEventListener("keydown", function (e) {
-      if (globalSearchModalReady || !byId("global-search-modal")) return;
-      if (e.key === "Escape" && pendingSearchAction) {
-        pendingSearchAction = null;
+      if (!searchNotReady()) return;
+      if (e.key === "Escape") {
+        pendingSearchReq = null;
+        if (searchBootstrap) searchBootstrap.cancelPending();
         return;
       }
       var isMac =
@@ -5717,17 +4222,10 @@
       var isCmdK = (isMac ? e.metaKey : e.ctrlKey) && (e.key === "k" || e.key === "K");
       if (isCmdK) {
         e.preventDefault();
-        var wantOpen = pendingSearchAction ? !pendingSearchAction.open : true;
-        var focusEl =
-          pendingSearchAction && pendingSearchAction.focusEl
-            ? pendingSearchAction.focusEl
-            : document.activeElement;
-        triggerLazySearch({
-          open: wantOpen,
-          query: undefined,
-          focusEl: focusEl,
-          recordChip: false
-        });
+        var cur = pendingSearchReq || (searchBootstrap && searchBootstrap.getPending());
+        var wantOpen = cur ? !cur.open : true;
+        var focusEl = (cur && cur.focusEl) || document.activeElement;
+        dispatchSearch({ open: wantOpen, focusEl: focusEl, recordChip: false });
       }
     });
   }
@@ -5736,29 +4234,7 @@
   var browsingExtras = null;
   function ensureBrowsingExtras(fn) {
     if (!browsingExtras && typeof fn === "function") {
-      browsingExtras = fn({
-        byId: byId,
-        qs: qs,
-        attrEsc: attrEsc,
-        formatMoney: formatMoney,
-        getProductMap: getProductMap,
-        safeImageSrc: safeImageSrc,
-        rootAbsImage: rootAbsImage,
-        cardFlagHTML: cardFlagHTML,
-        cardPriceHTML: cardPriceHTML,
-        stockBadgeHTML: stockBadgeHTML,
-        variantSelectHTML: variantSelectHTML,
-        addToCartHTML: addToCartHTML,
-        cardHasPicker: cardHasPicker,
-        isSoldOutProduct: isSoldOutProduct,
-        i18nTr: i18nTr,
-        ensureCss: ensureCss,
-        onLang: function (cb) {
-          if (typeof document !== "undefined") {
-            document.addEventListener("yl-language-changed", cb);
-          }
-        }
-      });
+      browsingExtras = fn(getSharedDeps());
     }
     return browsingExtras;
   }
@@ -5899,34 +4375,16 @@
   }
 
   /* ---------- Product Comparison Tray & Modal (extracted to assets/js/product-compare.js) ---------- */
-  var productCompare = (function () {
-    var make = typeof window !== "undefined" ? window.YL_PRODUCT_COMPARE : null;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./product-compare.js");
-    }
-    if (typeof make !== "function") return null;
-    return make({
-      qsa: qsa,
-      attrEsc: attrEsc,
-      i18nTplAttr: i18nTplAttr,
-      i18nTr: i18nTr,
-      variantAttrs: variantAttrs,
-      sizeStockLeft: sizeStockLeft,
-      onLang: function (fn) {
-        document.addEventListener("yl-language-changed", fn);
-      },
-      rootAbsLink: rootAbsLink,
-      rootAbsImage: rootAbsImage,
-      getProductMap: getProductMap,
-      priceHTML: priceHTML,
-      cardPriceHTML: cardPriceHTML,
-      unitPrice: unitPriceHTML,
-      a11y: a11y,
-      focusElementFallback: focusElementFallback,
-      ensureCss: ensureCss,
-      ensureProductDetailsLoaded: ensureProductDetailsLoaded
-    });
-  })();
+  var productCompare = bootMod(
+    "YL_PRODUCT_COMPARE",
+    "./product-compare.js",
+    getSharedDeps({
+      unitPrice: function (p, v) {
+        var pg = getProductCardGrid();
+        return pg ? pg.unitPriceHTML(p, v) : "";
+      }
+    })
+  );
   function getCompareIds() {
     return productCompare ? productCompare.getCompareIds() : [];
   }
@@ -5968,50 +4426,7 @@
   }
 
   /* ---------- Product Detail Page runtime (extracted to assets/js/pdp-engine.js) ---------- */
-  var pdpEngine = (function () {
-    var make = typeof window !== "undefined" ? window.YL_PDP_ENGINE : null;
-    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
-      make = require("./pdp-engine.js");
-    }
-    if (typeof make !== "function") return null;
-    return make({
-      LOW_STOCK_THRESHOLD: LOW_STOCK_THRESHOLD,
-      _S: _S,
-      addToCartHTML: addToCartHTML,
-      attachSwipe: attachSwipe,
-      attrEsc: attrEsc,
-      bundleMembersAvailable: bundleMembersAvailable,
-      bundlePriceFor: bundlePriceFor,
-      bundleVariantMembers: bundleVariantMembers,
-      byId: byId,
-      fetchLiveInventory: fetchLiveInventory,
-      formatMoney: formatMoney,
-      getDispatchBadgeHTML: getDispatchBadgeHTML,
-      getHdrBottom: function () {
-        return hdrBottom;
-      },
-      getLoyaltyConfig: getLoyaltyConfig,
-      getProductMap: getProductMap,
-      i18nTr: i18nTr,
-      isVariantElSoldOut: isVariantElSoldOut,
-      loadScentAlts: loadScentAlts,
-      lowStockBadgeHTML: lowStockBadgeHTML,
-      loyaltyPointsForPrice: loyaltyPointsForPrice,
-      markOptionSoldOut: markOptionSoldOut,
-      pictureHTML: pictureHTML,
-      qs: qs,
-      qsa: qsa,
-      rootAbsImage: rootAbsImage,
-      safeImageSrc: safeImageSrc,
-      setTpl: setTpl,
-      sizeStockLeft: sizeStockLeft,
-      stockListeners: stockListeners,
-      syncWishButtons: syncWishButtons,
-      tr: tr,
-      trapDialogTabFocus: trapDialogTabFocus,
-      watchHeaderBottom: watchHeaderBottom
-    });
-  })();
+  var pdpEngine = bootMod("YL_PDP_ENGINE", "./pdp-engine.js", getSharedDeps());
   if (pdpEngine) {
     pdpEngine.initPdpPage();
     pdpEngine.initPdpLiveStock();
@@ -6065,13 +4480,6 @@
      late, so a page that loads these some other way still recovers. */
   (function () {
     if (typeof document === "undefined") return;
-    if (!window.YL_LOCALES && !qs('script[src*="locales-data.js"]')) {
-      var sLoc = document.createElement("script");
-      sLoc.src = "/assets/js/locales-data.js?v=2.0";
-      sLoc.async = false;
-      sLoc.defer = true;
-      document.body.appendChild(sLoc);
-    }
     if (!qs('script[src*="/locales/en.js"]')) {
       var sEn = document.createElement("script");
       sEn.src = "/assets/js/locales/en.js?v=2.0";
@@ -6195,6 +4603,8 @@
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     var sfExport = getShopFilters();
+    var pgExport = getProductCardGrid();
+    var gsExport = searchBootstrap ? searchBootstrap.getGlobalSearch() : null;
     module.exports = {
       formatPostDate: journalEngine.formatPostDate,
       bundlePriceFor,
@@ -6203,10 +4613,10 @@
       saveWishlist: saveWishlist,
       attrEsc: attrEsc,
       cssAttrEsc: cssAttrEsc,
-      syncVariantSelection: syncVariantSelection,
+      syncVariantSelection: pgExport.syncVariantSelection,
       quizVibeShopConcern: quizVibeShopConcern,
-      quizParamName: quizParamName,
-      rankQuizItems: apothecaryQuiz.rankQuizItems,
+      quizParamName: shopQuizBootstrap.quizParamName,
+      rankQuizItems: shopQuizBootstrap.rankQuizItems,
       formatMoney: formatMoney,
       safeUrl: safeUrl,
       paintIsStale: paintIsStale,
@@ -6221,17 +4631,17 @@
       cardFlagHTML: cardFlagHTML,
       cardDisplayPrice: cardDisplayPrice,
       cardPriceHTML: cardPriceHTML,
-      cardGalleryHTML: cardGalleryHTML,
-      cardHTML: cardHTML,
-      sortProducts: sortProducts,
+      cardGalleryHTML: pgExport.cardGalleryHTML,
+      cardHTML: pgExport.cardHTML,
+      sortProducts: pgExport.sortProducts,
       lowStockBadgeHTML: lowStockBadgeHTML,
       applyLiveInventory: applyLiveInventory,
       tellStockChanged: tellStockChanged,
       LIVE_INVENTORY_URL: LIVE_INVENTORY_URL,
-      getMatchingVolumeRule: getMatchingVolumeRule,
+      getMatchingVolumeRule: pgExport.getMatchingVolumeRule,
       priceHTML: priceHTML,
       applyTheme: applyTheme,
-      pickFeatured: pickFeatured,
+      pickFeatured: pgExport.pickFeatured,
       pickNextEvent: countdownTicker.pickNextEvent,
       eventEndMs: eventEndMs,
       labelStartClock: labelStartClock,
@@ -6295,7 +4705,7 @@
       filterReviews: reviewsEngine.filterReviews,
       renderReviewCardHtml: reviewsEngine.renderReviewCardHtml,
       reviewDistributionHTML: reviewsEngine.reviewDistributionHTML,
-      ratingHTML: ratingHTML,
+      ratingHTML: pgExport.ratingHTML,
       initOrderStatusPage: orderStatus.initOrderStatusPage,
       orderStatusFallbackHTML: orderStatus.orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT: orderStatus.ORDER_STATUS_ENDPOINT,
@@ -6311,15 +4721,15 @@
       orderStatusLookupRequest: orderStatus.orderStatusLookupRequest,
       runOrderStatusLookup: orderStatus.runOrderStatusLookup,
       siteFlagEnabled: siteFlagEnabled,
-      searchGlobal: globalSearch ? globalSearch.searchGlobal : null,
+      searchGlobal: gsExport ? gsExport.searchGlobal : null,
       medicalQueryRoute: medicalQueryRoute,
       medicalNoteHtml: medicalNoteHtml,
       MEDICAL_NOTE_LEDE: medicalQueryRouter ? medicalQueryRouter.MEDICAL_NOTE_LEDE : "",
-      tokenizeQuery: globalSearch ? globalSearch.tokenizeQuery : null,
+      tokenizeQuery: gsExport ? gsExport.tokenizeQuery : null,
       normalizeSearchDiacritics: normalizeSearchDiacritics,
       damerauLevenshtein: damerauLevenshtein,
-      SPANISH_SEARCH_ALIASES: globalSearch ? globalSearch.SPANISH_SEARCH_ALIASES : {},
-      SPANISH_SEARCH_PHRASES: globalSearch ? globalSearch.SPANISH_SEARCH_PHRASES : {},
+      SPANISH_SEARCH_ALIASES: gsExport ? gsExport.SPANISH_SEARCH_ALIASES : {},
+      SPANISH_SEARCH_PHRASES: gsExport ? gsExport.SPANISH_SEARCH_PHRASES : {},
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       ensureCss: ensureCss,
@@ -6327,10 +4737,10 @@
       openGiftModal: (opener, targetModal) =>
         cjsReq("./gift-card.js").openGiftModal(opener, targetModal, loadLazyStylesheet),
       ensureWebMcpLoaded: ensureWebMcpLoaded,
-      getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
-      recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,
-      clearRecentSearches: globalSearch ? globalSearch.clearRecentSearches : null,
-      expandTokensWithSynonyms: globalSearch ? globalSearch.expandTokensWithSynonyms : null,
+      getRecentSearches: gsExport ? gsExport.getRecentSearches : null,
+      recordRecentSearch: gsExport ? gsExport.recordRecentSearch : null,
+      clearRecentSearches: gsExport ? gsExport.clearRecentSearches : null,
+      expandTokensWithSynonyms: gsExport ? gsExport.expandTokensWithSynonyms : null,
       getSearchIndex: getSearchIndex,
       matchVariantOption: pdpEngine.matchVariantOption,
       syncPdpVariantUrl: pdpEngine.syncPdpVariantUrl,
@@ -6344,13 +4754,13 @@
       toggleCompareId: productCompare ? productCompare.toggleCompareId : null,
       clearCompareIds: productCompare ? productCompare.clearCompareIds : null,
       renderCompareTableHtml: productCompare ? productCompare.renderCompareTableHtml : null,
-      formatVariantChipLabel: globalSearch ? globalSearch.formatVariantChipLabel : null,
-      renderVariantChipsHtml: globalSearch ? globalSearch.renderVariantChipsHtml : null,
-      renderNoResultsHtml: globalSearch ? globalSearch.renderNoResultsHtml : null,
-      getSearchChips: globalSearch ? globalSearch.getSearchChips : null,
-      renderSearchChipsHtml: globalSearch ? globalSearch.renderSearchChipsHtml : null,
-      SEARCH_CHIP_ICONS: globalSearch ? globalSearch.SEARCH_CHIP_ICONS : {},
-      DEFAULT_SEARCH_CHIPS: globalSearch ? globalSearch.DEFAULT_SEARCH_CHIPS : [],
+      formatVariantChipLabel: gsExport ? gsExport.formatVariantChipLabel : null,
+      renderVariantChipsHtml: gsExport ? gsExport.renderVariantChipsHtml : null,
+      renderNoResultsHtml: gsExport ? gsExport.renderNoResultsHtml : null,
+      getSearchChips: gsExport ? gsExport.getSearchChips : null,
+      renderSearchChipsHtml: gsExport ? gsExport.renderSearchChipsHtml : null,
+      SEARCH_CHIP_ICONS: gsExport ? gsExport.SEARCH_CHIP_ICONS : {},
+      DEFAULT_SEARCH_CHIPS: gsExport ? gsExport.DEFAULT_SEARCH_CHIPS : [],
       initGlobalSearchModal: initGlobalSearchModal,
       initHoverPrefetch: initHoverPrefetch,
       getRecentlyViewed: getRecentlyViewed,
@@ -6369,7 +4779,7 @@
       instagramPermalink: instagramPermalink,
       shouldFetchLiveSocialFeed: ugcFeed.shouldFetchLiveSocialFeed,
       renderUgcFeed: ugcFeed.renderUgcFeed,
-      initApothecaryQuiz: apothecaryQuiz.initApothecaryQuiz,
+      initApothecaryQuiz: shopQuizBootstrap.initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
       setupPastEventsRotation: eventsEngine.setupPastEventsRotation,
@@ -6379,8 +4789,8 @@
       mergeReviewPhotos: reviewForm.mergeReviewPhotos,
       buildReviewFormData: reviewForm.buildReviewFormData,
       renderReviewPhotosHtml: reviewsEngine.renderReviewPhotosHtml,
-      pickNotFoundPopular: pickNotFoundPopular,
-      renderNotFoundPopular: renderNotFoundPopular,
+      pickNotFoundPopular: pgExport.pickNotFoundPopular,
+      renderNotFoundPopular: pgExport.renderNotFoundPopular,
       _resetState: function () {
         wishCache = null;
         wishSet = null;
@@ -6389,7 +4799,7 @@
         ensureCssLoads = Object.create(null);
         lazyCssLoads = {};
         utils?.resetProductMapCache?.();
-        if (globalSearch && globalSearch._reset) globalSearch._reset();
+        if (searchBootstrap && searchBootstrap._reset) searchBootstrap._reset();
         if (browsingExtras && browsingExtras._reset) browsingExtras._reset();
         if (eventsEngine && eventsEngine._resetState) eventsEngine._resetState();
       }

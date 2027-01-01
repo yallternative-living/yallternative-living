@@ -29,7 +29,15 @@
       ? require("./storefront-utils.js")
       : {});
   var money = utils.money;
-  var pickupLabelFor = utils.pickupLabelFor;
+  var pickupLabelFor = (evt) =>
+    evt
+      ? (evt.name || "Pop-up Market") +
+        " \u2014 " +
+        (evt.dateLabel || "") +
+        " (" +
+        (evt.location || "Landrum, SC") +
+        ")"
+      : "";
   var safeLinkUrl = utils.safeLinkUrl;
   var tr = utils.tr;
 

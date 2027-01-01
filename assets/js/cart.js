@@ -16,11 +16,9 @@
     rootAbsImage: rootRelativeImage,
     DEFAULT_VOLUME_PRICING,
     getVolumePricingRules,
-    normalizeGiftCardCode,
     money,
     bundleMembersAvailable,
     getProductMap: getCartProductMap,
-    pickupLabelFor,
     deltaForLabel,
     tr,
     MAX_GIFT_CARDS,
@@ -31,10 +29,44 @@
     clampQty,
     normalizeBundleVariants,
     normalizePromoCode,
-    serverErrorCopy,
-    freeShipThreshold,
-    getStripePublishableKey
+    freeShipThreshold
   } = utils;
+
+  var normalizeGiftCardCode = (code) => {
+    var r = String(code ?? "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, ""),
+      b = r.slice(4);
+    return r.startsWith("YALL") && b
+      ? "YALL-" + (b.length === 12 ? b.replace(/.{4}(?=.)/g, "$&-") : b)
+      : r;
+  };
+
+  var pickupLabelFor = (evt) =>
+    evt
+      ? (evt.name || "Pop-up Market") +
+        " \u2014 " +
+        (evt.dateLabel || "") +
+        " (" +
+        (evt.location || "Landrum, SC") +
+        ")"
+      : "";
+
+  var serverErrorCopy = (code, params, fb) =>
+    code && /^[a-z0-9_]+$/.test(code)
+      ? tr((params ? "tpl.err_" : "cart.err_") + code, params || null, fb)
+      : fb;
+
+  var getStripePublishableKey = (content) => {
+    var c =
+      content !== undefined
+        ? content
+        : (typeof window !== "undefined" && window.YL_CONTENT) ||
+          root.YL_CONTENT ||
+          globalThis.YL_CONTENT;
+    var k = isStr(c?.site?.stripePublishableKey) ? c.site.stripePublishableKey.trim() : "";
+    return k.startsWith("pk_") && k.length >= 10 ? k : "";
+  };
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
   var STORAGE_KEY = "yl-cart-v1";
@@ -618,8 +650,32 @@
 
   var shopConfig = () => root.YL_PRODUCTS?.shop || window?.YL_PRODUCTS?.shop || {};
 
-  var giftWrapConfig = () =>
-    utils.getGiftWrapConfig ? utils.getGiftWrapConfig(shopConfig()) : null;
+  var getGiftWrapConfig = (shop) => {
+    var gw = shop?.giftWrap,
+      p,
+      c;
+    if (
+      !gw ||
+      typeof gw != "object" ||
+      isArr(gw) ||
+      gw.enabled !== true ||
+      (!isNum(gw.price) && !isStr(gw.price)) ||
+      !isFinite((p = +gw.price)) ||
+      p < 0.01 ||
+      p > 100 ||
+      !(c = Math.round(p * 100))
+    )
+      return null;
+    return {
+      enabled: true,
+      label: String(gw.label ?? "").trim() || "Add gift wrapping",
+      description: String(gw.description ?? "").trim(),
+      price: c / 100,
+      priceCents: c
+    };
+  };
+
+  var giftWrapConfig = () => getGiftWrapConfig(shopConfig());
 
   /* Promo helpers live in lazy assets/js/cart-promo.js. */
   var promoDiscountFor = (promo, sub) => getPromoMod()?.promoDiscountFor?.(promo, sub) ?? 0;
@@ -719,8 +775,10 @@
       getShippingMilestones: milestonesMod.getShippingMilestones,
       calculateMilestoneStatus: milestonesMod.calculateMilestoneStatus,
       freeGiftFor: milestonesMod.freeGiftFor,
+      getGiftWrapConfig,
       giftWrapConfig,
       pickupLabelFor,
+      serverErrorCopy,
       pickupOptionText: pickupMod.pickupOptionText,
       pickupDetailFor: pickupMod.pickupDetailFor,
       upcomingPickupEvents: pickupMod.upcomingPickupEvents,
@@ -1264,6 +1322,7 @@
       ruleQualifyingCount,
       calculateDispatchStatus,
       upcomingPickupEvents,
+      pickupLabelFor,
       pickupOptionText,
       pickupDetailFor,
       buyingGiftCard,
@@ -2264,6 +2323,8 @@
     openEmbeddedCheckout: (clientSecret, fallbackUrl) =>
       loadCoFlow().then((f) => f.openEmbeddedCheckout(clientSecret, fallbackUrl)),
     getStripePublishableKey: getStripePublishableKey,
+    serverErrorCopy: serverErrorCopy,
+    pickupLabelFor: pickupLabelFor,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
     applyLoyaltyReward: applyLoyaltyReward,

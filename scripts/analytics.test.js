@@ -605,6 +605,7 @@ assert(
 /* --------------------------------------------------------------- 4. events */
 
 const mainJs = read("assets/js/main.js");
+const productCardGridJs = read("assets/js/product-card-grid.js");
 const restockModalJs = read("assets/js/restock-modal.js");
 const apothecaryQuizJs = read("assets/js/apothecary-quiz.js");
 const eventsEngineJs = read("assets/js/events-engine.js");
@@ -618,7 +619,7 @@ const thankYouJs = read("assets/js/thank-you.js");
 const EVENTS = {
   "Product View": [mainJs, ["product"]],
   "Add to Cart": [mainJs, ["product"]],
-  "Variant Selected": [mainJs, ["product", "variant"]],
+  "Variant Selected": [productCardGridJs, ["product", "variant"]],
   "Wishlist Add": [mainJs, ["product"]],
   "Site Search": [shopFiltersJs, ["length", "hasResults"]],
   "Quiz Completed": [apothecaryQuizJs, ["result"]],
@@ -686,6 +687,7 @@ const FORBIDDEN_IN_CALLS =
   /\b(email|emailInput|typed|giftMessage|giftNote|recipient|sender|sessionId|session_id|normalized\.code|state\.giftMessage|searchInput\.value|value\.trim\(\)(?!\.length))\b/;
 [
   ["assets/js/main.js", mainJs],
+  ["assets/js/product-card-grid.js", productCardGridJs],
   ["assets/js/apothecary-quiz.js", apothecaryQuizJs],
   ["assets/js/events-engine.js", eventsEngineJs],
   ["assets/js/events-market-alerts.js", eventsMarketAlertsJs],

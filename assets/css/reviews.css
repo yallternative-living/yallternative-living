@@ -720,3 +720,48 @@
     appearance: auto;
   }
 }
+
+/* --- reviews.html list CLS reservation & skeleton shimmer --------------
+   #reviewsGrid ships empty and main.js renders the review cards into it,
+   so reserve a viewport's worth while the list is still empty AND the
+   empty-state is hidden. #reviewsDistribution reserves 112px + 28px margin
+   so the grid does not drop when the star breakdown hydrates. */
+#reviewsEmptyState[hidden] ~ #reviewsGrid:empty {
+  min-height: 100vh;
+}
+#reviewsEmptyState[hidden] ~ #reviewsDistribution:empty {
+  min-height: 112px;
+  margin-bottom: 28px;
+}
+#reviewsEmptyState[hidden] ~ #reviewsGrid:empty::before,
+#reviewsEmptyState[hidden] ~ #reviewsDistribution:empty::before {
+  content: "";
+  display: block;
+  grid-column: 1 / -1;
+  min-height: inherit;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(
+    100deg,
+    var(--ink-2) 30%,
+    color-mix(in srgb, var(--ink-2) 80%, var(--paper) 20%) 50%,
+    var(--ink-2) 70%
+  );
+  background-size: 300% 100%;
+  animation: yl-skeleton-sheen 1.6s ease-in-out infinite;
+}
+@keyframes yl-skeleton-sheen {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #reviewsEmptyState[hidden] ~ #reviewsGrid:empty::before,
+  #reviewsEmptyState[hidden] ~ #reviewsDistribution:empty::before {
+    animation: none;
+  }
+}
+

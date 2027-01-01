@@ -43,7 +43,6 @@ async function it(name, fn) {
     fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/catalog-config.json"), "utf8")
   );
   const cartEngine = require(path.join(ROOT, "assets/js/cart.js"));
-  const utils = require(path.join(ROOT, "assets/js/storefront-utils.js"));
   const workerMod = await import("../workers/checkout.js");
   const worker = workerMod.default;
   const { resolveGiftWrap } = await import("../workers/checkout-internals.js");
@@ -91,7 +90,7 @@ async function it(name, fn) {
       Number.isFinite(Number(fixtureGw.price)) && Number(fixtureGw.price) > 0,
       "fixture giftWrap.price > 0"
     );
-    const clientCfg = utils.getGiftWrapConfig(fixtureCatalogConfig.shop);
+    const clientCfg = cartEngine.getGiftWrapConfig(fixtureCatalogConfig.shop);
     assert.ok(clientCfg && clientCfg.priceCents > 0, "getGiftWrapConfig resolves fixture giftWrap");
     const serverCfg = resolveGiftWrap({ shop: fixtureCatalogConfig.shop });
     assert.ok(serverCfg && serverCfg.priceCents > 0, "resolveGiftWrap resolves fixture giftWrap");
@@ -99,7 +98,7 @@ async function it(name, fn) {
 
   console.log("\n--- Pure helpers: getGiftWrapConfig / resolveGiftWrap ---");
   await it("parses valid giftWrap config and returns null when disabled or non-positive", () => {
-    const cfg = utils.getGiftWrapConfig({
+    const cfg = cartEngine.getGiftWrapConfig({
       giftWrap: {
         enabled: true,
         label: "Add gift wrapping",
@@ -110,9 +109,15 @@ async function it(name, fn) {
     assert.strictEqual(cfg.price, 5);
     assert.strictEqual(cfg.priceCents, 500);
     assert.strictEqual(cfg.label, "Add gift wrapping");
-    assert.strictEqual(utils.getGiftWrapConfig({ giftWrap: { enabled: false, price: 5 } }), null);
-    assert.strictEqual(utils.getGiftWrapConfig({ giftWrap: { enabled: true, price: 0 } }), null);
-    assert.strictEqual(utils.getGiftWrapConfig({}), null);
+    assert.strictEqual(
+      cartEngine.getGiftWrapConfig({ giftWrap: { enabled: false, price: 5 } }),
+      null
+    );
+    assert.strictEqual(
+      cartEngine.getGiftWrapConfig({ giftWrap: { enabled: true, price: 0 } }),
+      null
+    );
+    assert.strictEqual(cartEngine.getGiftWrapConfig({}), null);
 
     const srv = resolveGiftWrap({
       shop: {

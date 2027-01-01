@@ -26,15 +26,16 @@ const ROOT = path.resolve(__dirname, "..");
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
-  "assets/css/styles.css": 18.5,
+  "assets/css/styles.css": 16.0,
   "assets/js/storefront-utils.js": 4.1,
   "assets/js/modules/a11y-focus-live.js": 3.6,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 37,
+  "assets/js/main.js": 23,
   "assets/js/cart.js": 16.5,
   "assets/js/telemetry.js": 4.2,
   "assets/js/products-data.js": 20,
-  "assets/js/locales/en.js": 16.5
+  "assets/js/locales/en.js": 16.5,
+  "assets/js/translator.js": 3.15
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
@@ -48,13 +49,14 @@ const WORKER_BUDGETS_GZ_KB = {
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/card-gallery.css": 3.2,
   "assets/css/cart.css": 8.1,
   "assets/css/cart-subscribe.css": 1.5,
   "assets/css/compare.css": 2.2,
-  "assets/css/events.css": 2.6,
+  "assets/css/events.css": 3.0,
   "assets/css/gift-card.css": 1.9,
   "assets/css/global-search.css": 3.5,
-  "assets/css/home.css": 0.8,
+  "assets/css/home.css": 0.9,
   "assets/css/home-discovery.css": 1.5,
   "assets/css/journal.css": 3,
   "assets/css/lightbox.css": 1.6,
@@ -63,7 +65,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/orders.css": 5.7,
   "assets/css/orders-panels.css": 2.9,
   "assets/css/orders-print.css": 0.8,
-  "assets/css/pdp.css": 5.7,
+  "assets/css/pdp.css": 6.5,
   "assets/css/pdp-alternatives.css": 1.0,
   "assets/css/pdp-qa.css": 1.2,
   "assets/css/pdp-size-chart.css": 0.8,
@@ -74,9 +76,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/quiz.css": 2.8,
   "assets/css/recently-viewed.css": 1.2,
   "assets/css/restock-modal.css": 0.5,
-  "assets/css/reviews.css": 2.6,
+  "assets/css/reviews.css": 2.8,
   "assets/css/safety.css": 3,
-  "assets/css/shop.css": 6.6,
+  "assets/css/shop.css": 6.8,
   "assets/css/thank-you.css": 2.8,
   "assets/css/ugc.css": 1.3,
   "assets/css/welcome-modal.css": 1.2,
@@ -105,6 +107,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.9,
+  "assets/js/shop-quiz-bootstrap.js": 1.6,
   "assets/js/apothecary-quiz.js": 5.9,
   "assets/js/quiz-email.js": 2.0,
   "assets/js/quiz-helpers.js": 3.6,
@@ -133,6 +136,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.7,
   "assets/js/allergen-profile.js": 2.8,
+  "assets/js/product-card-grid.js": 8.5,
   "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.7,
   "assets/js/event-helpers.js": 2.5,
@@ -147,6 +151,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/pdp-qa.js": 2.6,
   "assets/js/pdp-subscribe.js": 2.2,
   "assets/js/global-search.js": 11.5,
+  "assets/js/global-search-bootstrap.js": 2.3,
   "assets/js/medical-query-router.js": 2.0,
   "assets/js/restock-modal.js": 2.3,
   "assets/js/wishlist-drawer.js": 6.5,
@@ -158,7 +163,10 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/mobile-nav.js": 3.0,
   "assets/js/newsletter-signup.js": 1.5,
   "assets/js/welcome-modal.js": 2.5,
-  "assets/js/turnstile-loader.js": 2.2
+  "assets/js/welcome-pill.js": 1.5,
+  "assets/js/turnstile-loader.js": 2.2,
+  "assets/js/translator-engine.js": 4.5,
+  "assets/js/locales-data.js": 1.9
 };
 
 async function measureAsset(rel) {

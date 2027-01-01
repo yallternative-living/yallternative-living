@@ -18,6 +18,8 @@ const vm = require("vm");
 const ROOT = path.join(__dirname, "..");
 const storefrontUtils = require("../assets/js/storefront-utils.js");
 const checkoutUtils = require("../assets/js/checkout-utils.js");
+const cartMod = require("../assets/js/cart.js");
+const cartOpsMod = require("../assets/js/cart-ops.js");
 const utils = Object.assign({}, storefrontUtils, require("../assets/js/product-card-utils.js"));
 
 let passed = 0;
@@ -58,19 +60,14 @@ const EXPECTED_HELPERS = [
   "safeLinkUrl",
   "tr",
   "instagramPermalink",
-  "normalizeGiftCardCode",
   "readJsonSafely",
   "money",
-  "pickupLabelFor",
   "siteFlagEnabled",
   "deltaForLabel",
   "loadModule",
   "showLazyLoadAlert",
   "postJson",
-  "serverErrorCopy",
-  "getStripePublishableKey",
   "freeShipThreshold",
-  "loadCheckoutUtils",
   "isOptionSoldOut",
   "isSoldOutProduct",
   "getCardFlag",
@@ -100,7 +97,15 @@ const REMOVED_FROM_STOREFRONT_UTILS = [
   "loadStripeJs",
   "readCheckoutSessions",
   "readCheckoutSessionTokens",
-  "rememberCheckoutSession"
+  "rememberCheckoutSession",
+  "formatLoyaltyBadgeText",
+  "normalizeGiftCardCode",
+  "pickupLabelFor",
+  "getGiftWrapConfig",
+  "isValidGiftEmail",
+  "serverErrorCopy",
+  "getStripePublishableKey",
+  "loadCheckoutUtils"
 ];
 
 console.log("Running storefront-utils.js unit tests...\n");
@@ -157,11 +162,6 @@ REMOVED_FROM_STOREFRONT_UTILS.forEach((name) => {
     browserUtils.escapeHtml("<a title=\"x\" data-k='`'>&</a>"),
     utils.escapeHtml("<a title=\"x\" data-k='`'>&</a>"),
     "browser and Node escapeHtml match"
-  );
-  eq(
-    browserUtils.normalizeGiftCardCode("yall abcd 1234 efgh"),
-    utils.normalizeGiftCardCode("yall abcd 1234 efgh"),
-    "browser and Node normalizeGiftCardCode match"
   );
   eq(
     browserUtils.instagramPermalink("https://www.instagram.com/p/DF12345/"),
@@ -244,20 +244,20 @@ eq(
   "instagramPermalink accepts https /tv/ URL"
 );
 
-/* 4. normalizeGiftCardCode */
-eq(utils.normalizeGiftCardCode(null), "", "normalizeGiftCardCode(null) -> empty");
+/* 4. normalizeGiftCardCode (moved to cart.js) */
+eq(cartMod.normalizeGiftCardCode(null), "", "normalizeGiftCardCode(null) -> empty");
 eq(
-  utils.normalizeGiftCardCode("yall abcd 2345 efgh"),
+  cartMod.normalizeGiftCardCode("yall abcd 2345 efgh"),
   "YALL-ABCD-2345-EFGH",
   "normalizes 12-char body into hyphenated groups of 4"
 );
 eq(
-  utils.normalizeGiftCardCode("yall-12345678"),
+  cartMod.normalizeGiftCardCode("yall-12345678"),
   "YALL-12345678",
   "preserves single dash for legacy 8-char codes"
 );
-eq(utils.normalizeGiftCardCode("OTHER123"), "OTHER123", "leaves non-YALL prefix intact");
-eq(utils.normalizeGiftCardCode("yall"), "YALL", "handles bare YALL prefix");
+eq(cartMod.normalizeGiftCardCode("OTHER123"), "OTHER123", "leaves non-YALL prefix intact");
+eq(cartMod.normalizeGiftCardCode("yall"), "YALL", "handles bare YALL prefix");
 
 /* 5. money */
 eq(utils.money(25), "$25", "money formats whole dollars without cents");
@@ -531,11 +531,11 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     ],
     [
       "assets/js/cart.js",
-      /(function\s+(bundlePriceDollars|rootRelativeImage|getVolumePricingRules|normalizeGiftCardCode|readJsonSafely|money|todayInEasternCart|bundleMembersAvailable|getLoyaltyConfig|getCartProductMap|escapeHtml|pickupLabelFor|deltaForLabel)\s*\(|\bvar\s+deltaForLabel\s*=\s*\()/
+      /(function\s+(bundlePriceDollars|rootRelativeImage|getVolumePricingRules|readJsonSafely|money|todayInEasternCart|bundleMembersAvailable|getLoyaltyConfig|getCartProductMap|escapeHtml|deltaForLabel)\s*\(|\bvar\s+deltaForLabel\s*=\s*\()/
     ],
-    ["assets/js/gift-card.js", /function\s+(money|normalizeGiftCardCode|readJson|escapeHtml)\s*\(/],
+    ["assets/js/gift-card.js", /function\s+(money|readJson|escapeHtml)\s*\(/],
     ["assets/js/markdown.js", /function\s+(escapeHtml|safeLinkUrl)\s*\(/],
-    ["assets/js/thank-you.js", /function\s+(money|pickupLabelFor)\s*\(/],
+    ["assets/js/thank-you.js", /function\s+(money)\s*\(/],
     ["assets/js/embedded-checkout.js", /(function\s+loadStripeJs\s*\(|\bvar\s+stripeJsPromise\b)/],
     [
       "assets/js/express-checkout.js",
@@ -1228,10 +1228,10 @@ Promise.all([
     "getMatchingVolumeRule skips rules when unitPrice >= product price"
   );
 
-  // pickupLabelFor
-  eq(utils.pickupLabelFor(null), "", "pickupLabelFor returns empty string for null event");
+  // pickupLabelFor (moved to cart.js)
+  eq(cartMod.pickupLabelFor(null), "", "pickupLabelFor returns empty string for null event");
   eq(
-    utils.pickupLabelFor({
+    cartMod.pickupLabelFor({
       name: "Landrum Farmers Market",
       dateLabel: "Sat, Oct 10 · 8am-12pm",
       location: "Landrum, SC"
@@ -1240,7 +1240,7 @@ Promise.all([
     "pickupLabelFor formats name, dateLabel, and location"
   );
   eq(
-    utils.pickupLabelFor({}),
+    cartMod.pickupLabelFor({}),
     "Pop-up Market \u2014  (Landrum, SC)",
     "pickupLabelFor applies default name and location"
   );
@@ -1493,24 +1493,33 @@ Promise.all([
   eq(utils.freeShipThreshold({}), 40, "freeShipThreshold defaults when field missing");
 
   eq(
-    utils.getStripePublishableKey({ site: { stripePublishableKey: "  pk_test_1234567890  " } }),
+    cartMod.getStripePublishableKey({ site: { stripePublishableKey: "  pk_test_1234567890  " } }),
     "pk_test_1234567890",
     "getStripePublishableKey trims and accepts valid pk_ keys"
   );
   eq(
-    utils.getStripePublishableKey({ site: { stripePublishableKey: "pk_short" } }),
+    cartMod.getStripePublishableKey({ site: { stripePublishableKey: "pk_short" } }),
     "",
     "getStripePublishableKey rejects keys shorter than 10 chars"
   );
   eq(
-    utils.getStripePublishableKey({ site: { stripePublishableKey: "sk_test_1234567890" } }),
+    cartMod.getStripePublishableKey({ site: { stripePublishableKey: "sk_test_1234567890" } }),
     "",
     "getStripePublishableKey rejects non-pk_ keys"
   );
   eq(
-    utils.getStripePublishableKey(null),
+    cartMod.getStripePublishableKey(null),
     "",
     "getStripePublishableKey returns empty string for null"
+  );
+
+  assert(
+    typeof cartOpsMod.isValidGiftEmail === "function",
+    "cart-ops.js exports moved isValidGiftEmail()"
+  );
+  assert(
+    typeof cartMod.getGiftWrapConfig === "function",
+    "cart.js exports moved getGiftWrapConfig()"
   );
 
   const prevWinConsolidated = global.window;
@@ -1533,22 +1542,22 @@ Promise.all([
     };
 
     eq(
-      utils.serverErrorCopy("sold_out", null, "Fallback"),
+      cartMod.serverErrorCopy("sold_out", null, "Fallback"),
       "Sold out!",
       "serverErrorCopy maps cart.err_<code> without params"
     );
     eq(
-      utils.serverErrorCopy("min_order", { min: 20 }, "Fallback"),
+      cartMod.serverErrorCopy("min_order", { min: 20 }, "Fallback"),
       "Min $20",
       "serverErrorCopy maps tpl.err_<code> with params"
     );
     eq(
-      utils.serverErrorCopy("INVALID-CODE", null, "Fallback"),
+      cartMod.serverErrorCopy("INVALID-CODE", null, "Fallback"),
       "Fallback",
       "serverErrorCopy falls back on invalid errorCode characters"
     );
     eq(
-      utils.serverErrorCopy("", null, "Fallback"),
+      cartMod.serverErrorCopy("", null, "Fallback"),
       "Fallback",
       "serverErrorCopy falls back on empty code"
     );
@@ -1559,28 +1568,30 @@ Promise.all([
     eq(capturedPost.opts.body, '{"a":1}', "postJson serializes JSON body");
     eq(capturedPost.timeoutMs, 9000, "postJson forwards timeoutMs");
 
-    const loadedCu = await utils.loadCheckoutUtils();
+    const loadedCu = await utils.loadModule("checkout-utils", "YL_CHECKOUT_UTILS");
     assert(
       typeof loadedCu.loadStripeJs === "function",
-      "loadCheckoutUtils resolves window.YL_CHECKOUT_UTILS first"
+      "loadModule resolves window.YL_CHECKOUT_UTILS first"
     );
 
-    // In a browser VM without DOM or YL_CHECKOUT_UTILS, loadCheckoutUtils rejects with canonical message
+    // In a browser VM without DOM or YL_CHECKOUT_UTILS, embedded-checkout/express-checkout reject with canonical message
     const utilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+    const embeddedSrc = fs.readFileSync(path.join(ROOT, "assets/js/embedded-checkout.js"), "utf8");
     const bareCtx = vm.createContext({ globalThis: {} });
     bareCtx.globalThis = bareCtx;
     bareCtx.window = bareCtx;
     vm.runInContext(utilsSrc, bareCtx, { filename: "storefront-utils.js" });
+    vm.runInContext(embeddedSrc, bareCtx, { filename: "embedded-checkout.js" });
     let rejectedMsg = "";
     try {
-      await bareCtx.YL_UTILS.loadCheckoutUtils();
+      await bareCtx.YL_EMBEDDED_CHECKOUT.open("pk_test_1234567890", "cs_secret_123");
     } catch (e) {
       rejectedMsg = e && e.message;
     }
     eq(
       rejectedMsg,
       "Checkout utilities unavailable",
-      "loadCheckoutUtils rejects with canonical error when loader is unavailable"
+      "embedded-checkout loadCheckoutUtils rejects with canonical error when loader is unavailable"
     );
   } finally {
     if (prevWinConsolidated === undefined) delete global.window;

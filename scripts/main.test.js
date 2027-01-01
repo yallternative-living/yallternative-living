@@ -4012,8 +4012,12 @@ assert(
   "main.js loads translator.js from a root-absolute path (C-5)"
 );
 assert(
-  mainSrc.indexOf('sLoc.src = "/assets/js/locales-data.js?v=2.0";') !== -1,
-  "main.js loads locales-data.js from a root-absolute path"
+  mainSrc.indexOf('sEn.src = "/assets/js/locales/en.js?v=2.0";') !== -1,
+  "main.js loads locales/en.js from a root-absolute path"
+);
+assert(
+  mainSrc.indexOf('"/assets/js/locales-data.js?v=2.0"') === -1,
+  "main.js does not eagerly inject locales-data.js (deferred to translator.js)"
 );
 
 /* ---------- site.webmanifest identity ---------- */
@@ -4059,9 +4063,13 @@ const orderStatusJsSource = fs404.readFileSync(
   "utf8"
 );
 
+const productCardGridJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/product-card-grid.js"),
+  "utf8"
+);
 assert(
-  mainJsSource.indexOf("(TAG_LABELS[t] || attrEsc(t))") !== -1,
-  "an unknown product tag is escaped before it reaches the card (main.js tagPillsHTML)"
+  productCardGridJsSource.indexOf("(TAG_LABELS[t] || attrEsc(t))") !== -1,
+  "an unknown product tag is escaped before it reaches the card (product-card-grid.js tagPillsHTML)"
 );
 const ugcFeedJsSource = fs404.readFileSync(path404.join(repoRoot, "assets/js/ugc-feed.js"), "utf8");
 assert(
@@ -4336,10 +4344,16 @@ mockWindow.YL_CONTENT = {
   eq(main.siteFlagEnabled(flag), false, `${flag} is read from window.YL_CONTENT.site`);
 });
 mockWindow.YL_CONTENT = savedContent;
+const shopQuizBootstrapJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/shop-quiz-bootstrap.js"),
+  "utf8"
+);
 ["enableOrderStatusLookup", "enableCountdownTicker", "enableApothecaryQuiz"].forEach((flag) => {
   assert(
-    (mainJsSource + "\n" + orderStatusJsSource).indexOf('siteFlagEnabled("' + flag + '")') !== -1,
-    `main.js / order-status.js actually reads ${flag}`
+    (mainJsSource + "\n" + orderStatusJsSource + "\n" + shopQuizBootstrapJsSource).indexOf(
+      'siteFlagEnabled("' + flag + '")'
+    ) !== -1,
+    `main.js / order-status.js / shop-quiz-bootstrap.js actually reads ${flag}`
   );
 });
 const contentJson = JSON.parse(
