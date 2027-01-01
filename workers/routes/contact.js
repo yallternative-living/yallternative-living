@@ -77,6 +77,7 @@ const MAX_FIELD = 5000;
 const MAX_EMAIL = 254;
 const MAX_SUBJECT_NAME = 100;
 const MAX_PRODUCT = 200;
+const MAX_ORDER_REF = 64;
 
 /** Per client IP: a person sending a message and a review is fine; a flood is not. */
 export const CONTACT_IP_RATE_LIMIT = { limit: 5, period: 600 };
@@ -145,6 +146,7 @@ export function buildNotificationEmail(
     message,
     photoCount = 0,
     topic = "",
+    orderRef = "",
     organization = "",
     quantity = "",
     targetDate = "",
@@ -165,6 +167,7 @@ export function buildNotificationEmail(
     ...(kind === "contact"
       ? [
           ["Topic", topicLabel, false],
+          ["Order Reference", orderRef, false],
           ["Business / Event", organization, false],
           ["Est. Quantity", quantity, false],
           ["Target Date", targetDate, false],
@@ -400,6 +403,8 @@ async function handleSubmission(kind, request, env, origin) {
   const variant = kind === "review" ? pickField(data, ["variant"], 100) : "";
   const rating = pickField(data, ["rating"], 20);
   const topic = kind === "contact" ? normalizeContactTopic(pickField(data, ["topic"], 40)) : "";
+  const orderRef =
+    kind === "contact" ? pickField(data, ["order_ref", "order", "orderRef"], MAX_ORDER_REF) : "";
   const organization = kind === "contact" ? pickField(data, ["organization"], 200) : "";
   const quantity = kind === "contact" ? pickField(data, ["quantity"], 100) : "";
   const targetDate = kind === "contact" ? pickField(data, ["target_date", "targetDate"], 100) : "";
@@ -527,6 +532,7 @@ async function handleSubmission(kind, request, env, origin) {
     message,
     photoCount: attachments.length,
     topic,
+    orderRef,
     organization,
     quantity,
     targetDate,

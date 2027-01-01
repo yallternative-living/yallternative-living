@@ -167,21 +167,38 @@ async function run() {
             const topic = document.getElementById("topic");
             const bulk = document.getElementById("contactBulkFields");
             const bulkInputs = Array.from(bulk.querySelectorAll("input, textarea, select"));
+            const orderRef = document.getElementById("orderRef");
             const msg = document.getElementById("message");
+            const selfServeHrefs = Array.from(
+              document.querySelectorAll(".contact-self-serve a[href]")
+            ).map((a) => a.getAttribute("href"));
             return {
               topicValue: topic.value,
               bulkHidden: bulk.hidden,
               allBulkEnabled: bulkInputs.length > 0 && bulkInputs.every((el) => !el.disabled),
-              messageValue: msg.value
+              orderRefValue: orderRef ? orderRef.value : null,
+              messageValue: msg.value,
+              selfServeHrefs
             };
           });
           assert.strictEqual(initial.topicValue, "wholesale", "topic preselected to wholesale");
           assert.strictEqual(initial.bulkHidden, false, "bulk fields visible for wholesale topic");
           assert.strictEqual(initial.allBulkEnabled, true, "bulk inputs enabled for wholesale");
           assert.strictEqual(
+            initial.orderRefValue,
+            "YL-2026-889",
+            "order reference prefilled in #orderRef"
+          );
+          assert.strictEqual(
             initial.messageValue,
-            "Order reference: YL-2026-889\n\n",
-            "order reference prefilled in message"
+            "",
+            "message textarea left empty when #orderRef is present"
+          );
+          assert(
+            initial.selfServeHrefs.includes("orders.html") &&
+              initial.selfServeHrefs.includes("shop.html#gift-cards") &&
+              initial.selfServeHrefs.includes("policies.html"),
+            `self-serve banner links to orders, gift cards, and policies: ${JSON.stringify(initial.selfServeHrefs)}`
           );
 
           // Switch topic to general -> bulk fields hide & disable; switch to custom -> reveal & enable
@@ -251,6 +268,7 @@ async function run() {
               btnDisabled: btn.disabled,
               btnLabel: btn.textContent.trim(),
               nameValue: document.getElementById("name").value,
+              orderRefValue: document.getElementById("orderRef").value,
               bulkHiddenAfterReset: bulk.hidden,
               resets: window.__turnstileLog.resets
             };
@@ -261,6 +279,11 @@ async function run() {
             contactRequests[0].body.includes("Blue Ridge Apothecary"),
             "FormData includes organization field"
           );
+          assert(
+            contactRequests[0].body.includes('name="order_ref"') &&
+              contactRequests[0].body.includes("YL-2026-889"),
+            "FormData includes structured order_ref field"
+          );
           assert.strictEqual(afterSubmit.submitted, true, "column marked is-submitted");
           assert.strictEqual(
             afterSubmit.activeId,
@@ -270,6 +293,7 @@ async function run() {
           assert.strictEqual(afterSubmit.confirmTabIndex, "-1", "confirmation has tabindex=-1");
           assert.strictEqual(afterSubmit.btnDisabled, false, "submit button re-enabled");
           assert.strictEqual(afterSubmit.nameValue, "", "form reset after success");
+          assert.strictEqual(afterSubmit.orderRefValue, "", "#orderRef cleared on form reset");
           assert.strictEqual(
             afterSubmit.bulkHiddenAfterReset,
             true,
@@ -311,8 +335,20 @@ async function run() {
         try {
           const { page, contactRequests, pageErrors } = session;
 
-          const msgVal = await page.$eval("#message", (el) => el.value);
-          assert.strictEqual(msgVal, "", "unsafe ?order= value must not prefill message");
+          const invalidPrefill = await page.evaluate(() => ({
+            orderRef: document.getElementById("orderRef").value,
+            message: document.getElementById("message").value
+          }));
+          assert.strictEqual(
+            invalidPrefill.orderRef,
+            "",
+            "unsafe ?order= value must not prefill #orderRef"
+          );
+          assert.strictEqual(
+            invalidPrefill.message,
+            "",
+            "unsafe ?order= value must not prefill message"
+          );
 
           await typeCentered(page, "#name", "Morgan");
           await typeCentered(page, "#email", "morgan@example.com");
@@ -425,9 +461,13 @@ async function run() {
           const touch = await inspectTouchControls(
             page,
             [
+              '.contact-self-serve a[href="orders.html"]',
+              '.contact-self-serve a[href="shop.html#gift-cards"]',
+              '.contact-self-serve a[href="policies.html"]',
               "#topic",
               "#name",
               "#email",
+              "#orderRef",
               "#organization",
               "#quantity",
               "#message",
@@ -441,11 +481,19 @@ async function run() {
             `mobile contact controls failed touch/fit check: ${JSON.stringify(touch.results)}`
           );
 
-          const prefill = await page.$eval("#message", (el) => el.value);
+          const mobilePrefill = await page.evaluate(() => ({
+            orderRef: document.getElementById("orderRef").value,
+            message: document.getElementById("message").value
+          }));
           assert.strictEqual(
-            prefill,
-            "Order reference: YL-MOB-42\n\n",
-            "mobile order ref prefilled"
+            mobilePrefill.orderRef,
+            "YL-MOB-42",
+            "mobile order ref prefilled in #orderRef"
+          );
+          assert.strictEqual(
+            mobilePrefill.message,
+            "",
+            "mobile message textarea left empty when #orderRef is present"
           );
 
           await typeCentered(page, "#name", "Riley Mobile");
@@ -499,11 +547,22 @@ async function run() {
           const confirmState = await page.evaluate(() => ({
             activeId: document.activeElement ? document.activeElement.id : "",
             fallbackGone: !document.querySelector(".form-fallback-note"),
+            orderRefAfterReset: document.getElementById("orderRef").value,
             resets: window.__turnstileLog.resets
           }));
           assert.strictEqual(contactRequests.length, 2, "retried contact POST succeeded");
+          assert(
+            contactRequests[1].body.includes('name="order_ref"') &&
+              contactRequests[1].body.includes("YL-MOB-42"),
+            "mobile FormData includes structured order_ref field"
+          );
           assert.strictEqual(confirmState.activeId, "contactFormConfirm", "mobile confirm focused");
           assert.strictEqual(confirmState.fallbackGone, true, "old fallback removed on success");
+          assert.strictEqual(
+            confirmState.orderRefAfterReset,
+            "",
+            "mobile #orderRef cleared on form reset"
+          );
           assert.strictEqual(confirmState.resets, 2, "Turnstile reset on both attempts");
 
           const overflowConfirm = await measureHorizontalOverflow(page);
