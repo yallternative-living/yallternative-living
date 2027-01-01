@@ -773,9 +773,14 @@ assert(
   assert(
     chartedPdp.indexOf('href="#pdpSizeChart">Size &amp; fit guide</a>') !== -1 &&
       chartedPdp.indexOf('<section class="pdp-size-chart" id="pdpSizeChart"') !== -1 &&
+      chartedPdp.indexOf('<link rel="stylesheet" href="/assets/css/pdp-size-chart.css">') !== -1 &&
       chartedPdp.indexOf('id="pdpFitGuide"') === -1 &&
       chartedPdp.indexOf('class="pdp-fit-help"') === -1,
-    "a product with a size chart links to the chart as Size & fit guide and omits the uncharted fallback"
+    "a product with a size chart links to the chart as Size & fit guide, emits pdp-size-chart.css, and omits the uncharted fallback"
+  );
+  assert(
+    teePdp.indexOf("pdp-size-chart.css") === -1 && deltaPdp.indexOf("pdp-size-chart.css") === -1,
+    "products without sizeChart.rows do not emit pdp-size-chart.css"
   );
 
   assert(

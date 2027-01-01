@@ -2311,7 +2311,7 @@ async function runAllSuites() {
         ["sub.every30", "Every 30 days", "Cada 30 días"],
         ["sub.every60", "Every 60 days", "Cada 60 días"],
         ["sub.every90", "Every 90 days", "Cada 90 días"],
-        ["sub.startBtn", "Start Subscription", "Iniciar suscripción"],
+        ["sub.startBtn", "Add Subscription to Cart", "Agregar suscripción al carrito"],
         // Remaining 14
         ["shop.priceAll", "All Prices", "Todos los precios"],
         ["shop.priceUnder15", "Under $15", "Menos de $15"],

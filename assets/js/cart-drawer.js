@@ -1939,6 +1939,7 @@
         noticeBlockHTML(true) +
         breakdownHTML +
         estimatedTotalHTML +
+        (ctx.getSubMod?.()?.renderFirstDeliveryDisclosure?.(state, escapeHtml, tr, money) || "") +
         (ctx.ticketFooterNote?.() || "") +
         /* A checkout error goes HERE, above the button. It used to be appended
          after it, which grew the dock upward and moved Checkout 69px out

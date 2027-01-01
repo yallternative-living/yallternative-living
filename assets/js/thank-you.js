@@ -1628,14 +1628,9 @@
               (document.head || document.body)
             ) {
               var evScript = document.createElement("script");
-              evScript.src = "/assets/js/events-engine.js?v=2.0";
+              evScript.src = "/assets/js/event-helpers.js?v=2.0";
               evScript.async = true;
-              evScript.onload = function () {
-                if (typeof window.YL_EVENTS_ENGINE === "function" && !window.YL_EVENT_HELPERS) {
-                  window.YL_EVENTS_ENGINE(window.__ylEventClock || {});
-                }
-                renderEventCards();
-              };
+              evScript.onload = renderEventCards;
               evScript.onerror = renderEventCards;
               (document.head || document.body).appendChild(evScript);
             } else {
