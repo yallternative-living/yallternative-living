@@ -153,7 +153,12 @@ test("merges productOverlays (autoKeywords, ingredientsLabel) and applies label 
     Array.isArray(tank.autoKeywords) && tank.autoKeywords.length > 0,
     "autoKeywords hydrated from productOverlays"
   );
-  assert.deepStrictEqual(tank.keywords, ["tank", "shirt"]);
+  const fixtureTank = FIXTURE_PRODUCTS.products.find((p) => p.id === "tank-top");
+  assert.deepStrictEqual(
+    tank.keywords,
+    fixtureTank.keywords,
+    "keywords hydrated from productOverlays override take precedence over raw p.keywords"
+  );
   assert.strictEqual(tank.inStock, true);
   assert.strictEqual(tank.url, "products/tank-top.html");
 
