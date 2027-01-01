@@ -224,6 +224,20 @@
           <button type="button" class="wish-btn pdp-wish-btn" data-id="miracle-balm" aria-pressed="false" data-i18n-tpl-aria-label="tpl.saveForLater" data-i18n-vars="{&quot;product&quot;:&quot;Y&#39;allternative Miracle Balm&quot;}" aria-label="Save Y&#39;allternative Miracle Balm for later"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
           <button type="button" class="card-compare-btn pdp-compare-btn" data-id="miracle-balm" data-compare-id="miracle-balm" aria-pressed="false" aria-label="Compare Y&#39;allternative Miracle Balm"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>Compare</span></button>
         </div>
+        <div class="pdp-subscribe-box" id="pdpSubscribeBox" data-product-id="miracle-balm" data-discount="10">
+          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span></label>
+          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>
+          <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>
+            <label for="pdpSubscribeInterval" class="sr-only">Delivery cadence</label>
+            <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">
+              <option value="every-30-days">Every 30 days</option>
+              <option value="every-60-days">Every 60 days</option>
+              <option value="every-90-days">Every 90 days</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Start Subscription</button>
+            <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>
+          </div>
+        </div>
         <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>
         <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>
         <div class="pdp-dispatch" id="pdpDispatch"></div>
@@ -260,13 +274,13 @@
         <h2 class="pdp-section-title">Ingredients</h2>
         <p class="muted pdp-ingredients-lead"><small>Listed in descending order of predominance, the way they appear on the label.</small></p>
         <ul class="pdp-ingredients-list">
-          <li>Beeswax (Cera alba)</li>
-          <li>Shea Butter (Butyrospermum parkii)</li>
-          <li>Castor Seed Oil (Ricinus communis)</li>
-          <li>Sweet Almond Oil (Prunus amygdalus dulcis)</li>
-          <li>Calendula Infused Oil (Calendula officinalis)</li>
-          <li>Lanolin</li>
-          <li>Vitamin E (Tocopherol)</li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Beeswax (Cera alba)</span><span class="ing-badge ing-badge--allergen" data-allergen="beeswax">Beeswax</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Beeswax (Cera alba)">What it is</summary><p class="ing-glossary-note">Natural honeycomb wax that thickens salves and balms and creates a protective barrier feel.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Shea Butter (Butyrospermum parkii)</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Shea Butter (Butyrospermum parkii)">What it is</summary><p class="ing-glossary-note">Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Castor Seed Oil (Ricinus communis)</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Castor Seed Oil (Ricinus communis)">What it is</summary><p class="ing-glossary-note">Rich, glossy plant oil that adds cushion, shine, and thickness to balms and salves.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Sweet Almond Oil (Prunus amygdalus dulcis)</span><span class="ing-badge ing-badge--allergen" data-allergen="tree-nuts">Tree Nut</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Sweet Almond Oil (Prunus amygdalus dulcis)">What it is</summary><p class="ing-glossary-note">Light, fast-gliding nut oil used as a nourishing base for salves, balms, and scrubs.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Calendula Infused Oil (Calendula officinalis)</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Calendula Infused Oil (Calendula officinalis)">What it is</summary><p class="ing-glossary-note">Carrier oil steeped with marigold petals for a soft, golden botanical base.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Lanolin</span><span class="ing-badge ing-badge--allergen" data-allergen="lanolin">Lanolin</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Lanolin">What it is</summary><p class="ing-glossary-note">Rich wool-derived wax used in heavy-duty balms to help seal in moisture.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Vitamin E (Tocopherol)</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Vitamin E (Tocopherol)">What it is</summary><p class="ing-glossary-note">Oil-soluble antioxidant (tocopherol) added in small amounts to help keep carrier oils fresh.</p></details></li>
         </ul>
         <p class="pdp-ingredients-note"><small>Note: No essential oils, no added fragrance. Contains sweet almond oil (tree nut) and lanolin (wool-derived).</small></p>
       </div>
@@ -334,6 +348,23 @@
           </div>
         </form>
       </div>
+    </section>
+    <section class="pdp-qa" id="pdpQa" data-product-id="miracle-balm" aria-labelledby="pdpQaHeading">
+      <div class="pdp-qa-head">
+        <h2 id="pdpQaHeading">Questions &amp; Answers</h2>
+        <button type="button" class="btn btn-outline btn-sm" id="pdpQaToggleBtn" aria-expanded="false" aria-controls="pdpQaForm">Ask a Question</button>
+      </div>
+      <ul class="pdp-qa-list" id="pdpQaList">
+      </ul>
+      <form class="pdp-qa-form" id="pdpQaForm" data-turnstile-action="product_question" hidden>
+        <div class="field"><label for="qa_name">Your name</label><input type="text" id="qa_name" name="askerName" required maxlength="80" autocomplete="name"></div>
+        <div class="field"><label for="qa_email">Email <small class="muted">(optional, never published — get notified when answered)</small></label><input type="email" id="qa_email" name="askerEmail" autocomplete="email"></div>
+        <div class="field"><label for="qa_question">Your question</label><textarea id="qa_question" name="question" rows="3" required minlength="10" maxlength="800" placeholder="Ask about scent, texture, or ingredients..."></textarea></div>
+        <div class="form-hp" aria-hidden="true" inert><label for="qa_website">Leave blank</label><input type="text" id="qa_website" name="qa_website" tabindex="-1" autocomplete="off"></div>
+        <div class="yl-turnstile-slot"></div>
+        <button type="submit" class="btn btn-primary btn-sm">Submit question</button>
+        <p class="muted" id="pdpQaStatus" role="status" aria-live="polite" hidden></p>
+      </form>
     </section>
     <section class="pdp-bundles-section section-tight" id="pdpBundlesSection" aria-labelledby="pdpBundlesHeading">
       <div class="pdp-bundles-header">

@@ -69,6 +69,8 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
     "Live-PDP mobile typography and touch-target audit discovering priced-variant PDPs dynamically",
   "per-size-stock.browser.test.js":
     "Intercepts and patches built assets/js/products-data.js in-memory for per-size stock scenarios",
+  "phase3-features.browser.test.js":
+    "Dynamically discovers an in-stock subscribable product and computes expected discount pricing from products.json",
   "promo-code-drawer.browser.test.js":
     "Dynamically selects live catalog products to test promo drawer flows on built pages",
   "quiz-flow.browser.test.js":
