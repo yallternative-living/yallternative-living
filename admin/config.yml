@@ -2071,6 +2071,40 @@ singletons:
                   hint: "Displays an alert banner across the header of every page when enabled."
                 }
 
+          - name: welcomeOffer
+            label: "Welcome 10% Off Offer (Pill & Banner Trigger)"
+            widget: object
+            collapsed: true
+            required: false
+            summary: "{{fields.pillLabel}}"
+            hint: "Surfaces the 10% first-order newsletter discount in the top announcement bar and a dismissible bottom-left pill without auto-opening popups."
+            fields:
+              - {
+                  name: enabled,
+                  label: "Show welcome offer triggers",
+                  widget: boolean,
+                  default: true,
+                  hint: "Switch off to hide both the announcement bar button and the floating teaser pill (the footer signup form stays active)."
+                }
+              - {
+                  name: pillLabel,
+                  label: "Floating pill label",
+                  widget: string,
+                  maxlength: 30,
+                  required: false,
+                  default: "Get 10% Off",
+                  hint: "Short label on the bottom-left teaser pill (e.g. Get 10% Off)."
+                }
+              - {
+                  name: announcementLabel,
+                  label: "Announcement bar trigger label",
+                  widget: string,
+                  maxlength: 30,
+                  required: false,
+                  default: "Get 10% Off",
+                  hint: "Short button label appended to the announcement bar (leave blank to hide the banner button while keeping the floating pill)."
+                }
+
           # --- Feature switches -----------------------------------------
           # Sveltia cannot draw sub-headings inside an object, so the group
           # rides in the label ("Shop ·", "Site ·", "Emails to me ·") and the

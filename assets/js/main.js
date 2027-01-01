@@ -852,26 +852,98 @@
   if (yearEl) yearEl.textContent = new Date().getFullYear();
 
   /* ---------- Newsletter signup: honeypot guard + lazy handler ---------- */
+  var WELCOME_DISMISS_KEY = "yl_welcome_pill_dismissed_at";
+  var WELCOME_SUBSCRIBED_KEY = "yl_newsletter_subscribed";
+  var WELCOME_DISMISS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+  function isWelcomePillSuppressedPath(pathname) {
+    var p = String(pathname || "").toLowerCase();
+    return (
+      p === "/welcome" ||
+      p === "/welcome.html" ||
+      p === "/thank-you" ||
+      p === "/thank-you.html" ||
+      p === "/orders" ||
+      p === "/orders.html" ||
+      p === "/admin" ||
+      p.indexOf("/admin/") === 0 ||
+      /(?:^|\/)(?:welcome|thank-you|orders)\.html$/.test(p)
+    );
+  }
+
+  function isNewsletterSubscribed() {
+    try {
+      return Boolean(
+        window.localStorage && window.localStorage.getItem(WELCOME_SUBSCRIBED_KEY) === "1"
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  function isWelcomePillDismissed(nowMs) {
+    try {
+      var raw = window.localStorage && window.localStorage.getItem(WELCOME_DISMISS_KEY);
+      if (!raw) return false;
+      var ts = Number(raw);
+      if (!isFinite(ts) || ts <= 0) return false;
+      var now = typeof nowMs === "number" ? nowMs : Date.now();
+      return now - ts < WELCOME_DISMISS_TTL_MS;
+    } catch {
+      return false;
+    }
+  }
+
+  function hideWelcomePill() {
+    var pill = byId("yl-welcome-pill");
+    if (pill && pill.parentNode) pill.parentNode.removeChild(pill);
+  }
+
+  function markNewsletterSubscribed() {
+    try {
+      if (window.localStorage) window.localStorage.setItem(WELCOME_SUBSCRIBED_KEY, "1");
+    } catch {
+      /* ignore storage errors */
+    }
+    hideWelcomePill();
+  }
+
+  function dismissWelcomePill() {
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(WELCOME_DISMISS_KEY, String(Date.now()));
+      }
+    } catch {
+      /* ignore storage errors */
+    }
+    hideWelcomePill();
+  }
+
   var newsletterSignup = null;
+  function submitNewsletterForm(form, hp) {
+    if (newsletterSignup) return newsletterSignup.handleSubmit(form, hp);
+    loadLazyModule("newsletter-signup", "YL_NEWSLETTER_SIGNUP")
+      .then((fn) => {
+        if (!newsletterSignup && typeof fn === "function") {
+          newsletterSignup = fn({
+            tr,
+            callFetchWithTimeoutJson,
+            showFormFallback,
+            focusConfirmation,
+            onSubscribed: markNewsletterSubscribed
+          });
+        }
+        newsletterSignup?.handleSubmit(form, hp);
+      })
+      .catch(() => lazyLoadFail("subscribe to the newsletter"));
+  }
+
   qsa(".footer-signup-form").forEach((form) => {
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       var hp = form.querySelector('input[name="footer_website"]');
       if (hp && hp.value) return;
-      if (newsletterSignup) return newsletterSignup.handleSubmit(form, hp);
-      loadLazyModule("newsletter-signup", "YL_NEWSLETTER_SIGNUP")
-        .then((fn) => {
-          if (!newsletterSignup && typeof fn === "function") {
-            newsletterSignup = fn({
-              tr,
-              callFetchWithTimeoutJson,
-              showFormFallback,
-              focusConfirmation
-            });
-          }
-          newsletterSignup?.handleSubmit(form, hp);
-        })
-        .catch(() => lazyLoadFail("subscribe to the newsletter"));
+      submitNewsletterForm(form, hp);
     });
   });
 
@@ -884,6 +956,7 @@
     signupBoxes.forEach((box) => {
       box.classList.add("is-subscribed");
     });
+    markNewsletterSubscribed();
     if (window.plausible) {
       window.plausible("Newsletter Signup");
     }
@@ -4446,6 +4519,23 @@
     var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
     var announcement = siteCfg.announcement;
     var seasonal = siteCfg.seasonalNotice;
+    var welcomeOffer = siteCfg.welcomeOffer;
+    var welcomeAnnouncementLabel = "";
+    if (welcomeOffer && welcomeOffer.enabled === true) {
+      welcomeAnnouncementLabel =
+        typeof welcomeOffer.announcementLabel === "string"
+          ? welcomeOffer.announcementLabel.trim()
+          : "Get 10% Off";
+    }
+    var createWelcomeTriggerBtn = function (label) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "announcement-welcome-btn";
+      btn.setAttribute("data-welcome-trigger", "announcement");
+      btn.setAttribute("aria-haspopup", "dialog");
+      btn.textContent = label;
+      return btn;
+    };
 
     var seasonalActive = Boolean(
       seasonal &&
@@ -4536,6 +4626,17 @@
         else existing.appendChild(sep);
         existing.appendChild(seg);
       }
+      if (welcomeAnnouncementLabel) {
+        var wSep = document.createElement("span");
+        wSep.className = "announcement-sep";
+        wSep.setAttribute("aria-hidden", "true");
+        var wSeg = document.createElement("span");
+        wSeg.className = "announcement-segment announcement-segment-welcome";
+        wSeg.appendChild(createWelcomeTriggerBtn(welcomeAnnouncementLabel));
+        if (wSeg.insertBefore) wSeg.insertBefore(wSep, wSeg.firstChild);
+        else existing.appendChild(wSep);
+        existing.appendChild(wSeg);
+      }
       updateAnnouncementCrowding();
       return;
     }
@@ -4591,6 +4692,13 @@
       bar.textContent = message;
     }
 
+    if (welcomeAnnouncementLabel) {
+      var wWrap = document.createElement("span");
+      wWrap.className = "announcement-welcome-wrap";
+      wWrap.appendChild(createWelcomeTriggerBtn(welcomeAnnouncementLabel));
+      bar.appendChild(wWrap);
+    }
+
     var header = qs(".site-header");
     var skip = qs(".skip-link");
     if (header) {
@@ -4603,6 +4711,89 @@
   }
   announcementBar();
   watchAnnouncementHeight(qs(".announcement-bar"));
+
+  /* ---------- Welcome 10% Off Floating Teaser Pill + Lazy Modal ---------- */
+  var welcomeModal = null;
+  var pendingWelcomeReqId = 0;
+  function openWelcomeModal(opener) {
+    if (welcomeModal) {
+      welcomeModal.open(opener);
+      return;
+    }
+    var reqId = ++pendingWelcomeReqId;
+    Promise.all([
+      loadLazyModule("welcome-modal", "YL_WELCOME_MODAL"),
+      loadLazyStylesheet("welcome-modal").catch(function () {})
+    ])
+      .then(function (res) {
+        var fn = res[0];
+        if (!welcomeModal && typeof fn === "function") {
+          welcomeModal = fn({
+            byId: byId,
+            submitNewsletterForm: submitNewsletterForm,
+            trapDialogTabFocus: trapDialogTabFocus,
+            isNewsletterSubscribed: isNewsletterSubscribed
+          });
+        }
+        if (welcomeModal && reqId === pendingWelcomeReqId) {
+          welcomeModal.open(opener);
+        }
+      })
+      .catch(function () {
+        if (reqId === pendingWelcomeReqId) lazyLoadFail("open the welcome offer");
+      });
+  }
+
+  function initWelcomeOfferPill() {
+    var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
+    var welcomeOffer = siteCfg.welcomeOffer;
+    if (!welcomeOffer || welcomeOffer.enabled !== true) return null;
+    if (isWelcomePillSuppressedPath(window.location && window.location.pathname)) return null;
+    if (isNewsletterSubscribed() || isWelcomePillDismissed()) return null;
+    var existing = byId("yl-welcome-pill");
+    if (existing) return existing;
+
+    var pillLabel =
+      typeof welcomeOffer.pillLabel === "string" && welcomeOffer.pillLabel.trim()
+        ? welcomeOffer.pillLabel.trim()
+        : "Get 10% Off";
+
+    var pill = document.createElement("div");
+    pill.id = "yl-welcome-pill";
+    pill.className = "yl-welcome-pill";
+    pill.setAttribute("role", "region");
+    pill.setAttribute("aria-label", "First-order discount offer");
+
+    var trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "yl-welcome-pill-trigger";
+    trigger.setAttribute("data-welcome-trigger", "pill");
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.textContent = pillLabel;
+
+    var dismiss = document.createElement("button");
+    dismiss.type = "button";
+    dismiss.className = "yl-welcome-pill-dismiss";
+    dismiss.setAttribute("aria-label", "Dismiss 10% off teaser");
+    dismiss.textContent = "\u00d7";
+    dismiss.addEventListener("click", function (e) {
+      e.preventDefault();
+      dismissWelcomePill();
+    });
+
+    pill.appendChild(trigger);
+    pill.appendChild(dismiss);
+    if (document.body) document.body.appendChild(pill);
+    return pill;
+  }
+
+  document.addEventListener("click", function (e) {
+    var trigger = e.target?.closest?.("[data-welcome-trigger]");
+    if (!trigger) return;
+    e.preventDefault();
+    openWelcomeModal(trigger);
+  });
+  initWelcomeOfferPill();
 
   /* A Snipcart-specific cart-drawer enhancement (injecting a shipping-
      progress bar and a cross-sell suggestion into Snipcart's own DOM via
@@ -6053,6 +6244,12 @@
       initPdpRitualSection: pdpEngine.initPdpRitualSection,
       initPdpStickyBar: pdpEngine.initPdpStickyBar,
       announcementBar: announcementBar,
+      initWelcomeOfferPill: initWelcomeOfferPill,
+      isWelcomePillSuppressedPath: isWelcomePillSuppressedPath,
+      isWelcomePillDismissed: isWelcomePillDismissed,
+      isNewsletterSubscribed: isNewsletterSubscribed,
+      dismissWelcomePill: dismissWelcomePill,
+      markNewsletterSubscribed: markNewsletterSubscribed,
       instagramPermalink: instagramPermalink,
       shouldFetchLiveSocialFeed: ugcFeed.shouldFetchLiveSocialFeed,
       renderUgcFeed: ugcFeed.renderUgcFeed,

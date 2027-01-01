@@ -75,6 +75,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/shop.css": 6.5,
   "assets/css/thank-you.css": 2.8,
   "assets/css/ugc.css": 1.3,
+  "assets/css/welcome-modal.css": 1.2,
   "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-checkout.js": 4.8,
@@ -138,6 +139,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/contact-form.js": 1.8,
   "assets/js/mobile-nav.js": 3.0,
   "assets/js/newsletter-signup.js": 1.5,
+  "assets/js/welcome-modal.js": 2.5,
   "assets/js/turnstile-loader.js": 2.2
 };
 

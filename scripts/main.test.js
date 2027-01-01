@@ -4794,6 +4794,129 @@ assert(
   "announcementBar (new bar) renders a javascript: link as plain text"
 );
 
+// Test welcomeOffer CTA in standalone announcement bar and folded into #yl-countdown-ticker
+mockWindow.YL_CONTENT = {
+  site: {
+    announcement: {
+      enabled: true,
+      text: "Free shipping on orders of $40 or more",
+      link: "shop.html"
+    },
+    welcomeOffer: { enabled: true, pillLabel: "Get 10% Off", announcementLabel: "Get 10% Off" }
+  }
+};
+mockDocument.body.children.length = 0;
+main.announcementBar();
+renderedBar = mockDocument.body.children[0];
+const welcomeWrap =
+  renderedBar && renderedBar.children.find((c) => c.className === "announcement-welcome-wrap");
+const welcomeBtn = welcomeWrap && welcomeWrap.children[0];
+assert(
+  welcomeBtn &&
+    welcomeBtn.tagName === "BUTTON" &&
+    welcomeBtn.getAttribute("data-welcome-trigger") === "announcement" &&
+    welcomeBtn.textContent === "Get 10% Off",
+  "announcementBar appends Get 10% Off button when welcomeOffer is enabled"
+);
+
+// Blank announcementLabel suppresses banner button even when welcomeOffer.enabled is true
+mockWindow.YL_CONTENT = {
+  site: {
+    announcement: { enabled: true, text: "Free shipping on orders of $40 or more" },
+    welcomeOffer: { enabled: true, pillLabel: "Get 10% Off", announcementLabel: "" }
+  }
+};
+mockDocument.body.children.length = 0;
+main.announcementBar();
+renderedBar = mockDocument.body.children[0];
+assert(
+  renderedBar && !renderedBar.children.some((c) => c.className === "announcement-welcome-wrap"),
+  "announcementBar omits welcome button when announcementLabel is blank"
+);
+
+// Folded into #yl-countdown-ticker includes .announcement-segment-welcome
+const tickerEl3 = createEl("div");
+tickerEl3.id = "yl-countdown-ticker";
+elementsById.set("yl-countdown-ticker", tickerEl3);
+mockWindow.YL_CONTENT = {
+  site: {
+    announcement: {
+      enabled: true,
+      text: "Free shipping on orders of $40 or more",
+      link: "/shop.html"
+    },
+    welcomeOffer: { enabled: true, pillLabel: "Get 10% Off", announcementLabel: "Get 10% Off" }
+  }
+};
+mockDocument.body.children.length = 0;
+main.announcementBar();
+const foldedWelcomeSeg = tickerEl3.children.find(
+  (c) => typeof c.className === "string" && c.className.includes("announcement-segment-welcome")
+);
+const foldedWelcomeBtn =
+  foldedWelcomeSeg && foldedWelcomeSeg.children.find((c) => c.tagName === "BUTTON");
+assert(
+  foldedWelcomeSeg &&
+    foldedWelcomeBtn &&
+    foldedWelcomeBtn.getAttribute("data-welcome-trigger") === "announcement" &&
+    foldedWelcomeBtn.textContent === "Get 10% Off",
+  "announcementBar (folded) appends welcome button segment inside #yl-countdown-ticker"
+);
+elementsById.delete("yl-countdown-ticker");
+
+// Welcome pill path suppression, 30-day dismissal, and subscribed state
+assert(
+  main.isWelcomePillSuppressedPath("/welcome.html") &&
+    main.isWelcomePillSuppressedPath("/thank-you.html") &&
+    main.isWelcomePillSuppressedPath("/orders.html") &&
+    main.isWelcomePillSuppressedPath("/admin/") &&
+    !main.isWelcomePillSuppressedPath("/index.html") &&
+    !main.isWelcomePillSuppressedPath("/shop.html") &&
+    !main.isWelcomePillSuppressedPath("/products/sleep-salve.html"),
+  "isWelcomePillSuppressedPath suppresses welcome, thank-you, orders, and admin paths only"
+);
+mockWindow.localStorage.removeItem("yl_welcome_pill_dismissed_at");
+mockWindow.localStorage.removeItem("yl_newsletter_subscribed");
+mockWindow.YL_CONTENT = {
+  site: {
+    welcomeOffer: { enabled: true, pillLabel: "Get 10% Off", announcementLabel: "Get 10% Off" }
+  }
+};
+mockDocument.body.children.length = 0;
+const renderedPill = main.initWelcomeOfferPill();
+const pillTrigger = renderedPill && renderedPill.children[0];
+const pillDismiss = renderedPill && renderedPill.children[1];
+assert(
+  renderedPill &&
+    renderedPill.id === "yl-welcome-pill" &&
+    pillTrigger &&
+    pillTrigger.getAttribute("data-welcome-trigger") === "pill" &&
+    pillTrigger.textContent === "Get 10% Off" &&
+    pillDismiss &&
+    pillDismiss.getAttribute("aria-label") === "Dismiss 10% off teaser",
+  "initWelcomeOfferPill renders bottom-left teaser pill with trigger and dismiss button"
+);
+main.dismissWelcomePill();
+assert(
+  main.isWelcomePillDismissed() === true,
+  "dismissWelcomePill persists dismissal within 30-day window"
+);
+assert(
+  main.isWelcomePillDismissed(Date.now() + 31 * 24 * 60 * 60 * 1000) === false,
+  "isWelcomePillDismissed expires after 30 days"
+);
+assert(
+  main.initWelcomeOfferPill() === null,
+  "initWelcomeOfferPill suppresses pill while dismissed"
+);
+mockWindow.localStorage.removeItem("yl_welcome_pill_dismissed_at");
+main.markNewsletterSubscribed();
+assert(
+  main.isNewsletterSubscribed() === true && main.initWelcomeOfferPill() === null,
+  "markNewsletterSubscribed persists subscribed flag and suppresses pill"
+);
+mockWindow.localStorage.removeItem("yl_newsletter_subscribed");
+
 /* 2. Stock Badge Batch Date */
 console.log("\n--- Milestone 2: Stock Badge Batch Date Tests ---");
 const comingSoonWithBatch = {

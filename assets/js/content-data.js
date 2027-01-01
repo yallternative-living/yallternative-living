@@ -14,6 +14,11 @@ window.YL_CONTENT = {
       "link": "shop.html",
       "accent": "default"
     },
+    "welcomeOffer": {
+      "enabled": true,
+      "pillLabel": "Get 10% Off",
+      "announcementLabel": "Get 10% Off"
+    },
     "seasonalNotice": {
       "enabled": false,
       "text": "🌿 Autumn Foraging Hiatus: Orders placed after Oct 15 will ship Nov 1.",
@@ -21,6 +26,8 @@ window.YL_CONTENT = {
       "showInCart": true,
       "showInHeader": false
     },
+    "newsletterTitle": "Get 10% Off Your First Order",
+    "newsletterSubtext": "Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.",
     "social": {
       "instagram": "https://www.instagram.com/yallternativeliving",
       "tiktok": "https://www.tiktok.com/@yallternativeliving",

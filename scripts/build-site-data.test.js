@@ -5446,7 +5446,7 @@ assert(
     expectedPresentSiteKeys,
     "projectRuntimeContent emits exactly the allowlisted site keys present in content.json"
   );
-  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 32, "RUNTIME_CONTENT_SITE_KEYS has 32 entries");
+  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 35, "RUNTIME_CONTENT_SITE_KEYS has 35 entries");
 
   for (const key of expectedPresentSiteKeys) {
     eq(projected.site[key], fullContent.site[key], `projectRuntimeContent preserves site.${key}`);

@@ -3753,7 +3753,10 @@ function umamiPreconnectHtml() {
    Cloudflare Worker automation settings stay out of the core JS bundle. */
 const RUNTIME_CONTENT_SITE_KEYS = [
   "announcement",
+  "welcomeOffer",
   "seasonalNotice",
+  "newsletterTitle",
+  "newsletterSubtext",
   "social",
   "welcomeCode",
   "enablePromoCodes",
