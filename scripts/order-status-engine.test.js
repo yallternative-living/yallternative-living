@@ -537,6 +537,27 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     ]
   ];
   assert.strictEqual(cases.length, 10, "the status-words table has its ten rows");
+  assert.strictEqual(
+    main.orderStatusPlainWords({
+      status: "complete",
+      paymentStatus: "paid",
+      fulfillment: { status: "ready_for_pickup" },
+      delivery: "pickup"
+    }),
+    "Ready for market pick-up",
+    "ready_for_pickup renders a clear pickup-ready label"
+  );
+  assert.match(
+    main.orderStatusNextStep({
+      status: "complete",
+      paymentStatus: "paid",
+      fulfillment: { status: "ready_for_pickup" },
+      delivery: "pickup",
+      pickupMarket: "Landrum Farmers Market"
+    }),
+    /Ready for pick-up at Landrum Farmers Market/,
+    "ready_for_pickup next step names the pickup market"
+  );
   /* A part refund is said in every state. It used to be a last-resort
      sentence, so an order still being packed never mentioned it. */
   [

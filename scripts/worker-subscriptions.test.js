@@ -241,7 +241,7 @@ async function run() {
     }
   });
 
-  await test("checkout.session.completed subscription mode upserts D1 without one-time fulfillment", async () => {
+  await test("checkout.session.completed single-item PDP subscription runs fulfillPaidSession, persists order, credits Alt-Points, and sends deduplicated SUB_WELCOME email", async () => {
     resetSchemaMemo();
     const env = await makeWorkerEnv(
       {},
@@ -252,56 +252,88 @@ async function run() {
         SITE_ORIGIN: "https://yallternativeliving.com"
       }
     );
-    const ctx = collectingCtx();
-    const fetchCalls = [];
+    const resendPayloads = [];
     const prev = global.fetch;
-    global.fetch = async (url) => {
-      fetchCalls.push(String(url));
-      return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
-    };
-    try {
-      const outcome = await processStripeEvent(
-        {
-          id: "evt_cs_sub_1",
-          type: "checkout.session.completed",
-          data: {
-            object: {
-              id: "cs_sub_live_1",
-              mode: "subscription",
-              payment_status: "paid",
-              subscription: "sub_from_cs_1",
-              customer: "cus_from_cs_1",
-              customer_details: { email: "csbuyer@example.com" },
-              metadata: {
-                yl_product_id: "sleep-salve",
-                yl_product_name: "Sleep Salve",
-                yl_variant_label: "4 oz",
-                yl_interval_key: "every-30-days",
-                yl_quantity: "2",
-                yl_unit_amount_cents: "1800"
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        const headers = (init && init.headers) || {};
+        const idemKey =
+          headers["Idempotency-Key"] ||
+          headers["idempotency-key"] ||
+          (typeof headers.get === "function" ? headers.get("Idempotency-Key") : "");
+        resendPayloads.push({
+          idempotencyKey: idemKey,
+          body: JSON.parse(String((init && init.body) || "{}"))
+        });
+        return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
+      }
+      if (s.includes("/assets/data/content.json")) {
+        return new Response(
+          JSON.stringify({
+            site: {
+              enableOrderEmails: true,
+              loyalty: {
+                enabled: true,
+                pointsPerDollar: 1,
+                name: "Alt-Points",
+                singular: "Alt-Point"
               }
             }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+    const subSessionEvent = {
+      id: "evt_cs_sub_1",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_sub_live_1",
+          mode: "subscription",
+          status: "complete",
+          payment_status: "paid",
+          created: 1798761600,
+          currency: "usd",
+          amount_subtotal: 3600,
+          amount_total: 3600,
+          subscription: "sub_from_cs_1",
+          customer: "cus_from_cs_1",
+          customer_details: { email: "csbuyer@example.com", name: "Alex Rivera" },
+          metadata: {
+            yl_product_id: "sleep-salve",
+            yl_product_name: "Sleep Salve",
+            yl_variant_label: "4 oz",
+            yl_interval_key: "every-30-days",
+            yl_quantity: "2",
+            yl_unit_amount_cents: "1800",
+            yl_discount_percent: "10"
           }
-        },
-        env,
-        ctx
-      );
+        }
+      }
+    };
+    try {
+      const ctx = collectingCtx();
+      const outcome = await processStripeEvent(subSessionEvent, env, ctx);
       await ctx.settle();
+
       assert.deepStrictEqual(outcome.subscription, { recorded: true });
-      assert.strictEqual(outcome.fulfillment, undefined);
-      assert.strictEqual(outcome.order, undefined);
-      assert.strictEqual(
-        fetchCalls.filter((u) => u.includes("api.resend.com")).length,
-        0,
-        "one-time fulfillment emails must not fire for subscription checkout completion"
-      );
-      const row = await env.STATE_DB.prepare(
+      assert.strictEqual(outcome.loyalty && outcome.loyalty.points, 36);
+      assert.strictEqual(outcome.orderHistory && outcome.orderHistory.recorded, true);
+      assert.deepStrictEqual(outcome.subscriptionWelcome, {
+        sent: true,
+        sendId: "sub_from_cs_1"
+      });
+
+      const subRow = await env.STATE_DB.prepare(
         "SELECT subscription_id, customer_id, status, variant_label, quantity, unit_amount_cents FROM subscriptions WHERE subscription_id = ?"
       )
         .bind("sub_from_cs_1")
         .first();
       assert.deepStrictEqual(
-        { ...row },
+        { ...subRow },
         {
           subscription_id: "sub_from_cs_1",
           customer_id: "cus_from_cs_1",
@@ -311,6 +343,52 @@ async function run() {
           unit_amount_cents: 1800
         }
       );
+
+      const orderRow = await env.STATE_DB.prepare(
+        "SELECT session_id, amount_total, line_items_json FROM orders WHERE session_id = ?"
+      )
+        .bind("cs_sub_live_1")
+        .first();
+      assert.strictEqual(orderRow && orderRow.session_id, "cs_sub_live_1");
+      assert.strictEqual(orderRow && orderRow.amount_total, 3600);
+      const storedLines = JSON.parse((orderRow && orderRow.line_items_json) || "[]");
+      assert.strictEqual(storedLines.length, 1);
+      assert.strictEqual(storedLines[0].quantity, 2);
+
+      const welcomeSends = resendPayloads.filter(
+        (p) => p.idempotencyKey === "sub-welcome-sub_from_cs_1"
+      );
+      assert.strictEqual(
+        welcomeSends.length,
+        1,
+        "SUB_WELCOME email sent once with idempotency key"
+      );
+      assert.strictEqual(welcomeSends[0].body.to, "csbuyer@example.com");
+      assert.ok(welcomeSends[0].body.text.includes("Every 30 days"));
+      assert.ok(welcomeSends[0].body.text.includes("10% off"));
+      assert.ok(welcomeSends[0].body.text.includes("https://yallternativeliving.com/orders.html"));
+      assert.ok(/renews automatically/i.test(welcomeSends[0].body.text));
+
+      const emailRow = await env.STATE_DB.prepare(
+        "SELECT send_key FROM order_emails WHERE send_key = ?"
+      )
+        .bind("sub-welcome:sub_from_cs_1")
+        .first();
+      assert.strictEqual(emailRow && emailRow.send_key, "sub-welcome:sub_from_cs_1");
+
+      // Replay deduplicates SUB_WELCOME via order_emails
+      const ctxRetry = collectingCtx();
+      const retryOutcome = await processStripeEvent(subSessionEvent, env, ctxRetry);
+      await ctxRetry.settle();
+      assert.deepStrictEqual(retryOutcome.subscriptionWelcome, {
+        sent: false,
+        reason: "already-sent",
+        sendId: "sub_from_cs_1"
+      });
+      const welcomeAfterRetry = resendPayloads.filter(
+        (p) => p.idempotencyKey === "sub-welcome-sub_from_cs_1"
+      );
+      assert.strictEqual(welcomeAfterRetry.length, 1, "SUB_WELCOME is not re-sent on replay");
     } finally {
       global.fetch = prev;
     }
@@ -619,9 +697,9 @@ async function run() {
 
       // D1 availableCounts override blocks checkout with 409 even when catalog says stock: 5
       await env.STATE_DB.prepare(
-        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
       )
-        .bind("sleep-salve", 0, 0, 0, Date.now())
+        .bind("sleep-salve::2-oz", 0, 0, 0, Date.now())
         .run();
       await assert.rejects(
         () =>
@@ -2527,6 +2605,368 @@ async function run() {
     }
   });
 
+  await test("multi-item subscription renewal and payment-failed emails omit variant and qty suffixes while single-item preserves them", async () => {
+    resetSchemaMemo();
+    const { sendSubscriptionRenewalNotice, sendSubscriptionPaymentFailedEmail } =
+      await import("../workers/routes/subscription-emails.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+
+    const sentEmails = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        sentEmails.push(JSON.parse(String(init.body || "{}")));
+        return new Response(JSON.stringify({ id: `re_lbl_${sentEmails.length}` }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      // 1. Producer multi-item format ("<name> + <n> more") WITH yl_variant_label + yl_quantity
+      const multiWithVariantInv = {
+        id: "in_multi_var_1",
+        customer_email: "multi@example.com",
+        amount_due: 3200,
+        next_payment_attempt: 1900002000,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve + 1 more",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_interval_key: "every-30-days"
+          }
+        }
+      };
+      const renewRes = await sendSubscriptionRenewalNotice(multiWithVariantInv, "sub_multi_1", env);
+      assert.strictEqual(renewRes.sent, true);
+      const renewBody = sentEmails.at(-1);
+      assert.ok(
+        renewBody.text.includes("Item: Sleep Salve + 1 more\n"),
+        "renewal plain text renders clean multi-item summary without variant or qty"
+      );
+      assert.ok(
+        renewBody.html.includes("Sleep Salve + 1 more") &&
+          !renewBody.html.includes("(2 oz)") &&
+          !renewBody.html.includes("× 2"),
+        "renewal HTML omits variant and × qty for multi-item summary"
+      );
+
+      const failRes = await sendSubscriptionPaymentFailedEmail(
+        multiWithVariantInv,
+        "sub_multi_1",
+        env
+      );
+      assert.strictEqual(failRes.sent, true);
+      const failBody = sentEmails.at(-1);
+      assert.ok(
+        failBody.text.includes("Item: Sleep Salve + 1 more\n"),
+        "payment-failed plain text renders clean multi-item summary without variant or qty"
+      );
+      assert.ok(
+        failBody.html.includes("Sleep Salve + 1 more") &&
+          !failBody.html.includes("(2 oz)") &&
+          !failBody.html.includes("× 2"),
+        "payment-failed HTML omits variant and × qty for multi-item summary"
+      );
+
+      // 2. Producer multi-item format WITHOUT yl_variant_label
+      const multiNoVariantInv = {
+        id: "in_multi_novar_1",
+        customer_email: "multi@example.com",
+        amount_due: 3200,
+        next_payment_attempt: 1900002100,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve + 1 more",
+            yl_quantity: "2",
+            yl_interval_key: "every-30-days"
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(multiNoVariantInv, "sub_multi_2", env);
+      const noVarRenew = sentEmails.at(-1);
+      assert.ok(
+        noVarRenew.text.includes("Item: Sleep Salve + 1 more\n") &&
+          !noVarRenew.html.includes("× 2"),
+        "renewal omits × qty for multi-item summary without variant"
+      );
+      await sendSubscriptionPaymentFailedEmail(multiNoVariantInv, "sub_multi_2", env);
+      const noVarFail = sentEmails.at(-1);
+      assert.ok(
+        noVarFail.text.includes("Item: Sleep Salve + 1 more\n") && !noVarFail.html.includes("× 2"),
+        "payment-failed omits × qty for multi-item summary without variant"
+      );
+
+      // 3. Legacy "(+<n> more)" format
+      const legacyMultiInv = {
+        id: "in_multi_legacy_1",
+        customer_email: "multi@example.com",
+        amount_due: 3200,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve (+1 more)",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2"
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(legacyMultiInv, "sub_multi_legacy", env);
+      const legacyBody = sentEmails.at(-1);
+      assert.ok(
+        legacyBody.text.includes("Item: Sleep Salve (+1 more)\n") &&
+          !legacyBody.html.includes("(2 oz)") &&
+          !legacyBody.html.includes("× 2"),
+        "legacy (+N more) summary omits variant and × qty"
+      );
+
+      // 4. Multi-item detected via yl_subscribe_items (>1 item) even without "+ N more" name
+      const jsonMultiInv = {
+        id: "in_multi_json_1",
+        customer_email: "multi@example.com",
+        amount_due: 3600,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve Bundle",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_subscribe_items: JSON.stringify([
+              { id: "sleep-salve", q: 1, v: "2 oz" },
+              { id: "bath-soak", q: 1 }
+            ])
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(jsonMultiInv, "sub_multi_json", env);
+      const jsonBody = sentEmails.at(-1);
+      assert.ok(
+        jsonBody.text.includes("Item: Sleep Salve Bundle\n") &&
+          !jsonBody.html.includes("(2 oz)") &&
+          !jsonBody.html.includes("× 2"),
+        "yl_subscribe_items with >1 item suppresses variant and × qty"
+      );
+
+      // 5. Single-item subscription with variant + qty > 1 preserves "Item: Sleep Salve (2 oz) × 2"
+      const singleItemInv = {
+        id: "in_single_qty2_1",
+        customer_email: "single@example.com",
+        amount_due: 3600,
+        next_payment_attempt: 1900002200,
+        subscription_details: {
+          metadata: {
+            yl_product_name: "Sleep Salve",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_subscribe_items: JSON.stringify([{ id: "sleep-salve", q: 2, v: "2 oz" }]),
+            yl_interval_key: "every-30-days"
+          }
+        }
+      };
+      await sendSubscriptionRenewalNotice(singleItemInv, "sub_single_1", env);
+      const singleRenew = sentEmails.at(-1);
+      assert.ok(
+        singleRenew.text.includes("Item: Sleep Salve (2 oz) × 2\n") &&
+          singleRenew.html.includes("Sleep Salve (2 oz) × 2"),
+        "single-item renewal keeps variant and × qty"
+      );
+      await sendSubscriptionPaymentFailedEmail(singleItemInv, "sub_single_1", env);
+      const singleFail = sentEmails.at(-1);
+      assert.ok(
+        singleFail.text.includes("Item: Sleep Salve (2 oz) × 2\n") &&
+          singleFail.html.includes("Sleep Salve (2 oz) × 2"),
+        "single-item payment-failed keeps variant and × qty"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("subscription email guards: resend-unconfigured, no-email, isAddressBlocked without STATE_DB, invoice.upcoming Resend 500 throw, and sendId fallbacks", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { orderEmailSent, SUB_RENEWAL_NOTICE } = await import("../workers/state/order-emails.js");
+    const { sendSubscriptionRenewalNotice, subscriptionInvoiceSendId } =
+      await import("../workers/routes/subscription-emails.js");
+
+    // 1. subscriptionInvoiceSendId timestamp & fallbackSuffix chain
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", { id: "in_explicit_1", period_end: 1700000001 }),
+      "sub_fb_1:in_explicit_1"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        next_payment_attempt: 1700000010,
+        period_end: 1700000020
+      }),
+      "sub_fb_1:1700000010"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        period_end: 1700000020,
+        lines: { data: [{ period: { start: 1700000030, end: 1700000040 } }] },
+        created: 1700000050
+      }),
+      "sub_fb_1:1700000020"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        lines: { data: [{ period: { start: 1700000030, end: 1700000040 } }] },
+        created: 1700000050
+      }),
+      "sub_fb_1:1700000030"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", {
+        lines: { data: [{ period: { end: 1700000040 } }] },
+        created: 1700000050
+      }),
+      "sub_fb_1:1700000040"
+    );
+    assert.strictEqual(
+      subscriptionInvoiceSendId("sub_fb_1", { created: 1700000050 }),
+      "sub_fb_1:1700000050"
+    );
+    assert.strictEqual(subscriptionInvoiceSendId("sub_fb_1", {}, "upcoming"), "sub_fb_1:upcoming");
+    assert.strictEqual(subscriptionInvoiceSendId("sub_fb_1", {}, "!!!"), "sub_fb_1:cycle");
+
+    let resendCalls = 0;
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/v1/customers/cus_no_email")) {
+        return new Response(JSON.stringify({ id: "cus_no_email", email: "" }), { status: 200 });
+      }
+      if (s.includes("api.resend.com/emails")) {
+        resendCalls++;
+        return new Response(JSON.stringify({ id: `re_guard_${resendCalls}` }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      // 2. RESEND_API_KEY unset -> reason: "resend-unconfigured"
+      const noResendEnv = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          RESEND_API_KEY: "",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      const unconfigured = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_no_key",
+          customer_email: "buyer@example.com",
+          amount_due: 1800
+        },
+        "sub_guard_1",
+        noResendEnv
+      );
+      assert.strictEqual(unconfigured.sent, false);
+      assert.strictEqual(unconfigured.reason, "resend-unconfigured");
+      assert.strictEqual(unconfigured.sendId, "sub_guard_1:in_no_key");
+      assert.strictEqual(resendCalls, 0);
+
+      // 3. Unresolvable subscriber email -> reason: "no-email"
+      const configuredEnv = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          RESEND_API_KEY: "re_test_123",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      await ensureSchema(configuredEnv.STATE_DB);
+      const noEmail = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_no_email",
+          customer: "cus_no_email",
+          amount_due: 1800
+        },
+        "sub_guard_2",
+        configuredEnv
+      );
+      assert.strictEqual(noEmail.sent, false);
+      assert.strictEqual(noEmail.reason, "no-email");
+      assert.strictEqual(noEmail.sendId, "sub_guard_2:in_no_email");
+      assert.strictEqual(resendCalls, 0);
+
+      // 4. isAddressBlocked without STATE_DB (fallback regex check)
+      const noDbEnv = {
+        STATE_DB: null,
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      };
+      const blockedNoDb = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_nodb_bad",
+          customer_email: "not-a-valid-address",
+          amount_due: 1800
+        },
+        "sub_guard_3",
+        noDbEnv
+      );
+      assert.strictEqual(blockedNoDb.sent, false);
+      assert.strictEqual(blockedNoDb.reason, "suppressed");
+      assert.strictEqual(resendCalls, 0);
+
+      const allowedNoDb = await sendSubscriptionRenewalNotice(
+        {
+          id: "in_nodb_ok",
+          customer_email: "valid@example.com",
+          amount_due: 1800
+        },
+        "sub_guard_3",
+        noDbEnv
+      );
+      assert.strictEqual(allowedNoDb.sent, true);
+      assert.strictEqual(resendCalls, 1);
+
+      // 5. Resend non-OK throws on invoice.upcoming and does NOT record order_emails
+      global.fetch = async (url) => {
+        if (String(url).includes("api.resend.com/emails")) {
+          return new Response("resend unavailable", { status: 502 });
+        }
+        return new Response("not found", { status: 404 });
+      };
+      await assert.rejects(
+        () =>
+          processStripeEvent(
+            {
+              id: "evt_up_502",
+              type: "invoice.upcoming",
+              data: {
+                object: {
+                  subscription: "sub_guard_502",
+                  customer_email: "retry@example.com",
+                  amount_due: 1800,
+                  next_payment_attempt: 1900009999
+                }
+              }
+            },
+            configuredEnv,
+            null
+          ),
+        /Resend refused/
+      );
+      assert.strictEqual(
+        await orderEmailSent(
+          configuredEnv.STATE_DB,
+          SUB_RENEWAL_NOTICE,
+          "sub_guard_502:1900009999"
+        ),
+        false,
+        "must not record order_emails when Resend refuses invoice.upcoming delivery"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   await test("multi-item cadence updates preserve per-item prices and handle single-item fallback, no-ops, 502s, and resumes_at precedence", async () => {
     resetSchemaMemo();
     const { default: worker } = await import("../workers/checkout.js");
@@ -3770,6 +4210,399 @@ async function run() {
     }
   });
 
+  await test("pause, resume, quantity, and order-now routes enforce auth, ownership, bounds, stock, Stripe payloads, D1 state, and webhook sync", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const makeToken = async (email) =>
+      (
+        await signToken(secret, {
+          purpose: ORDERS_SESSION_PURPOSE,
+          subject: await sealSubject(secret, await hashEmail(email)),
+          scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+          ttlSeconds: 3600
+        })
+      ).token;
+
+    const ownerEmail = "subctrl-owner@example.com";
+    const otherEmail = "subctrl-other@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = await makeToken(ownerEmail);
+    const tokOther = await makeToken(otherEmail);
+    const startMs = Date.UTC(2027, 1, 14, 12, 0, 0);
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_ctrl_active",
+      customerId: "cus_ctrl_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_ctrl_paused",
+      customerId: "cus_ctrl_1",
+      emailHash: ownerHash,
+      status: "paused",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-60-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: Date.UTC(2027, 2, 20, 12, 0, 0)
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_ctrl_canceled",
+      customerId: "cus_ctrl_1",
+      emailHash: ownerHash,
+      status: "canceled",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 3, 0, 3, Date.now())
+      .run();
+
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: "sub_ctrl_active",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            items: { data: [{ id: "si_ctrl_1", quantity: 1 }] }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push({ url: s, params });
+        const resumesAt = Number(params.get("pause_collection[resumes_at]")) || null;
+        const nextPeriodSec =
+          params.get("billing_cycle_anchor") === "now"
+            ? Math.floor(Date.UTC(2027, 2, 1, 12, 0, 0) / 1000)
+            : Math.floor(Date.UTC(2027, 3, 1, 12, 0, 0) / 1000);
+        return new Response(
+          JSON.stringify({
+            id: s.split("/").pop(),
+            status: "active",
+            current_period_end: nextPeriodSec,
+            ...(resumesAt ? { pause_collection: { behavior: "void", resumes_at: resumesAt } } : {})
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postAction = (id, action, tok, body) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${id}/${action}`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            ...(tok ? { Authorization: `Bearer ${tok}` } : {})
+          },
+          body: JSON.stringify(body || {})
+        }),
+        env,
+        collectingCtx()
+      );
+
+    try {
+      // Quantity bounds (400), ownership (404), stock conflict (409), happy path (200)
+      for (const badQty of [0, 11, -1, 1.5, "2"]) {
+        const r = await postAction("sub_ctrl_active", "quantity", tokOwner, { quantity: badQty });
+        assert.strictEqual(r.status, 400, `quantity ${badQty} -> 400`);
+      }
+      assert.strictEqual(
+        (await postAction("sub_ctrl_active", "quantity", tokOther, { quantity: 2 })).status,
+        404
+      );
+      const qtyStock409 = await postAction("sub_ctrl_active", "quantity", tokOwner, {
+        quantity: 4
+      });
+      assert.strictEqual(qtyStock409.status, 409, "quantity exceeding live stock -> 409");
+
+      const qtyOk = await postAction("sub_ctrl_active", "quantity", tokOwner, { quantity: 2 });
+      assert.strictEqual(qtyOk.status, 200);
+      const qtyBody = await qtyOk.json();
+      assert.strictEqual(qtyBody.subscription.quantity, 2);
+      assert.strictEqual(qtyBody.subscription.customerId, undefined);
+      assert.strictEqual(stripePosts[0].params.get("items[0][id]"), "si_ctrl_1");
+      assert.strictEqual(stripePosts[0].params.get("items[0][quantity]"), "2");
+      assert.strictEqual(stripePosts[0].params.get("proration_behavior"), "none");
+      assert.strictEqual(stripePosts[0].params.get("metadata[yl_quantity]"), "2");
+      const qtyRow = await env.STATE_DB.prepare(
+        "SELECT quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(qtyRow.quantity, 2);
+
+      // Order-now: stock 409 when stock < sub.quantity, happy path clears pause_collection + billing_cycle_anchor=now
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 1 WHERE product_id = ?")
+        .bind("sleep-salve")
+        .run();
+      assert.strictEqual(
+        (await postAction("sub_ctrl_active", "order-now", tokOwner)).status,
+        409,
+        "order-now with insufficient live stock -> 409"
+      );
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 5 WHERE product_id = ?")
+        .bind("sleep-salve")
+        .run();
+      const nowOk = await postAction("sub_ctrl_active", "order-now", tokOwner);
+      assert.strictEqual(nowOk.status, 200);
+      const nowBody = await nowOk.json();
+      assert.strictEqual(nowBody.subscription.currentPeriodEnd, Date.UTC(2027, 2, 1, 12, 0, 0));
+      assert.strictEqual(stripePosts[1].params.get("pause_collection"), "");
+      assert.strictEqual(stripePosts[1].params.get("billing_cycle_anchor"), "now");
+      assert.strictEqual(stripePosts[1].params.get("proration_behavior"), "none");
+
+      // Pause: invalid months -> 400, unowned -> 404, non-active -> 409, happy path -> 200 + D1 paused
+      for (const badM of [0, 4, 1.5, "2"]) {
+        const r = await postAction("sub_ctrl_active", "pause", tokOwner, { months: badM });
+        assert.strictEqual(r.status, 400, `pause months ${badM} -> 400`);
+      }
+      assert.strictEqual(
+        (await postAction("sub_ctrl_active", "pause", tokOther, { months: 2 })).status,
+        404
+      );
+      assert.strictEqual(
+        (await postAction("sub_ctrl_paused", "pause", tokOwner, { months: 1 })).status,
+        409
+      );
+      const pauseOk = await postAction("sub_ctrl_active", "pause", tokOwner, { months: 2 });
+      assert.strictEqual(pauseOk.status, 200);
+      const pauseBody = await pauseOk.json();
+      assert.strictEqual(pauseBody.subscription.status, "paused");
+      assert.strictEqual(stripePosts[2].params.get("pause_collection[behavior]"), "void");
+      assert.ok(Number(stripePosts[2].params.get("pause_collection[resumes_at]")) > 0);
+      assert.strictEqual(stripePosts[2].params.get("metadata[yl_paused]"), "1");
+      const pausedRow = await env.STATE_DB.prepare(
+        "SELECT status FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(pausedRow.status, "paused");
+
+      // Resume: canceled -> 409, unowned -> 404, paused -> 200 + D1 active
+      assert.strictEqual(
+        (await postAction("sub_ctrl_canceled", "resume", tokOwner)).status,
+        409,
+        "resume canceled subscription -> 409"
+      );
+      assert.strictEqual((await postAction("sub_ctrl_paused", "resume", tokOther)).status, 404);
+      const resumeOk = await postAction("sub_ctrl_paused", "resume", tokOwner);
+      assert.strictEqual(resumeOk.status, 200);
+      const resumeBody = await resumeOk.json();
+      assert.strictEqual(resumeBody.subscription.status, "active");
+      assert.strictEqual(stripePosts[3].params.get("pause_collection"), "");
+      assert.strictEqual(stripePosts[3].params.get("metadata[yl_paused]"), "");
+      const resumedRow = await env.STATE_DB.prepare(
+        "SELECT status FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_paused")
+        .first();
+      assert.strictEqual(resumedRow.status, "active");
+      assert.strictEqual(
+        (await postAction("sub_ctrl_paused", "resume", tokOwner)).status,
+        409,
+        "resume already-active subscription -> 409"
+      );
+
+      // Webhook sync: explicit pause preserves paused, skip without yl_paused stays active, live item.quantity beats stale metadata
+      const resumesSec = Math.floor(Date.UTC(2027, 5, 1, 12, 0, 0) / 1000);
+      await processStripeEvent(
+        {
+          id: "evt_wh_pause_qty_1",
+          type: "customer.subscription.updated",
+          data: {
+            object: {
+              id: "sub_ctrl_active",
+              customer: { id: "cus_ctrl_1", email: ownerEmail },
+              status: "active",
+              current_period_end: Math.floor(startMs / 1000),
+              pause_collection: { behavior: "void", resumes_at: resumesSec },
+              metadata: { yl_paused: "1", yl_quantity: "1" },
+              items: { data: [{ id: "si_ctrl_1", quantity: 4 }] }
+            }
+          }
+        },
+        env,
+        null
+      );
+      let whRow = await env.STATE_DB.prepare(
+        "SELECT status, quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(whRow.status, "paused", "webhook preserves paused when yl_paused=1");
+      assert.strictEqual(whRow.quantity, 4, "webhook reads live item.quantity ahead of stale md");
+
+      await processStripeEvent(
+        {
+          id: "evt_wh_skip_distinguish_1",
+          type: "customer.subscription.updated",
+          data: {
+            object: {
+              id: "sub_ctrl_active",
+              customer: { id: "cus_ctrl_1", email: ownerEmail },
+              status: "active",
+              current_period_end: Math.floor(startMs / 1000),
+              pause_collection: { behavior: "void", resumes_at: resumesSec },
+              metadata: { yl_quantity: "1" },
+              items: { data: [{ id: "si_ctrl_1", quantity: 3 }] }
+            }
+          }
+        },
+        env,
+        null
+      );
+      whRow = await env.STATE_DB.prepare(
+        "SELECT status, quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(
+        whRow.status,
+        "active",
+        "webhook distinguishes one-cycle skip (no yl_paused) from explicit pause"
+      );
+      assert.strictEqual(whRow.quantity, 3);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("POST /api/order-summary returns zero-PII subscription metadata for paid sessions and 404 for unpaid/abandoned sessions", async () => {
+    const { handleOrderSummary } = await import("../workers/routes/order-summary.js");
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+    );
+    const nextIp = createIpGenerator("198.51.100");
+    const prev = global.fetch;
+    let mockSession = null;
+    global.fetch = async () =>
+      new Response(JSON.stringify(mockSession), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    try {
+      // 1. Paid, complete subscription session returns safe cadence metadata with zero PII
+      mockSession = {
+        id: "cs_test_subSummaryPaid01",
+        mode: "subscription",
+        status: "complete",
+        payment_status: "paid",
+        created: 1798761600,
+        currency: "usd",
+        amount_subtotal: 2800,
+        amount_total: 2380,
+        customer: "cus_secret_pii_1",
+        subscription: "sub_secret_pii_1",
+        customer_details: {
+          email: "private-buyer@example.com",
+          name: "Private Buyer",
+          address: { line1: "123 Secret St", city: "Landrum", state: "SC", postal_code: "29356" }
+        },
+        metadata: {
+          yl_interval_key: "every-60-days",
+          yl_discount_percent: "15",
+          yl_product_id: "sleep-salve",
+          yl_product_name: "Sleep Salve"
+        }
+      };
+      const paidRes = await handleOrderSummary(
+        new Request("https://yallternativeliving.com/api/order-summary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({ sessionId: "cs_test_subSummaryPaid01" })
+        }),
+        env,
+        "https://yallternativeliving.com"
+      );
+      assert.strictEqual(paidRes.status, 200);
+      const paidData = await paidRes.json();
+      assert.strictEqual(paidData.found, true);
+      assert.strictEqual(paidData.isSubscription, true);
+      assert.strictEqual(paidData.intervalKey, "every-60-days");
+      assert.strictEqual(paidData.cadenceLabel, "Every 60 days");
+      assert.strictEqual(paidData.discountPercent, 15);
+      assert.strictEqual(paidData.managePath, "/orders.html");
+      assert.ok(
+        typeof paidData.nextRenewalAt === "string" &&
+          paidData.nextRenewalAt.startsWith("2027-03-01"),
+        `expected nextRenewalAt in March 2027, got ${paidData.nextRenewalAt}`
+      );
+      const serialized = JSON.stringify(paidData);
+      for (const forbidden of [
+        "private-buyer@example.com",
+        "Private Buyer",
+        "123 Secret St",
+        "cus_secret_pii_1",
+        "sub_secret_pii_1",
+        "Sleep Salve"
+      ]) {
+        assert.ok(!serialized.includes(forbidden), `response must not leak PII: ${forbidden}`);
+      }
+
+      // 2. Unpaid / abandoned subscription session returns 404
+      mockSession = {
+        id: "cs_test_subSummaryOpen01",
+        mode: "subscription",
+        status: "open",
+        payment_status: "unpaid",
+        created: 1798761600,
+        currency: "usd",
+        amount_total: 2380
+      };
+      const openRes = await handleOrderSummary(
+        new Request("https://yallternativeliving.com/api/order-summary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({ sessionId: "cs_test_subSummaryOpen01" })
+        }),
+        env,
+        "https://yallternativeliving.com"
+      );
+      assert.strictEqual(openRes.status, 404);
+      const openData = await openRes.json();
+      assert.deepStrictEqual(openData, { found: false, error: "not_found" });
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   await test("mixed-cart subscribe checkout covers $0.50 clamp with free shipping and freeGift opt-out", async () => {
     resetSchemaMemo();
     const nextIp = createIpGenerator("198.51.100", { start: 235 });
@@ -4467,6 +5300,339 @@ async function run() {
       assert.strictEqual(
         s2.get("line_items[1][price_data][product_data][name]"),
         "Flat-rate tracked shipping (covered by gift card)"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart volume pricing bills 1500c for two one-time 2 oz frankincense-salve tins and rejects unpurchasable items", async () => {
+    resetSchemaMemo();
+    const { FLAT_SHIPPING_CENTS } = await import("../workers/checkout-internals.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 230 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      volumePricing: [
+        {
+          id: "salves-2oz",
+          name: "2 oz Salve Multi-Buy",
+          category: "salves",
+          qualifyingVariant: "2 oz",
+          minQuantity: 2,
+          unitPrice: 15,
+          label: "2+ for $15 each",
+          enabled: true
+        }
+      ],
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Frankincense & Myrrh Salve",
+          category: "salves",
+          price: 20,
+          stock: 10,
+          variants: {
+            label: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "4 oz", priceDelta: 12 }
+            ]
+          }
+        },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 5 },
+        { id: "unpriced-item", name: "Unpriced Item", category: "merch", price: null, stock: 5 },
+        { id: "penny-item", name: "Penny Item", category: "merch", price: 0.25, stock: 5 }
+      ],
+      bundles: []
+    };
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            id: `cs_vol_${capturedParams.length}`,
+            url: `https://checkout.stripe.com/c/pay/cs_vol_${capturedParams.length}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "frankincense-salve", variant: "2 oz", qty: 2 },
+              { id: "epsom-soak", qty: 1, subscribe: true }
+            ],
+            subscribeInterval: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      const params = capturedParams[0];
+      assert.strictEqual(
+        params.get("line_items[0][price_data][unit_amount]"),
+        "1500",
+        "two one-time 2 oz salves in a mixed subscription cart must bill 1500 cents each"
+      );
+      assert.strictEqual(params.get("line_items[0][quantity]"), "2");
+      assert.strictEqual(params.get("line_items[0][price_data][recurring][interval]"), null);
+      assert.strictEqual(
+        params.get("line_items[1][price_data][unit_amount]"),
+        "2700",
+        "subscribed soak keeps 10% Subscribe & Save discount"
+      );
+      assert.strictEqual(params.get("line_items[1][price_data][recurring][interval]"), "month");
+      // Subtotal is $30 + $27 = $57 < $75 free shipping threshold => FLAT_SHIPPING_CENTS
+      assert.strictEqual(
+        params.get("line_items[2][price_data][unit_amount]"),
+        String(FLAT_SHIPPING_CENTS)
+      );
+
+      // Unpurchasable non-subscribed product (resolveUnitAmountCents === null or < STRIPE_MIN_CHARGE_CENTS) -> 400
+      for (const badId of ["unpriced-item", "penny-item"]) {
+        await assert.rejects(
+          () =>
+            handleSubscribeCheckout(
+              new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+                body: JSON.stringify({
+                  items: [
+                    { id: badId, qty: 1 },
+                    { id: "epsom-soak", qty: 1, subscribe: true }
+                  ],
+                  subscribeInterval: "every-30-days"
+                })
+              }),
+              env,
+              "https://yallternativeliving.com",
+              null
+            ),
+          (err) => err.status === 400 && err.details?.errorCode === "product_not_purchasable"
+        );
+      }
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("legacy single-item payload routes through unified checkout with D1 holds, expires_at, FLAT_SHIPPING_CENTS, and reclaimToken", async () => {
+    resetSchemaMemo();
+    const { FLAT_SHIPPING_CENTS } = await import("../workers/checkout-internals.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 240 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 }
+      ],
+      bundles: []
+    };
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            id: "cs_legacy_unified_1",
+            url: "https://checkout.stripe.com/c/pay/cs_legacy_unified_1"
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          STRIPE_WEBHOOK_SECRET: "whsec_test_legacy_reclaim",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("sleep-salve", 5, 0, 5, Date.now())
+        .run();
+
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            productId: "sleep-salve",
+            qty: 1,
+            intervalKey: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.sessionId, "cs_legacy_unified_1");
+      assert.ok(
+        typeof data.reclaimToken === "string" && data.reclaimToken.length > 0,
+        "legacy single-item payload must return reclaimToken"
+      );
+
+      const params = capturedParams[0];
+      assert.strictEqual(params.get("line_items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(
+        params.get("line_items[1][price_data][unit_amount]"),
+        String(FLAT_SHIPPING_CENTS),
+        "legacy single-item payload below free-shipping threshold must include FLAT_SHIPPING_CENTS"
+      );
+      assert.ok(
+        Number(params.get("expires_at")) > Math.floor(Date.now() / 1000),
+        "legacy single-item payload must set expires_at"
+      );
+
+      const invRow = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(invRow.reserved, 1, "legacy single-item payload must reserve D1 hold");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("subscription auth rejects malformed Authorization headers with internal whitespace and email cadence labels read SUBSCRIBE_INTERVALS", async () => {
+    resetSchemaMemo();
+    const fs = require("fs");
+    const path = require("path");
+    const secret = "test-magic-link-secret-0123456789";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    const email = "strictauth@example.com";
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, await hashEmail(email)),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    // Valid token with trailing whitespace token segment must be rejected (401)
+    const malformedRes = await handleOrdersSubscriptionsGet(
+      new Request("https://yallternativeliving.com/api/orders/subscriptions", {
+        headers: { Authorization: `Bearer ${tok} extra` }
+      }),
+      env,
+      "https://yallternativeliving.com"
+    );
+    assert.strictEqual(malformedRes.status, 401);
+
+    const portalMalformedRes = await handleOrdersBillingPortal(
+      new Request("https://yallternativeliving.com/api/orders/billing-portal", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tok}\textra` }
+      }),
+      env,
+      "https://yallternativeliving.com"
+    );
+    assert.strictEqual(portalMalformedRes.status, 401);
+
+    // subscription-emails.js must resolve cadence labels from SUBSCRIBE_INTERVALS without local CADENCE_LABELS
+    const subEmailsSrc = fs.readFileSync(
+      path.join(__dirname, "..", "workers", "routes", "subscription-emails.js"),
+      "utf8"
+    );
+    assert.ok(
+      !subEmailsSrc.includes("CADENCE_LABELS"),
+      "subscription-emails.js must not define a local CADENCE_LABELS map"
+    );
+    assert.ok(
+      subEmailsSrc.includes("SUBSCRIBE_INTERVALS"),
+      "subscription-emails.js must read cadence labels from SUBSCRIBE_INTERVALS"
+    );
+
+    const { SUBSCRIBE_INTERVALS } = await import("../workers/checkout-internals.js");
+    const { sendSubscriptionRenewalNotice } =
+      await import("../workers/routes/subscription-emails.js");
+    const sentBodies = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        sentBodies.push(JSON.parse(String(init.body || "{}")));
+        return new Response(JSON.stringify({ id: "re_cadence_1" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const emailEnv = await makeWorkerEnv(
+        {},
+        {
+          RESEND_API_KEY: "re_test_123",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      await sendSubscriptionRenewalNotice(
+        {
+          id: "in_cadence_check_1",
+          subscription: "sub_cadence_check_1",
+          customer_email: "cadence@example.com",
+          amount_due: 1800,
+          next_payment_attempt: 1900000000,
+          subscription_details: {
+            metadata: {
+              yl_product_name: "Sleep Salve",
+              yl_interval_key: "every-60-days",
+              yl_quantity: "1"
+            }
+          }
+        },
+        "sub_cadence_check_1",
+        emailEnv
+      );
+      assert.strictEqual(sentBodies.length, 1);
+      assert.ok(
+        sentBodies[0].html.includes(SUBSCRIBE_INTERVALS["every-60-days"].label),
+        "renewal notice must include canonical SUBSCRIBE_INTERVALS label"
       );
     } finally {
       global.fetch = prev;

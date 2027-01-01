@@ -40,6 +40,7 @@ import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { extractOrderTotals } from "../state/orders.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent } from "../state/stripe-orders.js";
+import { extractSubscriptionSummary } from "../checkout-internals.js";
 import { fetchStripeOrder, isOrderId } from "./stripe.js";
 
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
@@ -116,6 +117,8 @@ export async function handleOrderSummary(request, env, origin) {
   const session = lookup.order;
   const metadata = session.metadata || {};
   const totals = extractOrderTotals(session);
+  const isSubscription = session.mode === "subscription" || Boolean(session.subscription);
+  const subSummary = isSubscription ? extractSubscriptionSummary(session) : null;
 
   return json(
     {
@@ -130,7 +133,17 @@ export async function handleOrderSummary(request, env, origin) {
       createdAt: Number.isFinite(session.created) ? session.created : null,
       currency: typeof session.currency === "string" ? session.currency.slice(0, 8) : "usd",
       fulfillment: deliveryKindOf(session),
-      checkoutSource: checkoutSourceOf(metadata)
+      checkoutSource: checkoutSourceOf(metadata),
+      ...(subSummary
+        ? {
+            isSubscription: true,
+            intervalKey: subSummary.intervalKey,
+            cadenceLabel: subSummary.cadenceLabel,
+            discountPercent: subSummary.discountPercent,
+            nextRenewalAt: subSummary.nextRenewalAt,
+            managePath: "/orders.html"
+          }
+        : { isSubscription: false })
     },
     200,
     origin,

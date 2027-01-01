@@ -97,6 +97,7 @@
           { pickup: "Picked up", workshop: "Attended", digital: "Sent" }[delivery] || "Shipped"
         );
       }
+      if (fulfilment === "ready_for_pickup") return "Ready for market pick-up";
       return (
         {
           pickup: "Paid, market pick-up",
@@ -131,6 +132,10 @@
         next =
           (market ? "Pick-up at " + market + ". " : "") +
           "We'll have it packed and waiting at our table, no shipping needed.";
+      } else if (words === "Ready for market pick-up") {
+        next =
+          (market ? "Ready for pick-up at " + market + ". " : "") +
+          "Packed and waiting at our table, no shipping needed.";
       } else if (words === "Seat reserved") {
         next = "Your workshop seat is reserved. Venue details and directions are below.";
       } else if (words === "Paid, delivered by email") {

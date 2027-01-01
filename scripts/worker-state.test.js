@@ -1616,7 +1616,8 @@ async function testMigrations() {
     .replace(/^CREATE INDEX IF NOT EXISTS subscriptions_.*$/gm, "")
     .replace(/^\s*resolution_note\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+'',?\s*$/gm, "")
     .replace(/^\s*is_gift_recipient\s+INTEGER\s+NOT\s+NULL\s+DEFAULT\s+0,?\s*$/gm, "")
-    .replace(/^\s*theme\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+'classic',?\s*$/gm, "");
+    .replace(/^\s*theme\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+'classic',?\s*$/gm, "")
+    .replace(/^\s*pickup_market\s+TEXT,?\s*$/gm, "");
   const upgradedSchemaDb = new DatabaseSync(":memory:");
   upgradedSchemaDb.exec(v28BaselineSql);
   for (let v = 29; v <= SCHEMA_VERSION; v++) {
@@ -2129,14 +2130,14 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v33Upgraded = await applyMigrations(v26Db);
-  eq(v33Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v33");
-  eq(SCHEMA_VERSION, 33, "SCHEMA_VERSION is 33");
+  const v34Upgraded = await applyMigrations(v26Db);
+  eq(v34Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v34");
+  eq(SCHEMA_VERSION, 34, "SCHEMA_VERSION is 34");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v33 migration is idempotent on re-run"
+    "v34 migration is idempotent on re-run"
   );
   const gcdCols = (
     (await v26Db.prepare("PRAGMA table_info(gift_card_deliveries)").all()).results || []
@@ -2148,6 +2149,32 @@ async function testMigrations() {
   assert(
     ocrCols.includes("resolution_note"),
     "v33 migration adds resolution_note column to order_change_requests"
+  );
+  const orderCols = ((await v26Db.prepare("PRAGMA table_info(orders)").all()).results || []).map(
+    (c) => c.name
+  );
+  assert(orderCols.includes("pickup_market"), "v34 migration adds pickup_market column to orders");
+  await v26Db
+    .prepare(
+      "INSERT INTO order_change_requests (id, session_id, email_hash, request_type, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', 1, 1)"
+    )
+    .bind("YL-CR-V34-0001", "cs_test_v34_pickup", "hash_v34", "reschedule_pickup")
+    .run();
+  await v26Db
+    .prepare(
+      "INSERT INTO order_change_requests (id, session_id, email_hash, request_type, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', 1, 1)"
+    )
+    .bind("YL-CR-V34-0002", "cs_test_v34_ship", "hash_v34", "convert_to_shipping")
+    .run();
+  const v34OcrCount = await v26Db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM order_change_requests WHERE id IN ('YL-CR-V34-0001','YL-CR-V34-0002')"
+    )
+    .first();
+  eq(
+    Number(v34OcrCount?.n || 0),
+    2,
+    "v34 migration widens order_change_requests CHECK for reschedule_pickup and convert_to_shipping"
   );
 
   // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage
@@ -5633,6 +5660,51 @@ async function testSharedStripeOrderHelpers() {
   await testAtomicPromoRedemption(makeDb);
   await testStateDocsSync();
   resetSchemaMemo();
+
+  // Verify order-emails.js exports DELIVERED_NOTICE and PICKUP_READY and batches across kinds
+  {
+    const orderEmails = await import("../workers/state/order-emails.js");
+    const db = await makeDb();
+    eq(orderEmails.DELIVERED_NOTICE, "delivered-notice", "DELIVERED_NOTICE constant exported");
+    eq(orderEmails.PICKUP_READY, "pickup-ready", "PICKUP_READY constant exported");
+
+    const orderId = "pi_multi_kind_test";
+    eq(
+      await orderEmails.recordOrderEmail(db, orderEmails.SHIP_NOTICE, orderId, 1000),
+      true,
+      "records SHIP_NOTICE for order"
+    );
+    eq(
+      await orderEmails.orderEmailSent(db, orderEmails.DELIVERED_NOTICE, orderId),
+      false,
+      "SHIP_NOTICE does not collide with DELIVERED_NOTICE on same order id"
+    );
+    eq(
+      await orderEmails.orderEmailSent(db, orderEmails.PICKUP_READY, orderId),
+      false,
+      "SHIP_NOTICE does not collide with PICKUP_READY on same order id"
+    );
+    eq(
+      await orderEmails.recordOrderEmail(db, orderEmails.DELIVERED_NOTICE, orderId, 2000),
+      true,
+      "records independent DELIVERED_NOTICE row on same order id"
+    );
+    eq(
+      await orderEmails.recordOrderEmail(db, orderEmails.PICKUP_READY, "cs_pickup_1", 3000),
+      true,
+      "records PICKUP_READY keyed by session_id"
+    );
+    const keys = await orderEmails.sentOrderEmailKeys(db, [
+      [orderEmails.SHIP_NOTICE, orderId],
+      [orderEmails.DELIVERED_NOTICE, orderId],
+      [orderEmails.PICKUP_READY, orderId],
+      [orderEmails.PICKUP_READY, "cs_pickup_1"]
+    ]);
+    eq(keys.has(`ship-notice:${orderId}`), true, "sentOrderEmailKeys finds SHIP_NOTICE");
+    eq(keys.has(`delivered-notice:${orderId}`), true, "sentOrderEmailKeys finds DELIVERED_NOTICE");
+    eq(keys.has(`pickup-ready:${orderId}`), false, "sentOrderEmailKeys omits unsent PICKUP_READY");
+    eq(keys.has("pickup-ready:cs_pickup_1"), true, "sentOrderEmailKeys finds session PICKUP_READY");
+  }
 
   // Verify loadProductIndex fetches products.json and events.json concurrently
   {

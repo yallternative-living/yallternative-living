@@ -329,10 +329,11 @@ async function main() {
   /* ------------------------------------------------ constants */
   assert(
     Array.isArray(FULFILLMENT_STATUSES) &&
-      FULFILLMENT_STATUSES.length === SHIPPED_STATUSES.length &&
+      FULFILLMENT_STATUSES.length === SHIPPED_STATUSES.length + 1 &&
       SHIPPED_STATUSES.every((v) => FULFILLMENT_STATUSES.includes(v)) &&
+      FULFILLMENT_STATUSES.includes("ready_for_pickup") &&
       !FULFILLMENT_STATUSES.includes("processing"),
-    "FULFILLMENT_STATUSES is exactly SHIPPED_STATUSES (no revert to processing)"
+    "FULFILLMENT_STATUSES is SHIPPED_STATUSES plus ready_for_pickup (no revert to processing)"
   );
 
   /* ------------------------------------------------ GET /api/unfulfilled-orders: auth */
@@ -2175,6 +2176,242 @@ async function main() {
       assert(resendCalls.length === 1, "Resend API not called for gift-recipient claim");
     } finally {
       globalThis.fetch = savedClaimFetch;
+    }
+  }
+
+  /* --- 16. Direct milestone emails from handleFulfillOrder (PI & $0 fallback) --- */
+  {
+    const { DELIVERED_NOTICE, orderEmailSent, PICKUP_READY, SHIP_NOTICE } = await import(
+      "file://" + process.cwd() + "/workers/state/order-emails.js"
+    );
+    const { recordOrderRow } = await import("file://" + process.cwd() + "/workers/state/orders.js");
+    const { recordOrder } = await import("file://" + process.cwd() + "/workers/state/retention.js");
+
+    const mailEnv = {
+      ...env,
+      RESEND_API_KEY: "re_test_fulfill",
+      SITE_ORIGIN: "https://yallternativeliving.com"
+    };
+
+    await recordOrderRow(db, {
+      sessionId: "cs_zero_mail_ship",
+      email: "zero-ship@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "ship",
+      items: []
+    });
+    await recordOrder(
+      db,
+      {
+        orderId: "cs_zero_mail_ship",
+        email: "zero-ship@example.com",
+        productIds: "salve",
+        categories: "salves"
+      },
+      1764200000000
+    );
+
+    await recordOrderRow(db, {
+      sessionId: "cs_zero_mail_pickup",
+      email: "zero-pickup@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "pickup",
+      items: []
+    });
+    await recordOrder(
+      db,
+      {
+        orderId: "cs_zero_mail_pickup",
+        email: "zero-pickup@example.com",
+        productIds: "salve",
+        categories: "salves"
+      },
+      1764200000000
+    );
+
+    const resendSent = [];
+    let failNextResend = false;
+    const savedMailFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        if (failNextResend) {
+          failNextResend = false;
+          return new Response(JSON.stringify({ message: "upstream down" }), { status: 502 });
+        }
+        const payload = JSON.parse(init.body);
+        resendSent.push({
+          body: payload,
+          idempotencyKey: init.headers && init.headers["Idempotency-Key"]
+        });
+        return new Response(JSON.stringify({ id: "em_fulfill_1" }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/payment_intents/pi_3PickupReady01")) {
+        return new Response(JSON.stringify({ id: "pi_3PickupReady01", metadata: {} }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions?payment_intent=pi_3PickupReady01")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "cs_pi_pickup_01",
+                customer_details: { email: "booth-buyer@example.com" },
+                metadata: { pickup_market: "Landrum Farmers Market" }
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions/cs_zero_mail_pickup")) {
+        return new Response(
+          JSON.stringify({
+            id: "cs_zero_mail_pickup",
+            customer_details: { email: "zero-pickup@example.com" },
+            metadata: { pickup_market: "Greenville Saturday Market" }
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (s.includes("api.stripe.com/v1/payment_intents/pi_3Delivered01")) {
+        return new Response(JSON.stringify({ id: "pi_3Delivered01", metadata: {} }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions?payment_intent=pi_3Delivered01")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              {
+                id: "cs_pi_deliv_01",
+                customer_details: { email: "parcel-buyer@example.com" },
+                shipping_details: { address: { city: "Landrum", state: "SC", country: "US" } }
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return savedMailFetch(url, init);
+    };
+
+    try {
+      // 1) PI marked ready_for_pickup -> accepts status & sends PICKUP_READY
+      const pickupRes = await handleFulfillOrder(
+        request(AUTH, { payment_intent: "pi_3PickupReady01", status: "ready_for_pickup" }),
+        mailEnv,
+        ORIGIN
+      );
+      assert(pickupRes.status === 200, "POST /api/fulfill-order accepts ready_for_pickup");
+      assert(
+        resendSent.length === 1 &&
+          resendSent[0].idempotencyKey === "pickup-ready-pi_3PickupReady01" &&
+          resendSent[0].body.to === "booth-buyer@example.com" &&
+          resendSent[0].body.html.includes("Landrum Farmers Market"),
+        "handleFulfillOrder sends PICKUP_READY with market name for pickup order"
+      );
+      assert(
+        await orderEmailSent(db, PICKUP_READY, "pi_3PickupReady01"),
+        "PICKUP_READY recorded in order_emails"
+      );
+
+      // 2) PI marked shipped then delivered -> sends SHIP_NOTICE then DELIVERED_NOTICE
+      const shipRes = await handleFulfillOrder(
+        request(AUTH, {
+          payment_intent: "pi_3Delivered01",
+          tracking_url: "https://tools.usps.com/go/d1",
+          status: "shipped"
+        }),
+        mailEnv,
+        ORIGIN
+      );
+      assert(shipRes.status === 200, "PI shipped update returns 200");
+      const delivRes = await handleFulfillOrder(
+        request(AUTH, { payment_intent: "pi_3Delivered01", status: "delivered" }),
+        mailEnv,
+        ORIGIN
+      );
+      assert(delivRes.status === 200, "PI delivered update returns 200");
+      assert(
+        resendSent.length === 3 &&
+          resendSent[1].idempotencyKey === "ship-notice-pi_3Delivered01" &&
+          resendSent[2].idempotencyKey === "delivered-notice-pi_3Delivered01",
+        "PI shipped -> delivered sends both SHIP_NOTICE and DELIVERED_NOTICE"
+      );
+      assert(
+        (await orderEmailSent(db, SHIP_NOTICE, "pi_3Delivered01")) &&
+          (await orderEmailSent(db, DELIVERED_NOTICE, "pi_3Delivered01")),
+        "both SHIP_NOTICE and DELIVERED_NOTICE recorded for PI"
+      );
+
+      // 3) $0 gift-card fallback: shipped -> delivered, plus non-fatal retry on Resend error
+      failNextResend = true;
+      const failRes = await handleFulfillOrder(
+        request(AUTH, {
+          session_id: "cs_zero_mail_ship",
+          tracking_url: "https://tools.usps.com/go/z1",
+          status: "shipped"
+        }),
+        mailEnv,
+        ORIGIN
+      );
+      assert(failRes.status === 200, "$0 fulfill-order stays 200 when Resend refuses delivery");
+      assert(
+        !(await orderEmailSent(db, SHIP_NOTICE, "cs_zero_mail_ship")),
+        "failed $0 send is not recorded so retry sends cleanly"
+      );
+
+      const retryZeroShip = await handleFulfillOrder(
+        request(AUTH, {
+          session_id: "cs_zero_mail_ship",
+          tracking_url: "https://tools.usps.com/go/z1",
+          status: "shipped"
+        }),
+        mailEnv,
+        ORIGIN
+      );
+      assert(retryZeroShip.status === 200, "$0 ship retry returns 200");
+      assert(
+        await orderEmailSent(db, SHIP_NOTICE, "cs_zero_mail_ship"),
+        "$0 SHIP_NOTICE recorded by session_id after Resend accepts"
+      );
+
+      const zeroDeliv = await handleFulfillOrder(
+        request(AUTH, { session_id: "cs_zero_mail_ship", status: "delivered" }),
+        mailEnv,
+        ORIGIN
+      );
+      assert(zeroDeliv.status === 200, "$0 delivered returns 200");
+      assert(
+        await orderEmailSent(db, DELIVERED_NOTICE, "cs_zero_mail_ship"),
+        "$0 DELIVERED_NOTICE recorded by session_id"
+      );
+
+      // 4) $0 gift-card pickup order marked ready_for_pickup
+      const zeroPickup = await handleFulfillOrder(
+        request(AUTH, { session_id: "cs_zero_mail_pickup", status: "ready_for_pickup" }),
+        mailEnv,
+        ORIGIN
+      );
+      assert(zeroPickup.status === 200, "$0 pickup ready_for_pickup returns 200");
+      const lastMail = resendSent[resendSent.length - 1];
+      assert(
+        lastMail.idempotencyKey === "pickup-ready-cs_zero_mail_pickup" &&
+          lastMail.body.html.includes("Greenville Saturday Market"),
+        "$0 pickup ready_for_pickup sends PICKUP_READY with market name from Stripe session"
+      );
+      assert(
+        await orderEmailSent(db, PICKUP_READY, "cs_zero_mail_pickup"),
+        "$0 PICKUP_READY recorded by session_id"
+      );
+    } finally {
+      globalThis.fetch = savedMailFetch;
     }
   }
 

@@ -659,8 +659,8 @@ async function run() {
     );
     eq(
       getAllowedChangeActions({ status: "processing", delivery: "pickup" }),
-      ["cancel_order"],
-      "pickup processing order allows only cancel_order"
+      ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+      "pickup processing order allows reschedule_pickup, convert_to_shipping, and cancel_order"
     );
     eq(
       getAllowedChangeActions({
@@ -814,8 +814,8 @@ async function run() {
       eq(byId.get("cs_test_cap_ship").changeRequestEligible, true, "ship order eligible=true");
       eq(
         byId.get("cs_test_cap_pickup").allowedChangeActions,
-        ["cancel_order"],
-        "GET /api/orders pickup order advertises only cancel_order"
+        ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+        "GET /api/orders pickup order advertises pickup change actions"
       );
       eq(byId.get("cs_test_cap_pickup").changeRequestEligible, true, "pickup order eligible=true");
       eq(

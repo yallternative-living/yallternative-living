@@ -299,6 +299,10 @@ import {
 import {
   handleOrdersBillingPortal,
   handleOrdersSubscriptionCadence,
+  handleOrdersSubscriptionOrderNow,
+  handleOrdersSubscriptionPause,
+  handleOrdersSubscriptionQuantity,
+  handleOrdersSubscriptionResume,
   handleOrdersSubscriptionSkip,
   handleOrdersSubscriptionsGet,
   handleSubscribeCheckout
@@ -357,6 +361,7 @@ import { sweepStaleHolds } from "./state/inventory.js";
 import { runShipNoticeSweep } from "./routes/ship-notice.js";
 import { runOrderDigest } from "./routes/order-digest.js";
 import { runWorkshopReminders } from "./routes/workshop-reminders.js";
+import { runPickupReminders } from "./routes/pickup-reminders.js";
 import { runReactionExport } from "./routes/reaction-export.js";
 import {
   MAX_GIFT_TEXT_LEN,
@@ -379,6 +384,7 @@ import {
 import {
   CHECKOUT_RATE_LIMIT,
   CUSTOM_BOX_ID,
+  FLAT_SHIPPING_CENTS,
   GIFT_CARD_ID,
   SESSION_EXPIRES_SECONDS,
   STRIPE_MIN_CHARGE_CENTS,
@@ -1244,7 +1250,8 @@ function computeCheckoutPricing(
   const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
   const qualifiesForFreeShipping =
     freeShippingThresholdCents > 0 && physicalSubtotalCents >= freeShippingThresholdCents;
-  const shippingCents = hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? 1000 : 0;
+  const shippingCents =
+    hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? FLAT_SHIPPING_CENTS : 0;
 
   applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems, availability);
 
@@ -2470,7 +2477,10 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
-    const subActionMatch = /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence)$/.exec(route);
+    const subActionMatch =
+      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now)$/.exec(
+        route
+      );
     const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
 
     if (request.method === "OPTIONS") {
@@ -2690,9 +2700,15 @@ export default {
         } catch {
           return json({ error: "Subscription not found." }, 404, origin, env);
         }
-        return subActionMatch[2] === "skip"
-          ? await handleOrdersSubscriptionSkip(request, env, origin, subId)
-          : await handleOrdersSubscriptionCadence(request, env, origin, subId);
+        const subHandlers = {
+          skip: handleOrdersSubscriptionSkip,
+          cadence: handleOrdersSubscriptionCadence,
+          pause: handleOrdersSubscriptionPause,
+          resume: handleOrdersSubscriptionResume,
+          quantity: handleOrdersSubscriptionQuantity,
+          "order-now": handleOrdersSubscriptionOrderNow
+        };
+        return await subHandlers[subActionMatch[2]](request, env, origin, subId);
       }
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {
@@ -2765,6 +2781,7 @@ export default {
           "low-stock check": "daily",
           "order digest": "daily",
           "market reminders": "daily",
+          "pickup reminders": "daily",
           "workshop reminders": "daily",
           "reaction export": "monthly"
         };
@@ -2915,6 +2932,7 @@ export default {
           ["low-stock check", () => runLowStockCheck(env, ctx, now)],
           ["order digest", () => runOrderDigest(env, ctx)],
           ["market reminders", () => runMarketReminders(env, ctx)],
+          ["pickup reminders", () => runPickupReminders(env, ctx, now)],
           ["workshop reminders", () => runWorkshopReminders(env, ctx, now)],
           ["reaction export", () => runReactionExport(env, ctx)],
           ["scheduled gift cards", () => runScheduledGiftCardDeliveries(env, ctx, now)],

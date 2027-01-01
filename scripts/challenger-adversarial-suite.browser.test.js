@@ -494,7 +494,7 @@ async function runAsyncTest(name, fn) {
         });
 
         await page.evaluate((y) => {
-          window.scrollTo(0, y + 600);
+          window.scrollTo({ top: y + 600, behavior: "instant" });
         }, ctaBottom);
         // The bar flips on an IntersectionObserver callback, which lands
         // whenever the compositor gets to it -- a fixed sleep raced it and
@@ -559,7 +559,7 @@ async function runAsyncTest(name, fn) {
 
       // Scroll down past CTA
       await page.evaluate((y) => {
-        window.scrollTo(0, y + 600);
+        window.scrollTo({ top: y + 600, behavior: "instant" });
       }, ctaBottom);
       await new Promise((r) => setTimeout(r, 300));
 
@@ -630,7 +630,7 @@ async function runAsyncTest(name, fn) {
 
         // Scroll to show sticky bar
         await page.evaluate((y) => {
-          window.scrollTo(0, y + 600);
+          window.scrollTo({ top: y + 600, behavior: "instant" });
         }, ctaBottom);
         await new Promise((r) => setTimeout(r, 300));
 
@@ -771,7 +771,10 @@ async function runAsyncTest(name, fn) {
           return window.scrollY + rect.top + rect.height;
         });
 
-        await page1.evaluate((y) => window.scrollTo(0, y + 600), ctaBottom1);
+        await page1.evaluate(
+          (y) => window.scrollTo({ top: y + 600, behavior: "instant" }),
+          ctaBottom1
+        );
         await new Promise((r) => setTimeout(r, 300));
         await page1.click(".pdp-sticky-add-btn");
         await new Promise((r) => setTimeout(r, 400));
