@@ -77,8 +77,13 @@ function makeFormRequest(path, fields, opts = {}) {
 
 async function run() {
   const { default: worker } = await import("../workers/checkout.js");
-  const { CONFIRMATIONS, DEFAULT_CONTACT_EMAIL, DEFAULT_REVIEW_EMAIL, parseSubmission } =
-    await import("../workers/routes/contact.js");
+  const {
+    CONFIRMATIONS,
+    DEFAULT_CONTACT_EMAIL,
+    DEFAULT_REVIEW_EMAIL,
+    parseSubmission,
+    verifyReviewAgainstD1Orders
+  } = await import("../workers/routes/contact.js");
   const { ClientError } = await import("../workers/routes/http.js");
   const { recordOrderRow, shortOrderRef } = await import("../workers/state/orders.js");
   const { hashEmail } = await import("../workers/state/retention.js");
@@ -1196,6 +1201,506 @@ async function run() {
         "unknown scentFeel returns clear error message"
       );
       eq(resendCalls.length, 0, "unknown scentFeel does not send Resend email");
+
+      function parseReviewSnippet(text) {
+        const match = String(text || "").match(/site-reviews\.json snippet:\n(\{[\s\S]*?\n\})/);
+        return match ? JSON.parse(match[1]) : null;
+      }
+
+      // 15f. Direct unit assertions: verifyReviewAgainstD1Orders fails closed on missing STATE_DB or empty emailHash
+      const expectedUnverified = {
+        d1Verified: false,
+        matchedOrderRef: "",
+        matchedProductId: ""
+      };
+      eq(
+        await verifyReviewAgainstD1Orders({}, { emailHash: buyerHash, product: "sleep-salve" }),
+        expectedUnverified,
+        "verifyReviewAgainstD1Orders fails closed when STATE_DB is missing"
+      );
+      eq(
+        await verifyReviewAgainstD1Orders(null, { emailHash: buyerHash, product: "sleep-salve" }),
+        expectedUnverified,
+        "verifyReviewAgainstD1Orders fails closed when env is null"
+      );
+      eq(
+        await verifyReviewAgainstD1Orders(d1Env(), { emailHash: "", product: "sleep-salve" }),
+        expectedUnverified,
+        "verifyReviewAgainstD1Orders fails closed when emailHash is empty"
+      );
+
+      // 15g. Whole-shop review ("General / whole shop") matches any non-cancelled order with items
+      const wholeShopEmail = "wholeshop.buyer@example.com";
+      const wholeShopSessionId = "cs_live_wholeshop_review_order_2233eeff";
+      const wholeShopRef = shortOrderRef(wholeShopSessionId);
+      await recordOrderRow(db, {
+        sessionId: wholeShopSessionId,
+        email: wholeShopEmail,
+        emailHash: await hashEmail(wholeShopEmail),
+        customerName: "Taylor",
+        status: "delivered",
+        amountTotal: 1800,
+        currency: "usd",
+        items: [{ productId: "sleep-salve", name: "Hush Y'all Magnesium Sleep Salve", quantity: 1 }]
+      });
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const wholeShopRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Taylor",
+            email: wholeShopEmail,
+            product: "General / whole shop",
+            rating: "5",
+            review: "Love everything from this shop."
+          },
+          { ip: "198.51.100.76" }
+        ),
+        d1Env()
+      );
+      eq(wholeShopRes.status, 200, "whole-shop D1 review returns 200");
+      ok(
+        resendCalls[0].body.text.includes(`D1 Verification: d1Verified: true (#${wholeShopRef})`) &&
+          resendCalls[0].body.text.includes(`Matched Order Ref: #${wholeShopRef}`),
+        "whole-shop review verifies against buyer's non-cancelled D1 order"
+      );
+      const wholeShopSnippet = parseReviewSnippet(resendCalls[0].body.text);
+      eq(
+        wholeShopSnippet && wholeShopSnippet.verifiedBuyer,
+        true,
+        "whole-shop review snippet sets verifiedBuyer: true"
+      );
+      eq(
+        wholeShopSnippet && wholeShopSnippet.orderRef,
+        `#${wholeShopRef}`,
+        "whole-shop review snippet includes matched short orderRef"
+      );
+
+      // 15h. Composite order matching: boxProductIds, bundleVariants, and variant-suffixed itemName prefixes
+      const boxEmail = "box.buyer@example.com";
+      const boxSessionId = "cs_live_box_review_order_3344aabb";
+      const boxRef = shortOrderRef(boxSessionId);
+      await recordOrderRow(db, {
+        sessionId: boxSessionId,
+        email: boxEmail,
+        emailHash: await hashEmail(boxEmail),
+        customerName: "Casey",
+        status: "delivered",
+        amountTotal: 4500,
+        currency: "usd",
+        items: [
+          {
+            productId: "custom-box",
+            name: "Build-a-Box (3 items)",
+            kind: "custom-box",
+            quantity: 1,
+            boxProductIds: ["sleep-salve", "beard-salve", "lip-balm"]
+          }
+        ]
+      });
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const boxRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Casey",
+            email: boxEmail,
+            product: "Beard Salve",
+            productId: "beard-salve",
+            rating: "5",
+            review: "Picked this inside my custom box and loved it."
+          },
+          { ip: "198.51.100.77" }
+        ),
+        d1Env()
+      );
+      eq(boxRes.status, 200, "boxProductIds review returns 200");
+      ok(
+        resendCalls[0].body.text.includes(`D1 Verification: d1Verified: true (#${boxRef})`) &&
+          resendCalls[0].body.text.includes(`Matched Order Ref: #${boxRef}`),
+        "boxProductIds composite item verifies buyer review"
+      );
+      const boxSnippet = parseReviewSnippet(resendCalls[0].body.text);
+      eq(
+        boxSnippet && boxSnippet.verifiedBuyer,
+        true,
+        "boxProductIds review snippet sets verifiedBuyer: true"
+      );
+      eq(
+        boxSnippet && boxSnippet.orderRef,
+        `#${boxRef}`,
+        "boxProductIds review snippet includes matched orderRef"
+      );
+
+      const bundleEmail = "bundle.buyer@example.com";
+      const bundleSessionId = "cs_live_bundle_review_order_4455ccdd";
+      const bundleRef = shortOrderRef(bundleSessionId);
+      await recordOrderRow(db, {
+        sessionId: bundleSessionId,
+        email: bundleEmail,
+        emailHash: await hashEmail(bundleEmail),
+        customerName: "Riley",
+        status: "delivered",
+        amountTotal: 3800,
+        currency: "usd",
+        items: [
+          {
+            productId: "self-care-bundle",
+            name: "Southern Goth Gift Set",
+            kind: "gift-set",
+            quantity: 1,
+            bundleVariants: {
+              "lip-balm": "Peppermint",
+              "sugar-scrub": "Lavender"
+            }
+          }
+        ]
+      });
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const bundleRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Riley",
+            email: bundleEmail,
+            product: "Sugar Scrub",
+            productId: "sugar-scrub",
+            rating: "5",
+            review: "Got this in the gift set and it smells amazing."
+          },
+          { ip: "198.51.100.78" }
+        ),
+        d1Env()
+      );
+      eq(bundleRes.status, 200, "bundleVariants review returns 200");
+      ok(
+        resendCalls[0].body.text.includes(`D1 Verification: d1Verified: true (#${bundleRef})`) &&
+          resendCalls[0].body.text.includes(`Matched Order Ref: #${bundleRef}`),
+        "bundleVariants composite item verifies buyer review"
+      );
+      const bundleSnippet = parseReviewSnippet(resendCalls[0].body.text);
+      eq(
+        bundleSnippet && bundleSnippet.verifiedBuyer,
+        true,
+        "bundleVariants review snippet sets verifiedBuyer: true"
+      );
+      eq(
+        bundleSnippet && bundleSnippet.orderRef,
+        `#${bundleRef}`,
+        "bundleVariants review snippet includes matched orderRef"
+      );
+
+      // Variant-suffixed item.name prefix matching: hyphen (" -"), parenthesis (" ("), em-dash (" \u2014")
+      const variantCases = [
+        {
+          label: "hyphen",
+          email: "variant.hyphen@example.com",
+          sessionId: "cs_live_variant_hyphen_5566aabb",
+          itemName: "Hush Y'all Magnesium Sleep Salve - 2 oz Tin",
+          reviewedProduct: "Hush Y'all Magnesium Sleep Salve",
+          ip: "198.51.100.79"
+        },
+        {
+          label: "parenthesis",
+          email: "variant.paren@example.com",
+          sessionId: "cs_live_variant_paren_6677ccdd",
+          itemName: "Y'all Glow Body Oil (4 oz Bottle)",
+          reviewedProduct: "Y'all Glow Body Oil",
+          ip: "198.51.100.80"
+        },
+        {
+          label: "em-dash",
+          email: "variant.emdash@example.com",
+          sessionId: "cs_live_variant_emdash_7788eeff",
+          itemName: "Southern Goth Bath Soak \u2014 Lavender",
+          reviewedProduct: "Southern Goth Bath Soak",
+          ip: "198.51.100.81"
+        }
+      ];
+      for (const vc of variantCases) {
+        const vcRef = shortOrderRef(vc.sessionId);
+        await recordOrderRow(db, {
+          sessionId: vc.sessionId,
+          email: vc.email,
+          emailHash: await hashEmail(vc.email),
+          customerName: "Sam",
+          status: "delivered",
+          amountTotal: 2200,
+          currency: "usd",
+          items: [{ productId: "", name: vc.itemName, quantity: 1 }]
+        });
+        mockResend([{ status: 200 }, { status: 200 }]);
+        const vcRes = await worker.fetch(
+          makeFormRequest(
+            "/api/review",
+            {
+              name: "Sam",
+              email: vc.email,
+              product: vc.reviewedProduct,
+              rating: "5",
+              review: `Testing ${vc.label} variant suffix match.`
+            },
+            { ip: vc.ip }
+          ),
+          d1Env()
+        );
+        eq(vcRes.status, 200, `variant-suffixed (${vc.label}) review returns 200`);
+        ok(
+          resendCalls[0].body.text.includes(`D1 Verification: d1Verified: true (#${vcRef})`) &&
+            resendCalls[0].body.text.includes(`Matched Order Ref: #${vcRef}`),
+          `variant-suffixed (${vc.label}) itemName prefix verifies buyer review`
+        );
+        const vcSnippet = parseReviewSnippet(resendCalls[0].body.text);
+        eq(
+          vcSnippet && vcSnippet.verifiedBuyer,
+          true,
+          `variant-suffixed (${vc.label}) snippet sets verifiedBuyer: true`
+        );
+        eq(
+          vcSnippet && vcSnippet.orderRef,
+          `#${vcRef}`,
+          `variant-suffixed (${vc.label}) snippet includes matched orderRef`
+        );
+      }
+
+      // 15i. Excluded order statuses: refunded and disputed_lost are never verified
+      const excludedStatusCases = [
+        {
+          status: "refunded",
+          email: "refunded.buyer@example.com",
+          sessionId: "cs_live_refunded_review_order_8899aabb",
+          ip: "198.51.100.82"
+        },
+        {
+          status: "disputed_lost",
+          email: "disputed.buyer@example.com",
+          sessionId: "cs_live_disputed_review_order_9900ccdd",
+          ip: "198.51.100.83"
+        }
+      ];
+      for (const ec of excludedStatusCases) {
+        await recordOrderRow(db, {
+          sessionId: ec.sessionId,
+          email: ec.email,
+          emailHash: await hashEmail(ec.email),
+          customerName: "Quinn",
+          status: ec.status,
+          amountTotal: 2400,
+          currency: "usd",
+          items: [
+            { productId: "sleep-salve", name: "Hush Y'all Magnesium Sleep Salve", quantity: 1 }
+          ]
+        });
+        mockResend([{ status: 200 }, { status: 200 }]);
+        const ecRes = await worker.fetch(
+          makeFormRequest(
+            "/api/review",
+            {
+              name: "Quinn",
+              email: ec.email,
+              product: "sleep-salve",
+              rating: "5",
+              review: `Testing ${ec.status} order exclusion.`
+            },
+            { ip: ec.ip }
+          ),
+          d1Env()
+        );
+        eq(ecRes.status, 200, `${ec.status} order review submits with 200`);
+        ok(
+          resendCalls[0].body.text.includes("D1 Verification: d1Verified: false"),
+          `${ec.status} order reports d1Verified: false`
+        );
+        const ecSnippet = parseReviewSnippet(resendCalls[0].body.text);
+        eq(
+          ecSnippet && ecSnippet.verifiedBuyer,
+          false,
+          `${ec.status} order snippet sets verifiedBuyer: false`
+        );
+        eq(
+          Boolean(ecSnippet && "orderRef" in ecSnippet),
+          false,
+          `${ec.status} order snippet omits orderRef`
+        );
+      }
+
+      // 15j. Fail-closed D1 errors (both listOrders and orderRef paths), missing STATE_DB, and missing email
+      const throwingDb = {
+        prepare() {
+          throw new Error("Simulated D1 outage");
+        }
+      };
+      const throwingEnv = () => ({ ...baseEnv(), STATE_DB: throwingDb });
+      const origConsoleError = console.error;
+      const capturedD1Errors = [];
+      console.error = (...args) => capturedD1Errors.push(args.join(" "));
+      try {
+        // Direct unit calls with throwing STATE_DB on both listOrders and orderRef lookup paths
+        eq(
+          await verifyReviewAgainstD1Orders(throwingEnv(), {
+            emailHash: buyerHash,
+            product: "sleep-salve"
+          }),
+          expectedUnverified,
+          "verifyReviewAgainstD1Orders fails closed when D1 throws on listOrders path"
+        );
+        eq(
+          await verifyReviewAgainstD1Orders(throwingEnv(), {
+            emailHash: buyerHash,
+            orderRef: `#${paidRef}`,
+            product: "sleep-salve"
+          }),
+          expectedUnverified,
+          "verifyReviewAgainstD1Orders fails closed when D1 throws on orderRef lookup path"
+        );
+
+        // End-to-end POST /api/review with throwing STATE_DB (listOrders path)
+        mockResend([{ status: 200 }, { status: 200 }]);
+        const d1ErrListRes = await worker.fetch(
+          makeFormRequest(
+            "/api/review",
+            {
+              name: "Devon",
+              email: "d1err.list@example.com",
+              product: "sleep-salve",
+              rating: "5",
+              review: "Review submitted during D1 listOrders outage."
+            },
+            { ip: "198.51.100.84" }
+          ),
+          throwingEnv()
+        );
+        eq(
+          d1ErrListRes.status,
+          200,
+          "POST /api/review returns 200 (not 500) when D1 listOrders throws"
+        );
+        ok(
+          resendCalls[0].body.text.includes("D1 Verification: d1Verified: false"),
+          "D1 listOrders error reports d1Verified: false in notification email"
+        );
+        const d1ErrListSnippet = parseReviewSnippet(resendCalls[0].body.text);
+        eq(
+          d1ErrListSnippet && d1ErrListSnippet.verifiedBuyer,
+          false,
+          "D1 listOrders error sets verifiedBuyer: false in snippet"
+        );
+        eq(
+          Boolean(d1ErrListSnippet && "orderRef" in d1ErrListSnippet),
+          false,
+          "D1 listOrders error omits orderRef from snippet"
+        );
+
+        // End-to-end POST /api/review with throwing STATE_DB (orderRef lookup path)
+        mockResend([{ status: 200 }, { status: 200 }]);
+        const d1ErrRefRes = await worker.fetch(
+          makeFormRequest(
+            "/api/review",
+            {
+              name: "Devon",
+              email: "d1err.ref@example.com",
+              product: "sleep-salve",
+              orderRef: `#${paidRef}`,
+              rating: "5",
+              review: "Review with orderRef submitted during D1 outage."
+            },
+            { ip: "198.51.100.85" }
+          ),
+          throwingEnv()
+        );
+        eq(
+          d1ErrRefRes.status,
+          200,
+          "POST /api/review returns 200 (not 500) when D1 orderRef lookup throws"
+        );
+        ok(
+          resendCalls[0].body.text.includes("D1 Verification: d1Verified: false"),
+          "D1 orderRef error reports d1Verified: false in notification email"
+        );
+        const d1ErrRefSnippet = parseReviewSnippet(resendCalls[0].body.text);
+        eq(
+          d1ErrRefSnippet && d1ErrRefSnippet.verifiedBuyer,
+          false,
+          "D1 orderRef error sets verifiedBuyer: false in snippet"
+        );
+        eq(
+          Boolean(d1ErrRefSnippet && "orderRef" in d1ErrRefSnippet),
+          false,
+          "D1 orderRef error omits orderRef from snippet"
+        );
+      } finally {
+        console.error = origConsoleError;
+      }
+      ok(
+        capturedD1Errors.length >= 4 &&
+          capturedD1Errors.every((msg) => msg.includes("D1 order verification unavailable")),
+        "throwing D1 stub logs fail-closed warning for each caught D1 error"
+      );
+
+      // End-to-end POST /api/review with no STATE_DB binding
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const noDbRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Avery",
+            email: "nodb.buyer@example.com",
+            product: "sleep-salve",
+            rating: "5",
+            review: "Review submitted when STATE_DB is not bound."
+          },
+          { ip: "198.51.100.86" }
+        ),
+        baseEnv()
+      );
+      eq(noDbRes.status, 200, "POST /api/review without STATE_DB binding returns 200");
+      ok(
+        resendCalls[0].body.text.includes("D1 Verification: d1Verified: false"),
+        "missing STATE_DB binding reports d1Verified: false"
+      );
+      const noDbSnippet = parseReviewSnippet(resendCalls[0].body.text);
+      eq(
+        noDbSnippet && noDbSnippet.verifiedBuyer,
+        false,
+        "missing STATE_DB binding sets verifiedBuyer: false in snippet"
+      );
+      eq(
+        Boolean(noDbSnippet && "orderRef" in noDbSnippet),
+        false,
+        "missing STATE_DB binding omits orderRef from snippet"
+      );
+
+      // End-to-end POST /api/review with STATE_DB bound but no email provided
+      mockResend([{ status: 200 }]);
+      const noEmailRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Rowan",
+            product: "sleep-salve",
+            rating: "5",
+            review: "Anonymous review with no email address."
+          },
+          { ip: "198.51.100.87" }
+        ),
+        d1Env()
+      );
+      eq(noEmailRes.status, 200, "POST /api/review without email returns 200");
+      ok(
+        resendCalls[0].body.text.includes("D1 Verification: d1Verified: false"),
+        "review without email skips D1 lookup and reports d1Verified: false"
+      );
+      const noEmailSnippet = parseReviewSnippet(resendCalls[0].body.text);
+      eq(
+        noEmailSnippet && noEmailSnippet.verifiedBuyer,
+        false,
+        "review without email sets verifiedBuyer: false in snippet"
+      );
+      eq(
+        Boolean(noEmailSnippet && "orderRef" in noEmailSnippet),
+        false,
+        "review without email omits orderRef from snippet"
+      );
     }
   } finally {
     global.fetch = originalFetch;

@@ -3044,11 +3044,14 @@ async function runSessionRecoveryTests() {
         ) && !adminCss.includes("rgba(47, 79, 57, 0.22)"),
         "admin/admin.css uses --fw-success-bg and --fw-success-ink tokens for resolved and closed claim pills"
       );
+      const claimNoteRule = adminCss.match(
+        /\.fulfillment-workspace\s+\.order-claim-customer-note,\s*\.fulfillment-workspace\s+\.order-claim-resolution-note\s*\{([^}]*)\}/
+      );
       assert(
-        /\.fulfillment-workspace\s+\.order-claim-customer-note,\s*\.fulfillment-workspace\s+\.order-claim-resolution-note\s*\{[^}]*overflow-wrap:\s*anywhere;[^}]*word-break:\s*break-word;/.test(
-          adminCss
-        ),
-        "admin/admin.css wraps long claim customer and resolution notes with overflow-wrap: anywhere and word-break: break-word"
+        Boolean(claimNoteRule) &&
+          /overflow-wrap:\s*anywhere;/.test(claimNoteRule[1]) &&
+          !/word-break:\s*break-word/.test(claimNoteRule[1]),
+        "admin/admin.css wraps long claim customer and resolution notes with overflow-wrap: anywhere without deprecated word-break: break-word"
       );
 
       // 1) Non-closing update (submitted -> under_review): restores focus to first enabled .order-claim-btn even if disabling confirmBtn dropped activeElement to document.body

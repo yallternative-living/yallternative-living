@@ -484,11 +484,11 @@ drops, by reason:
   proposes, and therefore the true drop rate, is unmeasured. The filters are
   proved; the model's taste is not.
 - **Downstream deploy coordination.** `.github/workflows/search-enrich.yml`
-  checks `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` after pushing a
-  non-dry-run enrichment commit to `main`, runs
-  `node scripts/deploy-site.js --build-only`, and deploys `yallternative-site`
-  via `cloudflare/wrangler-action` (skipping cleanly with a warning if secrets
-  are absent). Regular post-QA pushes to `main` are deployed by
+  holds no Cloudflare secrets or Wrangler deploy step; after pushing a
+  non-dry-run enrichment commit to `main`, its `dispatch-deploy` job dispatches
+  `.github/workflows/deploy.yml` via `gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false -f target_sha="$PUBLISHED_HEAD"`
+  so `deploy.yml` handles the `main-publish` Cloudflare build and deploy.
+  Regular post-QA pushes to `main` are deployed by
   `.github/workflows/deploy.yml` (which skips bot pushes from
   `cms-publish.yml` and `search-enrich.yml` so they do not double-deploy), and
   `dry_run: true` remains available to inspect the workflow artifact without

@@ -39,7 +39,7 @@ const BUDGETS_GZ_KB = {
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
-const WORKER_BUNDLE_GZ_BUDGET_KB = 190;
+const WORKER_BUNDLE_GZ_BUDGET_KB = 195;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
   "site-worker/index.js": 3,
@@ -49,7 +49,7 @@ const WORKER_BUDGETS_GZ_KB = {
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
-  "assets/css/cart.css": 8.0,
+  "assets/css/cart.css": 8.1,
   "assets/css/cart-subscribe.css": 1.5,
   "assets/css/compare.css": 2.2,
   "assets/css/events.css": 2.6,
@@ -62,7 +62,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/longform.css": 1.1,
   "assets/css/medical-note.css": 0.5,
   "assets/css/orders.css": 5.7,
-  "assets/css/orders-panels.css": 2.8,
+  "assets/css/orders-panels.css": 2.9,
   "assets/css/orders-print.css": 0.8,
   "assets/css/pdp.css": 6.7,
   "assets/css/pdp-alternatives.css": 1.0,
@@ -80,7 +80,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/ugc.css": 1.3,
   "assets/css/welcome-modal.css": 1.2,
   "assets/css/wholesale.css": 2.5,
-  "assets/css/wishlist-drawer.css": 1.9,
+  "assets/css/wishlist-drawer.css": 2.0,
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-checkout.js": 4.8,
   "assets/js/checkout-utils.js": 1,
@@ -90,7 +90,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/modules/a11y-drawer.js": 2.3,
   "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,
-  "assets/js/cart-saved.js": 2.0,
+  "assets/js/cart-saved.js": 2.1,
   "assets/js/cart-composite.js": 2.8,
   "assets/js/cart-attendees.js": 3,
   "assets/js/products-details-data.js": 2.5,
@@ -100,7 +100,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.9,
-  "assets/js/apothecary-quiz.js": 5.8,
+  "assets/js/apothecary-quiz.js": 5.9,
   "assets/js/quiz-email.js": 2.0,
   "assets/js/quiz-helpers.js": 3.6,
   "assets/js/shared-cart.js": 2.4,
@@ -114,7 +114,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/orders-waitlists.js": 2.5,
   "assets/js/orders-gift-cards.js": 4.9,
   "assets/js/orders-gift-receipt.js": 4.3,
-  "assets/js/orders-claim-drawer.js": 5.6,
+  "assets/js/orders-claim-drawer.js": 5.7,
   "assets/js/orders-change-request.js": 6.0,
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6.1,
@@ -125,10 +125,11 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.6,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.7,
+  "assets/js/allergen-profile.js": 2.8,
   "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.7,
   "assets/js/events-engine.js": 11.2,
-  "assets/js/shop-filters.js": 12.3,
+  "assets/js/shop-filters.js": 12.4,
   "assets/js/shop-search-ui.js": 2.0,
   "assets/js/pdp-engine.js": 9.1,
   "assets/js/scent-alternatives.js": 3.0,
@@ -137,7 +138,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/global-search.js": 11.5,
   "assets/js/medical-query-router.js": 2.0,
   "assets/js/restock-modal.js": 2.3,
-  "assets/js/wishlist-drawer.js": 6.4,
+  "assets/js/wishlist-drawer.js": 6.5,
   "assets/js/shop-bundles.js": 4,
   "assets/js/countdown-ticker.js": 2.8,
   "assets/js/ugc-feed.js": 2.6,

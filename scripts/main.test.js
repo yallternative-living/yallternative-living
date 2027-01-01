@@ -1742,11 +1742,12 @@ main._resetState();
     "populated wish drawer renders saved item row"
   );
   assert(
-    wishBodyEl.innerHTML.includes("Size: 1 oz") &&
+    wishBodyEl.innerHTML.includes("wish-variant-select") &&
+      wishBodyEl.innerHTML.includes('<option value="1 oz" selected>') &&
       wishBodyEl.innerHTML.includes("$14") &&
       wishBodyEl.innerHTML.includes('data-item-custom1-value="1 oz"') &&
       wishBodyEl.innerHTML.includes('data-variant="1 oz"'),
-    "populated wish drawer renders saved variant label, adjusted price, variant Add to Cart, and data-variant on Remove"
+    "populated wish drawer renders inline variant selector, adjusted price, variant Add to Cart, and data-variant on Remove"
   );
 
   // Removing the last saved item hides .wish-drawer-foot again.
@@ -6794,6 +6795,239 @@ eq(
       main.getContactFallbackEmail(form),
       "hello@yallternativeliving.com",
       "getContactFallbackEmail returns hello@ when general topic is active"
+    );
+
+    // Custom form validation unit tests (assets/js/contact-form.js: validateContactForm)
+    const makeContactForm = require("../assets/js/contact-form.js");
+    const contactFormApi = makeContactForm({});
+    const { validateContactForm } = contactFormApi;
+
+    eq(
+      validateContactForm(null),
+      { valid: true, firstInvalid: null },
+      "validateContactForm returns valid for null form"
+    );
+
+    function makeValidatedField({
+      tag = "input",
+      id,
+      name,
+      type = "text",
+      value = "",
+      disabled = false,
+      describedBy = ""
+    }) {
+      const wrap = createEl("div");
+      wrap.classList.add("field");
+      wrap.ownerDocument = {
+        createElement: (t) => {
+          const node = createEl(t);
+          return node;
+        }
+      };
+      wrap.querySelector = (sel) => {
+        if (sel && sel.startsWith("#")) {
+          const targetId = sel.slice(1);
+          return wrap.children.find((c) => c.id === targetId) || null;
+        }
+        return null;
+      };
+      wrap.removeChild = (child) => {
+        const idx = wrap.children.indexOf(child);
+        if (idx >= 0) wrap.children.splice(idx, 1);
+        if (child) child.parentNode = null;
+        return child;
+      };
+
+      const el = createEl(tag);
+      el.id = id;
+      el.name = name || id;
+      el.type = type;
+      el.value = value;
+      el.disabled = disabled;
+      if (describedBy) el.setAttribute("aria-describedby", describedBy);
+      el.closest = (sel) => (sel === ".field" ? wrap : null);
+      wrap.appendChild(el);
+      return { wrap, el };
+    }
+
+    const nameField = makeValidatedField({
+      id: "wholesaleName",
+      name: "name",
+      describedBy: "name-hint"
+    });
+    const emailField = makeValidatedField({
+      id: "wholesaleEmail",
+      name: "email",
+      type: "email",
+      value: "not-an-email",
+      describedBy: "email-hint"
+    });
+    const channelField = makeValidatedField({
+      tag: "select",
+      id: "wholesaleRetailChannel",
+      name: "retail_channel",
+      value: ""
+    });
+    const orgField = makeValidatedField({
+      id: "wholesaleOrganization",
+      name: "organization",
+      value: "   "
+    });
+    const msgField = makeValidatedField({
+      tag: "textarea",
+      id: "wholesaleMessage",
+      name: "message",
+      value: ""
+    });
+    const disabledField = makeValidatedField({
+      id: "hiddenBulkField",
+      name: "organization",
+      value: "",
+      disabled: true
+    });
+
+    const validationForm = createEl("form");
+    const requiredControls = [
+      disabledField.el,
+      nameField.el,
+      emailField.el,
+      channelField.el,
+      orgField.el,
+      msgField.el
+    ];
+    validationForm.querySelectorAll = (sel) => (sel === "[required]" ? requiredControls : []);
+
+    const firstPass = validateContactForm(validationForm);
+    eq(
+      firstPass.valid,
+      false,
+      "validateContactForm returns valid: false when required fields fail"
+    );
+    eq(
+      firstPass.firstInvalid && firstPass.firstInvalid.id,
+      "wholesaleName",
+      "validateContactForm skips disabled required fields and picks first enabled invalid control"
+    );
+    eq(
+      disabledField.el.getAttribute("aria-invalid"),
+      null,
+      "validateContactForm leaves disabled required field without aria-invalid"
+    );
+    eq(
+      disabledField.wrap.querySelector("#hiddenBulkField-error"),
+      null,
+      "validateContactForm does not create error alert for disabled field"
+    );
+
+    eq(nameField.el.getAttribute("aria-invalid"), "true", "empty name sets aria-invalid=true");
+    const nameErr = nameField.wrap.querySelector("#wholesaleName-error");
+    assert(nameErr !== null, "empty name creates #wholesaleName-error element");
+    eq(nameErr.getAttribute("role"), "alert", "name error element has role=alert");
+    eq(nameErr.className, "field-error", "name error element has class field-error");
+    eq(nameErr.textContent, "Please enter your name.", "empty name shows name error message");
+    eq(
+      nameField.el.getAttribute("aria-describedby"),
+      "name-hint wholesaleName-error",
+      "setFieldError preserves existing aria-describedby tokens"
+    );
+
+    eq(
+      emailField.el.getAttribute("aria-invalid"),
+      "true",
+      "malformed email sets aria-invalid=true"
+    );
+    const emailErr = emailField.wrap.querySelector("#wholesaleEmail-error");
+    assert(emailErr !== null, "malformed email creates #wholesaleEmail-error element");
+    eq(
+      emailErr.textContent,
+      "Please enter a valid email address.",
+      "malformed email shows email validation message"
+    );
+    eq(
+      emailField.el.getAttribute("aria-describedby"),
+      "email-hint wholesaleEmail-error",
+      "malformed email preserves existing aria-describedby token"
+    );
+
+    eq(
+      channelField.el.getAttribute("aria-invalid"),
+      "true",
+      "empty SELECT control sets aria-invalid=true"
+    );
+    const channelErr = channelField.wrap.querySelector("#wholesaleRetailChannel-error");
+    assert(channelErr !== null, "empty SELECT creates #wholesaleRetailChannel-error element");
+    eq(
+      channelErr.textContent,
+      "Please select an option.",
+      "empty SELECT shows select-specific error message"
+    );
+    eq(
+      channelField.el.getAttribute("aria-describedby"),
+      "wholesaleRetailChannel-error",
+      "SELECT without prior aria-describedby gets error id"
+    );
+
+    eq(
+      orgField.wrap.querySelector("#wholesaleOrganization-error").textContent,
+      "Please fill out this field.",
+      "whitespace-only generic text input shows generic required message"
+    );
+    eq(
+      msgField.wrap.querySelector("#wholesaleMessage-error").textContent,
+      "Please enter a message.",
+      "empty message textarea shows message-specific required message"
+    );
+
+    // Re-running validation on still-invalid fields must not duplicate tokens or alert nodes
+    validateContactForm(validationForm);
+    eq(
+      nameField.el.getAttribute("aria-describedby"),
+      "name-hint wholesaleName-error",
+      "re-validating invalid field does not duplicate aria-describedby error token"
+    );
+    eq(
+      nameField.wrap.children.filter((c) => c.id === "wholesaleName-error").length,
+      1,
+      "re-validating invalid field reuses existing error element"
+    );
+
+    // Fixing all fields clears aria-invalid, removes alert nodes, and restores aria-describedby
+    nameField.el.value = "Clara Vance";
+    emailField.el.value = "buyer@yourshop.com";
+    channelField.el.value = "Online Store";
+    orgField.el.value = "Blue Ridge Mercantile";
+    msgField.el.value = "Interested in carrying salves.";
+
+    const secondPass = validateContactForm(validationForm);
+    eq(secondPass.valid, true, "validateContactForm returns valid: true once all fields are valid");
+    eq(secondPass.firstInvalid, null, "validateContactForm returns firstInvalid: null when valid");
+    eq(nameField.el.getAttribute("aria-invalid"), null, "valid name clears aria-invalid");
+    eq(
+      nameField.wrap.querySelector("#wholesaleName-error"),
+      null,
+      "valid name removes #wholesaleName-error node"
+    );
+    eq(
+      nameField.el.getAttribute("aria-describedby"),
+      "name-hint",
+      "clearing error preserves pre-existing aria-describedby token"
+    );
+    eq(
+      emailField.el.getAttribute("aria-describedby"),
+      "email-hint",
+      "clearing email error preserves pre-existing aria-describedby token"
+    );
+    eq(channelField.el.getAttribute("aria-invalid"), null, "valid SELECT clears aria-invalid");
+    eq(
+      channelField.wrap.querySelector("#wholesaleRetailChannel-error"),
+      null,
+      "valid SELECT removes error alert node"
+    );
+    eq(
+      channelField.el.getAttribute("aria-describedby"),
+      null,
+      "clearing error removes aria-describedby when no other tokens remain"
     );
 
     const shopHtml = fsTest.readFileSync(pathTest.join(projectRoot, "shop.html"), "utf8");
