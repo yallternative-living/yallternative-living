@@ -69,13 +69,15 @@ import {
 } from "../state/retention.js";
 import {
   backfillOrderTotals,
+  DEFAULT_ORDERS_PAGE_SIZE,
   deriveOrderSubtotalCents,
   emailForHash,
   extractOrderTotals,
   findOrderForEmailHash,
   hasOrders,
-  listOrders,
-  MAX_ORDERS_LISTED
+  MAX_ORDERS_LISTED,
+  ORDER_STATUS_FILTERS,
+  queryOrders
 } from "../state/orders.js";
 import { fetchStripeOrder, isOrderId } from "./stripe.js";
 import { listClaimsForOrders } from "../state/claims.js";
@@ -568,7 +570,8 @@ export async function handleOrdersList(request, env, origin, ctx) {
     return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
   }
 
-  const queryToken = new URL(request.url).searchParams.get("token") || "";
+  const reqUrl = new URL(request.url);
+  const queryToken = reqUrl.searchParams.get("token") || "";
   const headerToken = bearerToken(request);
 
   const usingMagicLink = queryToken.length > 0;
@@ -582,11 +585,41 @@ export async function handleOrdersList(request, env, origin, ctx) {
   }
   const { emailHash } = auth;
 
+  // Validate filter/pagination query params BEFORE burning a magic-link token.
+  const rawStatus = (reqUrl.searchParams.get("status") || "all").trim().toLowerCase();
+  if (!Object.hasOwn(ORDER_STATUS_FILTERS, rawStatus)) {
+    return json({ error: "Invalid status filter." }, 400, origin, env);
+  }
+  const rawLimit = reqUrl.searchParams.get("limit");
+  let pageLimit = DEFAULT_ORDERS_PAGE_SIZE;
+  if (rawLimit !== null && rawLimit !== "") {
+    if (!/^\d+$/.test(rawLimit) || Number(rawLimit) < 1) {
+      return json({ error: "Invalid limit parameter." }, 400, origin, env);
+    }
+    pageLimit = Math.min(Number(rawLimit), MAX_ORDERS_LISTED);
+  }
+  const rawOffset = reqUrl.searchParams.get("offset");
+  let pageOffset = 0;
+  if (rawOffset !== null && rawOffset !== "") {
+    if (!/^\d+$/.test(rawOffset) || Number(rawOffset) > 10000) {
+      return json({ error: "Invalid offset parameter." }, 400, origin, env);
+    }
+    pageOffset = Number(rawOffset);
+  }
+  const qParam = (reqUrl.searchParams.get("q") || "").trim().slice(0, 80);
+  const ordersOnly = !usingMagicLink && reqUrl.searchParams.get("ordersOnly") === "1";
+
   await ensureSchema(env.STATE_DB);
   // Read first, burn last: nothing here moves money, so the moment between
   // two concurrent reads is harmless, while a D1 error AFTER the burn would
   // spend the link on the page's "try again" -- which would then be a 403.
-  const orders = await listOrders(env.STATE_DB, emailHash, MAX_ORDERS_LISTED);
+  const paged = await queryOrders(env.STATE_DB, emailHash, {
+    limit: pageLimit,
+    offset: pageOffset,
+    status: rawStatus,
+    q: qParam
+  });
+  const orders = paged.orders;
   const sessionIds = orders.map((o) => o.sessionId);
   const [claims, changeRequests, giftCardDeliveries] = await Promise.all([
     listClaimsForOrders(env.STATE_DB, emailHash, sessionIds),
@@ -675,30 +708,32 @@ export async function handleOrdersList(request, env, origin, ctx) {
   let referral = null;
   let emailPreferences = null;
   let restockSignups = [];
-  const site = await loadSiteSettings(env, ctx);
-  const buyerEmail = await resolveEmailForOrdersSession(
-    env.STATE_DB,
-    config.signingSecret,
-    emailHash,
-    auth.scope
-  );
-  if (buyerEmail) {
-    const [prefs, signups] = await Promise.all([
-      getEmailPreferences(env.STATE_DB, buyerEmail),
-      loadEnrichedRestockSignups(env, ctx, buyerEmail)
-    ]);
-    emailPreferences = {
-      bounced: Boolean(prefs.bounced),
-      manualSuppressed: Boolean(prefs.manualSuppressed),
-      topics: prefs.topics
-    };
-    restockSignups = signups;
-  }
-  if (site.enableLoyaltyPoints !== false && buyerEmail) {
-    loyalty = await buildLoyaltySnapshot(env.STATE_DB, buyerEmail, config);
-  }
-  if (site.enablePromoCodes !== false && buyerEmail) {
-    referral = await getReferralSummaryForBuyer(env, env.STATE_DB, buyerEmail);
+  if (!ordersOnly) {
+    const site = await loadSiteSettings(env, ctx);
+    const buyerEmail = await resolveEmailForOrdersSession(
+      env.STATE_DB,
+      config.signingSecret,
+      emailHash,
+      auth.scope
+    );
+    if (buyerEmail) {
+      const [prefs, signups] = await Promise.all([
+        getEmailPreferences(env.STATE_DB, buyerEmail),
+        loadEnrichedRestockSignups(env, ctx, buyerEmail)
+      ]);
+      emailPreferences = {
+        bounced: Boolean(prefs.bounced),
+        manualSuppressed: Boolean(prefs.manualSuppressed),
+        topics: prefs.topics
+      };
+      restockSignups = signups;
+    }
+    if (site.enableLoyaltyPoints !== false && buyerEmail) {
+      loyalty = await buildLoyaltySnapshot(env.STATE_DB, buyerEmail, config);
+    }
+    if (site.enablePromoCodes !== false && buyerEmail) {
+      referral = await getReferralSummaryForBuyer(env, env.STATE_DB, buyerEmail);
+    }
   }
 
   const claimSession = await signToken(config.signingSecret, {
@@ -709,6 +744,11 @@ export async function handleOrdersList(request, env, origin, ctx) {
 
   const payload = {
     orders: ordersWithClaims,
+    totalCount: paged.totalCount,
+    totalAllCount: paged.totalAllCount,
+    hasMore: paged.hasMore,
+    nextOffset: paged.nextOffset,
+    statusCounts: paged.statusCounts,
     loyalty,
     claims,
     changeRequests,

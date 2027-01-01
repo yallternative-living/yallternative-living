@@ -132,6 +132,7 @@ const SUITE_SECONDS = {
   "test-challenger2-m3-m4-adversarial.browser.test.js": 24,
   "cms-labels-dom-parity.browser.test.js": 21,
   "landscape-button-wrap.browser.test.js": 20,
+  "phase3-features.browser.test.js": 20,
   "test-challenger-final-r3.browser.test.js": 20,
   "test-challenger2-adversarial.browser.test.js": 20,
   "cms-preview.browser.test.js": 19,

@@ -2354,6 +2354,57 @@ assert(
   }
   assert(veganLanolinThrew, "compileProductAllergens: throws when a vegan product lists lanolin");
 
+  /* Inline allergen badges & ingredient glossary disclosures. */
+  const testGlossary = buildScript.loadIngredientGlossary(path.resolve(__dirname, ".."));
+  const almondAnn = buildScript.annotateIngredient("Sweet Almond Oil", {
+    isTopical: true,
+    glossary: testGlossary
+  });
+  eq(
+    almondAnn.allergens.map((a) => a.label),
+    ["Tree Nut"],
+    "annotateIngredient: Sweet Almond Oil gets Tree Nut badge on topical products"
+  );
+  assert(almondAnn.note.length > 0, "annotateIngredient: Sweet Almond Oil has glossary note");
+  const beeswaxInciAnn = buildScript.annotateIngredient("Beeswax (Cera alba)", {
+    isTopical: true,
+    glossary: testGlossary
+  });
+  eq(beeswaxInciAnn.text, "Beeswax (Cera alba)", "annotateIngredient: preserves INCI verbatim");
+  eq(
+    beeswaxInciAnn.allergens.map((a) => a.label),
+    ["Beeswax"],
+    "annotateIngredient: Beeswax (Cera alba) gets Beeswax badge"
+  );
+  assert(
+    beeswaxInciAnn.note.length > 0,
+    "annotateIngredient: Beeswax (Cera alba) matches base glossary note"
+  );
+  const slsAnn = buildScript.annotateIngredient(
+    "Surfactant Blend (Water, Sodium Lauryl Sulfate, Fragrance)",
+    { isTopical: true, glossary: testGlossary }
+  );
+  eq(
+    slsAnn.allergens.map((a) => a.key),
+    ["sls"],
+    "annotateIngredient: Surfactant Blend with SLS gets sls badge"
+  );
+  const nonTopicalAnn = buildScript.annotateIngredient("Beeswax (Cera alba)", {
+    isTopical: false,
+    glossary: testGlossary
+  });
+  eq(
+    nonTopicalAnn.allergens,
+    [],
+    "annotateIngredient: Materials/non-topical skips allergen badges"
+  );
+  const unknownAnn = buildScript.annotateIngredient("Mystery Moon Dust", {
+    isTopical: true,
+    glossary: testGlossary
+  });
+  eq(unknownAnn.allergens, [], "annotateIngredient: unknown ingredient has no allergen badges");
+  eq(unknownAnn.note, "", "annotateIngredient: unknown ingredient has empty glossary note");
+
   const cfg = buildScript.getSearchConfig({
     search: {
       chipsTitle: "  Try these ",

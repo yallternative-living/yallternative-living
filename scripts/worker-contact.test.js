@@ -811,6 +811,52 @@ async function run() {
           resendCalls[0].body.html.includes("2 oz"),
         "review moderation email includes optional Variant row in text and HTML"
       );
+
+      // 13. POST /api/review sanitizes optional orderRef and drops invalid refs
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const refReviewRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Sam",
+            _replyto: "sam@example.com",
+            product: "Sleep Salve",
+            orderRef: "a1b2c3d4",
+            rating: "5",
+            review: "Really lovely salve texture."
+          },
+          { ip: "198.51.100.64" }
+        ),
+        baseEnv()
+      );
+      eq(refReviewRes.status, 200, "review with orderRef returns 200");
+      ok(
+        resendCalls[0].body.text.includes("Order Ref: #A1B2C3D4") &&
+          resendCalls[0].body.html.includes("#A1B2C3D4"),
+        "review moderation email includes sanitized #XXXXXXXX Order Ref row"
+      );
+
+      mockResend([{ status: 200 }, { status: 200 }]);
+      await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Pat",
+            _replyto: "pat@example.com",
+            product: "Sleep Salve",
+            orderRef: "<script>alert(1)</script>",
+            rating: "4",
+            review: "Nice subtle scent."
+          },
+          { ip: "198.51.100.65" }
+        ),
+        baseEnv()
+      );
+      ok(
+        !resendCalls[0].body.text.includes("Order Ref:") &&
+          !resendCalls[0].body.html.includes("<script>"),
+        "invalid orderRef is dropped silently without HTML injection"
+      );
     }
   } finally {
     global.fetch = originalFetch;

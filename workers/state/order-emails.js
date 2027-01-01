@@ -87,6 +87,50 @@ export async function orderEmailSent(db, kind, id) {
   return Boolean(row);
 }
 
+const ORDER_EMAIL_CHUNK = 80;
+
+/**
+ * Batched lookup of already-recorded order email ids for a single `kind`,
+ * chunked at 80 parameters to stay well under SQLite's bind-parameter limit.
+ *
+ * @param {object} db D1 binding (env.STATE_DB)
+ * @param {string} kind e.g. SHIP_NOTICE
+ * @param {string[]} ids Stripe ids to check
+ * @returns {Promise<Set<string>>} matching `id` values (without `${kind}:` prefix)
+ */
+export async function sentOrderEmailIds(db, kind, ids) {
+  const found = new Set();
+  if (!db || !Array.isArray(ids) || !ids.length) return found;
+  const prefix = `${kind}:`;
+  const uniqueKeys = [];
+  const seen = new Set();
+  for (const raw of ids) {
+    let key;
+    try {
+      key = recordKey(kind, raw);
+    } catch {
+      continue;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueKeys.push(key);
+  }
+  for (let i = 0; i < uniqueKeys.length; i += ORDER_EMAIL_CHUNK) {
+    const chunk = uniqueKeys.slice(i, i + ORDER_EMAIL_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const res = await db
+      .prepare(`SELECT send_key FROM order_emails WHERE send_key IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    for (const row of (res && res.results) || []) {
+      if (row && typeof row.send_key === "string" && row.send_key.startsWith(prefix)) {
+        found.add(row.send_key.slice(prefix.length));
+      }
+    }
+  }
+  return found;
+}
+
 /**
  * Records a delivered email. Call ONLY once the send has been accepted --
  * recording one that never went out is how a customer silently stops being

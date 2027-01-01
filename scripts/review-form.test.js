@@ -694,6 +694,61 @@ async function run() {
     }
   });
 
+  await test("initReviewForms pre-fills product, variant, and sanitized orderRef from query params", () => {
+    const prevWin = global.window;
+    const prevDoc = global.document;
+    const h = createHarness();
+    try {
+      const prodSel = makeTreeElement("select");
+      prodSel.name = "product";
+      prodSel.options = [
+        { value: "", textContent: "Choose product" },
+        { value: "Sleep Salve", textContent: "Sleep Salve" }
+      ];
+      prodSel.selectedIndex = 0;
+      const varSel = makeTreeElement("select");
+      varSel.name = "variant";
+      varSel.options = [
+        { value: "", textContent: "Choose size" },
+        { value: "2 oz", textContent: "2 oz" }
+      ];
+      varSel.selectedIndex = 0;
+      const hiddenInputs = [];
+      const origQs = h.form.querySelector.bind(h.form);
+      h.form.querySelector = (s) => {
+        if (s === 'select[name="product"]') return prodSel;
+        if (s === 'select[name="variant"]') return varSel;
+        if (s === 'input[name="orderRef"]') return hiddenInputs[0] || null;
+        return origQs(s);
+      };
+      const origAppend = h.form.appendChild.bind(h.form);
+      h.form.appendChild = (node) => {
+        if (node && node.name === "orderRef") hiddenInputs.push(node);
+        return origAppend(node);
+      };
+      global.window.location.search = "?product=sleep%20salve&variant=2%20oz&order=%23ab12cd34";
+      h.rf.initReviewForms();
+      assert.strictEqual(prodSel.value, "Sleep Salve");
+      assert.strictEqual(varSel.value, "2 oz");
+      assert.strictEqual(hiddenInputs.length, 1);
+      assert.strictEqual(hiddenInputs[0].value, "AB12CD34");
+
+      // Invalid order param & unknown variant are ignored safely
+      hiddenInputs.length = 0;
+      prodSel.value = "";
+      varSel.value = "";
+      global.window.location.search = "?product=nope&variant=<script>&order=bad-ref!";
+      h.rf.initReviewForms();
+      assert.strictEqual(prodSel.value, "");
+      assert.strictEqual(varSel.value, "");
+      assert.strictEqual(hiddenInputs.length, 0);
+    } finally {
+      h.cleanup();
+      global.window = prevWin;
+      global.document = prevDoc;
+    }
+  });
+
   console.log(`\nreview-form.test.js: ${passed} passed, ${failed} failed.`);
   process.exit(failed ? 1 : 0);
 }

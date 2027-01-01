@@ -2441,7 +2441,116 @@ function runCountdownRolloverTests() {
   }
 }
 
+function runEventsFilterAndAlertTests() {
+  console.log("\n=== Events state/type filters & always-visible market alert panel ===");
+  eq(main.extractEventState({ location: "Rock Hill, SC" }), "SC", "extracts SC from City, ST");
+  eq(main.extractEventState({ location: "Asheville, nc" }), "NC", "uppercases lowercase state");
+  eq(main.extractEventState({ location: "Landrum" }), "Landrum", "falls back to trimmed location");
+  eq(main.extractEventState({}), "", "empty location returns empty string");
+
+  const makeEl = (tag) => {
+    const listeners = {};
+    const classes = new Set();
+    const attrs = {};
+    const node = {
+      tagName: tag,
+      hidden: false,
+      innerHTML: "",
+      textContent: "",
+      dataset: {},
+      classList: {
+        add: (c) => classes.add(c),
+        toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
+        contains: (c) => classes.has(c)
+      },
+      setAttribute: (k, v) => {
+        attrs[k] = String(v);
+      },
+      getAttribute: (k) => (k in attrs ? attrs[k] : null),
+      addEventListener: (ev, fn) => {
+        listeners[ev] = listeners[ev] || [];
+        listeners[ev].push(fn);
+      },
+      trigger: (ev, e) => (listeners[ev] || []).forEach((fn) => fn(e)),
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    return node;
+  };
+
+  // Single-value filter groups hide filter bar completely
+  const singleBar = makeEl("div");
+  const singleUpcoming = makeEl("div");
+  main.renderEventsFilterBar(singleBar, singleUpcoming, [
+    { id: "e1", name: "One", location: "Greer, SC", type: "Market", date: "2028-01-01" }
+  ]);
+  eq(singleBar.hidden, true, "single-event calendar hides filter bar");
+
+  // Multi-state & multi-type filter bar renders groups, filters, and resets
+  let statusNode = makeEl("p");
+  let resetNode = makeEl("button");
+  const barButtons = [];
+  const filterBar = makeEl("div");
+  filterBar.querySelector = (s) => (s === ".events-filter-status" ? statusNode : null);
+  filterBar.querySelectorAll = (s) => (s === "[data-event-filter]" ? barButtons : []);
+  const upcoming = makeEl("div");
+  upcoming.querySelector = (s) => (s === ".events-filter-reset" ? resetNode : null);
+  const sampleMarkets = [
+    {
+      id: "m1",
+      name: "Rock Hill Oddities",
+      location: "Rock Hill, SC",
+      type: "Oddities",
+      date: "2028-02-01"
+    },
+    {
+      id: "m2",
+      name: "Charlotte Pride",
+      location: "Charlotte, NC",
+      type: "Pride",
+      date: "2028-03-01"
+    }
+  ];
+  main.renderEventsFilterBar(filterBar, upcoming, sampleMarkets);
+  eq(filterBar.hidden, false, "multi-state/type filter bar is visible");
+  assert(filterBar.innerHTML.includes("All states"), "filter bar renders All states pill");
+  assert(filterBar.innerHTML.includes("All types"), "filter bar renders All types pill");
+  eq(statusNode.textContent, "Showing 2 of 2 upcoming markets", "initial live count text");
+
+  // Simulate selecting NC + Oddities -> zero matches + Reset restores both
+  const fakeBtn = (grp, val) => ({
+    getAttribute: (k) => (k === "data-event-filter" ? grp : k === "data-value" ? val : null),
+    closest: () => fakeBtn(grp, val)
+  });
+  filterBar.trigger("click", { target: fakeBtn("state", "NC") });
+  eq(statusNode.textContent, "Showing 1 of 2 upcoming markets", "state filter updates count");
+  assert(
+    upcoming.innerHTML.includes("Charlotte Pride") &&
+      !upcoming.innerHTML.includes("Rock Hill Oddities"),
+    "state filter renders only matching card"
+  );
+
+  resetNode = makeEl("button");
+  filterBar.trigger("click", { target: fakeBtn("type", "Oddities") });
+  eq(
+    statusNode.textContent,
+    "Showing 0 of 2 upcoming markets",
+    "combined zero-match updates count"
+  );
+  assert(
+    upcoming.innerHTML.includes("events-filter-reset"),
+    "zero-match state renders Reset filters button"
+  );
+  resetNode.trigger("click", {});
+  eq(
+    statusNode.textContent,
+    "Showing 2 of 2 upcoming markets",
+    "Reset filters restores all markets"
+  );
+}
+
 runCountdownRolloverTests();
+runEventsFilterAndAlertTests();
 
 runMarketAlertFormTests()
   .then(() => {
