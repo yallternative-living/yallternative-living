@@ -2354,6 +2354,206 @@ async function runSection11(browser, base) {
   }
 }
 
+/* ============================================================ 12 */
+/* Shop search suggestions popover (Recent + Popular chips), keyboard
+   navigation, zero-results recovery chips & fallback links, and medical
+   query redaction on both desktop and mobile viewports. */
+async function runSection12(browser, base, vp) {
+  log(`\n12. Shop search suggestions popover & zero-results recovery [${vp.name}]`);
+  const page = await openPage(browser, base, vp, "/shop.html");
+  try {
+    await page.evaluate(() => {
+      localStorage.setItem("yl-recent-searches", JSON.stringify(["lavender soak", "sleep salve"]));
+    });
+
+    await page.focus("#shopSearch");
+    await page.waitForFunction(
+      () => {
+        const pop = document.getElementById("shopSearchPopover");
+        return !!pop && !pop.hidden && pop.querySelectorAll(".search-chip").length >= 2;
+      },
+      { timeout: 3000 }
+    );
+
+    const openState = await page.evaluate(() => {
+      const input = document.getElementById("shopSearch");
+      const pop = document.getElementById("shopSearchPopover");
+      const controls = document.getElementById("shopControls");
+      const popRect = pop.getBoundingClientRect();
+      const recentChips = Array.from(pop.querySelectorAll(".shop-search-recent-chip")).map((el) =>
+        el.textContent.trim()
+      );
+      const popularChips = Array.from(
+        pop.querySelectorAll(".search-chip:not(.shop-search-recent-chip)")
+      ).map((el) => el.getAttribute("data-search-query") || "");
+      return {
+        role: input.getAttribute("role"),
+        expanded: input.getAttribute("aria-expanded"),
+        controlsAttr: input.getAttribute("aria-controls"),
+        recentChips,
+        popularCount: popularChips.length,
+        hasClearBtn: !!pop.querySelector(".search-recent-clear"),
+        fitsViewport: popRect.left >= 0 && popRect.right <= window.innerWidth + 1,
+        controlsTop: Math.round(controls.getBoundingClientRect().top)
+      };
+    });
+    check(
+      "focusing empty #shopSearch opens combobox popover with recent + popular chips inside viewport",
+      openState.role === "combobox" &&
+        openState.expanded === "true" &&
+        openState.controlsAttr === "shopSearchPopover" &&
+        openState.recentChips.includes("lavender soak") &&
+        openState.popularCount >= 4 &&
+        openState.hasClearBtn &&
+        openState.fitsViewport,
+      JSON.stringify(openState)
+    );
+
+    /* Keyboard navigation: ArrowDown highlights chips, Escape closes & keeps focus on #shopSearch. */
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    const kbState = await page.evaluate(() => {
+      const input = document.getElementById("shopSearch");
+      const active = document.querySelector("#shopSearchPopover .search-chip.is-active");
+      return {
+        activeId: active ? active.id : "",
+        activeDesc: input.getAttribute("aria-activedescendant") || ""
+      };
+    });
+    check(
+      "ArrowDown highlights popover chips and updates aria-activedescendant",
+      kbState.activeId === "shop-search-opt-1" && kbState.activeDesc === kbState.activeId,
+      JSON.stringify(kbState)
+    );
+
+    await page.keyboard.press("Escape");
+    const afterEsc = await page.evaluate(() => ({
+      hidden: document.getElementById("shopSearchPopover").hidden,
+      expanded: document.getElementById("shopSearch").getAttribute("aria-expanded"),
+      focusedId: document.activeElement ? document.activeElement.id : ""
+    }));
+    check(
+      "Escape closes popover and returns focus to #shopSearch",
+      afterEsc.hidden && afterEsc.expanded === "false" && afterEsc.focusedId === "shopSearch",
+      JSON.stringify(afterEsc)
+    );
+
+    /* ArrowDown on empty focused input re-opens and Enter selects highlighted chip. */
+    let snap = await readGridSnapshot(page);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await waitForGridUpdate(page, snap, 1500);
+    const afterEnterChip = await page.evaluate(() => ({
+      value: document.getElementById("shopSearch").value,
+      hidden: document.getElementById("shopSearchPopover").hidden,
+      modalOpen: !!document.getElementById("global-search-modal")?.hasAttribute("open"),
+      cards: document.querySelectorAll("#shopGrid > .card[data-id]").length
+    }));
+    check(
+      "keyboard Enter selects chip, filters #shopGrid, closes popover, and does not open global modal",
+      afterEnterChip.value.trim().length > 0 &&
+        afterEnterChip.hidden &&
+        !afterEnterChip.modalOpen &&
+        afterEnterChip.cards > 0,
+      JSON.stringify(afterEnterChip)
+    );
+
+    /* Clear input -> click Clear recent searches -> recent group disappears. */
+    await clearSearch(page);
+    await page.focus("#shopSearch");
+    await page.waitForFunction(() => !document.getElementById("shopSearchPopover").hidden, {
+      timeout: 2000
+    });
+    await page.click("#shopSearchPopover .search-recent-clear");
+    const afterClearRecent = await page.evaluate(() => ({
+      recentChips: document.querySelectorAll("#shopSearchPopover .shop-search-recent-chip").length,
+      stored: localStorage.getItem("yl-recent-searches")
+    }));
+    check(
+      "Clear button removes recent searches from popover and localStorage",
+      afterClearRecent.recentChips === 0 && afterClearRecent.stored === null,
+      JSON.stringify(afterClearRecent)
+    );
+
+    /* Click outside dismisses popover. */
+    await page.click("h1");
+    const afterOutside = await page.evaluate(
+      () => document.getElementById("shopSearchPopover").hidden
+    );
+    check("clicking outside #shopSearchForm dismisses popover", afterOutside);
+
+    /* Zero-results non-medical search renders recovery chips, #resetFiltersBtn, and fallback links. */
+    snap = await readGridSnapshot(page);
+    await typeSearch(page, "zzzznotaproduct999");
+    await waitForGridUpdate(page, snap, 1500);
+    await page.waitForFunction(
+      () => document.querySelectorAll("#shopGrid .yl-no-results .search-chip").length >= 4,
+      { timeout: 3000 }
+    );
+    const noResultsState = await page.evaluate(() => {
+      const panel = document.querySelector("#shopGrid .yl-no-results");
+      return {
+        hasPanel: !!panel,
+        hasReset: !!panel?.querySelector("#resetFiltersBtn"),
+        chipCount: panel ? panel.querySelectorAll(".search-chip").length : 0,
+        hasQuizLink: !!panel?.querySelector('a[href="#apothecary-quiz-section"]'),
+        hasContactLink: !!panel?.querySelector('a[href="/contact.html"]'),
+        text: panel ? panel.textContent : ""
+      };
+    });
+    check(
+      "zero-results non-medical search renders recovery chips, #resetFiltersBtn, and quiz/contact links",
+      noResultsState.hasPanel &&
+        noResultsState.hasReset &&
+        noResultsState.chipCount >= 4 &&
+        noResultsState.hasQuizLink &&
+        noResultsState.hasContactLink &&
+        !/\b(we|our|my|i)\b/i.test(noResultsState.text),
+      JSON.stringify(noResultsState)
+    );
+
+    /* Clicking a recovery chip filters grid immediately and records recent search. */
+    snap = await readGridSnapshot(page);
+    await page.click('#shopGrid .yl-no-results .search-chip[data-search-query="soak"]');
+    await waitForGridUpdate(page, snap, 1500);
+    const afterRecoveryChip = await page.evaluate(() => ({
+      value: document.getElementById("shopSearch").value,
+      cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+      recent: JSON.parse(localStorage.getItem("yl-recent-searches") || "[]")
+    }));
+    check(
+      "clicking recovery chip filters grid immediately and records non-medical search",
+      afterRecoveryChip.value === "soak" &&
+        afterRecoveryChip.cards > 0 &&
+        afterRecoveryChip.recent.includes("soak"),
+      JSON.stringify(afterRecoveryChip)
+    );
+
+    /* Medical query never echoes term in .yl-no-results / #shopCount and never saves to yl-recent-searches. */
+    await clearSearch(page);
+    snap = await readGridSnapshot(page);
+    await typeSearch(page, "psoriasis");
+    await page.keyboard.press("Enter");
+    await waitForGridUpdate(page, snap, 1500);
+    const medState = await page.evaluate(() => ({
+      hasNoResults: !!document.querySelector("#shopGrid .yl-no-results"),
+      countText: document.getElementById("shopCount").textContent.toLowerCase(),
+      recent: JSON.parse(localStorage.getItem("yl-recent-searches") || "[]")
+    }));
+    check(
+      "medical query never saves to yl-recent-searches and never echoes term in .yl-no-results or #shopCount",
+      !medState.hasNoResults &&
+        !medState.countText.includes("psoriasis") &&
+        !medState.recent.some((r) => r.toLowerCase().includes("psoriasis")),
+      JSON.stringify(medState)
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
 async function run() {
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -2491,6 +2691,12 @@ async function run() {
     // §11
     emitAfter9.push("s11");
     poolTasks.push({ slot: "s11", priority: 2, fn: () => runSection11(browser, base) });
+    // §12
+    for (const [i, vp] of [DESKTOP, PHONE].entries()) {
+      const slot = `s12-${i}`;
+      emitAfter9.push(slot);
+      poolTasks.push({ slot, priority: 3 + i, fn: () => runSection12(browser, base, vp) });
+    }
 
     poolTasks.sort((a, b) => a.priority - b.priority);
     const results = await runPool(poolTasks, CONCURRENCY);

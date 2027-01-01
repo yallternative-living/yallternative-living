@@ -1496,6 +1496,322 @@ async function runAllSuites() {
   });
 
   // ----------------------------------------------------
+  // Suite 8c: split-index detection, value-array hydration & partial-failure retry
+  // ----------------------------------------------------
+  await suite(
+    "8c. split_index_hydration: hasEnglishIndex, isLocaleRegistered, hydrateLocale & ensureLocalesFor",
+    async () => {
+      const savedGlobalLocales = global.YL_LOCALES;
+      const savedWindowLocales = mockWindow.YL_LOCALES;
+
+      function setRegistry(next) {
+        global.YL_LOCALES = next;
+        mockWindow.YL_LOCALES = next;
+      }
+
+      try {
+        // 1. hasEnglishIndex()
+        setRegistry({});
+        assert.strictEqual(
+          translator.hasEnglishIndex(),
+          false,
+          "hasEnglishIndex() returns false when English dictionary is missing"
+        );
+
+        setRegistry({ en: { meta: { code: "en" } } });
+        assert.strictEqual(
+          translator.hasEnglishIndex(),
+          false,
+          "hasEnglishIndex() returns false when English phrases map is missing"
+        );
+
+        setRegistry({
+          en: {
+            meta: { code: "en" },
+            phrases: { "nav.shop": "Shop" },
+            _isPartialEager: true
+          }
+        });
+        assert.strictEqual(
+          translator.hasEnglishIndex(),
+          false,
+          "hasEnglishIndex() returns false for _isPartialEager: true without _hasFullIndex"
+        );
+
+        setRegistry({
+          en: {
+            meta: { code: "en" },
+            phrases: { "nav.shop": "Shop", "hero.title": "Welcome" },
+            _isPartialEager: true,
+            _hasFullIndex: true
+          }
+        });
+        assert.strictEqual(
+          translator.hasEnglishIndex(),
+          true,
+          "hasEnglishIndex() returns true when _hasFullIndex is true"
+        );
+
+        setRegistry({
+          en: {
+            meta: { code: "en" },
+            phrases: { "nav.shop": "Shop" }
+          }
+        });
+        assert.strictEqual(
+          translator.hasEnglishIndex(),
+          true,
+          "hasEnglishIndex() returns true when _isPartialEager is absent"
+        );
+
+        // 2. isLocaleRegistered()
+        setRegistry({
+          en: {
+            meta: { code: "en" },
+            phrases: { "nav.shop": "Shop" },
+            _isPartialEager: true
+          }
+        });
+        assert.strictEqual(
+          translator.isLocaleRegistered("en-index"),
+          false,
+          "isLocaleRegistered('en-index') delegates to hasEnglishIndex() (false on partial eager)"
+        );
+        assert.strictEqual(
+          translator.isLocaleRegistered("es"),
+          false,
+          "isLocaleRegistered('es') returns false when es is absent"
+        );
+
+        global.YL_LOCALES.en._hasFullIndex = true;
+        assert.strictEqual(
+          translator.isLocaleRegistered("en-index"),
+          true,
+          "isLocaleRegistered('en-index') delegates to hasEnglishIndex() (true when _hasFullIndex)"
+        );
+
+        global.YL_LOCALES.es = {
+          meta: { code: "es", dir: "ltr", name: "Español" },
+          phrases: { "nav.shop": "Tienda" }
+        };
+        assert.strictEqual(
+          translator.isLocaleRegistered("es"),
+          true,
+          "isLocaleRegistered('es') returns true for hydrated phrases map"
+        );
+
+        global.YL_LOCALES.es = {
+          meta: { code: "es", dir: "ltr", name: "Español" },
+          values: ["Tienda"]
+        };
+        assert.strictEqual(
+          translator.isLocaleRegistered("es"),
+          true,
+          "isLocaleRegistered('es') returns true for unhydrated values array"
+        );
+
+        // 3. hydrateLocale()
+        let hydrateCalledWith = null;
+        setRegistry({
+          en: {
+            meta: { code: "en" },
+            phrases: { "nav.shop": "Shop" },
+            _isPartialEager: true
+          },
+          es: {
+            meta: { code: "es", dir: "ltr", name: "Español" },
+            values: ["Tienda", "Bienvenida"],
+            _hydrate: (keys) => {
+              hydrateCalledWith = keys.slice();
+              const phrases = {};
+              const values = ["Tienda", "Bienvenida"];
+              for (let i = 0; i < keys.length && i < values.length; i++) {
+                phrases[keys[i]] = values[i];
+              }
+              return { meta: { code: "es", dir: "ltr", name: "Español" }, phrases };
+            }
+          }
+        });
+        assert.strictEqual(
+          translator.hydrateLocale("es"),
+          false,
+          "hydrateLocale('es') refuses hydration when _isPartialEager lacks _hasFullIndex"
+        );
+        assert.strictEqual(
+          hydrateCalledWith,
+          null,
+          "_hydrate is not called before full English index is present"
+        );
+        assert.ok(
+          Array.isArray(global.YL_LOCALES.es.values) && !global.YL_LOCALES.es.phrases,
+          "es stays unhydrated when full English index is missing"
+        );
+
+        // Now mark full index present and hydrate via _hydrate(keys)
+        global.YL_LOCALES.en.phrases["hero.title"] = "Welcome";
+        global.YL_LOCALES.en._hasFullIndex = true;
+        assert.strictEqual(
+          translator.hydrateLocale("es"),
+          true,
+          "hydrateLocale('es') returns true once full English index is present"
+        );
+        assert.deepStrictEqual(
+          hydrateCalledWith,
+          ["nav.shop", "hero.title"],
+          "hydrateLocale('es') passes ordered English keys to _hydrate(keys)"
+        );
+        assert.deepStrictEqual(
+          global.YL_LOCALES.es.phrases,
+          { "nav.shop": "Tienda", "hero.title": "Bienvenida" },
+          "hydrateLocale('es') populates phrases via _hydrate(keys)"
+        );
+
+        // Hydrate via fallback values loop when _hydrate is absent
+        global.YL_LOCALES.es = {
+          meta: { code: "es", dir: "ltr", name: "Español" },
+          values: ["Tienda", "Bienvenida"]
+        };
+        assert.strictEqual(
+          translator.hydrateLocale("es"),
+          true,
+          "hydrateLocale('es') returns true via fallback values loop when _hydrate is absent"
+        );
+        assert.deepStrictEqual(
+          global.YL_LOCALES.es.meta,
+          { code: "es", dir: "ltr", name: "Español" },
+          "fallback values loop preserves locale meta"
+        );
+        assert.deepStrictEqual(
+          global.YL_LOCALES.es.phrases,
+          { "nav.shop": "Tienda", "hero.title": "Bienvenida" },
+          "fallback values loop maps ordered English keys to values"
+        );
+
+        // 4. ensureLocalesFor("es") partial failures & clean retry recovery
+        // Case A: en-index fails while es registers unhydrated -> fails closed
+        setRegistry({
+          en: {
+            meta: { code: "en" },
+            phrases: { "nav.shop": "Shop" },
+            _isPartialEager: true
+          }
+        });
+        let enIndexShouldFail = true;
+        let esShouldFail = false;
+        const loadCounts = { en: 0, "en-index": 0, es: 0 };
+
+        translator._setEnsureLocaleForTest(async (code) => {
+          loadCounts[code] = (loadCounts[code] || 0) + 1;
+          if (code === "en") return true;
+          if (code === "en-index") {
+            if (enIndexShouldFail) return false;
+            global.YL_LOCALES.en.phrases["hero.title"] = "Welcome";
+            global.YL_LOCALES.en._hasFullIndex = true;
+            return true;
+          }
+          if (code === "es") {
+            if (esShouldFail) return false;
+            if (!global.YL_LOCALES.es) {
+              const values = ["Tienda", "Bienvenida"];
+              const meta = { code: "es", dir: "ltr", name: "Español" };
+              global.YL_LOCALES.es = {
+                meta,
+                values,
+                _hydrate: (keys) => {
+                  const phrases = {};
+                  for (let i = 0; i < keys.length && i < values.length; i++) {
+                    phrases[keys[i]] = values[i];
+                  }
+                  return { meta, phrases };
+                }
+              };
+            }
+            return true;
+          }
+          return false;
+        });
+
+        const failedEnIndex = await translator.ensureLocalesFor("es");
+        assert.strictEqual(
+          failedEnIndex,
+          false,
+          "ensureLocalesFor('es') fails closed when en-index fails while es registers unhydrated"
+        );
+        assert.ok(
+          Array.isArray(global.YL_LOCALES.es.values) && !global.YL_LOCALES.es.phrases,
+          "es remains registered with unhydrated values array after en-index failure"
+        );
+
+        // Retry once en-index recovers -> hydrates cleanly
+        enIndexShouldFail = false;
+        const recoveredAfterEnIndex = await translator.ensureLocalesFor("es");
+        assert.strictEqual(
+          recoveredAfterEnIndex,
+          true,
+          "ensureLocalesFor('es') succeeds on retry after en-index recovers"
+        );
+        assert.strictEqual(
+          loadCounts["en-index"],
+          2,
+          "en-index was retried on the second ensureLocalesFor('es') call"
+        );
+        assert.deepStrictEqual(
+          global.YL_LOCALES.es.phrases,
+          { "nav.shop": "Tienda", "hero.title": "Bienvenida" },
+          "es hydrates cleanly once en-index succeeds on retry"
+        );
+
+        // Case B: es fails while en-index succeeds -> fails closed, then recovers on retry
+        setRegistry({
+          en: {
+            meta: { code: "en" },
+            phrases: { "nav.shop": "Shop" },
+            _isPartialEager: true
+          }
+        });
+        enIndexShouldFail = false;
+        esShouldFail = true;
+
+        const failedEs = await translator.ensureLocalesFor("es");
+        assert.strictEqual(
+          failedEs,
+          false,
+          "ensureLocalesFor('es') fails closed when es fails while en-index succeeds"
+        );
+        assert.strictEqual(
+          translator.hasEnglishIndex(),
+          true,
+          "en-index remains loaded after es failure"
+        );
+        assert.strictEqual(
+          global.YL_LOCALES.es,
+          undefined,
+          "es is not registered after es failure"
+        );
+
+        esShouldFail = false;
+        const recoveredAfterEs = await translator.ensureLocalesFor("es");
+        assert.strictEqual(
+          recoveredAfterEs,
+          true,
+          "ensureLocalesFor('es') succeeds on retry once es loads"
+        );
+        assert.deepStrictEqual(
+          global.YL_LOCALES.es.phrases,
+          { "nav.shop": "Tienda", "hero.title": "Bienvenida" },
+          "es hydrates cleanly on retry after es recovers"
+        );
+      } finally {
+        global.YL_LOCALES = savedGlobalLocales;
+        mockWindow.YL_LOCALES = savedWindowLocales;
+        translator._setEnsureLocaleForTest(null);
+        await translator.ensureLocalesFor("es");
+        await translator.setLanguage("en");
+      }
+    }
+  );
+
+  // ----------------------------------------------------
   // Suite 9: fallback_handling
   // ----------------------------------------------------
   await suite(

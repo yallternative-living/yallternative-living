@@ -115,18 +115,23 @@ build-compiled dictionary engine.
      2026-10-23; see "Known limitations" below).
    - Compiled to a small always-loaded core (`assets/js/locales-data.js`,
      carrying `window.YL_BRAND_GLOSSARY` and `window.YL_LOCALE_MANIFEST`) plus
-     one file per dictionary (`assets/js/locales/{en,es}.js`, which register
-     themselves into `window.YL_LOCALES`). `locales-data.js`, `locales/en.js`,
-     and `translator.js` load eagerly on every page because English pages
-     render `tpl.*` templates from `en.js` (e.g., cart milestones); only
-     non-English dictionaries (`locales/es.js`) load on demand.
+     three locale artifacts under `assets/js/locales/`: an eager English runtime
+     subset (`assets/js/locales/en.js`, carrying `tpl.*` templates and dynamic
+     UI keys), an on-demand static HTML reverse-lookup index
+     (`assets/js/locales/en-index.js`), and a value-array-encoded on-demand
+     Spanish dictionary (`assets/js/locales/es.js`, hydrated against the
+     combined key order of `en.js` + `en-index.js` into `window.YL_LOCALES`).
+     `locales-data.js`, `locales/en.js`, and `translator.js` load eagerly on
+     every page because English pages render `tpl.*` templates from `en.js`
+     (e.g., cart milestones); `locales/en-index.js` and non-English dictionaries
+     (`locales/es.js`) load on demand only when switching away from English.
    - `validateLocalesAndGlossary()` fails the build when a translation drops a
      protected term the English string contains.
-   - `locales-data.js`, `locales/en.js` (the index every lookup starts from)
-     and `translator.js` are in `sw.js` `ASSETS_TO_CACHE`. The Spanish
-     dictionary is NOT precached: it is fetched when a shopper first reads
-     the shop in Spanish and cached by the fetch handler, so switching back
-     to it works offline. Switching
+   - `locales-data.js`, `locales/en.js` (the eager English runtime dictionary)
+     and `translator.js` are in `sw.js` `ASSETS_TO_CACHE`. `locales/en-index.js`
+     and `locales/es.js` are NOT precached: they are fetched when a shopper
+     first reads the shop in Spanish and cached by the fetch handler, so
+     switching back to it works offline. Switching
      offline to a language this browser has never displayed does not -- the
      engine fails closed to English rather than claiming it.
    - **No SEO layer.** There is deliberately no `hreflang` injection and no
@@ -159,7 +164,8 @@ build-compiled dictionary engine.
    - `assets/js/main.js` eagerly injects all three scripts (`locales-data.js`,
      `locales/en.js`, and `translator.js`) in dependency order with
      **`.async = false`** so English pages can render `tpl.*` templates right
-     away while non-English dictionaries (`locales/es.js`) stay on demand.
+     away while `locales/en-index.js` and non-English dictionaries
+     (`locales/es.js`) stay on demand.
      `defer` does nothing on a dynamically created script -- the spec sets
      force-async -- and without the ordering the 28KB engine beat the 71KB
      dictionaries on 10 cold loads out of 10, translating nothing while still
@@ -167,7 +173,8 @@ build-compiled dictionary engine.
      half of that race; the ordering still matters because the core creates
      `window.YL_LOCALES` and carries the protected terms, and `locales/en.js`
      populates `tpl.*` templates before the engine runs. `setLanguage()`
-     fetches any non-English dictionary it needs (`locales/es.js`) BEFORE
+     fetches `locales/en-index.js` and any non-English dictionary it needs
+     (`locales/es.js`) BEFORE
      claiming the language, and `translator.js` still re-runs `init()` if
      dictionaries arrive late.
    - Accessible language selector in `.nav-cta`: `aria-haspopup="listbox"`,
@@ -290,8 +297,10 @@ coverage first.
 ### `assets/js/locales-data.js`
 ```javascript
 // Browser globals initialized by assets/js/locales-data.js:
-// Per-locale phrase tables live in assets/js/locales/{en,es}.js, which register
-// their { meta, phrases } payloads into window.YL_LOCALES on demand.
+// Eager English runtime keys live in assets/js/locales/en.js, static HTML
+// reverse-lookup keys live in on-demand assets/js/locales/en-index.js, and
+// value-array-encoded assets/js/locales/es.js hydrates against their combined
+// key order into window.YL_LOCALES on demand.
 window.YL_LOCALES = window.YL_LOCALES || {};
 
 window.YL_LOCALE_MANIFEST = [
@@ -347,7 +356,9 @@ window.YL_TRANSLATOR = {
 - `assets/data/locales/{en,es}.json`: canonical dictionaries.
 - `assets/data/brand-glossary.json`: protected terms, categories, rules.
 - `assets/js/locales-data.js`: compiled core manifest and brand glossary (generated -- do not hand-edit).
-- `assets/js/locales/{en,es}.js`: compiled on-demand locale dictionaries (generated -- do not hand-edit).
+- `assets/js/locales/en.js`: compiled eager English runtime dictionary (generated -- do not hand-edit).
+- `assets/js/locales/en-index.js`: compiled on-demand static HTML reverse-lookup index (generated -- do not hand-edit).
+- `assets/js/locales/es.js`: compiled on-demand value-array Spanish dictionary hydrated against `en.js` + `en-index.js` (generated -- do not hand-edit).
 - `assets/js/translator.js`: client runtime and selector UI.
 - `scripts/translator.test.js`: unit gate against the shipped engine.
 - `scripts/translator-script-order.browser.test.js`: script-order race regression.

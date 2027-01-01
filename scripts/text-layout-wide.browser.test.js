@@ -6,21 +6,268 @@
  * Run: node scripts/text-layout-wide.browser.test.js
  */
 
+const fs = require("fs");
+const path = require("path");
 const { runTextLayout } = require("./text-layout-check.js");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { startStaticServer } = require("./serve.js");
+const { createCheckRunner } = require("./lib/browser-test-pool.js");
 const { emitWorkflowError } = require("./lib/gh-annotations.js");
 
+const ROOT = path.resolve(__dirname, "..");
 const ORPHAN_BUDGET = 0;
+const MIN_LAST_LINE_RATIO = 0.3;
 const VIEWPORTS = [
   { width: 768, height: 900 },
   { width: 1024, height: 900 },
   { width: 1440, height: 900 }
 ];
 
-runTextLayout({
-  viewports: VIEWPORTS,
-  orphanBudget: ORPHAN_BUDGET,
-  suiteName: "text-layout-wide.browser.test.js"
-}).catch((err) => {
+function findGiftCardProductRoute() {
+  const productsDir = path.join(ROOT, "products");
+  const files = fs
+    .readdirSync(productsDir)
+    .filter((f) => f.endsWith(".html"))
+    .sort();
+  const match = files.find((f) =>
+    fs.readFileSync(path.join(productsDir, f), "utf8").includes('id="customPresetBtn"')
+  );
+  if (!match) {
+    throw new Error("Could not locate gift-card product page containing #customPresetBtn");
+  }
+  return `/products/${match}`;
+}
+
+function measureElementLayout(selector) {
+  const el = document.querySelector(selector);
+  if (!el) return null;
+  const rect = el.getBoundingClientRect();
+  const cs = getComputedStyle(el);
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const rects = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    let hidden = false;
+    for (let a = node.parentElement; a && a !== el; a = a.parentElement) {
+      const b = a.getBoundingClientRect();
+      if (b.width <= 2 && b.height <= 2) {
+        hidden = true;
+        break;
+      }
+    }
+    if (hidden) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    Array.from(range.getClientRects()).forEach((r) => {
+      if (r.width > 0.5 && r.height > 0.5) rects.push(r);
+    });
+  }
+  rects.sort((a, b) => a.top - b.top);
+  const lines = [];
+  rects.forEach((r) => {
+    const mid = r.top + r.height / 2;
+    const hit = lines.find((l) => mid >= l.top && mid <= l.bottom);
+    if (hit) {
+      hit.top = Math.min(hit.top, r.top);
+      hit.bottom = Math.max(hit.bottom, r.bottom);
+      hit.left = Math.min(hit.left, r.left);
+      hit.right = Math.max(hit.right, r.right);
+    } else {
+      lines.push({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+    }
+  });
+  const lineWidths = lines.map((l) => Math.round(l.right - l.left));
+  const widest = lineWidths.length ? Math.max(...lineWidths) : 0;
+  const last = lineWidths.length ? lineWidths[lineWidths.length - 1] : 0;
+  const clipped = /hidden|clip/.test(cs.overflowX) && widest > rect.width + 1;
+  return {
+    text: (el.textContent || "").replace(/\s+/g, " ").trim(),
+    lines: lineWidths,
+    widest,
+    last,
+    ratio: widest > 0 ? last / widest : 0,
+    width: Math.round(rect.width),
+    height: Math.round(rect.height),
+    clipped
+  };
+}
+
+async function openSpanishPage(browser, base, url) {
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const reqUrl = req.url();
+    if (reqUrl === base + "/sw.js") {
+      return void req.abort("blockedbyclient").catch(() => {});
+    }
+    if (reqUrl.startsWith(base + "/api/")) {
+      return void req
+        .respond({ status: 200, contentType: "application/json", body: "{}" })
+        .catch(() => {});
+    }
+    const local =
+      reqUrl.startsWith(base) || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:");
+    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+  });
+  await page.evaluateOnNewDocument(() => {
+    try {
+      localStorage.setItem("yl-lang", "es");
+    } catch {
+      /* ignore storage errors */
+    }
+  });
+  await page.setViewport({
+    width: VIEWPORTS[0].width,
+    height: VIEWPORTS[0].height,
+    deviceScaleFactor: 1
+  });
+  await page.goto(base + url, { waitUntil: "networkidle2", timeout: 45000 });
+  await page.waitForFunction(() => document.documentElement.getAttribute("lang") === "es", {
+    timeout: 15000
+  });
+  await page.evaluate(async () => {
+    document.querySelectorAll(".reveal-armed").forEach((el) => el.classList.remove("reveal-armed"));
+    if (document.fonts && document.fonts.ready) {
+      let timerId;
+      await Promise.race([
+        document.fonts.ready,
+        new Promise((resolve) => {
+          timerId = setTimeout(resolve, 10000);
+        })
+      ]);
+      if (timerId !== undefined) clearTimeout(timerId);
+    }
+  });
+  return { context, page };
+}
+
+async function runSpanishWideChecks() {
+  const runner = createCheckRunner("text-layout-wide.browser.test.js (es)");
+  const { check } = runner;
+  const server = await startStaticServer({ root: ROOT });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+
+  try {
+    browser = await launchBrowser({ protocolTimeout: 120000 });
+
+    console.log("\n--- Spanish wide-viewport checks (768/1024/1440px) ---");
+    {
+      const giftCardRoute = findGiftCardProductRoute();
+      const { context, page } = await openSpanishPage(browser, base, giftCardRoute);
+      try {
+        for (let vi = 0; vi < VIEWPORTS.length; vi++) {
+          const vp = VIEWPORTS[vi];
+          if (vi > 0) {
+            await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+          }
+          await page.evaluate(async () => {
+            document
+              .querySelectorAll(".reveal-armed")
+              .forEach((el) => el.classList.remove("reveal-armed"));
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve))
+            );
+          });
+          const customBtn = await page.evaluate(measureElementLayout, "#customPresetBtn");
+          const presetButtons = await page.evaluate(() =>
+            Array.from(document.querySelectorAll(".preset-grid .preset-btn")).map((btn) => {
+              const r = btn.getBoundingClientRect();
+              return {
+                text: (btn.textContent || "").replace(/\s+/g, " ").trim(),
+                width: Math.round(r.width),
+                height: Math.round(r.height)
+              };
+            })
+          );
+          check(
+            `[es @${vp.width}px] #customPresetBtn renders Spanish label on one 44px line`,
+            Boolean(
+              customBtn &&
+              customBtn.text === "Personalizado" &&
+              customBtn.lines.length === 1 &&
+              customBtn.height === 44 &&
+              !customBtn.clipped
+            ),
+            customBtn
+              ? `text="${customBtn.text}", lines=${JSON.stringify(customBtn.lines)}, height=${customBtn.height}px, width=${customBtn.width}px, clipped=${customBtn.clipped}`
+              : "#customPresetBtn not found"
+          );
+          const minWidth = presetButtons.reduce(
+            (min, b) => Math.min(min, b.width),
+            Number.POSITIVE_INFINITY
+          );
+          const uniformHeight = presetButtons.every((b) => b.height === 44);
+          check(
+            `[es @${vp.width}px] all gift card preset buttons keep >=44px width and uniform 44px height`,
+            presetButtons.length === 5 && minWidth >= 44 && uniformHeight,
+            JSON.stringify(presetButtons)
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    }
+
+    {
+      const { context, page } = await openSpanishPage(browser, base, "/orders.html");
+      try {
+        for (let vi = 0; vi < VIEWPORTS.length; vi++) {
+          const vp = VIEWPORTS[vi];
+          if (vi > 0) {
+            await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+          }
+          await page.evaluate(async () => {
+            document
+              .querySelectorAll(".reveal-armed")
+              .forEach((el) => el.classList.remove("reveal-armed"));
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve))
+            );
+          });
+          const summary = await page.evaluate(
+            measureElementLayout,
+            "summary.orders-receipt-summary"
+          );
+          const balanced =
+            summary &&
+            summary.lines.length > 0 &&
+            (summary.lines.length === 1 || summary.ratio >= MIN_LAST_LINE_RATIO);
+          check(
+            `[es @${vp.width}px] summary.orders-receipt-summary stays balanced (>=0.30 last-line ratio)`,
+            Boolean(summary && /recibo/i.test(summary.text) && !summary.clipped && balanced),
+            summary
+              ? `text="${summary.text}", lines=${JSON.stringify(summary.lines)}, ratio=${summary.ratio.toFixed(2)}, clipped=${summary.clipped}`
+              : "summary.orders-receipt-summary not found"
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  runner.finish({
+    onFail: ({ errors }) => {
+      emitWorkflowError("Spanish wide text-layout gate failed", errors.slice(0, 3).join("; "));
+    }
+  });
+}
+
+async function main() {
+  await runTextLayout({
+    viewports: VIEWPORTS,
+    orphanBudget: ORPHAN_BUDGET,
+    suiteName: "text-layout-wide.browser.test.js"
+  });
+  await runSpanishWideChecks();
+}
+
+main().catch((err) => {
   console.error("FATAL ERROR IN text-layout-wide.browser.test.js:", err);
   emitWorkflowError(
     "Text-layout gate failed",

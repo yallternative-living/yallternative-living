@@ -1069,9 +1069,19 @@
       var currentItems = [];
       var lastSuccessfulSearch = null;
 
-      stockListeners.push(function () {
+      stockListeners.push(function (ids) {
+        if (!Array.isArray(ids) || !ids.length) return;
         if (modal.hasAttribute("open") && input && input.value.trim() && selectedIndex === -1) {
-          if (!modal.querySelector(".search-item-action.is-expanded")) triggerSearch(input.value);
+          if (modal.querySelector(".search-item-action.is-expanded")) return;
+          var cards = modal.querySelectorAll(".search-item-action[data-product-id]");
+          var affectsVisible = false;
+          for (var i = 0; i < cards.length; i++) {
+            if (ids.indexOf(cards[i].getAttribute("data-product-id")) !== -1) {
+              affectsVisible = true;
+              break;
+            }
+          }
+          if (affectsVisible) triggerSearch(input.value);
         }
       });
 
@@ -1756,7 +1766,7 @@
         }
 
         var clearRecent = e.target.closest(".search-recent-clear");
-        if (clearRecent) {
+        if (clearRecent && !clearRecent.closest("[data-shop-search-scope]")) {
           e.preventDefault();
           clearRecentSearches();
           renderRecentSearchesInto(chipsSection);
@@ -1765,7 +1775,7 @@
 
         // Quick chip clicks (inside modal, empty state, or inline recovery chips)
         var chip = e.target.closest(".search-chip");
-        if (chip) {
+        if (chip && !chip.closest("[data-shop-search-scope]")) {
           e.preventDefault();
           var query = chip.getAttribute("data-search-query") || chip.textContent.trim();
           if (!modal.hasAttribute("open")) {

@@ -3113,7 +3113,7 @@
     {
       "key": "orders.noLines",
       "text": "The line items for this order are on its status page.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-filters.js",
       "verify": [
         "The line items for this order are on its status page."
       ],
@@ -6985,7 +6985,7 @@
     {
       "key": "orders.emailPrefsAria",
       "text": "Email preferences",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsAria"
       ],
@@ -6994,7 +6994,7 @@
     {
       "key": "orders.emailPrefsEyebrow",
       "text": "Email preferences",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsEyebrow"
       ],
@@ -7003,7 +7003,7 @@
     {
       "key": "orders.emailPrefsHeading",
       "text": "Manage your automated emails",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsHeading"
       ],
@@ -7012,7 +7012,7 @@
     {
       "key": "orders.emailPrefsIntro",
       "text": "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsIntro"
       ],
@@ -7021,7 +7021,7 @@
     {
       "key": "orders.emailPrefsPausedHeading",
       "text": "Email delivery is paused",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsPausedHeading"
       ],
@@ -7030,7 +7030,7 @@
     {
       "key": "orders.emailPrefsBouncedBody",
       "text": "A previous email to this address bounced, so automated emails are paused and topic settings cannot be changed here.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsBouncedBody"
       ],
@@ -7039,7 +7039,7 @@
     {
       "key": "orders.emailPrefsManualBody",
       "text": "Automated emails to this address are currently paused and topic settings cannot be changed here.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsManualBody"
       ],
@@ -7048,7 +7048,7 @@
     {
       "key": "orders.emailPrefsSupportPrefix",
       "text": "To restore delivery, email us at ",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSupportPrefix"
       ],
@@ -7057,7 +7057,7 @@
     {
       "key": "orders.emailPrefsSupportSuffix",
       "text": " and we'll get you sorted out.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSupportSuffix"
       ],
@@ -7066,7 +7066,7 @@
     {
       "key": "orders.emailPrefsLegend",
       "text": "Email topics",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsLegend"
       ],
@@ -7075,7 +7075,7 @@
     {
       "key": "orders.emailPrefsLifecycleLabel",
       "text": "Order follow-ups & loyalty",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsLifecycleLabel"
       ],
@@ -7084,7 +7084,7 @@
     {
       "key": "orders.emailPrefsLifecycleDesc",
       "text": "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsLifecycleDesc"
       ],
@@ -7093,7 +7093,7 @@
     {
       "key": "orders.emailPrefsRestockLabel",
       "text": "Back-in-stock alerts",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsRestockLabel"
       ],
@@ -7102,7 +7102,7 @@
     {
       "key": "orders.emailPrefsRestockDesc",
       "text": "One-time notifications when a sold-out item you asked about returns.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsRestockDesc"
       ],
@@ -7111,7 +7111,7 @@
     {
       "key": "orders.emailPrefsMarketLabel",
       "text": "Local market reminders",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsMarketLabel"
       ],
@@ -7120,7 +7120,7 @@
     {
       "key": "orders.emailPrefsMarketDesc",
       "text": "A day-before heads-up when we'll have a table at an upcoming market.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsMarketDesc"
       ],
@@ -7129,7 +7129,7 @@
     {
       "key": "orders.emailPrefsBirthdayLabel",
       "text": "Birthday club rewards",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsBirthdayLabel"
       ],
@@ -7138,7 +7138,7 @@
     {
       "key": "orders.emailPrefsBirthdayDesc",
       "text": "Your annual birthday treat and birthday date confirmations.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsBirthdayDesc"
       ],
@@ -7147,7 +7147,7 @@
     {
       "key": "orders.emailPrefsSaveBtn",
       "text": "Save preferences",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSaveBtn"
       ],
@@ -7156,7 +7156,7 @@
     {
       "key": "orders.emailPrefsUnsubBtn",
       "text": "Unsubscribe from all emails",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsUnsubBtn"
       ],
@@ -7165,7 +7165,7 @@
     {
       "key": "orders.emailPrefsSessionExpired",
       "text": "Your orders session expired. Request a fresh link to update email preferences.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSessionExpired"
       ],
@@ -7174,7 +7174,7 @@
     {
       "key": "orders.emailPrefsSaving",
       "text": "Saving preferences…",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSaving"
       ],
@@ -7183,7 +7183,7 @@
     {
       "key": "orders.emailPrefsSaveError",
       "text": "Could not update email preferences right now.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSaveError"
       ],
@@ -7192,7 +7192,7 @@
     {
       "key": "orders.emailPrefsSaved",
       "text": "Preferences saved",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSaved"
       ],
@@ -7201,7 +7201,7 @@
     {
       "key": "orders.emailPrefsUnsubSaved",
       "text": "Unsubscribed from automated emails",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsUnsubSaved"
       ],
@@ -7662,6 +7662,150 @@
         " in shop\""
       ],
       "note": "featured UGC product tag aria-label assembled from View + productName + in shop"
+    },
+    {
+      "key": "orders.buyAgain",
+      "text": "Buy again",
+      "source": "assets/js/orders-filters.js",
+      "verify": [
+        "orders.buyAgain"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.buyAgainAria",
+      "text": "Buy again: {item}",
+      "source": "assets/js/orders-filters.js",
+      "verify": [
+        "orders.buyAgainAria"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.comingSoon",
+      "text": "Coming soon",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.comingSoon"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.noLongerInShop",
+      "text": "No longer in the shop",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.noLongerInShop"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.notifyMe",
+      "text": "Notify me",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.notifyMe"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.notifyMeAria",
+      "text": "Notify me when {item} is back in stock",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.notifyMeAria"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.optionUnavailable",
+      "text": "Option unavailable",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.optionUnavailable"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.pickFreshFromShop",
+      "text": "Picked fresh from the shop",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.pickFreshFromShop"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.reorderedSomeNamed",
+      "text": "Added {count} to your cart. {skipped} could not be re-added:",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.reorderedSomeNamed"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.soldOut",
+      "text": "Sold out",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.soldOut"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.unavailableMembers",
+      "text": "Unavailable: {items}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.unavailableMembers"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.viewProduct",
+      "text": "View product",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.viewProduct"
+      ],
+      "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "cart.maxInBag",
+      "text": "Max in bag",
+      "source": "assets/js/cart-saved.js",
+      "verify": [
+        "Max in bag"
+      ],
+      "note": "Batch 58 saved-for-later button disabled label"
+    },
+    {
+      "key": "cart.moveToBag",
+      "text": "Move to bag",
+      "source": "assets/js/cart-saved.js",
+      "verify": [
+        "Move to bag"
+      ],
+      "note": "Batch 58 saved-for-later move action"
+    },
+    {
+      "key": "cart.savedForLater",
+      "text": "Saved for later",
+      "source": "assets/js/cart-saved.js",
+      "verify": [
+        "Saved for later"
+      ],
+      "note": "Batch 58 saved-for-later toggle title"
+    },
+    {
+      "key": "orders.filterFailed",
+      "text": "We couldn't update your orders just now. Please try again.",
+      "source": "assets/js/orders-filters.js",
+      "verify": [
+        "We couldn't update your orders just now. Please try again."
+      ],
+      "note": "Batch 58 orders filter/pagination error notice"
     }
   ]
 }

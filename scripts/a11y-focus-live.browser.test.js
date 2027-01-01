@@ -27,6 +27,15 @@
 const path = require("path");
 const { chromium } = require("playwright");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  enableLocalOnlyRequestInterception,
+  playwrightLocalOnlyContextOptions,
+  waitForAnimationFrames,
+  waitForCondition,
+  waitForDialogClose,
+  waitForDialogOpen,
+  waitForFontsReady
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -54,8 +63,11 @@ async function run() {
   const browser = await chromium.launch(launchOpts);
 
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext(
+      playwrightLocalOnlyContextOptions({ viewport: { width: 1280, height: 800 } })
+    );
     const page = await context.newPage();
+    await enableLocalOnlyRequestInterception(page);
 
     /* 1. Bare `/` does not open search; Ctrl+K toggles search (WCAG 2.1.4) */
     console.log("\n[1] Search shortcut (WCAG 2.1.4)");
@@ -72,7 +84,7 @@ async function run() {
         : "";
     });
     await page.keyboard.press("/");
-    await page.waitForTimeout(150);
+    await waitForAnimationFrames(page, 2);
     const afterSlash = await page.evaluate(() => ({
       active: document.activeElement
         ? document.activeElement.tagName +
@@ -92,7 +104,7 @@ async function run() {
 
     const modifier = process.platform === "darwin" ? "Meta" : "Control";
     await page.keyboard.press(`${modifier}+k`);
-    await page.waitForTimeout(150);
+    await waitForDialogOpen(page, "#global-search-modal", { timeout: 3000 });
     const afterCmdKOpen = await page.evaluate(() => ({
       modalOpen: !!document.querySelector("#global-search-modal[open]"),
       activeId: document.activeElement ? document.activeElement.id : ""
@@ -103,7 +115,7 @@ async function run() {
       JSON.stringify(afterCmdKOpen)
     );
     await page.keyboard.press(`${modifier}+k`);
-    await page.waitForTimeout(150);
+    await waitForDialogClose(page, "#global-search-modal", { timeout: 3000 });
     const afterCmdKClose = await page.evaluate(
       () => !!document.querySelector("#global-search-modal[open]")
     );
@@ -138,7 +150,12 @@ async function run() {
 
     await page.focus(".yl-cart-share-btn");
     await page.click(".yl-cart-share-btn");
-    await page.waitForTimeout(100);
+    await waitForCondition(
+      page,
+      () =>
+        Boolean(document.querySelector(".yl-cart-share-btn")?.textContent?.includes("Link Copied")),
+      { timeout: 3000, message: "Share Cart button did not transition to Link Copied" }
+    );
     const immediateShareState = await page.evaluate(() => ({
       activeClass: document.activeElement ? document.activeElement.className : "",
       text: document.activeElement ? document.activeElement.textContent.trim() : ""
@@ -150,7 +167,12 @@ async function run() {
       JSON.stringify(immediateShareState)
     );
 
-    await page.waitForTimeout(3150);
+    await waitForCondition(
+      page,
+      () =>
+        Boolean(document.querySelector(".yl-cart-share-btn")?.textContent?.includes("Share Cart")),
+      { timeout: 6000, message: "Share Cart button did not reset after 3000ms" }
+    );
     const resetShareState = await page.evaluate(() => ({
       activeClass: document.activeElement ? document.activeElement.className : "",
       text: document.activeElement ? document.activeElement.textContent.trim() : ""
@@ -210,7 +232,7 @@ async function run() {
     );
 
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(100);
+    await waitForDialogClose(page, "#ylEmbeddedCheckoutDialog", { timeout: 3000 });
     const afterEscEmbedded = await page.evaluate(() => ({
       dialogOpen: !!document.querySelector("#ylEmbeddedCheckoutDialog[open]"),
       activeId: document.activeElement ? document.activeElement.id : ""
@@ -301,7 +323,7 @@ async function run() {
     );
 
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(100);
+    await waitForDialogClose(page, "#ylCompareModal", { timeout: 3000 });
     const afterCompareEsc = await page.evaluate(() => ({
       modalOpen: !!document.querySelector("#ylCompareModal[open]"),
       activeClass: document.activeElement ? document.activeElement.className : ""
@@ -316,7 +338,7 @@ async function run() {
     await page.click(".yl-compare-open-btn");
     await page.waitForSelector("#ylCompareModal[open]");
     await page.click("#ylCompareModal [data-compare-remove]");
-    await page.waitForTimeout(100);
+    await waitForDialogClose(page, "#ylCompareModal", { timeout: 3000 });
     const afterAutoClose = await page.evaluate(() => ({
       modalOpen: !!document.querySelector("#ylCompareModal[open]"),
       activeClass: document.activeElement ? document.activeElement.className : "",
@@ -623,7 +645,17 @@ async function run() {
     const filterPill = page.locator('#shopFilterSheet [data-exclude-allergen="tree-nuts"]');
     await filterPill.focus();
     await filterPill.click();
-    await page.waitForTimeout(80);
+    await waitForCondition(
+      page,
+      () => {
+        const status = document.querySelector(
+          '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
+        );
+        return Boolean(status && status.textContent.trim().length > 0);
+      },
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     const afterSheetFilter = await page.evaluate(() => {
       const sheet = document.getElementById("shopFilterSheet");
@@ -665,7 +697,7 @@ async function run() {
       return status ? status.textContent : "";
     });
     await page.click('#filterRow [data-filter="salves"]');
-    await page.waitForTimeout(80);
+    await waitForAnimationFrames(page, 3);
     const afterClosedFilter = await page.evaluate(() => {
       const status = document.querySelector(
         '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
@@ -729,7 +761,17 @@ async function run() {
     // 7e. Activating #wishShareBtn announces copy confirmation on first and consecutive clicks without moving focus
     await page.focus("#wishShareBtn");
     await page.click("#wishShareBtn");
-    await page.waitForTimeout(80);
+    await waitForCondition(
+      page,
+      () => {
+        const status = document.querySelector(
+          '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
+        );
+        return Boolean(status && status.textContent.trim().length > 0);
+      },
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
     const firstCopy = await page.evaluate(() => {
       const status = document.querySelector(
         '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
@@ -763,7 +805,18 @@ async function run() {
       });
       observer.observe(status, { childList: true, characterData: true, subtree: true });
       document.getElementById("wishShareBtn").click();
-      await new Promise((r) => setTimeout(r, 120));
+      await new Promise((resolve) => {
+        let frames = 0;
+        function checkDone() {
+          frames += 1;
+          if ((transitions.length >= 2 && status.textContent.trim().length > 0) || frames >= 12) {
+            resolve();
+            return;
+          }
+          requestAnimationFrame(checkDone);
+        }
+        requestAnimationFrame(checkDone);
+      });
       observer.disconnect();
       return {
         transitions,
@@ -780,7 +833,14 @@ async function run() {
     );
 
     // Visual label still resets after 3 seconds
-    await page.waitForTimeout(3150);
+    await waitForCondition(
+      page,
+      () => {
+        const btn = document.getElementById("wishShareBtn");
+        return Boolean(btn && !/copied/i.test(btn.textContent));
+      },
+      { timeout: 6000, message: "#wishShareBtn label did not reset after 3000ms" }
+    );
     const wishReset = await page.evaluate(() => {
       const btn = document.getElementById("wishShareBtn");
       return {
@@ -882,13 +942,15 @@ async function run() {
     }
 
     for (const vp of pdpViewports) {
-      const vpContext = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height }
-      });
+      const vpContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions({ viewport: { width: vp.width, height: vp.height } })
+      );
       const vpPage = await vpContext.newPage();
+      await enableLocalOnlyRequestInterception(vpPage);
       try {
         for (const target of pdpTargets) {
           await vpPage.goto(`${baseUrl}${target.path}`, { waitUntil: "networkidle" });
+          await waitForFontsReady(vpPage);
           for (const ctrl of target.controls) {
             const exists = (await vpPage.locator(ctrl.selector).count()) > 0;
             check(
@@ -957,10 +1019,14 @@ async function run() {
 
     /* 11. Mobile navigation drawer semantics, ancestor-aware inert, Tab trap & Spanish label (WCAG 2.4.3 / 2.5.3 / 4.1.2) */
     console.log("\n[11] Mobile nav drawer a11y @390x844 (WCAG 2.4.3 / 2.5.3 / 4.1.2)");
-    const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const mobileCtx = await browser.newContext(
+      playwrightLocalOnlyContextOptions({ viewport: { width: 390, height: 844 } })
+    );
     const mobilePage = await mobileCtx.newPage();
+    await enableLocalOnlyRequestInterception(mobilePage);
     try {
       await mobilePage.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+      await waitForFontsReady(mobilePage);
       await mobilePage.waitForFunction(() => !!window.YL_A11y);
 
       await mobilePage.click(".nav-toggle");
@@ -1005,7 +1071,8 @@ async function run() {
       );
 
       if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
-        await mobilePage.waitForTimeout(450);
+        await waitForFontsReady(mobilePage);
+        await waitForAnimationFrames(mobilePage, 3);
         await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-en.png" });
       }
 
@@ -1066,7 +1133,12 @@ async function run() {
       await mobilePage.click(".nav-toggle");
       await mobilePage.waitForSelector(".nav-links.open");
       await mobilePage.setViewportSize({ width: 1200, height: 800 });
-      await mobilePage.waitForTimeout(100);
+      await waitForCondition(
+        mobilePage,
+        () => !document.querySelector("ul.nav-links")?.classList.contains("open"),
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(mobilePage, 2);
       const afterDesktopResize = await mobilePage.evaluate(() => {
         const nav = document.querySelector("ul.nav-links");
         return {
@@ -1138,7 +1210,8 @@ async function run() {
       );
 
       if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
-        await mobilePage.waitForTimeout(450);
+        await waitForFontsReady(mobilePage);
+        await waitForAnimationFrames(mobilePage, 3);
         await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-es.png" });
       }
     } finally {
@@ -1535,7 +1608,7 @@ async function run() {
             await p.waitForSelector("#globalSearchResultsWrapper a.search-item-main", {
               state: "visible"
             });
-            await p.waitForTimeout(100);
+            await waitForAnimationFrames(p, 2);
 
             const overflowInfo = await p.evaluate(() => {
               const w = document.getElementById("globalSearchResultsWrapper");
@@ -1618,7 +1691,7 @@ async function run() {
         }
       }
 
-      // 13c. Orders damage-claim drawer body at 768x1024 and 1280x800 (dark & light)
+      // 13c. Orders damage-claim drawer body at 768x1024, 1024x900, 1280x800, and 1440x900 (dark & light)
       const mockOrdersForFocus = {
         orders: [
           {
@@ -1658,7 +1731,9 @@ async function run() {
 
       for (const vp of [
         { name: "768x1024", width: 768, height: 1024 },
-        { name: "1280x800", width: 1280, height: 800 }
+        { name: "1024x900", width: 1024, height: 900 },
+        { name: "1280x800", width: 1280, height: 800 },
+        { name: "1440x900", width: 1440, height: 900 }
       ]) {
         for (const theme of focusThemes) {
           const ctx = await openThemedContext(vp.width, vp.height, theme);
@@ -1693,7 +1768,7 @@ async function run() {
             await p.waitForSelector(".orders-claim-btn", { state: "visible" });
             await p.click(".orders-claim-btn");
             await p.waitForSelector("#ordersClaimDialog[open]");
-            await p.waitForTimeout(100);
+            await waitForAnimationFrames(p, 2);
 
             const measuredControls = {};
             for (let step = 0; step < 30; step++) {
@@ -1703,7 +1778,8 @@ async function run() {
                 const body = document.querySelector("#ordersClaimDialog .orders-claim-body");
                 if (!el || !body || !body.contains(el)) return { inBody: false };
                 let key = null;
-                if (el.id === "ordersClaimPhotos") key = "ordersClaimPhotos";
+                if (el.id === "ordersClaimNotes") key = "ordersClaimNotes";
+                else if (el.id === "ordersClaimPhotos") key = "ordersClaimPhotos";
                 else if (el.id === "ordersClaimSubmitBtn") key = "ordersClaimSubmitBtn";
                 else if (
                   el.tagName === "BUTTON" &&
@@ -1745,8 +1821,18 @@ async function run() {
                 ) {
                   await p.screenshot({ path: "/tmp/a11y-focus-orders-claim-1280-dark.png" });
                 }
+                if (
+                  process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+                  vp.name === "1440x900" &&
+                  ctrlState.key === "ordersClaimNotes"
+                ) {
+                  await p.screenshot({
+                    path: `/tmp/a11y-focus-orders-claim-notes-1440-${theme}.png`
+                  });
+                }
               }
               if (
+                measuredControls.ordersClaimNotes &&
                 measuredControls.ordersClaimPhotos &&
                 measuredControls.ordersClaimSubmitBtn &&
                 measuredControls.ordersClaimCancel
@@ -1754,7 +1840,12 @@ async function run() {
                 break;
               }
             }
-            const requiredKeys = ["ordersClaimPhotos", "ordersClaimSubmitBtn", "ordersClaimCancel"];
+            const requiredKeys = [
+              "ordersClaimNotes",
+              "ordersClaimPhotos",
+              "ordersClaimSubmitBtn",
+              "ordersClaimCancel"
+            ];
             const allUnclipped = requiredKeys.every((k) => {
               const c = measuredControls[k];
               return (
@@ -1766,7 +1857,7 @@ async function run() {
               );
             });
             check(
-              `Orders claim drawer (${vp.name} ${theme}): #ordersClaimPhotos, #ordersClaimSubmitBtn, and Cancel have 0px bottom/top focus clipping`,
+              `Orders claim drawer (${vp.name} ${theme}): #ordersClaimNotes, #ordersClaimPhotos, #ordersClaimSubmitBtn, and Cancel have 0px bottom/top focus clipping`,
               allUnclipped,
               JSON.stringify(measuredControls)
             );
@@ -1800,7 +1891,7 @@ async function run() {
             await p.waitForSelector(".yl-cart-upsell-list .yl-cart-upsell-item", {
               state: "visible"
             });
-            await p.waitForTimeout(150);
+            await waitForAnimationFrames(p, 2);
 
             // Focus the first upsell item, then Tab forward to the 3rd upsell item
             await p.evaluate(() => {
@@ -1818,7 +1909,7 @@ async function run() {
               });
               if (reachedThird) break;
             }
-            await p.waitForTimeout(200);
+            await waitForAnimationFrames(p, 2);
 
             const upsellRing = await p.evaluate(() => {
               const list = document.querySelector(".yl-cart-upsell-list");
@@ -1869,6 +1960,128 @@ async function run() {
           } finally {
             await ctx.close();
           }
+        }
+      }
+
+      // 13e. Product Comparison modal final ACTION row focus clipping at 1440x900 (dark & light)
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(1440, 900, theme);
+        const p = await ctx.newPage();
+        try {
+          await p.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
+          await p.waitForFunction(
+            () => document.querySelectorAll("#shopGrid .card-compare-btn").length >= 3,
+            null,
+            { timeout: 15000 }
+          );
+          await p.evaluate(() => {
+            const cards = Array.from(document.querySelectorAll("#shopGrid .card[data-id]")).filter(
+              (c) => !!c.querySelector(".card-compare-btn")
+            );
+            const withVariant = cards.filter((c) => !!c.querySelector(".card-variant-select"));
+            const withoutVariant = cards.filter((c) => !c.querySelector(".card-variant-select"));
+            const ordered = [...withVariant, ...withoutVariant].slice(0, 3);
+            for (const card of ordered) {
+              card.querySelector(".card-compare-btn").click();
+            }
+          });
+          await p.waitForSelector(".yl-compare-open-btn", { state: "visible", timeout: 10000 });
+          await p.click(".yl-compare-open-btn");
+          await p.waitForSelector("#ylCompareModal[open] .yl-compare-actions", {
+            state: "visible",
+            timeout: 10000
+          });
+          await p.waitForFunction(
+            () => {
+              const actions = document.querySelectorAll(
+                "#ylCompareModalBody tbody tr:last-child .yl-compare-actions a, #ylCompareModalBody tbody tr:last-child .yl-compare-actions button"
+              );
+              const modal = document.getElementById("ylCompareModal");
+              const animating =
+                modal &&
+                typeof modal.getAnimations === "function" &&
+                modal.getAnimations({ subtree: true }).some((a) => a.playState === "running");
+              return actions.length > 0 && !animating;
+            },
+            { timeout: 5000 }
+          );
+
+          const actionCount = await p.evaluate(
+            () =>
+              document.querySelectorAll(
+                "#ylCompareModalBody tbody tr:last-child .yl-compare-actions a, #ylCompareModalBody tbody tr:last-child .yl-compare-actions button"
+              ).length
+          );
+
+          const measuredActions = [];
+          const seenIndexes = new Set();
+          for (let step = 0; step < 60; step++) {
+            await p.keyboard.press("Tab");
+            const actionState = await p.evaluate(() => {
+              const el = document.activeElement;
+              const body = document.getElementById("ylCompareModalBody");
+              if (!el || !body || !body.contains(el)) return { inActionRow: false };
+              const actionEls = Array.from(
+                body.querySelectorAll(
+                  "tbody tr:last-child .yl-compare-actions a, tbody tr:last-child .yl-compare-actions button"
+                )
+              );
+              const idx = actionEls.indexOf(el);
+              if (idx === -1) return { inActionRow: false };
+              const style = getComputedStyle(el);
+              const bStyle = getComputedStyle(body);
+              const outlineWidth = parseFloat(style.outlineWidth) || 0;
+              const outlineOffset = parseFloat(style.outlineOffset) || 0;
+              const outwardReach = outlineOffset + outlineWidth;
+              const elRect = el.getBoundingClientRect();
+              const bRect = body.getBoundingClientRect();
+              const clipTop = bRect.top + (parseFloat(bStyle.borderTopWidth) || 0);
+              const clipBottom = bRect.bottom - (parseFloat(bStyle.borderBottomWidth) || 0);
+              const outTop = elRect.top - outwardReach;
+              const outBottom = elRect.bottom + outwardReach;
+              return {
+                inActionRow: true,
+                idx,
+                text: (el.textContent || "").trim(),
+                focusVisible: el.matches(":focus-visible"),
+                outlineStyle: style.outlineStyle,
+                topClipPx: Math.max(0, Math.round((clipTop - outTop) * 10) / 10),
+                bottomClipPx: Math.max(0, Math.round((outBottom - clipBottom) * 10) / 10),
+                scrollTop: Math.round(body.scrollTop * 10) / 10
+              };
+            });
+            if (actionState.inActionRow && !seenIndexes.has(actionState.idx)) {
+              seenIndexes.add(actionState.idx);
+              measuredActions.push(actionState);
+              if (
+                process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+                seenIndexes.size === actionCount
+              ) {
+                await p.screenshot({
+                  path: `/tmp/a11y-focus-compare-modal-1440-${theme}.png`
+                });
+              }
+              if (seenIndexes.size >= actionCount) break;
+            }
+          }
+
+          const allActionsUnclipped =
+            actionCount >= 2 &&
+            measuredActions.length === actionCount &&
+            measuredActions.every(
+              (a) =>
+                a.focusVisible &&
+                a.outlineStyle !== "none" &&
+                a.bottomClipPx <= 0.5 &&
+                a.topClipPx <= 0.5
+            );
+          check(
+            `Compare modal (1440x900 ${theme}): final ACTION row buttons have 0px bottom/top focus clipping`,
+            allActionsUnclipped,
+            JSON.stringify({ actionCount, measuredActions })
+          );
+        } finally {
+          await ctx.close();
         }
       }
     }

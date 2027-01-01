@@ -15,7 +15,7 @@
   - Add two repository secrets:
     - `CLOUDFLARE_API_TOKEN`: the Workers Scripts: Edit token from Step 1.
     - `CLOUDFLARE_ACCOUNT_ID`: the Y'allternative Living Cloudflare Account ID.
-  - _(If either secret is absent, `.github/workflows/daily-build-hook.yml` emits a warning and skips deployment cleanly.)_
+  - _(If either secret is absent, `.github/workflows/daily-build-hook.yml` delegates to `.github/workflows/deploy-storefront.yml`, which emits a warning and skips deployment cleanly.)_
 - [ ] **Step 3: Uncomment Schedule in GitHub Actions**
   - In `.github/workflows/daily-build-hook.yml`, uncomment the `schedule:` cron block:
     ```yaml
@@ -25,4 +25,4 @@
 - [ ] **Step 4: Test Execution**
   - In GitHub Actions: go to **Event Rollover Deploy (Dormant)**.
   - Click **Run workflow** with `dry_run: true` to test the rollover detector without deploying.
-  - If an event is expired and you want to run a real deploy (`node scripts/deploy-site.js --build-only` + `cloudflare/wrangler-action`), run with `dry_run: false`.
+  - If an event is expired and you want to run a real deploy (delegated to `.github/workflows/deploy-storefront.yml`, which runs `node scripts/deploy-site.js --build-only` + `cloudflare/wrangler-action`), run with `dry_run: false`.

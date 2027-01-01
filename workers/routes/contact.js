@@ -77,6 +77,7 @@ const MAX_FIELD = 5000;
 const MAX_EMAIL = 254;
 const MAX_SUBJECT_NAME = 100;
 const MAX_PRODUCT = 200;
+const MAX_ORDER_REF = 64;
 
 /** Per client IP: a person sending a message and a review is fine; a flood is not. */
 export const CONTACT_IP_RATE_LIMIT = { limit: 5, period: 600 };
@@ -141,6 +142,7 @@ export function buildNotificationEmail(
     email,
     product,
     variant = "",
+    orderRef = "",
     rating,
     message,
     photoCount = 0,
@@ -165,6 +167,7 @@ export function buildNotificationEmail(
     ...(kind === "contact"
       ? [
           ["Topic", topicLabel, false],
+          ["Order Reference", orderRef, false],
           ["Business / Event", organization, false],
           ["Est. Quantity", quantity, false],
           ["Target Date", targetDate, false],
@@ -175,6 +178,7 @@ export function buildNotificationEmail(
       ? [
           ["Product", product || "General / whole shop", false],
           ["Variant", variant, false],
+          ["Order Ref", orderRef, false],
           ["Rating", ratingDisplay, false],
           ...(photoCount > 0
             ? [
@@ -398,6 +402,17 @@ async function handleSubmission(kind, request, env, origin) {
   );
   const product = pickField(data, ["product", "productName", "productId"], MAX_PRODUCT);
   const variant = kind === "review" ? pickField(data, ["variant"], 100) : "";
+  const rawReviewOrderRef =
+    kind === "review" ? pickField(data, ["orderRef", "order_ref", "order"], 32) : "";
+  const reviewOrderRefMatch = /^#?([A-Za-z0-9]{8})$/.exec(rawReviewOrderRef.trim());
+  const orderRef =
+    kind === "review"
+      ? reviewOrderRefMatch
+        ? `#${reviewOrderRefMatch[1].toUpperCase()}`
+        : ""
+      : kind === "contact"
+        ? pickField(data, ["order_ref", "order", "orderRef"], MAX_ORDER_REF)
+        : "";
   const rating = pickField(data, ["rating"], 20);
   const topic = kind === "contact" ? normalizeContactTopic(pickField(data, ["topic"], 40)) : "";
   const organization = kind === "contact" ? pickField(data, ["organization"], 200) : "";
@@ -523,6 +538,7 @@ async function handleSubmission(kind, request, env, origin) {
     email,
     product,
     variant,
+    orderRef,
     rating,
     message,
     photoCount: attachments.length,

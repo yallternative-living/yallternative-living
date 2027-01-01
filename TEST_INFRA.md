@@ -212,14 +212,16 @@ section is held to.
   scenarios.
 
 - **`scripts/translator-lazy-locales.browser.test.js`** (integration pool).
-  The dictionaries are one file per language: `locales/en.js` loads eagerly
-  because English pages render `tpl.*` templates, while non-English
-  dictionaries (`locales/es.js`) are fetched on demand. Three scenarios:
+  `locales/en.js` (eager English runtime keys) loads on every page because
+  English pages render `tpl.*` templates, while `locales/en-index.js` (static
+  HTML reverse-lookup keys) and non-English dictionaries (`locales/es.js`,
+  value-array-encoded) are fetched on demand. Three scenarios:
   Scenario 1 asserts that an English visit requests `en` alone (no other
   `/assets/js/locales/*.js` files) and keeps `en` alone in `window.YL_LOCALES`
   so `tpl.*` templates render English copy rather than raw keys; Scenario 2
-  asserts that switching to Spanish fetches `es` on demand without re-fetching
-  `en` (two total requests across the visit: `en` on load and `es` on switch),
+  asserts that switching to Spanish fetches `en-index` and `es` on demand
+  without re-fetching `en` (three total requests across the visit: `en` on load,
+  plus `en-index` and `es` on switch),
   and a second switch to the same language re-fetches nothing; and Scenario 3
   asserts that a BLOCKED
   dictionary fetch leaves the page English, `setLanguage` returning `"en"`,

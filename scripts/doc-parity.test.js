@@ -110,7 +110,7 @@ const liveChecks = [
   ["Editing guide parity", docParity.checkEditingGuideParity],
   ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity],
   ["Editor docs hidden-key & drift guard", docParity.checkEditorDocsHiddenKeysAndDriftParity],
-  ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity],
+  ["Cloudflare build & minifier parity", docParity.checkCloudflareBuildAndMinifierParity],
   ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity],
   ["Project quiz and ritual parity", docParity.checkProjectQuizAndRitualParity],
   [
@@ -269,15 +269,15 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
     // Now add an active undocumented event branch
     const withActive = src.replace(
       "  } else {\n    outcome.ignored = true;",
-      '  } else if (event.type === "invoice.paid") {\n    outcome.invoice = true;\n  } else {\n    outcome.ignored = true;'
+      '  } else if (event.type === "invoice.finalized") {\n    outcome.invoice = true;\n  } else {\n    outcome.ignored = true;'
     );
     fs.writeFileSync(whPath, withActive, "utf8");
     const cActive = makeCollector();
     docParity.checkStripeWebhookEventParity(dir, cActive);
     assert.ok(cActive.fails.length > 0, "expected active webhook event failure");
     assert.ok(
-      cActive.fails.some((f) => f.includes("invoice.paid") && f.includes("workers/README.md")),
-      "failure must name invoice.paid and workers/README.md: " + cActive.fails.join("; ")
+      cActive.fails.some((f) => f.includes("invoice.finalized") && f.includes("workers/README.md")),
+      "failure must name invoice.finalized and workers/README.md: " + cActive.fails.join("; ")
     );
   });
 });
@@ -3091,7 +3091,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
   withTempDir((dir) => {
     seedCloudflareMinifyFixture(dir);
     const c = makeCollector();
-    docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+    docParity.checkCloudflareBuildAndMinifierParity(dir, c);
     assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
     assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
   });
@@ -3131,7 +3131,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
       fs.writeFileSync(target, after, "utf8");
 
       const c = makeCollector();
-      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      docParity.checkCloudflareBuildAndMinifierParity(dir, c);
       assert.ok(c.fails.length > 0, `expected failure for ${name}`);
       assert.ok(
         c.fails.some(
@@ -3185,7 +3185,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
       fs.writeFileSync(target, after, "utf8");
 
       const c = makeCollector();
-      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      docParity.checkCloudflareBuildAndMinifierParity(dir, c);
       assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
       assert.ok(
         c.fails.some(
@@ -3236,22 +3236,22 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "**46 active backend endpoints** (`/checkout` plus the 45 entries in `ROUTES`",
+          "**53 active backend endpoints** (`/checkout` plus the 52 entries in `ROUTES`",
           "**39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "46 active backend endpoints"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "53 active backend endpoints"]
     },
     {
       name: "stale 35 /api/* paths in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) => s.replace("all 46 `/api/*` paths", "all 35 `/api/*` paths"),
+      mutate: (s) => s.replace("all 53 `/api/*` paths", "all 35 `/api/*` paths"),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "/api/*"]
     },
     {
       name: "stale 35-route inventory in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
-      mutate: (s) => s.replace("46-route inventory", "35-route inventory"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "46-route inventory"]
+      mutate: (s) => s.replace("53-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "53-route inventory"]
     },
     {
       name: "stale loyalty/redeem {email, token} claim in workers/README.md",
@@ -5557,7 +5557,7 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
     const file = path.join(dir, "docs/DEVELOPMENT.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "node scripts/build-site-data.js && npx prettier --write sw.js",
+      "node scripts/build-site-data.js && prettier --write sw.js",
       "node scripts/build-site-data.js && npm run format"
     );
     assert.notStrictEqual(mutated, src, "docs/DEVELOPMENT.md build-data mutator must apply");
@@ -5883,7 +5883,6 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
   function seedDeployCiDocsFixture(dir) {
     [
       ".github/workflows/deploy.yml",
-      ".github/workflows/deploy-storefront.yml",
       ".github/workflows/claims-review.yml",
       ".github/workflows/search-enrich.yml",
       ".github/workflows/daily-build-hook.yml",
