@@ -582,10 +582,10 @@ async function main() {
             es: "Suscríbete y ahorra 10%"
           },
           {
-            label: "Start Subscription button",
+            label: "Add Subscription to Cart button",
             selector: "#pdpSubscribeBtn",
-            en: "Start Subscription",
-            es: "Iniciar suscripción"
+            en: "Add Subscription to Cart",
+            es: "Agregar suscripción al carrito"
           }
         ]);
       }

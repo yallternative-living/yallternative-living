@@ -277,6 +277,34 @@
     );
   };
 
+  var subscriptionRecurringTotal = (items) => {
+    if (!isArr(items)) return 0;
+    var cents = 0;
+    for (var it of items) {
+      if (!it || it.subscribe !== true) continue;
+      var qty = Math.max(1, Number(it.qty) || 1);
+      cents += computeUnitCents(it.price, it.variantDelta, DISCOUNT_PERCENT) * qty;
+    }
+    return Math.round(cents) / 100;
+  };
+
+  var renderFirstDeliveryDisclosure = (state, escapeHtml, tr, money) => {
+    if (!hasSubscribedItems(state?.items)) return "";
+    var renewTotal = subscriptionRecurringTotal(state.items);
+    var cadence = intervalLabel(state.subscribeInterval).toLowerCase();
+    var priceStr = money(renewTotal);
+    var text = tr(
+      "tpl.subFirstDeliveryNote",
+      { price: priceStr, cadence: cadence },
+      "Promo codes, rewards, gift cards, and free gifts apply to your first delivery only. Future deliveries renew at " +
+        priceStr +
+        " " +
+        cadence +
+        "."
+    );
+    return '<p class="yl-cart-sub-disclosure">' + escapeHtml(text) + "</p>";
+  };
+
   var renderPickupHelper = (state, escapeHtml, tr) => {
     if (!hasSubscribedItems(state?.items)) return "";
     return (
@@ -306,10 +334,12 @@
     hasGiftCardLine,
     subscriptionConflict,
     subscriptionSavings,
+    subscriptionRecurringTotal,
     renderPriceHTML,
     renderLineControl,
     renderScheduleNote,
     renderSavingsRow,
+    renderFirstDeliveryDisclosure,
     renderPickupHelper
   };
 

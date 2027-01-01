@@ -1,0 +1,99 @@
+/* ---- PDP Apparel Size Chart ---- */
+.pdp-size-chart {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.pdp-size-chart > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+  color: var(--whiskey);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.pdp-size-chart > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pdp-size-chart > summary::after {
+  content: "+";
+  font-size: var(--font-size-md);
+  line-height: 1;
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+
+.pdp-size-chart[open] > summary::after {
+  content: "\2212";
+}
+
+.pdp-size-chart-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.pdp-size-chart-table {
+  width: 100%;
+  min-width: 320px;
+  border-collapse: collapse;
+  margin-top: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+  text-align: left;
+}
+
+.pdp-size-chart-table thead th {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--whiskey);
+  background: var(--ink-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1.5px solid var(--hide);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table tbody th {
+  font-weight: 700;
+  color: var(--paper);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hide);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hide);
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table tbody tr:nth-child(even) th,
+.pdp-size-chart-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--ink-3) 45%, transparent);
+}
+
+.pdp-size-chart-table tbody tr:last-child th,
+.pdp-size-chart-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.pdp-size-chart-note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--paper-dim);
+  line-height: 1.5;
+}

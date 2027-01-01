@@ -158,13 +158,7 @@ async function run() {
         }
         /* At scroll position 0, #pdpStickyBar must stay hidden (no .is-visible,
            aria-hidden="true") and overlap .pdp-variant-group by 0px. */
-        if (
-          !m.hasCta ||
-          !m.hasBar ||
-          !m.barHasButton ||
-          m.barHasVisibleClass ||
-          m.barAriaHidden !== "true"
-        ) {
+        if (!m.hasCta || !m.hasBar || m.barHasVisibleClass || m.barAriaHidden !== "true") {
           phoneFails.initialHidden.push(
             `${slug} visible=${m.barHasVisibleClass} ariaHidden=${m.barAriaHidden} ctaTop=${m.ctaTop}`
           );
@@ -174,9 +168,9 @@ async function run() {
         }
 
         if (afterScroll.shift !== null) maxShift = Math.max(maxShift, afterScroll.shift);
-        if (!afterScroll.barShown || afterScroll.ctaOnScreen) {
+        if (!afterScroll.barShown || !afterScroll.barHasButton || afterScroll.ctaOnScreen) {
           phoneFails.scrollPastShow.push(
-            `${slug} barShown=${afterScroll.barShown} ctaOnScreen=${afterScroll.ctaOnScreen}`
+            `${slug} barShown=${afterScroll.barShown} barHasButton=${afterScroll.barHasButton} ctaOnScreen=${afterScroll.ctaOnScreen}`
           );
         }
         if (afterScroll.barShown && afterScroll.bodyPadBottom < afterScroll.barHeight) {

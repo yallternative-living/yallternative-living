@@ -1616,7 +1616,7 @@
   "status.writeYourself": "Prefer to write it yourself? We're at",
   "sub.cadenceLabel": "Delivery cadence",
   "sub.oneTime": "One-time purchase",
-  "sub.startBtn": "Start Subscription",
+  "sub.startBtn": "Add Subscription to Cart",
   "thankYou.backToHome": "← Back To Home",
   "thankYou.birthdayBadDate": "Enter your birthday as month and day, like 06/14.",
   "thankYou.birthdayBadEmail": "Enter the email address to send your birthday treat to.",

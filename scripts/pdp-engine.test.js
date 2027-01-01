@@ -1096,6 +1096,109 @@ withPdpEnv(
   }
 );
 
+withPdpEnv(
+  {
+    width: 390,
+    height: 844,
+    html: `
+      <div class="pdp-details">
+        <div class="pdp-actions">
+          <button id="pdpAddToCart" class="btn pdp-cta-btn yl-add-item" data-item-id="frankincense-salve">Add</button>
+        </div>
+      </div>
+      <div id="pdpStickyBar" aria-hidden="true">
+        <button class="btn pdp-sticky-add-btn yl-add-item" data-item-id="frankincense-salve">Add</button>
+      </div>
+    `
+  },
+  ({ doc, win, engine, observers }) => {
+    const stickyBar = doc.getElementById("pdpStickyBar");
+    Object.defineProperty(stickyBar, "offsetHeight", { value: 64, configurable: true });
+    const ensureCalls = [];
+    win.YL_ENSURE_CSS = (href, cb) => {
+      ensureCalls.push({ href, cb });
+    };
+
+    engine.initPdpStickyBar();
+    const addBtn = doc.getElementById("pdpAddToCart");
+
+    // Desktop width never loads pdp-sticky-bar.css
+    win.innerWidth = 1280;
+    observers[0].trigger([
+      {
+        target: addBtn,
+        isIntersecting: false,
+        intersectionRatio: 0,
+        boundingClientRect: { top: -40 }
+      }
+    ]);
+    eq(ensureCalls.length, 0, "desktop viewport never calls YL_ENSURE_CSS for pdp-sticky-bar.css");
+    assert(!stickyBar.classList.contains("is-visible"), "desktop keeps sticky bar hidden");
+
+    // Mobile scroll defers .is-visible and reserve until YL_ENSURE_CSS callback runs
+    win.innerWidth = 390;
+    observers[0].trigger([
+      {
+        target: addBtn,
+        isIntersecting: false,
+        intersectionRatio: 0,
+        boundingClientRect: { top: -40 }
+      }
+    ]);
+    eq(ensureCalls.length, 1, "mobile scroll calls YL_ENSURE_CSS once");
+    eq(
+      ensureCalls[0].href,
+      "/assets/css/pdp-sticky-bar.css",
+      "mobile scroll requests /assets/css/pdp-sticky-bar.css"
+    );
+    assert(
+      !stickyBar.classList.contains("is-visible"),
+      "sticky bar stays hidden until YL_ENSURE_CSS callback fires"
+    );
+    eq(
+      doc.documentElement.style.getPropertyValue("--pdp-sticky-h"),
+      "",
+      "--pdp-sticky-h stays unset until YL_ENSURE_CSS callback fires"
+    );
+
+    // If shopper scrolls back up before CSS finishes loading, callback does not reveal bar
+    observers[0].trigger([
+      {
+        target: addBtn,
+        isIntersecting: true,
+        intersectionRatio: 0.9,
+        boundingClientRect: { top: 120 }
+      }
+    ]);
+    ensureCalls[0].cb();
+    assert(
+      !stickyBar.classList.contains("is-visible"),
+      "stale YL_ENSURE_CSS callback does not reveal sticky bar after scrolling back up"
+    );
+
+    // Scrolling past CTA again reveals bar once YL_ENSURE_CSS callback fires
+    observers[0].trigger([
+      {
+        target: addBtn,
+        isIntersecting: false,
+        intersectionRatio: 0,
+        boundingClientRect: { top: -40 }
+      }
+    ]);
+    eq(ensureCalls.length, 2, "second mobile scroll invokes YL_ENSURE_CSS");
+    ensureCalls[1].cb();
+    assert(
+      stickyBar.classList.contains("is-visible"),
+      "sticky bar becomes visible after YL_ENSURE_CSS callback fires"
+    );
+    eq(
+      doc.documentElement.style.getPropertyValue("--pdp-sticky-h"),
+      "64px",
+      "--pdp-sticky-h is measured after YL_ENSURE_CSS callback fires"
+    );
+  }
+);
+
 /* ========================================================================== */
 /* 7. matchVariantOption                                                      */
 /* ========================================================================== */

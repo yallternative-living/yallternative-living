@@ -18,7 +18,6 @@
     getVolumePricingRules,
     normalizeGiftCardCode,
     money,
-    todayInEastern: todayInEasternCart,
     bundleMembersAvailable,
     getProductMap: getCartProductMap,
     pickupLabelFor,
@@ -28,12 +27,10 @@
     MAX_QTY,
     GIFT_CARD_ID,
     TICKET_ID_PREFIX,
-    GIFT_CARD_THROTTLED,
     shipsNothing,
     clampQty,
     normalizeBundleVariants,
     normalizePromoCode,
-    postJson,
     serverErrorCopy,
     freeShipThreshold,
     getStripePublishableKey
@@ -51,25 +48,10 @@
   };
   var isTkt = (it) => !!it && String(it.id).startsWith(TICKET_ID_PREFIX);
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
-  /* Promo codes (Stripe promotion codes). The drawer asks the Worker whether
-     a code works and for how much BEFORE checkout (workers/routes/promo-
-     preview.js), so the total it shows is the total Stripe's page opens at.
-     The same Worker attaches the code to the session; the drawer never
-     decides a discount, it only previews one. */
-  var PROMO_PREVIEW_URL = "/api/promo-preview";
-  /* The Worker's own limit is 5 lookups a minute per client, so a cart
-     edited line by line waits this long after the last change before it
-     re-checks the code -- and the discount shown in between is recomputed
-     locally from the code's own terms (see promoDiscountFor). */
-  var PROMO_REVALIDATE_MS = 900;
   /* Marks a known-id table built without the calendar: every ticket id
      passes it (see knownItemIds). Not a string any real id can be. */
   var ANY_TICKET = "\u0000any-ticket";
 
-  /* Flat shipping rate below the free-shipping threshold. Mirrors
-     flatShippingRateCents in workers/checkout.js -- a business constant, not
-     a CMS field -- so the drawer quotes the same number Stripe charges. */
-  var FLAT_SHIPPING = 10;
   /* Bumping this means the stored cart shape changed; load() migrates
      anything older (see parseStoredCart). */
   var STORAGE_VERSION = 1;
@@ -201,7 +183,8 @@
     return bundlePriceDollars(bundle, baseSum, deltaSum);
   };
 
-  var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
+  var modOf = (g, f) => () => root[g] || cjsReq("./" + f + ".js");
+  var getCompMod = modOf("YL_CART_COMPOSITE", "cart-composite");
   var compDeps = () => ({
     getCatalog,
     getCartProductMap,
@@ -526,6 +509,7 @@
       if (room !== 0) found.qty = clampQty(found.qty + item.qty, room);
       if (item.maxQty || item.maxQty === 0) found.maxQty = item.maxQty;
       if (item.stockKey) found.stockKey = item.stockKey;
+      if (item.subscribe === true) found.subscribe = true;
     } else if (room !== 0) {
       item.qty = clampQty(item.qty, room);
       list.push(item);
@@ -533,7 +517,7 @@
     return list;
   };
 
-  var getOpsMod = () => root.YL_CART_OPS || cjsReq("./cart-ops.js");
+  var getOpsMod = modOf("YL_CART_OPS", "cart-ops");
 
   var changeCompositeVariantInList = (items, key, memberId, nextLabel, catalog) =>
     getCompMod()?.changeCompositeVariantInList?.(
@@ -553,38 +537,6 @@
       changed: false
     };
 
-  var cartSignatureOf = (items, giftWrap) => {
-    return (
-      (items || [])
-        .map((it) =>
-          [
-            it.id,
-            it.variantLabel || "",
-            it.qty,
-            (it.boxProductIds || []).join("+"),
-            bundleVariantKey(it.bundleVariants)
-          ].join(":")
-        )
-        .join("|") + (giftWrap ? "|gw" : "")
-    );
-  };
-
-  // The exact payload shape workers/checkout.js validates. Gift-card lines
-  // additionally carry recipient/sender/message so the Worker can attach
-  // them to the Stripe session as metadata -- never as anything that
-  // affects price (price for gift cards is derived server-side from the
-  // The exact payload shape workers/checkout.js validates. Gift-card lines
-  // additionally carry recipient/sender/message so the Worker can attach
-  // them to the Stripe session as metadata -- never as anything that
-  // affects price (price for gift cards is derived server-side from the
-  // "Preset $NN" variant label alone, see workers/checkout.js).
-  /* The nine codes assets/js/translator.js ships. Kept as a literal list
-     rather than read off the translator: cart.js has to work on a page where
-     translator.js failed to load, and an unvalidated string here would end up
-     in an outbound Stripe parameter. These are SITE codes, not Stripe's own
-     spelling of them -- workers/checkout.js maps es to es-419 and pt to
-     pt-BR on the way out, because a cached copy of this file can outlive any
-     mapping written here. */
   /* assets/js/dispatch.js, shared with the product cards. */
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var calculateDispatchStatus = dispatch.status;
@@ -592,11 +544,15 @@
   /* Shared POST-JSON (backed by YL_FETCH_JSON) and structured Worker error-code
      lookup live in assets/js/storefront-utils.js (destructured from utils above). */
 
-  var getCheckoutMod = () => root.YL_CART_CHECKOUT || cjsReq("./cart-checkout.js");
-  var getMilestonesMod = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js");
-  var getAttendeesMod = () => root.YL_CART_ATTENDEES || cjsReq("./cart-attendees.js");
-  var getSubMod = () => root.YL_CART_SUBSCRIBE || cjsReq("./cart-subscribe.js");
-  var getSavedMod = () => root.YL_CART_SAVED || cjsReq("./cart-saved.js");
+  var getCheckoutMod = modOf("YL_CART_CHECKOUT", "cart-checkout");
+  var getCoFlowMod = modOf("YL_CART_CHECKOUT_FLOW", "cart-checkout-flow");
+  var getPromoMod = modOf("YL_CART_PROMO", "cart-promo");
+  var getPickupMod = modOf("YL_CART_PICKUP", "cart-pickup");
+  var getRewardsMod = modOf("YL_CART_REWARDS", "cart-rewards");
+  var getMilestonesMod = modOf("YL_CART_MILESTONES", "cart-milestones");
+  var getAttendeesMod = modOf("YL_CART_ATTENDEES", "cart-attendees");
+  var getSubMod = modOf("YL_CART_SUBSCRIBE", "cart-subscribe");
+  var getSavedMod = modOf("YL_CART_SAVED", "cart-saved");
   var SUB_INTERVALS = { "every-30-days": 1, "every-60-days": 1, "every-90-days": 1 };
   var normSubInterval = (v) => (isStr(v) && SUB_INTERVALS[v.trim()] ? v.trim() : "every-30-days");
   var getShippingMilestones = () =>
@@ -608,23 +564,6 @@
     getMilestonesMod()?.selectedFreeGiftOption?.(fg, state.freeGiftId) || null;
   var calculateMilestoneStatus = (physSub, milestones, isPickup) =>
     getMilestonesMod()?.calculateMilestoneStatus?.(physSub, milestones, isPickup) || null;
-
-  var checkGiftCardBalance = (code) => {
-    var mod = getCheckoutMod();
-    if (mod) return mod.checkGiftCardBalance(code);
-    return loadCheckout().then(
-      (co) => co.checkGiftCardBalance(code),
-      () =>
-        Promise.reject(
-          new Error(
-            tr(
-              "cart.giftCardDown",
-              "Gift cards can't be checked right now. Your card is fine; try again in a moment."
-            )
-          )
-        )
-    );
-  };
 
   var ORDERS_SESSION_KEY = "yl_orders_session_token";
   var ORDERS_SESSION_CHANNEL = "yl_orders_session";
@@ -682,108 +621,8 @@
   var giftWrapConfig = () =>
     utils.getGiftWrapConfig ? utils.getGiftWrapConfig(shopConfig()) : null;
 
-  /* ---------------- Promo codes (pure, unit-testable in Node) ---------------- */
-
-  /* The stored shape of an applied code: the Worker's verdict, kept so the
-     discount can be re-estimated locally as the cart changes without a
-     request per keystroke. Anything malformed (an older build, a hand edit
-     of localStorage) is dropped rather than rendered. */
-  var normalizeAppliedPromo = (raw) => {
-    if (!raw || typeof raw !== "object" || raw.valid === false) return null;
-    var code = normalizePromoCode(raw.code);
-    if (!code) return null;
-    var kind = raw.kind === "percent" || raw.kind === "amount" ? raw.kind : null;
-    var percentOff = Number(raw.percentOff);
-    var amountOffCents = Number(raw.amountOffCents);
-    if (kind === "percent" && !(percentOff > 0)) return null;
-    if (kind === "amount" && !(amountOffCents > 0)) return null;
-    if (!kind) return null;
-    var minimum = Number(raw.minimumAmountCents);
-    var estimated = Number(raw.estimatedDiscountCents);
-    var checkedAt = Number(raw.checkedAt);
-    return {
-      /* When the Worker last confirmed this code, so a page load does not
-         re-ask Stripe for a code confirmed a minute ago. */
-      checkedAt: checkedAt > 0 ? checkedAt : Date.now(),
-      code,
-      kind,
-      percentOff: kind === "percent" ? Math.min(percentOff, 100) : null,
-      amountOffCents: kind === "amount" ? Math.round(amountOffCents) : null,
-      minimumAmountCents: minimum > 0 ? Math.round(minimum) : 0,
-      firstTimeOnly: Boolean(
-        raw.firstTimeOnly || (raw.restrictions && raw.restrictions.firstTimeOnly)
-      ),
-      estimatedDiscountCents: estimated > 0 ? Math.round(estimated) : 0
-    };
-  };
-
-  /* What a stored code takes off a goods subtotal (dollars), by the same
-     arithmetic the Worker's estimate uses: a percentage of the goods, or a
-     fixed amount capped at the goods, and nothing at all under the code's
-     minimum. Shipping is never discounted -- Stripe applies a promotion
-     code to line items only. */
-  var promoDiscountFor = (promo, subtotalDollars) => {
-    var p = normalizeAppliedPromo(promo);
-    var subCents = Math.round((Number(subtotalDollars) || 0) * 100);
-    if (!p || subCents <= 0) return 0;
-    if (p.minimumAmountCents > 0 && subCents < p.minimumAmountCents) return 0;
-    var cents =
-      p.kind === "percent"
-        ? Math.round((subCents * p.percentOff) / 100)
-        : Math.min(subCents, p.amountOffCents);
-    return Math.max(0, Math.min(subCents, cents)) / 100;
-  };
-
-  /* The Worker's reasons are a closed set; anything else (a newer Worker, a
-     mangled body) is reported as "other". This is what reaches analytics --
-     never the code, never the server's sentence. */
-  var PROMO_FATAL_REASONS =
-    "unknown expired minimum_not_met not_applicable malformed gift_card gift_card_purchase disabled rejected".split(
-      " "
-    );
-  var PROMO_REASONS = PROMO_FATAL_REASONS.concat([
-    "rate_limited",
-    "unavailable",
-    "cart_invalid",
-    "network"
-  ]);
-  var promoReasonClass = (r) => (PROMO_REASONS.includes(r) ? r : "other");
-  var isFatalPromoReason = (r) => PROMO_FATAL_REASONS.includes(r);
-
-  var PROMO_CHECK_TIMEOUT_MS = 15000;
-  var checkPromoCode = (code, items, giftOpts) => {
-    var clean = normalizePromoCode(code);
-    if (!clean) return Promise.resolve({ valid: false, reason: "malformed" });
-    var err = (msg, reason) => Object.assign(new Error(msg), { reason });
-    var run = (co) => {
-      var payload = { code: clean, items: co.toCheckoutPayload(items).items };
-      if (giftOpts && giftOpts.isGiftOrder && giftOpts.giftWrap) {
-        payload.isGiftOrder = true;
-        payload.giftWrap = true;
-      }
-      return postJson(PROMO_PREVIEW_URL, payload, PROMO_CHECK_TIMEOUT_MS).then(
-        (r) => {
-          if (r.status === 429) throw err(GIFT_CARD_THROTTLED, "rate_limited");
-          if (!r.ok || !r.data || typeof r.data !== "object") {
-            throw err("Codes can't be checked right now.", "unavailable");
-          }
-          return r.data;
-        },
-        (e) => {
-          throw err(
-            "Codes can't be checked right now.",
-            e?.name === "AbortError" ? "unavailable" : "network"
-          );
-        }
-      );
-    };
-    var mod = getCheckoutMod();
-    return mod
-      ? run(mod)
-      : loadCheckout().then(run, () => {
-          throw err("Codes can't be checked right now.", "unavailable");
-        });
-  };
+  /* Promo helpers live in lazy assets/js/cart-promo.js. */
+  var promoDiscountFor = (promo, sub) => getPromoMod()?.promoDiscountFor?.(promo, sub) ?? 0;
 
   var makeCartLine = (item) => {
     var line = {
@@ -810,9 +649,12 @@
 
   // Expose the pure helpers to Node for testing without touching the DOM layer.
   if (typeof module !== "undefined" && module.exports) {
-    var checkoutMod = cjsReq("./cart-checkout.js") || {};
-    var milestonesMod = cjsReq("./cart-milestones.js") || {};
-    var opsMod = cjsReq("./cart-ops.js") || {};
+    var checkoutMod = getCheckoutMod() || {};
+    var milestonesMod = getMilestonesMod() || {};
+    var opsMod = getOpsMod() || {};
+    var promoMod = getPromoMod() || {};
+    var pickupMod = getPickupMod() || {};
+    var rewardsMod = getRewardsMod() || {};
     module.exports = {
       makeCartLine,
       sanitizeStoredItems,
@@ -836,7 +678,7 @@
         opsMod.changeVariantInList(items, key, nextLabel, product, compDeps()),
       changeCompositeVariantInList,
       replaceCustomBoxInList,
-      cartSignature: cartSignatureOf,
+      cartSignature: promoMod.cartSignatureOf,
       setGiftDeliverInList: (items, key, nextDate) =>
         opsMod.setGiftDeliverInList(items, key, nextDate, compDeps()),
       setGiftRecipientInList: (items, key, nextEmail) =>
@@ -854,11 +696,12 @@
       checkGiftCardBalance: checkoutMod.checkGiftCardBalance,
       normalizeGiftCardCode,
       normalizePromoCode,
-      normalizeAppliedPromo,
-      promoDiscountFor,
-      promoReasonClass,
-      isFatalPromoReason,
-      checkPromoCode,
+      normalizeAppliedPromo: promoMod.normalizeAppliedPromo,
+      promoDiscountFor: promoMod.promoDiscountFor,
+      promoReasonClass: promoMod.promoReasonClass,
+      isFatalPromoReason: promoMod.isFatalPromoReason,
+      checkPromoCode: (code, items, giftOpts) =>
+        promoMod.checkPromoCode(code, items, giftOpts, getCheckoutMod),
       generateShareCartUrl: (items) =>
         (root.YL_CART_DRAWER || cjsReq("./cart-drawer.js"))?.generateShareCartUrl?.(
           items,
@@ -867,16 +710,20 @@
       parseSharedCartParam,
       getWalletPoints,
       setWalletPoints,
-      redeemLoyaltyPoints,
+      redeemLoyaltyPoints: (opts) =>
+        rewardsMod.redeemLoyaltyPoints(
+          opts,
+          typeof document === "undefined" ? { getOrdersSessionToken } : drawerCtx()
+        ),
       freeShipThreshold,
       getShippingMilestones: milestonesMod.getShippingMilestones,
       calculateMilestoneStatus: milestonesMod.calculateMilestoneStatus,
       freeGiftFor: milestonesMod.freeGiftFor,
       giftWrapConfig,
       pickupLabelFor,
-      pickupOptionText,
-      pickupDetailFor,
-      upcomingPickupEvents,
+      pickupOptionText: pickupMod.pickupOptionText,
+      pickupDetailFor: pickupMod.pickupDetailFor,
+      upcomingPickupEvents: pickupMod.upcomingPickupEvents,
       money,
       getVolumePricingRules,
       itemMatchesRule,
@@ -945,17 +792,19 @@
   var LOYALTY_REWARDS_STORAGE_KEY = "yl_applied_loyalty_rewards";
   var PENDING_PROMO_KEY = "yl_pending_welcome_promo";
   var pendingPromoMem = "";
-  /* A stored code confirmed within this long is trusted on page load. */
-  var PROMO_RECHECK_MS = 15 * 60 * 1000;
-  var GIFT_ORDER_KEY = "yl_is_gift_order";
-  var GIFT_MESSAGE_KEY = "yl_gift_message";
-  var GIFT_WRAP_KEY = "yl_gift_wrap";
   var HIDE_PRICES_KEY = "yl_hide_prices";
-  var ORDER_NOTE_KEY = "yl_order_note";
-  var PICKUP_KEY = "yl_cart_is_pickup";
-  var PICKUP_MARKET_KEY = "yl_cart_pickup_market";
-  var FREE_GIFT_ID_KEY = "yl_free_gift_id";
-  var DECLINE_FREE_GIFT_KEY = "yl_decline_free_gift";
+  var BOOL_KEYS = [
+    ["isGiftOrder", "yl_is_gift_order"],
+    ["giftWrap", "yl_gift_wrap"],
+    ["isPickup", "yl_cart_is_pickup"],
+    ["declineFreeGift", "yl_decline_free_gift"]
+  ];
+  var STR_KEYS = [
+    ["giftMessage", "yl_gift_message"],
+    ["orderNote", "yl_order_note"],
+    ["pickupMarket", "yl_cart_pickup_market"],
+    ["freeGiftId", "yl_free_gift_id"]
+  ];
 
   /* Every key load() reads. A `storage` event on any of them means another
      tab changed something this drawer renders. */
@@ -964,108 +813,33 @@
     GC_STORAGE_KEY,
     PROMO_STORAGE_KEY,
     LOYALTY_REWARDS_STORAGE_KEY,
-    GIFT_ORDER_KEY,
-    GIFT_MESSAGE_KEY,
-    GIFT_WRAP_KEY,
-    HIDE_PRICES_KEY,
-    ORDER_NOTE_KEY,
-    PICKUP_KEY,
-    PICKUP_MARKET_KEY,
-    FREE_GIFT_ID_KEY,
-    DECLINE_FREE_GIFT_KEY
-  ];
+    HIDE_PRICES_KEY
+  ].concat(
+    BOOL_KEYS.map((x) => x[1]),
+    STR_KEYS.map((x) => x[1])
+  );
 
-  /* Shown when there are no upcoming markets to choose from (see render()). */
-
-  /* What the pick-up <select> SHOWS for a market. The option's value stays
-     the canonical label above -- it is what state, the deep link in main.js
-     and the Worker's findPickupEvent all match on -- but as the option's
-     text that label was cut off at "Merry Little Market — December 13, 2026
-     · S" on a phone, hiding the day, the hours and the town (2026-12
-     rendered audit). The option names the market and its date; the rest is
-     spelled out under the select by pickupDetailFor(). */
-  function pickupOptionText(evt) {
-    if (!evt) return "";
-    var name = evt.name || "Pop-up Market";
-    var day = "";
-    var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(evt.date || ""));
-    if (iso) {
-      try {
-        day = new Intl.DateTimeFormat(root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en", {
-          month: "short",
-          day: "numeric",
-          timeZone: "UTC"
-        }).format(new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))));
-      } catch {
-        day = "";
-      }
-    }
-    return day ? name + ", " + day : name;
-  }
-
-  /* The facts the short option leaves out: when (the CMS's own date
-     line, which carries the weekday and the hours), where, and the
-     pre-market pickup cutoff deadline. */
-  function pickupDetailFor(evt) {
-    if (!evt) return { when: "", where: "", cutoff: "" };
-    var place = [];
-    if (evt.venue) place.push(String(evt.venue));
-    place.push(String(evt.location || "Landrum, SC"));
-    var where = place.join(", ");
-    /* A workshop stays on the list for the people going to it; anyone else
-       would be turned away at the door. */
-    if (evt.ticketUrl || isNum(evt.price)) {
-      where = tr("tpl.ticketHolders", { place: where }, where + ". Ticket holders only.");
-    }
-    var fmt = root.YL_EVENT_TIME_UTILS?.formatPickupCutoff;
-    var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en";
-    var rawCutoff = isFn(fmt) ? fmt(evt, lang) : "";
-    var cutoff = rawCutoff ? "Order by " + rawCutoff : "";
-    return { when: String(evt.dateLabel || ""), where: where, cutoff: cutoff };
-  }
-
-  function upcomingPickupEvents(nowMs) {
-    var list = calendarUpcoming() || [];
-    if (!list.length) return [];
-    var today = todayInEasternCart();
-    var cutoffCheck = root.YL_EVENT_TIME_UTILS?.isPickupCutoffPassed;
-    return list.filter((evt) => {
-      if (!evt) return false;
-      // Over once its own hours say so, not at midnight (main.js or lazy event-time-utils).
-      var isOver = root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver;
-      if (isFn(isOver) && isOver(evt, nowMs)) return false;
-      var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(lastDay) && lastDay < today) return false;
-      if (isFn(cutoffCheck)) return !cutoffCheck(evt, nowMs);
-      // Fallback before event-time-utils loads: require first day > today so
-      // same-day / mid-weekend markets are never offered for pickup.
-      var firstDay = String(evt.date || "").slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDay)) return true;
-      return firstDay > today;
+  /* Pickup market formatting, resolution, and event loading live in lazy assets/js/cart-pickup.js. */
+  var pickupOptionText = (evt) => getPickupMod()?.pickupOptionText?.(evt) || "";
+  var pickupDetailFor = (evt) =>
+    getPickupMod()?.pickupDetailFor?.(evt) || { when: "", where: "", cutoff: "" };
+  var upcomingPickupEvents = (nowMs) => getPickupMod()?.upcomingPickupEvents?.(nowMs) || [];
+  var validatePickupState = () => getPickupMod()?.validatePickupState?.(state);
+  var ensureEventsLoaded = () => {
+    var m = getPickupMod();
+    if (m) return m.ensureEventsLoaded(state, loadModule);
+    var evP = !calendarUpcoming()
+      ? loadModule("events-data", "YL_EVENTS", { v: "2.0", script: 1 }).catch(() => null)
+      : Promise.resolve(root.YL_EVENTS);
+    var timeP = !isFn(root.YL_EVENT_TIME_UTILS?.isPickupCutoffPassed)
+      ? loadModule("event-time-utils", "YL_EVENT_TIME_UTILS", { v: "2.0", script: 1 }).catch(
+          () => null
+        )
+      : null;
+    return Promise.all([loadPickup().catch(() => null), evP, timeP]).then(([pm, ev]) => {
+      if (pm && ev) pm.validatePickupState(state);
+      return ev;
     });
-  }
-
-  /* Map a deep-link value (event id, event name, or the full label) to the
-     canonical pickup label of an UPCOMING market, or null. */
-  var resolvePickupMarket = (value) => {
-    var wanted = String(value || "")
-      .trim()
-      .toLowerCase();
-    if (!wanted) return null;
-    try {
-      wanted = decodeURIComponent(wanted);
-    } catch {
-      /* keep raw */
-    }
-    var hit = upcomingPickupEvents().find((evt) => {
-      var label = pickupLabelFor(evt);
-      return (
-        (evt.id && String(evt.id).toLowerCase() === wanted) ||
-        (evt.name && String(evt.name).toLowerCase() === wanted) ||
-        label.toLowerCase() === wanted
-      );
-    });
-    return hit ? pickupLabelFor(hit) : null;
   };
 
   /* Cart storage was a bare JSON array, which left no room to say anything
@@ -1257,7 +1031,7 @@
 
   /* main.js calls this when a live count moved. */
   var refreshStock = () => {
-    if (checkoutInFlight) return;
+    if (getCoFlow()?.isInFlight?.()) return;
     var out = recheckLines(state.items);
     state.items = out.items;
     if (out.notice) {
@@ -1304,22 +1078,34 @@
     } catch {
       state.items = [];
     }
-    state.appliedGiftCards = readJsonKey(GC_STORAGE_KEY, normalizeGiftCards, []);
-    state.appliedPromo = readJsonKey(PROMO_STORAGE_KEY, normalizeAppliedPromo, null);
-    state.appliedLoyaltyRewards = readJsonKey(
-      LOYALTY_REWARDS_STORAGE_KEY,
-      normalizeLoyaltyRewards,
+    var rawArr = (v) => (isArr(v) ? v : v ? [v] : []);
+    state.appliedGiftCards = readJsonKey(
+      GC_STORAGE_KEY,
+      (raw) => (getRewardsMod() ? getRewardsMod().normalizeGiftCards(raw) : rawArr(raw)),
       []
     );
-    state.isGiftOrder = lsGet(GIFT_ORDER_KEY) === "true";
-    state.giftMessage = lsGet(GIFT_MESSAGE_KEY) || "";
-    state.giftWrap = lsGet(GIFT_WRAP_KEY) === "true";
+    state.appliedPromo = readJsonKey(
+      PROMO_STORAGE_KEY,
+      (raw) =>
+        getPromoMod()
+          ? getPromoMod().normalizeAppliedPromo(raw)
+          : raw && typeof raw === "object" && raw.valid !== false && normalizePromoCode(raw.code)
+            ? raw
+            : null,
+      null
+    );
+    state.appliedLoyaltyRewards = readJsonKey(
+      LOYALTY_REWARDS_STORAGE_KEY,
+      (raw) => (getRewardsMod() ? getRewardsMod().normalizeLoyaltyRewards(raw) : rawArr(raw)),
+      []
+    );
+    BOOL_KEYS.forEach(([f, k]) => {
+      state[f] = lsGet(k) === "true";
+    });
+    STR_KEYS.forEach(([f, k]) => {
+      state[f] = lsGet(k) || "";
+    });
     state.hidePrices = lsGet(HIDE_PRICES_KEY) !== "false";
-    state.orderNote = lsGet(ORDER_NOTE_KEY) || "";
-    state.isPickup = lsGet(PICKUP_KEY) === "true";
-    state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
-    state.freeGiftId = lsGet(FREE_GIFT_ID_KEY) || "";
-    state.declineFreeGift = lsGet(DECLINE_FREE_GIFT_KEY) === "true";
     if (state.items.some((it) => it && String(it.id) === GIFT_CARD_ID)) {
       state.items.forEach((it) => delete it.subscribe);
     }
@@ -1327,41 +1113,8 @@
       state.isPickup = false;
       state.pickupMarket = "";
     }
-    validatePickupState();
+    if (state.isPickup || state.pickupMarket) validatePickupState();
     if (dropped > 0 || state.loadNotice) save();
-  };
-
-  var validatePickupState = () => {
-    var upcoming = upcomingPickupEvents();
-    if (calendarUpcoming() && !upcoming.length) {
-      state.isPickup = false;
-      state.pickupMarket = "";
-    } else if (
-      state.pickupMarket &&
-      upcoming.length &&
-      !upcoming.map(pickupLabelFor).includes(state.pickupMarket)
-    ) {
-      state.pickupMarket = "";
-    }
-  };
-
-  var ensureEventsLoaded = () => {
-    var needEv = !calendarUpcoming(),
-      needTime = !isFn(root.YL_EVENT_TIME_UTILS?.isPickupCutoffPassed);
-    if (!needEv && !needTime) return Promise.resolve(root.YL_EVENTS);
-    return Promise.all([
-      needEv
-        ? loadModule("events-data", "YL_EVENTS", { v: "2.0", script: 1 }).catch(() => null)
-        : Promise.resolve(root.YL_EVENTS),
-      needTime
-        ? loadModule("event-time-utils", "YL_EVENT_TIME_UTILS", { v: "2.0", script: 1 }).catch(
-            () => null
-          )
-        : null
-    ]).then(([ev]) => {
-      if (ev) validatePickupState();
-      return ev;
-    });
   };
 
   var isQuotaError = (err) =>
@@ -1407,51 +1160,11 @@
       LOYALTY_REWARDS_STORAGE_KEY,
       state.appliedLoyaltyRewards.length ? JSON.stringify(state.appliedLoyaltyRewards) : ""
     );
-    lsPut(GIFT_ORDER_KEY, state.isGiftOrder ? "true" : "");
-    lsPut(GIFT_MESSAGE_KEY, state.giftMessage);
-    lsPut(GIFT_WRAP_KEY, state.giftWrap ? "true" : "");
     lsPut(HIDE_PRICES_KEY, state.hidePrices ? "" : "false");
-    lsPut(ORDER_NOTE_KEY, state.orderNote);
-    lsPut(PICKUP_KEY, state.isPickup ? "true" : "");
-    lsPut(PICKUP_MARKET_KEY, state.isPickup && state.pickupMarket ? state.pickupMarket : "");
-    lsPut(FREE_GIFT_ID_KEY, state.freeGiftId || "");
-    lsPut(DECLINE_FREE_GIFT_KEY, state.declineFreeGift ? "true" : "");
-  };
-
-  var normalizeGiftCard = (gc) => {
-    if (!gc || typeof gc !== "object" || gc.valid === false) return null;
-    var code = isStr(gc.code) ? normalizeGiftCardCode(gc.code) : "";
-    var balance = Number(gc.balance);
-    return code && isFinite(balance) && balance > 0
-      ? { code, balance: Math.round(balance * 100) / 100, valid: true }
-      : null;
-  };
-
-  var normalizeGiftCards = (raw) => {
-    var out = [];
-    (isArr(raw) ? raw : raw ? [raw] : []).forEach((x) => {
-      if (out.length >= MAX_GIFT_CARDS) return;
-      var card = normalizeGiftCard(x);
-      if (card && !out.some((c) => c.code === card.code)) out.push(card);
-    });
-    return out;
-  };
-
-  var normalizeLoyaltyReward = (rw) => {
-    if (!rw || typeof rw !== "object" || rw.valid === false) return null;
-    var code = normalizePromoCode(rw.code);
-    var c = Math.round(Number(rw.amountOffCents || rw.amountCents));
-    return code && isFinite(c) && c > 0 ? { code, amountOffCents: c, valid: true } : null;
-  };
-
-  var normalizeLoyaltyRewards = (raw) => {
-    var out = [];
-    (isArr(raw) ? raw : raw ? [raw] : []).forEach((x) => {
-      if (out.length >= MAX_GIFT_CARDS) return;
-      var rw = normalizeLoyaltyReward(x);
-      if (rw && !out.some((r) => r.code === rw.code)) out.push(rw);
-    });
-    return out;
+    BOOL_KEYS.forEach(([f, k]) => lsPut(k, state[f] ? "true" : ""));
+    STR_KEYS.forEach(([f, k]) =>
+      lsPut(k, f === "pickupMarket" ? (state.isPickup && state[f] ? state[f] : "") : state[f] || "")
+    );
   };
 
   // Unique-enough id for a single gift-card line (see lineKey() above) --
@@ -1485,32 +1198,40 @@
 
   var drawerCtrl = null;
   var pendingOpenId = 0;
-  var onLoyaltySession = (tok) => {
+  var applyLoyaltySession = (tok, broadcast) => {
     setOrdersSessionToken(tok);
     state.loyaltySignInOpen = false;
     state.loyaltyLoading = false;
     state.loyaltyLoadError = "";
     if (!tok) root.YL_LOYALTY_DRAWER?.reset?.();
-    try {
-      ordersSessionChannel?.postMessage(tok ? { type: "session", token: tok } : { type: "clear" });
-    } catch {
-      /* ignore */
+    if (broadcast) {
+      try {
+        ordersSessionChannel?.postMessage(
+          tok ? { type: "session", token: tok } : { type: "clear" }
+        );
+      } catch {
+        /* ignore */
+      }
+      if (!tok) render();
+    } else {
+      render();
     }
-    if (!tok) render();
   };
-  var trackPromoRejected = (reason) => {
-    track("Promo Code Rejected", { reason: promoReasonClass(reason) });
-  };
+  var onLoyaltySession = (tok) => applyLoyaltySession(tok, 1);
+  var trackPromoRejected = (reason) => callPromo((p) => p.trackPromoRejected(reason));
   var drawerCtx = () => {
     var c = Object.assign(compDeps(), {
       state,
+      checkoutUrl: CHECKOUT_URL,
       save,
       render,
       updateBadges,
       announce,
       announceAdded,
+      showNotice,
       ensureLiveEl,
       addToList,
+      addItem,
       makeCartLine,
       lineQty,
       noteStockCap,
@@ -1523,12 +1244,17 @@
       shipsNothing,
       getCompMod,
       getSubMod,
+      loadCheckout,
       toggleSubscribe,
       setSubscribeInterval,
+      normSubInterval,
       ensureCompositeLoaded,
+      ensureAttendeesLoaded,
+      ensureEventsLoaded,
       changeCompositeVariantInList,
       normalizePromoCode,
       promoDiscountFor,
+      resolvePdpPromo,
       getShippingMilestones,
       calculateMilestoneStatus,
       freeGiftFor,
@@ -1546,6 +1272,7 @@
       syncPromoBanner,
       schedulePromoRevalidate,
       applyPendingPromo,
+      checkAndApplyPromoCode,
       applyPromoCode,
       removePromo,
       applyLoyaltyReward,
@@ -1562,17 +1289,21 @@
       lineControl,
       revealInDrawer,
       syncDockHeight,
+      closeDrawer,
       getDrawer,
+      getDrawerCtrl: () => drawerCtrl,
+      getExpressCtx: () => expressCtx,
+      drawerCtx: () => drawerCtx(),
       checkout,
       checkoutButtonLabel,
       syncCheckoutButton,
-      isCheckoutBusy: () => checkoutInFlight || checkoutPhase === "redirecting",
+      isCheckoutBusy: () => !!getCoFlow()?.isBusy?.(),
       syncCartExpressCheckout,
       setExpressCtx: (ctx) => {
-        lastExpressCtx = ctx;
+        expressCtx = ctx;
       },
       setExpressTotalDue: (val) => {
-        if (lastExpressCtx) lastExpressCtx.totalDue = val;
+        if (expressCtx) expressCtx.totalDue = val;
       },
       track,
       totalCount,
@@ -1627,15 +1358,18 @@
             return d;
           })
           .catch(() => null);
+  var warmDrawerDeps = () => {
+    ensureMilestonesLoaded();
+    ensureCompositeLoaded();
+    ensureAttendeesLoaded();
+    ensureSavedLoaded();
+    ensureSubscribeLoaded();
+    ensureProductDetailsLoaded();
+  };
   var loadCartDrawer = () => {
     var existing = getDrawer();
     if (existing) {
-      ensureMilestonesLoaded();
-      ensureCompositeLoaded();
-      ensureAttendeesLoaded();
-      ensureSavedLoaded();
-      ensureSubscribeLoaded();
-      ensureProductDetailsLoaded();
+      warmDrawerDeps();
       return calendarUpcoming()
         ? Promise.resolve(existing)
         : ensureEventsLoaded().then(() => existing);
@@ -1643,42 +1377,33 @@
     var hasComp = state.items.some(
       (it) => it?.id === "custom-box" || (!catalogEntry(it?.id) && catalogBundle(it?.id))
     );
-    var compP = loadModule("cart-composite", "YL_CART_COMPOSITE")
-      .then((m) => {
-        if (m && !hasComp && isDrawerOpen()) render();
-        return m;
-      })
-      .catch(() => null);
-    ensureSavedLoaded();
-    ensureSubscribeLoaded();
-    ensureProductDetailsLoaded();
-    return Promise.all([
+    var bgLoad = (p, k, guard) =>
+      loadModule(p, k)
+        .then((m) => (m && (!guard || guard()) && isDrawerOpen() && render(), m))
+        .catch(() => null);
+    var ready = Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
       loadModule("cart-ops", "YL_CART_OPS"),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
-      hasComp ? compP : Promise.resolve(null),
+      hasComp ? bgLoad("cart-composite", "YL_CART_COMPOSITE", () => false) : Promise.resolve(null),
       ensureAttendeesLoaded(),
-      ensureEventsLoaded()
+      ensureEventsLoaded(),
+      loadRewards().catch(() => null),
+      state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
+    if (!hasComp) bgLoad("cart-composite", "YL_CART_COMPOSITE", () => true);
+    ensureSavedLoaded();
+    ensureSubscribeLoaded();
+    ensureProductDetailsLoaded();
+    return ready;
   };
   var isDrawerOpen = () => !!(drawerCtrl && drawerCtrl.isOpen());
-  var footQuery = (sel) => drawerCtrl?.footQuery?.(sel) || null;
   var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
   var restoreFooterFocus = (sel) => !!drawerCtrl?.restoreFooterFocus?.(sel);
   var lineControl = (key, action) => drawerCtrl?.lineControl?.(key, action) || null;
-  var focusIsIn = (sel) => (a11y?.focusIsIn ? a11y.focusIsIn(sel) : true);
   var revealInDrawer = (el) => a11y?.scrollIntoViewRespectingMotion?.(el);
   var syncDockHeight = () => drawerCtrl?.syncDockHeight?.();
-  var focusedFooterId = () => drawerCtrl?.focusedFooterId?.() || "";
-  var promoCopy = (reason, verdict) => {
-    var pb = root.YL_PROMO_BANNER || cjsReq("./promo-banner.js");
-    if (pb && isFn(pb.promoCopy)) return pb.promoCopy(reason, verdict);
-    var fb = verdict && isStr(verdict.error) ? verdict.error : "";
-    return (
-      fb || tr("cart.promoUnavailable", "Codes can't be checked right now. Try again in a moment.")
-    );
-  };
   var showCartLoadError = (msg) => {
     announce(msg);
     utils.showLazyLoadAlert?.(msg);
@@ -1686,12 +1411,7 @@
   var openDrawer = (opener) => {
     var dm = getDrawer();
     if (dm) {
-      ensureMilestonesLoaded();
-      ensureCompositeLoaded();
-      ensureAttendeesLoaded();
-      ensureSavedLoaded();
-      ensureSubscribeLoaded();
-      ensureProductDetailsLoaded();
+      warmDrawerDeps();
       return dm.openDrawer(opener);
     }
     var capturedOpener =
@@ -1734,110 +1454,12 @@
     return Math.round(raw * 100) / 100;
   }
 
-  var cardCents = (c) => Math.max(0, Math.round((Number(c.balance) || 0) * 100));
-  var gcBalanceCents = () => state.appliedGiftCards.reduce((s, c) => s + cardCents(c), 0);
-
-  /* The drawer's arithmetic, in one place. It lived inside render(), so
-     nothing else could say what the total was -- and a quantity change has
-     to announce the new total to someone who cannot see it. */
+  var gcBalanceCents = () => getRewardsMod()?.gcBalanceCents?.(state) || 0;
   var cartTotals = () => {
+    var m = getRewardsMod();
+    if (m) return m.cartTotals(drawerCtx());
     var sub = subtotal(state.items);
-    var physSub = physicalSubtotal(state.items);
-    /* The drawer quoted a subtotal and nothing else, so a $28 order read as
-       $28 right up until Stripe added $10 of shipping on the next screen.
-       Same rule as workers/checkout.js: free at or above the threshold, free
-       on pick-up, free when there is nothing physical to ship (gift cards are
-       emailed), $10 otherwise. A threshold of 0 means the promise is switched
-       off, so nothing qualifies. */
-    var shipThreshold = freeShipThreshold();
-    var shippingCost =
-      physSub > 0 && !state.isPickup && !(shipThreshold > 0 && physSub >= shipThreshold)
-        ? FLAT_SHIPPING
-        : 0;
-
-    var gwCfg = giftWrapConfig();
-    var giftWrapCost =
-      physSub > 0 && state.isGiftOrder && state.giftWrap && gwCfg ? gwCfg.price : 0;
-    var buyingGC = buyingGiftCard();
-    var siteCfg = siteConf();
-    var promoEnabled = siteCfg.enablePromoCodes !== false;
-    var promoActive = promoEnabled && !!state.appliedPromo && !buyingGC;
-    var goodsCents = Math.round(sub * 100) + Math.round(giftWrapCost * 100);
-    var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, goodsCents / 100) : 0;
-    var promoCents = Math.round(promoDiscount * 100);
-    var promoCode = promoActive ? normalizePromoCode(state.appliedPromo.code) : "";
-    var dedupedRewards =
-      promoEnabled && !buyingGC
-        ? state.appliedLoyaltyRewards.filter((r) => !promoCode || r.code !== promoCode)
-        : [];
-    var loyaltyActive = dedupedRewards.length > 0;
-    var rawLoyaltyCents = loyaltyActive
-      ? dedupedRewards.reduce((s, r) => s + (r.amountOffCents || 0), 0)
-      : 0;
-    var loyaltyCents = Math.min(Math.max(0, goodsCents - promoCents), rawLoyaltyCents);
-
-    var remGoodsCents = Math.max(0, goodsCents - promoCents - loyaltyCents);
-    var shipCents = Math.round(shippingCost * 100);
-    var maxCoverableCents = remGoodsCents + shipCents;
-    var gcDiscountCents = 0;
-    var gcShares = [];
-    if (state.appliedGiftCards.length && !buyingGC) {
-      var totalAvailCents = gcBalanceCents();
-      gcDiscountCents = Math.min(maxCoverableCents, totalAvailCents);
-      var dueAfterCardCents = maxCoverableCents - gcDiscountCents;
-      if (dueAfterCardCents > 0 && dueAfterCardCents < 50) {
-        gcDiscountCents = Math.max(0, maxCoverableCents - 50);
-      }
-      var leftToAlloc = gcDiscountCents;
-      gcShares = state.appliedGiftCards.map((card) => {
-        var take = Math.min(cardCents(card), leftToAlloc);
-        leftToAlloc -= take;
-        return { code: card.code, balance: card.balance, applied: take / 100 };
-      });
-    }
-    var minChargeCapped = false;
-    if (
-      !gcDiscountCents &&
-      ((promoActive && loyaltyActive) || dedupedRewards.length >= 2) &&
-      maxCoverableCents > 0 &&
-      maxCoverableCents < 50
-    ) {
-      loyaltyCents = Math.max(0, loyaltyCents - (50 - maxCoverableCents));
-      maxCoverableCents = Math.max(0, goodsCents - promoCents - loyaltyCents) + shipCents;
-      minChargeCapped = true;
-    }
-    var gcDiscount = gcDiscountCents / 100;
-    var subSavings =
-      Math.round(
-        state.items.reduce((sum, it) => {
-          if (!it || it.subscribe !== true) return sum;
-          var baseC = Math.max(
-            0,
-            Math.round(((Number(it.price) || 0) + (Number(it.variantDelta) || 0)) * 100)
-          );
-          var subC = Math.max(50, Math.round(baseC * 0.9));
-          return sum + Math.max(0, baseC - subC) * (Number(it.qty) || 1);
-        }, 0)
-      ) / 100;
-    return {
-      subtotal: sub,
-      physicalSubtotal: physSub,
-      subscribeSavings: subSavings,
-      hasSubscription: state.items.some((it) => it?.subscribe === true),
-      giftWrapCost: giftWrapCost,
-      goodsSubtotal: goodsCents / 100,
-      shippingCost: shippingCost,
-      gcDiscount: gcDiscount,
-      gcShares: gcShares,
-      buyingGiftCard: buyingGC,
-      promoEnabled: promoEnabled,
-      promoActive: promoActive,
-      promoDiscount: promoDiscount,
-      loyaltyActive: loyaltyActive,
-      loyaltyDiscount: loyaltyCents / 100,
-      minChargeCapped: minChargeCapped,
-      estimatedTotal: Math.max(0, (maxCoverableCents - gcDiscountCents) / 100)
-    };
+    return { subtotal: sub, goodsSubtotal: sub, estimatedTotal: sub };
   };
   var render = (opts) => {
     var dm = getDrawer();
@@ -1879,33 +1501,48 @@
     return true;
   };
 
+  var commitAdd = (line, asked, btn, subscribeInterval) => {
+    applyOptionStock(line);
+    if (line.id === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
+    if (line.subscribe === true) {
+      if (buyingGiftCard()) {
+        delete line.subscribe;
+      } else {
+        if (subscribeInterval) state.subscribeInterval = normSubInterval(subscribeInterval);
+        if (state.isPickup) {
+          state.isPickup = false;
+          state.pickupMarket = "";
+        }
+      }
+    }
+    var before = lineQty(line);
+    state.items = addToList(state.items, line);
+    save();
+    updateBadges();
+    if (!openDrawer()) flashAdded(btn);
+    if (!noteStockCap(line, asked, before)) announceAdded(line.name);
+    applyPendingPromo();
+  };
+
   var addItemFromButton = (btn) => {
     var d = btn.dataset;
     var variantLabel = d.itemCustom1Value || "";
-    var variantName = d.itemCustom1Name || "";
-    var variantDelta = deltaForLabel(d.itemCustom1Options, variantLabel);
-    var parsedMax = parseInt(d.itemMaxQuantity, 10);
     var startQty = startQtyFromAttr(d.itemQuantity);
+    var parsedMax = parseInt(d.itemMaxQuantity, 10);
     var item = {
       id: d.itemId,
       name: d.itemName,
       price: parseFloat(d.itemPrice) || 0,
       image: rootRelativeImage(d.itemImage),
       category: d.itemCategories || "",
-      variantName: variantName,
+      variantName: d.itemCustom1Name || "",
       variantLabel: variantLabel,
-      variantDelta: variantDelta,
+      variantDelta: deltaForLabel(d.itemCustom1Options, variantLabel),
       maxQty: !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null,
       qty: startQty
     };
     if (bundleAddBlocked(item)) return;
     if (d.itemId === GIFT_CARD_ID) {
-      /* The amount IS the label. workers/checkout.js prices a gift card by
-         parsing "Preset $NN" (resolveGiftCardAmountCents) and clamping it to
-         the allowed range, so the cart must do the same: a custom $37 card
-         used to sit in the drawer at the $10 base price -- its label was not
-         one of the six preset options, so the option-delta lookup found
-         nothing -- and then Stripe charged the real $37. */
       var presetAmount = /^Preset \$(\d+(?:\.\d{1,2})?)$/.exec(variantLabel.trim());
       if (presetAmount) {
         item.price = Math.min(
@@ -1914,110 +1551,57 @@
         );
         item.variantDelta = 0;
       }
-      // Every gift-card add is its own line (see lineKey()); capture the
-      // recipient/sender/message fields gift-card.js keeps in sync on the
-      // button so they travel through to Stripe as metadata at checkout.
       item.lineId = newLineId();
       item.giftRecipientEmail = d.itemCustom2Value || "";
       item.giftSenderName = d.itemCustom3Value || "";
       item.giftMessage = d.itemCustom4Value || "";
       item.giftDeliverOn = d.itemCustom5Value || "";
       item.giftTheme = d.itemCustom6Value || "classic";
-      item.maxQty = 1; // 1 card per line item ensures recipient isolation
+      item.maxQty = 1;
     }
-    applyOptionStock(item);
-    if (d.itemId === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
-    var before = lineQty(item);
-    state.items = addToList(state.items, item);
-    save();
-    updateBadges();
-    if (!openDrawer()) flashAdded(btn);
-    if (!noteStockCap(item, startQty, before)) announceAdded(item.name);
-    applyPendingPromo();
+    commitAdd(item, startQty, btn);
   };
 
   var attH = {
     lineKey,
     save,
-    clearError: clearCheckoutError,
+    clearError: () => clearCheckoutError(),
     render,
     focus: focusQuietly
   };
 
-  /* One checkout request at a time, ever. The old guard was the button's own
-     disabled attribute, which every re-render threw away: a storage event or
-     a quantity change mid-request handed back an enabled button, and a second
-     click created a second Stripe session (two holds on the same card, two
-     order emails). The flag lives out here instead, where nothing can
-     re-render it away, and render() reads it back. */
-  var checkoutInFlight = false;
-  /* What the Checkout button is waiting on. "starting": the Worker has been
-     asked for a session and has not answered -- the button said
-     "Redirecting…" for all of that, including the twenty seconds a hung
-     Worker takes to time out, when nothing was being redirected anywhere.
-     "redirecting": a Stripe URL exists and the browser has been sent to it. */
-  var checkoutPhase = "";
-  var redirectGuardTimer = null;
-  var activeBuyNowRestore = null;
-  /* If the page is somehow still here this long after being sent to Stripe
-     (the navigation was stopped, or blocked), give the button back. */
-  var REDIRECT_GUARD_MS = 10000;
-  var genericCheckoutError = () =>
-    tr(
-      "cart.checkoutUnavailable",
-      "Sorry, checkout isn't available right now. Please try again in a moment."
+  /* Checkout preflight, redirect guard, express checkout, and Buy Now live in
+     lazy assets/js/cart-checkout-flow.js. */
+  var coFlow = null;
+  var expressCtx = null;
+  var coLoading = false;
+  var getCoFlow = () => coFlow || (getCoFlowMod() && (coFlow = getCoFlowMod().create(drawerCtx())));
+  var loadCoFlow = () =>
+    getCoFlow()
+      ? Promise.resolve(getCoFlow())
+      : loadModule("cart-checkout-flow", "YL_CART_CHECKOUT_FLOW").then(getCoFlow);
+  var checkoutButtonLabel = () => getCoFlow()?.checkoutButtonLabel?.() || "Checkout";
+  var syncCheckoutButton = () => getCoFlow()?.syncCheckoutButton?.();
+  var clearCheckoutError = () => getCoFlow()?.clearCheckoutError?.();
+  var resetCheckoutUi = () => getCoFlow()?.resetCheckoutUi?.();
+  var withCoFlow = (fn, fb) => {
+    if (coLoading) return Promise.resolve(fb);
+    var f = getCoFlow();
+    if (f) return fn(f);
+    coLoading = true;
+    return loadCoFlow().then(
+      (m) => ((coLoading = false), fn(m)),
+      () => {
+        coLoading = false;
+        showCartLoadError(
+          tr(
+            "cart.checkoutUnavailable",
+            "Sorry, checkout isn't available right now. Please try again in a moment."
+          )
+        );
+        return fb;
+      }
     );
-
-  var checkoutButtonLabel = () => {
-    if (checkoutPhase === "redirecting") return tr("cart.redirecting", "Redirecting…");
-    if (checkoutInFlight) return tr("cart.startingCheckout", "Starting checkout…");
-    return "Checkout";
-  };
-
-  /* The button's state belongs to the request, not to whichever render last
-     drew it; this is the one place that writes it. */
-  var syncCheckoutButton = () => {
-    var btn = footQuery(".yl-cart-checkout");
-    if (!btn) return;
-    btn.disabled = checkoutInFlight || checkoutPhase === "redirecting";
-    btn.textContent = checkoutButtonLabel();
-  };
-
-  var clearRedirectGuard = () => {
-    clearTimeout(redirectGuardTimer);
-    redirectGuardTimer = null;
-  };
-
-  /* The browser has been pointed at Stripe. The button stays disabled and
-     says so until the page is gone -- or comes back: see resetCheckoutUi(). */
-  var stripStoredAttendees = () => {
-    stPut("sessionStorage", ATT_KEY, "");
-    getAttendeesMod()?.stripStoredAttendees?.(state.items, STORAGE_KEY, STORAGE_VERSION);
-  };
-
-  var markRedirecting = (onReset) => {
-    checkoutPhase = "redirecting";
-    activeBuyNowRestore = isFn(onReset) ? onReset : null;
-    stripStoredAttendees();
-    syncCheckoutButton();
-    clearRedirectGuard();
-    redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
-    /* Not a reason to keep a Node test process alive. */
-    redirectGuardTimer?.unref?.();
-  };
-
-  /* Back from Stripe. A page restored from the back/forward cache is the
-     SAME document, frozen as it was left: Checkout disabled, reading
-     "Redirecting…", with no request left to ever re-enable it. A shopper who
-     pressed Back to change one thing had a cart they could not check out
-     (P0, 2026-12 rendered audit). */
-  var resetCheckoutUi = () => {
-    clearRedirectGuard();
-    checkoutPhase = "";
-    var restore = activeBuyNowRestore;
-    activeBuyNowRestore = null;
-    if (restore) restore();
-    syncCheckoutButton();
   };
 
   var CART_CSS_HREF = "/assets/css/cart.css";
@@ -2032,19 +1616,16 @@
     if (el && (el.sheet || el.dataset?.ylLoaded)) return (cartCssLoad = Promise.resolve());
     return (cartCssLoad = new Promise((resolve) => {
       var done = (ok) => {
-        if (ok) {
-          if (el.dataset) el.dataset.ylLoaded = "true";
-        } else {
-          cartCssLoad = null;
-          el.parentNode?.removeChild?.(el);
-        }
+        if (ok) el.dataset && (el.dataset.ylLoaded = "true");
+        else ((cartCssLoad = null), el.parentNode?.removeChild?.(el));
         resolve();
       };
       var isNew = !el;
       if (isNew) {
-        el = document.createElement("link");
-        el.rel = "stylesheet";
-        el.href = CART_CSS_HREF;
+        el = Object.assign(document.createElement("link"), {
+          rel: "stylesheet",
+          href: CART_CSS_HREF
+        });
       }
       if (isFn(el.addEventListener)) {
         el.addEventListener("load", () => done(true), { once: true });
@@ -2059,7 +1640,7 @@
 
   var loadModule = (name, globalName, opts) => {
     var css =
-      !/^(?:shared-cart|checkout-utils|events-data|event-time-utils|products-details-data|modules\/)/.test(
+      !/^(?:shared-cart|checkout-utils|events-data|event-time-utils|products-details-data|cart-pickup|cart-promo|cart-rewards|modules\/)/.test(
         name
       )
         ? ensureCartCss()
@@ -2068,126 +1649,39 @@
     return css ? Promise.all([p, css]).then((r) => r[0]) : p;
   };
   var loadCheckout = () => loadModule("cart-checkout", "YL_CART_CHECKOUT");
-
-  var lastExpressCtx = null;
-
-  var checkoutCtx = () =>
-    Object.assign(drawerCtx(), {
-      siteConf,
-      checkoutUrl: CHECKOUT_URL,
-      promoCodeToSend,
-      loyaltyRewardCodesToSend,
-      freeShipThreshold,
-      promoReasonClass,
-      isFatalPromoReason,
-      promoCopy,
-      addItem,
-      resolvePdpPromo,
-      validateTicketAttendees: () =>
-        !!getAttendeesMod()?.focusInvalidAttendee?.(state.items, lineKey, {
-          onInvalid: (bad) => {
-            state.rosterValidated = true;
-            render();
-            showCheckoutError(bad.error);
-          },
-          reveal: revealInDrawer,
-          focus: focusQuietly
-        }),
-      focusQuietly,
-      isDrawerOpen,
-      closeDrawer,
-      startQtyFromAttr,
-      setCheckoutStarting: () => {
-        checkoutInFlight = true;
-        checkoutPhase = "starting";
-      },
-      settleCheckout: () => {
-        checkoutInFlight = false;
-        checkoutPhase = "";
-      },
-      setInFlight: (v) => {
-        checkoutInFlight = !!v;
-      },
-      clearRedirectGuard,
-      markRedirecting,
-      stripStoredAttendees,
-      clearRestore: (fn) => {
-        if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
-      },
-      genericCheckoutError,
-      showCheckoutError,
-      getExpressCtx: () => lastExpressCtx
-    });
+  var loadPromo = () => loadModule("cart-promo", "YL_CART_PROMO");
+  var loadPickup = () => loadModule("cart-pickup", "YL_CART_PICKUP");
+  var loadRewards = () => loadModule("cart-rewards", "YL_CART_REWARDS");
 
   var syncCartExpressCheckout = () => {
     var pk = getStripePublishableKey();
     var ex = root.YL_EXPRESS_CHECKOUT;
-    if (!pk && !ex) return;
-    if (!lastExpressCtx && !ex) return;
-    var mod = getCheckoutMod();
-    if (mod) return mod.syncCartExpressCheckout(checkoutCtx());
+    if ((!pk && !ex) || (!expressCtx && !ex)) return;
+    var f = getCoFlow();
+    if (f) return f.syncCartExpressCheckout();
     if (
-      !lastExpressCtx ||
+      !expressCtx ||
       !isDrawerOpen() ||
-      Math.round((Number(lastExpressCtx.totalDue) || 0) * 100) < 50
+      Math.round((Number(expressCtx.totalDue) || 0) * 100) < 50
     ) {
       return;
     }
-    loadCheckout()
-      .then((co) => co.syncCartExpressCheckout(checkoutCtx()))
+    loadCoFlow()
+      .then((m) => m.syncCartExpressCheckout())
       .catch(() => {});
   };
 
   var initPdpExpressCheckout = () => {
-    if (!getStripePublishableKey() || !document.getElementById?.("pdpExpressCheckout")) {
-      return;
-    }
-    var mod = getCheckoutMod();
-    if (mod) return mod.initPdpExpressCheckout(checkoutCtx());
-    loadCheckout()
-      .then((co) => co.initPdpExpressCheckout(checkoutCtx()))
+    if (!getStripePublishableKey() || !document.getElementById?.("pdpExpressCheckout")) return;
+    var f = getCoFlow();
+    if (f) return f.initPdpExpressCheckout();
+    loadCoFlow()
+      .then((m) => m.initPdpExpressCheckout())
       .catch(() => {});
   };
 
   var checkout = () => {
-    if (!state.items.length || checkoutInFlight || checkoutPhase === "redirecting") return;
-    var hasTkt = state.items.some(isTkt),
-      needEv = state.isPickup && !calendarUpcoming(),
-      needAtt = hasTkt && !getAttendeesMod(),
-      mod = getCheckoutMod();
-    if (mod && !needEv && !needAtt) return mod.checkout(checkoutCtx());
-    checkoutInFlight = true;
-    checkoutPhase = "starting";
-    syncCheckoutButton();
-    clearCheckoutError();
-    Promise.all([
-      mod || loadCheckout(),
-      needEv && ensureEventsLoaded(),
-      needAtt && ensureAttendeesLoaded()
-    ]).then(
-      (res) => {
-        checkoutInFlight = false;
-        checkoutPhase = "";
-        if (
-          hasTkt &&
-          !getAttendeesMod() &&
-          state.items.some((it) => isTkt(it) && (it.qty > 1 || it.attendees?.length))
-        ) {
-          syncCheckoutButton();
-          showCheckoutError(
-            tr("cart.attendeesLoadFailed", "Could not load attendee details. Please try again.")
-          );
-          return;
-        }
-        res[0].checkout(checkoutCtx());
-      },
-      () => {
-        checkoutInFlight = false;
-        checkoutPhase = "";
-        syncCheckoutButton();
-        showCheckoutError(genericCheckoutError());
-      }
-    );
+    if (state.items.length) withCoFlow((m) => m.checkout());
   };
 
   /* One guarded door for every analytics call in this file. window.plausible is
@@ -2231,13 +1725,9 @@
         lang && lang !== "en" && root.YL_TRANSLATOR?.t
           ? root.YL_TRANSLATOR.t("nav.viewCart", enBase)
           : enBase;
-      if (lang && lang !== "en") {
-        t.setAttribute("data-yl-localized", lang);
-        delete t.__ylOriginalAriaLabel;
-      } else {
-        t.removeAttribute("data-yl-localized");
-        delete t.__ylOriginalAriaLabel;
-      }
+      if (lang && lang !== "en") t.setAttribute("data-yl-localized", lang);
+      else t.removeAttribute("data-yl-localized");
+      delete t.__ylOriginalAriaLabel;
       t.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
     });
   };
@@ -2325,97 +1815,38 @@
     announce(tr("tpl.itemAddedToCart", { item: label }, label + " added to cart"));
   };
 
-  var showCheckoutError = (msg) => {
-    var footEl = drawerCtrl?.getFootEl?.();
-    if (!footEl) {
-      showCartLoadError(msg);
-      return;
-    }
-    var existing = footQuery(".yl-cart-error");
-    if (!existing) {
-      existing = document.createElement("p");
-      existing.className = "yl-cart-error";
-      existing.setAttribute("role", "alert");
-      /* In the dock, directly ABOVE Checkout: the refusal belongs where the
-         click was, and the dock is the one part of the footer always on
-         screen. Above, not below -- the dock is anchored to the bottom of
-         the drawer, so anything added under the button pushed the button up
-         and out from under the finger; a slot above it grows into the
-         scrolling area instead and Checkout stays exactly where it was. */
-      var slot = footQuery(".yl-cart-error-slot");
-      var dock = footQuery(".yl-cart-foot-dock");
-      (slot?.appendChild ? slot : dock?.appendChild ? dock : footEl).appendChild(existing);
-    }
-    existing.textContent = msg;
-    syncDockHeight();
-    /* Unpinned (see syncDockHeight), the dock can be below the fold: bring
-       the refusal to the shopper rather than leave the tap unanswered. */
-    if (drawerCtrl?.getDrawer?.()?.hasAttribute?.("data-yl-dock-tall")) {
-      existing.scrollIntoView?.({ block: "nearest" });
-    }
+  /* Drawer gift-card, loyalty, and subscribe handlers live in lazy assets/js/cart-rewards.js. */
+  var runRewards = (fn) => {
+    var m = getRewardsMod();
+    return m
+      ? fn(m)
+      : loadRewards().then(fn, () => {
+          showCartLoadError(
+            "Couldn't load cart rewards right now. Please check your connection and try again."
+          );
+          return false;
+        });
   };
-
-  var clearCheckoutError = () => {
-    var existing = footQuery(".yl-cart-error");
-    if (!existing) return;
-    existing.textContent = "";
-    existing.parentNode?.removeChild?.(existing);
-    syncDockHeight();
+  var checkGiftCardBalance = (code) => {
+    var m = getRewardsMod();
+    return m
+      ? m.checkGiftCardBalance(code, drawerCtx())
+      : loadRewards().then(
+          (rm) => rm.checkGiftCardBalance(code, drawerCtx()),
+          () =>
+            Promise.reject(
+              new Error(tr("cart.giftCardDown", "Gift cards can't be checked right now."))
+            )
+        );
   };
-
-  /* ---------------- Public add methods ---------------- */
-
-  var toggleSubscribe = (key) => {
-    var idx = findLineIndex(state.items, key);
-    var it = idx !== -1 ? state.items[idx] : null;
-    if (!it) return;
-    var subMod = getSubMod();
-    if (!it.subscribe && (state.isPickup || buyingGiftCard())) {
-      announce(
-        subMod?.subscriptionConflict?.(state)?.reason ||
-          "Subscriptions ship directly and do not combine with local market pickup or gift cards."
-      );
-      return;
-    }
-    if (!it.subscribe && subMod && !subMod.isSubscribableItem(it, getCatalog())) return;
-    it.subscribe = !it.subscribe;
-    if (!it.subscribe) delete it.subscribe;
-    if (it.subscribe) state.subscribeInterval = normSubInterval(state.subscribeInterval);
-    save();
-    render();
-    drawerCtrl?.restoreLineFocus?.(key, "toggle-subscribe");
-    var lbl = subMod?.intervalLabel?.(state.subscribeInterval) || "Every 30 days";
-    announce(
-      it.subscribe
-        ? it.name + " switched to Subscribe & Save 10%, " + lbl + "."
-        : it.name + " switched to one-time purchase."
-    );
-  };
-
-  var setSubscribeInterval = (key, nextInterval) => {
-    var clean = normSubInterval(nextInterval);
-    if (clean === state.subscribeInterval) return;
-    state.subscribeInterval = clean;
-    save();
-    render();
-    drawerCtrl?.restoreLineFocus?.(key, "subscribe-interval");
-    var lbl = getSubMod()?.intervalLabel?.(clean) || clean;
-    announce("Delivery schedule updated to " + lbl + " for all subscribed items.");
-  };
+  var toggleSubscribe = (key) => runRewards((m) => m.toggleSubscribe(key, drawerCtx()));
+  var setSubscribeInterval = (key, next) =>
+    runRewards((m) => m.setSubscribeInterval(key, next, drawerCtx()));
 
   var addItem = (item) => {
     if (!item || !item.id || bundleAddBlocked(item)) return;
     var line = makeCartLine(item);
-    var askedQty = line.qty;
-    applyOptionStock(line);
-    if (line.id === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
-    var before = lineQty(line);
-    state.items = addToList(state.items, line);
-    save();
-    updateBadges();
-    if (!openDrawer()) flashAdded();
-    if (!noteStockCap(line, askedQty, before)) announceAdded(item.name);
-    applyPendingPromo();
+    commitAdd(line, line.qty, undefined, item.subscribeInterval);
   };
 
   var addItems = (itemsArray) => {
@@ -2445,149 +1876,81 @@
     return state.items.some((it) => it && String(it.id) === GIFT_CARD_ID);
   };
 
-  var promoCodeToSend = () => {
-    return siteConf().enablePromoCodes === false || !state.appliedPromo || buyingGiftCard()
-      ? null
-      : state.appliedPromo.code;
-  };
-
-  var loyaltyRewardCodesToSend = () =>
-    siteConf().enablePromoCodes === false || !state.appliedLoyaltyRewards.length || buyingGiftCard()
-      ? null
-      : state.appliedLoyaltyRewards.map((r) => r.code);
-
+  var canStack = (list, code) =>
+    !!code && (list.some((x) => x.code === code) || list.length < MAX_GIFT_CARDS);
   var applyLoyaltyReward = (rw) => {
-    var normalized = normalizeLoyaltyReward(rw);
-    if (!normalized) return false;
-    var idx = state.appliedLoyaltyRewards.findIndex((r) => r.code === normalized.code);
-    if (idx !== -1) state.appliedLoyaltyRewards[idx] = normalized;
-    else if (state.appliedLoyaltyRewards.length >= MAX_GIFT_CARDS) return false;
-    else state.appliedLoyaltyRewards.push(normalized);
-    save();
-    render();
-    announce(
-      "Alt-Points reward " +
-        normalized.code +
-        " applied (" +
-        money(normalized.amountOffCents / 100) +
-        " off)"
+    var m = getRewardsMod();
+    if (m) return m.applyLoyaltyReward(rw, drawerCtx());
+    var code = rw?.valid !== false ? normalizePromoCode(rw?.code) : "";
+    if (
+      !canStack(state.appliedLoyaltyRewards, code) ||
+      !(Math.round(Number(rw.amountOffCents || rw.amountCents)) > 0)
+    ) {
+      return false;
+    }
+    loadRewards().then(
+      (rm) => rm.applyLoyaltyReward(rw, drawerCtx()),
+      () => {}
     );
     return true;
   };
+  var removeLoyaltyReward = (code) => runRewards((m) => m.removeLoyaltyReward(code, drawerCtx()));
 
-  var removeLoyaltyReward = (code) => {
-    var clean = normalizePromoCode(code);
-    state.appliedLoyaltyRewards = clean
-      ? state.appliedLoyaltyRewards.filter((r) => r.code !== clean)
-      : [];
-    save();
-    render();
-    announce("Alt-Points reward removed");
-  };
-
-  var removePromo = (focusToggle) => {
-    state.appliedPromo = null;
-    state.promoOpen = false;
-    state.promoError = "";
-    state.promoDraft = "";
-    promoCartSig = null;
-    pendingPromo("");
-    save();
-    render();
-    if (focusToggle) restoreFooterFocus(".yl-cart-promo-toggle");
-    announce(tr("cart.promoRemoved", "Promo code removed"));
-  };
-
-  /* Attach a Worker verdict to the cart. False (nothing changes) unless the
-     verdict is a valid one; the caller says why. Public on YLCart so a
-     welcome or birthday page can hand its freshly minted code straight to
-     the drawer. */
-  var applyPromoCode = (verdict) => {
-    var normalized = normalizeAppliedPromo(verdict);
-    if (!normalized) return false;
-    pendingPromo("");
-    state.appliedPromo = normalized;
-    state.promoOpen = false;
-    state.promoError = "";
-    state.promoDraft = "";
-    promoCartSig = cartSignature(state.items);
-    save();
-    render();
-    var off = money(promoDiscountFor(normalized, cartTotals().goodsSubtotal));
-    announce(
-      tr(
-        "tpl.promoApplied",
-        { code: normalized.code, amount: off },
-        "Promo code " + normalized.code + " applied (" + off + " off)"
-      )
+  var promoCtrl = null;
+  var getPromoCtrl = () =>
+    promoCtrl || (getPromoMod() && (promoCtrl = getPromoMod().create(drawerCtx())));
+  var callPromo = (fn) => {
+    var p = getPromoCtrl();
+    if (p) return fn(p);
+    loadPromo().then(
+      () => getPromoCtrl() && fn(getPromoCtrl()),
+      () => {}
     );
-    /* No properties: the code itself is the owner's marketing, and which one
-       was used is Stripe's report to make. That a code was applied is the
-       thing worth counting. */
-    track("Promo Code Applied");
+  };
+  var ensurePromoLoaded = () =>
+    loadPromo().then(
+      (pm) => (getPromoCtrl()?.hydrateStored?.(), pm),
+      () => null
+    );
+  var removePromo = (focusToggle) => callPromo((p) => p.removePromo(focusToggle));
+  var applyPromoCode = (v) => {
+    var p = getPromoCtrl();
+    if (p) return p.applyPromoCode(v);
+    if (
+      !v ||
+      typeof v !== "object" ||
+      v.valid === false ||
+      !normalizePromoCode(v.code) ||
+      !(v.kind === "percent"
+        ? Number(v.percentOff) > 0
+        : v.kind === "amount" && Number(v.amountOffCents) > 0)
+    ) {
+      return false;
+    }
+    callPromo((c) => c.applyPromoCode(v));
     return true;
   };
+  var schedulePromoRevalidate = () =>
+    (getPromoCtrl() || state.appliedPromo) && callPromo((p) => p.schedulePromoRevalidate());
 
-  /* Re-check the code with the Worker once the cart has stopped changing.
-     The estimate shown in the meantime is promoDiscountFor's, from the
-     code's own terms, so the number is right before the request and the
-     request only confirms (or, past a minimum or an expiry, withdraws) it. */
-  var promoCartSig = null;
-  var promoRevalidateTimer = null;
-  var cartSignature = (items) => cartSignatureOf(items, state.isGiftOrder && state.giftWrap);
-  var schedulePromoRevalidate = () => {
-    var sig = cartSignature(state.items);
-    if (promoCartSig === null) {
-      promoCartSig = sig;
-      return;
-    }
-    if (sig === promoCartSig) return;
-    promoCartSig = sig;
-    clearTimeout(promoRevalidateTimer);
-    promoRevalidateTimer = setTimeout(revalidatePromo, PROMO_REVALIDATE_MS);
-  };
-  var revalidatePromo = () => {
-    promoRevalidateTimer = null;
-    if (state.appliedPromo && !buyingGiftCard() && state.items.length) {
-      runPromo((pb, c) => pb.revalidate(c));
-    }
-  };
-
-  /* The one supported way to attach a gift card to the cart. gift-card.js
-     used to write yl_applied_gift_card straight into localStorage and hope
-     the drawer picked it up: it stored the whole balance response, it wrote
-     an unvalidated shape, and in the same tab nothing re-read storage, so the
-     card only appeared after a reload. */
   var applyGiftCard = (gc) => {
-    var normalized = normalizeGiftCard(gc);
-    if (!normalized) return false;
-    var idx = state.appliedGiftCards.findIndex((c) => c.code === normalized.code);
-    if (idx !== -1) state.appliedGiftCards[idx] = normalized;
-    else if (state.appliedGiftCards.length >= MAX_GIFT_CARDS) return false;
-    else state.appliedGiftCards.push(normalized);
-    state.giftCardOpen = false;
-    state.giftCardError = "";
-    save();
-    render();
-    announce(
-      "Gift card " + normalized.code + " applied (" + money(normalized.balance) + " available)"
+    var m = getRewardsMod();
+    if (m) return m.applyGiftCard(gc, drawerCtx());
+    var code = gc?.valid !== false && isStr(gc?.code) ? normalizeGiftCardCode(gc.code) : "";
+    if (!canStack(state.appliedGiftCards, code) || !(Number(gc.balance) > 0)) return false;
+    loadRewards().then(
+      (rm) => rm.applyGiftCard(gc, drawerCtx()),
+      () => {}
     );
-    track("Gift Card Applied");
     return true;
   };
 
-  function redeemLoyaltyPoints(opts) {
-    var ctx = {
-      sessionToken: getOrdersSessionToken(),
-      tr,
-      applyPromoCode,
-      applyRw: applyLoyaltyReward,
-      onSession: onLoyaltySession
-    };
-    var mod = root.YL_LOYALTY_DRAWER || cjsReq("./loyalty-drawer.js");
-    if (mod && isFn(mod.redeem)) return mod.redeem(opts, ctx);
-    return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(opts, ctx));
-  }
+  var redeemLoyaltyPoints = (opts) => {
+    var m = getRewardsMod();
+    return m
+      ? m.redeemLoyaltyPoints(opts, drawerCtx())
+      : loadRewards().then((rm) => rm.redeemLoyaltyPoints(opts, drawerCtx()));
+  };
 
   var restoreCartFromUrl = (searchStr) => {
     var loc = root.location;
@@ -2597,7 +1960,8 @@
       isFn(m?.restore)
         ? m.restore(
             search,
-            Object.assign(checkoutCtx(), {
+            Object.assign(drawerCtx(), {
+              siteConf,
               parseSharedCartParam,
               stripQueryParams,
               tr,
@@ -2622,23 +1986,7 @@
     return false;
   };
 
-  var buyNow = (itemOrBtn, btnEl) => {
-    if (checkoutInFlight || checkoutPhase === "redirecting") return Promise.resolve(false);
-    var mod = getCheckoutMod();
-    if (mod) return mod.buyNow(checkoutCtx(), itemOrBtn, btnEl);
-    checkoutInFlight = true;
-    return loadCheckout().then(
-      (co) => {
-        checkoutInFlight = false;
-        return co.buyNow(checkoutCtx(), itemOrBtn, btnEl);
-      },
-      () => {
-        checkoutInFlight = false;
-        showCheckoutError(genericCheckoutError());
-        return false;
-      }
-    );
-  };
+  var buyNow = (itemOrBtn, btnEl) => withCoFlow((m) => m.buyNow(itemOrBtn, btnEl), false);
 
   /* ---------------- Init / wiring ---------------- */
 
@@ -2649,21 +1997,13 @@
     initialized = true;
     load();
     updateBadges();
-    if (state.isPickup && !calendarUpcoming()) {
+    if (state.isPickup && (!calendarUpcoming() || !getPickupMod())) {
       ensureEventsLoaded().then(() => isDrawerOpen() && render());
     }
-    /* A code restored from storage is re-checked once when its last check
-       is older than PROMO_RECHECK_MS: it may have expired or been used up
-       overnight, and until the cart changes nothing else would ask. Not on
-       every page load -- each check is a Stripe lookup and a slot of the
-       5-a-minute limiter. The Worker has the final word at checkout. */
-    if (
-      state.appliedPromo &&
-      state.items.length &&
-      Date.now() - Number(state.appliedPromo.checkedAt || 0) > PROMO_RECHECK_MS
-    ) {
-      promoCartSig = cartSignature(state.items);
-      setTimeout(revalidatePromo, 0);
+    if ((state.appliedGiftCards.length || state.appliedLoyaltyRewards.length) && !getRewardsMod()) {
+      loadRewards()
+        .then((rm) => rm.hydrateStored(drawerCtx()))
+        .catch(() => {});
     }
     if (state.loadNotice) {
       announce(state.loadNotice);
@@ -2685,34 +2025,17 @@
         stripQueryParams(params, ["promo", "code", "ref"]);
       }
       var market = params.get("pickup_market") || params.get("pickup");
-      /* Only a market that is actually on the calendar switches pickup on,
-         and it is stored under the same label the pickup <select> and the
-         Worker (findPickupEvent) match on. Any slug used to flip isPickup
-         with the raw text as the "market": a past event's card, or a typed
-         URL, showed $0 shipping in the drawer and then the Worker -- which
-         only honours upcoming markets -- charged shipping at Stripe. */
-      var applyUrlPickup = () => {
-        var matchedPickup = resolvePickupMarket(market);
-        if (matchedPickup) {
-          state.isPickup = true;
-          state.pickupMarket = matchedPickup;
-          save();
-          render();
-        }
-      };
       if (market && siteCfg.enableLocalPickup !== false) {
-        if (calendarUpcoming()) applyUrlPickup();
-        else ensureEventsLoaded().then(applyUrlPickup);
+        var runPickup = () => getPickupMod()?.applyUrlPickup?.(market, state, save, render);
+        if (calendarUpcoming() && getPickupMod()) runPickup();
+        else ensureEventsLoaded().then(runPickup);
       }
     }
 
     if (urlPromo) pendingPromo(urlPromo);
     restoreCartFromUrl();
-    if (siteCfg.enablePromoCodes !== false) {
-      var staged = pendingPromo();
-      if (urlPromo && staged === urlPromo) checkAndApplyPromoCode(urlPromo, 1);
-      else if (staged && state.items.length) applyPendingPromo();
-      else if (staged || state.appliedPromo) syncPromoBanner();
+    if (siteCfg.enablePromoCodes !== false && (urlPromo || pendingPromo() || state.appliedPromo)) {
+      callPromo((p) => p.initPromo(urlPromo));
     }
 
     document.addEventListener("yl-language-changed", () => {
@@ -2729,21 +2052,10 @@
         ordersSessionChannel.addEventListener("message", (ev) => {
           var d = ev && ev.data;
           if (!d) return;
-          if (d.type === "clear") {
-            setOrdersSessionToken("");
-            root.YL_LOYALTY_DRAWER?.reset?.();
-            state.loyaltySignInOpen = false;
-            state.loyaltyLoading = false;
-            state.loyaltyLoadError = "";
-            render();
-            return;
+          if (d.type === "clear") applyLoyaltySession("");
+          else if (d.type === "session" && isStr(d.token) && d.token.trim()) {
+            applyLoyaltySession(d.token.trim());
           }
-          if (d.type !== "session" || !isStr(d.token) || !d.token.trim()) return;
-          setOrdersSessionToken(d.token.trim());
-          state.loyaltySignInOpen = false;
-          state.loyaltyLoading = false;
-          state.loyaltyLoadError = "";
-          render();
         });
       } catch {
         /* BroadcastChannel unavailable */
@@ -2882,64 +2194,22 @@
   };
 
   function pendingPromo(val) {
-    var prev = pendingPromoMem;
-    try {
-      var s = typeof sessionStorage !== "undefined" ? sessionStorage : null;
-      prev = s ? normalizePromoCode(s.getItem(PENDING_PROMO_KEY) || "") : prev;
-      if (!arguments.length) return prev;
-      pendingPromoMem = val || "";
-      if (s) {
-        if (pendingPromoMem) s.setItem(PENDING_PROMO_KEY, pendingPromoMem);
-        else s.removeItem(PENDING_PROMO_KEY);
-      }
-    } catch {
-      if (arguments.length) pendingPromoMem = val || "";
-    }
-    if (arguments.length && pendingPromoMem !== prev) root.YL_PROMO_BANNER?.resetPending();
+    var prev =
+      normalizePromoCode(stGet("sessionStorage", PENDING_PROMO_KEY) || "") || pendingPromoMem;
+    if (!arguments.length) return prev;
+    pendingPromoMem = val || "";
+    stPut("sessionStorage", PENDING_PROMO_KEY, pendingPromoMem);
+    if (pendingPromoMem !== prev) root.YL_PROMO_BANNER?.resetPending();
     return pendingPromoMem;
   }
 
-  var promoCtx = () => {
-    return {
-      state,
-      siteConf,
-      subtotal,
-      promoGoodsSubtotal: () => cartTotals().goodsSubtotal,
-      tr,
-      save,
-      render,
-      showNotice,
-      announce,
-      track,
-      removePromo,
-      pendingPromo,
-      normalizePromoCode,
-      normalizeAppliedPromo,
-      checkPromoCode: (code, items, giftOpts) =>
-        checkPromoCode(
-          code,
-          items,
-          giftOpts !== undefined
-            ? giftOpts
-            : state.isGiftOrder && state.giftWrap && items === state.items && !shipsNothing(items)
-              ? { isGiftOrder: true, giftWrap: true }
-              : null
-        ),
-      applyPromoCode,
-      promoDiscountFor,
-      promoReasonClass,
-      isFatalPromoReason,
-      focusIsIn,
-      focusedFooterId,
-      restoreFooterFocus,
-      clearSig: () => {
-        promoCartSig = null;
-      }
-    };
-  };
   var runPromo = (fn, fb) =>
-    loadModule("promo-banner", "YL_PROMO_BANNER").then(
-      (pb) => fn(pb, promoCtx()),
+    Promise.all([
+      loadModule("promo-banner", "YL_PROMO_BANNER"),
+      getPromoMod() ? Promise.resolve(getPromoMod()) : loadPromo(),
+      getRewardsMod() ? Promise.resolve(getRewardsMod()) : loadRewards().catch(() => null)
+    ]).then(
+      ([pb]) => fn(pb, getPromoCtrl().bannerCtx()),
       () => (isFn(fb) ? fb() : fb)
     );
 
@@ -2991,13 +2261,8 @@
     refreshStock: refreshStock,
     buyNow: buyNow,
     buildBuyNowPayload: (item, opts) => getCheckoutMod()?.buildBuyNowPayload?.(item, opts) ?? null,
-    openEmbeddedCheckout: (clientSecret, fallbackUrl) => {
-      var mod = getCheckoutMod();
-      if (mod) return mod.openEmbeddedCheckout(checkoutCtx(), clientSecret, fallbackUrl);
-      return loadCheckout().then((co) =>
-        co.openEmbeddedCheckout(checkoutCtx(), clientSecret, fallbackUrl)
-      );
-    },
+    openEmbeddedCheckout: (clientSecret, fallbackUrl) =>
+      loadCoFlow().then((f) => f.openEmbeddedCheckout(clientSecret, fallbackUrl)),
     getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
