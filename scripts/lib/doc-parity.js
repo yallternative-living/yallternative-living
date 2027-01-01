@@ -10056,7 +10056,6 @@ function checkGuidesContractParity(root, { ok, fail }) {
  */
 function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const deployWorkflowPath = ".github/workflows/deploy.yml";
-  const deployStorefrontWorkflowPath = ".github/workflows/deploy-storefront.yml";
   const claimsWorkflowPath = ".github/workflows/claims-review.yml";
   const searchEnrichWorkflowPath = ".github/workflows/search-enrich.yml";
   const dailyHookWorkflowPath = ".github/workflows/daily-build-hook.yml";
@@ -10070,7 +10069,6 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const todoPath = "docs/TODO.md";
 
   const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
-  const deployStorefrontWorkflowSrc = readRel(root, deployStorefrontWorkflowPath, { fail });
   const claimsWorkflowSrc = readRel(root, claimsWorkflowPath, { fail });
   const searchEnrichWorkflowSrc = readRel(root, searchEnrichWorkflowPath, { fail });
   const dailyHookWorkflowSrc = readRel(root, dailyHookWorkflowPath, { fail });
@@ -10085,7 +10083,6 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
 
   if (
     deployWorkflowSrc === null ||
-    deployStorefrontWorkflowSrc === null ||
     claimsWorkflowSrc === null ||
     searchEnrichWorkflowSrc === null ||
     dailyHookWorkflowSrc === null ||
@@ -10217,35 +10214,18 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
-  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml -> deploy-storefront.yml
-  const searchEnrichSecrets = new Set(
-    [
-      ...searchEnrichWorkflowSrc.matchAll(
-        /secrets\.(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\b/g
-      )
-    ].map((m) => m[1])
+  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml -> deploy.yml
+  const searchEnrichDispatchesDeploy = searchEnrichWorkflowSrc.includes(
+    "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false"
   );
-  const searchEnrichCallsReusable = searchEnrichWorkflowSrc.includes(
-    "uses: ./.github/workflows/deploy-storefront.yml"
-  );
-  const searchEnrichActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(
-    deployStorefrontWorkflowSrc
-  );
-  const searchEnrichAction = searchEnrichActionMatch ? searchEnrichActionMatch[1] : "";
-  const searchEnrichHasBuild =
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --check-version") &&
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
-  if (
-    !searchEnrichSecrets.has("CLOUDFLARE_API_TOKEN") ||
-    !searchEnrichSecrets.has("CLOUDFLARE_ACCOUNT_ID") ||
-    !searchEnrichCallsReusable ||
-    !searchEnrichAction ||
-    !searchEnrichHasBuild
-  ) {
+  const searchEnrichAction = wranglerAction;
+  const deployHasBuildAndVerify =
+    deployWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
+    deployWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
+  if (!searchEnrichDispatchesDeploy || !searchEnrichAction || !deployHasBuildAndVerify) {
     fail(
       `Deploy and CI docs parity (${searchEnrichWorkflowPath})`,
-      `could not extract Cloudflare deploy contract (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ${deployStorefrontWorkflowPath}, scripts/deploy-site.js --check-version/--build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployStorefrontWorkflowPath}`
+      `could not extract Cloudflare deploy dispatch contract (gh workflow run deploy.yml --ref main, scripts/deploy-site.js --build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployWorkflowPath}`
     );
     extractionFailed = true;
   }

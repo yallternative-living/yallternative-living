@@ -54,11 +54,13 @@ run-name: >-
 #    All of it runs WITHOUT ambient git credentials (`persist-credentials: false`); the
 #    token is only handed to the fetch (unset before any merge) and to the push step,
 #    which also disables git hooks.
-# 7. After pushing to `main`, a downstream `deploy-storefront` job calls the
-#    reusable `.github/workflows/deploy-storefront.yml` workflow under the
-#    shared `deploy-production` lock, verifies `_version.txt` ancestry, builds
-#    `dist/`, deploys `yallternative-site` to Cloudflare Workers Static Assets,
-#    verifies live health, and notifies IndexNow.
+# 7. After pushing to `main`, the checkout-free `notify-downstream` job
+#    dispatches `.github/workflows/deploy.yml` via `workflow_dispatch`
+#    (`storefront_only=true`, `allow_same_sha=false`, `notify_indexnow=true`)
+#    so the storefront publish serializes under `deploy.yml`'s single
+#    `deploy-production` lock, reads Cloudflare secrets directly from
+#    `main-publish`, verifies `_version.txt` ancestry, builds `dist/`, deploys
+#    `yallternative-site`, verifies live health, and notifies IndexNow.
 # 8. Merged CMS branches are deleted (only if they still point at the commit that was
 #    checked -- a save made mid-run is kept) and their PRs closed, marking entries
 #    published in Sveltia. A rejected branch is not contained in main, so it and its PR
@@ -1034,19 +1036,6 @@ jobs:
           fi
           exit 1
 
-  deploy-storefront:
-    name: Deploy Storefront to Cloudflare Workers
-    needs: batch-and-publish
-    if: always() && needs.batch-and-publish.outputs.pushed == 'true'
-    uses: ./.github/workflows/deploy-storefront.yml
-    with:
-      target_ref: ${{ needs.batch-and-publish.outputs.published_head || 'main' }}
-      allow_same_sha: false
-      notify_indexnow: true
-    secrets:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-
   notify-downstream:
     name: Dispatch Downstream Workflows
     needs: batch-and-publish
@@ -1056,6 +1045,14 @@ jobs:
     permissions:
       actions: write
     steps:
+      - name: Dispatch Storefront Deploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=true
+
       - name: Dispatch Copy Claims Review
         if: needs.batch-and-publish.outputs.copy_changed == 'true'
         env:
