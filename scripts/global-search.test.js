@@ -1466,6 +1466,107 @@ it("clicking an inline .search-chip opens closed #global-search-modal with the c
   }
 });
 
+it("stockListeners skips search re-render for empty or unrelated ids and refreshes visible cards", () => {
+  const savedDoc = global.document;
+  const savedRefresh = global.window.YL_REFRESH_STOCK;
+  const clickListeners = [];
+  const modal = createMockElement("dialog");
+  modal.showModal = () => {
+    modal.setAttribute("open", "");
+  };
+  modal.close = () => {
+    modal.removeAttribute("open");
+  };
+  const visibleCard = createMockElement("div");
+  visibleCard.setAttribute("data-product-id", "backroad-soak");
+  modal.querySelector = () => null;
+  modal.querySelectorAll = (sel) =>
+    sel === ".search-item-action[data-product-id]" ? [visibleCard] : [];
+
+  const input = createMockElement("input");
+  input.value = "";
+  input.focus = () => {};
+  input.select = () => {};
+  const clearBtn = createMockElement("button");
+  const closeBtn = createMockElement("button");
+  const chipsSection = createMockElement("div");
+  const resultsList = createMockElement("div");
+  const resultCount = createMockElement("div");
+  let renderCount = 0;
+  let storedHtml = "";
+  Object.defineProperty(resultsList, "innerHTML", {
+    get() {
+      return storedHtml;
+    },
+    set(val) {
+      storedHtml = val;
+      if (val) renderCount++;
+    }
+  });
+  const byIdMap = {
+    "global-search-modal": modal,
+    globalSearchInput: input,
+    globalSearchClearBtn: clearBtn,
+    globalSearchCloseBtn: closeBtn,
+    globalSearchChipsSection: chipsSection,
+    globalSearchResultsList: resultsList,
+    globalSearchResultCount: resultCount
+  };
+  try {
+    global.window.YL_REFRESH_STOCK = () => {};
+    global.document = {
+      documentElement: createMockElement("html"),
+      body: createMockElement("body"),
+      activeElement: null,
+      getElementById: (id) => byIdMap[id] || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => createMockElement(tag),
+      addEventListener: (ev, fn) => {
+        if (ev === "click") clickListeners.push(fn);
+      }
+    };
+
+    mainJs.initGlobalSearchModal();
+
+    const chip = createMockElement("button");
+    chip.setAttribute("data-search-query", "soak");
+    clickListeners[clickListeners.length - 1]({
+      target: {
+        closest: (sel) => (sel === ".search-chip" ? chip : null)
+      },
+      preventDefault: () => {}
+    });
+
+    const rendersAfterOpen = renderCount;
+    assert.ok(rendersAfterOpen >= 1, "initial search must render results");
+
+    mainJs.tellStockChanged([]);
+    assert.strictEqual(
+      renderCount,
+      rendersAfterOpen,
+      "empty stock update must not re-render search results"
+    );
+
+    mainJs.tellStockChanged(["unrelated-product-id"]);
+    assert.strictEqual(
+      renderCount,
+      rendersAfterOpen,
+      "unrelated stock update must not re-render search results"
+    );
+
+    mainJs.tellStockChanged(["backroad-soak"]);
+    assert.strictEqual(
+      renderCount,
+      rendersAfterOpen + 1,
+      "stock update for a visible search card must re-render search results"
+    );
+  } finally {
+    global.document = savedDoc;
+    global.window.YL_REFRESH_STOCK = savedRefresh;
+  }
+});
+
 (async () => {
   async function itAsync(name, fn) {
     try {

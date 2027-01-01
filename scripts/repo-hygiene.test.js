@@ -617,12 +617,52 @@ console.log("\n3. .github/ workflow and action pins & routing");
     !/npm ci|npm install/.test(docHygieneBlock),
     "doc-hygiene job runs without npm ci / npm install"
   );
+  const changesBlock = testYml.split(/\n {2}changes:/)[1].split(/\n {2}doc-hygiene:/)[0];
   assert(
-    /\n {2}qa:\n\s+needs: \[changes\]\n\s+if: github\.ref == 'refs\/heads\/main' \|\| needs\.changes\.outputs\.code == 'true'/.test(
+    /^\s+if:\s*github\.event_name == 'pull_request'\s*$/m.test(changesBlock),
+    "changes job is gated to pull_request events so main pushes skip it"
+  );
+  const coreFilterBlock = changesBlock.split(/\n\s+core:\n/)[1] || "";
+  assert(
+    /^\s+-\s*['"]?\.nvmrc['"]?\s*$/m.test(coreFilterBlock),
+    "test.yml core path filter includes .nvmrc"
+  );
+  assert(
+    /\n {2}qa:\n\s+needs: \[changes\]\n\s+if: \$\{\{ !cancelled\(\) && \(github\.ref == 'refs\/heads\/main' \|\| \(needs\.changes\.result == 'success' && needs\.changes\.outputs\.code == 'true'\)\) \}\}/.test(
       testYml
     ),
-    "qa job is gated on main pushes or non-doc changes"
+    "qa job is gated on main pushes or non-doc changes with !cancelled()"
   );
+  assert(
+    /\n {2}integration:\n\s+needs: \[changes\]\n\s+if: \$\{\{ !cancelled\(\) && \(github\.ref == 'refs\/heads\/main' \|\| \(needs\.changes\.result == 'success' && needs\.changes\.outputs\.core == 'true'\)\) \}\}/.test(
+      testYml
+    ),
+    "integration job is gated on main pushes or core changes with !cancelled()"
+  );
+  assert(
+    /\n {2}cross-browser:\n\s+needs: \[changes\]\n\s+if: \$\{\{ !cancelled\(\) && \(github\.ref == 'refs\/heads\/main' \|\| \(needs\.changes\.result == 'success' && needs\.changes\.outputs\.core == 'true'\)\) \}\}/.test(
+      testYml
+    ),
+    "cross-browser job is gated on main pushes or core changes with !cancelled()"
+  );
+  const browserBlock = testYml.split(/\n {2}browser:/)[1] || "";
+  assert(
+    browserBlock.includes("want_changes=success") && browserBlock.includes("want_changes=skipped"),
+    "browser aggregator requires changes=success on pull_request and changes=skipped on main push"
+  );
+  const workflowFiles = fs
+    .readdirSync(path.join(ROOT, ".github/workflows"))
+    .filter((f) => f.endsWith(".yml"))
+    .sort();
+  assert(workflowFiles.length > 0, "discovered .github/workflows/*.yml files for runner pin check");
+  workflowFiles.forEach((file) => {
+    const wf = fs.readFileSync(path.join(ROOT, ".github/workflows", file), "utf8");
+    const hasUnpinnedRunner = /^\s*runs-on:\s*ubuntu-latest\b/m.test(wf);
+    assert(
+      !hasUnpinnedRunner,
+      `.github/workflows/${file} does not declare unpinned runs-on: ubuntu-latest`
+    );
+  });
   assert(
     /\nconcurrency:\n\s+group: qa-\$\{\{ github\.ref \}\}\n\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/.test(
       testYml
@@ -723,7 +763,6 @@ console.log("\n3. .github/ workflow and action pins & routing");
   const nodeWorkflows = [
     ".github/workflows/test.yml",
     ".github/workflows/deploy.yml",
-    ".github/workflows/deploy-storefront.yml",
     ".github/workflows/cms-publish.yml",
     ".github/workflows/claims-review.yml",
     ".github/workflows/ruleset-drift.yml",
@@ -815,9 +854,16 @@ console.log("\n3. .github/ workflow and action pins & routing");
   );
   assert(
     deployYml.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1") &&
-      deployYml.includes("fetch-depth: 0") &&
+      deployYml.includes("fetch-depth: 1") &&
+      !deployYml.includes("fetch-depth: 0") &&
       deployYml.includes("persist-credentials: false"),
-    "deploy.yml pins actions/checkout with fetch-depth: 0 and persist-credentials: false"
+    "deploy.yml pins actions/checkout with fetch-depth: 1 (never fetch-depth: 0) and persist-credentials: false"
+  );
+  assert(
+    deployYml.includes("--filter=blob:none") &&
+      deployYml.includes("--unshallow") &&
+      deployYml.includes("git merge-base --is-ancestor"),
+    "deploy.yml keeps blobless --unshallow main fetch and git merge-base --is-ancestor checks"
   );
   assert(
     deployYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA} # v7.2.0`) &&
@@ -848,62 +894,33 @@ console.log("\n3. .github/ workflow and action pins & routing");
     "deploy.yml uses pinned wrangler-action and deploy-site.js --migrate-d1-only / --build-only / --verify-only"
   );
 
-  // Verify deploy-storefront.yml is a reusable workflow_call workflow in main-publish
-  // that serializes under deploy-production, checks live _version.txt ancestry, builds
-  // dist/, deploys via pinned cloudflare/wrangler-action, and verifies live production.
-  const deployStorefrontYml = fs.readFileSync(
-    path.join(ROOT, ".github/workflows/deploy-storefront.yml"),
-    "utf8"
+  // Verify deploy-storefront.yml is retired and deploy.yml supports storefront-only
+  // workflow_dispatch inputs, _version.txt ancestry checks, and IndexNow gating.
+  assert(
+    !fs.existsSync(path.join(ROOT, ".github/workflows/deploy-storefront.yml")),
+    "deploy-storefront.yml is retired (deploy.yml is the sole production deploy workflow)"
   );
   assert(
-    /^\s*workflow_call:\s*$/m.test(deployStorefrontYml) &&
-      /^\s*target_ref:\s*$/m.test(deployStorefrontYml) &&
-      /^\s*allow_same_sha:\s*$/m.test(deployStorefrontYml) &&
-      /^\s*notify_indexnow:\s*$/m.test(deployStorefrontYml) &&
-      /^\s*CLOUDFLARE_API_TOKEN:\s*$/m.test(deployStorefrontYml) &&
-      /^\s*CLOUDFLARE_ACCOUNT_ID:\s*$/m.test(deployStorefrontYml),
-    "deploy-storefront.yml declares workflow_call inputs (target_ref, allow_same_sha, notify_indexnow) and explicit Cloudflare secrets"
+    /^\s*storefront_only:\s*$/m.test(deployYml) &&
+      /^\s*allow_same_sha:\s*$/m.test(deployYml) &&
+      /^\s*notify_indexnow:\s*$/m.test(deployYml),
+    "deploy.yml declares workflow_dispatch inputs storefront_only, allow_same_sha, and notify_indexnow"
   );
   assert(
-    /^permissions:\n {2}contents: read\s*$/m.test(deployStorefrontYml) &&
-      !/:\s*write\b/.test(deployStorefrontYml),
-    "deploy-storefront.yml declares read-only permissions (contents: read only)"
+    deployYml.includes("STOREFRONT_ONLY: ${{ inputs.storefront_only == true }}") &&
+      deployYml.includes("ALLOW_SAME_SHA: ${{ inputs.allow_same_sha == true }}") &&
+      deployYml.includes('[ "$STOREFRONT_ONLY" != "true" ]') &&
+      deployYml.includes('git merge-base --is-ancestor "$HEAD_SHA" "$LIVE_SHA"'),
+    "deploy.yml Detect Deploy Targets skips workers/ and cms-auth/ when storefront_only=true and enforces _version.txt ancestry on workflow_dispatch"
   );
   assert(
-    /^\s*environment:\s*main-publish\s*$/m.test(deployStorefrontYml) &&
-      /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(deployStorefrontYml),
-    "deploy-storefront.yml runs on ubuntu-24.04 in the main-publish environment"
-  );
-  assert(
-    /\n {4}concurrency:\n {6}group:\s*deploy-production\n {6}cancel-in-progress:\s*false\b/.test(
-      deployStorefrontYml
-    ),
-    "deploy-storefront.yml configures job-level concurrency group deploy-production with cancel-in-progress: false"
-  );
-  assert(
-    deployStorefrontYml.includes(
-      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
-    ) &&
-      deployStorefrontYml.includes("fetch-depth: 0") &&
-      deployStorefrontYml.includes("persist-credentials: false") &&
-      deployStorefrontYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA} # v7.2.0`) &&
-      /^\s*cache:\s*["']?npm["']?\s*$/m.test(deployStorefrontYml),
-    "deploy-storefront.yml pins actions/checkout (fetch-depth: 0, persist-credentials: false) and actions/setup-node (cache: npm)"
-  );
-  assert(
-    deployStorefrontYml.includes("node scripts/deploy-site.js --check-version") &&
-      deployStorefrontYml.includes("--allow-same-sha") &&
-      deployStorefrontYml.includes("node scripts/deploy-site.js --build-only") &&
-      deployStorefrontYml.includes(
-        "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
-      ) &&
-      deployStorefrontYml.includes("node scripts/deploy-site.js --verify-only"),
-    "deploy-storefront.yml runs --check-version, --build-only, pinned wrangler-action (4.177.0), and --verify-only"
+    deployYml.includes("inputs.notify_indexnow != false"),
+    "deploy.yml gates Notify IndexNow on inputs.notify_indexnow != false"
   );
 
   // Verify daily-build-hook.yml splits rollover detection from storefront deployment,
-  // preserves event-rollover-deploy job concurrency, and delegates deploys to
-  // deploy-storefront.yml with allow_same_sha: true.
+  // preserves event-rollover-deploy job concurrency, and dispatches deploy.yml via
+  // workflow_dispatch with storefront_only=true, allow_same_sha=true, notify_indexnow=false.
   const dailyBuildHookYml = fs.readFileSync(
     path.join(ROOT, ".github/workflows/daily-build-hook.yml"),
     "utf8"
@@ -923,10 +940,13 @@ console.log("\n3. .github/ workflow and action pins & routing");
     'daily-build-hook.yml configures actions/setup-node with cache: "npm"'
   );
   assert(
-    dailyBuildHookYml.includes("uses: ./.github/workflows/deploy-storefront.yml") &&
-      /^\s*allow_same_sha:\s*true\s*$/m.test(dailyBuildHookYml) &&
-      !dailyBuildHookYml.includes("cloudflare/wrangler-action"),
-    "daily-build-hook.yml delegates storefront deploys to deploy-storefront.yml with allow_same_sha: true and no inline wrangler-action"
+    dailyBuildHookYml.includes(
+      "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=true -f notify_indexnow=false"
+    ) &&
+      !dailyBuildHookYml.includes("deploy-storefront.yml") &&
+      !dailyBuildHookYml.includes("cloudflare/wrangler-action") &&
+      !/secrets\.CLOUDFLARE_/.test(dailyBuildHookYml),
+    "daily-build-hook.yml dispatches deploy.yml via workflow_dispatch with allow_same_sha=true, zero Cloudflare secret mappings, and no inline wrangler-action"
   );
 
   // Verify cms-publish.yml and search-enrich.yml mint short-lived GitHub App tokens
@@ -987,20 +1007,59 @@ console.log("\n3. .github/ workflow and action pins & routing");
     "search-enrich.yml keeps search-enrich-main (queue: max) concurrency on the enrich job"
   );
 
-  // Verify cms-publish.yml, search-enrich.yml, and daily-build-hook.yml all delegate
-  // storefront deployment to the reusable deploy-storefront.yml workflow with explicit
-  // secrets and zero duplicate inline cloudflare/wrangler-action steps.
+  // Verify cms-publish.yml, search-enrich.yml, and daily-build-hook.yml all route
+  // storefront deployment to deploy.yml via checkout-free workflow_dispatch jobs with
+  // isolated actions: write permissions, zero Cloudflare secret mappings, and zero
+  // inline cloudflare/wrangler-action steps.
   [
-    { name: "cms-publish.yml", content: cmsPublishYml },
-    { name: "search-enrich.yml", content: searchEnrichYml },
-    { name: "daily-build-hook.yml", content: dailyBuildHookYml }
-  ].forEach(({ name, content }) => {
+    {
+      name: "cms-publish.yml",
+      content: cmsPublishYml,
+      dispatchJobId: "notify-downstream",
+      nonDispatchJobId: "batch-and-publish",
+      expectedCmd:
+        "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=true"
+    },
+    {
+      name: "search-enrich.yml",
+      content: searchEnrichYml,
+      dispatchJobId: "dispatch-deploy",
+      nonDispatchJobId: "enrich",
+      expectedCmd:
+        "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false"
+    },
+    {
+      name: "daily-build-hook.yml",
+      content: dailyBuildHookYml,
+      dispatchJobId: "dispatch-deploy",
+      nonDispatchJobId: "check-rollover",
+      expectedCmd:
+        "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=true -f notify_indexnow=false"
+    }
+  ].forEach(({ name, content, dispatchJobId, nonDispatchJobId, expectedCmd }) => {
+    const parsed = yaml.load(content);
+    const dispatchJob = parsed && parsed.jobs && parsed.jobs[dispatchJobId];
+    const nonDispatchJob = parsed && parsed.jobs && parsed.jobs[nonDispatchJobId];
+    const dispatchPermKeys =
+      dispatchJob && dispatchJob.permissions ? Object.keys(dispatchJob.permissions) : [];
     assert(
-      content.includes("uses: ./.github/workflows/deploy-storefront.yml") &&
+      !content.includes("uses: ./.github/workflows/deploy-storefront.yml") &&
         !content.includes("cloudflare/wrangler-action") &&
-        /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/.test(content) &&
-        /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/.test(content),
-      `${name} delegates storefront deploys to ./.github/workflows/deploy-storefront.yml with explicit Cloudflare secrets and zero inline wrangler-action`
+        !/secrets\.CLOUDFLARE_/.test(content) &&
+        content.includes(expectedCmd),
+      `${name} routes storefront deploys to deploy.yml via workflow_dispatch with zero Cloudflare secret mappings and zero inline wrangler-action`
+    );
+    assert(
+      dispatchJob &&
+        dispatchPermKeys.length === 1 &&
+        dispatchPermKeys[0] === "actions" &&
+        dispatchJob.permissions.actions === "write" &&
+        Array.isArray(dispatchJob.steps) &&
+        !dispatchJob.steps.some(
+          (s) => s && typeof s.uses === "string" && s.uses.includes("checkout")
+        ) &&
+        !(nonDispatchJob && nonDispatchJob.permissions && nonDispatchJob.permissions.actions),
+      `${name} isolates permissions: actions: write to checkout-free ${dispatchJobId} job (not ${nonDispatchJobId})`
     );
   });
 
@@ -1023,16 +1082,11 @@ console.log("\n3. .github/ workflow and action pins & routing");
   });
 
   // Verify Cloudflare deploy secrets are scoped directly to cloudflare/wrangler-action
-  // steps and never exported to $GITHUB_ENV in deploy.yml and deploy-storefront.yml.
+  // steps and never exported to $GITHUB_ENV in deploy.yml.
   [
     {
       name: "deploy.yml",
       content: deployYml,
-      deployStep: "Deploy Storefront to Cloudflare Workers"
-    },
-    {
-      name: "deploy-storefront.yml",
-      content: deployStorefrontYml,
       deployStep: "Deploy Storefront to Cloudflare Workers"
     }
   ].forEach(({ name, content, deployStep }) => {
@@ -1156,7 +1210,7 @@ git init -q --bare -b main "${bareProbeDir}"
 console.log("\n5. Cross-file Wrangler version parity");
 
 const STRICT_SEMVER_RE = /^\d+\.\d+\.\d+$/;
-const EXPECTED_WRANGLER_WORKFLOWS = ["deploy-storefront.yml", "deploy.yml"];
+const EXPECTED_WRANGLER_WORKFLOWS = ["deploy.yml"];
 
 /**
  * Verifies exact Wrangler version parity across `expectedVersion` (sourced from
@@ -1175,7 +1229,7 @@ const EXPECTED_WRANGLER_WORKFLOWS = ["deploy-storefront.yml", "deploy.yml"];
  */
 function checkWranglerVersionParity(root, expectedVersion, options) {
   const opts = options || {};
-  const minWorkflowSteps = typeof opts.minWorkflowSteps === "number" ? opts.minWorkflowSteps : 4;
+  const minWorkflowSteps = typeof opts.minWorkflowSteps === "number" ? opts.minWorkflowSteps : 3;
   const requiredWorkflows = Array.isArray(opts.requiredWorkflows) ? opts.requiredWorkflows : [];
   const errors = [];
   const checkedSteps = [];
@@ -1320,7 +1374,7 @@ function bumpPatchSemver(version) {
   );
 
   const liveResult = checkWranglerVersionParity(ROOT, WRANGLER_VERSION, {
-    minWorkflowSteps: 4,
+    minWorkflowSteps: 3,
     requiredWorkflows: EXPECTED_WRANGLER_WORKFLOWS
   });
   assert(
@@ -1329,12 +1383,12 @@ function bumpPatchSemver(version) {
     liveResult.errors.join("; ")
   );
   assert(
-    liveResult.checkedSteps.length >= 4,
-    `workflow scan found at least 4 cloudflare/wrangler-action steps (found ${liveResult.checkedSteps.length})`
+    liveResult.checkedSteps.length >= 3,
+    `workflow scan found at least 3 cloudflare/wrangler-action steps (found ${liveResult.checkedSteps.length})`
   );
   assert(
     EXPECTED_WRANGLER_WORKFLOWS.every((f) => liveResult.workflowFiles.includes(f)),
-    `workflow scan covers both deploy workflows (${EXPECTED_WRANGLER_WORKFLOWS.join(", ")})`,
+    `workflow scan covers deploy workflow (${EXPECTED_WRANGLER_WORKFLOWS.join(", ")})`,
     `found: ${liveResult.workflowFiles.join(", ")}`
   );
 
@@ -1357,15 +1411,15 @@ function bumpPatchSemver(version) {
   // Negative unit test 2: drifting WRANGLER_VERSION (site #1: scripts/deploy-site.js) reports package.json + all 4 workflow steps
   const bumpedVersion = bumpPatchSemver(WRANGLER_VERSION);
   const bumpedRes = checkWranglerVersionParity(ROOT, bumpedVersion, {
-    minWorkflowSteps: 4,
+    minWorkflowSteps: 3,
     requiredWorkflows: EXPECTED_WRANGLER_WORKFLOWS
   });
   assert(
     !bumpedRes.ok &&
       bumpedRes.errors.some((e) => e.includes("package.json") && e.includes("preview:cf")) &&
       EXPECTED_WRANGLER_WORKFLOWS.every((f) => bumpedRes.errors.some((e) => e.includes(f))) &&
-      bumpedRes.errors.length === 5,
-    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 4 workflow steps",
+      bumpedRes.errors.length === 4,
+    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 3 workflow steps",
     `got ${bumpedRes.errors.length} error(s): ${bumpedRes.errors.join("; ")}`
   );
 
@@ -1493,10 +1547,10 @@ function bumpPatchSemver(version) {
           ""
         ].join("\n")
       );
-      const res = checkWranglerVersionParity(dir, WRANGLER_VERSION, { minWorkflowSteps: 4 });
+      const res = checkWranglerVersionParity(dir, WRANGLER_VERSION, { minWorkflowSteps: 3 });
       assert(
-        !res.ok && res.errors.some((e) => e.includes("at least 4")),
-        "parity helper fails when fewer than 4 cloudflare/wrangler-action steps are discovered",
+        !res.ok && res.errors.some((e) => e.includes("at least 3")),
+        "parity helper fails when fewer than 3 cloudflare/wrangler-action steps are discovered",
         res.errors.join("; ")
       );
     } finally {

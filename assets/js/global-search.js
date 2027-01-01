@@ -1069,9 +1069,19 @@
       var currentItems = [];
       var lastSuccessfulSearch = null;
 
-      stockListeners.push(function () {
+      stockListeners.push(function (ids) {
+        if (!Array.isArray(ids) || !ids.length) return;
         if (modal.hasAttribute("open") && input && input.value.trim() && selectedIndex === -1) {
-          if (!modal.querySelector(".search-item-action.is-expanded")) triggerSearch(input.value);
+          if (modal.querySelector(".search-item-action.is-expanded")) return;
+          var cards = modal.querySelectorAll(".search-item-action[data-product-id]");
+          var affectsVisible = false;
+          for (var i = 0; i < cards.length; i++) {
+            if (ids.indexOf(cards[i].getAttribute("data-product-id")) !== -1) {
+              affectsVisible = true;
+              break;
+            }
+          }
+          if (affectsVisible) triggerSearch(input.value);
         }
       });
 
