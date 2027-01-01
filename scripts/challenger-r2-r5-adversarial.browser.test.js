@@ -14,7 +14,11 @@ const PRODUCT_COUNT = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
 ).products.length;
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
-const { startStaticServer } = require("./serve.js");
+const {
+  startFixtureStaticServer,
+  formatCatalogPrice,
+  selectRitualProduct
+} = require("./lib/fixture-static-server.js");
 const {
   applyPuppeteerMobileViewport,
   measureHorizontalOverflow,
@@ -23,8 +27,8 @@ const {
 
 const ROOT = path.resolve(__dirname, "..");
 
-let server;
-let serverPort;
+let fixtureServer;
+let fixtureCatalog;
 let BASE;
 let browser;
 let passedCount = 0;
@@ -112,7 +116,7 @@ async function waitForDrawerClosed(page) {
 }
 
 function startServer() {
-  return startStaticServer({
+  return startFixtureStaticServer({
     root: ROOT,
     // A PDP redirects to the shop grid on load; neutralise it so the PDP
     // DOM and its interactions can be driven directly.
@@ -123,18 +127,15 @@ function startServer() {
             .replace(/window\.location\.replace\(.*?\);/g, "/* redirect neutralized for test */;")
         : body
   }).then((s) => {
-    server = s;
-    serverPort = server.address().port;
-    BASE = `http://127.0.0.1:${serverPort}`;
+    fixtureServer = s;
+    fixtureCatalog = s.catalog;
+    BASE = s.baseUrl;
     console.log(`Test server running at ${BASE}`);
   });
 }
 
 function stopServer() {
-  return new Promise((resolve) => {
-    if (server) server.close(resolve);
-    else resolve();
-  });
+  return fixtureServer ? fixtureServer.close() : Promise.resolve();
 }
 
 // -----------------------------------------------------------------------------
@@ -309,32 +310,60 @@ async function testRitualInteractivity() {
 
   page.on("pageerror", (err) => console.error("  [Page Error]", err.message));
 
-  // Test on sleep-salve PDP (pairsWith: lavender-soak $10.00, shea-butter $18.00, sleep-salve $19.99)
-  // Total = 19.99 + 10.00 + 18.00 = $47.99 >= 40 (Free shipping unlocked!)
-  const navResp = await page.goto(`${BASE}/products/sleep-salve.html`, {
+  const freeShipThreshold = 40;
+  const freeGiftThreshold = 60;
+  const freeShipLabel = formatCatalogPrice(freeShipThreshold);
+  const freeGiftLabel = formatCatalogPrice(freeGiftThreshold);
+  const ritualThreshold = selectRitualProduct(fixtureCatalog, {
+    minBuyablePairs: 2,
+    minTotal: freeShipThreshold,
+    requireUncheckLastDropsBelow: freeShipThreshold
+  });
+  const ritualStress = selectRitualProduct(fixtureCatalog, {
+    minBuyablePairs: 2,
+    excludeIds: [ritualThreshold.product.id]
+  });
+  const expectedCount3 = 1 + ritualThreshold.pairs.length;
+  const total3 = ritualThreshold.total;
+  const price3 = formatCatalogPrice(total3);
+  const total2 =
+    Math.round(ritualThreshold.defaultPrices.slice(0, -1).reduce((acc, n) => acc + n, 0) * 100) /
+    100;
+  const price2 = formatCatalogPrice(total2);
+  const total1 = ritualThreshold.defaultPrices[0];
+  const price1 = formatCatalogPrice(total1);
+  const distanceToFreeShip = Math.round((freeShipThreshold - total2) * 100) / 100;
+  const distanceLabel = formatCatalogPrice(distanceToFreeShip);
+  const stressItemCount = 1 + ritualStress.pairs.length;
+  const stressTotalQty = stressItemCount * 5;
+
+  const navResp = await page.goto(`${BASE}${ritualThreshold.route}`, {
     waitUntil: "networkidle0"
   });
-  assert(navResp.status() === 200, `sleep-salve.html loaded successfully (HTTP 200)`);
+  assert(navResp.status() === 200, `${ritualThreshold.route} loaded successfully (HTTP 200)`);
 
   const ritualSectionExists = await page.$("#pdpRitualSection");
-  assert(Boolean(ritualSectionExists), "sleep-salve renders #pdpRitualSection");
+  assert(Boolean(ritualSectionExists), `${ritualThreshold.product.id} renders #pdpRitualSection`);
 
-  // Verify initial 3-item state
+  // Verify initial multi-item state
   const checkboxes = await page.$$("#pdpRitualSection .pdp-ritual-checkbox");
   assert(
-    checkboxes.length === 3,
-    `sleep-salve ritual section renders 3 checkboxes (got ${checkboxes.length})`
+    checkboxes.length === expectedCount3,
+    `${ritualThreshold.product.id} ritual section renders ${expectedCount3} checkboxes (got ${checkboxes.length})`
   );
 
   const initialTotal = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
-  assert(initialTotal === "$48", `Initial 3-item ritual total is $47.99 (got ${initialTotal})`);
+  assert(
+    initialTotal === price3,
+    `Initial ${expectedCount3}-item ritual total is ${price3} (got ${initialTotal})`
+  );
 
   const initialBtnText = await page.$eval("#pdpRitualAddBtn", (el) => el.textContent.trim());
   assert(
     initialBtnText.includes("Add All to Cart"),
     `Initial button text is 'Add All to Cart' (got '${initialBtnText}')`
   );
-  assert(initialBtnText.includes("$48"), `Initial button displays price '$47.99'`);
+  assert(initialBtnText.includes(price3), `Initial button displays price '${price3}'`);
 
   const initialBadgeHidden = await page.$eval(
     "#pdpRitualShippingBadge",
@@ -342,7 +371,7 @@ async function testRitualInteractivity() {
   );
   assert(
     initialBadgeHidden === false,
-    `Free shipping badge is visible when bundle total ($47.99) >= $40`
+    `Free shipping badge is visible when bundle total (${price3}) >= ${freeShipLabel}`
   );
 
   // Verify 'This item' checkbox is disabled (cannot be unchecked alone)
@@ -355,8 +384,7 @@ async function testRitualInteractivity() {
     "'This item' primary checkbox is disabled to guarantee anchor product"
   );
 
-  // Step 1: Uncheck pairing 2 (shea-butter $18.00)
-  // Remaining: sleep-salve ($19.99) + lavender-soak ($10.00) = $29.99 (< $40)
+  // Step 1: Uncheck pairing 2 so remaining subtotal drops below free shipping threshold
   await checkboxes[2].click();
   await new Promise((r) => setTimeout(r, 100));
 
@@ -364,8 +392,8 @@ async function testRitualInteractivity() {
     el.textContent.trim()
   );
   assert(
-    totalAfter1Uncheck === "$30",
-    `Recalculated total for 2 items is $29.99 (got ${totalAfter1Uncheck})`
+    totalAfter1Uncheck === price2,
+    `Recalculated total for 2 items is ${price2} (got ${totalAfter1Uncheck})`
   );
 
   const btnText2Items = await page.$eval("#pdpRitualAddBtn", (el) => el.textContent.trim());
@@ -373,13 +401,16 @@ async function testRitualInteractivity() {
     btnText2Items.includes("Add Selected (2) to Cart"),
     `Button text updated to 'Add Selected (2) to Cart' (got '${btnText2Items}')`
   );
-  assert(btnText2Items.includes("$30"), `Button displays updated price '$29.99'`);
+  assert(btnText2Items.includes(price2), `Button displays updated price '${price2}'`);
 
   const badge2Items = await page.$eval(
     "#pdpRitualShippingBadge",
     (el) => el.hidden || el.hasAttribute("hidden")
   );
-  assert(badge2Items === true, `Free shipping badge is hidden when 2-item total ($29.99) < $40`);
+  assert(
+    badge2Items === true,
+    `Free shipping badge is hidden when 2-item total (${price2}) < ${freeShipLabel}`
+  );
 
   // Verify label is-checked class removed from unchecked item
   const item3Checked = await page.evaluate(() => {
@@ -388,8 +419,7 @@ async function testRitualInteractivity() {
   });
   assert(item3Checked === false, "Unchecked ritual item had .is-checked class removed");
 
-  // Step 2: Uncheck pairing 1 (lavender-soak $10.00)
-  // Remaining: sleep-salve ($19.99) < 40
+  // Step 2: Uncheck pairing 1 so only the anchor item remains
   await checkboxes[1].click();
   await new Promise((r) => setTimeout(r, 100));
 
@@ -397,8 +427,8 @@ async function testRitualInteractivity() {
     el.textContent.trim()
   );
   assert(
-    totalAfter2Uncheck === "$20",
-    `Recalculated total for 1 item is $19.99 (got ${totalAfter2Uncheck})`
+    totalAfter2Uncheck === price1,
+    `Recalculated total for 1 item is ${price1} (got ${totalAfter2Uncheck})`
   );
 
   const btnText1Item = await page.$eval("#pdpRitualAddBtn", (el) => el.textContent.trim());
@@ -406,7 +436,7 @@ async function testRitualInteractivity() {
     btnText1Item.includes("Add Item to Cart"),
     `Button text updated to 'Add Item to Cart' (got '${btnText1Item}')`
   );
-  assert(btnText1Item.includes("$20"), `Button displays updated price '$19.99'`);
+  assert(btnText1Item.includes(price1), `Button displays updated price '${price1}'`);
 
   const badge1Item = await page.$eval(
     "#pdpRitualShippingBadge",
@@ -414,7 +444,7 @@ async function testRitualInteractivity() {
   );
   assert(
     badge1Item === true,
-    `Free shipping badge remains hidden when 1-item total ($19.99) < $40`
+    `Free shipping badge remains hidden when 1-item total (${price1}) < ${freeShipLabel}`
   );
 
   // Step 3: Re-check pairing 1 & 2
@@ -424,14 +454,20 @@ async function testRitualInteractivity() {
   await new Promise((r) => setTimeout(r, 100));
 
   const restoredTotal = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
-  assert(restoredTotal === "$48", `Restored 3-item total is $47.99 (got ${restoredTotal})`);
+  assert(
+    restoredTotal === price3,
+    `Restored ${expectedCount3}-item total is ${price3} (got ${restoredTotal})`
+  );
   const restoredBtn = await page.$eval("#pdpRitualAddBtn", (el) => el.textContent.trim());
   assert(restoredBtn.includes("Add All to Cart"), `Restored button text is 'Add All to Cart'`);
   const restoredBadge = await page.$eval(
     "#pdpRitualShippingBadge",
     (el) => el.hidden || el.hasAttribute("hidden")
   );
-  assert(restoredBadge === false, `Restored free shipping badge is visible ($47.99 >= $40)`);
+  assert(
+    restoredBadge === false,
+    `Restored free shipping badge is visible (${price3} >= ${freeShipLabel})`
+  );
 
   // ---------------------------------------------------------------------------
   // VECTOR 3: CART ENGINE SYNCHRONIZATION & MILESTONE TRIGGERS
@@ -473,16 +509,19 @@ async function testRitualInteractivity() {
   });
 
   assert(
-    cartState.items.length === 3,
-    `Cart has exactly 3 items added (got ${cartState.items.length})`
+    cartState.items.length === expectedCount3,
+    `Cart has exactly ${expectedCount3} items added (got ${cartState.items.length})`
   );
-  assert(cartState.count === 3, `Cart total count is 3 (got ${cartState.count})`);
   assert(
-    Math.abs(cartState.subtotal - 48) < 0.01,
-    `Cart subtotal matches $47.99 (got $${cartState.subtotal})`
+    cartState.count === expectedCount3,
+    `Cart total count is ${expectedCount3} (got ${cartState.count})`
+  );
+  assert(
+    Math.abs(cartState.subtotal - total3) < 0.01,
+    `Cart subtotal matches ${price3} (got ${formatCatalogPrice(cartState.subtotal)})`
   );
 
-  // Check Milestone 1 ($40 Free shipping) is unlocked, Milestone 2 ($60 Free gift) not yet unlocked
+  // Check Milestone 1 (Free shipping) is unlocked, Milestone 2 (Free gift) not yet unlocked
   const pinStates = await page.evaluate(() => {
     const pins = document.querySelectorAll("#yl-cart-drawer .yl-cart-milestone-pin");
     return Array.from(pins).map((p) => p.classList.contains("is-reached"));
@@ -494,11 +533,11 @@ async function testRitualInteractivity() {
   );
   assert(
     pinStates[0] === true,
-    "Milestone 1 ($40 Free Shipping) pin is marked reached in cart drawer ($47.99 >= $40)"
+    `Milestone 1 (${freeShipLabel} Free Shipping) pin is marked reached in cart drawer (${price3} >= ${freeShipLabel})`
   );
   assert(
     pinStates[1] === false,
-    "Milestone 2 ($60 Free Salve) pin is not reached in cart drawer ($47.99 < $60)"
+    `Milestone 2 (${freeGiftLabel} Free Salve) pin is not reached in cart drawer (${price3} < ${freeGiftLabel})`
   );
 
   // Close drawer -- once it has finished opening, and only move on once it
@@ -535,21 +574,24 @@ async function testRitualInteractivity() {
     `Cart has 2 items after Add Selected (got ${cartState2.items.length})`
   );
   assert(
-    Math.abs(cartState2.subtotal - 30) < 0.01,
-    `Cart subtotal matches $29.99 (got $${cartState2.subtotal})`
+    Math.abs(cartState2.subtotal - total2) < 0.01,
+    `Cart subtotal matches ${price2} (got ${formatCatalogPrice(cartState2.subtotal)})`
   );
 
-  // Milestone 1 ($40) is NOT reached
+  // Milestone 1 is NOT reached
   const pinStates2 = await page.evaluate(() => {
     const pins = document.querySelectorAll("#yl-cart-drawer .yl-cart-milestone-pin");
     return Array.from(pins).map((p) => p.classList.contains("is-reached"));
   });
-  assert(pinStates2[0] === false, "Milestone 1 is not reached with $29.99 subtotal (< $40)");
+  assert(
+    pinStates2[0] === false,
+    `Milestone 1 is not reached with ${price2} subtotal (< ${freeShipLabel})`
+  );
 
   const countdownMsg = await page.$eval(".yl-cart-milestones-msg", (el) => el.textContent.trim());
   assert(
-    countdownMsg.includes("Add $10 "),
-    `Milestone countdown correctly calculates distance to $40 milestone (got: '${countdownMsg}')`
+    countdownMsg.includes(`Add ${distanceLabel} `),
+    `Milestone countdown correctly calculates distance to ${freeShipLabel} milestone (got: '${countdownMsg}')`
   );
 
   // ---------------------------------------------------------------------------
@@ -559,18 +601,19 @@ async function testRitualInteractivity() {
 
   await page.goto(`${BASE}/shop.html`, { waitUntil: "networkidle0" });
 
-  // Open lightbox modal for frankincense-salve
-  const openedLightbox = await page.evaluate(() => {
-    if (typeof window.openLightbox === "function") {
-      window.openLightbox(
-        ["assets/img/frankincense-salve.jpg"],
-        "assets/img/frankincense-salve.jpg",
-        "frankincense-salve"
-      );
-      return true;
-    }
-    return false;
-  });
+  // Open lightbox modal for stress ritual product
+  const lightboxImage = ritualStress.product.image || "assets/img/placeholder.jpg";
+  const openedLightbox = await page.evaluate(
+    (imgSrc, prodId) => {
+      if (typeof window.openLightbox === "function") {
+        window.openLightbox([imgSrc], imgSrc, prodId);
+        return true;
+      }
+      return false;
+    },
+    lightboxImage,
+    ritualStress.product.id
+  );
   assert(openedLightbox === true, "window.openLightbox function executed on shop.html");
   await page.waitForSelector("#imageLightboxModal[open] #lightboxImage", { timeout: 5000 });
 
@@ -601,10 +644,7 @@ async function testRitualInteractivity() {
   // ---------------------------------------------------------------------------
   console.log("\n>>> VECTOR 5: Concurrency & Rapid Stress Testing on Ritual Add Button");
 
-  // frankincense-salve: both partners (hand-scrub, miracle-balm) are buyable.
-  // sugar-scrub used to be the fixture, but every one of its partners is
-  // Coming Soon, so the build now renders no ritual section for it at all.
-  await page.goto(`${BASE}/products/frankincense-salve.html`, { waitUntil: "networkidle0" });
+  await page.goto(`${BASE}${ritualStress.route}`, { waitUntil: "networkidle0" });
   await page.evaluate(() => {
     localStorage.removeItem("yl_cart");
     if (window.YLCart && typeof window.YLCart.clear === "function") {
@@ -630,14 +670,13 @@ async function testRitualInteractivity() {
     };
   });
 
-  // frankincense-salve has 2 pairings (3 items total). 5 additions -> total quantity = 15, items array length = 3 (quantities incremented)
   assert(
-    stressCart.items.length === 3,
-    `Items array has 3 distinct product IDs without duplicates (got ${stressCart.items.length})`
+    stressCart.items.length === stressItemCount,
+    `Items array has ${stressItemCount} distinct product IDs without duplicates (got ${stressCart.items.length})`
   );
   assert(
-    stressCart.count === 15,
-    `Rapid 5x clicks deterministically resulted in 15 total items (got ${stressCart.count})`
+    stressCart.count === stressTotalQty,
+    `Rapid 5x clicks deterministically resulted in ${stressTotalQty} total items (got ${stressCart.count})`
   );
 
   await page.close();
@@ -648,24 +687,43 @@ async function testMobileRitualInteractivity() {
   console.log("VECTOR 6: Mobile Viewport (390x844) PDP Ritual, Cart Drawer Milestones & 5x Stress");
   console.log("================================================================================");
 
+  const freeShipThreshold = 40;
+  const ritualThreshold = selectRitualProduct(fixtureCatalog, {
+    minBuyablePairs: 2,
+    minTotal: freeShipThreshold,
+    requireUncheckLastDropsBelow: freeShipThreshold
+  });
+  const ritualStress = selectRitualProduct(fixtureCatalog, {
+    minBuyablePairs: 2,
+    excludeIds: [ritualThreshold.product.id]
+  });
+  const expectedCount3 = 1 + ritualThreshold.pairs.length;
+  const price3 = formatCatalogPrice(ritualThreshold.total);
+  const total2 =
+    Math.round(ritualThreshold.defaultPrices.slice(0, -1).reduce((acc, n) => acc + n, 0) * 100) /
+    100;
+  const price2 = formatCatalogPrice(total2);
+  const stressItemCount = 1 + ritualStress.pairs.length;
+  const stressTotalQty = stressItemCount * 5;
+
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await blockThirdPartyRequests(page);
   await applyPuppeteerMobileViewport(page, "iphone");
   page.on("pageerror", (err) => console.error("  [Mobile Page Error]", err.message));
 
-  const navResp = await page.goto(`${BASE}/products/sleep-salve.html`, {
+  const navResp = await page.goto(`${BASE}${ritualThreshold.route}`, {
     waitUntil: "networkidle0"
   });
   assert(
     navResp && navResp.status() === 200,
-    `[mobile 390x844] sleep-salve.html loaded (HTTP ${navResp ? navResp.status() : "null"})`
+    `[mobile 390x844] ${ritualThreshold.route} loaded (HTTP ${navResp ? navResp.status() : "null"})`
   );
 
   const pdpOverflow = await measureHorizontalOverflow(page);
   assert(
     !pdpOverflow.hasOverflow,
-    `[mobile 390x844] sleep-salve.html has zero horizontal overflow (${JSON.stringify(pdpOverflow)})`
+    `[mobile 390x844] ${ritualThreshold.route} has zero horizontal overflow (${JSON.stringify(pdpOverflow)})`
   );
 
   await page.evaluate(() => {
@@ -686,8 +744,8 @@ async function testMobileRitualInteractivity() {
 
   const checkboxes = await page.$$("#pdpRitualSection .pdp-ritual-checkbox");
   assert(
-    checkboxes.length === 3,
-    `[mobile 390x844] sleep-salve ritual renders 3 checkboxes (got ${checkboxes.length})`
+    checkboxes.length === expectedCount3,
+    `[mobile 390x844] ${ritualThreshold.product.id} ritual renders ${expectedCount3} checkboxes (got ${checkboxes.length})`
   );
 
   const initialTotal = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
@@ -696,24 +754,24 @@ async function testMobileRitualInteractivity() {
     (el) => el.hidden || el.hasAttribute("hidden")
   );
   assert(
-    initialTotal === "$48" && initialBadgeHidden === false,
-    `[mobile 390x844] initial ritual total is $48 with free-shipping badge visible (got ${initialTotal}, badgeHidden=${initialBadgeHidden})`
+    initialTotal === price3 && initialBadgeHidden === false,
+    `[mobile 390x844] initial ritual total is ${price3} with free-shipping badge visible (got ${initialTotal}, badgeHidden=${initialBadgeHidden})`
   );
 
-  // Uncheck pairing 2 -> $30, badge hidden
+  // Uncheck pairing 2 -> drops below free-shipping threshold, badge hidden
   await checkboxes[2].click();
   await new Promise((r) => setTimeout(r, 100));
-  const total2 = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
+  const actualTotal2 = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
   const badge2Hidden = await page.$eval(
     "#pdpRitualShippingBadge",
     (el) => el.hidden || el.hasAttribute("hidden")
   );
   assert(
-    total2 === "$30" && badge2Hidden === true,
-    `[mobile 390x844] 2-item ritual updates total to $30 and hides free-shipping badge (got ${total2}, badgeHidden=${badge2Hidden})`
+    actualTotal2 === price2 && badge2Hidden === true,
+    `[mobile 390x844] 2-item ritual updates total to ${price2} and hides free-shipping badge (got ${actualTotal2}, badgeHidden=${badge2Hidden})`
   );
 
-  // Re-check pairing 2 -> $48, badge visible
+  // Re-check pairing 2 -> restores full total and badge visible
   await checkboxes[2].click();
   await new Promise((r) => setTimeout(r, 100));
   const restoredTotal = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
@@ -722,8 +780,8 @@ async function testMobileRitualInteractivity() {
     (el) => el.hidden || el.hasAttribute("hidden")
   );
   assert(
-    restoredTotal === "$48" && restoredBadgeHidden === false,
-    `[mobile 390x844] re-checked ritual restores $48 and free-shipping badge`
+    restoredTotal === price3 && restoredBadgeHidden === false,
+    `[mobile 390x844] re-checked ritual restores ${price3} and free-shipping badge`
   );
 
   // 1-click multi-item add-to-cart & #yl-cart-drawer milestone pin sync
@@ -748,12 +806,12 @@ async function testMobileRitualInteractivity() {
     minWidth: 36
   });
   assert(
-    mobileCartState.itemLen === 3 &&
-      mobileCartState.count === 3 &&
+    mobileCartState.itemLen === expectedCount3 &&
+      mobileCartState.count === expectedCount3 &&
       mobileCartState.pins.length >= 2 &&
       mobileCartState.pins[0] === true &&
       mobileCartState.pins[1] === false,
-    `[mobile 390x844] 1-click ritual add synced 3 items and milestone pins (${JSON.stringify(mobileCartState)})`
+    `[mobile 390x844] 1-click ritual add synced ${expectedCount3} items and milestone pins (${JSON.stringify(mobileCartState)})`
   );
   assert(
     !drawerOverflow.hasOverflow && drawerTouch.ok,
@@ -763,8 +821,8 @@ async function testMobileRitualInteractivity() {
   await page.click(".yl-cart-close");
   await waitForDrawerClosed(page);
 
-  // Rapid 5x click stress on frankincense-salve.html at 390x844
-  await page.goto(`${BASE}/products/frankincense-salve.html`, { waitUntil: "networkidle0" });
+  // Rapid 5x click stress at 390x844
+  await page.goto(`${BASE}${ritualStress.route}`, { waitUntil: "networkidle0" });
   await page.evaluate(() => {
     localStorage.removeItem("yl_cart");
     if (window.YLCart && typeof window.YLCart.clear === "function") window.YLCart.clear();
@@ -780,8 +838,10 @@ async function testMobileRitualInteractivity() {
   }));
   const stressOverflow = await measureHorizontalOverflow(page);
   assert(
-    stressCart.items.length === 3 && stressCart.count === 15 && !stressOverflow.hasOverflow,
-    `[mobile 390x844] rapid 5x click stress produced 3 distinct items, count 15, and zero overflow (${JSON.stringify({ len: stressCart.items.length, count: stressCart.count, stressOverflow })})`
+    stressCart.items.length === stressItemCount &&
+      stressCart.count === stressTotalQty &&
+      !stressOverflow.hasOverflow,
+    `[mobile 390x844] rapid 5x click stress produced ${stressItemCount} distinct items, count ${stressTotalQty}, and zero overflow (${JSON.stringify({ len: stressCart.items.length, count: stressCart.count, stressOverflow })})`
   );
 
   await page.close();

@@ -27,6 +27,7 @@ const {
   checkCleanTree,
   loadProjectEnv,
   verifyCloudflareAccount,
+  checkLiveVersion,
   buildDist,
   runD1SchemaMigration,
   runDeployTargets,
@@ -64,6 +65,8 @@ function seedPublishDir(outDir) {
   await test("parseArgs handles defaults and every supported flag", () => {
     assert.deepStrictEqual(parseArgs([]), {
       buildOnly: false,
+      checkVersion: false,
+      allowSameSha: false,
       verifyOnly: false,
       migrateD1Only: false,
       dryRun: false,
@@ -79,6 +82,8 @@ function seedPublishDir(outDir) {
 
     const parsed = parseArgs([
       "--build-only",
+      "--check-version",
+      "--allow-same-sha",
       "--verify-only",
       "--migrate-d1-only",
       "--dry-run",
@@ -94,6 +99,8 @@ function seedPublishDir(outDir) {
     ]);
     assert.deepStrictEqual(parsed, {
       buildOnly: true,
+      checkVersion: true,
+      allowSameSha: true,
       verifyOnly: true,
       migrateD1Only: true,
       dryRun: true,
@@ -311,6 +318,174 @@ function seedPublishDir(outDir) {
         }),
       /Live deploy verification failed.*healthOk=false/
     );
+  });
+
+  await test("checkLiveVersion proceeds when HEAD is ahead of live _version.txt", async () => {
+    const headSha = "1".repeat(40);
+    const liveSha = "2".repeat(40);
+    const gitCalls = [];
+    const res = await checkLiveVersion({
+      root: "/repo",
+      sha: headSha,
+      fetchImpl: async () => new Response(liveSha + "\n", { status: 200 }),
+      runStep: (cmd, args) => {
+        gitCalls.push([cmd, ...args]);
+        if (args[0] === "cat-file") return { ok: true, status: 0, stdout: "", stderr: "" };
+        if (args[0] === "merge-base") return { ok: false, status: 1, stdout: "", stderr: "" };
+        return { ok: true, status: 0, stdout: "", stderr: "" };
+      },
+      log: () => {},
+      warn: () => {}
+    });
+    assert.deepStrictEqual(res, { shouldDeploy: true, status: "ahead", headSha, liveSha });
+    assert.ok(
+      gitCalls.some(
+        (c) =>
+          c[0] === "git" &&
+          c[1] === "merge-base" &&
+          c[2] === "--is-ancestor" &&
+          c[3] === headSha &&
+          c[4] === liveSha
+      )
+    );
+  });
+
+  await test("checkLiveVersion handles equal SHA with and without --allow-same-sha", async () => {
+    const sha = "3".repeat(40);
+    const skipped = await checkLiveVersion({
+      root: "/repo",
+      sha,
+      allowSameSha: false,
+      fetchImpl: async () => new Response(sha.toUpperCase() + "\n", { status: 200 }),
+      runStep: () => {
+        throw new Error("should not shell out to git when SHAs match");
+      },
+      log: () => {},
+      warn: () => {}
+    });
+    assert.deepStrictEqual(skipped, {
+      shouldDeploy: false,
+      status: "equal",
+      headSha: sha,
+      liveSha: sha
+    });
+
+    const allowed = await checkLiveVersion({
+      root: "/repo",
+      sha,
+      allowSameSha: true,
+      fetchImpl: async () => new Response(sha + "\n", { status: 200 }),
+      runStep: () => {
+        throw new Error("should not shell out to git when SHAs match");
+      },
+      log: () => {},
+      warn: () => {}
+    });
+    assert.deepStrictEqual(allowed, {
+      shouldDeploy: true,
+      status: "equal",
+      headSha: sha,
+      liveSha: sha
+    });
+  });
+
+  await test("checkLiveVersion blocks downgrades when HEAD is behind live (even with --allow-same-sha)", async () => {
+    const headSha = "4".repeat(40);
+    const liveSha = "5".repeat(40);
+    for (const allowSameSha of [false, true]) {
+      const res = await checkLiveVersion({
+        root: "/repo",
+        sha: headSha,
+        allowSameSha,
+        fetchImpl: async () => new Response(liveSha + "\n", { status: 200 }),
+        runStep: (_cmd, args) => {
+          if (args[0] === "cat-file") return { ok: true, status: 0, stdout: "", stderr: "" };
+          if (args[0] === "merge-base") return { ok: true, status: 0, stdout: "", stderr: "" };
+          return { ok: true, status: 0, stdout: "", stderr: "" };
+        },
+        log: () => {},
+        warn: () => {}
+      });
+      assert.deepStrictEqual(res, { shouldDeploy: false, status: "behind", headSha, liveSha });
+    }
+  });
+
+  await test("checkLiveVersion warns and proceeds when live _version.txt is unreachable or invalid", async () => {
+    const headSha = "6".repeat(40);
+    const warnings = [];
+
+    const netErr = await checkLiveVersion({
+      root: "/repo",
+      sha: headSha,
+      fetchImpl: async () => {
+        throw new Error("ECONNRESET");
+      },
+      runStep: () => ({ ok: true, status: 0, stdout: "", stderr: "" }),
+      log: () => {},
+      warn: (m) => warnings.push(m)
+    });
+    assert.deepStrictEqual(netErr, {
+      shouldDeploy: true,
+      status: "unreachable",
+      headSha,
+      liveSha: null
+    });
+
+    const http503 = await checkLiveVersion({
+      root: "/repo",
+      sha: headSha,
+      fetchImpl: async () => new Response("unavailable", { status: 503 }),
+      runStep: () => ({ ok: true, status: 0, stdout: "", stderr: "" }),
+      log: () => {},
+      warn: (m) => warnings.push(m)
+    });
+    assert.deepStrictEqual(http503, {
+      shouldDeploy: true,
+      status: "unreachable",
+      headSha,
+      liveSha: null
+    });
+
+    const badBody = await checkLiveVersion({
+      root: "/repo",
+      sha: headSha,
+      fetchImpl: async () => new Response("<html>404</html>", { status: 200 }),
+      runStep: () => ({ ok: true, status: 0, stdout: "", stderr: "" }),
+      log: () => {},
+      warn: (m) => warnings.push(m)
+    });
+    assert.deepStrictEqual(badBody, {
+      shouldDeploy: true,
+      status: "unreachable",
+      headSha,
+      liveSha: null
+    });
+    assert.strictEqual(warnings.length, 3);
+  });
+
+  await test("checkLiveVersion warns and proceeds when live commit is missing from local git history", async () => {
+    const headSha = "7".repeat(40);
+    const liveSha = "8".repeat(40);
+    const warnings = [];
+    let fetchAttempted = false;
+    const res = await checkLiveVersion({
+      root: "/repo",
+      sha: headSha,
+      fetchImpl: async () => new Response(liveSha + "\n", { status: 200 }),
+      runStep: (_cmd, args) => {
+        if (args[0] === "cat-file") return { ok: false, status: 1, stdout: "", stderr: "" };
+        if (args[0] === "fetch") {
+          fetchAttempted = true;
+          return { ok: false, status: 1, stdout: "", stderr: "" };
+        }
+        return { ok: true, status: 0, stdout: "", stderr: "" };
+      },
+      log: () => {},
+      warn: (m) => warnings.push(m)
+    });
+    assert.strictEqual(fetchAttempted, true);
+    assert.strictEqual(warnings.length, 1);
+    assert.deepStrictEqual(res, { shouldDeploy: true, status: "unknown-live", headSha, liveSha });
   });
 
   await test("loadProjectEnv loads .env.local token, pins EXPECTED_ACCOUNT_ID, and rejects wrong account", () => {

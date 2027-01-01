@@ -148,6 +148,16 @@
           }) || null
         : null,
 
+    optionDelta(p, label) {
+      var o = label && optsOf(p).find((x) => !x.soldOut && x.stock !== 0 && x.label === label);
+      return finNum(o?.priceDelta) ? o.priceDelta : 0;
+    },
+
+    discPrice: (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
+
+    prodImg: (p, i = p?.images?.[0]) =>
+      p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
+
     instagramPermalink: (url) =>
       /^https:\/\/(www\.)?instagram\.com\/(p|reel|tv)\/[\w-]+\/?([?#].*)?$/i.test(
         (url = safeUrl(url))

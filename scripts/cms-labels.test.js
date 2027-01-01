@@ -4816,6 +4816,19 @@ assert(
     !(batchJob.permissions && batchJob.permissions.actions),
   "cms-publish.yml batch-and-publish must expose push outputs and must NOT grant actions: write"
 );
+const deployStorefrontJob = cmsPublishParsed.jobs["deploy-storefront"];
+assert(
+  deployStorefrontJob &&
+    (deployStorefrontJob.needs === "batch-and-publish" ||
+      (Array.isArray(deployStorefrontJob.needs) &&
+        deployStorefrontJob.needs.includes("batch-and-publish"))) &&
+    typeof deployStorefrontJob.if === "string" &&
+    deployStorefrontJob.if.includes("always()") &&
+    deployStorefrontJob.if.includes("needs.batch-and-publish.outputs.pushed == 'true'") &&
+    deployStorefrontJob.uses === "./.github/workflows/deploy-storefront.yml" &&
+    !cmsPublishYml.includes("cloudflare/wrangler-action"),
+  "cms-publish.yml deploy-storefront job must depend on batch-and-publish with always() && pushed == 'true', call ./.github/workflows/deploy-storefront.yml, and contain no inline wrangler-action"
+);
 const notifyJob = cmsPublishParsed.jobs["notify-downstream"];
 assert(
   notifyJob &&
