@@ -1766,7 +1766,7 @@
         }
 
         var clearRecent = e.target.closest(".search-recent-clear");
-        if (clearRecent) {
+        if (clearRecent && !clearRecent.closest("[data-shop-search-scope]")) {
           e.preventDefault();
           clearRecentSearches();
           renderRecentSearchesInto(chipsSection);
@@ -1775,7 +1775,7 @@
 
         // Quick chip clicks (inside modal, empty state, or inline recovery chips)
         var chip = e.target.closest(".search-chip");
-        if (chip) {
+        if (chip && !chip.closest("[data-shop-search-scope]")) {
           e.preventDefault();
           var query = chip.getAttribute("data-search-query") || chip.textContent.trim();
           if (!modal.hasAttribute("open")) {

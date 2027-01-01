@@ -32,6 +32,8 @@
       directStaticCards,
       ensureSearchIndexLoaded,
       ensureGlobalSearchLoaded,
+      ensureShopSearchUiLoaded,
+      getShopSearchUi,
       hasGlobalSearch,
       ensureMedicalQueryRouterLoaded,
       hasMedicalQueryRouter,
@@ -462,23 +464,20 @@
       var noResultsEl = null;
 
       function getNoResultsEl() {
-        if (noResultsEl) return noResultsEl;
-        if (typeof document === "undefined" || typeof document.createElement !== "function") {
-          return null;
+        var ui = typeof getShopSearchUi === "function" ? getShopSearchUi() : null;
+        if (!noResultsEl) {
+          if (typeof document === "undefined" || typeof document.createElement !== "function") {
+            return null;
+          }
+          noResultsEl = document.createElement("div");
+          noResultsEl.className = "yl-no-results";
+          noResultsEl.setAttribute("data-shop-search-scope", "");
+          noResultsEl.innerHTML =
+            '<h3 class="yl-no-results-title">No Apothecary Items Found</h3>' +
+            '<div class="yl-no-results-actions"><button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters &amp; Search</button></div>';
         }
-        var wrap = document.createElement("div");
-        wrap.innerHTML =
-          '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
-          '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' +
-          _S.b +
-          ' style="color: var(--whiskey);">' +
-          _S.search +
-          '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
-          '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
-          '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
-          '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
-          "</div>";
-        noResultsEl = wrap.firstElementChild;
+        if (ui) ui.syncNoResults(noResultsEl);
+        else if (!shopSearchWarmSettled) warmShopSearch();
         return noResultsEl;
       }
 
@@ -1966,6 +1965,20 @@
           var btn = e.target.closest("#resetFiltersBtn");
           if (btn) {
             handleResetFilters();
+            return;
+          }
+          var chip = e.target.closest(".yl-no-results .search-chip");
+          if (chip) {
+            e.preventDefault();
+            applyShopChipQuery(chip.getAttribute("data-search-query") || chip.textContent.trim(), {
+              resetFirst: true
+            });
+            return;
+          }
+          var quizLink = e.target.closest("[data-shop-quiz-open]");
+          if (quizLink) {
+            var ui = typeof getShopSearchUi === "function" ? getShopSearchUi() : null;
+            if (ui) ui.openQuizFromNoResults(e);
           }
         });
       }
@@ -1985,13 +1998,58 @@
 
       var shopSearchWarmPromise = null;
       var shopSearchWarmSettled = false;
+      var shopPopoverApi = null;
+      var pendingRecordQuery = "";
+
+      function recordShopSearch(rawQuery) {
+        var clean = String(rawQuery || "").trim();
+        if (!clean || state.lastResultCount <= 0) return;
+        var ui = typeof getShopSearchUi === "function" ? getShopSearchUi() : null;
+        if (ui) {
+          ui.recordSearch(clean, state.lastResultCount, medicalQueryRoute);
+          pendingRecordQuery = "";
+        } else {
+          pendingRecordQuery = clean;
+          warmShopSearch();
+        }
+      }
+
+      function applyShopChipQuery(query, opts) {
+        var clean = String(query || "").trim();
+        if (!clean) return;
+        if (opts && opts.resetFirst) clearFilters();
+        if (searchInput) searchInput.value = clean;
+        state.query = clean;
+        if (shopPopoverApi) shopPopoverApi.close();
+        renderFromUser();
+        recordShopSearch(clean);
+      }
+
+      function syncShopPopover(openIfEmpty) {
+        var ui = typeof getShopSearchUi === "function" ? getShopSearchUi() : null;
+        if (!shopPopoverApi && ui && searchInput) {
+          shopPopoverApi = ui.initPopover({
+            form: byId("shopSearchForm") || searchInput.form,
+            input: searchInput,
+            popover: byId("shopSearchPopover"),
+            onSelectQuery: applyShopChipQuery
+          });
+        }
+        if (!shopPopoverApi || !searchInput) return;
+        if (searchInput.value.trim()) shopPopoverApi.close();
+        else if (openIfEmpty) shopPopoverApi.open();
+      }
 
       function warmShopSearch() {
         var needIdx = !window.YL_SEARCH_INDEX;
         var needMedical = typeof hasMedicalQueryRouter === "function" && !hasMedicalQueryRouter();
-        var needMod = typeof hasGlobalSearch === "function" && !hasGlobalSearch();
-        if (!needIdx && !needMedical && !needMod) {
+        var needUi =
+          typeof ensureShopSearchUiLoaded === "function" &&
+          !(typeof getShopSearchUi === "function" && getShopSearchUi());
+        var needMod = !needUi && typeof hasGlobalSearch === "function" && !hasGlobalSearch();
+        if (!needIdx && !needMedical && !needMod && !needUi) {
           shopSearchWarmSettled = true;
+          syncShopPopover(false);
           return;
         }
         if (shopSearchWarmPromise) return;
@@ -2003,13 +2061,23 @@
         if (needMedical && typeof ensureMedicalQueryRouterLoaded === "function") {
           jobs.push(Promise.resolve(ensureMedicalQueryRouterLoaded()).catch(() => null));
         }
-        if (needMod && typeof ensureGlobalSearchLoaded === "function") {
+        if (needUi) {
+          jobs.push(Promise.resolve(ensureShopSearchUiLoaded()).catch(() => null));
+        } else if (needMod && typeof ensureGlobalSearchLoaded === "function") {
           jobs.push(Promise.resolve(ensureGlobalSearchLoaded()).catch(() => null));
         }
         shopSearchWarmPromise = Promise.all(jobs).then(() => {
           shopSearchWarmPromise = null;
           shopSearchWarmSettled = true;
           if (state.query.trim() && typeof window !== "undefined" && window.YL_PRODUCTS) render();
+          if (pendingRecordQuery && state.query.trim() === pendingRecordQuery) {
+            recordShopSearch(pendingRecordQuery);
+          }
+          var ui = typeof getShopSearchUi === "function" ? getShopSearchUi() : null;
+          if (ui && noResultsEl && noResultsEl.parentNode) ui.syncNoResults(noResultsEl);
+          syncShopPopover(
+            typeof document !== "undefined" && document.activeElement === searchInput
+          );
         });
       }
 
@@ -2020,12 +2088,19 @@
         var debounceTimer;
         var analyticsTimer;
         var lastTrackedQuery = "";
-        searchInput.addEventListener("focus", warmShopSearch);
+        searchInput.addEventListener("focus", function () {
+          warmShopSearch();
+          syncShopPopover(true);
+        });
         searchInput.addEventListener("input", function () {
           warmShopSearch();
+          pendingRecordQuery = "";
           clearTimeout(debounceTimer);
           clearTimeout(analyticsTimer);
           var value = searchInput.value;
+          syncShopPopover(
+            typeof document !== "undefined" && document.activeElement === searchInput
+          );
 
           // Fast debounce for UI updates
           debounceTimer = setTimeout(function () {
@@ -2059,6 +2134,9 @@
           warmShopSearch();
           clearTimeout(debounceTimer);
           state.query = searchInput.value;
+          syncShopPopover(
+            typeof document !== "undefined" && document.activeElement === searchInput
+          );
           renderFromUser();
         });
         /* The FORM, not the input. This used to look up "shopSearch" -- the
@@ -2074,7 +2152,9 @@
             // Enter filters now rather than waiting out the input debounce.
             clearTimeout(debounceTimer);
             state.query = searchInput.value;
+            if (shopPopoverApi) shopPopoverApi.close();
             renderFromUser();
+            recordShopSearch(state.query);
             // For WebMCP agents: respond immediately with the filtered state
             if (e.agentInvoked && typeof e.respondWith === "function") {
               e.respondWith(

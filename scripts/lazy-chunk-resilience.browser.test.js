@@ -83,7 +83,16 @@ async function run() {
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
 
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [
+        /\/assets\/js\/cart-checkout\.js(?:$|\?)/,
+        /\/assets\/js\/cart-milestones\.js(?:$|\?)/,
+        /\/assets\/js\/cart-drawer\.js(?:$|\?)/,
+        /\/assets\/js\/products-details-data\.js(?:$|\?)/
+      ]
+    }
+  });
   try {
     // Dynamically discover an in-stock PDP href from /shop.html (zero live catalog disk reads)
     let pdpPath = null;
