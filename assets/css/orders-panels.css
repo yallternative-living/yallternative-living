@@ -508,7 +508,8 @@
     font-size: 1rem;
   }
 
-  .orders-claim-photo-remove {
+  .orders-claim-photo-remove,
+  .gift-receipt-track-strip a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;

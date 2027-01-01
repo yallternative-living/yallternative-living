@@ -399,6 +399,15 @@ async function pageWith(browser, base, scenario) {
         .respond({ status: 200, contentType: "text/javascript; charset=utf-8", body: patched })
         .catch(() => {});
     }
+    if (pathname === "/assets/js/events-data.js" && scenario.events) {
+      return req
+        .respond({
+          status: 200,
+          contentType: "text/javascript; charset=utf-8",
+          body: `window.YL_EVENTS = ${JSON.stringify(scenario.events)};`
+        })
+        .catch(() => {});
+    }
     const local = pathname !== null || url.startsWith("data:");
     (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
@@ -4311,7 +4320,7 @@ async function main() {
               orderNumber: "GIFT7741",
               placedAt: 1757400000,
               status: "delivered",
-              trackingUrl: "",
+              trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
               isGiftOrder: true,
               hidePrices: true,
               items: [
@@ -4376,6 +4385,58 @@ async function main() {
         giftLazyErrors.length === 0,
       JSON.stringify({ giftPhotoErr, giftLazyErrors })
     );
+
+    await giftLazyPage.setViewport({
+      width: 1280,
+      height: 800,
+      isMobile: false,
+      hasTouch: false
+    });
+    const giftTrackDesktop = await giftLazyPage.evaluate(() => {
+      const a = document.querySelector(".gift-receipt-track-strip a");
+      const r = a ? a.getBoundingClientRect() : null;
+      return {
+        height: r ? Math.round(r.height * 10) / 10 : 0,
+        width: r ? Math.round(r.width * 10) / 10 : 0,
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    check(
+      "gift receipt tracking link retains compact desktop height at 1280x800",
+      giftTrackDesktop.height > 0 && giftTrackDesktop.height < 44 && giftTrackDesktop.overflow <= 0,
+      JSON.stringify(giftTrackDesktop)
+    );
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 }
+    ]) {
+      await giftLazyPage.setViewport({
+        width: vp.width,
+        height: vp.height,
+        isMobile: true,
+        hasTouch: true
+      });
+      await waitFor(giftLazyPage, () => {
+        const a = document.querySelector(".gift-receipt-track-strip a");
+        return a && a.getBoundingClientRect().height > 0;
+      });
+      const giftTrackMobile = await giftLazyPage.evaluate(() => {
+        const a = document.querySelector(".gift-receipt-track-strip a");
+        const r = a ? a.getBoundingClientRect() : null;
+        return {
+          height: r ? Math.round(r.height * 10) / 10 : 0,
+          width: r ? Math.round(r.width * 10) / 10 : 0,
+          overflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      check(
+        `gift receipt tracking link meets >= 44x44px touch target with 0px overflow at ${vp.width}x${vp.height}`,
+        giftTrackMobile.height >= 44 &&
+          giftTrackMobile.width >= 44 &&
+          giftTrackMobile.overflow <= 0,
+        JSON.stringify({ vp, giftTrackMobile })
+      );
+    }
     await giftLazyContext.close();
 
     /* ------------------------------------------------------------ 14 */
@@ -4389,6 +4450,7 @@ async function main() {
           currency: "usd",
           status: "processing",
           delivery: "workshop",
+          workshopIds: ["workshop-salve"],
           allowedChangeActions: ["transfer_seat", "cancel_order"],
           trackingUrl: "",
           items: [
@@ -4414,6 +4476,22 @@ async function main() {
 
     const mobileWorkshop = await pageWith(browser, base, {
       list: { status: 200, body: WORKSHOP_TRANSFER_ORDERS },
+      events: {
+        workshops: [
+          {
+            id: "workshop-salve",
+            kind: "workshop",
+            name: "Herbal Salve Workshop",
+            dateLabel: "Oct 18 · 2:00 PM",
+            venue: "Old Mill Studio",
+            address: "114 W Main St",
+            location: "San Marcos, TX",
+            zip: "78666"
+          }
+        ],
+        upcoming: [],
+        past: []
+      },
       changeRequest: ({ body }) => {
         const parsedBody = JSON.parse(body || "{}");
         return {
@@ -4610,7 +4688,103 @@ async function main() {
       mobileWorkshop.pageErrors.length === 0,
       mobileWorkshop.pageErrors.join(" | ")
     );
+
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 }
+    ]) {
+      await mobileWorkshop.page.setViewport({
+        width: vp.width,
+        height: vp.height,
+        isMobile: true,
+        hasTouch: true
+      });
+      const workshopLinksMobile = await mobileWorkshop.page.evaluate(() => {
+        const links = Array.from(document.querySelectorAll(".yl-workshop-links a"));
+        const rects = links.map((a) => {
+          const r = a.getBoundingClientRect();
+          return {
+            text: a.textContent.trim(),
+            left: Math.round(r.left * 10) / 10,
+            right: Math.round(r.right * 10) / 10,
+            top: Math.round(r.top * 10) / 10,
+            width: Math.round(r.width * 10) / 10,
+            height: Math.round(r.height * 10) / 10
+          };
+        });
+        const gap = rects.length >= 2 ? Math.round((rects[1].left - rects[0].right) * 10) / 10 : -1;
+        return {
+          rects,
+          gap,
+          overflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      check(
+        `workshop direction links meet >= 44x44px touch targets with >= 8px gap and 0px overflow at ${vp.width}x${vp.height}`,
+        workshopLinksMobile.rects.length === 2 &&
+          workshopLinksMobile.rects.every((r) => r.height >= 44 && r.width >= 44) &&
+          workshopLinksMobile.gap >= 8 &&
+          workshopLinksMobile.overflow <= 0,
+        JSON.stringify({ vp, workshopLinksMobile })
+      );
+    }
+
     await mobileWorkshop.context.close();
+
+    const desktopWorkshop = await pageWith(browser, base, {
+      list: { status: 200, body: WORKSHOP_TRANSFER_ORDERS },
+      events: {
+        workshops: [
+          {
+            id: "workshop-salve",
+            kind: "workshop",
+            name: "Herbal Salve Workshop",
+            dateLabel: "Oct 18 · 2:00 PM",
+            venue: "Old Mill Studio",
+            address: "114 W Main St",
+            location: "San Marcos, TX",
+            zip: "78666"
+          }
+        ],
+        upcoming: [],
+        past: []
+      }
+    });
+    await desktopWorkshop.page.setViewport({
+      width: 1280,
+      height: 800,
+      isMobile: false,
+      hasTouch: false
+    });
+    await desktopWorkshop.page.goto(`${base}/orders.html?token=v1.workshop-desktop.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(
+      desktopWorkshop.page,
+      () => document.querySelectorAll(".yl-workshop-links a").length === 2
+    );
+    const workshopLinksDesktop = await desktopWorkshop.page.evaluate(() => {
+      const links = Array.from(document.querySelectorAll(".yl-workshop-links a"));
+      return {
+        rects: links.map((a) => {
+          const r = a.getBoundingClientRect();
+          return {
+            text: a.textContent.trim(),
+            width: Math.round(r.width * 10) / 10,
+            height: Math.round(r.height * 10) / 10
+          };
+        }),
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    check(
+      "workshop direction links retain compact desktop height at 1280x800",
+      workshopLinksDesktop.rects.length === 2 &&
+        workshopLinksDesktop.rects.every((r) => r.height > 0 && r.height < 44) &&
+        workshopLinksDesktop.overflow <= 0,
+      JSON.stringify(workshopLinksDesktop)
+    );
+    await desktopWorkshop.context.close();
 
     /* ------------------------------------------------------------ Tracking copy button touch target */
     console.log(

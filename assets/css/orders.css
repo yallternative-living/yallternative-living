@@ -953,6 +953,20 @@
     align-items: center;
     min-height: 44px;
   }
+
+  .yl-workshop-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  .yl-workshop-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
 }
 
 /* ---- orders.html: gift receipt badge ---- */
