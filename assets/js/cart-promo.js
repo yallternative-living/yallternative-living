@@ -289,13 +289,7 @@
       hydrateStored,
       initPromo,
       bannerCtx,
-      trackPromoRejected,
-      clearSig: () => {
-        promoCartSig = null;
-      },
-      setSig: () => {
-        promoCartSig = cartSignature(state.items);
-      }
+      trackPromoRejected
     };
   };
 

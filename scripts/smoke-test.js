@@ -20,9 +20,11 @@
  */
 
 const fs = require("fs");
+const Module = require("module");
 const path = require("path");
+const url = require("url");
 const vm = require("vm");
-const { execSync } = require("child_process");
+const { execSync, spawn } = require("child_process");
 const { TOP_PAGES } = require("./lib/site-metadata.js");
 const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
 
@@ -68,12 +70,15 @@ function section(title) {
     // Verify critical derived files exist and are non-empty
     const derivedFiles = [
       "assets/js/products-data.js",
+      "assets/js/products-details-data.js",
       "assets/js/events-data.js",
       "assets/js/events-past-data.js",
       "assets/js/content-data.js",
+      "assets/js/quiz-data.js",
       "assets/js/site-reviews-data.js",
       "assets/js/journal-data.js",
       "assets/js/social-feed-data.js",
+      "assets/js/locales-data.js",
       "assets/js/search-data.js"
     ];
     let allDerivedExist = true;
@@ -307,11 +312,35 @@ function section(title) {
   const loadedEsmInStage3 = new Set();
   try {
     const checkoutPath = path.resolve(ROOT, "workers/checkout.js");
-    const workerModule = require(checkoutPath);
-    loadedEsmInStage3.add(checkoutPath);
     const checkoutInternalsPath = path.resolve(ROOT, "workers/checkout-internals.js");
-    const checkoutInternals = require(checkoutInternalsPath);
-    loadedEsmInStage3.add(checkoutInternalsPath);
+    const pendingStage3Esm = new Set();
+    const esmHook =
+      typeof Module.registerHooks === "function"
+        ? Module.registerHooks({
+            load(specifierUrl, context, nextLoad) {
+              const result = nextLoad(specifierUrl, context);
+              if (typeof specifierUrl === "string" && specifierUrl.startsWith("file://")) {
+                pendingStage3Esm.add(path.resolve(url.fileURLToPath(specifierUrl)));
+              }
+              return result;
+            }
+          })
+        : null;
+    let workerModule;
+    let checkoutInternals;
+    try {
+      workerModule = require(checkoutPath);
+      loadedEsmInStage3.add(checkoutPath);
+      checkoutInternals = require(checkoutInternalsPath);
+      loadedEsmInStage3.add(checkoutInternalsPath);
+      for (const filePath of pendingStage3Esm) {
+        loadedEsmInStage3.add(filePath);
+      }
+    } finally {
+      if (esmHook && typeof esmHook.deregister === "function") {
+        esmHook.deregister();
+      }
+    }
     const worker = workerModule.default || workerModule;
 
     // 1. Exported helpers verification
@@ -535,40 +564,86 @@ function section(title) {
   const stage4Start = Date.now();
   try {
     // 1. Fast In-Process JS Syntax Verification (V8 VM Script for CJS, fallback to node --check for ESM)
-    const jsDirs = ["assets/js", "workers", "scripts", "cms-auth"];
-    let syntaxCheckedCount = 0;
-    jsDirs.forEach((dir) => {
-      const fullDir = path.join(ROOT, dir);
-      if (!fs.existsSync(fullDir)) return;
-      const files = fs.readdirSync(fullDir).filter((f) => f.endsWith(".js"));
-      files.forEach((f) => {
-        const filePath = path.join(fullDir, f);
-        const code = fs.readFileSync(filePath, "utf8");
-        try {
-          new vm.Script(code, { filename: f });
-          syntaxCheckedCount++;
-        } catch (e) {
-          if (
-            e.message.includes("Unexpected token 'export'") ||
-            e.message.includes("Unexpected token 'import'") ||
-            e.message.includes("Cannot use import statement outside a module")
-          ) {
-            if (loadedEsmInStage3.has(path.resolve(filePath))) {
-              syntaxCheckedCount++;
-            } else {
-              try {
-                execSync(`"${process.execPath}" --check "${filePath}"`, { stdio: "pipe" });
-                syntaxCheckedCount++;
-              } catch (nodeErr) {
-                fail(`JavaScript syntax error in ${dir}/${f}`, nodeErr.message);
-              }
-            }
-          } else {
-            fail(`JavaScript syntax error in ${dir}/${f}`, e.message);
-          }
+    const jsDirs = ["assets/js", "workers", "scripts", "cms-auth", "site-worker", "admin"];
+    const collectJsFiles = (dirPath, out = []) => {
+      if (!fs.existsSync(dirPath)) return out;
+      const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === "node_modules" || entry.name.startsWith(".")) continue;
+        const fullPath = path.join(dirPath, entry.name);
+        if (entry.isDirectory()) {
+          collectJsFiles(fullPath, out);
+        } else if (entry.isFile() && entry.name.endsWith(".js")) {
+          out.push(fullPath);
         }
-      });
+      }
+      return out;
+    };
+    const jsFiles = [];
+    for (const dir of jsDirs) {
+      collectJsFiles(path.join(ROOT, dir), jsFiles);
+    }
+    const swFilePath = path.join(ROOT, "sw.js");
+    if (fs.existsSync(swFilePath)) {
+      jsFiles.push(swFilePath);
+    }
+    let syntaxCheckedCount = 0;
+    const unimportedEsmFiles = [];
+    jsFiles.forEach((filePath) => {
+      if (loadedEsmInStage3.has(path.resolve(filePath))) {
+        syntaxCheckedCount++;
+        return;
+      }
+      const relPath = path.relative(ROOT, filePath).split(path.sep).join("/");
+      const code = fs.readFileSync(filePath, "utf8");
+      try {
+        new vm.Script(code, { filename: relPath });
+        syntaxCheckedCount++;
+      } catch (e) {
+        if (
+          e.message.includes("Unexpected token 'export'") ||
+          e.message.includes("Unexpected token 'import'") ||
+          e.message.includes("Cannot use import statement outside a module")
+        ) {
+          unimportedEsmFiles.push({ relPath, code });
+        } else {
+          fail(`JavaScript syntax error in ${relPath}`, e.message);
+        }
+      }
     });
+    if (unimportedEsmFiles.length > 0) {
+      await Promise.all(
+        unimportedEsmFiles.map(
+          ({ relPath, code }) =>
+            new Promise((resolve) => {
+              const child = spawn(process.execPath, ["--check", "--input-type=module"], {
+                stdio: ["pipe", "pipe", "pipe"]
+              });
+              let stderr = "";
+              child.stderr.setEncoding("utf8");
+              child.stderr.on("data", (chunk) => {
+                stderr += chunk;
+              });
+              child.on("error", (nodeErr) => {
+                fail(`JavaScript syntax error in ${relPath}`, nodeErr.message);
+                resolve();
+              });
+              child.on("close", (exitCode) => {
+                if (exitCode === 0) {
+                  syntaxCheckedCount++;
+                } else {
+                  fail(
+                    `JavaScript syntax error in ${relPath}`,
+                    stderr.trim() || `node --check exited with code ${exitCode}`
+                  );
+                }
+                resolve();
+              });
+              child.stdin.end(code);
+            })
+        )
+      );
+    }
     pass(`In-process V8 syntax verification passed for ${syntaxCheckedCount} JavaScript files`);
 
     // 2. Canonical Source Data JSON parsing & schema keys

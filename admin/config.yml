@@ -2416,6 +2416,14 @@ singletons:
               field: enableReplenishmentEmails
               eq: true
           - {
+              name: enableWinbackEmails,
+              label: "Emails to customers · Send a welcome-back code to lapsed customers",
+              widget: boolean,
+              default: true,
+              required: false,
+              hint: "Once a day, emails a one-time code to anyone whose last order was 75 to 365 days ago (skipping subscribers, unsubscribes, and the shop's own addresses). The email states the discount from the Stripe win-back coupon. Turning this off also stops codes already waiting to go out."
+            }
+          - {
               name: enableMarketReminders,
               label: "Emails to customers · Remind subscribers before a market",
               widget: boolean,

@@ -282,7 +282,7 @@ by hand; and a dropped alarm is silent, while an undrained row is visible to
 not a subsystem.
 
 **The cron (`crons = ["7 * * * *"]`)** in `workers/checkout.js` runs, in order
-(21 steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
+(22 steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs):
 daily-gated maintenance sweeps (`sweepOldEvents` at 30 days,
 `sweepBurnedTokens` for expired tokens, `sweepExpiredOrderAuthCodes` for
 expired `order_auth_codes`, 90-day sweeps for `analytics_sends`,
@@ -291,7 +291,7 @@ known admin tokens, `order_emails`, `email_queue`, and `square_sales`, and the
 past workshops), the
 hourly `inventory_holds` sweep (`sweepStaleHolds`), and then the scheduled
 domain jobs: Square POS reconciliation (`runSquareReconcile`), ship-notice sweep
-(`runShipNoticeSweep`), birthday club (`runBirthdayClub`), restock alerts
+(`runShipNoticeSweep`), birthday club (`runBirthdayClub`), winback (`runWinback`), restock alerts
 (`runRestockAlerts`), low-stock check (`runLowStockCheck`), daily order digest
 (`runOrderDigest`), market reminders (`runMarketReminders`), workshop reminders
 (`runWorkshopReminders`), monthly reaction export (`runReactionExport`),
@@ -609,17 +609,18 @@ architecture context:
   (never hand-edited) and deployed into `dist/` via `npm run deploy`
   (`scripts/deploy-site.js`). `netlify.toml` is retired and deleted.
 - **Cron.** Active in `workers/wrangler.toml` as `[triggers] crons = ["7 * * * *"]`.
-  The hourly `scheduled()` handler in `workers/checkout.js` runs 21 steps:
+  The hourly `scheduled()` handler in `workers/checkout.js` runs 22 steps (9
+  daily-gated maintenance sweeps plus 13 hourly/cadence jobs):
   daily-gated maintenance sweeps (30-day default `webhook_events` sweep via
   `sweepOldEvents`, expired `burned_tokens` sweep, expired `order_auth_codes`
   sweep via `sweepExpiredOrderAuthCodes`, 90-day retention sweeps for
   `analytics_sends`, known admin tokens, `order_emails`, `email_queue`, and
   `square_sales`, and the `workshop-attendees sweep` via
   `purgePastWorkshopAttendeePii`), hourly stale `inventory_holds` sweeps, Square POS
-  reconciliation, the ship-notice sweep, birthday club, restock/low-stock checks,
-  order digest, market reminders, workshop reminders (`runWorkshopReminders`),
-  monthly reaction export, scheduled gift card deliveries, and the email-queue
-  drain.
+  reconciliation, the ship-notice sweep, birthday club, winback (`runWinback`),
+  restock/low-stock checks, order digest, market reminders, workshop reminders
+  (`runWorkshopReminders`), monthly reaction export, scheduled gift card
+  deliveries, and the email-queue drain.
 
 ## 6. Two things to verify in a dashboard before relying on them
 

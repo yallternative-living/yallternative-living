@@ -45,11 +45,13 @@
         "options": [
           {
             "label": "2 oz",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "usageDuration": "~45–60 daily uses · ~2 months"
           },
           {
             "label": "1 oz",
-            "priceDelta": -6
+            "priceDelta": -6,
+            "usageDuration": "~20–30 daily uses · ~1 month"
           }
         ]
       },
@@ -250,7 +252,36 @@
         "rainbow",
         "stag",
         "summer"
-      ]
+      ],
+      "sizeChart": {
+        "fitNote": "Relaxed racerback triblend fit — breathable drape; true to size with comfortable armhole room.",
+        "rows": [
+          {
+            "size": "S",
+            "chest": "33–35 in",
+            "length": "27 in",
+            "notes": "17 in flat chest width"
+          },
+          {
+            "size": "M",
+            "chest": "36–38 in",
+            "length": "27.5 in",
+            "notes": "18.5 in flat chest width"
+          },
+          {
+            "size": "L",
+            "chest": "39–42 in",
+            "length": "28.5 in",
+            "notes": "20 in flat chest width"
+          },
+          {
+            "size": "1X",
+            "chest": "43–46 in",
+            "length": "29.5 in",
+            "notes": "22 in flat chest width"
+          }
+        ]
+      }
     },
     {
       "id": "unisex-tshirt",
@@ -421,6 +452,7 @@
         "Essential Oils (Lavender, Cedarwood, Chamomile, Orange, Frankincense)"
       ],
       "scent": "Lavender",
+      "usageDuration": "~45–60 nightly uses · ~2 months",
       "tags": [],
       "allergens": [
         "tree-nuts",

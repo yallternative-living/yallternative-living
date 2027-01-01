@@ -1076,13 +1076,13 @@ export async function sendMarketingEmail(env, db, message) {
       : "Y'allternative Living, Landrum, SC";
   const footerHtml =
     '<p class="yl-muted" style="font-size:12px;line-height:1.6;color:#5b4d3d;margin:0;">You are getting this because you ' +
-    "ordered from Y&#39;allternative Living or asked us to write to you. " +
+    "ordered from Y&#39;allternative Living or signed up for its emails. " +
     `<a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="${escapeHtml(unsubUrl)}">Manage email preferences or unsubscribe</a>, ` +
     `or email <a class="yl-link" style="color:#7f4a13;text-decoration:underline;" href="mailto:${REPLY_TO}?subject=unsubscribe">${REPLY_TO}</a>, ` +
-    `and we will stop. ${escapeHtml(postal)}.</p>`;
+    `and these emails stop. ${escapeHtml(postal)}.</p>`;
   const footerText =
-    "\n\n---\nYou are getting this because you ordered from Y'allternative Living or asked us to " +
-    `write to you. Manage email preferences or unsubscribe: ${unsubUrl} (or email ${REPLY_TO}).\n${postal}.`;
+    "\n\n---\nYou are getting this because you ordered from Y'allternative Living or signed up for " +
+    `its emails. Manage email preferences or unsubscribe: ${unsubUrl} (or email ${REPLY_TO}).\n${postal}.`;
 
   return sendEmail(
     env,
@@ -1508,7 +1508,15 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
       const emailHash = await hashEmail(row.email).catch(() => "");
       if (emailHash && (await hasActiveSubscription(db, emailHash))) return null;
     }
-    return winbackEmail(String(payload.code), config.siteOrigin, automations.winbackEmailIntro);
+    // Rows minted before the discount was recorded cannot say what the code
+    // is worth; skip them rather than send a vague "something off" email.
+    if (!payload.discount) return null;
+    return winbackEmail(
+      String(payload.code),
+      config.siteOrigin,
+      automations.winbackEmailIntro,
+      String(payload.discount)
+    );
   }
   console.error(`retention: queued row ${row.id} has unknown kind "${row.kind}"`);
   return null;
