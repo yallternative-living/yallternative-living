@@ -577,6 +577,15 @@ async function testPdpQa() {
     2,
     "deduplicates against already rendered DOM"
   );
+  pdpQa.renderItems(listEl, [
+    { id: "qa_3", question: "Same-batch question A?" },
+    { id: "qa_3", question: "Same-batch duplicate?" }
+  ]);
+  eq(
+    listEl.querySelectorAll(".pdp-qa-item").length,
+    3,
+    "deduplicates duplicate IDs within the same items array"
+  );
   check(
     "defaults missing askerName to Shopper",
     listEl.querySelector('[data-qa-id="qa_2"]').textContent.includes("Shopper")
