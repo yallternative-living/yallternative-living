@@ -402,8 +402,8 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
       await sleep(150);
       const boxRes = await page.evaluate((pid) => {
         const sec = document.getElementById("custom-box-section");
-        const cb = document.querySelector(
-          `#customBoxCard input[name="custom_box_items"][value="${pid}"]`
+        const opt = document.querySelector(
+          `#customBoxCard .custom-box-option[data-product-id="${pid}"]`
         );
         const choiceGroup = document.querySelector(
           `#customBoxCard .custom-box-choice-group[data-product-id="${pid}"]`
@@ -417,7 +417,7 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
         return {
           url: window.location.href,
           visible: Boolean(sec && !sec.hidden),
-          checked: Boolean(cb && cb.checked),
+          checked: Boolean(opt && opt.classList.contains("is-chosen")),
           choiceValues,
           initialPrice: priceBadge ? priceBadge.textContent.trim() : ""
         };
@@ -754,17 +754,17 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
       await sleep(300);
       const boxNoticeRes = await page.evaluate((pid) => {
         const notice = document.querySelector("#customBoxCard .custom-box-notice");
-        const soldCb = document.querySelector(
-          `#customBoxCard input[name="custom_box_items"][value="${pid}"]`
+        const soldOpt = document.querySelector(
+          `#customBoxCard .custom-box-option[data-product-id="${pid}"]`
         );
-        const openCbs = Array.from(
-          document.querySelectorAll('#customBoxCard input[name="custom_box_items"]:not(:disabled)')
+        const openIncs = Array.from(
+          document.querySelectorAll("#customBoxCard .custom-box-inc:not(:disabled)")
         );
         return {
           noticeRole: notice ? notice.getAttribute("role") : "",
           noticeText: notice ? notice.textContent.trim() : "",
-          soldInList: Boolean(soldCb),
-          openCount: openCbs.length
+          soldInList: Boolean(soldOpt),
+          openCount: openIncs.length
         };
       }, product.id);
       check(

@@ -194,7 +194,6 @@
       var parsed = cfg && parsePairs(field, true);
       if (!parsed) return null;
       var { ids, picked } = parsed;
-      if (new Set(ids).size !== ids.length) return null;
       if (ids.length < (cfg.minItems || 3) || ids.length > (cfg.maxItems || 5)) return null;
       var choices = resolveBoxChoices(ids, picked, catalog);
       if (choices.missing.length) return null;

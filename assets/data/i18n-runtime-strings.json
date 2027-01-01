@@ -4037,6 +4037,14 @@
       "note": "a product tag, rendered as a card badge"
     },
     {
+      "key": "shop.boxLinkCopyPrompt",
+      "text": "Copy this box link: {url}",
+      "source": "assets/js/shop-bundles.js",
+      "verify": [
+        "shop.boxLinkCopyPrompt"
+      ]
+    },
+    {
       "key": "shop.earnPointsPrefix",
       "text": "Earn",
       "source": "assets/js/apothecary-quiz.js",
@@ -4785,6 +4793,14 @@
       ]
     },
     {
+      "key": "tpl.boxDec",
+      "text": "Decrease {product}",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "tpl.boxDec"
+      ]
+    },
+    {
       "key": "tpl.boxEmpty",
       "text": "Nothing picked yet. Select at least {min} items to unlock discount.",
       "source": "assets/js/shop-tools.js",
@@ -4817,6 +4833,14 @@
       ]
     },
     {
+      "key": "tpl.boxQtyGroup",
+      "text": "Quantity for {product}",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "tpl.boxQtyGroup"
+      ]
+    },
+    {
       "key": "tpl.boxSave",
       "text": "You save {amount} ({pct}% off)!",
       "source": "assets/js/shop-tools.js",
@@ -4846,6 +4870,14 @@
       "source": "assets/js/shop-tools.js",
       "verify": [
         "tpl.boxSub"
+      ]
+    },
+    {
+      "key": "tpl.boxUnavail",
+      "text": "{items} is currently unavailable. Pick a replacement below.",
+      "source": "assets/js/shop-tools.js",
+      "verify": [
+        "tpl.boxUnavail"
       ]
     },
     {

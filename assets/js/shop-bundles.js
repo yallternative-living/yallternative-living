@@ -483,6 +483,151 @@
     };
   };
 
+  var DRAFT_KEY = "yl_custom_box_draft";
+  var safeDec = (s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  var qtyOf = (chosen, id) => chosen.filter((x) => x === id).length;
+  var uniqueChosen = (chosen) => [...new Set(chosen)];
+  var groupChosen = (chosen, choices) =>
+    uniqueChosen(chosen).map((id) => ({
+      id,
+      variant: (choices && choices[id]) || "",
+      qty: qtyOf(chosen, id)
+    }));
+  var stockCap = (p, maxItems, hasVariants, openOpts, choices) => {
+    if (!p) return 0;
+    var open = hasVariants(p) ? openOpts(p) : [],
+      sel = open.length === 1 ? open[0].label : choices[p.id],
+      opt = sel && open.find((o) => o.label === sel),
+      raw = opt?.stock > 0 ? opt.stock : p.stock > 0 ? p.stock : maxItems;
+    return Math.min(maxItems, Math.floor(raw));
+  };
+  var clampToStock = (chosen, pid, cap) => {
+    var drop = qtyOf(chosen, pid) - cap;
+    if (drop <= 0) return false;
+    for (var i = chosen.length - 1; i >= 0 && drop > 0; i--) {
+      if (chosen[i] === pid) {
+        chosen.splice(i, 1);
+        drop--;
+      }
+    }
+    return true;
+  };
+  var parseBoxParam = (raw) =>
+    String(raw || "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map((tok) => {
+        var parts = tok.split(":"),
+          id = safeDec(parts[0]);
+        if (parts.length === 1) return { id, variant: "", qty: 1 };
+        if (parts.length === 2)
+          return /^\d+$/.test(parts[1])
+            ? { id, variant: "", qty: +parts[1] || 1 }
+            : { id, variant: safeDec(parts[1]), qty: 1 };
+        return {
+          id,
+          variant: safeDec(parts.slice(1, -1).join(":")),
+          qty: parseInt(parts[parts.length - 1], 10) || 1
+        };
+      });
+  var serializeBoxUrl = (loc, hash, chosen, choices) =>
+    (loc.origin || "") +
+    (loc.pathname || "/shop.html") +
+    "?box=" +
+    groupChosen(chosen, choices)
+      .map((g) => encodeURIComponent(g.id) + ":" + encodeURIComponent(g.variant) + ":" + g.qty)
+      .join(",") +
+    hash;
+  var clearDraft = () => {
+    try {
+      localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+  var saveDraft = (editingKey, chosen, choices) => {
+    if (editingKey) return;
+    try {
+      var items = groupChosen(chosen, choices);
+      if (items.length) localStorage.setItem(DRAFT_KEY, JSON.stringify({ items }));
+      else localStorage.removeItem(DRAFT_KEY);
+    } catch {
+      /* ignore */
+    }
+  };
+  var readDraft = () => {
+    try {
+      var parsed = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null");
+      return Array.isArray(parsed?.items) && parsed.items.length ? parsed.items : null;
+    } catch {
+      return null;
+    }
+  };
+  var applyEntries = (entries, ctx) => {
+    var { eligibleMap, chosen, choices, maxItems, hasVariants, hasOpenOpt, capOf, prodName } = ctx,
+      dropped = [];
+    entries.forEach((e) => {
+      var pid = String(e?.id || "").trim();
+      if (!pid) return;
+      var p = eligibleMap.get(pid);
+      if (!p) {
+        var n = prodName(pid);
+        if (!dropped.includes(n)) dropped.push(n);
+        return;
+      }
+      var v = typeof e.variant == "string" ? e.variant.trim() : "";
+      if (v && hasVariants(p)) {
+        if (hasOpenOpt(p, v)) choices[pid] = v;
+        else dropped.push(p.name + " (" + v + ")");
+      }
+      var add = Math.max(
+        0,
+        Math.min(
+          Math.max(1, parseInt(e.qty, 10) || 1),
+          maxItems - chosen.length,
+          capOf(p) - qtyOf(chosen, pid)
+        )
+      );
+      while (add-- > 0) chosen.push(pid);
+    });
+    return dropped;
+  };
+  var shareBox = (url, st, tr) => {
+    var t = typeof tr == "function" ? tr : (_k, _v, fb) => fb;
+    var set = (m) => st && ((st.textContent = m), (st.hidden = false));
+    var clip = typeof navigator != "undefined" && navigator?.clipboard?.writeText;
+    var promptCopy = () => set(t("shop.boxLinkCopyPrompt", { url }, "Copy this box link: " + url));
+    if (typeof clip == "function")
+      Promise.resolve(navigator.clipboard.writeText(url)).then(
+        () => set(t("shop.boxLinkCopied", null, "Box link copied to clipboard.")),
+        promptCopy
+      );
+    else promptCopy();
+  };
+
+  makeShopBundles.boxHelpers = {
+    DRAFT_KEY,
+    qtyOf,
+    uniqueChosen,
+    groupChosen,
+    stockCap,
+    clampToStock,
+    parseBoxParam,
+    serializeBoxUrl,
+    clearDraft,
+    saveDraft,
+    readDraft,
+    applyEntries,
+    shareBox
+  };
+
   root.YL_SHOP_BUNDLES = makeShopBundles;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = makeShopBundles;
