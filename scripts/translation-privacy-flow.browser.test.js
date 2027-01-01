@@ -75,7 +75,13 @@ async function runChallenger2Tests() {
   const baseUrl = server.url;
   console.log(`📡 Local static test server active at ${baseUrl}\n`);
 
-  const browser = await launchBrowser({ extraArgs: ["--disable-web-security"] });
+  let offlineMode = false;
+  const browser = await launchBrowser({
+    extraArgs: ["--disable-web-security"],
+    errorGuard: {
+      ignoreFailedRequests: () => offlineMode
+    }
+  });
 
   let testCount = 0;
   function pass(msg) {
@@ -553,6 +559,7 @@ async function runChallenger2Tests() {
        because the service worker would otherwise keep serving the page from a
        network the page itself cannot see. Nothing below can reach anything
        that is not already in the cache. */
+    offlineMode = true;
     await page.setOfflineMode(true);
     await server.kill();
     console.log("    🌐 Page offline via CDP and the origin shut down -- cache only");
@@ -607,6 +614,7 @@ async function runChallenger2Tests() {
     pass("Offline switch to a removed locale fails closed instead of lying.");
 
     // Restore online mode
+    offlineMode = false;
     await page.setOfflineMode(false);
     console.log("    🌐 Browser network restored to ONLINE mode");
 
