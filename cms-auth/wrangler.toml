@@ -47,8 +47,9 @@ minify = true
 
 # KEEP ON. Sveltia's /admin login opens this Worker directly at its workers.dev
 # URL (admin/config.yml's backend.base_url). Turning this off takes CMS login
-# offline. (Unlike checkout, this Worker is reached directly, not via a Netlify
-# proxy -- the OAuth popup navigates straight to it.)
+# offline. (Unlike yallternative-checkout, which mounts directly on
+# yallternativeliving.com/api/* with workers_dev = false, this Worker's OAuth
+# popup navigates straight to its workers.dev URL.)
 workers_dev = true
 
 # OFF. No benefit to extra public preview URLs for a login endpoint, and each

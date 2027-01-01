@@ -570,8 +570,8 @@ the register's source of truth, so both tills sell off one shelf:
   back past an owner correction (the guard the 2026-09-09 red team added for
   checkout, extended to the other readers on 2026-09-10).
 - **Signature.** HMAC-SHA256 over the registered notification URL + raw body,
-  base64, verified against `SITE_ORIGIN` + `/api/square-webhook` (the URL
-  Square was given; the proxy means `request.url` is the wrong string). No
+  base64, verified against `SITE_ORIGIN` + `/api/square-webhook` (or
+  `SQUARE_WEBHOOK_NOTIFICATION_URL` if set, rather than `request.url`). No
   timestamp tolerance, because Square's retries carry the original body;
   replay is defeated by the event-id claim.
 - **Budget.** A register sale is one D1 read for the event claim, one for the

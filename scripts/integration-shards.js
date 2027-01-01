@@ -85,94 +85,95 @@ function partitionBrowserSuites(scriptsDir) {
   return { browserSuites, integrationBrowserSuites, crossBrowserSuites };
 }
 
-/* Wall-clock seconds per suite, calibrated on 2026-12-30 from CI run
-   52892335151 across a four-worker pool (matching ubuntu-latest's four-core
-   runner). Refresh from a CI run's "--- file (12.34s) ---" lines when the
-   shards drift apart. */
+/* Wall-clock seconds per suite, calibrated on 2026-12-31 post-PR #874 and
+   PR #880 (commit c53d11f5) across a four-worker pool (matching
+   ubuntu-latest's four-core runner, normalized to CI run 53048487177 timings).
+   Refresh from CI shard logs via parseSuiteDurations() when shards drift
+   apart. */
 const SUITE_SECONDS = {
-  "a11y-check.js": 306,
-  "shop-grid-ux.browser.test.js": 101,
-  "cms-editor-mobile-usability-editor.browser.test.js": 65,
+  "a11y-check.js": 284,
+  "cart-drawer-layout-core.browser.test.js": 97,
   "pdp-buy-box-sweep.browser.test.js": 97,
-  "cart-drawer-layout-flows.browser.test.js": 77,
-  "cart-drawer-layout-core.browser.test.js": 84,
-  "text-layout-narrow.browser.test.js": 117,
-  "puppeteer_tests.js": 75,
-  "extended_qa_test.js": 69,
-  "text-layout-wide.browser.test.js": 108,
-  "cms-editor-mobile-usability-overlays.browser.test.js": 65,
-  "mobile-variant-select-font-size.browser.test.js": 67,
-  "pdp-buy-box-interactions.browser.test.js": 81,
-  "gift-card-layout.browser.test.js": 39,
-  "thank-you-page.browser.test.js": 60,
-  "cms-new-entry-unsaved-guard.browser.test.js": 56,
-  "cms-labels-dom-parity.browser.test.js": 25,
-  "quiz-flow.browser.test.js": 54,
-  "orders-page.browser.test.js": 66,
-  "promo-code-drawer.browser.test.js": 48,
-  "post-purchase-live-audit.browser.test.js": 47,
-  "reveal-check.js": 43,
-  "translation-privacy-flow.browser.test.js": 41,
-  "cart-entry-points.browser.test.js": 29,
-  "a11y-focus-live.browser.test.js": 39,
-  "challenger1-translation-adversarial.browser.test.js": 34,
-  "loyalty-otp.browser.test.js": 32,
-  "modal-cart-handoff.browser.test.js": 32,
-  "challenger-search-interaction.browser.test.js": 31,
-  "compare-modal-layout.browser.test.js": 30,
-  "custom-box-mobile-sticky.browser.test.js": 28,
-  "shop-audit-fixes.browser.test.js": 19,
-  "mobile-touch-targets.browser.test.js": 27,
+  "shop-grid-ux.browser.test.js": 93,
+  "quiz-flow.browser.test.js": 89,
+  "mobile-touch-targets.browser.test.js": 88,
+  "cms-editor-mobile-usability-editor.browser.test.js": 81,
+  "pdp-buy-box-interactions.browser.test.js": 77,
+  "thank-you-page.browser.test.js": 75,
+  "cms-editor-mobile-usability-overlays.browser.test.js": 74,
+  "extended_qa_test.js": 70,
+  "cart-drawer-layout-flows.browser.test.js": 69,
+  "orders-page.browser.test.js": 67,
+  "puppeteer_tests.js": 67,
+  "mobile-variant-select-font-size.browser.test.js": 58,
+  "gift-card-layout.browser.test.js": 56,
+  "cms-new-entry-unsaved-guard.browser.test.js": 54,
+  "promo-code-drawer.browser.test.js": 50,
+  "post-purchase-live-audit.browser.test.js": 39,
+  "challenger-search-interaction.browser.test.js": 38,
+  "custom-box-mobile-sticky.browser.test.js": 38,
+  "cart-entry-points.browser.test.js": 37,
+  "reveal-check.js": 37,
+  "compare-modal-layout.browser.test.js": 35,
+  "translation-privacy-flow.browser.test.js": 35,
+  "text-layout-wide.browser.test.js": 33,
+  "gift-set-variants.browser.test.js": 32,
+  "text-layout-narrow.browser.test.js": 31,
+  "a11y-focus-live.browser.test.js": 30,
+  "loyalty-otp.browser.test.js": 29,
+  "modal-cart-handoff.browser.test.js": 28,
+  "challenger1-translation-adversarial.browser.test.js": 27,
   "pdp-bundles.browser.test.js": 26,
-  "test-challenger2-m3-m4-adversarial.browser.test.js": 26,
-  "gift-card-eastern-cart.browser.test.js": 25,
-  "security_stress_test.js": 25,
-  "gift-set-variants.browser.test.js": 24,
-  "m2-search-variant-adversarial.browser.test.js": 23,
-  "mobile-shop-layout.browser.test.js": 23,
-  "test-challenger-final-r3.browser.test.js": 22,
-  "test-challenger2-adversarial.browser.test.js": 22,
-  "i18n-five-flows.browser.test.js": 18,
-  "safety-report.browser.test.js": 18,
-  "cms-preview.browser.test.js": 17,
-  "live-stock.browser.test.js": 17,
-  "test-m2-ugc-strip.js": 17,
-  "welcome.browser.test.js": 17,
-  "express-checkout-pdp.browser.test.js": 18,
-  "wishlist-drawer-layout.browser.test.js": 16,
-  "gift-receipt.browser.test.js": 15,
-  "pdp-mobile-touch-type-floor.browser.test.js": 15,
-  "challenger-adversarial-suite.browser.test.js": 14,
-  "medical-query-router.browser.test.js": 14,
-  "referrals-ui.browser.test.js": 14,
-  "challenger-r2-r5-adversarial.browser.test.js": 12,
-  "events-card-layout.browser.test.js": 12,
-  "events-market-alert.browser.test.js": 12,
-  "minified-build.browser.test.js": 12,
-  "announcement-bar-crowding.browser.test.js": 10,
+  "wishlist-drawer-layout.browser.test.js": 26,
+  "shop-audit-fixes.browser.test.js": 25,
+  "gift-card-eastern-cart.browser.test.js": 24,
+  "mobile-shop-layout.browser.test.js": 24,
+  "security_stress_test.js": 24,
+  "test-challenger2-m3-m4-adversarial.browser.test.js": 24,
+  "cms-labels-dom-parity.browser.test.js": 21,
+  "landscape-button-wrap.browser.test.js": 20,
+  "test-challenger-final-r3.browser.test.js": 20,
+  "test-challenger2-adversarial.browser.test.js": 20,
+  "cms-preview.browser.test.js": 19,
+  "m2-search-variant-adversarial.browser.test.js": 19,
+  "welcome.browser.test.js": 18,
+  "i18n-five-flows.browser.test.js": 17,
+  "safety-report.browser.test.js": 16,
+  "events-card-layout.browser.test.js": 15,
+  "test-m2-ugc-strip.js": 15,
+  "gift-receipt.browser.test.js": 14,
+  "live-stock.browser.test.js": 14,
+  "pdp-mobile-touch-type-floor.browser.test.js": 14,
+  "challenger-adversarial-suite.browser.test.js": 13,
+  "express-checkout-pdp.browser.test.js": 13,
+  "medical-query-router.browser.test.js": 13,
+  "minified-build.browser.test.js": 13,
+  "referrals-ui.browser.test.js": 13,
+  "tablet-filter-layout.browser.test.js": 12,
+  "challenger-r2-r5-adversarial.browser.test.js": 11,
+  "hidden-attribute-safeguard.browser.test.js": 11,
   "challenger-m3-stress.browser.test.js": 10,
-  "contact-form.browser.test.js": 10,
-  "recently-viewed.browser.test.js": 10,
-  "recently-viewed-cta-wrap.browser.test.js": 10,
-  "per-size-stock.browser.test.js": 9,
-  "service-worker-offline.browser.test.js": 8,
+  "lazy-chunk-resilience.browser.test.js": 10,
   "shop-pdp-live-audit.browser.test.js": 9,
-  "admin-help-mobile-ergonomics.browser.test.js": 8,
-  "free-salve-promo.browser.test.js": 8,
-  "ritual-variant-pickers.browser.test.js": 8,
-  "translator-lazy-locales.browser.test.js": 8,
-  "review-photo-tray.browser.test.js": 14,
-  "restock-modal.browser.test.js": 7,
-  "shop-hydration-lcp.browser.test.js": 7,
-  "tablet-filter-layout.browser.test.js": 10,
-  "translator-script-order.browser.test.js": 7,
-  "footer-mobile-layout.browser.test.js": 6,
-  "hidden-attribute-safeguard.browser.test.js": 8,
+  "announcement-bar-crowding.browser.test.js": 8,
+  "contact-form.browser.test.js": 8,
+  "per-size-stock.browser.test.js": 8,
   "quote-card-layout.browser.test.js": 8,
-  "lazy-chunk-resilience.browser.test.js": 12,
-  "landscape-button-wrap.browser.test.js": 15,
-  "challenger-m4-stress.browser.test.js": 3,
-  "faq-filter.browser.test.js": 3
+  "recently-viewed-cta-wrap.browser.test.js": 8,
+  "recently-viewed.browser.test.js": 8,
+  "ritual-variant-pickers.browser.test.js": 8,
+  "admin-help-mobile-ergonomics.browser.test.js": 7,
+  "free-salve-promo.browser.test.js": 7,
+  "events-market-alert.browser.test.js": 6,
+  "review-photo-tray.browser.test.js": 6,
+  "shop-hydration-lcp.browser.test.js": 6,
+  "translator-lazy-locales.browser.test.js": 6,
+  "translator-script-order.browser.test.js": 6,
+  "service-worker-offline.browser.test.js": 5,
+  "footer-mobile-layout.browser.test.js": 4,
+  "restock-modal.browser.test.js": 4,
+  "faq-filter.browser.test.js": 3,
+  "challenger-m4-stress.browser.test.js": 2
 };
 const DEFAULT_SUITE_SECONDS = 15;
 
@@ -320,6 +321,48 @@ function sliceUnits(units, shard) {
   return units.filter((_, k) => k % shard.total === shard.index - 1);
 }
 
+const SUITE_DURATION_HEADER_RE =
+  /(?:^|\s)---\s+([A-Za-z0-9._-]+\.js)\s+\((\d+(?:\.\d+)?)s\)\s+---$/;
+
+/**
+ * Parses `--- <file> (<secs>s) ---` duration headers emitted by
+ * `scripts/run-integration-tests.js` across one or more shard logs.
+ *
+ * Repeated `SPLIT_SUITE` (`a11y-check.js`) slices are summed across shards to
+ * produce the full suite weight; any other repeated suite entry is averaged.
+ * Every returned weight is rounded to a positive integer (>= 1) so sub-second
+ * suites satisfy the positive finite number gate in integration-shards.test.js.
+ * Unrelated log lines are ignored.
+ *
+ * @param {string|!Array<string>} logs Raw stdout log text (or array of shard logs).
+ * @return {!Object<string, number>} Map of suite filename to rounded integer seconds.
+ */
+function parseSuiteDurations(logs) {
+  const chunks = typeof logs === "string" ? [logs] : Array.isArray(logs) ? logs : [];
+  const totals = Object.create(null);
+  const counts = Object.create(null);
+
+  for (const chunk of chunks) {
+    if (typeof chunk !== "string" || !chunk) continue;
+    for (const rawLine of chunk.split(/\r?\n/)) {
+      const match = SUITE_DURATION_HEADER_RE.exec(rawLine.trim());
+      if (!match) continue;
+      const file = match[1];
+      const secs = Number(match[2]);
+      if (!Number.isFinite(secs)) continue;
+      totals[file] = (totals[file] || 0) + secs;
+      counts[file] = (counts[file] || 0) + 1;
+    }
+  }
+
+  const durations = {};
+  for (const file of Object.keys(totals)) {
+    const secs = file === SPLIT_SUITE ? totals[file] : totals[file] / counts[file];
+    durations[file] = Math.max(1, Math.round(secs));
+  }
+  return durations;
+}
+
 module.exports = {
   DIRECT_PLAYWRIGHT_RE,
   MULTI_ENGINE_RE,
@@ -333,5 +376,6 @@ module.exports = {
   shardFrom,
   estimateShardLoad,
   planShards,
-  sliceUnits
+  sliceUnits,
+  parseSuiteDurations
 };

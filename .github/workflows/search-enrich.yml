@@ -13,7 +13,7 @@ name: search enrichment bot
 #   node scripts/build-site-data.js   the merge is regenerated for the commit
 #   npm test                          everything else must still pass
 #   commit + push
-#   build dist/ + deploy              Cloudflare Workers (gated on push + secrets)
+#   deploy-storefront                 reusable workflow (deploy-production lock)
 #
 # `paths:` is products.json ALONE. Nothing else changes what a good search word
 # for a product would be, and the digest inside the enrichment file means a run
@@ -33,22 +33,7 @@ on:
         type: boolean
         default: true
 
-# QUEUE, do not cancel: this job COMMITS, and a run killed between the write and
-# the verifying build would leave a file no build had ever accepted. `queue: max`
-# (up to 100 pending, FIFO) shipped 2026-05-07; the older `queue: single`
-# default is lossy. `queue: max` with `cancel-in-progress: true` is a validation
-# error. If a future runner rejects `queue:`, fall back to
-# `cancel-in-progress: false` -- lossier, never a killed commit.
-# https://github.blog/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues/
-#
-# Dedicated concurrency group for search enrichment so concurrent pushes from
-# other workflows or maintainers are handled by the rebase-and-retry loop at
-# the bottom rather than serialised behind unrelated jobs.
-concurrency:
-  group: search-enrich-main
-  queue: max
-
-# Deny everything at workflow level; grant the two scopes on the one job.
+# Deny everything at workflow level; grant minimal scopes per job.
 # "If you specify the access for any of these permissions, all of those that are
 # not specified are set to `none`."
 # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions
@@ -56,6 +41,21 @@ permissions: {}
 
 jobs:
   enrich:
+    # QUEUE, do not cancel: this job COMMITS, and a run killed between the write
+    # and the verifying build would leave a file no build had ever accepted.
+    # `queue: max` (up to 100 pending, FIFO) shipped 2026-05-07; the older
+    # `queue: single` default is lossy. `queue: max` with
+    # `cancel-in-progress: true` is a validation error. If a future runner
+    # rejects `queue:`, fall back to `cancel-in-progress: false` -- lossier,
+    # never a killed commit.
+    # https://github.blog/changelog/2026-05-07-github-actions-concurrency-groups-now-allow-larger-queues/
+    #
+    # Dedicated job-level concurrency group for search enrichment so concurrent
+    # pushes are handled cleanly and upstream enrichment never blocks on
+    # unrelated storefront deploys in `deploy-production`.
+    concurrency:
+      group: search-enrich-main
+      queue: max
     # Skip bot pushes (including GitHub App pushes from cms-publish.yml and
     # search-enrich.yml itself) on `push` so cms-publish.yml's explicit
     # `workflow_dispatch` never produces duplicate runs or self-loops.
@@ -74,6 +74,9 @@ jobs:
     permissions:
       contents: read # checkout only; push uses the short-lived GitHub App token
       issues: write # open the declined-items tracking issue
+    outputs:
+      pushed: ${{ steps.commit-push.outputs.pushed }}
+      published_head: ${{ steps.commit-push.outputs.published_head }}
     env:
       # Pinned id first, rolling alias last. Re-pinning is this one line;
       # scripts/lib/llm.js reports loudly when the alias had to be used.
@@ -247,6 +250,7 @@ jobs:
           if git diff --staged --quiet; then
             echo "Nothing to commit -- every product's vocabulary is already current."
             echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "published_head=" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           MSG=$(node -e '
@@ -291,6 +295,7 @@ jobs:
             if git push; then
               echo "pushed on attempt $attempt"
               echo "pushed=true" >> "$GITHUB_OUTPUT"
+              echo "published_head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "push rejected on attempt $attempt -- rebasing onto origin/${GITHUB_REF_NAME}"
@@ -301,38 +306,6 @@ jobs:
           done
           echo "::error::could not push after 3 attempts; the next run will recompute from HEAD"
           exit 1
-
-      - name: Check Cloudflare Secrets
-        id: check-cf-secrets
-        if: env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true'
-        env:
-          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          RAW_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          token=$(printf '%s' "$RAW_TOKEN" | tr -d '[:space:]')
-          account=$(printf '%s' "$RAW_ACCOUNT" | tr -d '[:space:]')
-          if [ -z "$token" ] || [ -z "$account" ]; then
-            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured; skipping automatic Cloudflare deploy for search enrichment."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "configured=true" >> "$GITHUB_OUTPUT"
-
-      - name: Build dist/ for Cloudflare Workers
-        if: env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true' && steps.check-cf-secrets.outputs.configured == 'true'
-        run: |
-          set -euo pipefail
-          node scripts/deploy-site.js --build-only
-
-      - name: Deploy Storefront to Cloudflare Workers
-        if: env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true' && steps.check-cf-secrets.outputs.configured == 'true'
-        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4.177.0"
-          command: deploy
 
       # --- report what the policy refused ----------------------------------
       # One issue, found by an exact title, updated rather than duplicated. Runs
@@ -401,3 +374,18 @@ jobs:
             exit 0
           fi
           printf '%s' "$BODY" | node scripts/upsert-gh-issue.js --title "$TITLE"
+
+  deploy-storefront:
+    name: Deploy Storefront to Cloudflare Workers
+    needs: enrich
+    if: needs.enrich.outputs.pushed == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/deploy-storefront.yml
+    with:
+      target_ref: ${{ needs.enrich.outputs.published_head || 'main' }}
+      allow_same_sha: false
+      notify_indexnow: false
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

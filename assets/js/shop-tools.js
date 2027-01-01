@@ -7,19 +7,15 @@
     byId = (id) => document.getElementById(id),
     qs = (el, sel) => el.querySelector(sel),
     qsa = (el, sel) => el.querySelectorAll(sel),
-    prodImg = (p, i = p?.images?.[0]) =>
-      p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
-    discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100,
     CHECK_SVG =
-      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
-
-  var optionDelta = (p, label) => {
-    var opts = label && p?.variants?.options;
-    var opt = isArr(opts)
-      ? opts.find((o) => o && !o.soldOut && o.stock !== 0 && o.label === label)
-      : null;
-    return typeof opt?.priceDelta == "number" ? opt.priceDelta : 0;
-  };
+      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    cardUtils = () =>
+      (typeof root?.YL_CARD_UTILS?.optionDelta == "function" && root.YL_CARD_UTILS) ||
+      (typeof root?.YL_UTILS?.optionDelta == "function" && root.YL_UTILS) ||
+      (typeof require == "function" ? require("./product-card-utils.js") : {}),
+    prodImg = (p) => cardUtils().prodImg(p),
+    discPrice = (sum, pct) => cardUtils().discPrice(sum, pct),
+    optionDelta = (p, label) => cardUtils().optionDelta(p, label);
 
   var shopTools = (deps) => {
     var {
@@ -659,6 +655,7 @@
   };
 
   /* Reads a shared cart link (?cart=) lives in assets/js/shared-cart.js. */
+  shopTools.CHECK_SVG = CHECK_SVG;
   root.YL_SHOP_TOOLS = shopTools;
   if (typeof module !== "undefined" && module.exports) {
     module.exports = shopTools;

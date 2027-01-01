@@ -374,6 +374,21 @@ assert(
   "_headers serves /sw.js with must-revalidate Cache-Control"
 );
 
+console.log("\nTesting retired Netlify exports are absent...");
+assert(!Object.hasOwn(headers, "API_PREFIX"), "build-security-headers does not export API_PREFIX");
+assert(
+  !Object.hasOwn(headers, "BLOCKED_PATHS"),
+  "build-security-headers does not export BLOCKED_PATHS"
+);
+assert(
+  !Object.hasOwn(headers, "analyticsProxyRules"),
+  "build-security-headers does not export analyticsProxyRules"
+);
+assert(
+  typeof headers.journalEnabled === "function",
+  "build-security-headers still exports journalEnabled"
+);
+
 if (failed > 0) {
   console.error(`\n${failed} test(s) failed.`);
   process.exit(1);

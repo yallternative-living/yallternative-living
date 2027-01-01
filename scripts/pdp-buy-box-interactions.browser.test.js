@@ -19,7 +19,13 @@
 const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
-const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  startFixtureStaticServer,
+  productRoute,
+  resolveProductPricing,
+  selectVariantProduct,
+  selectApparelProduct
+} = require("./lib/fixture-static-server.js");
 const {
   ROOT,
   DESKTOP,
@@ -47,12 +53,36 @@ async function run() {
     .readdirSync(path.join(ROOT, "products"))
     .filter((f) => f.endsWith(".html"))
     .sort();
-  const catalogue = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
-  ).products;
 
-  const server = await listenLoopback(createStaticServer(ROOT), 0);
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const fixtureServer = await startFixtureStaticServer();
+  const { baseUrl: base, catalog } = fixtureServer;
+  const salveProduct = selectVariantProduct(catalog, {
+    hasNegativePriceDelta: true,
+    hasPairsWith: true
+  });
+  const salveRoute = productRoute(salveProduct);
+  const salvePricing = resolveProductPricing(salveProduct);
+  const salveDefaultOpt = salvePricing.defaultOption;
+  const salveAltOpt =
+    salvePricing.options.find(
+      (o) => !o.soldOut && o.label !== salveDefaultOpt.label && o.priceDelta !== 0
+    ) || salvePricing.options.find((o) => !o.soldOut && o.label !== salveDefaultOpt.label);
+  const salveAltParamSource =
+    "[?&]variant=" +
+    salveAltOpt.label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "(\\+|%20)");
+  const salveAltParamRe = new RegExp(salveAltParamSource);
+  const soldOutApparel = selectApparelProduct(catalog, { hasSoldOutOption: true });
+  const soldOutApparelRoute = productRoute(soldOutApparel);
+  const nonApparelVariant = selectVariantProduct(catalog, { excludeCategory: "apparel" });
+  const nonApparelVariantRoute = productRoute(nonApparelVariant);
+  const openApparel = selectApparelProduct(catalog, {
+    minOpenOptions: 2,
+    excludeIds: [soldOutApparel.id]
+  });
+  const openApparelRoute = productRoute(openApparel);
+  const openApparelPromoRoute = productRoute(openApparel, "?promo=WELCOME10");
+  const posDeltaProduct = selectVariantProduct(catalog, { hasPositivePriceDelta: true });
+  const posDeltaRoute = productRoute(posDeltaProduct);
   let browser;
   try {
     browser = await launchBrowser();
@@ -69,8 +99,8 @@ async function run() {
       /* §4: scroll one page end to end */
       async () => {
         const rec = createRecorder(check);
-        rec.log("\n4. scrolling frankincense-salve at 375x667");
-        const page = await openPage(browser, base, "/products/frankincense-salve.html", PHONE);
+        rec.log(`\n4. scrolling ${salveProduct.id} at 375x667`);
+        const page = await openPage(browser, base, salveRoute, PHONE);
         try {
           const start = await readFirstScreen(page, ON_SCREEN);
           rec.check(
@@ -177,7 +207,7 @@ async function run() {
       async () => {
         const rec = createRecorder(check);
         rec.log("\n5. choosing a size at 375x667");
-        const page = await openPage(browser, base, "/products/frankincense-salve.html", PHONE);
+        const page = await openPage(browser, base, salveRoute, PHONE);
         try {
           const read = () =>
             page.evaluate(() => {
@@ -210,39 +240,47 @@ async function run() {
           const before = await read();
           rec.check(
             "two size pills, each at least 44px tall",
-            before.pills === 2 && before.pillHeights.every((h) => h >= 44),
+            before.pills === salvePricing.options.length &&
+              before.pillHeights.every((h) => h >= 44),
             JSON.stringify(before.pillHeights)
           );
           rec.check(
-            "2 oz is selected at $20, on the page and on the bar",
-            before.checked === "2 oz" && before.price === "$20" && before.barPrice === "$20"
+            `${salveDefaultOpt.label} is selected at ${salveDefaultOpt.formattedPrice}, on the page and on the bar`,
+            before.checked === salveDefaultOpt.label &&
+              before.price === salveDefaultOpt.formattedPrice &&
+              before.barPrice === salveDefaultOpt.formattedPrice
           );
-          await page.evaluate(() =>
-            document.querySelector('.pdp-variant-group input[value="1 oz"]').click()
-          );
+          await page.evaluate((altLabel) => {
+            const input = [
+              ...document.querySelectorAll('.pdp-variant-group input[type="radio"]')
+            ].find((el) => el.value === altLabel);
+            if (input) input.click();
+          }, salveAltOpt.label);
           await page
             .waitForFunction(
-              () => {
+              (expectedPrice, paramReSource) => {
                 const price = document.querySelector(".pdp-price");
                 return (
                   price &&
-                  price.innerText.trim() === "$14" &&
-                  /[?&]variant=1(\+|%20)oz/.test(window.location.search)
+                  price.innerText.trim() === expectedPrice &&
+                  new RegExp(paramReSource).test(window.location.search)
                 );
               },
-              { timeout: 1500 }
+              { timeout: 1500 },
+              salveAltOpt.formattedPrice,
+              salveAltParamSource
             )
             .catch(() => {});
           const after = await read();
           rec.check(
-            "picking 1 oz moves the price, the bar, both add buttons and ?variant= together",
-            after.checked === "1 oz" &&
-              after.price === "$14" &&
-              after.barPrice === "$14" &&
-              after.barSelect === "1 oz" &&
-              after.addValue === "1 oz" &&
-              after.barAddValue === "1 oz" &&
-              /[?&]variant=1(\+|%20)oz/.test(after.search),
+            `picking ${salveAltOpt.label} moves the price, the bar, both add buttons and ?variant= together`,
+            after.checked === salveAltOpt.label &&
+              after.price === salveAltOpt.formattedPrice &&
+              after.barPrice === salveAltOpt.formattedPrice &&
+              after.barSelect === salveAltOpt.label &&
+              after.addValue === salveAltOpt.label &&
+              after.barAddValue === salveAltOpt.label &&
+              salveAltParamRe.test(after.search),
             JSON.stringify(after)
           );
           await page.reload({ waitUntil: "networkidle2" });
@@ -250,10 +288,10 @@ async function run() {
           const reloaded = await read();
           rec.check(
             "the choice survives a reload",
-            reloaded.checked === "1 oz" &&
-              reloaded.price === "$14" &&
-              reloaded.barPrice === "$14" &&
-              reloaded.barSelect === "1 oz",
+            reloaded.checked === salveAltOpt.label &&
+              reloaded.price === salveAltOpt.formattedPrice &&
+              reloaded.barPrice === salveAltOpt.formattedPrice &&
+              reloaded.barSelect === salveAltOpt.label,
             JSON.stringify(reloaded)
           );
           // Scroll past the buy button so the bar activates, then add from the bar.
@@ -276,9 +314,9 @@ async function run() {
             scrolled.barShown &&
               Array.isArray(cart) &&
               cart.length === 1 &&
-              cart[0].id === "frankincense-salve" &&
-              cart[0].variantLabel === "1 oz" &&
-              cart[0].price + cart[0].variantDelta === 14,
+              cart[0].id === salveProduct.id &&
+              cart[0].variantLabel === salveAltOpt.label &&
+              cart[0].price + cart[0].variantDelta === salveAltOpt.unitPrice,
             JSON.stringify(cart)
           );
         } finally {
@@ -287,17 +325,16 @@ async function run() {
         return rec;
       },
 
-      /* §6a: apparel tank top */
+      /* §6a: apparel product with sold-out size */
       async () => {
         const rec = createRecorder(check);
-        rec.log("\n6. the tank top's sizes at 375x667");
-        const page = await openPage(browser, base, "/products/tank-top.html", PHONE);
+        rec.log(`\n6. ${soldOutApparel.id} sizes at 375x667`);
+        const page = await openPage(browser, base, soldOutApparelRoute, PHONE);
         try {
-          const tank = catalogue.find((p) => p.id === "tank-top");
-          const soldOut = ((tank && tank.variants && tank.variants.options) || [])
+          const soldOut = ((soldOutApparel.variants && soldOutApparel.variants.options) || [])
             .filter((o) => o.soldOut)
             .map((o) => o.label);
-          const open = ((tank && tank.variants && tank.variants.options) || [])
+          const open = ((soldOutApparel.variants && soldOutApparel.variants.options) || [])
             .filter((o) => !o.soldOut)
             .map((o) => o.label);
           rec.check(
@@ -389,7 +426,7 @@ async function run() {
                 (l) =>
                   l.href &&
                   l.href.startsWith("mailto:hello@yallternativeliving.com?subject=") &&
-                  l.href.includes("Tank%20Top") &&
+                  decodeURIComponent(l.href).includes(soldOutApparel.name) &&
                   l.height >= 44
               ) &&
               opened.helpLinks.some((l) => l.href === "../contact.html" && l.height >= 44) &&
@@ -402,17 +439,17 @@ async function run() {
         return rec;
       },
 
-      /* §6b: lavender soak has no fit-guide link */
+      /* §6b: non-apparel variant product has no fit-guide link */
       async () => {
         const rec = createRecorder(check);
-        const plain = await openPage(browser, base, "/products/lavender-soak.html", PHONE);
+        const plain = await openPage(browser, base, nonApparelVariantRoute, PHONE);
         try {
           const none = await plain.evaluate(() => ({
             pills: document.querySelectorAll(".pdp-variant-group input[type='radio']").length,
             link: !!document.querySelector(".pdp-size-guide-link")
           }));
           rec.check(
-            "a soak has size pills and no fit-guide link",
+            `${nonApparelVariant.id} has size pills and no fit-guide link`,
             none.pills > 0 && !none.link,
             JSON.stringify(none)
           );
@@ -426,7 +463,7 @@ async function run() {
       async () => {
         const rec = createRecorder(check);
         rec.log("\n7. save, related products and the photo viewer at 375x667");
-        const page = await openPage(browser, base, "/products/frankincense-salve.html", PHONE);
+        const page = await openPage(browser, base, salveRoute, PHONE);
         try {
           const s = await page.evaluate(() => {
             const heart = document.querySelector(".pdp-actions .pdp-wish-btn");
@@ -493,8 +530,10 @@ async function run() {
         { width: 360, height: 640, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }
       ].map((vp) => async () => {
         const rec = createRecorder(check);
-        rec.log(`\n8. the sticky bar on a small phone, tank-top at ${vp.width}x${vp.height}`);
-        const page = await openPage(browser, base, "/products/tank-top.html", vp);
+        rec.log(
+          `\n8. the sticky bar on a small phone, ${soldOutApparel.id} at ${vp.width}x${vp.height}`
+        );
+        const page = await openPage(browser, base, soldOutApparelRoute, vp);
         try {
           /* Two of them, chosen on the page's own stepper before scrolling. */
           const stepped = await page.evaluate(() => {
@@ -672,12 +711,7 @@ async function run() {
       async () => {
         const rec = createRecorder(check);
         rec.log("\n9. sticky sheet promo layering, pointer taps, arrow keys & Spanish at 390x844");
-        const page = await openPage(
-          browser,
-          base,
-          "/products/unisex-tshirt.html?promo=WELCOME10",
-          mobile390
-        );
+        const page = await openPage(browser, base, openApparelPromoRoute, mobile390);
         try {
           await page.waitForSelector("#yl-promo-banner", { visible: true, timeout: 5000 });
           await page.evaluate(() =>
@@ -925,13 +959,9 @@ async function run() {
       /* §9b: Spanish mode (yl-lang=es) at 390x844 in isolated context */
       async () => {
         const rec = createRecorder(check);
-        const esPage = await openPage(
-          browser,
-          base,
-          "/products/unisex-tshirt.html?promo=WELCOME10",
-          mobile390,
-          { lang: "es" }
-        );
+        const esPage = await openPage(browser, base, openApparelPromoRoute, mobile390, {
+          lang: "es"
+        });
         try {
           await esPage
             .waitForFunction(
@@ -985,7 +1015,7 @@ async function run() {
       /* §9c: Keyboard focus trap, aria-modal, arrow selection, Escape fallback & all-disabled edge case */
       async () => {
         const rec = createRecorder(check);
-        const trapPage = await openPage(browser, base, "/products/unisex-tshirt.html", mobile390);
+        const trapPage = await openPage(browser, base, openApparelRoute, mobile390);
         try {
           await trapPage.evaluate(() =>
             window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
@@ -1191,7 +1221,7 @@ async function run() {
       async () => {
         const rec = createRecorder(check);
         rec.log("\n10. PDP Alt-Points earn badge inside .pdp-price-row");
-        const page = await openPage(browser, base, "/products/backroad-soak.html", DESKTOP);
+        const page = await openPage(browser, base, posDeltaRoute, DESKTOP);
         try {
           const initial = await page.evaluate(() => {
             const badge = document.querySelector(".pdp-price-row .alt-points-badge");
@@ -1212,7 +1242,7 @@ async function run() {
             };
           });
           rec.check(
-            "backroad-soak PDP renders .alt-points-badge inside .pdp-price-row with default variant earn count",
+            `${posDeltaProduct.id} PDP renders .alt-points-badge inside .pdp-price-row with default variant earn count`,
             initial.hasBadge &&
               initial.tpl === "tpl.earnPoints" &&
               initial.price > 0 &&
@@ -1301,7 +1331,7 @@ async function run() {
             );
           } else {
             rec.check(
-              "backroad-soak has a higher-priced variant to select",
+              `${posDeltaProduct.id} has a higher-priced variant to select`,
               false,
               JSON.stringify(initial)
             );
@@ -1424,7 +1454,7 @@ async function run() {
     for (const rec of sectionRecs) rec.flush();
   } finally {
     if (browser) await browser.close();
-    await new Promise((resolve) => server.close(resolve));
+    await fixtureServer.close();
   }
 
   finish();

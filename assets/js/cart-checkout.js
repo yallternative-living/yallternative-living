@@ -31,15 +31,10 @@
   var clampQty = (qty, maxQty) => getUtils().clampQty(qty, maxQty);
   var normalizeBundleVariants = (raw) => getUtils().normalizeBundleVariants(raw);
   var normalizePromoCode = (raw) => getUtils().normalizePromoCode(raw);
-
-  var getStripePublishableKey = () => {
-    var w = env();
-    var content = w.YL_CONTENT || root.YL_CONTENT || globalThis.YL_CONTENT;
-    var key = isStr(content?.site?.stripePublishableKey)
-      ? content.site.stripePublishableKey.trim()
-      : "";
-    return key.startsWith("pk_") && key.length >= 10 ? key : "";
-  };
+  var getStripePublishableKey = () => getUtils().getStripePublishableKey();
+  var postJson = (url, body, timeoutMs) => getUtils().postJson(url, body, timeoutMs);
+  var serverErrorCopy = (code, params, fallback) =>
+    getUtils().serverErrorCopy(code, params, fallback);
 
   var checkoutLocale = () => {
     var w = env();
@@ -213,9 +208,11 @@
     var cu = getCheckoutUtils();
     if (cu) return Promise.resolve(cu);
     var u = getUtils();
-    return isFn(u.loadModule)
-      ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
-      : Promise.resolve(null);
+    return isFn(u.loadCheckoutUtils)
+      ? u.loadCheckoutUtils()
+      : isFn(u.loadModule)
+        ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
+        : Promise.reject(new Error("Checkout utilities unavailable"));
   };
   var recentCheckoutSessions = (now) =>
     getCheckoutUtils()?.readCheckoutSessions?.(21e5, now, lsOf()) || [];
@@ -235,24 +232,6 @@
       : loadCheckoutUtils()
           .then((m) => m?.rememberCheckoutSession?.(id, ls, undefined, data?.reclaimToken))
           .catch(() => {});
-  };
-
-  var postJson = (url, body, timeoutMs) => {
-    var fh = env().YL_FETCH_JSON || getUtils().YL_FETCH_JSON || null;
-    return fh.fetchWithTimeoutJson(
-      url,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify(body)
-      },
-      timeoutMs
-    );
-  };
-
-  var serverErrorCopy = (code, params, fallback) => {
-    if (!code || !/^[a-z0-9_]+$/.test(code)) return fallback;
-    return tr((params ? "tpl.err_" : "cart.err_") + code, params || null, fallback);
   };
 
   var checkGiftCardBalance = (code) => {
