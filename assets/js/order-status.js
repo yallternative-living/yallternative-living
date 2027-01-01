@@ -292,7 +292,7 @@
       }
 
       if (isFn(ordersApi?.reorder)) {
-        note = el("p", "orders-reorder-note");
+        note = el("div", "orders-reorder-note");
         note.setAttribute("role", "status");
         note.hidden = true;
         actions.appendChild(

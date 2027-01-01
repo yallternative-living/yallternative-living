@@ -566,7 +566,24 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
     );
   }
 
-  /* Seven Spanish keys that previously used first-person plural (nosotros/nuestro)
+  const apparelFaqKey = keyFor(
+    "The Unisex T-Shirt is soft ring-spun cotton with my rainbow stag screen-printed in " +
+      "water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend " +
+      "racerback in S, M, L, and 1X. Live sizes appear on each product's picker (greyed out means " +
+      "out of stock). Wash cold, inside-out, tumble dry low or hang dry, and don't iron over the " +
+      "print. Unworn apparel can be exchanged within 14 days of delivery on"
+  );
+  assert(apparelFaqKey !== null, "the apparel FAQ answer is in the dictionary");
+  if (apparelFaqKey) {
+    const value = esPhrases[apparelFaqKey];
+    assert(
+      !/\b(ring-spun|triblend|racerback)\b/i.test(value),
+      "theUnisexShirtIs [es] translates ring-spun, triblend, and racerback into Spanish",
+      JSON.stringify(value)
+    );
+  }
+
+  /* Spanish keys that previously used first-person plural (nosotros/nuestro)
      where the English uses Savanna's singular or neutral brand voice. */
   const esVoiceChecks = [
     {
@@ -597,6 +614,47 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
     {
       english: "Here's 10% off your first order, as promised.",
       banned: /\bprometimos\b/i
+    },
+    {
+      english:
+        "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?",
+      banned: /\bllevaremos\b/i
+    },
+    {
+      english:
+        "Thanks, y'all! Your message has been sent. I'll get back to you within two business days.",
+      banned: /\bresponderemos\b/i
+    },
+    {
+      english:
+        "Grown at farmers markets and Pride tables across the Upstate, one conversation at a time.",
+      banned: /\bnacimos\b/i
+    },
+    {
+      english:
+        "Couldn't send your review right now — please double-check all required fields and try again, or email",
+      banned: /\b(pudimos|escríbenos)\b/i
+    },
+    {
+      english:
+        "Translations are self-hosted and run locally in your browser with zero cookies, zero third-party scripts, and zero network requests to Google or any external service. Your language preference is saved solely in your browser's local storage (",
+      banned: /\bnuestro\b/i
+    },
+    {
+      english: "Gift cards can't be checked right now. Your card is fine; try again in a moment.",
+      banned: /\bpodemos\b/i
+    },
+    {
+      english: "{product} ({variant}) is sold out, so the box can't be made up that way.",
+      banned: /\bpodemos\b/i
+    },
+    {
+      english: "{product} ({variant}) is sold out, so the {set} can't be made up that way.",
+      banned: /\bpodemos\b/i
+    },
+    {
+      english: "{product} is unavailable, so the {set} can't be made up right now.",
+      banned: /\bpodemos\b/i
     }
   ];
   esVoiceChecks.forEach(({ english, banned }) => {

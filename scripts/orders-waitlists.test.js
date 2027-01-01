@@ -137,6 +137,7 @@ function loadSandbox(options = {}) {
   for (const rel of [
     "assets/js/storefront-utils.js",
     "assets/js/order-fulfillment.js",
+    "assets/js/orders-email-prefs.js",
     "assets/js/orders-waitlists.js",
     "assets/js/orders.js"
   ]) {

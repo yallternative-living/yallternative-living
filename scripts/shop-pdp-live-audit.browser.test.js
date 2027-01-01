@@ -137,7 +137,11 @@ async function run() {
       const el = document.querySelector("#shopGrid .yl-no-results");
       return el ? el.textContent : document.getElementById("shopGrid").innerHTML.slice(0, 80);
     });
-    check("the panel says nothing matched", /couldn't find/.test(empty), empty);
+    check(
+      "the panel says nothing matched",
+      /No Apothecary Items Found/.test(empty) && /matched that search/i.test(empty),
+      empty
+    );
 
     console.log("\nA link that searches");
     for (const [q, id] of [

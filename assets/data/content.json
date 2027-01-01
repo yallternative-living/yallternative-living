@@ -116,10 +116,22 @@
       "badge4Title": "Rooted in Upstate SC",
       "badge4Text": "Grown at farmers markets and Pride tables across the Upstate, one conversation at a time."
     },
+    "discovery": {
+      "eyebrow": "Browse The Apothecary",
+      "title": "Shop by Category",
+      "text": "Jump straight to the shelf you need—mixed by hand in small batches.",
+      "vibeScentLabel": "Browse by Vibe & Scent:"
+    },
     "featured": {
       "eyebrow": "Tried & True",
       "title": "Small Batch, Big Feels",
       "text": "The stuff y'all keep coming back for, from the flagship tee to the salve that keeps dry skin soft and evening wind-downs cozy."
+    },
+    "quizBanner": {
+      "eyebrow": "Apothecary Matchmaker",
+      "title": "Find Your Custom Self-Care Match",
+      "text": "Answer 4 quick questions to match you with the right salve, soak, or potion—filtered for your sensitivities.",
+      "buttonText": "Take the Quiz"
     },
     "story": {
       "eyebrow": "My Story",

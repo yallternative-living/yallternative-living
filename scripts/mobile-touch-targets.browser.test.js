@@ -1727,6 +1727,187 @@ async function run() {
         await oContext.close();
       }
     }
+
+    // 10. Homepage discovery sections (category tiles, vibe/scent pills, and Apothecary Matchmaker CTA)
+    console.log("\n=== Homepage discovery sections & shop deep-links ===");
+    const discCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      isMobile: false,
+      hasTouch: false
+    });
+    const discPage = await discCtx.newPage();
+    try {
+      await discPage.goto(`${fixtureServer.baseUrl}/`, { waitUntil: "networkidle" });
+      await discPage.evaluate(() => document.fonts && document.fonts.ready);
+
+      const discoveryAudit = await discPage.evaluate(() => {
+        const tiles = Array.from(document.querySelectorAll(".home-category-tile"));
+        const pills = Array.from(document.querySelectorAll(".home-discovery-pill"));
+        const quizCta = document.querySelector("#home-quiz-section a.home-quiz-cta");
+        const h1Count = document.querySelectorAll("h1").length;
+        const discH2 = document.getElementById("homeDiscoveryHeading");
+        const quizH2 = document.getElementById("homeQuizHeading");
+        const minHeight = (els) =>
+          els.reduce(
+            (min, el) => Math.min(min, Math.round(el.getBoundingClientRect().height * 10) / 10),
+            Infinity
+          );
+        return {
+          tileHrefs: tiles.map((a) => a.getAttribute("href")),
+          pillHrefs: pills.map((a) => a.getAttribute("href")),
+          quizHref: quizCta ? quizCta.getAttribute("href") : null,
+          tileMinH: minHeight(tiles),
+          pillMinH: minHeight(pills),
+          quizCtaH: quizCta ? Math.round(quizCta.getBoundingClientRect().height * 10) / 10 : 0,
+          h1Count,
+          discHeadingTag: discH2 ? discH2.tagName : null,
+          quizHeadingTag: quizH2 ? quizH2.tagName : null
+        };
+      });
+
+      const expectedCatIds = [
+        "salves",
+        "soaks",
+        "body",
+        "potions",
+        "ritual",
+        "apparel",
+        "gift-sets",
+        "gift-cards"
+      ];
+      const expectedConcernIds = [
+        "sleep-relaxation",
+        "sore-muscles",
+        "dry-skin",
+        "outdoor-defense",
+        "daily-glow"
+      ];
+      const expectedScents = [
+        "Herbal%20%26%20Woodsy",
+        "Unscented",
+        "Lavender",
+        "Bourbon%20%26%20Vanilla",
+        "Citrus%20%26%20Bright",
+        "Fresh%20%26%20Clean"
+      ];
+
+      check(
+        "Homepage renders all 8 canonical category tiles with >= 44px height",
+        expectedCatIds.every((id) =>
+          discoveryAudit.tileHrefs.includes(`shop.html?category=${id}`)
+        ) && discoveryAudit.tileMinH >= 44,
+        JSON.stringify({ tileHrefs: discoveryAudit.tileHrefs, tileMinH: discoveryAudit.tileMinH })
+      );
+      check(
+        "Homepage renders all 5 concern pills and 6 scent pills with >= 44px height",
+        expectedConcernIds.every((id) =>
+          discoveryAudit.pillHrefs.includes(`shop.html?concern=${id}`)
+        ) &&
+          expectedScents.every((s) => discoveryAudit.pillHrefs.includes(`shop.html?scent=${s}`)) &&
+          discoveryAudit.pillMinH >= 44,
+        JSON.stringify({ pillHrefs: discoveryAudit.pillHrefs, pillMinH: discoveryAudit.pillMinH })
+      );
+      check(
+        "Homepage discovery & quiz sections preserve heading hierarchy and >= 44px quiz CTA",
+        discoveryAudit.h1Count === 1 &&
+          discoveryAudit.discHeadingTag === "H2" &&
+          discoveryAudit.quizHeadingTag === "H2" &&
+          discoveryAudit.quizHref === "shop.html#quiz" &&
+          discoveryAudit.quizCtaH >= 44,
+        JSON.stringify(discoveryAudit)
+      );
+
+      // Click Soaks category tile -> shop.html?category=soaks
+      await Promise.all([
+        discPage.waitForNavigation({ waitUntil: "networkidle" }),
+        discPage.click('a.home-category-tile[href="shop.html?category=soaks"]')
+      ]);
+      const catState = await discPage.evaluate(() => {
+        const activeBtn = document.querySelector('#filterRow [data-filter="soaks"]');
+        const visibleCards = Array.from(
+          document.querySelectorAll("#shopGrid > .card[data-id]")
+        ).filter((c) => !c.hidden && window.getComputedStyle(c).display !== "none");
+        return {
+          search: window.location.search,
+          pressed: activeBtn ? activeBtn.getAttribute("aria-pressed") : null,
+          visibleCount: visibleCards.length,
+          allSoaks:
+            visibleCards.length > 0 &&
+            visibleCards.every((c) => c.getAttribute("data-category") === "soaks")
+        };
+      });
+      check(
+        "Clicking Soaks tile opens shop.html?category=soaks with active filter",
+        catState.search === "?category=soaks" && catState.pressed === "true" && catState.allSoaks,
+        JSON.stringify(catState)
+      );
+
+      // Click Wind-Down & Relaxation concern pill -> shop.html?concern=sleep-relaxation
+      await discPage.goto(`${fixtureServer.baseUrl}/`, { waitUntil: "networkidle" });
+      await Promise.all([
+        discPage.waitForNavigation({ waitUntil: "networkidle" }),
+        discPage.click('a.home-discovery-pill[href="shop.html?concern=sleep-relaxation"]')
+      ]);
+      const concernState = await discPage.evaluate(() => {
+        const btn = document.querySelector('#concernFilterRow [data-concern="sleep-relaxation"]');
+        const activeWrap = document.getElementById("shopActiveFilters");
+        const chips = document.querySelectorAll("#shopActiveFiltersList button");
+        return {
+          search: window.location.search,
+          pressed: btn ? btn.getAttribute("aria-pressed") : null,
+          activeChipsVisible: Boolean(activeWrap && !activeWrap.hidden && chips.length > 0)
+        };
+      });
+      check(
+        "Clicking concern pill opens shop.html?concern=sleep-relaxation with active concern filter",
+        concernState.search === "?concern=sleep-relaxation" &&
+          concernState.pressed === "true" &&
+          concernState.activeChipsVisible,
+        JSON.stringify(concernState)
+      );
+
+      // Click Unscented scent pill -> shop.html?scent=Unscented
+      await discPage.goto(`${fixtureServer.baseUrl}/`, { waitUntil: "networkidle" });
+      await Promise.all([
+        discPage.waitForNavigation({ waitUntil: "networkidle" }),
+        discPage.click('a.home-discovery-pill[href="shop.html?scent=Unscented"]')
+      ]);
+      const scentState = await discPage.evaluate(() => {
+        const sel = document.getElementById("scentSelect");
+        const activeWrap = document.getElementById("shopActiveFilters");
+        const chips = document.querySelectorAll("#shopActiveFiltersList button");
+        return {
+          search: window.location.search,
+          scentValue: sel ? sel.value : null,
+          activeChipsVisible: Boolean(activeWrap && !activeWrap.hidden && chips.length > 0)
+        };
+      });
+      check(
+        "Clicking scent pill opens shop.html?scent=Unscented with active scent filter",
+        scentState.search === "?scent=Unscented" &&
+          scentState.scentValue === "Unscented" &&
+          scentState.activeChipsVisible,
+        JSON.stringify(scentState)
+      );
+
+      // Click Take the Quiz CTA -> shop.html#quiz launches #apothecary-quiz-modal
+      await discPage.goto(`${fixtureServer.baseUrl}/`, { waitUntil: "networkidle" });
+      await Promise.all([
+        discPage.waitForNavigation({ waitUntil: "networkidle" }),
+        discPage.click('#home-quiz-section a.home-quiz-cta[href="shop.html#quiz"]')
+      ]);
+      await discPage.waitForSelector("#apothecary-quiz-modal[open]", { timeout: 10000 });
+      const quizModalOpen = await discPage.evaluate(() => {
+        const dlg = document.getElementById("apothecary-quiz-modal");
+        return Boolean(dlg && dlg.open && window.location.hash === "#quiz");
+      });
+      check(
+        "Clicking Take the Quiz on homepage opens shop.html#quiz and launches #apothecary-quiz-modal",
+        quizModalOpen
+      );
+    } finally {
+      await discCtx.close();
+    }
   } finally {
     if (browser) await browser.close();
     await fixtureServer.close();

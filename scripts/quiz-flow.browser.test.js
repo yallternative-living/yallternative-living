@@ -287,7 +287,11 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await launchBrowser();
+    browser = await launchBrowser({
+      errorGuard: {
+        ignoreFailedRequests: [/\/sw\.js(?:$|\?)/]
+      }
+    });
 
     /* ---- 1 + 2: touch on a phone ---- */
     console.log(`\n1. the way in, ${PHONE.width}x${PHONE.height}`);
