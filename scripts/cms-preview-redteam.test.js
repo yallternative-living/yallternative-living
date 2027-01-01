@@ -8519,7 +8519,7 @@ runTest(
 );
 
 runTest(
-  "ContentPreview omitted-flag defaults match all 27 boolean defaults in admin/config.yml",
+  "ContentPreview omitted-flag defaults match all 28 boolean defaults in admin/config.yml",
   () => {
     const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
     const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
@@ -8529,8 +8529,8 @@ runTest(
     );
     assert.strictEqual(
       schemaFlagFields.length,
-      27,
-      `Expected 27 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
+      28,
+      `Expected 28 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
     );
 
     const vdomOmitted = new ContentPreview({ entry: { data: { site: {} } } }).render();
