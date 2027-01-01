@@ -1148,13 +1148,18 @@ async function testList() {
       "claims",
       "emailPreferences",
       "giftCardDeliveries",
+      "hasMore",
       "loyalty",
+      "nextOffset",
       "orders",
       "referral",
       "restockSignups",
-      "sessionToken"
+      "sessionToken",
+      "statusCounts",
+      "totalAllCount",
+      "totalCount"
     ],
-    "the body holds orders, loyalty, referral, emailPreferences, restockSignups, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
+    "the body holds orders, pagination/filter metadata, loyalty, referral, emailPreferences, restockSignups, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
   );
   assert(
     typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
@@ -1243,6 +1248,103 @@ async function testList() {
         routes.ORDERS_SESSION_TTL_SECONDS - 60,
     "sessionToken expires in 30 minutes"
   );
+
+  // --- 40-order pagination, status filter, LIKE-escaped search, & 400 validation ---
+  const { queryOrders } = await import("../workers/state/orders.js");
+  const pagedEnv = await makeEnv();
+  const pagedDb = pagedEnv.STATE_DB;
+  const pagedEmail = "paged@example.com";
+  const pagedHash = await hashEmail(pagedEmail);
+  const statuses = ["processing", "shipped", "delivered", "cancelled", "refunded"];
+  for (let i = 0; i < 40; i++) {
+    const suffix = i === 0 ? "OLDREF99" : String(i).padStart(8, "0");
+    await recordOrderRow(pagedDb, {
+      sessionId: `cs_test_pg_${suffix}`,
+      email: pagedEmail,
+      created: 10000 + i * 100,
+      amountTotal: 1800,
+      status: statuses[i % statuses.length],
+      items: [
+        {
+          name: i === 0 ? "Special %_Salve" : `Salve #${i}`,
+          quantity: 1,
+          unitCents: 1800,
+          productId: i === 0 ? "miracle-balm" : "sleep-salve"
+        }
+      ]
+    });
+  }
+  const pg1 = await queryOrders(pagedDb, pagedHash, { limit: 20, offset: 0 });
+  eq(pg1.orders.length, 20, "page 1 returns 20 orders");
+  eq(pg1.totalCount, 40, "totalCount reports all 40 orders");
+  eq(pg1.hasMore, true, "page 1 hasMore is true");
+  eq(pg1.nextOffset, 20, "page 1 nextOffset is 20");
+  eq(pg1.statusCounts.all, 40, "statusCounts.all equals 40");
+  eq(pg1.statusCounts.cancelled, 16, "cancelled bucket groups cancelled + refunded");
+
+  const pg2 = await queryOrders(pagedDb, pagedHash, { limit: 20, offset: 20 });
+  eq(pg2.orders.length, 20, "page 2 returns remaining 20 orders");
+  eq(pg2.hasMore, false, "page 2 hasMore is false");
+  eq(pg2.nextOffset, null, "page 2 nextOffset is null");
+
+  const byRef = await queryOrders(pagedDb, pagedHash, { q: "#OLDREF99" });
+  eq(byRef.totalCount, 1, "short ref search finds order older than newest 25");
+  eq(byRef.orders[0].sessionId, "cs_test_pg_OLDREF99", "matched exact old sessionId");
+
+  const byWildcard = await queryOrders(pagedDb, pagedHash, { q: "%_" });
+  eq(byWildcard.totalCount, 1, "LIKE wildcards % and _ are escaped literally");
+
+  const byDelivered = await queryOrders(pagedDb, pagedHash, { status: "delivered" });
+  eq(byDelivered.totalCount, 8, "status=delivered returns exact bucket count");
+
+  const pagedSession = (
+    await signToken(SIGNING_SECRET, {
+      subject: await sealSubject(SIGNING_SECRET, pagedHash),
+      purpose: routes.ORDERS_SESSION_PURPOSE,
+      ttlSeconds: routes.ORDERS_SESSION_TTL_SECONDS
+    })
+  ).token;
+  await withMocks(async () => {
+    const badSt = await worker.fetch(
+      get("/api/orders?status=bogus", { Authorization: `Bearer ${pagedSession}` }),
+      pagedEnv,
+      noCtx
+    );
+    eq(badSt.status, 400, "invalid status returns 400");
+    const badLim = await worker.fetch(
+      get("/api/orders?limit=0", { Authorization: `Bearer ${pagedSession}` }),
+      pagedEnv,
+      noCtx
+    );
+    eq(badLim.status, 400, "limit=0 returns 400");
+    const badOff = await worker.fetch(
+      get("/api/orders?offset=-1", { Authorization: `Bearer ${pagedSession}` }),
+      pagedEnv,
+      noCtx
+    );
+    eq(badOff.status, 400, "negative offset returns 400");
+    const magicToken = (await mint(pagedHash)).token;
+    const badMagic = await worker.fetch(
+      get(`/api/orders?token=${encodeURIComponent(magicToken)}&status=nope`),
+      pagedEnv,
+      noCtx
+    );
+    eq(badMagic.status, 400, "invalid params reject before magic-link burn");
+    const retryMagic = await worker.fetch(
+      get(`/api/orders?token=${encodeURIComponent(magicToken)}&limit=10`),
+      pagedEnv,
+      noCtx
+    );
+    eq(retryMagic.status, 200, "magic link remained unburned after 400 and opens cleanly");
+    const incRes = await worker.fetch(
+      get("/api/orders?offset=20&ordersOnly=1", { Authorization: `Bearer ${pagedSession}` }),
+      pagedEnv,
+      noCtx
+    );
+    const incData = await incRes.json();
+    eq(incData.orders.length, 20, "ordersOnly=1 returns next 20 orders");
+    eq(incData.loyalty, null, "ordersOnly=1 skips loyalty snapshot on incremental calls");
+  });
   await withMocks(async () => {
     const firstBearer = await worker.fetch(
       get("/api/orders", { Authorization: `Bearer ${data.sessionToken}` }),
@@ -1261,12 +1363,17 @@ async function testList() {
         "claims",
         "emailPreferences",
         "giftCardDeliveries",
+        "hasMore",
         "loyalty",
+        "nextOffset",
         "orders",
         "referral",
-        "restockSignups"
+        "restockSignups",
+        "statusCounts",
+        "totalAllCount",
+        "totalCount"
       ],
-      "Bearer replay returns orders, loyalty, referral, emailPreferences, restockSignups, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
+      "Bearer replay returns orders, pagination/filter metadata, loyalty, referral, emailPreferences, restockSignups, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
     );
     eq(
       firstBody.orders.map((o) => o.sessionId),

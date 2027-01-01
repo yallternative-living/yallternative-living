@@ -48,8 +48,18 @@ import {
 } from "./email-shell.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent, safeUrl } from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
-import { orderEmailSent, recordOrderEmail, SHIP_NOTICE } from "../state/order-emails.js";
-import { emailForHash, findOrderByPaymentIntent, mergeShipment } from "../state/orders.js";
+import {
+  orderEmailSent,
+  recordOrderEmail,
+  sentOrderEmailIds,
+  SHIP_NOTICE
+} from "../state/order-emails.js";
+import {
+  emailForHash,
+  findOrderByPaymentIntent,
+  findShipmentsByPaymentIntents,
+  mergeShipment
+} from "../state/orders.js";
 import { reanchorOrderSequence } from "./retention-emails.js";
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
@@ -208,7 +218,19 @@ async function resolveExpressBuyerEmail(intent, db, env) {
   return "";
 }
 
-export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
+function normalizedShipmentFromMetadata(metadata) {
+  const rawStatus =
+    typeof metadata.fulfillment_status === "string" ? metadata.fulfillment_status : "";
+  const status = rawStatus.slice(0, 40).trim().toLowerCase() || "shipped";
+  const trackingUrl = safeUrl(metadata.tracking_url) || null;
+  const rawShippedAt =
+    typeof metadata.shipped_at === "string" ? metadata.shipped_at.trim().slice(0, 40) : "";
+  const shippedAt = /^\d{4}-\d{2}-\d{2}$/.test(rawShippedAt) ? rawShippedAt : null;
+  return { status, trackingUrl, shippedAt };
+}
+
+export async function emailShipNotice(intent, env, ctx, now = Date.now(), options = {}) {
+  const { skipMerge = false, skipSentCheck = false } = options || {};
   const metadata = (intent && intent.metadata) || {};
   if (!isShippedStatus(metadata.fulfillment_status)) return { skipped: "not-shipped" };
 
@@ -221,7 +243,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
      tracking link corrected the day after the notice went out still has to
      reach the page. Costs a write only when the values changed. Non-fatal --
      the notice itself is the thing that must not be lost. */
-  if (db) {
+  if (db && !skipMerge) {
     try {
       await mergeShipment(
         db,
@@ -240,7 +262,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
       console.warn("ship-notice: could not merge tracking into orders:", err && err.message);
     }
   }
-  if (db && (await orderEmailSent(db, SHIP_NOTICE, intentId))) {
+  if (db && !skipSentCheck && (await orderEmailSent(db, SHIP_NOTICE, intentId))) {
     return { skipped: "already-sent" };
   }
 
@@ -346,6 +368,7 @@ export async function runShipNoticeSweep(env, ctx, now = Date.now()) {
   const createdGte = Math.floor(now / 1000) - SWEEP_WINDOW_DAYS * 86400;
   const counts = { scanned: 0, shipped: 0, sent: 0, skipped: 0, failed: 0 };
   let startingAfter = null;
+  const db = env.STATE_DB || null;
   for (let page = 0; page < SWEEP_MAX_PAGES; page++) {
     const params = new URLSearchParams({
       limit: String(SWEEP_PAGE),
@@ -354,15 +377,90 @@ export async function runShipNoticeSweep(env, ctx, now = Date.now()) {
     if (startingAfter) params.set("starting_after", startingAfter);
     const list = await stripeGet(env, `/payment_intents?${params.toString()}`);
     if (!list || !Array.isArray(list.data)) break;
+    const shippedIntents = [];
     for (const intent of list.data) {
       counts.scanned++;
       const metadata = (intent && intent.metadata) || {};
       if (!isShippedStatus(metadata.fulfillment_status)) continue;
       counts.shipped++;
+      shippedIntents.push(intent);
+    }
+
+    let batchReady = false;
+    let sentIds = null;
+    let existingShipments = null;
+    if (db && shippedIntents.length > 0) {
+      const ids = shippedIntents
+        .map((it) => (it && typeof it.id === "string" ? it.id : ""))
+        .filter(Boolean);
+      if (ids.length > 0) {
+        try {
+          [sentIds, existingShipments] = await Promise.all([
+            sentOrderEmailIds(db, SHIP_NOTICE, ids),
+            findShipmentsByPaymentIntents(db, ids)
+          ]);
+          batchReady = true;
+        } catch (err) {
+          console.warn(
+            "ship-notice sweep: batch D1 pre-read failed, falling back per-intent:",
+            err && err.message
+          );
+        }
+      }
+    }
+
+    for (const intent of shippedIntents) {
+      const intentId = intent && typeof intent.id === "string" ? intent.id : "";
+      const metadata = (intent && intent.metadata) || {};
       try {
-        const outcome = await emailShipNotice(intent, env, ctx, now);
-        if (outcome && outcome.emailed) counts.sent++;
-        else counts.skipped++;
+        if (batchReady && intentId) {
+          const existing = existingShipments.get(intentId);
+          if (
+            existing &&
+            existing.status !== "refunded" &&
+            existing.status !== "disputed" &&
+            existing.status !== "disputed_lost"
+          ) {
+            const next = normalizedShipmentFromMetadata(metadata);
+            const changed =
+              existing.status !== next.status ||
+              existing.trackingUrl !== next.trackingUrl ||
+              (next.shippedAt !== null && existing.shippedAt !== next.shippedAt);
+            if (changed) {
+              try {
+                await mergeShipment(
+                  db,
+                  {
+                    paymentIntent: intentId,
+                    status: metadata.fulfillment_status,
+                    trackingUrl: next.trackingUrl,
+                    shippedAt: next.shippedAt
+                  },
+                  now
+                );
+              } catch (err) {
+                console.warn(
+                  "ship-notice: could not merge tracking into orders:",
+                  err && err.message
+                );
+              }
+            }
+          }
+          if (sentIds.has(intentId)) {
+            counts.skipped++;
+            continue;
+          }
+          const outcome = await emailShipNotice(intent, env, ctx, now, {
+            skipMerge: true,
+            skipSentCheck: true
+          });
+          if (outcome && outcome.emailed) counts.sent++;
+          else counts.skipped++;
+        } else {
+          const outcome = await emailShipNotice(intent, env, ctx, now);
+          if (outcome && outcome.emailed) counts.sent++;
+          else counts.skipped++;
+        }
       } catch (err) {
         counts.failed++;
         console.error("ship-notice sweep:", intent && intent.id, err && err.message);
