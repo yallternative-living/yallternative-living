@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v1edb64975275";
+const CACHE_NAME = "yallternative-cache-ve2871761e8eb";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a

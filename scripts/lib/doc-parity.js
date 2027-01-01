@@ -1185,8 +1185,11 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/cart-drawer.js",
     "assets/js/shared-cart.js",
     "assets/js/cart-checkout.js",
+    "assets/js/cart-promo.js",
+    "assets/js/cart-rewards.js",
     "assets/js/buy-now.js",
     "assets/js/events-engine.js",
+    "assets/js/events-market-alerts.js",
     "assets/js/shop-filters.js",
     "assets/js/pdp-engine.js",
     "assets/js/shop-tools.js",
@@ -8731,6 +8734,7 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   const quizPath = "assets/js/apothecary-quiz.js";
   const shopToolsPath = "assets/js/shop-tools.js";
   const shopFiltersPath = "assets/js/shop-filters.js";
+  const shopSearchEnginePath = "assets/js/shop-search-engine.js";
   const globalSearchPath = "assets/js/global-search.js";
   const globalSearchTestPath = "scripts/global-search.test.js";
   const pkgPath = "package.json";
@@ -8744,6 +8748,7 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   const quizSrc = readRel(root, quizPath, { fail });
   const shopToolsSrc = readRel(root, shopToolsPath, { fail });
   const shopFiltersSrc = readRel(root, shopFiltersPath, { fail });
+  const shopSearchEngineSrc = readRel(root, shopSearchEnginePath, { fail });
   const globalSearchSrc = readRel(root, globalSearchPath, { fail });
   const globalSearchTestSrc = readRel(root, globalSearchTestPath, { fail });
   const pkgRaw = readRel(root, pkgPath, { fail });
@@ -8758,6 +8763,7 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
     !quizSrc ||
     !shopToolsSrc ||
     !shopFiltersSrc ||
+    !shopSearchEngineSrc ||
     !globalSearchSrc ||
     !globalSearchTestSrc ||
     !pkgRaw ||
@@ -8809,29 +8815,37 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
-  // 3) Non-vacuous source contract: shop-filters.js owns buildFilters(), SYNONYM_GROUPS, CATEGORY_TERMS, SPANISH_SEARCH_ALIASES
-  const requiredFilterSymbols = [
-    "function buildFilters(",
+  // 3) Non-vacuous source contract: shop-filters.js owns buildFilters(), shop-search-engine.js owns SYNONYM_GROUPS, CATEGORY_TERMS, SPANISH_SEARCH_ALIASES
+  if (!shopFiltersSrc.includes("function buildFilters(")) {
+    fail(
+      `Frontend module and test stack parity (${shopFiltersPath})`,
+      `could not extract function buildFilters( from ${shopFiltersPath}`
+    );
+    extractionFailed = true;
+  }
+  const requiredSearchEngineSymbols = [
     "SYNONYM_GROUPS",
     "CATEGORY_TERMS",
     "SPANISH_SEARCH_ALIASES"
   ];
-  const missingFilterSymbols = requiredFilterSymbols.filter((sym) => !shopFiltersSrc.includes(sym));
-  if (missingFilterSymbols.length > 0) {
+  const missingSearchEngineSymbols = requiredSearchEngineSymbols.filter(
+    (sym) => !shopSearchEngineSrc.includes(sym)
+  );
+  if (missingSearchEngineSymbols.length > 0) {
     fail(
-      `Frontend module and test stack parity (${shopFiltersPath})`,
-      `could not extract ${missingFilterSymbols.join(", ")} from ${shopFiltersPath}`
+      `Frontend module and test stack parity (${shopSearchEnginePath})`,
+      `could not extract ${missingSearchEngineSymbols.join(", ")} from ${shopSearchEnginePath}`
     );
     extractionFailed = true;
   }
   if (
-    !/path\.join\([^)]*["']shop-filters\.js["']\s*\)|assets\/js\/shop-filters\.js/.test(
+    !/path\.join\([^)]*["']shop-search-engine\.js["']\s*\)|assets\/js\/shop-search-engine\.js/.test(
       globalSearchTestSrc
     )
   ) {
     fail(
       `Frontend module and test stack parity (${globalSearchTestPath})`,
-      `could not extract shop-filters.js source read in ${globalSearchTestPath}`
+      `could not extract shop-search-engine.js source read in ${globalSearchTestPath}`
     );
     extractionFailed = true;
   }
@@ -9075,15 +9089,18 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
   const staleTestInfraMatch = staleTestInfraRe.exec(testInfraDoc);
   if (staleTestInfraMatch) {
     fail(
-      `Frontend module and test stack parity (${shopFiltersPath}, ${globalSearchTestPath} -> ${testInfraDocPath})`,
-      `stale claim "${staleTestInfraMatch[0]}" in ${testInfraDocPath} contradicts SYNONYM_GROUPS/CATEGORY_TERMS parsed from ${shopFiltersPath} in ${globalSearchTestPath}`
+      `Frontend module and test stack parity (${shopSearchEnginePath}, ${globalSearchTestPath} -> ${testInfraDocPath})`,
+      `stale claim "${staleTestInfraMatch[0]}" in ${testInfraDocPath} contradicts SYNONYM_GROUPS/CATEGORY_TERMS parsed from ${shopSearchEnginePath} in ${globalSearchTestPath}`
     );
     hadFailure = true;
   }
   const testInfraRequiredTokens = [
-    { token: "assets/js/shop-filters.js", source: `${shopFiltersPath}, ${globalSearchTestPath}` },
-    { token: "SYNONYM_GROUPS", source: shopFiltersPath },
-    { token: "CATEGORY_TERMS", source: shopFiltersPath }
+    {
+      token: "assets/js/shop-search-engine.js",
+      source: `${shopSearchEnginePath}, ${globalSearchTestPath}`
+    },
+    { token: "SYNONYM_GROUPS", source: shopSearchEnginePath },
+    { token: "CATEGORY_TERMS", source: shopSearchEnginePath }
   ];
   for (const { token, source } of testInfraRequiredTokens) {
     if (!testInfraDoc.includes(token)) {
@@ -10205,7 +10222,7 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
  *        Etsy listing link -> `docs/DEVELOPMENT.md` does not claim product cards
  *        render `"or view the listing on Etsy"` links.
  *     7. `workers/state/orders.js` (`REORDERABLE_KINDS`) and
- *        `assets/js/orders.js` (`cartLinesFor`, `rebuildBundleCartLine`,
+ *        `assets/js/orders-reorder.js` (`cartLinesFor`, `rebuildBundleCartLine`,
  *        `rebuildCustomBoxCartLine`) reorder custom boxes and gift sets ->
  *        `docs/DEVELOPMENT.md` documents kit reorder support while skipping
  *        gift cards and unavailable options.
@@ -10226,7 +10243,7 @@ function checkGuidesContractParity(root, { ok, fail }) {
   const indexHtmlPath = "index.html";
   const mainJsPath = "assets/js/main.js";
   const ordersStatePath = "workers/state/orders.js";
-  const ordersJsPath = "assets/js/orders.js";
+  const ordersJsPath = "assets/js/orders-reorder.js";
   const redirectsPath = "_redirects";
 
   const analyticsDoc = readRel(root, analyticsDocPath, { fail });
@@ -10398,7 +10415,7 @@ function checkGuidesContractParity(root, { ok, fail }) {
     (addToCartBody && /on\s+Etsy|etsyUrl/i.test(addToCartBody)) ||
     (cardHtmlBody && /on\s+Etsy|etsyUrl/i.test(cardHtmlBody));
 
-  // 7) Non-vacuous extraction: REORDERABLE_KINDS in workers/state/orders.js and kit rebuilders in assets/js/orders.js
+  // 7) Non-vacuous extraction: REORDERABLE_KINDS in workers/state/orders.js and kit rebuilders in assets/js/orders-reorder.js
   const ordersStateCode = stripJsComments(ordersStateSrc);
   const reorderKindsMatch = /\bREORDERABLE_KINDS\s*=\s*(\[[^\]]+\])/.exec(ordersStateCode);
   const reorderKinds = reorderKindsMatch

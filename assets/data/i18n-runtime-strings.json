@@ -1022,7 +1022,7 @@
     {
       "key": "cart.promoPlaceholder",
       "text": "Promo code",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Promo code"
       ]
@@ -1046,7 +1046,7 @@
     {
       "key": "cart.promoRemoved",
       "text": "Promo code removed",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-promo.js",
       "verify": [
         "Promo code removed"
       ]
@@ -1063,7 +1063,7 @@
     {
       "key": "cart.attendeesLoadFailed",
       "text": "Could not load attendee details. Please try again.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout-flow.js",
       "verify": [
         "Could not load attendee details. Please try again."
       ]
@@ -1071,7 +1071,7 @@
     {
       "key": "cart.promoUnavailable",
       "text": "Codes can't be checked right now. Try again in a moment.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-promo.js",
       "verify": [
         "Codes can't be checked right now. Try again in a moment."
       ]
@@ -1087,7 +1087,7 @@
     {
       "key": "cart.redirecting",
       "text": "Redirecting…",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout-flow.js",
       "verify": [
         "cart.redirecting"
       ],
@@ -1096,7 +1096,7 @@
     {
       "key": "cart.remove",
       "text": "Remove",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Remove"
       ]
@@ -1171,7 +1171,7 @@
     {
       "key": "cart.startingCheckout",
       "text": "Starting checkout…",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout-flow.js",
       "verify": [
         "cart.startingCheckout"
       ],
@@ -1515,7 +1515,7 @@
     {
       "key": "events.emailForMarketDates",
       "text": "Email address for market dates",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "Email address for market dates"
       ],
@@ -1524,7 +1524,7 @@
     {
       "key": "events.emailMeNextMarketDate",
       "text": "Email Me the Next Market Date",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "Email Me the Next Market Date"
       ],
@@ -1579,7 +1579,7 @@
     {
       "key": "events.marketAlertConsent",
       "text": "One email the day before each market. Unsubscribe any time.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "One email the day before each market. Unsubscribe any time."
       ],
@@ -1597,7 +1597,7 @@
     {
       "key": "events.wantNextMarketDate",
       "text": "Want the next market date in your inbox?",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "Want the next market date in your inbox?"
       ],
@@ -1967,7 +1967,7 @@
     {
       "key": "market.check",
       "text": "That didn't save. Check the email address and try again.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "That didn't save. Check the email address and try again."
       ],
@@ -1976,7 +1976,7 @@
     {
       "key": "market.conn",
       "text": "That didn't save. Please check your connection and try again.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "That didn't save. Please check your connection and try again."
       ],
@@ -1985,7 +1985,7 @@
     {
       "key": "market.error",
       "text": "That didn't save. Please try again in a moment.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "market.error"
       ],
@@ -1994,7 +1994,7 @@
     {
       "key": "market.need",
       "text": "We need an email address to send the reminder to.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "We need an email address to send the reminder to."
       ],
@@ -2003,7 +2003,7 @@
     {
       "key": "market.saved",
       "text": "You're on the list. We'll write the day before each market.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "You're on the list. We'll write the day before each market."
       ],
@@ -2012,7 +2012,7 @@
     {
       "key": "market.saving",
       "text": "Saving...",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "market.saving"
       ],
@@ -3176,7 +3176,7 @@
     {
       "key": "orders.nothingToReorder",
       "text": "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.nothingToReorder"
       ],
@@ -3221,7 +3221,7 @@
     {
       "key": "orders.points",
       "text": "{name} balance: {points}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.points"
       ],
@@ -3230,7 +3230,7 @@
     {
       "key": "orders.pointsReady",
       "text": "Your next reward code is on its way, or already in your inbox.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "Your next reward code is on its way, or already in your inbox."
       ],
@@ -3239,7 +3239,7 @@
     {
       "key": "orders.pointsToGo",
       "text": "{points} more points until your next {reward} reward.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.pointsToGo"
       ],
@@ -3311,7 +3311,7 @@
     {
       "key": "orders.reorderedAll",
       "text": "Added to your cart. Same order, same good stuff.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "Added to your cart. Same order, same good stuff."
       ],
@@ -3320,7 +3320,7 @@
     {
       "key": "orders.reorderedSome",
       "text": "Added to your cart: {count}. Couldn't be added: {skipped}.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.reorderedSome"
       ],
@@ -4752,7 +4752,7 @@
     {
       "key": "tpl.allPastPopups",
       "text": "See All Past Pop-ups ({count})",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-carousel.js",
       "verify": [
         "tpl.allPastPopups"
       ],
@@ -5477,7 +5477,7 @@
     {
       "key": "tpl.goToSlide",
       "text": "Go to slide {n}",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-carousel.js",
       "verify": [
         "tpl.goToSlide"
       ],
@@ -5804,7 +5804,7 @@
     {
       "key": "tpl.promoApplied",
       "text": "Promo code {code} applied ({amount} off)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-promo.js",
       "verify": [
         "tpl.promoApplied"
       ],
@@ -6285,7 +6285,7 @@
     {
       "key": "tpl.ticketHolders",
       "text": "{place}. Ticket holders only.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-pickup.js",
       "verify": [
         "tpl.ticketHolders"
       ],
@@ -6760,7 +6760,7 @@
     {
       "key": "orders.rewardExpiresToday",
       "text": "Expires today",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.rewardExpiresToday"
       ],
@@ -6769,7 +6769,7 @@
     {
       "key": "orders.rewardExpiresOneDay",
       "text": "Expires in 1 day",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.rewardExpiresOneDay"
       ],
@@ -6778,7 +6778,7 @@
     {
       "key": "orders.rewardExpiresDays",
       "text": "Expires in {days} days",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.rewardExpiresDays"
       ],
@@ -6787,7 +6787,7 @@
     {
       "key": "orders.loyaltyActivityOrder",
       "text": "Order #{id}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityOrder"
       ],
@@ -6796,7 +6796,7 @@
     {
       "key": "orders.loyaltyActivityClaimed",
       "text": "Reward claimed",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityClaimed"
       ],
@@ -6805,7 +6805,7 @@
     {
       "key": "orders.loyaltyActivityRestored",
       "text": "Points restored",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityRestored"
       ],
@@ -6814,7 +6814,7 @@
     {
       "key": "orders.loyaltyActivityRefunded",
       "text": "Order refunded",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityRefunded"
       ],
@@ -6823,7 +6823,7 @@
     {
       "key": "orders.loyaltyActivityDisputed",
       "text": "Order disputed",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityDisputed"
       ],
@@ -6832,7 +6832,7 @@
     {
       "key": "orders.loyaltyActivityBirthday",
       "text": "Birthday bonus",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityBirthday"
       ],
@@ -6841,7 +6841,7 @@
     {
       "key": "orders.loyaltyActivityEarned",
       "text": "Points earned",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityEarned"
       ],
@@ -6850,7 +6850,7 @@
     {
       "key": "orders.loyaltyActivityUsed",
       "text": "Points used",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.loyaltyActivityUsed"
       ],
@@ -6859,7 +6859,7 @@
     {
       "key": "orders.pointsRemainAfterRedeem",
       "text": "{remaining} points remain after redeeming one {reward} reward.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.pointsRemainAfterRedeem"
       ],
@@ -6868,7 +6868,7 @@
     {
       "key": "orders.pointsReadyToRedeem",
       "text": "Ready to redeem for one {reward} reward.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.pointsReadyToRedeem"
       ],
@@ -6877,7 +6877,7 @@
     {
       "key": "orders.redeemPointsBtn",
       "text": "Redeem {threshold} points for {reward}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.redeemPointsBtn"
       ],
@@ -6886,7 +6886,7 @@
     {
       "key": "orders.redeemSessionExpired",
       "text": "Your orders session expired. Request a fresh link to redeem points.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.redeemSessionExpired"
       ],
@@ -6895,7 +6895,7 @@
     {
       "key": "orders.redeemingPoints",
       "text": "Issuing your reward code…",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.redeemingPoints"
       ],
@@ -6904,7 +6904,7 @@
     {
       "key": "orders.redeemFailed",
       "text": "Could not redeem points right now.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.redeemFailed"
       ],
@@ -6913,7 +6913,7 @@
     {
       "key": "orders.redeemSuccess",
       "text": "Reward code {code} is ready below.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.redeemSuccess"
       ],
@@ -6922,7 +6922,7 @@
     {
       "key": "orders.activeRewardsHeading",
       "text": "Active reward codes",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.activeRewardsHeading"
       ],
@@ -6931,7 +6931,7 @@
     {
       "key": "orders.rewardAmountOff",
       "text": "{amount} off",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.rewardAmountOff"
       ],
@@ -6940,7 +6940,7 @@
     {
       "key": "orders.copyCodeBtn",
       "text": "Copy code",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.copyCodeBtn"
       ],
@@ -6949,7 +6949,7 @@
     {
       "key": "orders.copiedCodeBtn",
       "text": "Copied",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.copiedCodeBtn"
       ],
@@ -6958,7 +6958,7 @@
     {
       "key": "orders.copiedCodeNotice",
       "text": "Copied {code} to clipboard.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.copiedCodeNotice"
       ],
@@ -6967,7 +6967,7 @@
     {
       "key": "orders.applyToCartBtn",
       "text": "Apply to cart",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.applyToCartBtn"
       ],
@@ -6976,7 +6976,7 @@
     {
       "key": "orders.rewardAppliedNotice",
       "text": "Applied {code} to your cart.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.rewardAppliedNotice"
       ],
@@ -6985,7 +6985,7 @@
     {
       "key": "orders.pointsHistoryHeading",
       "text": "Points history",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.pointsHistoryHeading"
       ],
@@ -6994,7 +6994,7 @@
     {
       "key": "orders.historyColDate",
       "text": "Date",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.historyColDate"
       ],
@@ -7003,7 +7003,7 @@
     {
       "key": "orders.historyColActivity",
       "text": "Activity",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.historyColActivity"
       ],
@@ -7012,7 +7012,7 @@
     {
       "key": "orders.historyColPoints",
       "text": "Points",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.historyColPoints"
       ],
@@ -7720,7 +7720,7 @@
     {
       "key": "orders.comingSoon",
       "text": "Coming soon",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.comingSoon"
       ],
@@ -7729,7 +7729,7 @@
     {
       "key": "orders.noLongerInShop",
       "text": "No longer in the shop",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.noLongerInShop"
       ],
@@ -7738,7 +7738,7 @@
     {
       "key": "orders.notifyMe",
       "text": "Notify me",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.notifyMe"
       ],
@@ -7747,7 +7747,7 @@
     {
       "key": "orders.notifyMeAria",
       "text": "Notify me when {item} is back in stock",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.notifyMeAria"
       ],
@@ -7756,7 +7756,7 @@
     {
       "key": "orders.optionUnavailable",
       "text": "Option unavailable",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.optionUnavailable"
       ],
@@ -7765,7 +7765,7 @@
     {
       "key": "orders.pickFreshFromShop",
       "text": "Picked fresh from the shop",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.pickFreshFromShop"
       ],
@@ -7774,7 +7774,7 @@
     {
       "key": "orders.reorderedSomeNamed",
       "text": "Added {count} to your cart. {skipped} could not be re-added:",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.reorderedSomeNamed"
       ],
@@ -7783,7 +7783,7 @@
     {
       "key": "orders.soldOut",
       "text": "Sold out",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.soldOut"
       ],
@@ -7792,7 +7792,7 @@
     {
       "key": "orders.unavailableMembers",
       "text": "Unavailable: {items}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.unavailableMembers"
       ],
@@ -7801,7 +7801,7 @@
     {
       "key": "orders.viewProduct",
       "text": "View product",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-reorder.js",
       "verify": [
         "orders.viewProduct"
       ],
