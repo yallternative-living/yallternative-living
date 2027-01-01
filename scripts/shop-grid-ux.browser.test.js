@@ -2230,10 +2230,17 @@ async function runSection11(browser, base) {
       JSON.stringify(giftSets40Plus)
     );
 
-    /* Zero-match combination (Salves + $40+): shows #resetFiltersBtn and hides bundles section. */
-    snap = await readGridSnapshot(page);
-    await page.click('#filterRow .filter-pill[data-filter="salves"]');
-    await waitForGridUpdate(page, snap, 1000);
+    /* Zero-match combination (Salves + $40+): clicking dimmed Salves is ignored, while
+       deep-linking ?category=salves&price=40-plus still renders #resetFiltersBtn and hides bundles. */
+    const salvesBlocked = await page.evaluate(() => {
+      const btn = document.querySelector('#filterRow .filter-pill[data-filter="salves"]');
+      return btn ? btn.getAttribute("aria-disabled") : null;
+    });
+    await page.goto(base + "/shop.html?category=salves&price=40-plus", {
+      waitUntil: "networkidle2",
+      timeout: 45000
+    });
+    await waitFrames(page, 2);
     const zeroMatch = await page.evaluate(() => {
       const resetBtn = document.getElementById("resetFiltersBtn");
       const bundlesSec = document.querySelector(".bundles-section");
@@ -2244,9 +2251,12 @@ async function runSection11(browser, base) {
       };
     });
     check(
-      "zero-match combination (Salves + $40+) shows #resetFiltersBtn and hides bundles section",
-      zeroMatch.cards === 0 && zeroMatch.hasResetBtn && zeroMatch.bundlesHidden,
-      JSON.stringify(zeroMatch)
+      "zero-match combination (Salves + $40+) dims pill and deep-link shows #resetFiltersBtn and hides bundles section",
+      salvesBlocked === "true" &&
+        zeroMatch.cards === 0 &&
+        zeroMatch.hasResetBtn &&
+        zeroMatch.bundlesHidden,
+      JSON.stringify({ salvesBlocked, zeroMatch })
     );
 
     /* Removing the price chip resets price to all and drops ?price= from URL. */
@@ -3051,6 +3061,236 @@ async function runSection14(browser, base) {
   }
 }
 
+async function runSection15(browser, base) {
+  log("\n15. Dynamic facet match counts, zero-result dimming, keyboard nav, and axe-core wcag22aa");
+  const axeSrc = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
+
+  // 15a. Desktop: live counts, zero-match dimming, click guard, clean chips, keyboard nav, axe wcag22aa
+  const desk = await openPage(browser, base, DESKTOP, "/shop.html");
+  try {
+    const initial = await desk.evaluate(() => {
+      const prods = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const allPill = document.querySelector('#filterRow .filter-pill[data-filter="all"]');
+      const catPills = Array.from(
+        document.querySelectorAll("#filterRow .filter-pill[data-filter]")
+      );
+      const intPills = Array.from(
+        document.querySelectorAll("#intensityFilterRow .intensity-pill[data-intensity]")
+      );
+      const countOf = (el) => {
+        const s = el && el.querySelector(".facet-count");
+        const m = s && /^\s*\((\d+)\)\s*$/.exec(s.textContent);
+        return m ? Number(m[1]) : null;
+      };
+      // Find a category that has >=1 product and at least one 0-match intensity tier
+      const tiers = ["Unscented", "Subtle", "Medium", "Strong"];
+      let targetCat = null;
+      let zeroTier = null;
+      for (const pill of catPills) {
+        const cid = pill.getAttribute("data-filter");
+        if (cid === "all" || cid === "gift-sets") continue;
+        const inCat = prods.filter((p) => p.category === cid);
+        if (!inCat.length) continue;
+        const miss = tiers.find((t) => !inCat.some((p) => p.intensity === t));
+        if (miss) {
+          targetCat = cid;
+          zeroTier = miss;
+          break;
+        }
+      }
+      return {
+        totalProducts: prods.length,
+        allPillCount: countOf(allPill),
+        allCatsHaveCounts: catPills.every((p) => countOf(p) !== null),
+        allIntsHaveCounts: intPills.every((p) => countOf(p) !== null),
+        targetCat,
+        zeroTier
+      };
+    });
+    check(
+      "desktop renders live .facet-count spans on all category and intensity pills matching catalog size",
+      initial.allCatsHaveCounts &&
+        initial.allIntsHaveCounts &&
+        initial.allPillCount === initial.totalProducts &&
+        !!initial.targetCat &&
+        !!initial.zeroTier,
+      JSON.stringify(initial)
+    );
+
+    if (initial.targetCat && initial.zeroTier) {
+      const snap = await readGridSnapshot(desk);
+      await desk.click(`#filterRow .filter-pill[data-filter="${initial.targetCat}"]`);
+      await waitForGridUpdate(desk, snap, 1000);
+
+      const afterCat = await desk.evaluate(
+        (cid, zTier) => {
+          const zeroBtn = document.querySelector(
+            `#intensityFilterRow .intensity-pill[data-intensity="${zTier}"]`
+          );
+          const allIntBtn = document.querySelector(
+            '#intensityFilterRow .intensity-pill[data-intensity="all"]'
+          );
+          const cs = zeroBtn ? getComputedStyle(zeroBtn) : null;
+          const chips = Array.from(
+            document.querySelectorAll("#shopActiveFiltersList .shop-chip span[id]")
+          ).map((s) => s.textContent.trim());
+          return {
+            zeroCount: zeroBtn?.querySelector(".facet-count")?.textContent.trim() || "",
+            zeroAriaDisabled: zeroBtn?.getAttribute("aria-disabled") || null,
+            zeroOpacity: cs ? parseFloat(cs.opacity) : 1,
+            zeroCursor: cs ? cs.cursor : "",
+            allIntDisabled: allIntBtn?.getAttribute("aria-disabled") || null,
+            chips,
+            search: window.location.search
+          };
+        },
+        initial.targetCat,
+        initial.zeroTier
+      );
+      check(
+        "selecting category dims zero-match intensity pill with (0), aria-disabled=true, reduced opacity, and clean active chip",
+        afterCat.zeroCount === "(0)" &&
+          afterCat.zeroAriaDisabled === "true" &&
+          afterCat.zeroOpacity <= 0.5 &&
+          afterCat.zeroCursor === "not-allowed" &&
+          afterCat.allIntDisabled === null &&
+          afterCat.chips.every((c) => !/\(\d+\)/.test(c)),
+        JSON.stringify(afterCat)
+      );
+
+      // Clicking dimmed zero-match pill is ignored
+      await desk.click(`#intensityFilterRow .intensity-pill[data-intensity="${initial.zeroTier}"]`);
+      await waitFrames(desk, 2);
+      const afterBlocked = await desk.evaluate((zTier) => {
+        const zeroBtn = document.querySelector(
+          `#intensityFilterRow .intensity-pill[data-intensity="${zTier}"]`
+        );
+        return {
+          pressed: zeroBtn?.getAttribute("aria-pressed"),
+          search: window.location.search
+        };
+      }, initial.zeroTier);
+      check(
+        "clicking dimmed zero-match pill does not activate filter or alter URL",
+        afterBlocked.pressed === "false" && !afterBlocked.search.includes("intensity="),
+        JSON.stringify(afterBlocked)
+      );
+
+      // Keyboard activation on All category pill resets cleanly
+      await desk.focus('#filterRow .filter-pill[data-filter="all"]');
+      const beforeReset = await readGridSnapshot(desk);
+      await desk.keyboard.press("Enter");
+      await waitForGridUpdate(desk, beforeReset, 1000);
+      const afterKeyReset = await desk.evaluate(
+        () =>
+          document
+            .querySelector('#filterRow .filter-pill[data-filter="all"]')
+            ?.getAttribute("aria-pressed") === "true"
+      );
+      check("keyboard Enter on All pill resets category filter", afterKeyReset);
+
+      // Re-select targetCat so a dimmed pill is present, then run axe-core wcag22aa
+      const snap2 = await readGridSnapshot(desk);
+      await desk.click(`#filterRow .filter-pill[data-filter="${initial.targetCat}"]`);
+      await waitForGridUpdate(desk, snap2, 1000);
+      await desk.evaluate(axeSrc);
+      const deskAxe = await desk.evaluate(async () => {
+        const res = await window.axe.run(
+          { include: [["#shopControls"], ["#intensityFilterWrap"]] },
+          { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] } }
+        );
+        return res.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }));
+      });
+      check(
+        "desktop filter bar with live counts and dimmed zero-match pill passes axe wcag22aa",
+        deskAxe.length === 0,
+        JSON.stringify(deskAxe)
+      );
+    }
+  } finally {
+    await desk.browserContext().close();
+  }
+
+  // 15b. Mobile (#shopFilterSheet): live counts, dimmed pills, >=44px touch targets, axe wcag22aa
+  const mob = await openPage(browser, base, PHONE, "/shop.html");
+  try {
+    await mob.click("#shopFilterOpenBtn");
+    await waitForSheetState(mob, true);
+
+    const mobTarget = await mob.evaluate(() => {
+      const prods = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const tiers = ["Unscented", "Subtle", "Medium", "Strong"];
+      const catPills = Array.from(
+        document.querySelectorAll("#shopFilterSheet #filterRow .filter-pill[data-filter]")
+      );
+      for (const pill of catPills) {
+        const cid = pill.getAttribute("data-filter");
+        if (cid === "all" || cid === "gift-sets") continue;
+        const inCat = prods.filter((p) => p.category === cid);
+        if (!inCat.length) continue;
+        const miss = tiers.find((t) => !inCat.some((p) => p.intensity === t));
+        if (miss) return { cid, miss };
+      }
+      return null;
+    });
+
+    if (mobTarget) {
+      const snap = await readGridSnapshot(mob);
+      await mob.click(`#shopFilterSheet #filterRow .filter-pill[data-filter="${mobTarget.cid}"]`);
+      await waitForGridUpdate(mob, snap, 1000);
+
+      const mobState = await mob.evaluate((zTier) => {
+        const sheet = document.getElementById("shopFilterSheet");
+        const pills = Array.from(
+          sheet.querySelectorAll(".filter-pill, .concern-pill, .intensity-pill")
+        ).filter((el) => el.offsetParent !== null);
+        const minH = pills.reduce(
+          (min, el) => Math.min(min, el.getBoundingClientRect().height),
+          Infinity
+        );
+        const zeroBtn = sheet.querySelector(
+          `#intensityFilterRow .intensity-pill[data-intensity="${zTier}"]`
+        );
+        const scentOpts = Array.from(sheet.querySelectorAll("#scentSelect option"));
+        return {
+          pillCount: pills.length,
+          allHaveCounts: pills.every((p) => !!p.querySelector(".facet-count")),
+          minHeight: Math.round(minH),
+          zeroAriaDisabled: zeroBtn?.getAttribute("aria-disabled") || null,
+          scentAllHaveCounts: scentOpts.every((o) => /\(\d+\)$/.test(o.textContent.trim()))
+        };
+      }, mobTarget.miss);
+
+      check(
+        "mobile #shopFilterSheet renders counts on all pills & scent options, dims zero-match pill, and preserves >=44px touch targets",
+        mobState.pillCount > 0 &&
+          mobState.allHaveCounts &&
+          mobState.minHeight >= 44 &&
+          mobState.zeroAriaDisabled === "true" &&
+          mobState.scentAllHaveCounts,
+        JSON.stringify(mobState)
+      );
+
+      await mob.evaluate(axeSrc);
+      const mobAxe = await mob.evaluate(async () => {
+        const res = await window.axe.run(document.getElementById("shopFilterSheet"), {
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"] }
+        });
+        return res.violations.map((v) => ({ id: v.id, nodes: v.nodes.length }));
+      });
+      check(
+        "mobile #shopFilterSheet with live counts and dimmed zero-match pills passes axe wcag22aa",
+        mobAxe.length === 0,
+        JSON.stringify(mobAxe)
+      );
+    } else {
+      check("mobile #shopFilterSheet found a category with a zero-match intensity tier", false);
+    }
+  } finally {
+    await mob.browserContext().close();
+  }
+}
+
 async function run() {
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -3200,6 +3440,9 @@ async function run() {
     // §14
     emitAfter9.push("s14");
     poolTasks.push({ slot: "s14", priority: 6, fn: () => runSection14(browser, base) });
+    // §15
+    emitAfter9.push("s15");
+    poolTasks.push({ slot: "s15", priority: 7, fn: () => runSection15(browser, base) });
 
     poolTasks.sort((a, b) => a.priority - b.priority);
     const results = await runPool(poolTasks, CONCURRENCY);

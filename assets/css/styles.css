@@ -2024,10 +2024,29 @@ section {
   outline-offset: 1px;
 }
 
-.filter-pill:disabled {
+.filter-pill:disabled,
+.filter-pill[aria-disabled="true"],
+.concern-pill[aria-disabled="true"],
+.intensity-pill[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
+}
+
+.filter-pill[aria-disabled="true"]:hover,
+.concern-pill[aria-disabled="true"]:hover,
+.intensity-pill[aria-disabled="true"]:hover {
+  color: var(--paper-dim);
+  border-color: var(--control-border);
+  transform: none;
+}
+
+.facet-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-pill .facet-count {
+  margin-left: 0.3em;
 }
 
 /* =============== FOOTER =============== */
