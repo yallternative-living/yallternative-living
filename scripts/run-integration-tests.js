@@ -64,37 +64,19 @@ const FIXED_SUITES = [
   "a11y-check.js"
 ];
 
-const missing = FIXED_SUITES.filter((f) => !fs.existsSync(path.join(SCRIPTS_DIR, f)));
-if (missing.length) {
-  missing.forEach((f) =>
-    console.error(
-      `Integration suite scripts/${f} is listed in run-integration-tests.js but does not exist.`
-    )
-  );
-  console.error("Refusing to report a pass on a gate that silently vanished.");
-  process.exit(1);
-}
+/* Suites whose own resolvePoolConcurrency({ ciDefault }) is calibrated for
+   isolated BrowserContexts on CI and should not be forced down to 1 when
+   INTEGRATION_POOL_CONCURRENCY is unset. */
+const CI_SELF_TUNED_CONCURRENCY_SUITES = new Set([
+  "cms-editor-mobile-usability-editor.browser.test.js"
+]);
 
-const { integrationBrowserSuites: browserSuites } = partitionBrowserSuites(SCRIPTS_DIR);
+const DEFAULT_SUITE_SECONDS = 15;
+const INTEGRATION_TIMEOUT_FLOOR_MS = 120_000;
+const INTEGRATION_TIMEOUT_MULTIPLIER = 3;
 
-if (!browserSuites.length) {
-  console.error(
-    "No Chromium-only scripts/*.browser.test.js suites found -- the browser-driven suites were renamed or deleted."
-  );
-  process.exit(1);
-}
-
-/* The whole pool, always. A shard takes its slice from this list, never from
-   a list of its own, so the missing-suite guard above runs in every shard and
-   the slices cannot drift apart. */
-const allSuites = FIXED_SUITES.concat(browserSuites);
-
-let shard = null;
-try {
-  shard = shardFrom(process.argv.slice(2), process.env, "INTEGRATION_SHARD");
-} catch (err) {
-  console.error(`Integration test runner: ${err.message}`);
-  process.exit(1);
+function isCiEnv(env) {
+  return Boolean(env && env.CI && env.CI !== "false" && env.CI !== "0");
 }
 
 function parseWorkers(argv, env) {
@@ -118,80 +100,36 @@ function parseWorkers(argv, env) {
   return Number(trimmed);
 }
 
-const isCi = Boolean(process.env.CI && process.env.CI !== "false" && process.env.CI !== "0");
-let requestedWorkers = null;
-let timeoutOverrideMs = null;
-try {
-  requestedWorkers = parseWorkers(process.argv.slice(2), process.env);
-  timeoutOverrideMs = parseTimeoutMs(process.env, "INTEGRATION_SUITE_TIMEOUT_MS");
-} catch (err) {
-  console.error(`Integration test runner: ${err.message}`);
-  process.exit(1);
-}
-
-const suites = shard ? planShards(allSuites, shard.total)[shard.index - 1] : allSuites;
-if (!suites.length) {
-  console.error(
-    `Shard ${shard.index}/${shard.total} was planned with no suites: more shards than work. ` +
-      "Lower the shard count rather than reporting a pass for a runner that tested nothing."
-  );
-  process.exit(1);
-}
-
-/* Suites in SERIAL_SUITES (imported from integration-shards.js so the planner
-   and runner share one source of truth) run serially with maxWorkers: 1 after
-   the parallel pool finishes. */
-const parallelSuites = suites
-  .filter((f) => !SERIAL_SUITES.has(f))
-  .sort((a, b) => {
-    const diff = (SUITE_SECONDS[b] || 0) - (SUITE_SECONDS[a] || 0);
-    return diff !== 0 ? diff : a.localeCompare(b);
-  });
-const serialSuites = suites.filter((f) => SERIAL_SUITES.has(f));
-
-const defaultWorkers = 4;
-const maxWorkers = Math.max(
-  1,
-  Math.min(requestedWorkers ?? defaultWorkers, parallelSuites.length || 1)
-);
-if (shard) {
-  console.log(
-    `Shard ${shard.index}/${shard.total}: ${suites.length} of ${allSuites.length} integration test suites ` +
-      `(${SPLIT_SUITE} runs its own slice in every shard).`
-  );
-  suites.forEach((f) => console.log(`  - ${f}`));
-}
-console.log(
-  `Running ${suites.length} integration test suites (${parallelSuites.length} in parallel across ${maxWorkers} workers` +
-    (serialSuites.length ? `, then ${serialSuites.length} serially` : "") +
-    `)...\n`
-);
-
 /* A suite that every shard runs a slice of is told which slice. */
-function envFor(file) {
+function envFor(file, options = {}) {
+  const baseEnv = options.env || process.env;
+  const ci = options.isCi !== undefined ? options.isCi : isCiEnv(baseEnv);
+  const activeShard = options.shard !== undefined ? options.shard : null;
   const extra = {};
-  if (shard && file === SPLIT_SUITE) {
-    extra.A11Y_SHARD = `${shard.index}/${shard.total}`;
+  if (activeShard && file === SPLIT_SUITE) {
+    extra.A11Y_SHARD = `${activeShard.index}/${activeShard.total}`;
   }
-  if (file === SPLIT_SUITE && !process.env.A11Y_CONCURRENCY) {
-    extra.A11Y_CONCURRENCY = isCi ? "1" : "2";
+  if (file === SPLIT_SUITE && !baseEnv.A11Y_CONCURRENCY) {
+    extra.A11Y_CONCURRENCY = ci ? "1" : "2";
   }
-  if (!process.env.INTEGRATION_POOL_CONCURRENCY) {
-    extra.INTEGRATION_POOL_CONCURRENCY = isCi ? "1" : "2";
+  if (
+    !baseEnv.INTEGRATION_POOL_CONCURRENCY &&
+    !(ci && CI_SELF_TUNED_CONCURRENCY_SUITES.has(file))
+  ) {
+    extra.INTEGRATION_POOL_CONCURRENCY = ci ? "1" : "2";
   }
-  return Object.keys(extra).length ? Object.assign({}, process.env, extra) : process.env;
+  return Object.keys(extra).length ? Object.assign({}, baseEnv, extra) : baseEnv;
 }
 
-const DEFAULT_SUITE_SECONDS = 15;
-const INTEGRATION_TIMEOUT_FLOOR_MS = 120_000;
-const INTEGRATION_TIMEOUT_MULTIPLIER = 3;
-
-function timeoutFor(file) {
-  if (timeoutOverrideMs !== null) return timeoutOverrideMs;
+function timeoutFor(file, options = {}) {
+  const overrideMs = options.timeoutOverrideMs !== undefined ? options.timeoutOverrideMs : null;
+  if (overrideMs !== null) return overrideMs;
+  const activeShard = options.shard !== undefined ? options.shard : null;
   const baseSeconds = Object.hasOwn(SUITE_SECONDS, file)
     ? SUITE_SECONDS[file]
     : DEFAULT_SUITE_SECONDS;
-  const expectedSeconds = shard && file === SPLIT_SUITE ? baseSeconds / shard.total : baseSeconds;
+  const expectedSeconds =
+    activeShard && file === SPLIT_SUITE ? baseSeconds / activeShard.total : baseSeconds;
   return Math.max(
     INTEGRATION_TIMEOUT_FLOOR_MS,
     Math.ceil(expectedSeconds * INTEGRATION_TIMEOUT_MULTIPLIER) * 1000
@@ -203,55 +141,150 @@ const formatHeader = (res) =>
   `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---\n` +
   `==================================================`;
 
-(async () => {
-  const results = [];
-  const failures = [];
-  if (parallelSuites.length) {
-    const res = await runSuitePool({
-      suites: parallelSuites,
-      maxWorkers,
-      scriptsDir: SCRIPTS_DIR,
-      cwd: ROOT_DIR,
-      envFor,
-      timeoutFor,
-      formatHeader
-    });
-    results.push(...res.results);
-    failures.push(...res.failures);
-  }
-  if (serialSuites.length) {
-    const res = await runSuitePool({
-      suites: serialSuites,
-      maxWorkers: 1,
-      scriptsDir: SCRIPTS_DIR,
-      cwd: ROOT_DIR,
-      envFor,
-      timeoutFor,
-      formatHeader
-    });
-    results.push(...res.results);
-    failures.push(...res.failures);
-  }
+module.exports = {
+  FIXED_SUITES,
+  CI_SELF_TUNED_CONCURRENCY_SUITES,
+  parseWorkers,
+  envFor,
+  timeoutFor
+};
 
-  appendStepSummary(results, {
-    title: shard ? `Integration tests (shard ${shard.index}/${shard.total})` : "Integration tests"
-  });
-
-  console.log("\n" + "=".repeat(50));
-  if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);
-  if (failures.length) {
-    console.log(
-      `Integration test suites: ${suites.length - failures.length}/${suites.length} passed.`
+if (require.main === module) {
+  const missing = FIXED_SUITES.filter((f) => !fs.existsSync(path.join(SCRIPTS_DIR, f)));
+  if (missing.length) {
+    missing.forEach((f) =>
+      console.error(
+        `Integration suite scripts/${f} is listed in run-integration-tests.js but does not exist.`
+      )
     );
-    failures.forEach((f) => console.log(`  ✗ ${f}`));
-    writeFailureExcerpts(results);
-    console.log("=".repeat(50));
+    console.error("Refusing to report a pass on a gate that silently vanished.");
     process.exit(1);
   }
-  console.log(`Integration test suites: ${suites.length}/${suites.length} passed.`);
-  console.log("=".repeat(50));
-  process.exit(0);
-})().catch((err) => {
-  console.error("Integration test runner crashed:", err);
-  process.exit(1);
-});
+
+  const { integrationBrowserSuites: browserSuites } = partitionBrowserSuites(SCRIPTS_DIR);
+
+  if (!browserSuites.length) {
+    console.error(
+      "No Chromium-only scripts/*.browser.test.js suites found -- the browser-driven suites were renamed or deleted."
+    );
+    process.exit(1);
+  }
+
+  /* The whole pool, always. A shard takes its slice from this list, never from
+     a list of its own, so the missing-suite guard above runs in every shard and
+     the slices cannot drift apart. */
+  const allSuites = FIXED_SUITES.concat(browserSuites);
+
+  let shard = null;
+  try {
+    shard = shardFrom(process.argv.slice(2), process.env, "INTEGRATION_SHARD");
+  } catch (err) {
+    console.error(`Integration test runner: ${err.message}`);
+    process.exit(1);
+  }
+
+  const isCi = isCiEnv(process.env);
+  let requestedWorkers = null;
+  let timeoutOverrideMs = null;
+  try {
+    requestedWorkers = parseWorkers(process.argv.slice(2), process.env);
+    timeoutOverrideMs = parseTimeoutMs(process.env, "INTEGRATION_SUITE_TIMEOUT_MS");
+  } catch (err) {
+    console.error(`Integration test runner: ${err.message}`);
+    process.exit(1);
+  }
+
+  const suites = shard ? planShards(allSuites, shard.total)[shard.index - 1] : allSuites;
+  if (!suites.length) {
+    console.error(
+      `Shard ${shard.index}/${shard.total} was planned with no suites: more shards than work. ` +
+        "Lower the shard count rather than reporting a pass for a runner that tested nothing."
+    );
+    process.exit(1);
+  }
+
+  /* Suites in SERIAL_SUITES (imported from integration-shards.js so the planner
+     and runner share one source of truth) run serially with maxWorkers: 1 after
+     the parallel pool finishes. */
+  const parallelSuites = suites
+    .filter((f) => !SERIAL_SUITES.has(f))
+    .sort((a, b) => {
+      const diff = (SUITE_SECONDS[b] || 0) - (SUITE_SECONDS[a] || 0);
+      return diff !== 0 ? diff : a.localeCompare(b);
+    });
+  const serialSuites = suites.filter((f) => SERIAL_SUITES.has(f));
+
+  const defaultWorkers = 4;
+  const maxWorkers = Math.max(
+    1,
+    Math.min(requestedWorkers ?? defaultWorkers, parallelSuites.length || 1)
+  );
+  if (shard) {
+    console.log(
+      `Shard ${shard.index}/${shard.total}: ${suites.length} of ${allSuites.length} integration test suites ` +
+        `(${SPLIT_SUITE} runs its own slice in every shard).`
+    );
+    suites.forEach((f) => console.log(`  - ${f}`));
+  }
+  console.log(
+    `Running ${suites.length} integration test suites (${parallelSuites.length} in parallel across ${maxWorkers} workers` +
+      (serialSuites.length ? `, then ${serialSuites.length} serially` : "") +
+      `)...\n`
+  );
+
+  const suiteEnvFor = (file) => envFor(file, { env: process.env, isCi, shard });
+  const suiteTimeoutFor = (file) => timeoutFor(file, { shard, timeoutOverrideMs });
+
+  (async () => {
+    const results = [];
+    const failures = [];
+    if (parallelSuites.length) {
+      const res = await runSuitePool({
+        suites: parallelSuites,
+        maxWorkers,
+        scriptsDir: SCRIPTS_DIR,
+        cwd: ROOT_DIR,
+        envFor: suiteEnvFor,
+        timeoutFor: suiteTimeoutFor,
+        formatHeader
+      });
+      results.push(...res.results);
+      failures.push(...res.failures);
+    }
+    if (serialSuites.length) {
+      const res = await runSuitePool({
+        suites: serialSuites,
+        maxWorkers: 1,
+        scriptsDir: SCRIPTS_DIR,
+        cwd: ROOT_DIR,
+        envFor: suiteEnvFor,
+        timeoutFor: suiteTimeoutFor,
+        formatHeader
+      });
+      results.push(...res.results);
+      failures.push(...res.failures);
+    }
+
+    appendStepSummary(results, {
+      title: shard ? `Integration tests (shard ${shard.index}/${shard.total})` : "Integration tests"
+    });
+
+    console.log("\n" + "=".repeat(50));
+    if (shard) console.log(`Shard ${shard.index}/${shard.total} of the integration pool.`);
+    if (failures.length) {
+      console.log(
+        `Integration test suites: ${suites.length - failures.length}/${suites.length} passed.`
+      );
+      failures.forEach((f) => console.log(`  ✗ ${f}`));
+      writeFailureExcerpts(results);
+      console.log("=".repeat(50));
+      process.exit(1);
+    }
+    console.log(`Integration test suites: ${suites.length}/${suites.length} passed.`);
+    console.log("=".repeat(50));
+    process.exit(0);
+  })().catch((err) => {
+    console.error("Integration test runner crashed:", err);
+    process.exit(1);
+  });
+}

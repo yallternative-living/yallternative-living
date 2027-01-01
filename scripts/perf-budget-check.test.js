@@ -10,8 +10,12 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const {
+  BUDGETS_GZ_KB,
+  PAGE_BUDGETS_GZ_KB,
   WORKER_BUNDLE_GZ_BUDGET_KB,
   WORKER_BUDGETS_GZ_KB,
+  discoverStorefrontAssets,
+  verifyAssetCoverage,
   verifyWorkerBundlesCleanly,
   verifyWranglerMinification
 } = require("./perf-budget-check.js");
@@ -223,6 +227,106 @@ async function run() {
       assert.ok(rootResult);
       assert.strictEqual(rootResult.ok, false);
       assert.match(rootResult.reason, /missing wrangler\.toml/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyAssetCoverage() passes on live repository with every storefront JS and CSS file budgeted", () => {
+    const result = verifyAssetCoverage();
+    assert.strictEqual(result.ok, true);
+    assert.deepStrictEqual(result.unbudgeted, []);
+    assert.deepStrictEqual(result.duplicates, []);
+    assert.deepStrictEqual(result.stale, []);
+    assert.strictEqual(
+      result.discovered.length,
+      Object.keys(BUDGETS_GZ_KB).length + Object.keys(PAGE_BUDGETS_GZ_KB).length
+    );
+    assert.ok(Object.hasOwn(BUDGETS_GZ_KB, "assets/js/porch-light.js"));
+    assert.ok(Object.hasOwn(BUDGETS_GZ_KB, "assets/js/content-data.js"));
+    assert.ok(Object.hasOwn(PAGE_BUDGETS_GZ_KB, "assets/js/locales/es.js"));
+    assert.ok(Object.hasOwn(PAGE_BUDGETS_GZ_KB, "assets/js/locales/en-index.js"));
+  });
+
+  await test("discoverStorefrontAssets() finds nested JS and CSS files with POSIX paths and ignores other extensions", () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "assets/js/app.js", "console.log(1);");
+      writeFile(tmp, "assets/js/modules/mod.js", "export const x = 1;");
+      writeFile(tmp, "assets/js/locales/es.js", "window.ES = {};");
+      writeFile(tmp, "assets/js/README.md", "# ignored");
+      writeFile(tmp, "assets/css/styles.css", "body {}");
+      writeFile(tmp, "assets/css/notes.txt", "ignored");
+      const discovered = discoverStorefrontAssets(tmp);
+      assert.deepStrictEqual(discovered, [
+        "assets/css/styles.css",
+        "assets/js/app.js",
+        "assets/js/locales/es.js",
+        "assets/js/modules/mod.js"
+      ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyAssetCoverage() fails when an unbudgeted JS or CSS file exists on disk", () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "assets/css/styles.css", "body {}");
+      writeFile(tmp, "assets/css/unbudgeted.css", ".x {}");
+      writeFile(tmp, "assets/js/main.js", "console.log(1);");
+      writeFile(tmp, "assets/js/modules/unbudgeted.js", "console.log(2);");
+      const result = verifyAssetCoverage(
+        tmp,
+        { "assets/css/styles.css": 10, "assets/js/main.js": 10 },
+        {}
+      );
+      assert.strictEqual(result.ok, false);
+      assert.deepStrictEqual(result.unbudgeted, [
+        "assets/css/unbudgeted.css",
+        "assets/js/modules/unbudgeted.js"
+      ]);
+      assert.deepStrictEqual(result.duplicates, []);
+      assert.deepStrictEqual(result.stale, []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyAssetCoverage() fails when an asset is listed in both core and page budgets", () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "assets/js/main.js", "console.log(1);");
+      const result = verifyAssetCoverage(
+        tmp,
+        { "assets/js/main.js": 10 },
+        { "assets/js/main.js": 10 }
+      );
+      assert.strictEqual(result.ok, false);
+      assert.deepStrictEqual(result.unbudgeted, []);
+      assert.deepStrictEqual(result.duplicates, ["assets/js/main.js"]);
+      assert.deepStrictEqual(result.stale, []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyAssetCoverage() fails when a budgeted asset is missing on disk (stale entry)", () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "assets/js/main.js", "console.log(1);");
+      const result = verifyAssetCoverage(
+        tmp,
+        { "assets/js/main.js": 10, "assets/js/deleted-core.js": 5 },
+        { "assets/css/deleted-page.css": 3 }
+      );
+      assert.strictEqual(result.ok, false);
+      assert.deepStrictEqual(result.unbudgeted, []);
+      assert.deepStrictEqual(result.duplicates, []);
+      assert.deepStrictEqual(result.stale, [
+        "assets/css/deleted-page.css",
+        "assets/js/deleted-core.js"
+      ]);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }

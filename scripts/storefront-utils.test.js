@@ -60,7 +60,7 @@ const EXPECTED_HELPERS = [
   "safeLinkUrl",
   "tr",
   "instagramPermalink",
-  "readJsonSafely",
+  "readJsonWithFlag",
   "money",
   "siteFlagEnabled",
   "deltaForLabel",
@@ -887,7 +887,7 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
   eq(utils.prodImg(null), "", "prodImg returns empty string for null product");
 })();
 
-/* 11. readJsonSafely & loadStripeJs (async) */
+/* 11. readJsonWithFlag & loadStripeJs (async) */
 async function testLoadStripeJs() {
   const prevWin = global.window;
   const prevDoc = global.document;
@@ -1125,30 +1125,30 @@ async function testLoadModule() {
 }
 
 Promise.all([
-  utils.readJsonSafely(null),
-  utils.readJsonSafely({}),
-  utils.readJsonSafely({
+  utils.readJsonWithFlag(null),
+  utils.readJsonWithFlag({}),
+  utils.readJsonWithFlag({
     json() {
       throw new Error("sync boom");
     }
   }),
-  utils.readJsonSafely({
+  utils.readJsonWithFlag({
     json() {
       return Promise.reject(new Error("async boom"));
     }
   }),
-  utils.readJsonSafely({
+  utils.readJsonWithFlag({
     json() {
       return Promise.resolve({ ok: true, balance: 25 });
     }
   }),
   testLoadStripeJs().then(testLoadModule)
 ]).then(async ([r1, r2, r3, r4, r5]) => {
-  eq(r1, null, "readJsonSafely(null) resolves null");
-  eq(r2, null, "readJsonSafely({}) resolves null");
-  eq(r3, null, "readJsonSafely sync throw resolves null");
-  eq(r4, null, "readJsonSafely rejection resolves null");
-  eq(r5, { ok: true, balance: 25 }, "readJsonSafely returns parsed JSON");
+  eq(r1, { isJson: false, data: null }, "readJsonWithFlag(null) resolves non-JSON null");
+  eq(r2, { isJson: false, data: null }, "readJsonWithFlag({}) resolves non-JSON null");
+  eq(r3, { isJson: false, data: null }, "readJsonWithFlag sync throw resolves non-JSON null");
+  eq(r4, { isJson: false, data: null }, "readJsonWithFlag rejection resolves non-JSON null");
+  eq(r5, { isJson: true, data: { ok: true, balance: 25 } }, "readJsonWithFlag returns parsed JSON");
 
   eq(
     utils.bundlePriceFor({ price: "30" }, 40, 2),

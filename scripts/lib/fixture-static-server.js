@@ -27,8 +27,14 @@ const FIXTURE_OVERLAY_ROUTES = Object.freeze({
   "/assets/data/site-reviews.json": "site-reviews.json",
   "/assets/data/social-feed.json": "social-feed.json",
   "/assets/js/products-data.js": "products-data.js",
-  "/assets/js/content-data.js": "content-data.js",
+  "/assets/js/products-details-data.js": "products-details-data.js",
   "/assets/js/events-data.js": "events-data.js",
+  "/assets/js/events-past-data.js": "events-past-data.js",
+  "/assets/js/site-reviews-data.js": "site-reviews-data.js",
+  "/assets/js/content-data.js": "content-data.js",
+  "/assets/js/quiz-data.js": "quiz-data.js",
+  "/assets/js/journal-data.js": "journal-data.js",
+  "/assets/js/social-feed-data.js": "social-feed-data.js",
   "/assets/js/search-data.js": "search-data.js"
 });
 

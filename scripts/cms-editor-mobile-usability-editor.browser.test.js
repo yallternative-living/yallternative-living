@@ -9,6 +9,7 @@
 
 const {
   CONCURRENCY,
+  IPHONE_SE_PORTRAIT,
   MOTO_G5_PORTRAIT,
   MOTO_G5_LANDSCAPE,
   withContexts,
@@ -26,7 +27,7 @@ runCmsUsabilitySuite(
   async ({ browser, baseUrl, tree }) => {
     const allResults = [];
 
-    // Group A (deadbeef1234): 7 tasks across CONCURRENCY (<= 2) isolated BrowserContexts.
+    // Group A (deadbeef1234): 8 tasks across CONCURRENCY (<= 2) isolated BrowserContexts.
     const groupATasks = [
       {
         order: 0,
@@ -47,15 +48,20 @@ runCmsUsabilitySuite(
       {
         order: 4,
         fn: (ctx, log) =>
-          verifyFulfillmentMobileErgonomics(ctx, baseUrl, tree, MOTO_G5_PORTRAIT, log)
+          verifyFulfillmentMobileErgonomics(ctx, baseUrl, tree, IPHONE_SE_PORTRAIT, log)
       },
       {
         order: 5,
         fn: (ctx, log) =>
-          verifyFulfillmentMobileErgonomics(ctx, baseUrl, tree, MOTO_G5_LANDSCAPE, log)
+          verifyFulfillmentMobileErgonomics(ctx, baseUrl, tree, MOTO_G5_PORTRAIT, log)
       },
       {
         order: 6,
+        fn: (ctx, log) =>
+          verifyFulfillmentMobileErgonomics(ctx, baseUrl, tree, MOTO_G5_LANDSCAPE, log)
+      },
+      {
+        order: 7,
         fn: (ctx, log) => verifyDesktopBaseline(ctx, baseUrl, tree, log)
       }
     ];
@@ -76,9 +82,9 @@ runCmsUsabilitySuite(
       const log = (...args) => logs.push(args.join(" "));
       try {
         await verifyJournalSwitchSidebarAndPreview(browser, baseUrl, tree, log);
-        allResults.push({ order: 7, logs, passed: true, failed: false, error: null });
+        allResults.push({ order: 8, logs, passed: true, failed: false, error: null });
       } catch (err) {
-        allResults.push({ order: 7, logs, passed: false, failed: true, error: err });
+        allResults.push({ order: 8, logs, passed: false, failed: true, error: err });
       }
     }
 

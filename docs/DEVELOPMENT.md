@@ -490,7 +490,7 @@ as a trust signal (reviews and sale count) but is no longer the only way to buy.
 
 **What's already wired in:**
 
-- Every product card (`cardHTML()` in `main.js`) renders a primary
+- Every product card (`cardHTML()` in `assets/js/product-card-grid.js`) renders a primary
   **"Add to Cart"** button (class `yl-add-item`, built by the
   `addToCartHTML()` helper) and does not render a secondary Etsy listing link
   underneath, keeping storefront browsing focused on the on-site cart.
@@ -665,10 +665,12 @@ sessions and handle gift cards), but full step-by-step instructions are in
 
 7. **First-order discount code**, Stripe supports Coupons + Promotion
    Codes directly (the same mechanism the gift-card system uses
-   for gift-card redemption codes), create one in
-   **Product catalog → Coupons**, and since `workers/checkout.js` already
-   sets `allow_promotion_codes: true`, any code you create there is
-   immediately usable at checkout with no code changes.
+   for gift-card redemption codes). Create one in
+   **Product catalog → Coupons**: `workers/checkout.js` never enables Stripe's
+   hosted promo field, and instead validates promo codes through the on-site
+   cart and `workers/routes/checkout-discounts.js` (so disabling the cart promo
+   switch rejects promo codes at checkout). Any active code you create in Stripe
+   is immediately usable in the cart with no code changes.
 8. **Abandoned-checkout recovery** — **built and active** in the Cloudflare
    Worker retention layer. When a Stripe Checkout session expires unpaid, the
    Worker records the recovery candidate in D1 and the hourly cron dispatches a
@@ -1048,9 +1050,10 @@ own redirect setting, not by anything hardcoded to a fake key.
 Every page's footer promises **"Get 10% Off Your First Order"** for signing
 up. The welcome-code flow is **built and shipped** in the Cloudflare Worker
 (`workers/routes/retention.js`) and delivered via **Resend** — it does **not**
-depend on a paid Kit automation plan. `workers/checkout.js` sets
-`allow_promotion_codes: "true"`, so minted Stripe promotion codes are
-redeemable directly at checkout.
+depend on a paid Kit automation plan. `workers/checkout.js` never enables
+Stripe's hosted promo field; minted Stripe promotion codes are validated through
+the on-site cart and `workers/routes/checkout-discounts.js` (and disabling the
+cart promo switch rejects promo codes at checkout).
 
 **How it works, end to end:**
 
@@ -1651,8 +1654,11 @@ passwords — reusing `MAGIC_LINK_SECRET` and `RESEND_API_KEY`.
    POSTs `{email}` to `/api/orders/request-link` and shows the confirmation
    from `content.json` (`orders.confirmation`), the same wording for every
    address, because the Worker's answer is the same for every address.
-2. If the shop has orders for that address (and it is not on the suppression
-   list), the Worker mints a 24-hour, single-use token whose subject is the
+2. If the shop has orders or pending restock waitlists
+   (`hasPendingRestockSignups`) for that address — and `sendOrderLink()` in
+   `workers/routes/orders.js` sees neither a `"bounce"` nor `"invalid"`
+   suppression (marketing opt-outs still receive transactional order links) —
+   the Worker mints a 24-hour, single-use token whose subject is the
    SHA-256 of the address, never the address, and emails
    `orders.html?token=…` through Resend.
 3. Clicking it, `assets/js/orders.js` reads the token, removes it from the
@@ -1681,8 +1687,9 @@ Settings → Your Orders page** in `/admin` (`content.json` `orders.*`), and the
 whole feature is one switch, **Shop · Show the Your Orders page**
 (`site.enableOrderHistory`, default on). Off hides every link to the page
 (footer, thank-you page, the `.orders-history-link`
-selector in `FEATURE_SELECTORS`), the page shows an "email us" note, and both
-routes answer 404.
+selector in `FEATURE_SELECTORS`), the page shows an "email us" note, and all 7
+exported order route handlers gated by `switchedOff()` in
+`workers/routes/orders.js` answer 404.
 
 **Rules that keep it honest.** `assets/js/orders.js` never assigns
 `innerHTML` from a server string, only renders `http(s)` tracking links, and

@@ -212,8 +212,6 @@
       return { isJson: false, data: null };
     },
 
-    readJsonSafely: (res) => api.readJsonWithFlag(res).then((p) => p.data),
-
     fetchWithTimeoutJson(url, opts, timeoutMs) {
       var { timeoutMs: optMs, fetch: optFetch, ...init } = opts || {};
       var h = [G.window, root, G].find((x) => isFn(x?.fetch));
@@ -406,8 +404,7 @@
 
   api.YL_FETCH_JSON = {
     DEFAULT_TIMEOUT_MS,
-    fetchWithTimeoutJson: api.fetchWithTimeoutJson,
-    readJsonSafely: api.readJsonWithFlag
+    fetchWithTimeoutJson: api.fetchWithTimeoutJson
   };
 
   if (root) assign(root, { YL_UTILS: api, YL_FETCH_JSON: api.YL_FETCH_JSON });

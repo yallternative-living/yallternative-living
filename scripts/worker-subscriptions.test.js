@@ -3434,7 +3434,12 @@ async function run() {
         freeShippingThreshold: 75,
         shippingCost: 10,
         enablePromoCodes: true,
-        freeGiftThreshold: 60,
+        freeGift: {
+          enabled: true,
+          threshold: 60,
+          name: "Free pocket salve",
+          options: ["backroad-soak", "sleep-salve"]
+        },
         giftWrap: { enabled: true, price: 5, label: "Add gift wrapping" }
       },
       products: [
@@ -3579,7 +3584,7 @@ async function run() {
             discountCode: "SAVE10",
             loyaltyRewardCodes: ["ALT-5"],
             giftCardCodes: [gcCode],
-            freeGift: "sleep-salve",
+            freeGift: { id: "sleep-salve" },
             giftWrap: true,
             orderNote: "Leave on the front porch"
           })
@@ -3605,6 +3610,12 @@ async function run() {
       );
       assert.strictEqual(s1.params.get("metadata[order_note]"), "Leave on the front porch");
       assert.strictEqual(s1.params.get("metadata[gift_wrap]"), "true");
+      assert.strictEqual(s1.params.get("metadata[free_gift]"), "true");
+      assert.strictEqual(
+        s1.params.get("metadata[free_gift_id]"),
+        "sleep-salve",
+        "honors freeGift: { id } object selection instead of defaulting to first option"
+      );
       assert.ok(s1.params.get("metadata[gift_card_redemptions]"), "records gift_card_redemptions");
 
       // Verify line items: recurring salve (1800), one-time soak (4500), $0 free-gift, $5 gift-wrap, $10 shipping
@@ -3753,6 +3764,709 @@ async function run() {
       assert.ok(
         deletedCoupons.includes("coup_ephem_2"),
         "checkout.session.expired deletes ephemeral coupon"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart subscribe checkout covers $0.50 clamp with free shipping and freeGift opt-out", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 235 });
+    const catalog = {
+      shop: {
+        freeShippingThreshold: 75,
+        shippingCost: 10,
+        enablePromoCodes: true,
+        freeGift: {
+          enabled: true,
+          threshold: 60,
+          name: "Free pocket salve",
+          options: ["backroad-soak", "sleep-salve"]
+        }
+      },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 },
+        { id: "backroad-soak", name: "Backroad Soak", category: "soaks", price: 60, stock: 10 }
+      ],
+      bundles: []
+    };
+
+    const promoMap = {
+      NEARFULL: {
+        id: "promo_NEARFULL",
+        code: "NEARFULL",
+        active: true,
+        coupon: {
+          id: "coup_NEARFULL",
+          valid: true,
+          amount_off: 7775,
+          currency: "usd",
+          duration: "once"
+        },
+        restrictions: {},
+        metadata: {}
+      }
+    };
+
+    const mintedCoupons = [];
+    const capturedSessions = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String(init.method || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/promotion_codes")) {
+        const code = String(new URL(s).searchParams.get("code") || "").toUpperCase();
+        const found = promoMap[code];
+        return new Response(JSON.stringify({ data: found ? [found] : [] }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons") && method === "POST") {
+        const id = `coup_clamp_${mintedCoupons.length + 1}`;
+        mintedCoupons.push({ id, params: new URLSearchParams(String(init.body || "")) });
+        return new Response(JSON.stringify({ id }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions") && method === "POST") {
+        const id = `cs_clamp_${capturedSessions.length + 1}`;
+        capturedSessions.push({ id, params: new URLSearchParams(String(init.body || "")) });
+        return new Response(
+          JSON.stringify({ id, url: `https://checkout.stripe.com/c/pay/${id}` }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_clamp", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      for (const [pid, stock] of [
+        ["sleep-salve", 10],
+        ["backroad-soak", 10]
+      ]) {
+        await env.STATE_DB.prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(pid, stock, 0, stock, Date.now())
+          .run();
+      }
+
+      // physicalSubtotalCents = 1800 + 6000 = 7800c >= 7500c freeShippingThreshold -> shippingCents = 0.
+      // NEARFULL = 7775c -> dueBeforeCap = 25c (in 1..49c) -> foldedDiscountCents clamped to 7750c (leaving 50c due).
+      // Also passes freeGift: { optOut: true } to verify opt-out metadata and omission of free-gift line item.
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "backroad-soak", qty: 1 }
+            ],
+            subscribeInterval: "every-30-days",
+            discountCode: "NEARFULL",
+            freeGift: { optOut: true }
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(mintedCoupons.length, 1);
+      assert.strictEqual(
+        mintedCoupons[0].params.get("amount_off"),
+        "7750",
+        "clamps foldedDiscountCents to leave $0.50 Stripe minimum charge when shippingCents === 0"
+      );
+
+      const s1 = capturedSessions[0];
+      assert.strictEqual(s1.params.get("metadata[promo_discount_cents]"), "7750");
+      assert.strictEqual(
+        s1.params.get("metadata[free_gift]"),
+        "declined",
+        "records declined metadata for freeGift: { optOut: true }"
+      );
+      assert.strictEqual(s1.params.get("metadata[free_gift_id]"), null);
+      for (let i = 0; i < 6; i++) {
+        const kind = s1.params.get(`line_items[${i}][price_data][product_data][metadata][yl_kind]`);
+        assert.notStrictEqual(kind, "free-gift", "omits free-gift line item on opt-out");
+        assert.notStrictEqual(
+          kind,
+          "shipping",
+          "omits shipping line item when free shipping applies"
+        );
+      }
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart subscribe checkout handles missing coupon id and deletes ephemeral coupon on 502 or pre-session throw", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 240 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75, shippingCost: 10, enablePromoCodes: true },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 }
+      ],
+      bundles: []
+    };
+    const promo = {
+      id: "promo_SAVE5",
+      code: "SAVE5",
+      active: true,
+      coupon: {
+        id: "coup_SAVE5",
+        valid: true,
+        amount_off: 500,
+        currency: "usd",
+        duration: "once"
+      },
+      restrictions: {},
+      metadata: {}
+    };
+
+    let scenario = "missing_coupon_id";
+    let couponSeq = 0;
+    const deletedCoupons = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String(init.method || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/promotion_codes")) {
+        return new Response(JSON.stringify({ data: [promo] }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons") && method === "POST") {
+        if (scenario === "missing_coupon_id") {
+          return new Response(JSON.stringify({}), { status: 200 });
+        }
+        couponSeq++;
+        return new Response(JSON.stringify({ id: `coup_err_${couponSeq}` }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons/") && method === "DELETE") {
+        deletedCoupons.push(s.split("/v1/coupons/")[1]);
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions") && method === "POST") {
+        if (scenario === "missing_url_502") {
+          return new Response(JSON.stringify({ id: "cs_no_url_1" }), { status: 200 });
+        }
+        if (scenario === "session_throw") {
+          throw new Error("stripe_network_timeout");
+        }
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_err", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("sleep-salve", 10, 0, 10, Date.now())
+        .run();
+
+      const makeReq = () =>
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+            subscribeInterval: "every-30-days",
+            discountCode: "SAVE5"
+          })
+        });
+
+      // 1. Missing coupon id from createEphemeralCheckoutCoupon
+      await assert.rejects(
+        () => handleSubscribeCheckout(makeReq(), env, "https://yallternativeliving.com", null),
+        /Stripe refused the subscription first-order discount coupon/
+      );
+
+      // 2. 502 missing session.url deletes appliedGiftCardCouponId
+      scenario = "missing_url_502";
+      const res502 = await handleSubscribeCheckout(
+        makeReq(),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res502.status, 502);
+      assert.deepStrictEqual(
+        deletedCoupons,
+        ["coup_err_1"],
+        "deletes ephemeral coupon when Stripe returns session without url"
+      );
+
+      // 3. Pre-session throw in catch deletes appliedGiftCardCouponId
+      scenario = "session_throw";
+      const throwingOriginEnv = {
+        ...env,
+        get SITE_ORIGIN() {
+          if (couponSeq >= 2) {
+            throw new Error("pre_session_origin_boom");
+          }
+          return "https://yallternativeliving.com";
+        }
+      };
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            makeReq(),
+            throwingOriginEnv,
+            "https://yallternativeliving.com",
+            null
+          ),
+        /pre_session_origin_boom/
+      );
+      assert.deepStrictEqual(
+        deletedCoupons,
+        ["coup_err_1", "coup_err_2"],
+        "deletes ephemeral coupon in catch before sessionCreated becomes true"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart subscribe checkout executes end-to-end 400 promo exhaustion, 503 D1 failure, and 409 gift-card conflict rollbacks", async () => {
+    resetSchemaMemo();
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 245 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75, shippingCost: 10, enablePromoCodes: true },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 }
+      ],
+      bundles: []
+    };
+    const promoMap = {
+      RACE1: {
+        id: "promo_RACE1",
+        code: "RACE1",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: {
+          id: "coup_RACE1",
+          valid: true,
+          amount_off: 400,
+          currency: "usd",
+          duration: "once"
+        },
+        restrictions: {},
+        metadata: {}
+      },
+      OPEN5: {
+        id: "promo_OPEN5",
+        code: "OPEN5",
+        active: true,
+        coupon: {
+          id: "coup_OPEN5",
+          valid: true,
+          amount_off: 500,
+          currency: "usd",
+          duration: "once"
+        },
+        restrictions: {},
+        metadata: {}
+      }
+    };
+
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_rb", SITE_ORIGIN: "https://yallternativeliving.com" }
+    );
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 10, 0, 10, Date.now())
+      .run();
+
+    const gc1 = "YALL-3333-4444-5555";
+    const gc2 = "YALL-6666-7777-8888";
+    await giftCardLedger(env, gc1).issue({ code: gc1, initialCents: 600, source: "test" });
+    await giftCardLedger(env, gc2).issue({ code: gc2, initialCents: 600, source: "test" });
+
+    let onSessionCreate = null;
+    let couponSeq = 0;
+    let sessionSeq = 0;
+    const deletedCoupons = [];
+    const expiredSessions = [];
+
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String(init.method || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/promotion_codes")) {
+        const code = String(new URL(s).searchParams.get("code") || "").toUpperCase();
+        const found = promoMap[code];
+        return new Response(JSON.stringify({ data: found ? [found] : [] }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons") && method === "POST") {
+        couponSeq++;
+        return new Response(JSON.stringify({ id: `coup_rb_${couponSeq}` }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons/") && method === "DELETE") {
+        deletedCoupons.push(s.split("/v1/coupons/")[1]);
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions/") && s.endsWith("/expire")) {
+        expiredSessions.push(s.split("/v1/checkout/sessions/")[1].replace(/\/expire$/, ""));
+        return new Response(JSON.stringify({ status: "expired" }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions") && method === "POST") {
+        sessionSeq++;
+        const id = `cs_rb_${sessionSeq}`;
+        if (typeof onSessionCreate === "function") await onSessionCreate(id);
+        return new Response(
+          JSON.stringify({ id, url: `https://checkout.stripe.com/c/pay/${id}` }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      // 1. 400 D1 promo exhaustion race during reserveCheckoutHoldsAndPromos
+      onSessionCreate = async () => {
+        const now = Date.now();
+        await env.STATE_DB.prepare(
+          "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?)"
+        )
+          .bind("cs_competing_race", "promo_RACE1", "coup_RACE1", "RACE1", now, now)
+          .run();
+      };
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+                subscribeInterval: "every-30-days",
+                discountCode: "RACE1"
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400 && err.details?.promo?.reason === "expired"
+      );
+      assert.deepStrictEqual(deletedCoupons, ["coup_rb_1"]);
+      assert.deepStrictEqual(expiredSessions, ["cs_rb_1"]);
+      const invAfter400 = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(invAfter400.reserved, 0, "releases inventory on 400 promo exhaustion");
+
+      // Clear competing hold so RACE1 passes evaluateCheckoutPromo again for the 503 test
+      await env.STATE_DB.prepare("DELETE FROM promo_redemptions WHERE session_id = ?")
+        .bind("cs_competing_race")
+        .run();
+
+      // 2. 503 D1 failure on capped promo reservation
+      onSessionCreate = null;
+      const realPrepare = env.STATE_DB.prepare.bind(env.STATE_DB);
+      const failingDb = Object.create(env.STATE_DB);
+      failingDb.prepare = (sql) => {
+        if (String(sql).includes("INSERT INTO promo_redemptions")) {
+          return {
+            bind() {
+              return {
+                async run() {
+                  throw new Error("D1_ERROR: database is locked");
+                }
+              };
+            }
+          };
+        }
+        return realPrepare(sql);
+      };
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+                subscribeInterval: "every-30-days",
+                discountCode: "RACE1"
+              })
+            }),
+            { ...env, STATE_DB: failingDb },
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 503 && err.details?.promo?.reason === "unavailable"
+      );
+      assert.deepStrictEqual(deletedCoupons, ["coup_rb_1", "coup_rb_2"]);
+      assert.deepStrictEqual(expiredSessions, ["cs_rb_1", "cs_rb_2"]);
+      const invAfter503 = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(invAfter503.reserved, 0, "releases inventory on 503 D1 error");
+
+      // 3. 409 gift-card LedgerError conflict race: drain gc2 after evaluateCheckoutGiftCards
+      onSessionCreate = async () => {
+        await giftCardLedger(env, gc2).reserve({ sessionId: "cs_other_drain", cents: 500 });
+      };
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+                subscribeInterval: "every-30-days",
+                discountCode: "OPEN5",
+                giftCardCodes: [gc1, gc2]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) =>
+          err.status === 409 &&
+          err.details?.errorCode === "gift_card_conflict" &&
+          err.details?.giftCardCode === gc2
+      );
+      assert.deepStrictEqual(deletedCoupons, ["coup_rb_1", "coup_rb_2", "coup_rb_3"]);
+      assert.deepStrictEqual(expiredSessions, ["cs_rb_1", "cs_rb_2", "cs_rb_3"]);
+      const gc1After409 = await giftCardLedger(env, gc1).getBalance();
+      assert.strictEqual(gc1After409.balanceCents, 600, "releases gc1 hold on gc2 409 conflict");
+      const promoAfter409 = await env.STATE_DB.prepare(
+        "SELECT state FROM promo_redemptions WHERE session_id = ?"
+      )
+        .bind("cs_rb_3")
+        .first();
+      assert.strictEqual(promoAfter409.state, "released", "releases D1 promo hold on 409 conflict");
+      const invAfter409 = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(invAfter409.reserved, 0, "releases inventory on 409 conflict");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart subscribe checkout signs reclaimToken, reclaims prior sessions, and labels partial and full gift-card shipping", async () => {
+    resetSchemaMemo();
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const { verifyReclaimToken } = await import("../workers/routes/checkout-discounts.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 250 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75, shippingCost: 10, enablePromoCodes: true },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 }
+      ],
+      bundles: []
+    };
+
+    const mintedCoupons = [];
+    const deletedCoupons = [];
+    const expiredSessions = [];
+    const capturedSessions = [];
+    const stripeSessions = {};
+
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String(init.method || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/coupons") && method === "POST") {
+        const id = `coup_ship_${mintedCoupons.length + 1}`;
+        mintedCoupons.push({ id, params: new URLSearchParams(String(init.body || "")) });
+        return new Response(JSON.stringify({ id }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons/") && method === "DELETE") {
+        deletedCoupons.push(s.split("/v1/coupons/")[1]);
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions/") && method === "GET") {
+        const id = decodeURIComponent(s.split("/v1/checkout/sessions/")[1]);
+        return new Response(JSON.stringify(stripeSessions[id] || {}), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions/") && s.endsWith("/expire")) {
+        const id = decodeURIComponent(
+          s.split("/v1/checkout/sessions/")[1].replace(/\/expire$/, "")
+        );
+        expiredSessions.push(id);
+        if (stripeSessions[id]) stripeSessions[id].status = "expired";
+        return new Response(JSON.stringify({ id, status: "expired" }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions") && method === "POST") {
+        const id = `cs_ship_${capturedSessions.length + 1}`;
+        const params = new URLSearchParams(String(init.body || ""));
+        capturedSessions.push({ id, params });
+        const meta = {};
+        for (const [k, v] of params.entries()) {
+          const m = /^metadata\[(.+)\]$/.exec(k);
+          if (m) meta[m[1]] = v;
+        }
+        stripeSessions[id] = { id, status: "open", payment_status: "unpaid", metadata: meta };
+        return new Response(
+          JSON.stringify({ id, url: `https://checkout.stripe.com/c/pay/${id}` }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_ship",
+          STRIPE_WEBHOOK_SECRET: "whsec_test_ship_0123456789",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("sleep-salve", 10, 0, 10, Date.now())
+        .run();
+
+      const gcPartial = "YALL-7777-8888-9999";
+      const gcFull = "YALL-1212-3434-5656";
+      await giftCardLedger(env, gcPartial).issue({
+        code: gcPartial,
+        initialCents: 2200,
+        source: "test"
+      });
+      await giftCardLedger(env, gcFull).issue({ code: gcFull, initialCents: 3500, source: "test" });
+
+      // 1. Partial gift-card shipping coverage: $18 salve + $10 shipping = $28; $22 gift card ->
+      //    $18 goods + $4 shipping covered -> shipping line is $6 ("partially covered by gift card")
+      const resPartial = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+            subscribeInterval: "every-30-days",
+            giftCardCodes: [gcPartial]
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(resPartial.status, 200);
+      const data1 = await resPartial.json();
+      assert.strictEqual(data1.sessionId, "cs_ship_1");
+      assert.match(data1.reclaimToken, /^[0-9a-f]{64}$/, "returns signed 64-char reclaimToken");
+      assert.strictEqual(
+        await verifyReclaimToken(env, data1.sessionId, data1.reclaimToken),
+        true,
+        "reclaimToken verifies for sessionId"
+      );
+
+      const s1 = capturedSessions[0].params;
+      assert.strictEqual(s1.get("metadata[gift_card_shipping_applied_cents]"), "400");
+      assert.strictEqual(s1.get("line_items[1][price_data][unit_amount]"), "600");
+      assert.strictEqual(
+        s1.get("line_items[1][price_data][product_data][name]"),
+        "Flat-rate tracked shipping (partially covered by gift card)"
+      );
+
+      // 2. Full gift-card shipping coverage + reclaimPriorBrowserSessions using priorSessions + priorSessionTokens
+      const resFull = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+            subscribeInterval: "every-30-days",
+            giftCardCodes: [gcFull],
+            priorSessions: [data1.sessionId],
+            priorSessionTokens: { [data1.sessionId]: data1.reclaimToken }
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(resFull.status, 200);
+      const data2 = await resFull.json();
+      assert.strictEqual(data2.sessionId, "cs_ship_2");
+      assert.strictEqual(await verifyReclaimToken(env, data2.sessionId, data2.reclaimToken), true);
+
+      // Prior session cs_ship_1 was reclaimed: expired, coupon deleted, gift card hold released, inventory recycled
+      assert.deepStrictEqual(expiredSessions, ["cs_ship_1"]);
+      assert.deepStrictEqual(deletedCoupons, ["coup_ship_1"]);
+      const gcPartialAfter = await giftCardLedger(env, gcPartial).getBalance();
+      assert.strictEqual(
+        gcPartialAfter.balanceCents,
+        2200,
+        "reclaimPriorBrowserSessions releases prior gift-card hold"
+      );
+      const invAfter = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(
+        invAfter.reserved,
+        1,
+        "reclaims prior inventory hold so only new session qty (1) remains reserved"
+      );
+
+      // New session covers full $10 shipping -> shipping line is $0 ("covered by gift card")
+      const s2 = capturedSessions[1].params;
+      assert.strictEqual(s2.get("metadata[gift_card_shipping_applied_cents]"), "1000");
+      assert.strictEqual(s2.get("line_items[1][price_data][unit_amount]"), "0");
+      assert.strictEqual(
+        s2.get("line_items[1][price_data][product_data][name]"),
+        "Flat-rate tracked shipping (covered by gift card)"
       );
     } finally {
       global.fetch = prev;
