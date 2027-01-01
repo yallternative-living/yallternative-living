@@ -116,7 +116,7 @@
   padding-top: 2cqi;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
-.theme-swatch-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.theme-swatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(92px, 100%), 1fr)); gap: 8px; }
 
 /* Controls */
 .gift-card-controls {
@@ -366,10 +366,10 @@
 }
 
 @media (max-width: 600px) {
-  .theme-swatch-grid,
   .preset-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .theme-swatch,
   .preset-btn {
     overflow-wrap: anywhere;
   }

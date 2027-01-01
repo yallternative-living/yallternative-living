@@ -1708,6 +1708,116 @@ async function run() {
       check("400x909: Escape closes #giftCardModal", escClosed);
       await page.close();
     }
+
+    // ---- Spanish .theme-swatch overflow regression ("Autocuidado") at 844x390 & 320x568 ----
+    const SWATCH_TARGETS = [
+      { label: "PDP", route: giftCardEsRoute, waitModal: false },
+      { label: "modal", route: "/shop.html#gift-cards", waitModal: true }
+    ];
+    const SWATCH_VIEWPORTS = [
+      { width: 844, height: 390 },
+      { width: 320, height: 568 }
+    ];
+    for (const target of SWATCH_TARGETS) {
+      for (const vp of SWATCH_VIEWPORTS) {
+        const page = await browser.newPage();
+        const pageErrors = [];
+        page.on("pageerror", (err) => pageErrors.push(err.message));
+        await page.evaluateOnNewDocument(() => {
+          try {
+            localStorage.setItem("yl-lang", "es");
+          } catch {
+            /* ignore */
+          }
+        });
+        await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+        await page.goto(base + target.route, {
+          waitUntil: "networkidle2",
+          timeout: 45000
+        });
+        if (target.waitModal) {
+          await page.waitForSelector("#giftCardModal[open]", { timeout: 5000 });
+        } else {
+          await page.waitForSelector('.theme-swatch[data-theme="self-care"]', { timeout: 5000 });
+        }
+        await page.waitForFunction(
+          () => {
+            const sw = document.querySelector('.theme-swatch[data-theme="self-care"] span');
+            return sw && sw.textContent.trim() === "Autocuidado";
+          },
+          { timeout: 10000 }
+        );
+
+        const metrics = await page.evaluate(() => {
+          const swatches = [...document.querySelectorAll(".theme-swatch")];
+          return swatches.map((btn) => {
+            const btnRect = btn.getBoundingClientRect();
+            const label = btn.querySelector("span") || btn;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const textRects = [...range.getClientRects()].filter(
+              (r) => r.width > 0.5 && r.height > 0.5
+            );
+            const textLeft = textRects.length
+              ? Math.min(...textRects.map((r) => r.left))
+              : btnRect.left;
+            const textRight = textRects.length
+              ? Math.max(...textRects.map((r) => r.right))
+              : btnRect.right;
+            const lines = [];
+            textRects
+              .slice()
+              .sort((a, b) => a.top - b.top)
+              .forEach((r) => {
+                const mid = r.top + r.height / 2;
+                const hit = lines.find((l) => mid >= l.top && mid <= l.bottom);
+                if (hit) {
+                  hit.top = Math.min(hit.top, r.top);
+                  hit.bottom = Math.max(hit.bottom, r.bottom);
+                } else {
+                  lines.push({ top: r.top, bottom: r.bottom });
+                }
+              });
+            return {
+              theme: btn.getAttribute("data-theme"),
+              text: label.textContent.trim(),
+              scrollWidth: btn.scrollWidth,
+              clientWidth: btn.clientWidth,
+              btnWidth: Math.round(btnRect.width * 10) / 10,
+              leftOverflow: Math.round((btnRect.left - textLeft) * 100) / 100,
+              rightOverflow: Math.round((textRight - btnRect.right) * 100) / 100,
+              lineCount: lines.length
+            };
+          });
+        });
+
+        await page.close();
+
+        const overflowingScroll = metrics.filter((m) => m.scrollWidth > m.clientWidth);
+        const overflowingBox = metrics.filter((m) => m.leftOverflow > 0.5 || m.rightOverflow > 0.5);
+        const selfCare = metrics.find((m) => m.theme === "self-care");
+        check(
+          `es swatches (${target.label} @${vp.width}x${vp.height}): every .theme-swatch has scrollWidth <= clientWidth`,
+          metrics.length === 5 && overflowingScroll.length === 0,
+          JSON.stringify(overflowingScroll.length ? overflowingScroll : metrics)
+        );
+        check(
+          `es swatches (${target.label} @${vp.width}x${vp.height}): every .theme-swatch label text stays inside button border box`,
+          metrics.length === 5 && overflowingBox.length === 0,
+          JSON.stringify(overflowingBox.length ? overflowingBox : metrics)
+        );
+        check(
+          `es swatches (${target.label} @${vp.width}x${vp.height}): "Autocuidado" fits on a single line`,
+          !!selfCare && selfCare.text === "Autocuidado" && selfCare.lineCount === 1,
+          JSON.stringify(selfCare)
+        );
+        check(
+          `es swatches (${target.label} @${vp.width}x${vp.height}): zero uncaught page errors`,
+          pageErrors.length === 0,
+          pageErrors.join("; ")
+        );
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await fixtureServer.close();
