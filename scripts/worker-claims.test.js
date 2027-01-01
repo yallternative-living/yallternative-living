@@ -80,6 +80,9 @@ async function withMocks(fn, options = {}) {
     if (u.includes("content.json")) {
       return jsonRes(options.content || { site: { enableOrderHistory: true } });
     }
+    if (u.includes("products.json") && options.products) {
+      return jsonRes(options.products);
+    }
     if (u.includes("api.resend.com")) {
       calls.resend.push({ message: JSON.parse(body), headers: (opts && opts.headers) || {} });
       if (options.resendFails) return jsonRes({}, 500);
@@ -706,6 +709,153 @@ async function main() {
     );
     eq(followUp.status, 200, "follow-up claim succeeds after prior claim is resolved");
   });
+
+  console.log("\n9. Exchange requestedVariant validation, persistence, and email formatting");
+  const staticProductsCatalog = {
+    products: [
+      {
+        id: "tank-top",
+        name: "Y'all Tank Top",
+        variants: {
+          name: "Size",
+          options: [{ label: "S" }, { label: "M" }, { label: "L" }, { label: "1X" }]
+        }
+      },
+      {
+        id: "sleep-salve",
+        name: "Sleep Salve"
+      }
+    ]
+  };
+  const claireHash = await seedOrder(env, {
+    sessionId: "cs_test_claim_exchange_1",
+    email: "claire@example.com"
+  });
+  await withMocks(
+    async (calls) => {
+      const claimToken = (
+        await mintOrdersLinkToken(claireHash, { purpose: "order_claim", ttlSeconds: 3600 })
+      ).token;
+
+      // Missing requestedVariant on multi-variant item -> 400
+      const missingRes = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: "cs_test_claim_exchange_1",
+            claimType: "exchange",
+            resolution: "exchange",
+            items: [{ index: 1, quantity: 1 }]
+          }),
+          claimToken
+        ),
+        env,
+        noCtx
+      );
+      eq(
+        missingRes.status,
+        400,
+        "exchange missing requestedVariant for multi-variant item returns 400"
+      );
+
+      // Unknown requestedVariant -> 400
+      const unknownRes = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: "cs_test_claim_exchange_1",
+            claimType: "exchange",
+            resolution: "exchange",
+            items: [{ index: 1, quantity: 1, requestedVariant: "XXL" }]
+          }),
+          claimToken
+        ),
+        env,
+        noCtx
+      );
+      eq(unknownRes.status, 400, "exchange with unknown requestedVariant returns 400");
+
+      // Identical requestedVariant -> 400
+      const sameRes = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: "cs_test_claim_exchange_1",
+            claimType: "exchange",
+            resolution: "exchange",
+            items: [{ index: 1, quantity: 1, requestedVariant: "M" }]
+          }),
+          claimToken
+        ),
+        env,
+        noCtx
+      );
+      eq(sameRes.status, 400, "exchange with identical requestedVariant returns 400");
+
+      // Valid requestedVariant + single-variant item without requestedVariant -> 200
+      const secretNote = "PRIVATE-FREE-TEXT-NOTE-NEVER-ECHO-TO-BUYER";
+      const okRes = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: "cs_test_claim_exchange_1",
+            claimType: "exchange",
+            resolution: "exchange",
+            items: [
+              { index: 1, quantity: 1, requestedVariant: "l" },
+              { index: 0, quantity: 1 }
+            ],
+            notes: secretNote
+          }),
+          claimToken
+        ),
+        env,
+        noCtx
+      );
+      eq(
+        okRes.status,
+        200,
+        "valid exchange with requestedVariant + single-variant item returns 200"
+      );
+      const okBody = await okRes.json();
+      eq(
+        okBody.claim.items[0].requestedVariant,
+        "L",
+        "canonical catalog requestedVariant returned in claim.items"
+      );
+      eq(
+        okBody.claim.items[1].requestedVariant,
+        undefined,
+        "single-variant item omits requestedVariant"
+      );
+
+      // Persisted in D1 order_claims.items_json
+      const stored = await env.STATE_DB.prepare(`SELECT items_json FROM order_claims WHERE id = ?`)
+        .bind(okBody.reference)
+        .first();
+      const storedItems = JSON.parse(stored.items_json);
+      eq(
+        storedItems[0].requestedVariant,
+        "L",
+        "requestedVariant persisted in order_claims.items_json"
+      );
+
+      // Both owner triage email and buyer confirmation email show structured exchange transition
+      eq(calls.resend.length, 2, "exchange sends owner triage + buyer confirmation email");
+      const ownerMsg = calls.resend[0].message;
+      const buyerMsg = calls.resend[1].message;
+      assert(
+        ownerMsg.html.includes("(M) &rarr; L") && ownerMsg.text.includes("(M) -> L"),
+        "owner triage email displays ordered variant -> requestedVariant"
+      );
+      assert(ownerMsg.text.includes(secretNote), "owner triage email includes buyer notes");
+      assert(
+        buyerMsg.html.includes("(M) &rarr; L") && buyerMsg.text.includes("(M) -> L"),
+        "buyer confirmation email displays structured replacement variant"
+      );
+      assert(
+        !buyerMsg.html.includes(secretNote) && !buyerMsg.text.includes(secretNote),
+        "buyer confirmation email NEVER echoes raw free-text notes"
+      );
+    },
+    { products: staticProductsCatalog }
+  );
 
   console.log(`\nworker-claims.test.js: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);

@@ -2733,6 +2733,324 @@ async function runSection13(browser, base) {
   }
 }
 
+/* ============================================================================
+   §14. Desktop hover swap on multi-image card galleries
+   ============================================================================ */
+async function runSection14(browser, base) {
+  log("\n14. Desktop hover swap on multi-image card galleries");
+
+  // Headless Linux Chromium reports (hover: none) / (pointer: none) by default when
+  // no physical mouse is attached, so launch a dedicated browser with Blink desktop
+  // pointer/hover settings (pointer: fine = 4, hover: hover = 2) for 14a & 14c.
+  const desktopHoverBrowser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [/\/sw\.js(?:$|\?)/]
+    },
+    extraArgs: [
+      "--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2"
+    ]
+  });
+
+  try {
+    // 14a. Desktop hover hydration, swap, dot pin override, and mouseout reset on /shop.html & /index.html
+    for (const route of [
+      { path: "/shop.html", grid: "#shopGrid" },
+      { path: "/index.html", grid: "#featuredGrid" }
+    ]) {
+      const page = await openPage(desktopHoverBrowser, base, DESKTOP, route.path);
+      try {
+        const target = await page.evaluate((gridSel) => {
+          const gallery = document.querySelector(
+            gridSel + " > .card[data-id] .card-gallery[data-count]"
+          );
+          if (!gallery) return null;
+          const card = gallery.closest(".card[data-id]");
+          const slide1 = gallery.querySelector('.card-gallery-slide[data-idx="1"]');
+          const slide0 = gallery.querySelector('.card-gallery-slide[data-idx="0"]');
+          if (!card || !slide1 || !slide0) return null;
+          gallery.scrollIntoView({ block: "center", behavior: "instant" });
+          const rect = gallery.getBoundingClientRect();
+          const cs1 = getComputedStyle(slide1);
+          return {
+            id: card.getAttribute("data-id"),
+            count: parseInt(gallery.getAttribute("data-count"), 10),
+            fineHover: window.matchMedia("(hover: hover) and (pointer: fine)").matches,
+            beforeHasDataImage: slide1.hasAttribute("data-image"),
+            beforeHasImg: !!slide1.querySelector("img"),
+            beforeOpacity: cs1.opacity,
+            beforeVisibility: cs1.visibility,
+            x: Math.round(rect.left + rect.width / 2),
+            y: Math.round(rect.top + rect.height / 2)
+          };
+        }, route.grid);
+
+        check(
+          `${route.path} desktop has a multi-image .card-gallery with lazy slide 1 before hover`,
+          !!target &&
+            target.fineHover &&
+            target.beforeHasDataImage &&
+            !target.beforeHasImg &&
+            target.beforeOpacity === "0" &&
+            target.beforeVisibility === "hidden",
+          JSON.stringify(target)
+        );
+        if (!target) continue;
+
+        // Hover over the card gallery center
+        await page.mouse.move(target.x, target.y);
+        await page
+          .waitForFunction(
+            (id) => {
+              const s1 = document.querySelector(
+                `.card[data-id="${id}"] .card-gallery-slide[data-idx="1"]`
+              );
+              return (
+                s1 &&
+                !s1.hasAttribute("data-image") &&
+                parseFloat(getComputedStyle(s1).opacity) >= 0.99
+              );
+            },
+            { timeout: 2000 },
+            target.id
+          )
+          .catch(() => {});
+        await waitFrames(page, 2);
+
+        const hovered = await page.evaluate((id) => {
+          const card = document.querySelector(`.card[data-id="${id}"]`);
+          const slide1 = card.querySelector('.card-gallery-slide[data-idx="1"]');
+          const img = slide1.querySelector("img");
+          const cs1 = getComputedStyle(slide1);
+          const dot0 = card.querySelector('.card-gallery-dot[data-idx="0"]');
+          return {
+            hasDataImage: slide1.hasAttribute("data-image"),
+            hasPicture: !!slide1.querySelector("picture"),
+            imgWidth: img ? img.getAttribute("width") : null,
+            imgHeight: img ? img.getAttribute("height") : null,
+            opacity: cs1.opacity,
+            visibility: cs1.visibility,
+            zIndex: cs1.zIndex,
+            dot0Pressed: dot0 ? dot0.getAttribute("aria-pressed") : null,
+            dot0Tabindex: dot0 ? dot0.getAttribute("tabindex") : null
+          };
+        }, target.id);
+
+        check(
+          `${route.path} desktop hover hydrates slide 1 (600x510) and swaps it visible without mutating aria-pressed/tabindex`,
+          !hovered.hasDataImage &&
+            hovered.hasPicture &&
+            hovered.imgWidth === "600" &&
+            hovered.imgHeight === "510" &&
+            hovered.opacity === "1" &&
+            hovered.visibility === "visible" &&
+            hovered.zIndex === "1" &&
+            hovered.dot0Pressed === "true" &&
+            hovered.dot0Tabindex === "0",
+          JSON.stringify(hovered)
+        );
+
+        if (route.path === "/shop.html") {
+          // Click dot 0 while hovering: pins gallery so slide 0 stays visible
+          const dot0Sel = `.card[data-id="${target.id}"] .card-gallery-dot[data-idx="0"]`;
+          await page.click(dot0Sel);
+          await page
+            .waitForFunction(
+              (id) => {
+                const s1 = document.querySelector(
+                  `.card[data-id="${id}"] .card-gallery-slide[data-idx="1"]`
+                );
+                return s1 && parseFloat(getComputedStyle(s1).opacity) <= 0.01;
+              },
+              { timeout: 2000 },
+              target.id
+            )
+            .catch(() => {});
+          await waitFrames(page, 2);
+
+          const pinned = await page.evaluate((id) => {
+            const gallery = document.querySelector(`.card[data-id="${id}"] .card-gallery`);
+            const slide0 = gallery.querySelector('.card-gallery-slide[data-idx="0"]');
+            const slide1 = gallery.querySelector('.card-gallery-slide[data-idx="1"]');
+            return {
+              pinnedAttr: gallery.getAttribute("data-gallery-pinned"),
+              slide0Opacity: getComputedStyle(slide0).opacity,
+              slide1Opacity: getComputedStyle(slide1).opacity,
+              slide1Visibility: getComputedStyle(slide1).visibility
+            };
+          }, target.id);
+
+          check(
+            "clicking a dot while hovering pins the chosen slide and suppresses hover override",
+            pinned.pinnedAttr === "true" &&
+              pinned.slide0Opacity === "1" &&
+              pinned.slide1Opacity === "0" &&
+              pinned.slide1Visibility === "hidden",
+            JSON.stringify(pinned)
+          );
+
+          // Move mouse outside the gallery to clear data-gallery-pinned
+          await page.mouse.move(1, 1);
+          await waitFrames(page, 2);
+
+          const afterLeave = await page.evaluate((id) => {
+            const gallery = document.querySelector(`.card[data-id="${id}"] .card-gallery`);
+            return {
+              hasPinnedAttr: gallery.hasAttribute("data-gallery-pinned")
+            };
+          }, target.id);
+
+          check(
+            "moving pointer out of .card-gallery clears data-gallery-pinned",
+            afterLeave.hasPinnedAttr === false,
+            JSON.stringify(afterLeave)
+          );
+
+          // Re-hover gallery: slide 1 previews again
+          await page.mouse.move(target.x, target.y);
+          await page
+            .waitForFunction(
+              (id) => {
+                const s1 = document.querySelector(
+                  `.card[data-id="${id}"] .card-gallery-slide[data-idx="1"]`
+                );
+                return s1 && parseFloat(getComputedStyle(s1).opacity) >= 0.99;
+              },
+              { timeout: 2000 },
+              target.id
+            )
+            .catch(() => {});
+          await waitFrames(page, 2);
+
+          const reHovered = await page.evaluate((id) => {
+            const slide1 = document.querySelector(
+              `.card[data-id="${id}"] .card-gallery-slide[data-idx="1"]`
+            );
+            const cs1 = getComputedStyle(slide1);
+            return { opacity: cs1.opacity, visibility: cs1.visibility, zIndex: cs1.zIndex };
+          }, target.id);
+
+          check(
+            "re-hovering .card-gallery after mouseout previews slide 1 again",
+            reHovered.opacity === "1" &&
+              reHovered.visibility === "visible" &&
+              reHovered.zIndex === "1",
+            JSON.stringify(reHovered)
+          );
+        }
+      } finally {
+        await page.browserContext().close();
+      }
+    }
+
+    // 14b. Touch-viewport exclusion: no hover hydration or CSS swap on coarse/non-hover pointers
+    const touchPage = await openPage(browser, base, PHONE, "/shop.html");
+    try {
+      const touchInfo = await touchPage.evaluate(() => {
+        const gallery = document.querySelector(
+          "#shopGrid > .card[data-id] .card-gallery[data-count]"
+        );
+        if (!gallery) return null;
+        const card = gallery.closest(".card[data-id]");
+        const slide1 = gallery.querySelector('.card-gallery-slide[data-idx="1"]');
+        gallery.scrollIntoView({ block: "center", behavior: "instant" });
+        const rect = gallery.getBoundingClientRect();
+        return {
+          id: card.getAttribute("data-id"),
+          fineHover: window.matchMedia("(hover: hover) and (pointer: fine)").matches,
+          beforeHasDataImage: slide1.hasAttribute("data-image"),
+          x: Math.round(rect.left + rect.width / 2),
+          y: Math.round(rect.top + rect.height / 2)
+        };
+      });
+
+      if (touchInfo) {
+        await touchPage.mouse.move(touchInfo.x, touchInfo.y);
+        await waitFrames(touchPage, 3);
+        const afterTouchHover = await touchPage.evaluate((id) => {
+          const slide1 = document.querySelector(
+            `.card[data-id="${id}"] .card-gallery-slide[data-idx="1"]`
+          );
+          const cs1 = getComputedStyle(slide1);
+          return {
+            hasDataImage: slide1.hasAttribute("data-image"),
+            hasImg: !!slide1.querySelector("img"),
+            opacity: cs1.opacity,
+            visibility: cs1.visibility
+          };
+        }, touchInfo.id);
+
+        check(
+          "touch viewport skips hover hydration and CSS swap on .card-gallery",
+          touchInfo.fineHover === false &&
+            touchInfo.beforeHasDataImage === true &&
+            afterTouchHover.hasDataImage === true &&
+            afterTouchHover.hasImg === false &&
+            afterTouchHover.opacity === "0" &&
+            afterTouchHover.visibility === "hidden",
+          JSON.stringify({ touchInfo, afterTouchHover })
+        );
+      } else {
+        check("touch viewport has a multi-image .card-gallery", false, "no gallery found");
+      }
+    } finally {
+      await touchPage.browserContext().close();
+    }
+
+    // 14c. Reduced-motion behavior: instant swap (0.001ms transition duration)
+    const rmPage = await openPage(desktopHoverBrowser, base, DESKTOP, "/shop.html");
+    try {
+      await rmPage.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+      const rmTarget = await rmPage.evaluate(() => {
+        const gallery = document.querySelector(
+          "#shopGrid > .card[data-id] .card-gallery[data-count]"
+        );
+        if (!gallery) return null;
+        const card = gallery.closest(".card[data-id]");
+        gallery.scrollIntoView({ block: "center", behavior: "instant" });
+        const rect = gallery.getBoundingClientRect();
+        return {
+          id: card.getAttribute("data-id"),
+          x: Math.round(rect.left + rect.width / 2),
+          y: Math.round(rect.top + rect.height / 2)
+        };
+      });
+      if (rmTarget) {
+        await rmPage.mouse.move(rmTarget.x, rmTarget.y);
+        await waitFrames(rmPage, 2);
+        const rmState = await rmPage.evaluate((id) => {
+          const slide1 = document.querySelector(
+            `.card[data-id="${id}"] .card-gallery-slide[data-idx="1"]`
+          );
+          const cs1 = getComputedStyle(slide1);
+          return {
+            reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+            hasDataImage: slide1.hasAttribute("data-image"),
+            opacity: cs1.opacity,
+            visibility: cs1.visibility,
+            transitionDuration: cs1.transitionDuration
+          };
+        }, rmTarget.id);
+        check(
+          "prefers-reduced-motion swaps slide 1 immediately with <=0.001ms transition duration",
+          rmState.reducedMotion === true &&
+            rmState.hasDataImage === false &&
+            rmState.opacity === "1" &&
+            rmState.visibility === "visible" &&
+            parseFloat(rmState.transitionDuration) <= 0.001,
+          JSON.stringify(rmState)
+        );
+      } else {
+        check("reduced-motion desktop has a multi-image .card-gallery", false, "no gallery found");
+      }
+    } finally {
+      await rmPage.browserContext().close();
+    }
+  } finally {
+    reporter.recordBrowserErrors(desktopHoverBrowser);
+    await desktopHoverBrowser.close();
+  }
+}
+
 async function run() {
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -2879,6 +3197,9 @@ async function run() {
     // §13
     emitAfter9.push("s13");
     poolTasks.push({ slot: "s13", priority: 5, fn: () => runSection13(browser, base) });
+    // §14
+    emitAfter9.push("s14");
+    poolTasks.push({ slot: "s14", priority: 6, fn: () => runSection14(browser, base) });
 
     poolTasks.sort((a, b) => a.priority - b.priority);
     const results = await runPool(poolTasks, CONCURRENCY);

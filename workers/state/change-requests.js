@@ -13,6 +13,7 @@ import { findOrderForEmailHash, text } from "./orders.js";
 export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address", "transfer_seat"];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
 export const RESOLVABLE_CHANGE_REQUEST_STATUSES = ["resolved", "rejected"];
+export const MAX_CHANGE_RESOLUTION_NOTE_LENGTH = 500;
 
 const CLOSED_CHANGE_STATUS_SET = new Set(CLOSED_CHANGE_REQUEST_STATUSES);
 
@@ -242,11 +243,11 @@ export async function recordChangeRequest(db, req, now = Date.now()) {
 
 /**
  * Closes an active pre-fulfillment change request in `order_change_requests`
- * by updating only its `status` (`resolved` or `rejected`) and `updated_at`.
- * Preserves the zero-PII rule: no customer details or notes are stored.
+ * by updating its `status` (`resolved` or `rejected`), optional non-PII staff
+ * `resolution_note` (plain text, max 500 characters), and `updated_at`.
  *
  * @param {object} db D1 binding
- * @param {{id: string, status: string, sessionId?: string}} params
+ * @param {{id: string, status: string, resolutionNote?: string, sessionId?: string}} params
  * @param {number} [now]
  * @returns {Promise<{ok: boolean, reason: string|null, request: object|null}>}
  */
@@ -264,16 +265,16 @@ export async function resolveChangeRequest(db, params, now = Date.now()) {
     if (sid) {
       existing = await db
         .prepare(
-          "SELECT id, session_id, request_type, status, created_at, updated_at FROM " +
-            "order_change_requests WHERE id = ? AND session_id = ? LIMIT 1"
+          "SELECT id, session_id, email_hash, request_type, status, resolution_note, created_at, " +
+            "updated_at FROM order_change_requests WHERE id = ? AND session_id = ? LIMIT 1"
         )
         .bind(id, sid)
         .first();
     } else {
       existing = await db
         .prepare(
-          "SELECT id, session_id, request_type, status, created_at, updated_at FROM " +
-            "order_change_requests WHERE id = ? LIMIT 1"
+          "SELECT id, session_id, email_hash, request_type, status, resolution_note, created_at, " +
+            "updated_at FROM order_change_requests WHERE id = ? LIMIT 1"
         )
         .bind(id)
         .first();
@@ -290,11 +291,15 @@ export async function resolveChangeRequest(db, params, now = Date.now()) {
   const currentStatus = String(existing.status || "pending")
     .trim()
     .toLowerCase();
+  const existingNote =
+    typeof existing.resolution_note === "string" ? existing.resolution_note.trim() : "";
   const formattedExisting = {
     id: existing.id,
     sessionId: existing.session_id,
+    emailHash: existing.email_hash || "",
     requestType: existing.request_type,
     status: currentStatus,
+    resolutionNote: existingNote,
     createdAt: Math.floor(Number(existing.created_at) / 1000) || null,
     updatedAt: Math.floor(Number(existing.updated_at) / 1000) || null
   };
@@ -303,15 +308,20 @@ export async function resolveChangeRequest(db, params, now = Date.now()) {
     return { ok: false, reason: "already_closed", request: formattedExisting };
   }
 
+  const nextNote =
+    p.resolutionNote !== undefined && p.resolutionNote !== null
+      ? text(p.resolutionNote, MAX_CHANGE_RESOLUTION_NOTE_LENGTH).trim()
+      : existingNote;
+
   const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
   const res = await db
     .prepare(
-      "UPDATE order_change_requests SET status = ?, updated_at = ? WHERE id = ? AND status NOT IN " +
-        "(" +
+      "UPDATE order_change_requests SET status = ?, resolution_note = ?, updated_at = ? " +
+        "WHERE id = ? AND status NOT IN (" +
         closedMarks +
         ")"
     )
-    .bind(nextStatus, now, existing.id, ...CLOSED_CHANGE_REQUEST_STATUSES)
+    .bind(nextStatus, nextNote, now, existing.id, ...CLOSED_CHANGE_REQUEST_STATUSES)
     .run();
 
   if (!res || !res.meta || res.meta.changes < 1) {
@@ -324,8 +334,10 @@ export async function resolveChangeRequest(db, params, now = Date.now()) {
     request: {
       id: existing.id,
       sessionId: existing.session_id,
+      emailHash: existing.email_hash || "",
       requestType: existing.request_type,
       status: nextStatus,
+      resolutionNote: nextNote,
       createdAt: Math.floor(Number(existing.created_at) / 1000) || null,
       updatedAt: Math.floor(now / 1000) || null
     }
@@ -333,7 +345,7 @@ export async function resolveChangeRequest(db, params, now = Date.now()) {
 }
 
 /**
- * Lists active change requests for a buyer's orders, newest first.
+ * Lists open and closed change requests for a buyer's orders, newest first.
  *
  * @param {object} db D1 binding
  * @param {string} emailHash
@@ -348,31 +360,26 @@ export async function listChangeRequestsForOrders(db, emailHash, sessionIds = []
       (Array.isArray(sessionIds) ? sessionIds : []).map((s) => text(s, 255).trim()).filter(Boolean)
     )
   );
-  const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
   let res;
   try {
     if (ids.length > 0) {
       const placeholders = ids.map(() => "?").join(", ");
       res = await db
         .prepare(
-          "SELECT id, session_id, request_type, status, created_at FROM order_change_requests WHERE " +
-            "email_hash = ? AND session_id IN (" +
+          "SELECT id, session_id, request_type, status, resolution_note, created_at, updated_at " +
+            "FROM order_change_requests WHERE email_hash = ? AND session_id IN (" +
             placeholders +
-            ") AND status NOT IN (" +
-            closedMarks +
             ") ORDER BY created_at DESC, id DESC"
         )
-        .bind(hash, ...ids, ...CLOSED_CHANGE_REQUEST_STATUSES)
+        .bind(hash, ...ids)
         .all();
     } else {
       res = await db
         .prepare(
-          "SELECT id, session_id, request_type, status, created_at FROM order_change_requests WHERE " +
-            "email_hash = ? AND status NOT IN (" +
-            closedMarks +
-            ") ORDER BY created_at DESC, id DESC LIMIT 100"
+          "SELECT id, session_id, request_type, status, resolution_note, created_at, updated_at " +
+            "FROM order_change_requests WHERE email_hash = ? ORDER BY created_at DESC, id DESC LIMIT 100"
         )
-        .bind(hash, ...CLOSED_CHANGE_REQUEST_STATUSES)
+        .bind(hash)
         .all();
     }
   } catch (err) {
@@ -384,7 +391,9 @@ export async function listChangeRequestsForOrders(db, emailHash, sessionIds = []
     sessionId: row.session_id,
     requestType: row.request_type,
     status: row.status || "pending",
-    createdAt: Math.floor(Number(row.created_at) / 1000) || null
+    resolutionNote: typeof row.resolution_note === "string" ? row.resolution_note.trim() : "",
+    createdAt: Math.floor(Number(row.created_at) / 1000) || null,
+    updatedAt: Math.floor(Number(row.updated_at) / 1000) || null
   }));
 }
 

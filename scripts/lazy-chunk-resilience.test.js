@@ -39,6 +39,8 @@ const CART_DRAWER_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.j
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
 const CHECKOUT_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
 const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+const PDP_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/pdp-engine.js"), "utf8");
+const RESTOCK_MODAL_SRC = fs.readFileSync(path.join(ROOT, "assets/js/restock-modal.js"), "utf8");
 
 let passed = 0;
 let failed = 0;
@@ -244,6 +246,17 @@ function createBrowserSandbox(opts = {}) {
         child.parentNode = null;
         return child;
       },
+      replaceChild(next, prev) {
+        const idx = this.children.indexOf(prev);
+        if (idx !== -1) {
+          this.children[idx] = next;
+          this.childNodes[idx] = next;
+          next.parentNode = this;
+          prev.parentNode = null;
+          if (next.id) elementsById.set(next.id, next);
+        }
+        return prev;
+      },
       contains(other) {
         let cur = other;
         while (cur) {
@@ -282,6 +295,10 @@ function createBrowserSandbox(opts = {}) {
   function matchesSimple(el, part) {
     const s = part.trim();
     if (!s) return false;
+    const clsAttrBare = /^\.([a-z0-9_-]+)\[([a-z-]+)\]$/i.exec(s);
+    if (clsAttrBare) {
+      return el.classList.contains(clsAttrBare[1]) && el.hasAttribute(clsAttrBare[2]);
+    }
     if (s.startsWith("#")) return el.id === s.slice(1);
     if (s.startsWith(".")) return el.classList.contains(s.slice(1));
     const attrContains = /^([a-z]+)?\[([a-z-]+)\*="([^"]+)"\]$/i.exec(s);
@@ -314,6 +331,12 @@ function createBrowserSandbox(opts = {}) {
     const linkHrefExact = /^link\[rel="stylesheet"\]\[href="([^"]+)"\]$/i.exec(s);
     if (linkHrefExact) {
       return el.tagName === "LINK" && el.rel === "stylesheet" && el.href === linkHrefExact[1];
+    }
+    const attrBare = /^([a-z]+)?\[([a-z-]+)\]$/i.exec(s);
+    if (attrBare) {
+      const [, tag, attr] = attrBare;
+      if (tag && el.tagName !== tag.toUpperCase()) return false;
+      return el.hasAttribute(attr);
     }
     return el.tagName === s.toUpperCase();
   }
@@ -1728,6 +1751,587 @@ async function run() {
       assert.ok(promoControlsBound >= 1, "retry must bind promo controls once promo-banner loads");
     } finally {
       drawerEnv.cleanup();
+    }
+  });
+
+  await test("cart-saved.js and cart-subscribe.js fail safely on initial open and retry with render() on openDrawer() and loadCartDrawer() reopen", async () => {
+    // 1. openDrawer() reopen branch (if (dm))
+    let savedAttempts = 0;
+    let subscribeAttempts = 0;
+    let drawerOpened = false;
+    let renderCalls = 0;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          ctx.YL_CART_DRAWER = {
+            create: () => ({
+              openDrawer: () => {
+                drawerOpened = true;
+              },
+              closeDrawer: () => {
+                drawerOpened = false;
+              },
+              isOpen: () => drawerOpened,
+              render: () => {
+                renderCalls++;
+              },
+              getFootEl: () => null
+            })
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          ctx.YL_CART_OPS = { create: () => ({}) };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          ctx.YL_CART_MILESTONES = {
+            getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("products-details-data.js")) {
+          ctx.YL_PRODUCT_DETAILS = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-saved.js")) {
+          savedAttempts++;
+          if (savedAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_SAVED = { savedForLaterHTML: () => "", actSaved: () => {} };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-subscribe.js")) {
+          subscribeAttempts++;
+          if (subscribeAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_SUBSCRIBE = {
+            isSubscribableItem: () => true,
+            renderLineControl: () => "",
+            intervalLabel: (k) => k
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      assert.strictEqual(
+        drawerOpened,
+        true,
+        "drawer must still open when cart-saved.js and cart-subscribe.js fail on first boot"
+      );
+      assert.strictEqual(
+        env.document.getElementById("yl-lazy-load-alert"),
+        null,
+        "optional cart-saved/cart-subscribe failures must not trigger #yl-lazy-load-alert"
+      );
+      assert.strictEqual(savedAttempts, 1, "cart-saved.js should be attempted on initial open");
+      assert.strictEqual(
+        subscribeAttempts,
+        1,
+        "cart-subscribe.js should be attempted on initial open"
+      );
+      assert.strictEqual(env.window.YL_CART_SAVED, undefined);
+      assert.strictEqual(env.window.YL_CART_SUBSCRIBE, undefined);
+
+      // Close and reopen via openDrawer() (if (dm) branch)
+      env.window.YLCart.close();
+      assert.strictEqual(drawerOpened, false);
+      const rendersBeforeReopen = renderCalls;
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      assert.strictEqual(drawerOpened, true, "drawer must reopen cleanly");
+      assert.strictEqual(savedAttempts, 2, "openDrawer() reopen must retry cart-saved.js");
+      assert.strictEqual(subscribeAttempts, 2, "openDrawer() reopen must retry cart-subscribe.js");
+      assert.ok(env.window.YL_CART_SAVED, "YL_CART_SAVED must be populated after reopen retry");
+      assert.ok(
+        env.window.YL_CART_SUBSCRIBE,
+        "YL_CART_SUBSCRIBE must be populated after reopen retry"
+      );
+      assert.ok(
+        renderCalls >= rendersBeforeReopen + 2,
+        `expected render() to run when retried modules resolve while drawerCtrl is bound (before=${rendersBeforeReopen}, after=${renderCalls})`
+      );
+    } finally {
+      env.cleanup();
+    }
+
+    // 2. loadCartDrawer() reopen branch (if (existing) via whenDrawerReady())
+    let readySavedAttempts = 0;
+    let readySubscribeAttempts = 0;
+    let readyRenderCalls = 0;
+    let readyDrawerOpened = false;
+    const readyEnv = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          ctx.YL_CART_DRAWER = {
+            create: () => ({
+              openDrawer: () => {
+                readyDrawerOpened = true;
+              },
+              closeDrawer: () => {
+                readyDrawerOpened = false;
+              },
+              isOpen: () => readyDrawerOpened,
+              render: () => {
+                readyRenderCalls++;
+              },
+              getFootEl: () => null
+            })
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          ctx.YL_CART_OPS = { create: () => ({}) };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          ctx.YL_CART_MILESTONES = {
+            getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("products-details-data.js")) {
+          ctx.YL_PRODUCT_DETAILS = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-saved.js")) {
+          readySavedAttempts++;
+          if (readySavedAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_SAVED = { savedForLaterHTML: () => "", actSaved: () => {} };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-subscribe.js")) {
+          readySubscribeAttempts++;
+          if (readySubscribeAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_SUBSCRIBE = { isSubscribableItem: () => true, renderLineControl: () => "" };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, readyEnv.ctx, { filename: "cart.js" });
+
+      await readyEnv.window.YLCart.whenDrawerReady();
+      await flushMicrotasks();
+      assert.strictEqual(readySavedAttempts, 1);
+      assert.strictEqual(readySubscribeAttempts, 1);
+
+      const rendersBefore = readyRenderCalls;
+      await readyEnv.window.YLCart.whenDrawerReady();
+      await flushMicrotasks();
+
+      assert.strictEqual(
+        readySavedAttempts,
+        2,
+        "loadCartDrawer() if (existing) branch must retry cart-saved.js"
+      );
+      assert.strictEqual(
+        readySubscribeAttempts,
+        2,
+        "loadCartDrawer() if (existing) branch must retry cart-subscribe.js"
+      );
+      assert.ok(readyEnv.window.YL_CART_SAVED);
+      assert.ok(readyEnv.window.YL_CART_SUBSCRIBE);
+      assert.ok(
+        readyRenderCalls >= rendersBefore + 2,
+        "loadCartDrawer() retries must call render() when drawerCtrl is bound"
+      );
+    } finally {
+      readyEnv.cleanup();
+    }
+  });
+
+  await test("main.js welcome offer trigger shows #yl-lazy-load-alert when welcome-modal.js fails and recovers on second click", async () => {
+    let welcomeAttempts = 0;
+    let openCalls = 0;
+    let lastOpener = null;
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("welcome-modal.js")) {
+          welcomeAttempts++;
+          if (welcomeAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_WELCOME_MODAL = () => ({
+            open: (opener) => {
+              openCalls++;
+              lastOpener = opener;
+            }
+          });
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      env.window.YL_CONTENT.site = {
+        ...(env.window.YL_CONTENT.site || {}),
+        welcomeOffer: { enabled: true, pillLabel: "Get 10% Off" }
+      };
+
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+
+      const trigger = env.document.querySelector("[data-welcome-trigger]");
+      assert.ok(trigger, "initWelcomeOfferPill must create [data-welcome-trigger] button");
+
+      // First click: welcome-modal.js fails
+      env.document.dispatchEvent({ type: "click", target: trigger });
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.strictEqual(welcomeAttempts, 1);
+      assert.strictEqual(openCalls, 0);
+      assert.ok(alertEl, "welcome-modal.js failure must render #yl-lazy-load-alert");
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.ok(
+        /Couldn't open the welcome offer right now/i.test(alertEl.textContent),
+        `expected welcome offer lazyLoadFail copy, got: ${alertEl.textContent}`
+      );
+      assert.ok(
+        env.announcements.some((m) => /Couldn't open the welcome offer right now/i.test(m)),
+        "welcome-modal.js failure must announce via a11y.announce"
+      );
+
+      // Second click: welcome-modal.js loads and opens modal
+      env.document.dispatchEvent({ type: "click", target: trigger });
+      await flushMicrotasks();
+
+      assert.strictEqual(welcomeAttempts, 2, "welcome-modal.js must retry cleanly on second click");
+      assert.strictEqual(openCalls, 1, "welcomeModal.open() must execute on retry");
+      assert.strictEqual(lastOpener, trigger);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("scent-alternatives.js failure degrades cleanly in pdp-engine.js and restock-modal.js without unhandled rejections", async () => {
+    let altAttempts = 0;
+    let pdpMountCalls = 0;
+    let modalRenderCalls = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("scent-alternatives.js")) {
+          altAttempts++;
+          if (altAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_SCENT_ALTS = {
+            mountPdpAlternatives: () => {
+              pdpMountCalls++;
+            },
+            renderModalAlternatives: () => {
+              modalRenderCalls++;
+            }
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("products-details-data.js")) {
+          ctx.YL_PRODUCT_DETAILS = {};
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(PDP_ENGINE_SRC, env.ctx, { filename: "pdp-engine.js" });
+      vm.runInContext(RESTOCK_MODAL_SRC, env.ctx, { filename: "restock-modal.js" });
+
+      const prod = { ...FIXTURE_PRODUCTS.products[0], inStock: false, stock: 0 };
+      const productMap = new Map([[prod.id, prod]]);
+      const loadScentAlts = () =>
+        env.window.YL_UTILS.loadModule("scent-alternatives", "YL_SCENT_ALTS");
+
+      // 1. pdp-engine.js applyLiveStockToPdp() -> syncPdpAlternatives()
+      const addBtn = env.document.createElement("button");
+      addBtn.id = "pdpAddToCart";
+      addBtn.className = "pdp-cta-btn yl-add-item";
+      env.document.body.appendChild(addBtn);
+
+      const pdpEngine = env.window.YL_PDP_ENGINE({
+        byId: (id) => env.document.getElementById(id),
+        qs: (sel) => env.document.querySelector(sel),
+        qsa: (sel) => env.document.querySelectorAll(sel),
+        getProductMap: () => productMap,
+        rootAbsImage: (p) => p,
+        tr: (_k, fb) => fb,
+        loadScentAlts
+      });
+
+      pdpEngine.applyLiveStockToPdp(prod);
+      await flushMicrotasks();
+
+      assert.strictEqual(altAttempts, 1, "scent-alternatives.js should be requested once");
+      assert.strictEqual(pdpMountCalls, 0);
+      assert.strictEqual(
+        env.document.querySelector('script[src*="scent-alternatives.js"]'),
+        null,
+        "failed scent-alternatives.js <script> tag must be removed so later retries work"
+      );
+      assert.strictEqual(
+        env.document.getElementById("yl-lazy-load-alert"),
+        null,
+        "optional scent-alternatives.js failure must not show #yl-lazy-load-alert"
+      );
+
+      // 2. restock-modal.js populateAlts() via form submit (fails or retries cleanly)
+      const modal = env.document.createElement("dialog");
+      modal.id = "restock-alert-modal";
+      modal.showModal = () => {
+        modal.open = true;
+      };
+      modal.close = () => {
+        modal.open = false;
+      };
+      const form = env.document.createElement("form");
+      form.id = "restockAlertForm";
+      form.reset = () => {};
+      const emailInput = env.document.createElement("input");
+      emailInput.id = "restock-email-input";
+      emailInput.value = "shopper@example.com";
+      const errSpan = env.document.createElement("span");
+      errSpan.id = "restockEmailError";
+      const successMsg = env.document.createElement("div");
+      successMsg.id = "restockSuccessMessage";
+      successMsg.hidden = true;
+      const submitBtn = env.document.createElement("button");
+      submitBtn.id = "restockSubmitBtn";
+      const prodIdInput = env.document.createElement("input");
+      prodIdInput.id = "restockProductId";
+      prodIdInput.value = prod.id;
+      const titleEl = env.document.createElement("h2");
+      titleEl.id = "restock-modal-title";
+      const descEl = env.document.createElement("p");
+      descEl.id = "restock-modal-desc";
+      form.appendChild(prodIdInput);
+      form.appendChild(emailInput);
+      form.appendChild(errSpan);
+      form.appendChild(submitBtn);
+      modal.appendChild(titleEl);
+      modal.appendChild(descEl);
+      modal.appendChild(form);
+      modal.appendChild(successMsg);
+      env.document.body.appendChild(modal);
+
+      // Fail scent-alternatives.js during restock modal submit to verify clean degradation
+      let restockAltsAttempts = 0;
+      const restockController = env.window.YL_RESTOCK_MODAL({
+        byId: (id) => env.document.getElementById(id),
+        getProductMap: () => productMap,
+        rootAbsImage: (p) => p,
+        trapDialogTabFocus: () => () => {},
+        focusElementFallback: () => {},
+        showFormFallback: () => {},
+        waitForFormTurnstile: () => Promise.resolve("mock-token"),
+        resetFormTurnstile: () => {},
+        callFetchWithTimeoutJson: () =>
+          Promise.resolve({ ok: true, isJson: true, data: { success: true } }),
+        loadScentAlts: () => {
+          restockAltsAttempts++;
+          return Promise.reject(new Error("network offline"));
+        }
+      });
+
+      env.ctx.FormData = class {
+        get() {
+          return "";
+        }
+        forEach() {}
+      };
+
+      restockController.open(prod.id, "", { name: prod.name }, null);
+      form.dispatchEvent({ type: "submit", preventDefault() {} });
+      await flushMicrotasks();
+
+      assert.strictEqual(
+        successMsg.hidden,
+        false,
+        "restock success message must still display when scent-alternatives.js fails"
+      );
+      assert.strictEqual(
+        restockAltsAttempts,
+        1,
+        "restock modal must attempt loadScentAlts() on success"
+      );
+      assert.strictEqual(modalRenderCalls, 0);
+
+      // Retry via applyLiveStockToPdp: second loadModule attempt succeeds
+      const retryBtn = env.document.createElement("button");
+      retryBtn.id = "pdpAddToCart";
+      retryBtn.className = "pdp-cta-btn yl-add-item";
+      env.document.body.appendChild(retryBtn);
+      pdpEngine.applyLiveStockToPdp(prod);
+      await flushMicrotasks();
+
+      assert.strictEqual(altAttempts, 2, "scent-alternatives.js should retry cleanly");
+      assert.strictEqual(pdpMountCalls, 1, "mountPdpAlternatives should run once module loads");
+      assert.strictEqual(
+        unhandled.length,
+        0,
+        `expected zero unhandled rejections, got: ${unhandled.length}`
+      );
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("pdp-subscribe.js and pdp-qa.js failures degrade cleanly in pdp-engine.js initPdpPage() while core PDP controls stay functional", async () => {
+    let subAttempts = 0;
+    let qaAttempts = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl) {
+        if (scriptEl.src.includes("pdp-subscribe.js")) {
+          subAttempts++;
+          scriptEl.dispatchEvent("error");
+          return;
+        }
+        if (scriptEl.src.includes("pdp-qa.js")) {
+          qaAttempts++;
+          scriptEl.dispatchEvent("error");
+        }
+      }
+    });
+
+    try {
+      const layout = env.document.createElement("div");
+      layout.className = "pdp-layout";
+      const subBox = env.document.createElement("div");
+      subBox.id = "pdpSubscribeBox";
+      const qaSec = env.document.createElement("section");
+      qaSec.id = "pdpQa";
+      const qtyInput = env.document.createElement("input");
+      qtyInput.id = "pdpQty";
+      qtyInput.value = "1";
+      qtyInput.setAttribute("max", "10");
+      const qtyInc = env.document.createElement("button");
+      qtyInc.id = "pdpQtyInc";
+      qtyInc.className = "pdp-qty-btn";
+      qtyInc.setAttribute("data-qty-step", "1");
+      const addBtn = env.document.createElement("button");
+      addBtn.id = "pdpAddToCart";
+      addBtn.setAttribute("data-item-quantity", "1");
+
+      layout.appendChild(subBox);
+      layout.appendChild(qaSec);
+      layout.appendChild(qtyInput);
+      layout.appendChild(qtyInc);
+      layout.appendChild(addBtn);
+      env.document.body.appendChild(layout);
+
+      // Force immediate bootQa() instead of IntersectionObserver in vm sandbox
+      env.window.YL_UTILS.observeNear = null;
+
+      vm.runInContext(PDP_ENGINE_SRC, env.ctx, { filename: "pdp-engine.js" });
+
+      const pdpEngine = env.window.YL_PDP_ENGINE({
+        byId: (id) => env.document.getElementById(id),
+        qs: (sel) => env.document.querySelector(sel),
+        qsa: (sel) => env.document.querySelectorAll(sel),
+        getProductMap: () => new Map(),
+        rootAbsImage: (p) => p,
+        syncWishButtons: () => {}
+      });
+
+      pdpEngine.initPdpPage();
+      await flushMicrotasks();
+
+      assert.strictEqual(subAttempts, 1, "initPdpPage must attempt to load pdp-subscribe.js");
+      assert.strictEqual(qaAttempts, 1, "initPdpPage must attempt to load pdp-qa.js");
+      assert.strictEqual(
+        env.document.querySelector('script[src*="pdp-subscribe.js"]'),
+        null,
+        "failed pdp-subscribe.js script tag must be removed"
+      );
+      assert.strictEqual(
+        env.document.querySelector('script[src*="pdp-qa.js"]'),
+        null,
+        "failed pdp-qa.js script tag must be removed"
+      );
+      assert.strictEqual(
+        env.document.getElementById("yl-lazy-load-alert"),
+        null,
+        "optional pdp-subscribe/pdp-qa failures must not show #yl-lazy-load-alert"
+      );
+
+      // Core PDP quantity stepper still updates #pdpAddToCart data-item-quantity
+      qtyInc.dispatchEvent({ type: "click" });
+      assert.strictEqual(
+        qtyInput.value,
+        "2",
+        "PDP quantity stepper must continue working when optional PDP chunks fail"
+      );
+      assert.strictEqual(addBtn.getAttribute("data-item-quantity"), "2");
+      assert.strictEqual(
+        unhandled.length,
+        0,
+        `expected zero unhandled rejections, got: ${unhandled.length}`
+      );
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
     }
   });
 

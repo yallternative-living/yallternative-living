@@ -3,7 +3,8 @@
 
 /**
  * @fileoverview Policy test preventing new unguarded fixed-duration sleeps in
- * `scripts/*.browser.test.js`.
+ * `scripts/*.browser.test.js`, `scripts/lib/*helpers*.js`, and fixed browser
+ * gates (`FIXED_BROWSER_GATES`).
  *
  * Strictly Node-only (zero browser launches) so it runs inside `npm test` and
  * the fast CI `qa` job.
@@ -13,11 +14,13 @@
  *   `new Promise((resolve) => setTimeout(resolve, ...))` sleep promises.
  * - Explicitly permits `waitForIntentionalCooldown(ms, reason)` from
  *   `scripts/lib/browser-readiness.js` for genuine behavioral cooldown tests
- *   (e.g. the 350ms quiz double-tap guard).
- * - Tracks remaining legacy browser suites in a downward-only ratchet
- *   (`LEGACY_SLEEP_RATCHET`). New browser suites and migrated suites must have
- *   0 unguarded sleeps. When a legacy suite reduces its sleep count, update the
- *   ratchet downward so counts never drift back up.
+ *   (e.g. the 350ms quiz double-tap guard, 8s cart Undo timer, or intentional
+ *   slow-network route delays).
+ * - Tracks remaining legacy browser suites, helper modules, and fixed gates in
+ *   a downward-only ratchet (`LEGACY_SLEEP_RATCHET`). New browser suites,
+ *   helpers, fixed gates, and migrated files must have 0 unguarded sleeps.
+ *   When a legacy file reduces its sleep count, update the ratchet downward so
+ *   counts never drift back up.
  *
  * Run: node scripts/browser-sleep-policy.test.js
  */
@@ -28,18 +31,38 @@ const path = require("path");
 const { stripJsComments } = require("./lib/doc-parity.js");
 
 const SCRIPTS_DIR = __dirname;
+const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
+
+/**
+ * Fixed browser gates outside `*.browser.test.js` naming, synchronized with:
+ * - `FIXED_SUITES` in `scripts/run-integration-tests.js`
+ * - `FIXED_SUITES` in `scripts/run-cross-browser-tests.js`
+ * - browser `--gate` entries in `.github/workflows/cms-publish.yml`
+ */
+const FIXED_BROWSER_GATES = Object.freeze([
+  "puppeteer_tests.js",
+  "extended_qa_test.js",
+  "security_stress_test.js",
+  "test-m2-ugc-strip.js",
+  "reveal-check.js",
+  "a11y-check.js",
+  "cross-browser-check.js",
+  "text-layout-check.js"
+]);
 
 /**
  * Downward-only ratchet of remaining legacy unguarded sleep occurrences per
- * unmigrated `scripts/*.browser.test.js` file.
+ * unmigrated `scripts/*.browser.test.js`, `scripts/lib/*helpers*.js`, or
+ * `FIXED_BROWSER_GATES` file.
  *
- * The 8 top sleep-heavy suites migrated to `scripts/lib/browser-readiness.js`
- * (`quiz-flow`, `challenger-search-interaction`, `mobile-touch-targets`,
- * `cart-entry-points`, `m4-adversarial-challenger`, `a11y-focus-live`,
- * `m2-search-variant-adversarial`, `test-challenger2-adversarial`) are all at
- * 0 and intentionally absent from this map.
+ * Migrated suites (`quiz-flow`, `challenger-search-interaction`,
+ * `mobile-touch-targets`, `cart-entry-points`, `m4-adversarial-challenger`,
+ * `a11y-focus-live`, `m2-search-variant-adversarial`,
+ * `test-challenger2-adversarial`), `lib/cart-drawer-layout-helpers.js`, and
+ * `cross-browser-check.js` are all at 0 and intentionally absent from this map.
  */
 const LEGACY_SLEEP_RATCHET = Object.freeze({
+  "a11y-check.js": 8,
   "admin-help-mobile-ergonomics.browser.test.js": 3,
   "announcement-bar-crowding.browser.test.js": 2,
   "challenger-adversarial-suite.browser.test.js": 10,
@@ -54,6 +77,7 @@ const LEGACY_SLEEP_RATCHET = Object.freeze({
   "custom-box-mobile-sticky.browser.test.js": 16,
   "events-market-alert.browser.test.js": 1,
   "express-checkout-pdp.browser.test.js": 3,
+  "extended_qa_test.js": 18,
   "faq-filter.browser.test.js": 1,
   "free-salve-promo.browser.test.js": 7,
   "gift-card-eastern-cart.browser.test.js": 6,
@@ -62,6 +86,8 @@ const LEGACY_SLEEP_RATCHET = Object.freeze({
   "gift-set-variants.browser.test.js": 10,
   "landscape-button-wrap.browser.test.js": 6,
   "lazy-chunk-resilience.browser.test.js": 2,
+  "lib/cms-editor-mobile-usability-helpers.js": 6,
+  "lib/pdp-buy-box-helpers.js": 3,
   "live-stock.browser.test.js": 2,
   "loyalty-otp.browser.test.js": 5,
   "medical-query-router.browser.test.js": 8,
@@ -74,17 +100,22 @@ const LEGACY_SLEEP_RATCHET = Object.freeze({
   "pdp-buy-box-interactions.browser.test.js": 4,
   "pdp-mobile-touch-type-floor.browser.test.js": 5,
   "promo-code-drawer.browser.test.js": 1,
+  "puppeteer_tests.js": 14,
   "recently-viewed-cta-wrap.browser.test.js": 2,
   "recently-viewed.browser.test.js": 11,
   "restock-modal.browser.test.js": 2,
+  "reveal-check.js": 10,
   "review-photo-tray.browser.test.js": 4,
   "ritual-variant-pickers.browser.test.js": 1,
   "safety-report.browser.test.js": 1,
+  "security_stress_test.js": 1,
   "service-worker-offline.browser.test.js": 1,
   "shop-audit-fixes.browser.test.js": 2,
   "shop-grid-ux.browser.test.js": 7,
   "test-challenger-final-r3.browser.test.js": 9,
   "test-challenger2-m3-m4-adversarial.browser.test.js": 14,
+  "test-m2-ugc-strip.js": 4,
+  "text-layout-check.js": 1,
   "thank-you-page.browser.test.js": 6,
   "translator-lazy-locales.browser.test.js": 3,
   "translator-script-order.browser.test.js": 3,
@@ -185,6 +216,67 @@ function findUnguardedScrollIntoView(source) {
   return hits;
 }
 
+/**
+ * Collects all files governed by the browser sleep ratchet:
+ * - `scripts/*.browser.test.js`
+ * - `FIXED_BROWSER_GATES`
+ * - `scripts/lib/*helpers*.js` (excluding `scripts/lib/browser-readiness.js`
+ *   and non-helper utilities under `scripts/lib/`)
+ *
+ * @returns {Array<{rel: string, full: string}>}
+ */
+function collectSleepPolicyTargets() {
+  const libDir = path.join(SCRIPTS_DIR, "lib");
+  const seen = new Set();
+  const targets = [];
+  const add = (rel, full) => {
+    if (seen.has(rel)) return;
+    seen.add(rel);
+    targets.push({ rel, full });
+  };
+
+  for (const file of fs
+    .readdirSync(SCRIPTS_DIR)
+    .filter((f) => f.endsWith(".browser.test.js"))
+    .sort()) {
+    add(file, path.join(SCRIPTS_DIR, file));
+  }
+
+  for (const gate of FIXED_BROWSER_GATES) {
+    add(gate, path.join(SCRIPTS_DIR, gate));
+  }
+
+  for (const file of fs
+    .readdirSync(libDir)
+    .filter((f) => f !== "browser-readiness.js" && f.includes("helpers") && f.endsWith(".js"))
+    .sort()) {
+    add(`lib/${file}`, path.join(libDir, file));
+  }
+
+  targets.sort((a, b) => a.rel.localeCompare(b.rel));
+  return targets;
+}
+
+/**
+ * Extracts string literal entries from `const FIXED_SUITES = [...]` in a runner
+ * script so `FIXED_BROWSER_GATES` stays synchronized with CI runners.
+ *
+ * @param {string} source
+ * @returns {string[]}
+ */
+function extractFixedSuitesFromRunner(source) {
+  const cleaned = stripJsComments(source);
+  const match = /\bconst\s+FIXED_SUITES\s*=\s*\[([\s\S]*?)\]/.exec(cleaned);
+  assert.ok(match, "Could not locate FIXED_SUITES array");
+  const entries = [];
+  const strRe = /["']([^"']+\.js)["']/g;
+  let m;
+  while ((m = strRe.exec(match[1])) !== null) {
+    entries.push(m[1]);
+  }
+  return entries;
+}
+
 let passed = 0;
 let failed = 0;
 
@@ -233,7 +325,60 @@ function main() {
     assert.deepStrictEqual(hits, []);
   });
 
-  test("all 8 migrated browser suites have 0 unguarded sleeps", () => {
+  test("FIXED_BROWSER_GATES stays synchronized with integration, cross-browser, and cms-publish gates", () => {
+    const integrationSrc = fs.readFileSync(
+      path.join(SCRIPTS_DIR, "run-integration-tests.js"),
+      "utf8"
+    );
+    const crossBrowserSrc = fs.readFileSync(
+      path.join(SCRIPTS_DIR, "run-cross-browser-tests.js"),
+      "utf8"
+    );
+    const cmsPublishSrc = fs.readFileSync(
+      path.join(ROOT_DIR, ".github/workflows/cms-publish.yml"),
+      "utf8"
+    );
+
+    const integrationFixed = extractFixedSuitesFromRunner(integrationSrc);
+    const crossBrowserFixed = extractFixedSuitesFromRunner(crossBrowserSrc);
+    const browserStageMatch = /--run-stage\s+browser[\s\S]*?(?=\n\s*-\s+name:|$)/.exec(
+      cmsPublishSrc
+    );
+    assert.ok(browserStageMatch, "Could not locate --run-stage browser block in cms-publish.yml");
+    const cmsPublishGates = [];
+    const gateRe = /--gate\s+["'][^"']*:node\s+scripts\/([^"'\s]+\.js)["']/g;
+    let m;
+    while ((m = gateRe.exec(browserStageMatch[0])) !== null) {
+      cmsPublishGates.push(m[1]);
+    }
+
+    assert.ok(integrationFixed.length >= 6, "Expected integration FIXED_SUITES entries");
+    assert.ok(crossBrowserFixed.length >= 1, "Expected cross-browser FIXED_SUITES entries");
+    assert.ok(
+      cmsPublishGates.includes("text-layout-check.js"),
+      "Expected cms-publish.yml to invoke scripts/text-layout-check.js"
+    );
+
+    const expected = Array.from(
+      new Set([...integrationFixed, ...crossBrowserFixed, ...cmsPublishGates])
+    ).sort();
+    const actual = [...FIXED_BROWSER_GATES].sort();
+
+    assert.deepStrictEqual(
+      actual,
+      expected,
+      `FIXED_BROWSER_GATES drifted from runner/workflow fixed browser gates.\nExpected: ${JSON.stringify(expected)}\nActual:   ${JSON.stringify(actual)}`
+    );
+
+    for (const gate of FIXED_BROWSER_GATES) {
+      assert.ok(
+        fs.existsSync(path.join(SCRIPTS_DIR, gate)),
+        `Fixed browser gate scripts/${gate} does not exist`
+      );
+    }
+  });
+
+  test("all migrated browser suites, helpers, and fixed gates have 0 unguarded sleeps", () => {
     const migrated = [
       "quiz-flow.browser.test.js",
       "challenger-search-interaction.browser.test.js",
@@ -242,7 +387,9 @@ function main() {
       "m4-adversarial-challenger.browser.test.js",
       "a11y-focus-live.browser.test.js",
       "m2-search-variant-adversarial.browser.test.js",
-      "test-challenger2-adversarial.browser.test.js"
+      "test-challenger2-adversarial.browser.test.js",
+      "lib/cart-drawer-layout-helpers.js",
+      "cross-browser-check.js"
     ];
     for (const file of migrated) {
       assert.strictEqual(
@@ -260,19 +407,19 @@ function main() {
     }
   });
 
-  test("no browser test file exceeds its downward-only sleep ratchet ceiling", () => {
-    const browserTestFiles = fs
-      .readdirSync(SCRIPTS_DIR)
-      .filter((f) => f.endsWith(".browser.test.js"))
-      .sort();
+  test("no browser test, helper, or fixed gate exceeds its downward-only sleep ratchet ceiling", () => {
+    const targets = collectSleepPolicyTargets();
+    const targetRels = new Set(targets.map((t) => t.rel));
 
     const violations = [];
     const staleRatchets = [];
 
-    for (const file of browserTestFiles) {
-      const src = fs.readFileSync(path.join(SCRIPTS_DIR, file), "utf8");
+    for (const target of targets) {
+      const src = fs.readFileSync(target.full, "utf8");
       const hits = findUnguardedSleeps(src);
-      const allowed = Object.hasOwn(LEGACY_SLEEP_RATCHET, file) ? LEGACY_SLEEP_RATCHET[file] : 0;
+      const allowed = Object.hasOwn(LEGACY_SLEEP_RATCHET, target.rel)
+        ? LEGACY_SLEEP_RATCHET[target.rel]
+        : 0;
 
       if (hits.length > allowed) {
         const preview = hits
@@ -280,17 +427,17 @@ function main() {
           .map((h) => `L${h.line} (${h.kind})`)
           .join(", ");
         violations.push(
-          `${file}: found ${hits.length} unguarded sleep(s), max allowed is ${allowed} [${preview}]`
+          `scripts/${target.rel}: found ${hits.length} unguarded sleep(s), max allowed is ${allowed} [${preview}] — replace with wait helpers from scripts/lib/browser-readiness.js`
         );
       } else if (hits.length < allowed) {
         staleRatchets.push(
-          `${file}: found ${hits.length} unguarded sleep(s), lower LEGACY_SLEEP_RATCHET from ${allowed} to ${hits.length}${hits.length === 0 ? " (remove entry)" : ""}`
+          `scripts/${target.rel}: found ${hits.length} unguarded sleep(s), lower LEGACY_SLEEP_RATCHET["${target.rel}"] from ${allowed} to ${hits.length}${hits.length === 0 ? " (remove entry)" : ""}`
         );
       }
     }
 
     for (const file of Object.keys(LEGACY_SLEEP_RATCHET)) {
-      if (!browserTestFiles.includes(file)) {
+      if (!targetRels.has(file)) {
         staleRatchets.push(`${file}: listed in LEGACY_SLEEP_RATCHET but file no longer exists`);
       }
     }
@@ -364,4 +511,9 @@ if (require.main === module) {
   main();
 }
 
-module.exports = { findUnguardedSleeps, findUnguardedScrollIntoView, LEGACY_SLEEP_RATCHET };
+module.exports = {
+  findUnguardedSleeps,
+  findUnguardedScrollIntoView,
+  FIXED_BROWSER_GATES,
+  LEGACY_SLEEP_RATCHET
+};

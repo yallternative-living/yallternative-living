@@ -707,6 +707,273 @@ async function run() {
       );
       await page.close();
     }
+
+    // 9. Inline variant swap, OOS recovery, PDP title links, and Cart Saved-for-Later Move All
+    {
+      const tag = "390x844 inline variant swap + OOS recovery + bulk move";
+      const page = await browser.newPage();
+      await applyPuppeteerMobileViewport(page, {
+        width: 390,
+        height: 844,
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true
+      });
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(String(err)));
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const url = req.url();
+        if (url.endsWith("/sw.js")) {
+          req.abort("blockedbyclient").catch(() => {});
+          return;
+        }
+        if (url.startsWith(base + "/api/")) {
+          req
+            .respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ stock: {} })
+            })
+            .catch(() => {});
+          return;
+        }
+        const local = url.startsWith(base) || url.startsWith("data:");
+        (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+      });
+
+      await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+      await page.waitForFunction(
+        () => window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.products),
+        { timeout: 15000 }
+      );
+
+      // Find a multi-variant product (not gift card) and a plain in-stock product,
+      // seed localStorage with lang=en + the OOS variant + plain product, reload so
+      // main.js hydrates wishCache cleanly, then mark option 0 sold out in memory.
+      const setup = await page.evaluate(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem("yl-lang", "en");
+        const products = window.YL_PRODUCTS.products || [];
+        const multi = products.find(
+          (p) =>
+            p &&
+            p.id !== "yallternative-gift-card" &&
+            !p.comingSoon &&
+            p.inStock !== false &&
+            p.variants &&
+            p.variants.name !== "Amount" &&
+            Array.isArray(p.variants.options) &&
+            p.variants.options.length >= 2
+        );
+        const plain = products.find(
+          (p) =>
+            p &&
+            p.id !== "yallternative-gift-card" &&
+            (!multi || p.id !== multi.id) &&
+            !p.comingSoon &&
+            p.inStock !== false &&
+            p.stock !== 0 &&
+            !(p.variants && Array.isArray(p.variants.options) && p.variants.options.length)
+        );
+        if (!multi || !plain) return null;
+        localStorage.setItem(
+          "yl-wishlist",
+          JSON.stringify([
+            { id: multi.id, variantLabel: multi.variants.options[0].label },
+            { id: plain.id, variantLabel: "" }
+          ])
+        );
+        return {
+          multiId: multi.id,
+          opt0: multi.variants.options[0].label,
+          opt1: multi.variants.options[1].label,
+          plainId: plain.id
+        };
+      });
+      check(`${tag}: discovered multi-variant and plain fixture products`, Boolean(setup));
+
+      if (setup) {
+        await page.reload({ waitUntil: "networkidle2", timeout: 45000 });
+        await page.waitForFunction(
+          () => window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.products),
+          { timeout: 15000 }
+        );
+        await page.evaluate((s) => {
+          const multi = (window.YL_PRODUCTS.products || []).find((p) => p && p.id === s.multiId);
+          if (multi && multi.variants && multi.variants.options) {
+            multi.variants.options[0].stock = 0;
+            multi.variants.options[1].stock = 5;
+          }
+        }, setup);
+
+        // Open #wishDrawer and verify PDP link + OOS recovery + inline variant swap
+        await page.waitForSelector("#wishToggle", { visible: true, timeout: 10000 });
+        await page.click("#wishToggle");
+        await page.waitForFunction(
+          () => {
+            const d = document.getElementById("wishDrawer");
+            return !!(d && d.classList.contains("open") && d.querySelector(".wish-variant-select"));
+          },
+          { timeout: 10000 }
+        );
+
+        const beforeSwap = await page.evaluate(() => {
+          const item = document.querySelector("#wishBody .wish-item");
+          const link = item && item.querySelector("a.wish-item-link");
+          const sel = item && item.querySelector(".wish-variant-select");
+          const note = item && item.querySelector(".wish-oos-note");
+          const addBtn = item && item.querySelector(".wish-item-actions button");
+          const rect = sel ? sel.getBoundingClientRect() : null;
+          return {
+            href: link ? link.getAttribute("href") : null,
+            selDisabled: sel ? sel.disabled : true,
+            selHeight: rect ? Math.round(rect.height) : 0,
+            selVal: sel ? sel.value : null,
+            selOpts: sel
+              ? [...sel.options].map((o) => ({ v: o.value, d: o.disabled, t: o.text }))
+              : [],
+            hasOosNote: Boolean(note && note.textContent.includes("Sold out")),
+            addDisabled: addBtn ? addBtn.disabled : false,
+            addText: addBtn ? addBtn.textContent.trim() : null
+          };
+        }, setup);
+        check(
+          `${tag}: #wishDrawer renders PDP link, 44px enabled select, OOS prompt, and disabled Sold Out CTA`,
+          beforeSwap.href === `/products/${setup.multiId}.html` &&
+            !beforeSwap.selDisabled &&
+            beforeSwap.selHeight >= 44 &&
+            beforeSwap.hasOosNote &&
+            beforeSwap.addDisabled,
+          JSON.stringify(beforeSwap)
+        );
+
+        // Swap to in-stock opt1 inside #wishDrawer without closing drawer
+        await page.select("#wishBody .wish-variant-select", setup.opt1);
+        await page.waitForFunction(
+          () => {
+            const addBtn = document.querySelector("#wishBody .wish-item .wish-item-actions button");
+            return Boolean(addBtn && !addBtn.disabled);
+          },
+          { timeout: 5000 }
+        );
+        const afterSwap = await page.evaluate((s) => {
+          const d = document.getElementById("wishDrawer");
+          const stored = JSON.parse(localStorage.getItem("yl-wishlist") || "[]");
+          const entry = stored.find((e) => e && e.id === s.multiId);
+          const addBtn = document.querySelector("#wishBody .wish-item .wish-item-actions button");
+          return {
+            stillOpen: Boolean(d && d.classList.contains("open")),
+            storedVariant: entry ? entry.variantLabel : null,
+            hasOosNote: Boolean(document.querySelector("#wishBody .wish-oos-note")),
+            addDisabled: Boolean(addBtn && addBtn.disabled)
+          };
+        }, setup);
+        check(
+          `${tag}: #wishDrawer inline swap persists variant, clears OOS note, enables Add to Cart, keeps drawer open`,
+          afterSwap.stillOpen &&
+            afterSwap.storedVariant === setup.opt1 &&
+            !afterSwap.hasOosNote &&
+            !afterSwap.addDisabled,
+          JSON.stringify(afterSwap)
+        );
+
+        // Close #wishDrawer, restore OOS variant via YL_WISHLIST so wishCache stays in sync,
+        // then open Cart Drawer and test Move all to bag.
+        await page.evaluate((s) => {
+          const closeBtn = document.getElementById("wishClose");
+          if (closeBtn) closeBtn.click();
+          if (window.YL_WISHLIST) {
+            window.YL_WISHLIST.remove(s.multiId, s.opt1);
+            window.YL_WISHLIST.add(s.multiId, s.opt0);
+          }
+          if (window.YLCart && typeof window.YLCart.open === "function") {
+            window.YLCart.open();
+          } else {
+            const cartBtn = document.querySelector("[data-yl-cart-open]");
+            if (cartBtn) cartBtn.click();
+          }
+        }, setup);
+        await page.waitForFunction(
+          () => {
+            const d = document.getElementById("yl-cart-drawer");
+            return Boolean(
+              d &&
+              (d.matches(":popover-open") || d.classList.contains("open")) &&
+              d.querySelector('[data-cart-action="move-all-saved"]')
+            );
+          },
+          { timeout: 10000 }
+        );
+        const cartSavedBefore = await page.evaluate((s) => {
+          const link = document.querySelector(
+            `#yl-cart-saved-panel a.yl-cart-saved-name[href="/products/${s.multiId}.html"]`
+          );
+          const sel = document.querySelector(
+            '#yl-cart-saved-panel select[data-cart-action="saved-variant"]'
+          );
+          const oos = document.querySelector("#yl-cart-saved-panel .yl-cart-saved-oos");
+          return {
+            href: link ? link.getAttribute("href") : null,
+            selEnabled: Boolean(sel && !sel.disabled),
+            hasOos: Boolean(oos)
+          };
+        }, setup);
+        check(
+          `${tag}: Cart Saved-for-Later renders PDP link, enabled variant select, and OOS prompt`,
+          cartSavedBefore.href === `/products/${setup.multiId}.html` &&
+            cartSavedBefore.selEnabled &&
+            cartSavedBefore.hasOos,
+          JSON.stringify(cartSavedBefore)
+        );
+
+        await page.click('#yl-cart-saved-panel [data-cart-action="move-all-saved"]');
+        await page.waitForFunction(
+          () => {
+            const items =
+              window.YLCart && typeof window.YLCart.items === "function"
+                ? window.YLCart.items()
+                : [];
+            const liveText = [...document.querySelectorAll('[aria-live], [role="status"]')]
+              .map((el) => (el.textContent || "").trim())
+              .join(" ");
+            return items.length === 1 && liveText.includes("Moved 1 to bag");
+          },
+          { timeout: 10000 }
+        );
+        const afterBulk = await page.evaluate(() => {
+          const items =
+            window.YLCart && typeof window.YLCart.items === "function" ? window.YLCart.items() : [];
+          const remaining = JSON.parse(localStorage.getItem("yl-wishlist") || "[]");
+          const live = [...document.querySelectorAll('[aria-live], [role="status"]')]
+            .map((el) => (el.textContent || "").trim())
+            .filter(Boolean)
+            .join(" | ");
+          return {
+            cartIds: items.map((i) => i.id),
+            remainingLen: remaining.length,
+            remainingId: remaining[0]?.id || null,
+            remainingVariant: remaining[0]?.variantLabel || null,
+            live
+          };
+        }, setup);
+        check(
+          `${tag}: Move all to bag moves in-stock item, leaves OOS variant in saved, announces counts`,
+          afterBulk.cartIds.length === 1 &&
+            afterBulk.cartIds[0] === setup.plainId &&
+            afterBulk.remainingLen === 1 &&
+            afterBulk.remainingId === setup.multiId &&
+            afterBulk.remainingVariant === setup.opt0 &&
+            afterBulk.live.includes("Moved 1 to bag") &&
+            afterBulk.live.includes("1 sold out skipped"),
+          JSON.stringify(afterBulk)
+        );
+      }
+
+      check(`${tag}: zero page errors`, pageErrors.length === 0, JSON.stringify(pageErrors));
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

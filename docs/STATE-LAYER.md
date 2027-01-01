@@ -595,8 +595,8 @@ architecture context:
 - **Stripe → Developers → Webhooks.** Point the endpoint at
   `https://yallternativeliving.com/api/stripe-webhook` and subscribe to the
   active Stripe events listed in `workers/README.md` step 4
-  (`checkout.session.*`, `charge.refunded`, `payment_intent.*`, and
-  `charge.dispute.*`).
+  (`checkout.session.*`, `charge.refunded`, `payment_intent.*`,
+  `charge.dispute.*`, `customer.subscription.*`, and `invoice.*`).
 - **Cloudflare → the Worker → Settings → Bindings.** Confirm `GIFT_CARD_LEDGER`,
   `RATE_LIMIT_COUNTER` and `STATE_DB` appear on the deployed Worker.
 - **Cloudflare → Workers & Pages → the Worker → Settings → Domains & Routes.**

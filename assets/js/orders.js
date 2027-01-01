@@ -1016,15 +1016,28 @@
 
   function changeRequestBadgeLabel(requestType) {
     if (requestType === "cancel_order") {
-      return tr("orders.changeBadgeCancel", "Pending cancellation");
+      return tr("orders.changeBadgeCancel", "Cancel order");
     }
     if (requestType === "edit_address") {
-      return tr("orders.changeBadgeAddress", "Address update pending");
+      return tr("orders.changeBadgeAddress", "Address update");
     }
     if (requestType === "transfer_seat") {
-      return tr("orders.changeBadgeTransfer", "Seat transfer pending");
+      return tr("orders.changeBadgeTransfer", "Seat transfer");
     }
-    return tr("orders.changeBadgeGeneric", "Change request pending");
+    return tr("orders.changeBadgeGeneric", "Change request");
+  }
+
+  function changeRequestStatusLabel(status) {
+    var s = String(status || "pending")
+      .trim()
+      .toLowerCase();
+    if (s === "resolved" || s === "closed" || s === "completed") {
+      return tr("orders.claimStatusResolved", "Resolved");
+    }
+    if (s === "rejected") {
+      return tr("orders.claimStatusRejected", "Declined");
+    }
+    return tr("orders.changeStatusPending", "Pending");
   }
 
   function paintClaimBadges(container, claims, changeRequests) {
@@ -1037,12 +1050,35 @@
       return;
     }
     container.hidden = false;
-    for (var req of changes) {
-      if (!req?.id) continue;
-      var changeBadge = el("span", "orders-claim-badge orders-change-badge");
+    for (var j = 0; j < changes.length; j++) {
+      var req = changes[j] || {};
+      if (!req.id) continue;
+      var reqStatus = String(req.status || "pending")
+        .trim()
+        .toLowerCase();
+      var changeBadge = el("div", "orders-claim-badge orders-change-badge");
       changeBadge.setAttribute("data-change-type", String(req.requestType || ""));
-      changeBadge.appendChild(el("span", "orders-claim-badge-ref", String(req.id)));
-      changeBadge.appendChild(txt(" · " + changeRequestBadgeLabel(req.requestType)));
+      changeBadge.setAttribute("data-change-status", reqStatus);
+      var changeRow = el("div", "orders-claim-badge-row");
+      var changeHead = el("span", "orders-claim-badge-head");
+      changeHead.appendChild(el("span", "orders-claim-badge-ref", String(req.id)));
+      changeHead.appendChild(txt(" · " + changeRequestBadgeLabel(req.requestType)));
+      changeRow.appendChild(changeHead);
+      changeRow.appendChild(txt(" "));
+      var changeUpd = placedOn(req.updatedAt);
+      changeRow.appendChild(
+        el(
+          "span",
+          "orders-claim-status-pill",
+          changeRequestStatusLabel(reqStatus) +
+            (changeUpd
+              ? " · " + tr("orders.claimUpdatedOn", { date: changeUpd }, "Updated " + changeUpd)
+              : "")
+        )
+      );
+      changeBadge.appendChild(changeRow);
+      var changeNote = isStr(req.resolutionNote) ? req.resolutionNote.trim() : "";
+      if (changeNote) changeBadge.appendChild(el("p", "orders-claim-note", changeNote));
       container.appendChild(changeBadge);
     }
     for (var c of list) {

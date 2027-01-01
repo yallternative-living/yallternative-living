@@ -205,8 +205,17 @@ async function run() {
     const colNames = (cols.results || []).map((c) => c.name).sort();
     eq(
       colNames,
-      ["created_at", "email_hash", "id", "request_type", "session_id", "status", "updated_at"],
-      "order_change_requests holds ONLY non-PII columns (no address, name, email, or notes)"
+      [
+        "created_at",
+        "email_hash",
+        "id",
+        "request_type",
+        "resolution_note",
+        "session_id",
+        "status",
+        "updated_at"
+      ],
+      "order_change_requests holds ONLY non-PII columns (no address, name, email, or customer notes)"
     );
   }
 
@@ -1226,7 +1235,8 @@ async function run() {
         "listDueGiftCardDeliveries returns due gift card once cancel_order hold is closed"
       );
 
-      // 8f. Customer GET /api/orders no longer reports closed change requests as active
+      // 8f. Customer GET /api/orders retains closed change requests with status & updatedAt
+      // while re-enabling allowedChangeActions once no open hold exists
       const ordersToken = await mintOrdersToken(paidEmailHash);
       const custRes = await worker.fetch(
         new Request(`${SITE}/api/orders?token=${encodeURIComponent(ordersToken)}`, {
@@ -1243,8 +1253,27 @@ async function run() {
       );
       eq(
         custPaid && Array.isArray(custPaid.changeRequests) ? custPaid.changeRequests.length : -1,
-        0,
-        "customer /orders.html view reflects resolved hold immediately"
+        1,
+        "customer /orders.html view retains closed change request in history"
+      );
+      eq(
+        custPaid && custPaid.changeRequests[0] && custPaid.changeRequests[0].status,
+        "rejected",
+        "closed change request carries declined status"
+      );
+      assert(
+        Boolean(custPaid && custPaid.changeRequests[0] && custPaid.changeRequests[0].updatedAt),
+        "closed change request carries updatedAt timestamp"
+      );
+      eq(
+        custPaid && custPaid.changeRequestEligible,
+        true,
+        "closed change request does not lock changeRequestEligible on still-processing order"
+      );
+      assert(
+        Array.isArray(custPaid && custPaid.allowedChangeActions) &&
+          custPaid.allowedChangeActions.length > 0,
+        "closed change request does not empty allowedChangeActions on still-processing order"
       );
 
       // 8g. POST /api/fulfill-order now succeeds for BOTH paid PI and $0 orders
@@ -1527,6 +1556,316 @@ async function run() {
         "buyer confirmation contains reference and transferee details"
       );
     });
+  }
+
+  console.log(
+    "\n11. POST /api/fulfillment/change-request resolution_note, Resend emails, suppression, and order-status history"
+  );
+  {
+    let resendBehavior = "ok";
+    const calls = { resend: [] };
+    const env = await makeEnv();
+    env.GITHUB_OWNER = "yallternative-living";
+    env.GITHUB_REPO = "yallternative-living";
+    const adminAuth = `Bearer gho_${"c".repeat(36)}`;
+    const origFetch = globalThis.fetch;
+
+    const { recordChangeRequest } = await import("../workers/state/change-requests.js");
+    const { suppressEmail } = await import("../workers/state/retention.js");
+
+    const buyerEmail = "buyer-resolution@example.com";
+    const bouncedEmail = "bounced-buyer@example.com";
+    const failEmail = "fail-email-buyer@example.com";
+
+    const seedBuyer = async (sessionId, email, reqId, requestType) => {
+      const emailHash = await seedOrder(env, {
+        sessionId,
+        email,
+        paymentIntent: `pi_${sessionId.slice(-10)}`,
+        status: "processing",
+        delivery: "shipping"
+      });
+      await env.STATE_DB.prepare(
+        "INSERT OR REPLACE INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, ?, ?, '[]', '[]', ?)"
+      )
+        .bind(sessionId, email, emailHash, Date.now() - 3600000)
+        .run();
+      await recordChangeRequest(env.STATE_DB, {
+        id: reqId,
+        sessionId,
+        emailHash,
+        requestType
+      });
+      return emailHash;
+    };
+
+    const buyerHash = await seedBuyer(
+      "cs_test_res_note_01",
+      buyerEmail,
+      "YL-CR-NOTE-0001",
+      "edit_address"
+    );
+    await seedBuyer("cs_test_res_bounce_02", bouncedEmail, "YL-CR-BNCE-0002", "cancel_order");
+    await seedBuyer("cs_test_res_fail_03", failEmail, "YL-CR-FAIL-0003", "edit_address");
+    await suppressEmail(env.STATE_DB, bouncedEmail, "bounce");
+
+    const postFulfillmentResolve = (payload) =>
+      new Request(`${SITE}/api/fulfillment/change-request`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          Authorization: adminAuth,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify(payload)
+      });
+
+    try {
+      globalThis.fetch = async (url, init = {}) => {
+        const u = String(url);
+        if (u.startsWith("https://api.github.com/")) {
+          if (init && init.method && init.method !== "GET") {
+            return new Response(JSON.stringify({ message: "Validation Failed" }), {
+              status: 422,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+          if (u.endsWith("/user")) {
+            return new Response(JSON.stringify({ login: "shop-owner" }), {
+              status: 200,
+              headers: { "Content-Type": "application/json", "X-OAuth-Scopes": "public_repo" }
+            });
+          }
+          return new Response(JSON.stringify({ permissions: { push: true } }), {
+            status: 200,
+            headers: { "Content-Type": "application/json", "X-OAuth-Scopes": "public_repo" }
+          });
+        }
+        if (u.startsWith("https://api.resend.com/emails")) {
+          const headers = init.headers || {};
+          const idem = headers["Idempotency-Key"] || headers["idempotency-key"] || "";
+          const msg = JSON.parse(init.body || "{}");
+          calls.resend.push({ url: u, message: msg, idempotencyKey: idem });
+          if (resendBehavior === "throw") {
+            throw new Error("Simulated Resend network error");
+          }
+          if (resendBehavior === "refuse") {
+            return new Response(JSON.stringify({ message: "rate limited" }), {
+              status: 429,
+              headers: { "Content-Type": "application/json" }
+            });
+          }
+          return new Response(JSON.stringify({ id: "re_change_status_ok" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        if (u.startsWith("https://api.stripe.com/v1/checkout/sessions/cs_test_res_note_01")) {
+          return new Response(
+            JSON.stringify({
+              id: "cs_test_res_note_01",
+              object: "checkout.session",
+              created: Math.floor(Date.now() / 1000) - 3600,
+              amount_total: 4800,
+              currency: "usd",
+              payment_status: "paid",
+              customer_details: { email: buyerEmail },
+              payment_intent: {
+                id: "pi_res_note_01",
+                status: "succeeded",
+                metadata: {}
+              },
+              line_items: {
+                data: [{ description: "Tallow & Honey Balm", quantity: 1, amount_total: 4800 }]
+              }
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return origFetch(url, init);
+      };
+
+      // Non-string resolution_note -> 400
+      const badTypeRes = await worker.fetch(
+        postFulfillmentResolve({
+          id: "YL-CR-NOTE-0001",
+          status: "resolved",
+          resolution_note: 12345
+        }),
+        env,
+        noCtx
+      );
+      eq(badTypeRes.status, 400, "non-string resolution_note returns 400");
+
+      // >500 char resolution_note -> 400
+      const longNoteRes = await worker.fetch(
+        postFulfillmentResolve({
+          id: "YL-CR-NOTE-0001",
+          status: "resolved",
+          resolution_note: "x".repeat(501)
+        }),
+        env,
+        noCtx
+      );
+      eq(longNoteRes.status, 400, "resolution_note > 500 chars returns 400");
+
+      // Valid resolve with resolution_note -> 200, stores note, sends Resend email with idempotency key
+      const staffNote =
+        "Updated your shipping address before packing. Your parcel goes out tomorrow.";
+      const okResolve = await worker.fetch(
+        postFulfillmentResolve({
+          id: "YL-CR-NOTE-0001",
+          session_id: "cs_test_res_note_01",
+          status: "resolved",
+          resolution_note: staffNote
+        }),
+        env,
+        noCtx
+      );
+      eq(okResolve.status, 200, "valid resolve with resolution_note returns 200");
+      const okBody = await okResolve.json();
+      eq(okBody.email_sent, true, "email_sent is true when Resend succeeds");
+      eq(
+        okBody.email_skipped_reason,
+        undefined,
+        "email_skipped_reason omitted when email succeeds"
+      );
+      eq(
+        okBody.change_request.resolution_note,
+        staffNote,
+        "response change_request includes persisted resolution_note"
+      );
+      eq(calls.resend.length, 1, "Resend called once for resolved change request");
+      eq(
+        calls.resend[0].idempotencyKey,
+        "change-request-status-YL-CR-NOTE-0001-resolved",
+        "Resend idempotency key matches change-request-status-<id>-<status>"
+      );
+      eq(calls.resend[0].message.to, buyerEmail, "Resend delivers to resolved buyer email");
+      assert(
+        calls.resend[0].message.html.includes("Note from the shop") &&
+          calls.resend[0].message.html.includes(staffNote) &&
+          calls.resend[0].message.text.includes(staffNote) &&
+          calls.resend[0].message.subject.includes("YL-CR-NOTE-0001"),
+        "Resend email includes reference, status, and staff resolution note"
+      );
+
+      // GET /api/orders returns closed change request with resolutionNote & updatedAt
+      const tok = await mintOrdersToken(buyerHash);
+      const listRes = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(tok)}`, {
+          method: "GET",
+          headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(listRes.status, 200, "GET /api/orders returns 200");
+      const listBody = await listRes.json();
+      const ord = listBody.orders.find((o) => o.sessionId === "cs_test_res_note_01");
+      eq(ord.changeRequests.length, 1, "GET /api/orders returns resolved change request");
+      eq(ord.changeRequests[0].status, "resolved", "GET /api/orders status is resolved");
+      eq(
+        ord.changeRequests[0].resolutionNote,
+        staffNote,
+        "GET /api/orders includes resolutionNote"
+      );
+      assert(Boolean(ord.changeRequests[0].updatedAt), "GET /api/orders includes updatedAt");
+      assert(
+        ord.allowedChangeActions.length > 0,
+        "GET /api/orders keeps allowedChangeActions non-empty after hold closes"
+      );
+
+      // POST /api/order-status returns closed change request with resolutionNote & updatedAt
+      const statusRes = await worker.fetch(
+        new Request(`${SITE}/api/order-status`, {
+          method: "POST",
+          headers: {
+            Origin: SITE,
+            "Content-Type": "application/json",
+            "CF-Connecting-IP": freshIp()
+          },
+          body: JSON.stringify({
+            session_id: "cs_test_res_note_01",
+            email: buyerEmail
+          })
+        }),
+        env,
+        noCtx
+      );
+      eq(statusRes.status, 200, "POST /api/order-status returns 200");
+      const statusBody = await statusRes.json();
+      eq(
+        statusBody.changeRequests.length,
+        1,
+        "POST /api/order-status returns closed change request"
+      );
+      eq(statusBody.changeRequests[0].status, "resolved", "order-status status is resolved");
+      eq(
+        statusBody.changeRequests[0].resolutionNote,
+        staffNote,
+        "order-status includes resolutionNote"
+      );
+      assert(Boolean(statusBody.changeRequests[0].updatedAt), "order-status includes updatedAt");
+      assert(
+        statusBody.allowedChangeActions.length > 0,
+        "order-status keeps allowedChangeActions non-empty after hold closes"
+      );
+
+      // Hard-bounced buyer email is skipped via suppressionReason
+      const bounceRes = await worker.fetch(
+        postFulfillmentResolve({
+          id: "YL-CR-BNCE-0002",
+          status: "rejected",
+          resolution_note: "Order already packed for carrier pickup."
+        }),
+        env,
+        noCtx
+      );
+      eq(bounceRes.status, 200, "declining hold for bounced buyer still succeeds with 200");
+      const bounceBody = await bounceRes.json();
+      eq(bounceBody.email_sent, false, "bounced buyer email is not sent");
+      eq(
+        bounceBody.email_skipped_reason,
+        "suppressed",
+        "bounced buyer email reports email_skipped_reason=suppressed"
+      );
+      eq(calls.resend.length, 1, "Resend was not called for suppressed buyer");
+
+      // Resend failure does not roll back D1 status update
+      resendBehavior = "throw";
+      const failRes = await worker.fetch(
+        postFulfillmentResolve({
+          id: "YL-CR-FAIL-0003",
+          status: "rejected",
+          resolution_note: "Label already printed."
+        }),
+        env,
+        noCtx
+      );
+      eq(failRes.status, 200, "Resend throw still returns 200 after D1 update");
+      const failBody = await failRes.json();
+      eq(failBody.email_sent, false, "email_sent is false when Resend throws");
+      eq(
+        failBody.email_skipped_reason,
+        "resend_error",
+        "email_skipped_reason is resend_error when Resend throws"
+      );
+      const persistedRow = await env.STATE_DB.prepare(
+        "SELECT status, resolution_note FROM order_change_requests WHERE id = ?"
+      )
+        .bind("YL-CR-FAIL-0003")
+        .first();
+      eq(persistedRow.status, "rejected", "D1 status remains rejected despite Resend error");
+      eq(
+        persistedRow.resolution_note,
+        "Label already printed.",
+        "D1 resolution_note remains persisted despite Resend error"
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   }
 
   console.log(`\nworker-change-requests.test.js: ${passed} passed, ${failed} failed`);
