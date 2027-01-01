@@ -7869,6 +7869,26 @@
         "tpl.subUpgradeBtn"
       ],
       "note": "Inline Subscribe & Save upgrade button label in cart drawer"
+    },
+    {
+      "key": "allergen.whichIsAvoidList",
+      "text": ", which is in your saved Avoid Ingredients list.",
+      "source": "assets/js/allergen-profile.js",
+      "verify": [
+        ", which is ",
+        "in your saved Avoid Ingredients list."
+      ],
+      "note": "PDP allergen conflict banner singular clause assembled at runtime in allergen-profile.js"
+    },
+    {
+      "key": "allergen.whichAreAvoidList",
+      "text": ", which are in your saved Avoid Ingredients list.",
+      "source": "assets/js/allergen-profile.js",
+      "verify": [
+        ", which are ",
+        "in your saved Avoid Ingredients list."
+      ],
+      "note": "PDP allergen conflict banner plural clause assembled at runtime in allergen-profile.js"
     }
   ]
 }

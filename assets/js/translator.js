@@ -23,7 +23,6 @@
     "</svg>";
 
   let currentLang = "en";
-  let pendingWatch = null;
   let reqSeq = 0;
   let ensureLocaleOverride = null;
   let engine = null;
@@ -94,15 +93,18 @@
     loads[src] = new Promise((resolve) => {
       let done;
       let timer;
+      const s = d.createElement("script");
       const finish = () => {
         if (done) return;
         done = 1;
         clearTimeout(timer);
         const ok = Boolean(ready());
-        if (!ok) delete loads[src];
+        if (!ok) {
+          delete loads[src];
+          s.parentNode?.removeChild?.(s);
+        }
         resolve(ok);
       };
-      const s = d.createElement("script");
       s.src = src;
       s.async = false;
       s.onload = s.onerror = finish;
@@ -344,21 +346,6 @@
 
   const getInitialLanguage = () => getInitialLanguageSource().lang;
 
-  function waitForLocales() {
-    if (pendingWatch !== null || typeof setTimeout !== "function") return;
-    let attempts = 0;
-    const tick = () => {
-      const loc = getLocales();
-      if (loc?.en?.phrases && Object.keys(loc).some((c) => c !== "en" && loc[c]?.phrases)) {
-        pendingWatch = null;
-        init();
-      } else {
-        pendingWatch = ++attempts < 100 ? setTimeout(tick, 50) : null;
-      }
-    };
-    pendingWatch = setTimeout(tick, 50);
-  }
-
   async function init() {
     const initial = getInitialLanguageSource();
     const lang = initial.lang;
@@ -371,9 +358,7 @@
     engine?.initMutationObserver();
 
     if (lang !== "en") {
-      if ((await setLanguage(lang, { persist: initial.source === "stored" })) !== lang) {
-        waitForLocales();
-      }
+      await setLanguage(lang, { persist: initial.source === "stored" });
     }
   }
 
@@ -406,10 +391,6 @@
     }),
     _resetInternalState: () => {
       currentLang = "en";
-      if (pendingWatch !== null) {
-        clearTimeout(pendingWatch);
-        pendingWatch = null;
-      }
       engine?.reset();
     }
   };

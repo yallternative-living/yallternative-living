@@ -59,6 +59,21 @@ function findOddReviewedPdpRoute() {
   return `/products/${match}`;
 }
 
+function findVariantReviewPdpRoute() {
+  const productsDir = path.join(ROOT, "products");
+  const files = fs
+    .readdirSync(productsDir)
+    .filter((f) => f.endsWith(".html"))
+    .sort();
+  const match = files.find((f) =>
+    fs.readFileSync(path.join(productsDir, f), "utf8").includes('id="review_variant"')
+  );
+  if (!match) {
+    throw new Error("Could not locate a product page containing #review_variant");
+  }
+  return `/products/${match}`;
+}
+
 function measureElementLayout(selector) {
   const el = document.querySelector(selector);
   if (!el) return null;
@@ -438,6 +453,187 @@ async function runFooterWordmarkChecks() {
   });
 }
 
+async function runFormAlignmentChecks() {
+  const runner = createCheckRunner("text-layout-wide.browser.test.js (form row alignment)");
+  const { check } = runner;
+  const server = await startStaticServer({ root: ROOT });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const formViewports = [
+    { width: 768, height: 1024 },
+    { width: 1024, height: 900 },
+    { width: 1440, height: 900 }
+  ];
+  const pdpRoute = findVariantReviewPdpRoute();
+  const routes = ["/wholesale.html", "/reviews.html", pdpRoute];
+  const MAX_OFFSET_PX = 1.5;
+  let browser;
+
+  try {
+    browser = await launchBrowser({ protocolTimeout: 120000 });
+    for (const lang of ["en", "es"]) {
+      for (const route of routes) {
+        const context = await browser.createBrowserContext();
+        const page = await context.newPage();
+        await page.setRequestInterception(true);
+        page.on("request", (req) => {
+          const reqUrl = req.url();
+          if (reqUrl === base + "/sw.js") {
+            return void req.abort("blockedbyclient").catch(() => {});
+          }
+          if (reqUrl.startsWith(base + "/api/")) {
+            return void req
+              .respond({ status: 200, contentType: "application/json", body: "{}" })
+              .catch(() => {});
+          }
+          const local =
+            reqUrl.startsWith(base) || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:");
+          (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+        });
+        await page.evaluateOnNewDocument((l) => {
+          try {
+            localStorage.setItem("yl-lang", l);
+          } catch {
+            /* ignore storage errors */
+          }
+        }, lang);
+
+        try {
+          await page.setViewport({
+            width: formViewports[0].width,
+            height: formViewports[0].height,
+            deviceScaleFactor: 1
+          });
+          await page.goto(base + route, { waitUntil: "networkidle2", timeout: 45000 });
+          await page.waitForFunction(
+            (l) => document.documentElement.getAttribute("lang") === l,
+            { timeout: 15000 },
+            lang
+          );
+          await page.evaluate(async () => {
+            document
+              .querySelectorAll(".reveal-armed")
+              .forEach((el) => el.classList.remove("reveal-armed"));
+            if (document.fonts && document.fonts.ready) {
+              let timer;
+              await Promise.race([
+                document.fonts.ready,
+                new Promise((resolve) => {
+                  timer = setTimeout(resolve, 10000);
+                })
+              ]);
+              if (timer !== undefined) clearTimeout(timer);
+            }
+          });
+
+          for (const vp of formViewports) {
+            await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+            await page.evaluate(
+              () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+            );
+
+            if (route === "/wholesale.html") {
+              const rows = await page.evaluate(() =>
+                Array.from(document.querySelectorAll(".wholesale-form-row")).map((row, idx) => {
+                  const controls = Array.from(
+                    row.querySelectorAll(":scope > .field > input, :scope > .field > select")
+                  ).map((el) => ({
+                    id: el.id,
+                    top: el.getBoundingClientRect().top
+                  }));
+                  const tops = controls.map((c) => c.top);
+                  const spread = tops.length ? Math.max(...tops) - Math.min(...tops) : 0;
+                  return { idx, controls, spread };
+                })
+              );
+              check(
+                `[${lang} ${route} @${vp.width}x${vp.height}] all .wholesale-form-row sibling controls align within ${MAX_OFFSET_PX}px`,
+                rows.length === 4 &&
+                  rows.every((r) => r.controls.length >= 2 && r.spread <= MAX_OFFSET_PX),
+                JSON.stringify(rows)
+              );
+            } else if (route === "/reviews.html") {
+              const metrics = await page.evaluate(() => {
+                const topOf = (sel) => {
+                  const el = document.querySelector(sel);
+                  return el ? el.getBoundingClientRect().top : null;
+                };
+                const bottomOf = (sel) => {
+                  const el = document.querySelector(sel);
+                  return el ? el.getBoundingClientRect().bottom : null;
+                };
+                return {
+                  nameTop: topOf("#review_name"),
+                  emailTop: topOf("#review_email"),
+                  orderRefTop: topOf("#review_order_ref"),
+                  productTop: topOf("#review_product"),
+                  skinLabelBottom: bottomOf("#reviewSkinLabel"),
+                  scentLabelBottom: bottomOf("#reviewScentLabel"),
+                  skinPillsTop: topOf('[aria-labelledby="reviewSkinLabel"]'),
+                  scentPillsTop: topOf('[aria-labelledby="reviewScentLabel"]')
+                };
+              });
+              const pairAligned = (a, b) =>
+                typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= MAX_OFFSET_PX;
+              check(
+                `[${lang} ${route} @${vp.width}x${vp.height}] #review_name and #review_email top edges align within ${MAX_OFFSET_PX}px`,
+                pairAligned(metrics.nameTop, metrics.emailTop),
+                JSON.stringify(metrics)
+              );
+              check(
+                `[${lang} ${route} @${vp.width}x${vp.height}] #review_order_ref and #review_product top edges align within ${MAX_OFFSET_PX}px`,
+                pairAligned(metrics.orderRefTop, metrics.productTop),
+                JSON.stringify(metrics)
+              );
+              check(
+                `[${lang} ${route} @${vp.width}x${vp.height}] #reviewSkinLabel and #reviewScentLabel and their pill groups stay aligned within ${MAX_OFFSET_PX}px`,
+                pairAligned(metrics.skinLabelBottom, metrics.scentLabelBottom) &&
+                  pairAligned(metrics.skinPillsTop, metrics.scentPillsTop),
+                JSON.stringify(metrics)
+              );
+            } else {
+              const metrics = await page.evaluate(() => {
+                const topOf = (sel) => {
+                  const el = document.querySelector(sel);
+                  return el ? el.getBoundingClientRect().top : null;
+                };
+                return {
+                  nameTop: topOf("#review_name"),
+                  emailTop: topOf("#review_email"),
+                  ratingTop: topOf("#review_rating"),
+                  variantTop: topOf("#review_variant")
+                };
+              });
+              const pairAligned = (a, b) =>
+                typeof a === "number" && typeof b === "number" && Math.abs(a - b) <= MAX_OFFSET_PX;
+              check(
+                `[${lang} ${route} @${vp.width}x${vp.height}] #review_name and #review_email top edges align within ${MAX_OFFSET_PX}px`,
+                pairAligned(metrics.nameTop, metrics.emailTop),
+                JSON.stringify(metrics)
+              );
+              check(
+                `[${lang} ${route} @${vp.width}x${vp.height}] #review_rating and #review_variant top edges align within ${MAX_OFFSET_PX}px`,
+                pairAligned(metrics.ratingTop, metrics.variantTop),
+                JSON.stringify(metrics)
+              );
+            }
+          }
+        } finally {
+          await context.close();
+        }
+      }
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  runner.finish({
+    onFail: ({ errors }) => {
+      emitWorkflowError("Form row alignment gate failed", errors.slice(0, 3).join("; "));
+    }
+  });
+}
+
 async function main() {
   await runTextLayout({
     viewports: VIEWPORTS,
@@ -446,6 +642,7 @@ async function main() {
   });
   await runSpanishWideChecks();
   await runFooterWordmarkChecks();
+  await runFormAlignmentChecks();
 }
 
 main().catch((err) => {

@@ -1084,6 +1084,206 @@ function recordFail(msg) {
       );
     }
 
+    // 6.5: Event calendar badge fixed 52px width & full dateLabel in metadata (320px, 375px, 390px; EN/ES; dark/light)
+    const eventFixture = {
+      upcoming: [
+        {
+          id: "fixture-holiday-night-market-2027-11-27",
+          date: "2027-11-27",
+          dateLabel: "November 27, 2027 · Friday, 11am–7pm — Extended Holiday Night Market",
+          name: "Fixture Holiday Night Market",
+          type: "Alt Market",
+          location: "Rock Hill, SC",
+          note: "Long dateLabel fixture for mobile badge overflow verification."
+        },
+        {
+          id: "fixture-weekend-oddities-market-2027-04-17",
+          date: "2027-04-17",
+          endDate: "2027-04-18",
+          dateLabel: "April 17–18, 2027 · Sat 11am–10pm, Sun 11am–6pm",
+          name: "Fixture Weekend Oddities Market",
+          type: "Expo",
+          location: "Fletcher, NC",
+          note: "Same-month multi-day range fixture."
+        },
+        {
+          id: "fixture-cross-month-market-2027-04-30",
+          date: "2027-04-30",
+          endDate: "2027-05-02",
+          dateLabel: "April 30–May 2, 2027 · Fri–Sun, 10am–6pm",
+          name: "Fixture Cross-Month Botanical Market",
+          type: "Festival",
+          location: "Charlotte, NC",
+          note: "Cross-month range fixture."
+        },
+        {
+          id: "fixture-tbd-market",
+          date: "",
+          dateLabel: "Spring 2027 · Dates Announced Soon",
+          name: "Fixture TBD Pop-Up Market",
+          type: "Alt Market",
+          location: "Greenville, SC",
+          note: "Missing ISO date fallback fixture."
+        }
+      ],
+      past: []
+    };
+
+    const eventPage = await browser.newPage();
+    try {
+      await enableLocalOnlyRequestInterception(eventPage, {
+        onRequest: async (req, url) => {
+          if (url.includes("/assets/js/events-data.js")) {
+            await req.respond({
+              status: 200,
+              contentType: "application/javascript; charset=utf-8",
+              body: `window.YL_EVENTS = ${JSON.stringify(eventFixture)};`
+            });
+            return true;
+          }
+          if (url.includes("/assets/js/events-past-data.js")) {
+            await req.respond({
+              status: 200,
+              contentType: "application/javascript; charset=utf-8",
+              body: "window.YL_EVENTS_PAST = [];"
+            });
+            return true;
+          }
+          return false;
+        }
+      });
+
+      await eventPage.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle0" });
+
+      const eventMatrix = [
+        { width: 320, height: 568, lang: "en", theme: "dark" },
+        { width: 320, height: 568, lang: "es", theme: "light" },
+        { width: 375, height: 667, lang: "en", theme: "light" },
+        { width: 375, height: 667, lang: "es", theme: "dark" },
+        { width: 390, height: 844, lang: "en", theme: "dark" },
+        { width: 390, height: 844, lang: "es", theme: "light" }
+      ];
+
+      for (const cfg of eventMatrix) {
+        const label = `${cfg.width}px ${cfg.lang.toUpperCase()} ${cfg.theme}`;
+        await eventPage.setViewport({ width: cfg.width, height: cfg.height });
+        await eventPage.evaluate(
+          async (targetLang, targetTheme) => {
+            document.documentElement.setAttribute("data-theme", targetTheme);
+            if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+              await window.YL_TRANSLATOR.setLanguage(targetLang);
+            }
+          },
+          cfg.lang,
+          cfg.theme
+        );
+        await eventPage.waitForFunction(
+          (targetLang) => document.documentElement.getAttribute("lang") === targetLang,
+          { timeout: 10000 },
+          cfg.lang
+        );
+
+        await ensureSearchModalOpen(eventPage);
+        await eventPage.evaluate(() => {
+          const inp = document.getElementById("globalSearchInput");
+          if (inp) {
+            inp.value = "fixture market";
+            inp.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        });
+        await waitForCondition(
+          eventPage,
+          () => document.querySelectorAll(".search-event-badge").length >= 4,
+          { timeout: 8000 }
+        );
+        await waitForFontsReady(eventPage);
+        await waitForAnimationFrames(eventPage, 2);
+
+        const eventAudit = await eventPage.evaluate((vpWidth) => {
+          const wrapper = document.getElementById("globalSearchResultsWrapper");
+          const badges = Array.from(document.querySelectorAll(".search-event-badge"));
+          const rows = badges.map((badge) => {
+            const item = badge.closest(".search-result-item");
+            const info = item ? item.querySelector(".search-item-info") : null;
+            const meta = item ? item.querySelector(".search-item-meta") : null;
+            const badgeRect = badge.getBoundingClientRect();
+            const infoRect = info ? info.getBoundingClientRect() : { width: 0 };
+            const monthEl = badge.querySelector(".event-badge-month");
+            const dayEl = badge.querySelector(".event-badge-day");
+            return {
+              badgeWidth: Math.round(badgeRect.width * 100) / 100,
+              badgeHeight: Math.round(badgeRect.height * 100) / 100,
+              badgeClipped: badge.scrollWidth > badge.clientWidth + 1,
+              monthText: monthEl ? monthEl.textContent.trim() : "",
+              dayText: dayEl ? dayEl.textContent.trim() : "",
+              infoWidth: Math.round(infoRect.width * 100) / 100,
+              metaText: meta ? meta.textContent.trim() : ""
+            };
+          });
+          return {
+            count: rows.length,
+            rows,
+            docOverflow: document.documentElement.scrollWidth > vpWidth,
+            docScrollWidth: document.documentElement.scrollWidth,
+            wrapperOverflow: wrapper ? wrapper.scrollWidth > wrapper.clientWidth + 1 : true,
+            wrapperScrollWidth: wrapper ? wrapper.scrollWidth : 0,
+            wrapperClientWidth: wrapper ? wrapper.clientWidth : 0
+          };
+        }, cfg.width);
+
+        const oversizedBadges = eventAudit.rows.filter(
+          (r) => r.badgeWidth > 52.5 || r.badgeClipped
+        );
+        const crushedInfo = eventAudit.rows.filter((r) => r.infoWidth < 160);
+        const hasLongDateInMeta = eventAudit.rows.some((r) =>
+          r.metaText.includes("Extended Holiday Night Market")
+        );
+        const hasRangeBadge = eventAudit.rows.some(
+          (r) => r.monthText === "APR" && r.dayText === "17\u201318"
+        );
+        const hasCrossMonthBadge = eventAudit.rows.some(
+          (r) => r.monthText === "APR" && r.dayText === "30"
+        );
+        const hasTbdBadge = eventAudit.rows.some((r) => r.monthText === "" && r.dayText === "TBD");
+
+        if (eventAudit.count >= 4 && oversizedBadges.length === 0) {
+          recordPass(`[${label}] All ${eventAudit.count} event badges are fixed <= 52px wide`);
+        } else {
+          recordFail(
+            `[${label}] Event badge width/clipping failure: ${JSON.stringify(oversizedBadges)}`
+          );
+        }
+
+        if (crushedInfo.length === 0) {
+          recordPass(`[${label}] Event .search-item-info remains readable (>= 160px wide)`);
+        } else {
+          recordFail(`[${label}] Crushed .search-item-info: ${JSON.stringify(crushedInfo)}`);
+        }
+
+        if (hasLongDateInMeta && hasRangeBadge && hasCrossMonthBadge && hasTbdBadge) {
+          recordPass(
+            `[${label}] Event dateLabel renders in .search-item-meta and compact tile handles ranges/TBD`
+          );
+        } else {
+          recordFail(
+            `[${label}] Event badge/meta content mismatch: ${JSON.stringify(eventAudit.rows)}`
+          );
+        }
+
+        if (!eventAudit.wrapperOverflow && !eventAudit.docOverflow) {
+          recordPass(
+            `[${label}] Zero horizontal overflow in #globalSearchResultsWrapper (${eventAudit.wrapperScrollWidth}px <= ${eventAudit.wrapperClientWidth}px)`
+          );
+        } else {
+          recordFail(
+            `[${label}] Horizontal overflow (wrapper ${eventAudit.wrapperScrollWidth}/${eventAudit.wrapperClientWidth}, doc ${eventAudit.docScrollWidth}/${cfg.width})`
+          );
+        }
+      }
+    } finally {
+      await eventPage.close();
+    }
+
     // 6.5: Mobile zero-results fallback link 44px touch targets, >= 8px separation, & zero overflow (EN/ES, light/dark)
     const fallbackLinkViewports = [
       { label: "320x568", width: 320, height: 568 },

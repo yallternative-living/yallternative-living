@@ -386,6 +386,36 @@
       return /^\d{4}-\d{2}-\d{2}$/.test(last) && last < todayInEastern();
     }
 
+    var EVENT_MONTHS = [
+      "JAN",
+      "FEB",
+      "MAR",
+      "APR",
+      "MAY",
+      "JUN",
+      "JUL",
+      "AUG",
+      "SEP",
+      "OCT",
+      "NOV",
+      "DEC"
+    ];
+
+    function formatEventBadge(ev) {
+      var m1 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((ev && ev.date) || ""));
+      if (!m1) return { month: "", day: "TBD" };
+      var mo1 = +m1[2];
+      var d1 = +m1[3];
+      if (mo1 < 1 || mo1 > 12 || d1 < 1 || d1 > 31) return { month: "", day: "TBD" };
+      var day = String(d1);
+      var m2 = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((ev && ev.endDate) || ""));
+      if (m2 && +m2[1] === +m1[1] && +m2[2] === mo1) {
+        var d2 = +m2[3];
+        if (d2 > d1 && d2 <= 31) day = d1 + "\u2013" + d2;
+      }
+      return { month: EVENT_MONTHS[mo1 - 1], day: day };
+    }
+
     function scoreTextMatch(targetText, queryTokens, expandedTokens, weights) {
       if (!targetText || typeof targetText !== "string") return 0;
       var lower = targetText.toLowerCase();
@@ -1552,16 +1582,26 @@
               '">';
             html += '  <div class="search-item-cell" role="gridcell">';
             html += '    <a href="' + attrEsc(rootAbsLink(ev.url)) + '" class="search-item-main">';
+            var evBadge = formatEventBadge(ev);
+            var evDateText = ev.dateLabel || ev.date || "";
+            html += '    <div class="search-event-badge" aria-hidden="true">';
+            if (evBadge.month) {
+              html += '<span class="event-badge-month">' + evBadge.month + "</span>";
+            }
             html +=
-              '    <div class="search-event-badge"><span class="event-badge-day">' +
-              escapeSearchHtml(ev.dateLabel || ev.date || "") +
-              "</span></div>";
+              '<span class="event-badge-day">' + escapeSearchHtml(evBadge.day) + "</span></div>";
             html += '    <div class="search-item-info">';
             html +=
               '      <h4 class="search-item-title">' +
               escapeSearchHtml(ev.name || ev.title) +
               "</h4>";
             html += '      <div class="search-item-meta">';
+            if (evDateText) {
+              html +=
+                '        <span class="search-event-date">' +
+                escapeSearchHtml(evDateText) +
+                "</span>";
+            }
             if (ev.location) {
               html += "        <span>" + escapeSearchHtml(ev.location) + "</span>";
             }
@@ -2188,6 +2228,7 @@
       tokenizeQuery: tokenizeQuery,
       expandTokensWithSynonyms: expandTokensWithSynonyms,
       searchGlobal: searchGlobal,
+      formatEventBadge: formatEventBadge,
       formatVariantChipLabel: formatVariantChipLabel,
       renderVariantChipsHtml: renderVariantChipsHtml,
       renderNoResultsHtml: renderNoResultsHtml,
