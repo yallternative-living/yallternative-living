@@ -45,7 +45,7 @@ const {
   shardFrom,
   planShards
 } = require("./integration-shards.js");
-const { runSuitePool } = require("./lib/parallel-test-runner.js");
+const { runSuitePool, parseTimeoutMs } = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
@@ -115,8 +115,10 @@ function parseWorkers(argv, env) {
 
 const isCi = Boolean(process.env.CI && process.env.CI !== "false" && process.env.CI !== "0");
 let requestedWorkers = null;
+let timeoutOverrideMs = null;
 try {
   requestedWorkers = parseWorkers(process.argv.slice(2), process.env);
+  timeoutOverrideMs = parseTimeoutMs(process.env, "INTEGRATION_SUITE_TIMEOUT_MS");
 } catch (err) {
   console.error(`Integration test runner: ${err.message}`);
   process.exit(1);
@@ -175,6 +177,22 @@ function envFor(file) {
   return Object.keys(extra).length ? Object.assign({}, process.env, extra) : process.env;
 }
 
+const DEFAULT_SUITE_SECONDS = 15;
+const INTEGRATION_TIMEOUT_FLOOR_MS = 120_000;
+const INTEGRATION_TIMEOUT_MULTIPLIER = 3;
+
+function timeoutFor(file) {
+  if (timeoutOverrideMs !== null) return timeoutOverrideMs;
+  const baseSeconds = Object.hasOwn(SUITE_SECONDS, file)
+    ? SUITE_SECONDS[file]
+    : DEFAULT_SUITE_SECONDS;
+  const expectedSeconds = shard && file === SPLIT_SUITE ? baseSeconds / shard.total : baseSeconds;
+  return Math.max(
+    INTEGRATION_TIMEOUT_FLOOR_MS,
+    Math.ceil(expectedSeconds * INTEGRATION_TIMEOUT_MULTIPLIER) * 1000
+  );
+}
+
 const formatHeader = (res) =>
   `\n==================================================\n` +
   `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---\n` +
@@ -189,6 +207,7 @@ const formatHeader = (res) =>
       scriptsDir: SCRIPTS_DIR,
       cwd: ROOT_DIR,
       envFor,
+      timeoutFor,
       formatHeader
     });
     failures.push(...res.failures);
@@ -200,6 +219,7 @@ const formatHeader = (res) =>
       scriptsDir: SCRIPTS_DIR,
       cwd: ROOT_DIR,
       envFor,
+      timeoutFor,
       formatHeader
     });
     failures.push(...res.failures);

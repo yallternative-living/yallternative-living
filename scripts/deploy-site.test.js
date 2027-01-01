@@ -488,6 +488,87 @@ function seedPublishDir(outDir) {
     assert.deepStrictEqual(res, { shouldDeploy: true, status: "unknown-live", headSha, liveSha });
   });
 
+  await test("checkLiveVersion passes --unshallow with --filter=blob:none on shallow clones", async () => {
+    const headSha = "9".repeat(40);
+    const liveSha = "a".repeat(40);
+    let fetchArgs = null;
+    let catFileCalls = 0;
+    const res = await checkLiveVersion({
+      root: "/repo",
+      sha: headSha,
+      githubRepository: "yallternative-living/yallternative-living",
+      fetchImpl: async () => new Response(liveSha + "\n", { status: 200 }),
+      runStep: (_cmd, args) => {
+        if (args[0] === "cat-file") {
+          catFileCalls += 1;
+          return { ok: catFileCalls > 1, status: catFileCalls > 1 ? 0 : 1, stdout: "", stderr: "" };
+        }
+        if (args[0] === "rev-parse" && args[1] === "--is-shallow-repository") {
+          return { ok: true, status: 0, stdout: "true\n", stderr: "" };
+        }
+        if (args[0] === "fetch") {
+          fetchArgs = args;
+          return { ok: true, status: 0, stdout: "", stderr: "" };
+        }
+        if (args[0] === "merge-base") {
+          return { ok: false, status: 1, stdout: "", stderr: "" };
+        }
+        return { ok: true, status: 0, stdout: "", stderr: "" };
+      },
+      log: () => {},
+      warn: () => {}
+    });
+    assert.deepStrictEqual(fetchArgs, [
+      "fetch",
+      "--no-tags",
+      "--filter=blob:none",
+      "--unshallow",
+      "https://github.com/yallternative-living/yallternative-living.git",
+      "main"
+    ]);
+    assert.deepStrictEqual(res, { shouldDeploy: true, status: "ahead", headSha, liveSha });
+  });
+
+  await test("checkLiveVersion omits --unshallow when repository is already complete", async () => {
+    const headSha = "b".repeat(40);
+    const liveSha = "c".repeat(40);
+    let fetchArgs = null;
+    let catFileCalls = 0;
+    const res = await checkLiveVersion({
+      root: "/repo",
+      sha: headSha,
+      githubRepository: "",
+      fetchImpl: async () => new Response(liveSha + "\n", { status: 200 }),
+      runStep: (_cmd, args) => {
+        if (args[0] === "cat-file") {
+          catFileCalls += 1;
+          return { ok: catFileCalls > 1, status: catFileCalls > 1 ? 0 : 1, stdout: "", stderr: "" };
+        }
+        if (args[0] === "rev-parse" && args[1] === "--is-shallow-repository") {
+          return { ok: true, status: 0, stdout: "false\n", stderr: "" };
+        }
+        if (args[0] === "fetch") {
+          fetchArgs = args;
+          return { ok: true, status: 0, stdout: "", stderr: "" };
+        }
+        if (args[0] === "merge-base") {
+          return { ok: true, status: 0, stdout: "", stderr: "" };
+        }
+        return { ok: true, status: 0, stdout: "", stderr: "" };
+      },
+      log: () => {},
+      warn: () => {}
+    });
+    assert.deepStrictEqual(fetchArgs, [
+      "fetch",
+      "--no-tags",
+      "--filter=blob:none",
+      "origin",
+      "main"
+    ]);
+    assert.deepStrictEqual(res, { shouldDeploy: false, status: "behind", headSha, liveSha });
+  });
+
   await test("loadProjectEnv loads .env.local token, pins EXPECTED_ACCOUNT_ID, and rejects wrong account", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yl-deploy-env-"));
     try {

@@ -4502,8 +4502,16 @@ async function testMultiCardWebhookLifecycle(makeDb) {
 
 async function testAtomicPromoRedemption(makeDb) {
   console.log("\n17. Atomic D1 promo redemption reservation");
-  const { reservePromoRedemption, PROMO_HOLD_TTL_MS, ASYNC_PROMO_HOLD_MS } =
-    await import("../workers/state/promo-redemptions.js");
+  const {
+    reservePromoRedemption,
+    commitPromoRedemption,
+    releasePromoRedemption,
+    isPromoExhaustedInD1,
+    hasCommittedPromoRedemption,
+    sweepStalePromoHolds,
+    PROMO_HOLD_TTL_MS,
+    ASYNC_PROMO_HOLD_MS
+  } = await import("../workers/state/promo-redemptions.js");
 
   // Wrap a D1 emulator with async query hops so non-atomic read-then-insert
   // flows interleave between SELECT COUNT(*) and INSERT.
@@ -4729,8 +4737,6 @@ async function testAtomicPromoRedemption(makeDb) {
     eq(r2.ok, true, "uncapped promo reservation 2 succeeds");
 
     // commitPromoRedemption preserves existing coupon_id and code when excluded is empty/null
-    const { commitPromoRedemption, sweepStalePromoHolds } =
-      await import("../workers/state/promo-redemptions.js");
     await reservePromoRedemption(
       db,
       {
@@ -4784,6 +4790,436 @@ async function testAtomicPromoRedemption(makeDb) {
       "sweepStalePromoHolds visits stacked session_id once via GROUP BY"
     );
     assert(swept.released >= 1, "sweepStalePromoHolds releases stale stacked holds");
+  }
+
+  // 4. isPromoExhaustedInD1: promo & coupon caps, TTL windows, bypasses, and fail-open
+  {
+    const db = await makeDb();
+    const env = { STATE_DB: db };
+    const now = 1_700_000_000_000;
+
+    // Missing bindings / missing promo id
+    eq(
+      await isPromoExhaustedInD1(null, { id: "promo_MISS", max_redemptions: 1 }, now),
+      false,
+      "isPromoExhaustedInD1 returns false when env is null"
+    );
+    eq(
+      await isPromoExhaustedInD1({}, { id: "promo_MISS", max_redemptions: 1 }, now),
+      false,
+      "isPromoExhaustedInD1 returns false when STATE_DB is missing"
+    );
+    eq(
+      await isPromoExhaustedInD1(env, null, now),
+      false,
+      "isPromoExhaustedInD1 returns false when promotionCode is null"
+    );
+    eq(
+      await isPromoExhaustedInD1(env, { max_redemptions: 1 }, now),
+      false,
+      "isPromoExhaustedInD1 returns false when promotionCode.id is missing"
+    );
+
+    // Uncapped promo bypasses D1 reads completely
+    const throwingDb = {
+      prepare() {
+        throw new Error("D1_OUTAGE: promo_redemptions unavailable");
+      }
+    };
+    eq(
+      await isPromoExhaustedInD1(
+        { STATE_DB: throwingDb },
+        {
+          id: "promo_UNCAP",
+          max_redemptions: null,
+          times_redeemed: 99,
+          coupon: { id: "cpn_UNCAP", max_redemptions: null, times_redeemed: 99 }
+        },
+        now
+      ),
+      false,
+      "isPromoExhaustedInD1 bypasses D1 when neither promo nor coupon has a cap"
+    );
+
+    // Promo-level cap combining Stripe times_redeemed and D1 counts
+    const promoCapObj = {
+      id: "promo_EXH_2",
+      max_redemptions: 2,
+      times_redeemed: 0,
+      coupon: { id: "cpn_EXH_2", max_redemptions: null, times_redeemed: 0 }
+    };
+    eq(
+      await isPromoExhaustedInD1(env, promoCapObj, now),
+      false,
+      "isPromoExhaustedInD1 false when 0 Stripe + 0 D1 < cap 2"
+    );
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_exh_1",
+        promoId: "promo_EXH_2",
+        couponId: "cpn_EXH_2",
+        code: "EXH2",
+        maxPromoRedemptions: 2
+      },
+      now
+    );
+    eq(
+      await isPromoExhaustedInD1(env, promoCapObj, now),
+      false,
+      "isPromoExhaustedInD1 false when 0 Stripe + 1 D1 < cap 2"
+    );
+    eq(
+      await isPromoExhaustedInD1(env, { ...promoCapObj, times_redeemed: 1 }, now),
+      true,
+      "isPromoExhaustedInD1 true when 1 Stripe + 1 D1 >= cap 2"
+    );
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_exh_2",
+        promoId: "promo_EXH_2",
+        couponId: "cpn_EXH_2",
+        code: "EXH2",
+        maxPromoRedemptions: 2
+      },
+      now
+    );
+    eq(
+      await isPromoExhaustedInD1(env, promoCapObj, now),
+      true,
+      "isPromoExhaustedInD1 true when 0 Stripe + 2 D1 >= cap 2"
+    );
+
+    // Coupon-level cap shared across multiple promotion codes
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_sh_1",
+        promoId: "promo_SH_1",
+        couponId: "cpn_SH_2",
+        code: "SH1",
+        maxCouponRedemptions: 2
+      },
+      now
+    );
+    const sharedPromoB = {
+      id: "promo_SH_2",
+      max_redemptions: null,
+      times_redeemed: 0,
+      coupon: { id: "cpn_SH_2", max_redemptions: 2, times_redeemed: 0 }
+    };
+    eq(
+      await isPromoExhaustedInD1(env, sharedPromoB, now),
+      false,
+      "isPromoExhaustedInD1 coupon cap false when 0 Stripe + 1 shared D1 < 2"
+    );
+    eq(
+      await isPromoExhaustedInD1(
+        env,
+        { ...sharedPromoB, coupon: { ...sharedPromoB.coupon, times_redeemed: 1 } },
+        now
+      ),
+      true,
+      "isPromoExhaustedInD1 coupon cap true when 1 Stripe + 1 shared D1 >= 2"
+    );
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_sh_2",
+        promoId: "promo_SH_2",
+        couponId: "cpn_SH_2",
+        code: "SH2",
+        maxCouponRedemptions: 2
+      },
+      now
+    );
+    eq(
+      await isPromoExhaustedInD1(
+        env,
+        {
+          id: "promo_SH_3",
+          max_redemptions: null,
+          times_redeemed: 0,
+          coupon: { id: "cpn_SH_2", max_redemptions: 2, times_redeemed: 0 }
+        },
+        now
+      ),
+      true,
+      "isPromoExhaustedInD1 coupon cap true for third promo sharing exhausted coupon"
+    );
+
+    // Expired cs_* hold past PROMO_HOLD_TTL_MS vs committed cs_* row
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_ttl_exh",
+        promoId: "promo_CS_EXH",
+        couponId: "cpn_CS_EXH",
+        code: "CSEXH",
+        maxPromoRedemptions: 1
+      },
+      now
+    );
+    const csPromo = {
+      id: "promo_CS_EXH",
+      max_redemptions: 1,
+      times_redeemed: 0,
+      coupon: { id: "cpn_CS_EXH", max_redemptions: null, times_redeemed: 0 }
+    };
+    eq(
+      await isPromoExhaustedInD1(env, csPromo, now + PROMO_HOLD_TTL_MS - 1),
+      true,
+      "isPromoExhaustedInD1 counts active cs_* hold before PROMO_HOLD_TTL_MS"
+    );
+    eq(
+      await isPromoExhaustedInD1(env, csPromo, now + PROMO_HOLD_TTL_MS + 1),
+      false,
+      "isPromoExhaustedInD1 ignores expired active cs_* hold past PROMO_HOLD_TTL_MS"
+    );
+    await commitPromoRedemption(
+      db,
+      "cs_ttl_exh",
+      { promoId: "promo_CS_EXH", couponId: "cpn_CS_EXH", code: "CSEXH" },
+      now
+    );
+    eq(
+      await isPromoExhaustedInD1(env, csPromo, now + ASYNC_PROMO_HOLD_MS + 1),
+      true,
+      "isPromoExhaustedInD1 counts committed cs_* row even past ASYNC_PROMO_HOLD_MS"
+    );
+
+    // Unexpiring pi_* hold across PROMO_HOLD_TTL_MS and ASYNC_PROMO_HOLD_MS
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "pi_ttl_exh",
+        promoId: "promo_PI_EXH",
+        couponId: "cpn_PI_EXH",
+        code: "PIEXH",
+        maxPromoRedemptions: 1
+      },
+      now
+    );
+    const piPromo = {
+      id: "promo_PI_EXH",
+      max_redemptions: 1,
+      times_redeemed: 0,
+      coupon: { id: "cpn_PI_EXH", max_redemptions: null, times_redeemed: 0 }
+    };
+    eq(
+      await isPromoExhaustedInD1(env, piPromo, now + PROMO_HOLD_TTL_MS + 1),
+      true,
+      "isPromoExhaustedInD1 keeps active pi_* hold exhausted past PROMO_HOLD_TTL_MS"
+    );
+    eq(
+      await isPromoExhaustedInD1(env, piPromo, now + ASYNC_PROMO_HOLD_MS - 1),
+      true,
+      "isPromoExhaustedInD1 keeps active pi_* hold exhausted before ASYNC_PROMO_HOLD_MS"
+    );
+    eq(
+      await isPromoExhaustedInD1(env, piPromo, now + ASYNC_PROMO_HOLD_MS + 1),
+      false,
+      "isPromoExhaustedInD1 releases active pi_* hold past ASYNC_PROMO_HOLD_MS"
+    );
+
+    // Fail-open when D1 throws
+    const errors = [];
+    const origError = console.error;
+    console.error = (...args) => errors.push(args.join(" "));
+    try {
+      const failOpen = await isPromoExhaustedInD1(
+        { STATE_DB: throwingDb },
+        { id: "promo_ERR", max_redemptions: 1, times_redeemed: 0 },
+        now
+      );
+      eq(failOpen, false, "isPromoExhaustedInD1 fails open when D1 throws");
+      assert(
+        errors.some(
+          (msg) =>
+            msg.includes("promo: could not read D1 promo_redemptions:") &&
+            msg.includes("D1_OUTAGE: promo_redemptions unavailable")
+        ),
+        "isPromoExhaustedInD1 logs D1 error via console.error"
+      );
+    } finally {
+      console.error = origError;
+    }
+  }
+
+  // 5. releasePromoRedemption: active hold release, cap recovery, committed immutability, unknown/repeat
+  {
+    const db = await makeDb();
+    const env = { STATE_DB: db };
+    const now = 1_700_000_000_000;
+
+    eq(
+      await releasePromoRedemption(null, "cs_missing_db", now),
+      { released: false },
+      "releasePromoRedemption returns { released: false } when db is null"
+    );
+    eq(
+      await releasePromoRedemption(db, "", now),
+      { released: false },
+      "releasePromoRedemption returns { released: false } when sessionId is empty"
+    );
+    eq(
+      await releasePromoRedemption(db, "cs_never_existed", now),
+      { released: false },
+      "releasePromoRedemption returns { released: false } for unknown session"
+    );
+
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_rel_1",
+        promoId: "promo_REL_1",
+        couponId: "cpn_REL_1",
+        code: "REL1",
+        maxPromoRedemptions: 1
+      },
+      now
+    );
+    const relPromo = {
+      id: "promo_REL_1",
+      max_redemptions: 1,
+      times_redeemed: 0,
+      coupon: { id: "cpn_REL_1", max_redemptions: null, times_redeemed: 0 }
+    };
+    eq(
+      await isPromoExhaustedInD1(env, relPromo, now),
+      true,
+      "promo is exhausted before releasePromoRedemption"
+    );
+
+    eq(
+      await releasePromoRedemption(db, "cs_rel_1", now + 5000),
+      { released: true },
+      "releasePromoRedemption returns { released: true } for active hold"
+    );
+    eq(
+      await releasePromoRedemption(db, "cs_rel_1", now + 6000),
+      { released: false },
+      "releasePromoRedemption returns { released: false } for already-released session"
+    );
+    eq(
+      await isPromoExhaustedInD1(env, relPromo, now + 6000),
+      false,
+      "releasePromoRedemption frees cap for isPromoExhaustedInD1"
+    );
+
+    const reReserved = await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_rel_2",
+        promoId: "promo_REL_1",
+        couponId: "cpn_REL_1",
+        code: "REL1",
+        maxPromoRedemptions: 1
+      },
+      now + 7000
+    );
+    eq(
+      reReserved.ok,
+      true,
+      "releasePromoRedemption frees cap for subsequent reservePromoRedemption"
+    );
+
+    // Committed rows remain immutable
+    await commitPromoRedemption(
+      db,
+      "cs_rel_2",
+      { promoId: "promo_REL_1", couponId: "cpn_REL_1", code: "REL1" },
+      now + 8000
+    );
+    eq(
+      await releasePromoRedemption(db, "cs_rel_2", now + 9000),
+      { released: false },
+      "releasePromoRedemption refuses to release committed row"
+    );
+    const committedRow = await db
+      .prepare("SELECT state FROM promo_redemptions WHERE session_id = ? AND promo_id = ?")
+      .bind("cs_rel_2", "promo_REL_1")
+      .first();
+    eq(committedRow && committedRow.state, "committed", "committed row state remains committed");
+    eq(
+      await isPromoExhaustedInD1(env, relPromo, now + 9000),
+      true,
+      "committed row still exhausts promo after releasePromoRedemption attempt"
+    );
+  }
+
+  // 6. hasCommittedPromoRedemption: absent, active, released, blank, and committed states
+  {
+    const db = await makeDb();
+    const now = 1_700_000_000_000;
+
+    eq(
+      await hasCommittedPromoRedemption(null, "promo_HCR"),
+      false,
+      "hasCommittedPromoRedemption returns false when db is null"
+    );
+    eq(
+      await hasCommittedPromoRedemption(db, ""),
+      false,
+      "hasCommittedPromoRedemption returns false for empty promoId"
+    );
+    eq(
+      await hasCommittedPromoRedemption(db, "   "),
+      false,
+      "hasCommittedPromoRedemption returns false for whitespace-only promoId"
+    );
+    eq(
+      await hasCommittedPromoRedemption(db, null),
+      false,
+      "hasCommittedPromoRedemption returns false for null promoId"
+    );
+    eq(
+      await hasCommittedPromoRedemption(db, "promo_HCR_ABSENT"),
+      false,
+      "hasCommittedPromoRedemption returns false when no row exists"
+    );
+
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_hcr_1",
+        promoId: "promo_HCR_1",
+        couponId: "cpn_HCR_1",
+        code: "HCR1",
+        maxPromoRedemptions: 1
+      },
+      now
+    );
+    eq(
+      await hasCommittedPromoRedemption(db, "promo_HCR_1"),
+      false,
+      "hasCommittedPromoRedemption returns false for unpaid active hold"
+    );
+
+    await releasePromoRedemption(db, "cs_hcr_1", now + 1000);
+    eq(
+      await hasCommittedPromoRedemption(db, "promo_HCR_1"),
+      false,
+      "hasCommittedPromoRedemption returns false for released row"
+    );
+
+    await commitPromoRedemption(
+      db,
+      "cs_hcr_2",
+      { promoId: "promo_HCR_1", couponId: "cpn_HCR_1", code: "HCR1" },
+      now + 2000
+    );
+    eq(
+      await hasCommittedPromoRedemption(db, "promo_HCR_1"),
+      true,
+      "hasCommittedPromoRedemption returns true when row is committed"
+    );
+    eq(
+      await hasCommittedPromoRedemption(db, "  promo_HCR_1  "),
+      true,
+      "hasCommittedPromoRedemption trims promoId before querying"
+    );
   }
 }
 

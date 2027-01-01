@@ -110,7 +110,7 @@ const liveChecks = [
   ["Editing guide parity", docParity.checkEditingGuideParity],
   ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity],
   ["Editor docs hidden-key & drift guard", docParity.checkEditorDocsHiddenKeysAndDriftParity],
-  ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity],
+  ["Cloudflare build & minifier parity", docParity.checkCloudflareBuildAndMinifierParity],
   ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity],
   ["Project quiz and ritual parity", docParity.checkProjectQuizAndRitualParity],
   [
@@ -3091,7 +3091,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
   withTempDir((dir) => {
     seedCloudflareMinifyFixture(dir);
     const c = makeCollector();
-    docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+    docParity.checkCloudflareBuildAndMinifierParity(dir, c);
     assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
     assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
   });
@@ -3131,7 +3131,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
       fs.writeFileSync(target, after, "utf8");
 
       const c = makeCollector();
-      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      docParity.checkCloudflareBuildAndMinifierParity(dir, c);
       assert.ok(c.fails.length > 0, `expected failure for ${name}`);
       assert.ok(
         c.fails.some(
@@ -3185,7 +3185,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
       fs.writeFileSync(target, after, "utf8");
 
       const c = makeCollector();
-      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      docParity.checkCloudflareBuildAndMinifierParity(dir, c);
       assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
       assert.ok(
         c.fails.some(
@@ -5883,7 +5883,6 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
   function seedDeployCiDocsFixture(dir) {
     [
       ".github/workflows/deploy.yml",
-      ".github/workflows/deploy-storefront.yml",
       ".github/workflows/claims-review.yml",
       ".github/workflows/search-enrich.yml",
       ".github/workflows/daily-build-hook.yml",

@@ -358,9 +358,9 @@ idempotent. An analytics send is not idempotent at the far end: Umami would book
 the same money twice and the Revenue report would overstate the shop's takings
 while looking perfectly plausible. So `analytics_sends` is keyed on the Checkout
 Session id, is taken _before_ the request, and is never released once the request
-has gone out. It is released in exactly one case, the send was never attempted
-because `UMAMI_WEBSITE_ID` is unset, so configuring the id later and replaying
-the event still books the order.
+has gone out. It is released in exactly one case: the request provably never
+left (`outcome.reason === "no-fetch"` in `workers/routes/stripe-webhook.js`),
+so a later replay can still book the order without risking a double count.
 
 **What must never happen.** A failure here must not reach the webhook's response.
 A non-2xx makes Stripe redeliver, which re-runs the money path, and no dashboard

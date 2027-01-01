@@ -925,7 +925,12 @@
       targetModal ||
       (typeof document !== "undefined" ? document.getElementById("giftCardModal") : null);
     if (!modal) return Promise.resolve();
-    var cssLoader = typeof loadCssFn === "function" ? loadCssFn : loadGiftCardCssFallback;
+    var cssLoader =
+      typeof loadCssFn === "function"
+        ? loadCssFn
+        : typeof window !== "undefined" && typeof window.YL_LOAD_LAZY_STYLESHEET === "function"
+          ? window.YL_LOAD_LAZY_STYLESHEET
+          : loadGiftCardCssFallback;
     return Promise.resolve(cssLoader("/assets/css/gift-card.css"))
       .catch(function () {
         /* Fall back to opening the functional dialog if CSS fails to load. */
@@ -1023,7 +1028,6 @@
 
   if (typeof window !== "undefined") {
     if (!window.YL_INIT_GIFT_CARD) window.YL_INIT_GIFT_CARD = initGiftCardWidget;
-    window.YL_OPEN_GIFT_MODAL = openGiftModal;
   }
   if (typeof module !== "undefined" && module.exports) {
     module.exports = { openGiftModal: openGiftModal };
