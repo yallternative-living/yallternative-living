@@ -123,7 +123,12 @@ async function runEmpiricalChallengerTests() {
         search.dispatchEvent(new Event("input"));
       }
     });
-    await new Promise((r) => setTimeout(r, 200));
+    await page.waitForFunction(
+      () =>
+        new URLSearchParams(window.location.search).get("q") === "miracle" &&
+        Boolean(document.querySelector("#shopGrid article.card, #shopGrid .yl-no-results")),
+      { timeout: 5000 }
+    );
 
     const searchFilteredCount = await page.evaluate(() => {
       const cards = document.querySelectorAll("#shopGrid article.card");
@@ -173,7 +178,13 @@ async function runEmpiricalChallengerTests() {
         search.dispatchEvent(new Event("input"));
       }
     });
-    await new Promise((r) => setTimeout(r, 250));
+    await page.waitForFunction(
+      () =>
+        new URLSearchParams(window.location.search).get("q") ===
+          "nonexistent_impossible_query_xyz" &&
+        Boolean(document.querySelector("#shopGrid article.card, #shopGrid .yl-no-results")),
+      { timeout: 5000 }
+    );
 
     const emptyStateInfo = await page.evaluate(() => {
       const cards = document.querySelectorAll("#shopGrid article.card");

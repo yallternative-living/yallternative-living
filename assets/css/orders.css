@@ -1244,6 +1244,9 @@
 .orders-notice {
   margin: 12px 0 0;
 }
+.orders-items-notice .orders-notice {
+  margin: 12px 0;
+}
 .orders-reorder-note.is-partial {
   margin-top: 16px;
   padding: 16px 18px;

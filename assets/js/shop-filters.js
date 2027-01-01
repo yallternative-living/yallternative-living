@@ -399,7 +399,7 @@
       function syncBtns(root, attr, list) {
         if (!root) return;
         root.querySelectorAll("[" + attr + "]").forEach((b) => {
-          var on = list.indexOf(b.getAttribute(attr)) !== -1;
+          var on = list.includes(b.getAttribute(attr));
           b.classList.toggle("active", on);
           b.setAttribute("aria-pressed", on ? "true" : "false");
         });
@@ -681,6 +681,80 @@
 
       var searchLabels = { catLabel: catLabel, concernLabel: concernLabel };
 
+      function matchProductFacets(p, f) {
+        return (
+          (f.filter === "all" || p.category === f.filter) &&
+          (f.concern === "all" || (Array.isArray(p.concerns) && p.concerns.includes(f.concern))) &&
+          (f.price === "all" || productMatchesPrice(p, f.price)) &&
+          (f.scent === "all" || (p.scent || "") === f.scent) &&
+          (f.intensity === "all" || p.intensity === f.intensity) &&
+          (!f.inStock || isProductBuyable(p)) &&
+          (!f.tags.length || matchList(p.tags, f.tags)) &&
+          (!f.excl.length || matchList(p.allergens, f.excl, 1))
+        );
+      }
+
+      function setPillCount(btn, n, disabled) {
+        var span = btn.querySelector(".facet-count");
+        if (!span) {
+          span = document.createElement("span");
+          span.className = "facet-count";
+          btn.appendChild(span);
+        }
+        span.textContent = " (" + n + ")";
+        if (disabled) btn.setAttribute("aria-disabled", "true");
+        else btn.removeAttribute("aria-disabled");
+      }
+
+      function updateFacetCounts(queryScored, getBundles) {
+        var countFor = (ov, forceProd) => {
+          var f = ov ? { ...state, ...ov } : state;
+          return !forceProd && state.filter === "gift-sets"
+            ? getBundles(f).length
+            : queryScored.filter((item) => matchProductFacets(item.product, f)).length;
+        };
+
+        singleRows.forEach((r) => {
+          if (!r[0]) return;
+          r[0].querySelectorAll(r[3]).forEach((btn) => {
+            var v = btn.getAttribute(r[1]);
+            var n =
+              r[2] === "filter"
+                ? v === "gift-sets"
+                  ? getBundles(state).length
+                  : countFor({ filter: v }, 1)
+                : countFor({ [r[2]]: v });
+            setPillCount(btn, n, v !== "all" && v !== state[r[2]] && n === 0);
+          });
+        });
+        if (scentSelect) {
+          [...(scentSelect.options || [])].forEach((opt) => {
+            var v = opt.value;
+            var base = (opt._ylBase = opt._ylBase || opt.textContent.trim());
+            var n = countFor({ scent: v });
+            opt.textContent = base + " (" + n + ")";
+            opt.disabled = v !== "all" && v !== state.scent && n === 0;
+          });
+        }
+        [
+          [tagRow, "data-tag", "tags"],
+          [allergenRow, "data-exclude-allergen", "excl"]
+        ].forEach((r) => {
+          if (!r[0]) return;
+          r[0].querySelectorAll("[" + r[1] + "]").forEach((btn) => {
+            var v = btn.getAttribute(r[1]);
+            var cur = state[r[2]];
+            var active = cur.includes(v);
+            var n = countFor({ [r[2]]: active ? cur : cur.concat(v) });
+            setPillCount(btn, n, !active && n === 0);
+          });
+        });
+        if (inStockBtn) {
+          var nIn = countFor({ inStock: true });
+          setPillCount(inStockBtn, nIn, !state.inStock && nIn === 0);
+        }
+      }
+
       function render() {
         syncShopUrl();
         var pMap = getProductMap();
@@ -755,32 +829,47 @@
           seedCardCacheFromStatic(grid, sortProducts(allProducts, "featured"));
         }
 
+        var queryScored = [];
+        allProducts.forEach((qp) => {
+          var qRes =
+            !qCtx.exact && !qCtx.medicalOnly
+              ? { matched: true, score: 1.0 }
+              : searchEngine
+                ? searchEngine.matchesQuery(qp, qCtx, searchLabels)
+                : {
+                    matched:
+                      !qCtx.medicalOnly &&
+                      ((qp.name || "") + " " + (qp.blurb || "")).toLowerCase().includes(qCtx.exact),
+                    score: 2.0
+                  };
+          if (qRes.matched) queryScored.push({ product: qp, score: qRes.score });
+        });
+
+        var getBundles = (f) =>
+          medicalOnly
+            ? []
+            : filterBundlesList(
+                window.YL_PRODUCTS.bundles,
+                pMap,
+                q,
+                f.concern,
+                f.scent,
+                f.tags,
+                f.excl,
+                qCtx.expandedTokens,
+                f.price,
+                f.inStock
+              );
+
         if (state.filter === "gift-sets") {
-          var filteredBundles = filterBundlesList(
-            window.YL_PRODUCTS.bundles,
-            pMap,
-            q,
-            state.concern,
-            state.scent,
-            state.tags,
-            state.excl,
-            qCtx.expandedTokens,
-            state.price,
-            state.inStock
-          );
+          var filteredBundles = getBundles(state);
 
           if (typeof sortProducts === "function" && state.sort && state.sort !== "featured") {
             filteredBundles = sortProducts(
-              filteredBundles.map(function (b) {
-                return Object.assign({}, b, { price: bundleBasePrice(b, pMap) });
-              }),
+              filteredBundles.map((b) => ({ ...b, price: bundleBasePrice(b, pMap) })),
               state.sort
             );
           }
-          /* Same guard as the product grid below: a query that was only medical
-           words has nothing ordinary left to match on, and an empty query here
-           would mean "every set". */
-          if (medicalOnly) filteredBundles = [];
 
           if (filteredBundles.length || medicalOnly) {
             grid.innerHTML = bundlesHTML(filteredBundles, pMap);
@@ -812,70 +901,15 @@
             }
           }
         } else {
-          var filtered =
-            state.filter === "all"
-              ? allProducts
-              : allProducts.filter((p) => {
-                  return p.category === state.filter;
-                });
+          var scoredList = queryScored.filter((item) => matchProductFacets(item.product, state));
 
-          if (state.concern && state.concern !== "all") {
-            filtered = filtered.filter(
-              (p) => Array.isArray(p.concerns) && p.concerns.includes(state.concern)
-            );
-          }
-          if (state.price && state.price !== "all") {
-            filtered = filtered.filter((p) => productMatchesPrice(p, state.price));
-          }
-          if (state.scent && state.scent !== "all") {
-            filtered = filtered.filter((p) => (p.scent || "") === state.scent);
-          }
-          if (state.intensity && state.intensity !== "all") {
-            filtered = filtered.filter((p) => p.intensity === state.intensity);
-          }
-
-          if (state.tags.length || state.excl.length || state.inStock) {
-            filtered = filtered.filter((p) => {
-              return (
-                (!state.inStock || isProductBuyable(p)) &&
-                matchList(p.tags, state.tags) &&
-                matchList(p.allergens, state.excl, 1)
-              );
-            });
-          }
-
-          var scoredList = [];
-          filtered.forEach((p) => {
-            var res =
-              !qCtx.exact && !qCtx.medicalOnly
-                ? { matched: true, score: 1.0 }
-                : searchEngine
-                  ? searchEngine.matchesQuery(p, qCtx, searchLabels)
-                  : {
-                      matched:
-                        !qCtx.medicalOnly &&
-                        ((p.name || "") + " " + (p.blurb || "")).toLowerCase().includes(qCtx.exact),
-                      score: 2.0
-                    };
-            if (res.matched) {
-              scoredList.push({ product: p, score: res.score });
-            }
-          });
-
-          var sortedProducts;
-          if (q && (!state.sort || state.sort === "featured" || state.sort === "default")) {
-            scoredList.sort(function (a, b) {
-              return b.score - a.score;
-            });
-            sortedProducts = scoredList.map((item) => {
-              return item.product;
-            });
-          } else {
-            var matchedProds = scoredList.map((item) => {
-              return item.product;
-            });
-            sortedProducts = sortProducts(matchedProds, state.sort);
-          }
+          var sortedProducts =
+            q && (!state.sort || state.sort === "featured" || state.sort === "default")
+              ? scoredList.sort((a, b) => b.score - a.score).map((item) => item.product)
+              : sortProducts(
+                  scoredList.map((item) => item.product),
+                  state.sort
+                );
 
           reconcileShopGrid(grid, sortedProducts, {
             eagerFirst: isFirstRender,
@@ -931,9 +965,7 @@
               var categoryTotal =
                 state.filter === "all"
                   ? allProducts.length
-                  : allProducts.filter((p) => {
-                      return p && p.category === state.filter;
-                    }).length;
+                  : allProducts.filter((p) => p && p.category === state.filter).length;
               setTpl(
                 countEl,
                 "Showing " +
@@ -951,11 +983,11 @@
         }
         var eyebrowProductCount = byId("eyebrowProductCount");
         if (eyebrowProductCount) {
-          var activeHandmade = allProducts.filter((p) => {
-            return !p.comingSoon && p.id !== "yallternative-gift-card";
-          }).length;
-          eyebrowProductCount.textContent = activeHandmade;
+          eyebrowProductCount.textContent = allProducts.filter(
+            (p) => !p.comingSoon && p.id !== "yallternative-gift-card"
+          ).length;
         }
+        updateFacetCounts(queryScored, getBundles);
         renderActiveFilters(medical);
         syncSheetApplyCount();
       }
@@ -1084,9 +1116,14 @@
       var filterCountBadge = byId("shopFilterCount");
       var filterOpenBtn = byId("shopFilterOpenBtn");
 
+      function cleanLabel(el, fallback) {
+        if (!el) return fallback;
+        var s = el.querySelector?.(".facet-count")?.textContent;
+        return (s ? el.textContent.slice(0, -s.length) : el.textContent).trim();
+      }
+
       function btnLabel(container, attr, val) {
-        var el = findAttrEl(container, attr, val);
-        return el ? el.textContent.trim() : val;
+        return cleanLabel(findAttrEl(container, attr, val), val);
       }
 
       function renderActiveFilters(medical) {
@@ -1115,16 +1152,14 @@
         if (state.inStock) {
           chips.push({
             kind: "instock",
-            label: inStockBtn ? inStockBtn.textContent.trim() : "In-Stock Only"
+            label: cleanLabel(inStockBtn, "In-Stock Only")
           });
         }
         var q = String((medical ? medical.strippedQuery : state.query) || "").trim();
         if (q) chips.push({ kind: "q", label: "“" + q + "”" });
         /* The badge counts filters, not the search: the search box is always
          on screen next to the button, so its own text is its indicator. */
-        var filterCount = chips.filter((c) => {
-          return c.kind !== "q";
-        }).length;
+        var filterCount = chips.filter((c) => c.kind !== "q").length;
         if (filterCountBadge) {
           filterCountBadge.textContent = String(filterCount);
           filterCountBadge.hidden = filterCount === 0;
@@ -1211,11 +1246,14 @@
         });
       }
 
+      var isBlockedPill = (el) =>
+        !el || (el.getAttribute("aria-disabled") === "true" && !el.classList.contains("active"));
+
       singleRows.forEach((r) => {
         if (!r[0]) return;
         r[0].addEventListener("click", (e) => {
           var btn = e.target.closest(r[3]);
-          if (!btn) return;
+          if (isBlockedPill(btn)) return;
           var next = btn.getAttribute(r[1]);
           if (next === state[r[2]]) return;
           state[r[2]] = next;
@@ -1232,7 +1270,7 @@
       if (tagRow) {
         tagRow.addEventListener("click", (e) => {
           var b = e.target.closest("[data-tag],#inStockToggleBtn");
-          if (!b) return;
+          if (isBlockedPill(b)) return;
           if (b === inStockBtn) state.inStock = !state.inStock;
           else toggleListValue(state.tags, b.getAttribute("data-tag"));
           syncAttrButtons();
@@ -1242,7 +1280,7 @@
       if (allergenRow) {
         allergenRow.addEventListener("click", (e) => {
           var b = e.target.closest("[data-exclude-allergen]");
-          if (!b) return;
+          if (isBlockedPill(b)) return;
           toggleListValue(state.excl, b.getAttribute("data-exclude-allergen"));
           ap?.save();
           syncAttrButtons();
@@ -1251,9 +1289,7 @@
       }
 
       function selectHasOption(select, value) {
-        return [...(select.options || [])].some((o) => {
-          return o.value === value;
-        });
+        return [...(select.options || [])].some((o) => o.value === value);
       }
 
       /* Mirror the toolbar into the address bar (replaceState: no history

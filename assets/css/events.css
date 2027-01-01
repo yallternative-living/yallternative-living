@@ -58,6 +58,26 @@
     opacity: 1;
   }
 
+  .events-carousel.events-carousel-fallback {
+    overflow: visible;
+  }
+
+  .events-carousel.events-carousel-fallback .events-carousel-inner {
+    flex-direction: column;
+    gap: 16px;
+    transform: none;
+  }
+
+  .events-carousel.events-carousel-fallback .events-carousel-inner > .event-card {
+    flex: 1 1 auto;
+    opacity: 1;
+    transition: none;
+  }
+
+  .events-carousel.events-carousel-fallback .events-carousel-inner > .event-card .card-body {
+    padding-inline: 22px;
+  }
+
   /* Arrow controls */
   .carousel-arrow {
     display: flex;
@@ -782,8 +802,26 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   border: 1px solid var(--hide);
   border-radius: var(--radius-lg);
 }
+.events-module-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--paper-dim);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+.events-carousel .events-module-error {
+  margin-top: 16px;
+  padding: 14px 16px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+}
 @media (max-width: 767px), (pointer: coarse) {
-  .events-filter-bar .filter-pill {
+  .events-filter-bar .filter-pill,
+  .events-module-retry-btn {
     min-height: var(--touch-target-min, 44px);
     padding: 8px 14px;
   }

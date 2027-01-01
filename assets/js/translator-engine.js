@@ -244,6 +244,7 @@
       localeLoads[code] = new Promise(function (resolve) {
         var settled = false;
         var timer = null;
+        var script = document.createElement("script");
         function finish() {
           if (settled) return;
           settled = true;
@@ -255,10 +256,12 @@
             }
           }
           var registered = isLocaleRegistered(code);
-          if (!registered) delete localeLoads[code];
+          if (!registered) {
+            delete localeLoads[code];
+            script.parentNode?.removeChild?.(script);
+          }
           resolve(registered);
         }
-        var script = document.createElement("script");
         script.src = "/assets/js/locales/" + code + ".js?v=2.0";
         script.async = false;
         script.onload = finish;

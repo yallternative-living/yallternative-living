@@ -383,7 +383,9 @@ dialog.global-search-modal::backdrop {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  width: 52px;
   min-width: 52px;
+  max-width: 52px;
   height: 52px;
   background: var(--ink-3);
   border: 1px solid var(--whiskey);
@@ -393,8 +395,25 @@ dialog.global-search-modal::backdrop {
   font-size: var(--font-size-micro);
   text-align: center;
   flex-shrink: 0;
-  line-height: 1.2;
+  overflow: hidden;
+  line-height: 1.1;
   padding: 2px;
+  gap: 2px;
+}
+
+.event-badge-month {
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1;
+}
+
+.event-badge-day {
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
 }
 
 .search-faq-icon {
@@ -416,6 +435,7 @@ dialog.global-search-modal::backdrop {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -432,9 +452,15 @@ dialog.global-search-modal::backdrop {
 .search-item-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   font-size: 0.85rem;
   flex-wrap: wrap;
+}
+
+.search-event-date {
+  color: var(--paper-dim);
+  min-width: 0;
+  overflow-wrap: break-word;
 }
 
 .search-item-price {
