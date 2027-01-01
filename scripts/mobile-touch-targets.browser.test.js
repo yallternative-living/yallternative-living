@@ -970,6 +970,40 @@ async function run() {
             desktopCardDensity.maxBodyRowGap === 5,
           JSON.stringify(desktopCardDensity)
         );
+        if (route === "/shop.html") {
+          const desktopCategoryPills = await dPage.evaluate(() => {
+            const row = document.querySelector(".shop-controls #filterRow");
+            if (!row) return { found: false };
+            const rowStyle = window.getComputedStyle(row);
+            const heights = Array.from(row.querySelectorAll(".filter-pill"))
+              .map((el) => {
+                const st = window.getComputedStyle(el);
+                const r = el.getBoundingClientRect();
+                return st.display !== "none" && st.visibility !== "hidden" && r.height > 0
+                  ? Math.round(r.height * 10) / 10
+                  : null;
+              })
+              .filter((h) => h !== null);
+            return {
+              found: true,
+              count: heights.length,
+              minH: heights.length ? Math.min(...heights) : 0,
+              maxH: heights.length ? Math.max(...heights) : 0,
+              rowGap: parseFloat(rowStyle.rowGap) || 0,
+              colGap: parseFloat(rowStyle.columnGap) || 0
+            };
+          });
+          check(
+            "Desktop /shop.html @1280x800 (pointer: fine): inline #filterRow .filter-pill preserves compact sub-44px height",
+            desktopCategoryPills.found &&
+              desktopCategoryPills.count >= 5 &&
+              desktopCategoryPills.minH > 0 &&
+              desktopCategoryPills.maxH < 44 &&
+              desktopCategoryPills.rowGap === 6 &&
+              desktopCategoryPills.colGap === 8,
+            JSON.stringify(desktopCategoryPills)
+          );
+        }
       }
 
       await dPage.goto(baseUrl + primaryPdpRoute, { waitUntil: "networkidle" });
@@ -1341,6 +1375,40 @@ async function run() {
               !ov.hasOverflow,
             JSON.stringify({ headerHits, brandWord, overflowPx: ov.overflowPx })
           );
+
+          if (route === "/shop.html") {
+            const shopLocales = [
+              { lang: "en", path: "/shop.html" },
+              { lang: "es", path: "/shop.html?lang=es" }
+            ];
+            for (const loc of shopLocales) {
+              if (loc.lang !== "en") {
+                await wtPage.goto(baseUrl + loc.path, { waitUntil: "networkidle" });
+                await wtPage.waitForFunction(
+                  () => document.documentElement.getAttribute("lang") === "es",
+                  { timeout: 10000 }
+                );
+                await waitForFontsReady(wtPage);
+              }
+              const pillMetrics = await measurePairwiseGaps(
+                wtPage,
+                ".shop-controls #filterRow",
+                ".filter-pill"
+              );
+              const pillOv = await measureHorizontalOverflow(wtPage);
+              check(
+                `/shop.html (${loc.lang}) @${vp.name}: inline #filterRow .filter-pill >= 44x44px with >= 8px gaps and 0px overflow`,
+                pillMetrics.found &&
+                  pillMetrics.count >= 5 &&
+                  pillMetrics.allAtLeast44 &&
+                  pillMetrics.computedRowGap >= 10 &&
+                  pillMetrics.computedColGap >= 8 &&
+                  pillMetrics.allGapsAtLeast8 &&
+                  !pillOv.hasOverflow,
+                JSON.stringify({ pillMetrics, overflowPx: pillOv.overflowPx })
+              );
+            }
+          }
         }
       } finally {
         await wtContext.close();
