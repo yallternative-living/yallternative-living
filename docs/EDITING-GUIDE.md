@@ -324,7 +324,7 @@ the dashboard controls is how the shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
-| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds an "Add promo code" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box; Stripe's own code field on the payment page still works. Promo codes stack with up to 5 gift cards at checkout, though they never apply to a gift card purchase or shipping. |
+| **Accept promo codes in the cart** | `Site Settings` → `Switches & branding` → `Shop · Accept promo codes in the cart` | ON (the default) adds an "Add promo code" box to the cart, beside the gift card one. The shop checks the code with Stripe the moment it is typed and shows the discount and the new total *before* checkout, so nobody finds out on the payment page. OFF hides the box and disables promo codes at checkout (Stripe's hosted promo field is never enabled). Promo codes stack with up to 5 gift cards at checkout, though they never apply to a gift card purchase or shipping. |
 | **Promo code prompt** | same screen -> `Shop · Promo code prompt` | The words on that box ("Add promo code"). Keep it short -- it shares a row with the gift card prompt. |
 
 Things worth knowing:
@@ -673,7 +673,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
 | **Update or pause welcome 10% off triggers** | `Site Settings` → `Switches & branding` → `Welcome 10% Off Offer (Pill & Banner Trigger)` | Toggle `Show welcome offer triggers` (footer signup stays active when off) or edit `Floating pill label` and `Announcement bar trigger label` (blank hides only the banner button) |
 | **Make a promo code** | `Orders & Fulfillment` → `Stripe Coupons` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Stripe Coupons`; in Stripe, create a Coupon then add a Promotion code — see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
-| **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
+| **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears and promo codes are disabled at checkout (Stripe's hosted promo field is never enabled) |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
 | **Print a packing slip** | `Orders & Fulfillment` → `To Ship` → `Print Packing Slip` | Prints a packing slip with items, chosen free salve, gift note, and address |
