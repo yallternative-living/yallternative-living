@@ -890,6 +890,128 @@ function makeFixture() {
       res.status === 404 && res.body.indexOf(SENTINEL) === -1,
       "repository root refuses /../secret.txt too"
     );
+    await close(server);
+    server = null;
+
+    // Shared fixture-overlay server (scripts/lib/fixture-static-server.js):
+    // wraps serve.js startStaticServer, overlays catalog JSON and JS bundles
+    // from scripts/fixtures/catalog/, supports per-test overrides, preserves
+    // loopback Host/traversal security, and exports catalog selectors.
+    const fixtureServe = require("./lib/fixture-static-server.js");
+    const fixtureHandle = await fixtureServe.startFixtureStaticServer({
+      overrides: {
+        "/assets/data/override-test.json": { overridden: true },
+        "/assets/js/override-test-data.js": "window.YL_TEST_OVERRIDE = 42;"
+      }
+    });
+    try {
+      const fAddr = fixtureHandle.server.address();
+      assert(
+        fAddr.address === "127.0.0.1" &&
+          fAddr.port === fixtureHandle.port &&
+          fixtureHandle.baseUrl === `http://127.0.0.1:${fixtureHandle.port}`,
+        "startFixtureStaticServer binds loopback 127.0.0.1 via serve.js"
+      );
+
+      for (const [reqPath, fixtureFile, expectedContentType] of [
+        ["/assets/data/products.json", "products.json", "application/json"],
+        ["/assets/data/content.json", "content.json", "application/json"],
+        ["/assets/data/events.json", "events.json", "application/json"],
+        ["/assets/js/products-data.js?v=2.0", "products-data.js", "application/javascript"],
+        ["/assets/js/content-data.js?v=2.0", "content-data.js", "application/javascript"],
+        ["/assets/js/events-data.js?v=2.0", "events-data.js", "application/javascript"],
+        ["/assets/js/search-data.js?v=2.0", "search-data.js", "application/javascript"]
+      ]) {
+        const expectedBody = fs.readFileSync(
+          path.join(fixtureServe.FIXTURE_CATALOG_DIR, fixtureFile),
+          "utf8"
+        );
+        const fRes = await get(fixtureHandle.port, reqPath);
+        assert(
+          fRes.status === 200 &&
+            String(fRes.headers["content-type"] || "").startsWith(expectedContentType) &&
+            fRes.body === expectedBody,
+          `fixture overlay serves ${reqPath} from scripts/fixtures/catalog/${fixtureFile}`
+        );
+      }
+
+      const ovJson = await get(fixtureHandle.port, "/assets/data/override-test.json");
+      assert(
+        ovJson.status === 200 && JSON.parse(ovJson.body).overridden === true,
+        "fixture overlay supports per-test JSON overrides"
+      );
+      const ovJs = await get(fixtureHandle.port, "/assets/js/override-test-data.js");
+      assert(
+        ovJs.status === 200 && ovJs.body === "window.YL_TEST_OVERRIDE = 42;",
+        "fixture overlay supports per-test JS overrides"
+      );
+
+      const badHost = await get(fixtureHandle.port, "/assets/js/products-data.js", {
+        Host: "rebind.attacker.example"
+      });
+      assert(badHost.status === 403, "fixture overlay keeps serve.js Host header check (403)");
+
+      const traversal = await get(fixtureHandle.port, "/assets/data/products/../../package.json");
+      assert(
+        traversal.status === 404,
+        "fixture overlay keeps serve.js path traversal protection (404)"
+      );
+
+      // Deterministic catalog selector and pricing helpers
+      const variantProd = fixtureServe.selectVariantProduct(fixtureHandle.catalog, {
+        hasPriceDelta: true
+      });
+      const plainProd = fixtureServe.selectPlainProduct(fixtureHandle.catalog);
+      const apparelProd = fixtureServe.selectApparelProduct(fixtureHandle.catalog, {
+        hasSoldOutOption: true
+      });
+      const giftCardProd = fixtureServe.selectGiftCardProduct(fixtureHandle.catalog);
+      const activeBundle = fixtureServe.selectActiveBundle(fixtureHandle.catalog);
+      const ritual = fixtureServe.selectRitualProduct(fixtureHandle.catalog, { minTotal: 40 });
+      const resolvedPdp = fixtureServe.resolveBuiltPdpRouteAndPrices(
+        variantProd,
+        fixtureHandle.catalog
+      );
+
+      assert(
+        Boolean(variantProd && variantProd.id && variantProd.variants.options.length >= 2),
+        "selectVariantProduct returns a multi-variant product"
+      );
+      assert(
+        Boolean(plainProd && plainProd.id && !plainProd.variants),
+        "selectPlainProduct returns a non-variant product"
+      );
+      assert(
+        Boolean(apparelProd && apparelProd.category === "apparel"),
+        "selectApparelProduct returns an apparel product"
+      );
+      assert(
+        Boolean(giftCardProd && giftCardProd.category === "gift-cards"),
+        "selectGiftCardProduct returns the gift card product"
+      );
+      assert(
+        Boolean(activeBundle && activeBundle.id && activeBundle.productIds.length > 0),
+        "selectActiveBundle returns an active bundle"
+      );
+      assert(
+        Boolean(ritual && ritual.product && ritual.pairs.length >= 2 && ritual.total >= 40),
+        "selectRitualProduct returns a product with buyable ritual partners"
+      );
+      assert(
+        resolvedPdp.route === `/products/${variantProd.id}.html` &&
+          resolvedPdp.hasBuiltHtml === true &&
+          resolvedPdp.pricing.formattedPrice ===
+            fixtureServe.formatCatalogPrice(resolvedPdp.pricing.unitPrice),
+        "resolveBuiltPdpRouteAndPrices computes dynamic PDP route and formatted price"
+      );
+      assert(
+        fixtureServe.formatCatalogPrice(20) === "$20" &&
+          fixtureServe.formatCatalogPrice(19.99) === "$19.99",
+        "formatCatalogPrice formats whole dollars and cents consistently"
+      );
+    } finally {
+      await fixtureHandle.close();
+    }
   } finally {
     if (server) await close(server);
     fs.rmSync(tmp, { recursive: true, force: true });

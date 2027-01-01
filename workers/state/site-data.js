@@ -333,3 +333,41 @@ export async function loadReviewIndex(env, ctx) {
   }
   return index;
 }
+
+let cachedPreferenceCopy = null;
+let cachedPreferenceOrigin = "";
+
+export function resetPreferenceCopyCache() {
+  cachedPreferenceCopy = null;
+  cachedPreferenceOrigin = "";
+}
+
+/**
+ * Loads bilingual `/api/unsubscribe` preference-center copy from static JSON
+ * (`assets/data/email-preference-copy.json`) and caches the parsed object in
+ * isolate memory on top of `loadSiteJson`'s edge cache.
+ *
+ * Returns `null` on fetch/parse failure without caching the error so callers
+ * can fall back to the compact inline English dictionary cleanly.
+ *
+ * @returns {Promise<{en: object, es?: object}|null>}
+ */
+export async function loadPreferenceCopy(env, ctx) {
+  const origin = resolveSiteOrigin(env || {});
+  if (cachedPreferenceCopy && cachedPreferenceOrigin === origin) {
+    return cachedPreferenceCopy;
+  }
+  let data;
+  try {
+    data = await loadSiteJson(env || {}, ctx, "/assets/data/email-preference-copy.json");
+  } catch (err) {
+    console.warn("site-data: email-preference-copy.json is unreachable:", err && err.message);
+    return null;
+  }
+  if (!data || typeof data !== "object" || !data.en || typeof data.en !== "object") {
+    return null;
+  }
+  cachedPreferenceCopy = data;
+  cachedPreferenceOrigin = origin;
+  return data;
+}

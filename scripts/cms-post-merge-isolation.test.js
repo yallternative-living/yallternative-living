@@ -1222,12 +1222,12 @@ async function runParallelStageTests() {
     "utf8"
   );
   const pushStart = workflow.indexOf("- name: Push to Main & Clean Up CMS Branches");
-  const indexNowStart = workflow.indexOf("- name: Notify IndexNow of Updated Sitemap URLs");
+  const failRejectedStart = workflow.indexOf("- name: Fail On Rejected CMS Branches");
   assert(
-    pushStart > 0 && indexNowStart > pushStart,
+    pushStart > 0 && failRejectedStart > pushStart,
     "push-main step must exist in cms-publish.yml"
   );
-  const pushSection = workflow.slice(pushStart, indexNowStart);
+  const pushSection = workflow.slice(pushStart, failRejectedStart);
 
   // 10a. Workflow contract assertions
   assert(

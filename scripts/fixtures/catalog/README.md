@@ -1,12 +1,20 @@
 # A catalogue that does not move
 
 Copies of `assets/data/products.json`, `assets/data/catalog-config.json`,
-`assets/data/content.json`, `assets/data/events.json`, `assets/js/search-data.js`,
+`assets/data/content.json`, `assets/data/events.json`,
+`assets/js/products-data.js`, `assets/js/content-data.js`,
+`assets/js/events-data.js`, `assets/js/search-data.js`,
 `assets/data/quiz.json`, `assets/data/site-reviews.json`,
 `assets/data/social-feed.json`, sample entries in `assets/data/products/`, and
 the posts in `assets/data/journal/`, for suites that test CODE against a realistic catalogue:
 cart pricing, checkout, CMS previews, gift wrap, free gifts, workshops, event
 deep-links, merchant feeds, search ranking, and the four-question allergen quiz.
+
+Browser suites can serve these fixtures without copying the site tree by using
+`startFixtureStaticServer()` from `scripts/lib/fixture-static-server.js`, which
+wraps `scripts/serve.js`, overlays `/assets/data/*.json` and
+`/assets/js/*-data.js` from this directory (with optional per-test overrides),
+and exports deterministic catalog selectors and price/route resolvers.
 
 `products.json` and `quiz.json` carry the current `allergens`, `shop.freeGift`,
 `shop.giftWrap`, and Step 4 allergen-exclusion schemas.
