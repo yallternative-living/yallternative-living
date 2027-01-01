@@ -1073,6 +1073,7 @@ html[data-theme="light"] .fulfillment-workspace {
 
 .fulfillment-tab {
   position: relative;
+  flex-shrink: 0;
   appearance: none;
   background: transparent;
   color: var(--fw-muted);

@@ -93,6 +93,14 @@ function buildPaginatedMockTree(baseTree, totalProducts = 28) {
   return [...baseTree, ...extraEntries];
 }
 
+const IPHONE_SE_PORTRAIT = {
+  width: 320,
+  height: 568,
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true
+};
+
 const MOTO_G5_PORTRAIT = {
   width: 360,
   height: 640,
@@ -2361,6 +2369,25 @@ async function verifyFulfillmentMobileErgonomics(
           }
         );
         const filterBar = document.getElementById("fulfillment-filter-bar");
+        const tabList = ws.querySelector(".fulfillment-tabs");
+        const tabListCs = tabList ? window.getComputedStyle(tabList) : null;
+        const fulfillmentTabs = Array.from(ws.querySelectorAll(".fulfillment-tab")).map((el) => {
+          const cs = window.getComputedStyle(el);
+          return {
+            id: el.id || "",
+            text: (el.textContent || "").trim(),
+            flexShrink: cs.flexShrink,
+            scrollW: el.scrollWidth,
+            clientW: el.clientWidth
+          };
+        });
+        let tabListScrollable = false;
+        if (tabList && tabList.scrollWidth > tabList.clientWidth) {
+          const prevScrollLeft = tabList.scrollLeft;
+          tabList.scrollTo({ left: tabList.scrollWidth, behavior: "instant" });
+          tabListScrollable = tabList.scrollLeft > 0;
+          tabList.scrollTo({ left: prevScrollLeft, behavior: "instant" });
+        }
         return {
           docScrollW: document.documentElement.scrollWidth,
           docClientW: document.documentElement.clientWidth,
@@ -2379,6 +2406,11 @@ async function verifyFulfillmentMobileErgonomics(
           filterBarHidden: Boolean(filterBar && filterBar.hidden),
           qaTextareas,
           qaActionGaps,
+          fulfillmentTabs,
+          tabListOverflowX: tabListCs ? tabListCs.overflowX : "",
+          tabListScrollW: tabList ? tabList.scrollWidth : 0,
+          tabListClientW: tabList ? tabList.clientWidth : 0,
+          tabListScrollable,
           controls
         };
       });
@@ -2422,6 +2454,40 @@ async function verifyFulfillmentMobileErgonomics(
         if (audit.qaActionGaps.length < 3 || tightGaps.length > 0) {
           throw new Error(
             `[${label} / ${tab.name}] Expected .fulfillment-card-actions gap >= 8px, got ${JSON.stringify(audit.qaActionGaps)}`
+          );
+        }
+      }
+
+      if (audit.fulfillmentTabs.length !== tabs.length) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected ${tabs.length} .fulfillment-tab buttons, found ${audit.fulfillmentTabs.length}`
+        );
+      }
+      const badFlexShrink = audit.fulfillmentTabs.filter((t) => t.flexShrink !== "0");
+      if (badFlexShrink.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] .fulfillment-tab must set flex-shrink: 0: ${JSON.stringify(badFlexShrink)}`
+        );
+      }
+      const clippedTabs = audit.fulfillmentTabs.filter((t) => t.scrollW > t.clientW);
+      if (clippedTabs.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] .fulfillment-tab label clipped (scrollWidth > clientWidth): ${JSON.stringify(clippedTabs)}`
+        );
+      }
+      const tabsExceedViewport = audit.tabListScrollW > audit.tabListClientW;
+      if (viewport.width <= 320 && !tabsExceedViewport) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected .fulfillment-tabs to overflow horizontally on ${viewport.width}px viewport (${audit.tabListScrollW} <= ${audit.tabListClientW})`
+        );
+      }
+      if (tabsExceedViewport) {
+        if (
+          (audit.tabListOverflowX !== "auto" && audit.tabListOverflowX !== "scroll") ||
+          !audit.tabListScrollable
+        ) {
+          throw new Error(
+            `[${label} / ${tab.name}] .fulfillment-tabs must scroll horizontally when tabs exceed width (overflowX=${audit.tabListOverflowX}, scrollW=${audit.tabListScrollW}, clientW=${audit.tabListClientW}, scrollable=${audit.tabListScrollable})`
           );
         }
       }
@@ -3766,6 +3832,7 @@ async function runCmsUsabilitySuite(label, runnerFn) {
 
 module.exports = {
   CONCURRENCY,
+  IPHONE_SE_PORTRAIT,
   MOTO_G5_PORTRAIT,
   MOTO_G5_LANDSCAPE,
   buildPaginatedMockTree,
