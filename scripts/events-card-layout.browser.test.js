@@ -61,7 +61,32 @@ const FIXTURE_EVENTS = {
       note: "21+ queer market — find our inside spot."
     }
   ],
-  past: []
+  past: [
+    {
+      id: "fixture-past-market-2025-10-18",
+      date: "2025-10-18",
+      dateLabel: "October 18, 2025 · Saturday, 11am–5pm",
+      name: "Autumn Oddities Market",
+      type: "Alt Market",
+      location: "Greenville, SC",
+      zip: "29601",
+      venue: "Judson Mill",
+      address: "701 Easley Bridge Rd",
+      note: "Fall pop-up with salves and bath soaks."
+    },
+    {
+      id: "fixture-past-market-2025-11-08",
+      date: "2025-11-08",
+      dateLabel: "November 8, 2025 · Saturday, 12pm–6pm",
+      name: "Winter Night Bazaar",
+      type: "Alt Market",
+      location: "Asheville, NC",
+      zip: "28801",
+      venue: "Foundy Street",
+      address: "37 Foundy St",
+      note: "Holiday market with small-batch gifts."
+    }
+  ]
 };
 
 const VIEWPORTS = [
@@ -95,7 +120,7 @@ async function checkAsync(name, fn) {
   }
 }
 
-async function openEventsPage(browser, baseUrl, vp, locale) {
+async function openEventsPage(browser, baseUrl, vp, locale, theme) {
   const contextOptions = vp.mobile
     ? playwrightMobileContextOptions("iphone", { serviceWorkers: "block" })
     : {
@@ -105,6 +130,18 @@ async function openEventsPage(browser, baseUrl, vp, locale) {
         serviceWorkers: "block"
       };
   const context = await browser.newContext(contextOptions);
+  if (theme) {
+    await context.addInitScript((t) => {
+      try {
+        window.localStorage.setItem("yl-theme", t);
+      } catch {
+        // ignore storage errors
+      }
+      if (document.documentElement) {
+        document.documentElement.setAttribute("data-theme", t);
+      }
+    }, theme);
+  }
   const page = await context.newPage();
 
   await page.route("**/*", (route) => {
@@ -116,6 +153,13 @@ async function openEventsPage(browser, baseUrl, vp, locale) {
         body: `window.YL_EVENTS = ${JSON.stringify(FIXTURE_EVENTS)};`
       });
     }
+    if (url.includes("/assets/js/events-past-data.js")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/javascript; charset=utf-8",
+        body: "window.YL_EVENTS_PAST = [];"
+      });
+    }
     if (url.startsWith(baseUrl) || url.startsWith("data:")) {
       return route.continue();
     }
@@ -123,6 +167,11 @@ async function openEventsPage(browser, baseUrl, vp, locale) {
   });
 
   await page.goto(`${baseUrl}${locale.path}`, { waitUntil: "networkidle" });
+  if (theme) {
+    await page.evaluate((t) => {
+      document.documentElement.setAttribute("data-theme", t);
+    }, theme);
+  }
   await page.waitForFunction(
     (expectedLang) => {
       const cards = document.querySelectorAll("#upcomingEvents .event-card");
@@ -282,6 +331,124 @@ async function run() {
                     );
                   }
                 }
+              }
+            } finally {
+              await context.close();
+            }
+          }
+        );
+      }
+    }
+
+    // WCAG 2.2 SC 1.4.11 non-text border contrast for .event-share-btn and tablet .carousel-pause
+    const contrastChecks = [
+      {
+        name: "768x1024 (tablet)",
+        width: 768,
+        height: 1024,
+        mobile: false,
+        expectPauseVisible: true
+      },
+      {
+        name: "1280x900 (desktop)",
+        width: 1280,
+        height: 900,
+        mobile: false,
+        expectPauseVisible: false
+      }
+    ];
+    for (const theme of ["dark", "light"]) {
+      for (const vp of contrastChecks) {
+        await checkAsync(
+          `[WCAG 1.4.11 ${theme} @ ${vp.name}] .event-share-btn${vp.expectPauseVisible ? " and .carousel-pause" : ""} borders meet >= 3.0:1 contrast`,
+          async () => {
+            const { context, page } = await openEventsPage(browser, baseUrl, vp, LOCALES[0], theme);
+            try {
+              const contrast = await page.evaluate((expectPause) => {
+                function parseRgba(str) {
+                  if (!str) return null;
+                  const m = str.match(
+                    /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i
+                  );
+                  if (!m) return null;
+                  return {
+                    r: Number(m[1]),
+                    g: Number(m[2]),
+                    b: Number(m[3]),
+                    a: m[4] === undefined ? 1 : Number(m[4])
+                  };
+                }
+                function compositeOver(fg, bg) {
+                  const a = fg.a;
+                  return {
+                    r: fg.r * a + bg.r * (1 - a),
+                    g: fg.g * a + bg.g * (1 - a),
+                    b: fg.b * a + bg.b * (1 - a),
+                    a: 1
+                  };
+                }
+                function luminance(c) {
+                  const ch = [c.r, c.g, c.b].map((v) => {
+                    const s = v / 255;
+                    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+                  });
+                  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+                }
+                function contrastRatio(c1, c2) {
+                  const l1 = luminance(c1);
+                  const l2 = luminance(c2);
+                  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+                }
+                function findSurfaceBg(node) {
+                  let cur = node.parentElement;
+                  while (cur) {
+                    const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+                    if (bg && bg.a >= 0.95) return bg;
+                    cur = cur.parentElement;
+                  }
+                  return parseRgba(getComputedStyle(document.body).backgroundColor);
+                }
+                function measureBorder(el) {
+                  if (!el) return { found: false };
+                  const cs = getComputedStyle(el);
+                  const rect = el.getBoundingClientRect();
+                  const surfaceBg = findSurfaceBg(el);
+                  const borderRaw = parseRgba(cs.borderTopColor);
+                  const border =
+                    borderRaw && surfaceBg ? compositeOver(borderRaw, surfaceBg) : null;
+                  const ratio =
+                    border && surfaceBg ? Number(contrastRatio(border, surfaceBg).toFixed(2)) : 0;
+                  return {
+                    found: true,
+                    visible: cs.display !== "none" && rect.width > 0 && rect.height > 0,
+                    width: Math.round(rect.width * 10) / 10,
+                    height: Math.round(rect.height * 10) / 10,
+                    borderColor: cs.borderTopColor,
+                    ratio
+                  };
+                }
+                const shareBtn = document.querySelector("#upcomingEvents .event-share-btn");
+                const pauseBtn = document.querySelector("#pastEvents .carousel-pause");
+                return {
+                  share: measureBorder(shareBtn),
+                  pause: expectPause ? measureBorder(pauseBtn) : null
+                };
+              }, vp.expectPauseVisible);
+
+              assert.ok(
+                contrast.share.found && contrast.share.visible && contrast.share.ratio >= 3.0,
+                `Expected .event-share-btn border contrast >= 3.0 in ${theme} @ ${vp.name}, got ${JSON.stringify(contrast.share)}`
+              );
+              if (vp.expectPauseVisible) {
+                assert.ok(
+                  contrast.pause &&
+                    contrast.pause.found &&
+                    contrast.pause.visible &&
+                    contrast.pause.width >= 44 &&
+                    contrast.pause.height >= 44 &&
+                    contrast.pause.ratio >= 3.0,
+                  `Expected .carousel-pause border contrast >= 3.0 and >=44px target in ${theme} @ ${vp.name}, got ${JSON.stringify(contrast.pause)}`
+                );
               }
             } finally {
               await context.close();

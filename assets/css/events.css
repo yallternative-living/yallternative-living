@@ -146,7 +146,7 @@
     margin-left: 4px;
     padding: 0 12px;
     border-radius: 999px;
-    border: 1px solid var(--hide);
+    border: 1px solid var(--control-border);
     background: var(--ink-2);
     color: var(--paper);
     font-size: 0.8rem;
@@ -326,7 +326,7 @@
   height: 34px;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper-dim);
   cursor: pointer;

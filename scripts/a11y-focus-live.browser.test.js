@@ -22,6 +22,8 @@
  *  13. Zero :focus-visible ring clipping across .announcement-bar, .global-search-results-wrapper,
  *      .orders-claim-body, and .yl-cart-upsell-list at 768x1024, 1024x900, and 1280x800 in dark and
  *      light themes.
+ *  14. WCAG 2.2 SC 1.4.11 non-text contrast (>= 3.0:1) for .event-share-btn, .carousel-pause,
+ *      .pdp-layout-gc .preset-btn.active (plus >= 4.5:1 text), and .wish-btn across dark & light themes.
  */
 
 const path = require("path");
@@ -2080,6 +2082,241 @@ async function run() {
             `Compare modal (1440x900 ${theme}): final ACTION row buttons have 0px bottom/top focus clipping`,
             allActionsUnclipped,
             JSON.stringify({ actionCount, measuredActions })
+          );
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      /* 14. WCAG 2.2 SC 1.4.11 non-text contrast across events, gift card, and wishlist controls */
+      console.log(
+        "\n[14] WCAG 2.2 SC 1.4.11 control contrast (.event-share-btn, .carousel-pause, .pdp-layout-gc .preset-btn.active, .wish-btn)"
+      );
+
+      const contrastEventsFixture = {
+        upcoming: [
+          {
+            id: "a11y-upcoming-2099-05-01",
+            date: "2099-05-01",
+            dateLabel: "May 1, 2099 · Saturday, 11am–4pm",
+            name: "Nightshade Makers Market",
+            type: "Alt Market",
+            location: "Landrum, SC",
+            zip: "29356",
+            venue: "Railroad Depot",
+            address: "211 N Trade Ave",
+            note: "Small-batch apothecary goods."
+          }
+        ],
+        past: [
+          {
+            id: "a11y-past-2025-10-18",
+            date: "2025-10-18",
+            dateLabel: "October 18, 2025 · Saturday, 11am–5pm",
+            name: "Autumn Oddities Market",
+            type: "Alt Market",
+            location: "Greenville, SC",
+            zip: "29601",
+            venue: "Judson Mill",
+            address: "701 Easley Bridge Rd",
+            note: "Fall pop-up."
+          },
+          {
+            id: "a11y-past-2025-11-08",
+            date: "2025-11-08",
+            dateLabel: "November 8, 2025 · Saturday, 12pm–6pm",
+            name: "Winter Night Bazaar",
+            type: "Alt Market",
+            location: "Asheville, NC",
+            zip: "28801",
+            venue: "Foundy Street",
+            address: "37 Foundy St",
+            note: "Holiday market."
+          }
+        ]
+      };
+
+      async function measureControlContrast(targetPage, selector) {
+        return targetPage.evaluate((sel) => {
+          function parseRgba(str) {
+            if (!str) return null;
+            const m = str.match(
+              /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i
+            );
+            if (!m) return null;
+            return {
+              r: Number(m[1]),
+              g: Number(m[2]),
+              b: Number(m[3]),
+              a: m[4] === undefined ? 1 : Number(m[4])
+            };
+          }
+          function compositeOver(fg, bg) {
+            const a = fg.a;
+            return {
+              r: fg.r * a + bg.r * (1 - a),
+              g: fg.g * a + bg.g * (1 - a),
+              b: fg.b * a + bg.b * (1 - a),
+              a: 1
+            };
+          }
+          function luminance(c) {
+            const ch = [c.r, c.g, c.b].map((v) => {
+              const s = v / 255;
+              return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+          }
+          function contrastRatio(c1, c2) {
+            const l1 = luminance(c1);
+            const l2 = luminance(c2);
+            return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+          }
+          function findSurfaceBg(node) {
+            let cur = node.parentElement;
+            while (cur) {
+              const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+              if (bg && bg.a >= 0.95) return bg;
+              cur = cur.parentElement;
+            }
+            return parseRgba(getComputedStyle(document.body).backgroundColor);
+          }
+
+          const el = document.querySelector(sel);
+          if (!el) return { found: false };
+          const cs = getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          const surfaceBg = findSurfaceBg(el);
+          const borderRaw = parseRgba(cs.borderTopColor);
+          const bgRaw = parseRgba(cs.backgroundColor);
+          const elBg = bgRaw && surfaceBg ? compositeOver(bgRaw, surfaceBg) : surfaceBg;
+          const borderOverSurface =
+            borderRaw && surfaceBg ? compositeOver(borderRaw, surfaceBg) : null;
+          const borderOverSelf = borderRaw && elBg ? compositeOver(borderRaw, elBg) : null;
+          const fgRaw = parseRgba(cs.color);
+          const fg = fgRaw && elBg ? compositeOver(fgRaw, elBg) : null;
+
+          return {
+            found: true,
+            visible: cs.display !== "none" && rect.width > 0 && rect.height > 0,
+            width: Math.round(rect.width * 10) / 10,
+            height: Math.round(rect.height * 10) / 10,
+            borderColor: cs.borderTopColor,
+            backgroundColor: cs.backgroundColor,
+            color: cs.color,
+            borderContrast:
+              borderOverSurface && surfaceBg
+                ? Number(contrastRatio(borderOverSurface, surfaceBg).toFixed(2))
+                : 0,
+            borderOverSelfContrast:
+              borderOverSelf && elBg ? Number(contrastRatio(borderOverSelf, elBg).toFixed(2)) : 0,
+            fillContrast: elBg && surfaceBg ? Number(contrastRatio(elBg, surfaceBg).toFixed(2)) : 0,
+            textContrast: fg && elBg ? Number(contrastRatio(fg, elBg).toFixed(2)) : 0
+          };
+        }, selector);
+      }
+
+      // 14a. Events page: .event-share-btn & tablet .carousel-pause (768x1024 & 1440x900, dark & light)
+      for (const vp of [
+        { name: "768x1024", width: 768, height: 1024, checkPause: true },
+        { name: "1440x900", width: 1440, height: 900, checkPause: false }
+      ]) {
+        for (const theme of focusThemes) {
+          const ctx = await openThemedContext(vp.width, vp.height, theme);
+          const p = await ctx.newPage();
+          await p.route("**/*", (route) => {
+            const url = route.request().url();
+            if (url.includes("/assets/js/events-data.js")) {
+              return route.fulfill({
+                status: 200,
+                contentType: "application/javascript; charset=utf-8",
+                body: `window.YL_EVENTS = ${JSON.stringify(contrastEventsFixture)};`
+              });
+            }
+            if (url.includes("/assets/js/events-past-data.js")) {
+              return route.fulfill({
+                status: 200,
+                contentType: "application/javascript; charset=utf-8",
+                body: "window.YL_EVENTS_PAST = [];"
+              });
+            }
+            if (url === `${baseUrl}/sw.js`) return route.abort("blockedbyclient");
+            if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+            return route.abort("blockedbyclient");
+          });
+          try {
+            await p.goto(`${baseUrl}/events.html`, { waitUntil: "networkidle" });
+            await p.waitForSelector("#upcomingEvents .event-share-btn", { state: "visible" });
+            const shareM = await measureControlContrast(p, "#upcomingEvents .event-share-btn");
+            check(
+              `Events (${vp.name} ${theme}): .event-share-btn border contrast >= 3.0:1`,
+              shareM.found && shareM.visible && shareM.borderContrast >= 3.0,
+              JSON.stringify(shareM)
+            );
+            if (vp.checkPause) {
+              await p.waitForSelector("#pastEvents .carousel-pause", { state: "visible" });
+              const pauseM = await measureControlContrast(p, "#pastEvents .carousel-pause");
+              check(
+                `Events (${vp.name} ${theme}): .carousel-pause border contrast >= 3.0:1 and >= 44px target`,
+                pauseM.found &&
+                  pauseM.visible &&
+                  pauseM.width >= 44 &&
+                  pauseM.height >= 44 &&
+                  pauseM.borderContrast >= 3.0,
+                JSON.stringify(pauseM)
+              );
+            }
+          } finally {
+            await ctx.close();
+          }
+        }
+      }
+
+      // 14b. Gift card PDP: .pdp-layout-gc .preset-btn.active (1280x800, dark & light)
+      const gcPdpPath = pdpTargets.find((t) => t.path.includes("gift-card")).path;
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(1280, 800, theme);
+        const p = await ctx.newPage();
+        await enableLocalOnlyRequestInterception(p);
+        try {
+          await p.goto(`${baseUrl}${gcPdpPath}`, { waitUntil: "networkidle" });
+          await p.waitForSelector(".pdp-layout-gc .preset-btn.active", { state: "visible" });
+          const presetM = await measureControlContrast(p, ".pdp-layout-gc .preset-btn.active");
+          check(
+            `Gift card PDP (1280x800 ${theme}): .pdp-layout-gc .preset-btn.active >= 3.0:1 non-text and >= 4.5:1 text`,
+            presetM.found &&
+              presetM.visible &&
+              presetM.fillContrast >= 3.0 &&
+              presetM.borderContrast >= 3.0 &&
+              presetM.textContrast >= 4.5,
+            JSON.stringify(presetM)
+          );
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      // 14c. Wishlist heart overlay (.wish-btn) border contrast in dark mode on /, /shop.html, and PDP
+      const relatedPdpPath = pdpTargets.find((t) => !t.path.includes("gift-card")).path;
+      for (const wishTarget of [
+        { label: "/index.html", path: "/index.html" },
+        { label: "/shop.html", path: "/shop.html" },
+        { label: relatedPdpPath, path: relatedPdpPath }
+      ]) {
+        const ctx = await openThemedContext(1280, 800, "dark");
+        const p = await ctx.newPage();
+        await enableLocalOnlyRequestInterception(p);
+        try {
+          await p.goto(`${baseUrl}${wishTarget.path}`, { waitUntil: "networkidle" });
+          await p.waitForSelector(".wish-btn", { state: "visible" });
+          const wishM = await measureControlContrast(p, ".wish-btn");
+          check(
+            `Wishlist overlay (${wishTarget.label} dark): .wish-btn border contrast >= 3.0:1`,
+            wishM.found &&
+              wishM.visible &&
+              wishM.borderContrast >= 3.0 &&
+              wishM.borderOverSelfContrast >= 3.0,
+            JSON.stringify(wishM)
           );
         } finally {
           await ctx.close();
