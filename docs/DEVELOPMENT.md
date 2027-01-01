@@ -746,7 +746,7 @@ build overwrites it. To add a real, confirmed date by hand:
 3. Fill in `date` (`YYYY-MM-DD`, used for sorting and automatic rollover),
    `dateLabel` (however you want it displayed), `name`, `type`, `location`
    (plus `zip` for market-pickup tax rating), and optionally a `url`.
-4. Save and run `npm run build-data` (`node scripts/build-site-data.js && npx prettier --write sw.js`) to
+4. Save and run `npm run build-data` (`node scripts/build-site-data.js && prettier --write sw.js`) to
    regenerate `assets/js/events-data.js`, `assets/js/events-past-data.js`,
    `events.html`, and search data.
 
@@ -856,7 +856,7 @@ full Umami setup, event catalog, and UTM rules.
   `assets/js/products-data.js` — `loadCatalog()` in `scripts/build-site-data.js`
   overwrites both on every build. Drop a new photo in `assets/img/`. After
   editing canonical JSON files by hand, run `npm run build-data`
-  (`node scripts/build-site-data.js && npx prettier --write sw.js`) from the repository
+  (`node scripts/build-site-data.js && prettier --write sw.js`) from the repository
   root to compile `assets/data/products.json` and regenerate
   `products-data.js`, `products/*.html`, `shop.html`'s Product JSON-LD,
   `sitemap.xml`, and `llms.txt` all in one step (see section 10). (If you

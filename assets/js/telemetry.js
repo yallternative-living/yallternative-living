@@ -16,7 +16,7 @@
 
   var REPORT_URL = "/api/client-report";
   var TS_SEL =
-    ".contact-form, .review-form, #restock-alert-modal, #restockAlertForm, #eventsMarketAlertForm, #ordersRequestForm, .yl-cart-loyalty-vault";
+    ".contact-form, .review-form, #restock-alert-modal, #restockAlertForm, #eventsMarketAlertForm, #ordersRequestForm, .yl-cart-loyalty-vault, #quizEmailForm, #pdpQaForm";
   var TS_MOD = "turnstile-loader";
   var TS_KEY = "YL_TURNSTILE_LOADER";
   var MAX_ERROR_REPORTS = 5;
