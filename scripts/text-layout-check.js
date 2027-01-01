@@ -46,6 +46,7 @@ const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { emitWorkflowError } = require("./lib/gh-annotations.js");
+const { TOP_PAGES } = require("./lib/site-metadata.js");
 const {
   resolvePoolConcurrency,
   runWorkerPool,
@@ -83,25 +84,7 @@ function productPages() {
 }
 
 function buildPages() {
-  return [
-    "/index.html",
-    "/shop.html",
-    "/about.html",
-    "/events.html",
-    "/contact.html",
-    "/faq.html",
-    "/journal.html",
-    "/reviews.html",
-    "/policies.html",
-    "/safety.html",
-    "/terms.html",
-    "/privacy.html",
-    "/orders.html",
-    "/thank-you.html",
-    "/welcome.html",
-    "/404.html",
-    ...productPages()
-  ];
+  return [...TOP_PAGES.map((p) => `/${p}`), ...productPages()];
 }
 
 /** Runs in the page. Returns one entry per string that clips or orphans. */

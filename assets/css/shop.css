@@ -2087,6 +2087,39 @@ html[data-yl-lang="es"] {
   }
 }
 
+.allergen-clear-saved {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
+  background: transparent;
+  color: var(--paper-dim);
+  font-family: inherit;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.allergen-clear-saved:hover,
+.allergen-clear-saved:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+.allergen-clear-saved:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .allergen-clear-saved {
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
 
 
 

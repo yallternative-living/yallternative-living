@@ -1196,7 +1196,7 @@
         }
       }
 
-      // 4. Star Rating (Safe number parsing & bounds clamping)
+      // 4. Star Rating & Scent Intensity Badge (Safe number parsing & bounds clamping)
       var ratingEl = null;
       if (data.rating && typeof data.rating === "object") {
         var ratingVal = Number(data.rating.value);
@@ -1216,6 +1216,17 @@
           );
         }
       }
+      var intensity =
+        safeString(data.scentProfile && data.scentProfile.intensity) || safeString(data.intensity);
+      var intensityBadgeEl = intensity
+        ? h(
+            "span",
+            { className: "card-intensity-badge", "data-intensity": intensity },
+            "Scent: " + intensity
+          )
+        : null;
+      var ratingRowEl =
+        ratingEl || intensityBadgeEl ? hDiv("card-rating-row", ratingEl, intensityBadgeEl) : null;
 
       // 5. Draft Banner
       var isDraft = data.draft === true;
@@ -1564,7 +1575,7 @@
                   nameText
                 )
               ),
-              ratingEl,
+              ratingRowEl,
               hP("card-blurb", blurbText),
               tagPills,
               concernChipsEl,
@@ -3730,6 +3741,16 @@
                       ? Math.max(0, Math.round(rawHelpful))
                       : 0;
                     var isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
+                    var skinType = safeString(r.skinType);
+                    var scentFeel = safeString(r.scentFeel);
+                    var attrBadgesEl =
+                      skinType || scentFeel
+                        ? hDiv(
+                            "review-card-attrs",
+                            skinType ? hSpan("review-attr-badge", "Skin: " + skinType) : null,
+                            scentFeel ? hSpan("review-attr-badge", "Scent: " + scentFeel) : null
+                          )
+                        : null;
 
                     return h(
                       "article",
@@ -3741,6 +3762,7 @@
                         isVerified ? hSpan("cms-journal-tag", "Verified Buyer") : null,
                         r.featured ? hSpan("cms-badge-sale-chip", "Featured") : null
                       ),
+                      attrBadgesEl,
                       hP("cms-review-quote", "“" + text + "”"),
                       Array.isArray(r.photos) && r.photos.length > 0
                         ? hDiv(
@@ -4033,6 +4055,24 @@
     );
   }
 
+  function renderWelcomeDismissIcon() {
+    return h(
+      "svg",
+      {
+        className: "yl-icon",
+        width: "14",
+        height: "14",
+        viewBox: "0 0 14 14",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: "2",
+        strokeLinecap: "round",
+        "aria-hidden": "true"
+      },
+      h("path", { d: "M2 2l10 10M12 2L2 12" })
+    );
+  }
+
   function normalizeAnnouncementAccent(raw) {
     if (typeof raw !== "string") return "default";
     var val = raw.trim().toLowerCase();
@@ -4050,9 +4090,22 @@
   function renderContentSiteSection(site, getAsset) {
     var announcement = safeObj(site.announcement);
     var seasonal = safeObj(site.seasonalNotice);
+    var welcomeOffer = safeObj(site.welcomeOffer);
     var ritual = safeObj(site.ritualDefaults);
     var social = safeObj(site.social);
     var automations = safeObj(site.automations);
+    var welcomeOfferEnabled = welcomeOffer.enabled === true;
+    var welcomeAnnouncementLabel = "";
+    if (welcomeOfferEnabled) {
+      welcomeAnnouncementLabel =
+        typeof welcomeOffer.announcementLabel === "string"
+          ? welcomeOffer.announcementLabel.trim()
+          : "Get 10% Off";
+    }
+    var welcomePillLabel =
+      typeof welcomeOffer.pillLabel === "string" && welcomeOffer.pillLabel.trim()
+        ? welcomeOffer.pillLabel.trim()
+        : "Get 10% Off";
     var socialLabels = Object.keys(social)
       .filter(function (k) {
         return typeof social[k] === "string" && social[k].trim();
@@ -4122,6 +4175,16 @@
                   { className: "cms-banner-link", "data-banner-link": announcementLink },
                   "→ " + announcementLink
                 )
+              : null,
+            welcomeAnnouncementLabel
+              ? hSpan(
+                  {
+                    className: "announcement-welcome-btn",
+                    "data-welcome-trigger": "announcement",
+                    "aria-disabled": "true"
+                  },
+                  welcomeAnnouncementLabel
+                )
               : null
           )
         : null,
@@ -4175,7 +4238,37 @@
             hP("cms-mini-card-copy", safeString(site.newsletterSubtext, "")),
             safeString(site.welcomeCode)
               ? hSpan("cms-journal-tag", "Welcome Code: " + safeString(site.welcomeCode))
-              : null
+              : null,
+            welcomeOfferEnabled
+              ? hDiv(
+                  { className: "cms-welcome-pill-preview", "data-welcome-offer-state": "active" },
+                  hDiv(
+                    {
+                      className: "yl-welcome-pill",
+                      role: "region",
+                      "aria-label": "First-order discount offer preview"
+                    },
+                    hSpan(
+                      {
+                        className: "yl-welcome-pill-trigger",
+                        "data-welcome-trigger": "pill",
+                        "aria-disabled": "true"
+                      },
+                      welcomePillLabel
+                    ),
+                    hSpan(
+                      {
+                        className: "yl-welcome-pill-dismiss",
+                        "aria-hidden": "true"
+                      },
+                      renderWelcomeDismissIcon()
+                    )
+                  )
+                )
+              : hP(
+                  { className: "cms-muted-note", "data-welcome-offer-state": "hidden" },
+                  "Welcome offer triggers are currently hidden (footer signup form stays active)."
+                )
           ),
           hDiv(
             "cms-mini-card",
@@ -5697,6 +5790,7 @@
   // =========================================================================
 
   var WholesalePreview = createPreviewClass({
+    subscribeCatalog: true,
     render: function () {
       var data = resolveEntryData(this.props);
       var tiers = Array.isArray(data.marginTiers) ? data.marginTiers : [];
@@ -5783,23 +5877,41 @@
             },
             validFeatured.length
               ? hDiv(
-                  "cms-kv-list",
+                  "cms-wholesale-sku-grid",
                   validFeatured.map(function (f, idx) {
                     var prodId = safeString(f.id, "");
                     var prod = resolveProductById(prodId);
                     var prodName =
                       prod && safeString(prod.name, "") ? safeString(prod.name, "") : prodId;
-                    var msrp =
+                    var imgSrc = resolveAssetUrl(
+                      this.props && this.props.getAsset,
+                      prod && prod.image
+                    );
+                    var msrpText =
                       prod && typeof prod.price === "number" && isFinite(prod.price)
-                        ? " · MSRP $" + prod.price
+                        ? "MSRP $" + prod.price
                         : "";
                     var casePack = safeString(f.casePack, "6-pack");
-                    return hDiv(
-                      { className: "cms-kv-row", key: "featured-" + idx },
-                      hSpan("cms-kv-label", prodName),
-                      hSpan("cms-kv-value", casePack + msrp)
+                    return h(
+                      "article",
+                      { className: "cms-wholesale-sku-card", key: "featured-" + idx },
+                      hDiv(
+                        "cms-wholesale-sku-media",
+                        h("img", {
+                          className: "cms-wholesale-sku-img",
+                          src: imgSrc,
+                          alt: prodName,
+                          loading: "lazy"
+                        })
+                      ),
+                      h("h4", { className: "cms-wholesale-sku-title" }, prodName),
+                      hDiv(
+                        "cms-wholesale-sku-meta",
+                        msrpText ? hSpan(null, msrpText) : null,
+                        hSpan(null, casePack)
+                      )
                     );
-                  })
+                  }, this)
                 )
               : hP("cms-muted-note", "No featured wholesale SKUs selected yet.")
           ),

@@ -1859,7 +1859,7 @@ section {
 }
 
 /* Card price-block stock line, bundle pickers, card ingredients, and inline allergen glossary rules
-   live in assets/css/card-gallery.css (and assets/css/pdp.css for PDP routes). */
+   live in assets/css/card-gallery.css (and assets/css/pdp.css / assets/css/shop.css for PDP/shop routes). */
 
 /* contact.html's 3 contact cards sit directly under the page h1 with no
    h2 in between, so their headings were promoted h3->h2 to close that

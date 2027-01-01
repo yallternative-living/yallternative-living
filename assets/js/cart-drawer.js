@@ -253,13 +253,18 @@
             btn.getAttribute("data-variant") || "",
             action === "move-saved"
           );
-        } else if (action === "close") closeDrawer();
+        } else if (action === "move-all-saved") actSaved("", "", "all");
+        else if (action === "close") closeDrawer();
       });
 
       drawer.addEventListener("change", (e) => {
         var closestAct = (a) => e.target?.closest?.('[data-cart-action="' + a + '"]');
         var el = closestAct("variant");
         if (el) return ctx.changeVariant(el.getAttribute("data-key"), el.value);
+        if ((el = closestAct("saved-variant")))
+          return actSaved(el.getAttribute("data-id") || "", el.getAttribute("data-variant") || "", {
+            v: el.value
+          });
         if ((el = closestAct("composite-variant")))
           return ctx.changeCompositeVariant(
             el.getAttribute("data-key"),
@@ -2462,6 +2467,7 @@
       pickUpsellOpt,
       upsellPrice,
       optToggle,
+      fallbackOpts,
       lineKey,
       lineControl,
       focusQuietly

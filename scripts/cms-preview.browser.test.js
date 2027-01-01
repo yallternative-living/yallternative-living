@@ -925,7 +925,19 @@ async function run() {
         return out;
       };
 
-      // Load admin/preview.css into a temporary style tag so computed accent colors are verified
+      // Load assets/css/styles.css + admin/preview.css (matching CMS preview iframe registration)
+      // so computed accent colors, welcome offer trigger contrast, and non-fixed pill overrides are verified.
+      // Use a <link> for styles.css so relative ../fonts/ URLs resolve under /assets/fonts/.
+      const storefrontStyleEl = document.createElement("link");
+      storefrontStyleEl.id = "test-storefront-css";
+      storefrontStyleEl.rel = "stylesheet";
+      storefrontStyleEl.href = "/assets/css/styles.css";
+      await new Promise((resolve, reject) => {
+        storefrontStyleEl.addEventListener("load", resolve, { once: true });
+        storefrontStyleEl.addEventListener("error", reject, { once: true });
+        document.head.appendChild(storefrontStyleEl);
+      });
+
       const cssText = await fetch("/admin/preview.css").then((r) => r.text());
       const styleEl = document.createElement("style");
       styleEl.id = "test-preview-css";
@@ -986,6 +998,97 @@ async function run() {
         }
       }
 
+      // Welcome offer triggers: dark & light computed styles + non-fixed inline pill override
+      const welcomeInst = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Free shipping over $40",
+                accent: "default"
+              },
+              welcomeOffer: {
+                enabled: true,
+                announcementLabel: "Claim 10% Off",
+                pillLabel: "Save 10%"
+              }
+            }
+          }
+        }
+      });
+      const welcomeResults = {};
+      for (const theme of ["dark", "light"]) {
+        welcomeInst.state = Object.assign({}, welcomeInst.state, { previewTheme: theme });
+        const tree = welcomeInst.render();
+        const banner = findByClass(tree, "cms-banner-announcement")[0];
+        const bannerBtn = banner ? findByClass(banner, "announcement-welcome-btn")[0] : null;
+        const pill = findByClass(tree, "yl-welcome-pill")[0];
+        const pillTrigger = pill ? findByClass(pill, "yl-welcome-pill-trigger")[0] : null;
+        const pillDismiss = pill ? findByClass(pill, "yl-welcome-pill-dismiss")[0] : null;
+
+        host.innerHTML = "";
+        const wrap = document.createElement("div");
+        wrap.className = "cms-preview-wrapper";
+        wrap.setAttribute("data-preview-theme", theme);
+
+        const barEl = document.createElement("div");
+        barEl.className = "cms-banner-bar cms-banner-announcement";
+        const btnEl = document.createElement("span");
+        btnEl.className = "announcement-welcome-btn";
+        btnEl.textContent = "Claim 10% Off";
+        barEl.appendChild(btnEl);
+        wrap.appendChild(barEl);
+
+        const pillWrap = document.createElement("div");
+        pillWrap.className = "cms-welcome-pill-preview";
+        const pillEl = document.createElement("div");
+        pillEl.className = "yl-welcome-pill";
+        const trigEl = document.createElement("span");
+        trigEl.className = "yl-welcome-pill-trigger";
+        trigEl.textContent = "Save 10%";
+        const dismissEl = document.createElement("span");
+        dismissEl.className = "yl-welcome-pill-dismiss";
+        dismissEl.textContent = "×";
+        pillEl.appendChild(trigEl);
+        pillEl.appendChild(dismissEl);
+        pillWrap.appendChild(pillEl);
+        wrap.appendChild(pillWrap);
+        host.appendChild(wrap);
+
+        const btnCs = window.getComputedStyle(btnEl);
+        const pillCs = window.getComputedStyle(pillEl);
+        const trigCs = window.getComputedStyle(trigEl);
+        const dismissCs = window.getComputedStyle(dismissEl);
+
+        welcomeResults[theme] = {
+          vdomOk: Boolean(bannerBtn && pill && pillTrigger && pillDismiss),
+          btnBg: btnCs.backgroundColor,
+          btnColor: btnCs.color,
+          pillPosition: pillCs.position,
+          pillDisplay: pillCs.display,
+          pillBg: pillCs.backgroundColor,
+          pillBorder: pillCs.borderColor,
+          triggerColor: trigCs.color,
+          dismissColor: dismissCs.color
+        };
+      }
+
+      const disabledWelcomeTree = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Banner only" },
+              welcomeOffer: { enabled: false, announcementLabel: "Off", pillLabel: "Off" }
+            }
+          }
+        }
+      }).render();
+      const welcomeDisabledOk =
+        findByClass(disabledWelcomeTree, "announcement-welcome-btn").length === 0 &&
+        findByClass(disabledWelcomeTree, "yl-welcome-pill").length === 0 &&
+        findByProp(disabledWelcomeTree, "data-welcome-offer-state", "hidden").length === 1;
+
       // Unsafe links + inactive seasonal placement + brand & story images (blank story copy)
       const fullInst = new ContentPreview({
         entry: {
@@ -1045,11 +1148,14 @@ async function run() {
         (n) => n.props["data-seasonal-placement"]
       );
 
+      storefrontStyleEl.remove();
       styleEl.remove();
       host.remove();
 
       return {
         accentResults,
+        welcomeResults,
+        welcomeDisabledOk,
         unsafeLinkCount,
         inactiveCount: inactivePills.length,
         activePlacements,
@@ -1089,6 +1195,32 @@ async function run() {
         `ContentPreview banner accents must render distinct background colors: ${JSON.stringify(contentParityCheck.accentResults)}`
       );
     }
+    const wDark = contentParityCheck.welcomeResults.dark;
+    const wLight = contentParityCheck.welcomeResults.light;
+    if (
+      !wDark.vdomOk ||
+      !wLight.vdomOk ||
+      !contentParityCheck.welcomeDisabledOk ||
+      wDark.pillPosition === "fixed" ||
+      wLight.pillPosition === "fixed" ||
+      wDark.pillDisplay !== "inline-flex" ||
+      wLight.pillDisplay !== "inline-flex" ||
+      wDark.btnBg === wLight.btnBg ||
+      wDark.btnColor === wLight.btnColor ||
+      wDark.pillBg === wLight.pillBg ||
+      wDark.triggerColor === wLight.triggerColor ||
+      wDark.dismissColor === wLight.dismissColor
+    ) {
+      throw new Error(
+        `ContentPreview welcomeOffer dark/light or inline positioning check failed: ${JSON.stringify(
+          {
+            dark: wDark,
+            light: wLight,
+            welcomeDisabledOk: contentParityCheck.welcomeDisabledOk
+          }
+        )}`
+      );
+    }
     if (
       contentParityCheck.unsafeLinkCount !== 0 ||
       contentParityCheck.inactiveCount !== 1 ||
@@ -1102,7 +1234,7 @@ async function run() {
       );
     }
     console.log(
-      "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), links, seasonal placement badges, and mobile/OG/story images"
+      "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), welcome offer triggers, links, seasonal placement badges, and mobile/OG/story images"
     );
 
     // 1b-2. QuizPreview allergen filter parity (Step 4 multi-select, badges, checkboxes, exclusive badge, option icons, dark & light themes)
@@ -1242,6 +1374,233 @@ async function run() {
     }
     console.log(
       "  ✓ QuizPreview renders Step 4 allergen filter parity (badges, inert checkboxes, exclusive badge, option icons, zero Weight pills) in Dark and Light themes"
+    );
+
+    // 1b2. WholesalePreview async catalog sync, product photos, and dark/light CSS layout & contrast tokens
+    const wholesalePreviewCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const WholesalePreview = previews.wholesale;
+
+      const vdomToDom = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") {
+          return document.createTextNode("");
+        }
+        if (typeof node === "string" || typeof node === "number") {
+          return document.createTextNode(String(node));
+        }
+        if (Array.isArray(node)) {
+          const frag = document.createDocumentFragment();
+          node.forEach((child) => frag.appendChild(vdomToDom(child)));
+          return frag;
+        }
+        if (typeof node !== "object" || !node.type) {
+          return document.createTextNode("");
+        }
+        const isSvg = node.type === "svg" || node.type === "circle" || node.type === "path";
+        const el = isSvg
+          ? document.createElementNS("http://www.w3.org/2000/svg", node.type)
+          : document.createElement(node.type);
+        const props = node.props || {};
+        for (const [k, v] of Object.entries(props)) {
+          if (
+            k === "children" ||
+            k === "key" ||
+            typeof v === "function" ||
+            v === undefined ||
+            v === null
+          ) {
+            continue;
+          }
+          if (k === "className") {
+            el.setAttribute("class", String(v));
+          } else if (k === "style" && typeof v === "object") {
+            Object.assign(el.style, v);
+          } else {
+            el.setAttribute(k, String(v));
+          }
+        }
+        const children = props.children !== undefined ? props.children : node.children;
+        if (children !== undefined && children !== null) {
+          const list = Array.isArray(children) ? children : [children];
+          list.forEach((child) => el.appendChild(vdomToDom(child)));
+        }
+        return el;
+      };
+
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-wholesale-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      host.id = "test-wholesale-preview-host";
+      host.style.width = "640px";
+      document.body.appendChild(host);
+
+      const sampleData = {
+        eyebrow: "Stockist Partnership",
+        heroTitle: "Stock Y'allternative Living in Your Shop",
+        heroIntro: "Handmade small-batch botanical salves and mineral soaks.",
+        termsTitle: "Wholesale Program Terms",
+        openingMinimum: "$200",
+        reorderMinimum: "$100",
+        wholesaleMargin: "50% off MSRP",
+        marginTiers: [{ tier: "$200–$400", margin: "50% off MSRP" }],
+        leadTime: "5 to 7 business days",
+        testerPolicy: "1 free tester per 6-unit case",
+        shippingTerms: "Ships from Landrum, SC.",
+        responseTime: "Replies within two business days.",
+        wholesaleEmail: "wholesale@yallternativeliving.com",
+        bestsellersEyebrow: "Shelf Staples",
+        bestsellersTitle: "Wholesale-Ready Bestsellers",
+        featuredProducts: [
+          { id: "frankincense-salve", casePack: "6-pack" },
+          { id: "backroad-soak", casePack: "12-pack" },
+          { id: "unknown-sku", casePack: "6-pack" }
+        ],
+        formEyebrow: "New Account Inquiry",
+        formTitle: "Apply for a Stockist Account",
+        formIntro: "Share a few details about your shop.",
+        supportEyebrow: "Apothecary Desk",
+        supportTitle: "Direct Wholesale Support",
+        supportIntro: "Handled in-house in Landrum, SC."
+      };
+
+      previews.setCatalogData({ products: [] });
+      const inst = new WholesalePreview({ entry: { data: sampleData } });
+      let setStateCalls = 0;
+      const origSetState = inst.setState.bind(inst);
+      inst.setState = function (patch) {
+        setStateCalls++;
+        return origSetState(patch);
+      };
+      if (typeof inst.componentDidMount === "function") inst.componentDidMount();
+
+      previews.setCatalogData({
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Y'all Heal Now Salve",
+            price: 20,
+            image: "assets/img/frankincense-salve.jpg"
+          },
+          {
+            id: "backroad-soak",
+            name: "Backroad Recovery Soak",
+            price: 10,
+            image: "assets/img/backroad-soak.jpg"
+          }
+        ]
+      });
+
+      const themeResults = {};
+      for (const theme of ["dark", "light"]) {
+        inst.state = Object.assign({}, inst.state, { previewTheme: theme });
+        const tree = inst.render();
+        host.innerHTML = "";
+        host.appendChild(vdomToDom(tree));
+
+        const copyEl = host.querySelector(".cms-section-copy");
+        const subEl = host.querySelector(".cms-sub-heading");
+        const kvListEl = host.querySelector(".cms-kv-list");
+        const kvRowEl = host.querySelector(".cms-kv-row");
+        const kvLabelEl = host.querySelector(".cms-kv-label");
+        const kvValueEl = host.querySelector(".cms-kv-value");
+        const tiersEl = host.querySelector(".cms-wholesale-tiers");
+        const skuGridEl = host.querySelector(".cms-wholesale-sku-grid");
+        const skuCards = Array.from(host.querySelectorAll(".cms-wholesale-sku-card"));
+        const skuMediaEl = host.querySelector(".cms-wholesale-sku-media");
+        const skuImgs = Array.from(host.querySelectorAll(".cms-wholesale-sku-img"));
+
+        const copyStyle = window.getComputedStyle(copyEl);
+        const subStyle = window.getComputedStyle(subEl);
+        const kvListStyle = window.getComputedStyle(kvListEl);
+        const kvRowStyle = window.getComputedStyle(kvRowEl);
+        const kvLabelStyle = window.getComputedStyle(kvLabelEl);
+        const kvValueStyle = window.getComputedStyle(kvValueEl);
+        const tiersStyle = window.getComputedStyle(tiersEl);
+        const skuGridStyle = window.getComputedStyle(skuGridEl);
+        const skuCardStyle = window.getComputedStyle(skuCards[0]);
+        const mediaRect = skuMediaEl.getBoundingClientRect();
+
+        themeResults[theme] = {
+          copyColor: copyStyle.color,
+          subColor: subStyle.color,
+          kvListDisplay: kvListStyle.display,
+          kvListDirection: kvListStyle.flexDirection,
+          kvRowDisplay: kvRowStyle.display,
+          kvRowBorderBottomWidth: parseFloat(kvRowStyle.borderBottomWidth),
+          kvLabelColor: kvLabelStyle.color,
+          kvValueColor: kvValueStyle.color,
+          tiersBorderTopWidth: parseFloat(tiersStyle.borderTopWidth),
+          tiersMarginTop: parseFloat(tiersStyle.marginTop),
+          skuGridDisplay: skuGridStyle.display,
+          skuCardCount: skuCards.length,
+          skuCardDisplay: skuCardStyle.display,
+          skuCardBg: skuCardStyle.backgroundColor,
+          skuCardBorderWidth: parseFloat(skuCardStyle.borderTopWidth),
+          mediaWidth: Math.round(mediaRect.width),
+          mediaHeight: Math.round(mediaRect.height),
+          imgSrcs: skuImgs.map((img) => img.getAttribute("src")),
+          imgAlts: skuImgs.map((img) => img.getAttribute("alt")),
+          text: host.textContent || "",
+          overflow: host.scrollWidth > host.clientWidth
+        };
+      }
+
+      if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
+      styleEl.remove();
+      host.remove();
+      return { setStateCalls, themes: themeResults };
+    });
+
+    if (wholesalePreviewCheck.setStateCalls < 1) {
+      throw new Error(
+        `WholesalePreview must trigger setState on async setCatalogData, got ${wholesalePreviewCheck.setStateCalls}`
+      );
+    }
+    for (const theme of ["dark", "light"]) {
+      const r = wholesalePreviewCheck.themes[theme];
+      const expectedPaperDim = theme === "dark" ? "rgb(223, 212, 194)" : "rgb(74, 62, 49)";
+      const expectedPaper = theme === "dark" ? "rgb(243, 234, 217)" : "rgb(34, 26, 20)";
+      const expectedInk2 = theme === "dark" ? "rgb(30, 24, 21)" : "rgb(241, 233, 216)";
+      if (
+        r.copyColor !== expectedPaperDim ||
+        r.kvLabelColor !== expectedPaperDim ||
+        r.kvValueColor !== expectedPaper ||
+        r.subColor !== expectedPaper ||
+        r.skuCardBg !== expectedInk2 ||
+        r.kvListDisplay !== "flex" ||
+        r.kvListDirection !== "column" ||
+        r.kvRowDisplay !== "flex" ||
+        r.kvRowBorderBottomWidth < 1 ||
+        r.tiersBorderTopWidth < 1 ||
+        r.tiersMarginTop < 8 ||
+        r.skuGridDisplay !== "grid" ||
+        r.skuCardCount !== 3 ||
+        r.skuCardDisplay !== "flex" ||
+        r.skuCardBorderWidth < 1 ||
+        r.mediaWidth <= 0 ||
+        Math.abs(r.mediaWidth - r.mediaHeight) > 2 ||
+        r.overflow ||
+        r.imgSrcs[0] !== "/assets/img/frankincense-salve.jpg" ||
+        r.imgAlts[0] !== "Y'all Heal Now Salve" ||
+        r.imgSrcs[1] !== "/assets/img/backroad-soak.jpg" ||
+        r.imgAlts[1] !== "Backroad Recovery Soak" ||
+        r.imgSrcs[2] !== "/assets/img/placeholder-coming-soon-1200.png" ||
+        r.imgAlts[2] !== "unknown-sku" ||
+        r.text.includes("frankincense-salve") ||
+        !r.text.includes("Y'all Heal Now Salve") ||
+        !r.text.includes("MSRP $20")
+      ) {
+        throw new Error(
+          `WholesalePreview DOM/CSS/image check (${theme}) failed: ${JSON.stringify(r)}`
+        );
+      }
+    }
+    console.log(
+      "  ✓ WholesalePreview async catalog sync, featured SKU product photos, and Dark/Light preview.css layout & contrast tokens verified"
     );
 
     // 1c. ContentPreview storefront experience cards (loyalty, dispatch, promo, emails),
@@ -3947,6 +4306,273 @@ async function run() {
     }
     console.log(
       "  ✓ Admin & Fulfillment workspace Light/Dark :focus-visible contrast (>=3:1 Light, #d69b5c Dark, dark-banner exceptions) & :hover outline separation verified"
+    );
+
+    // 8f. ReviewsPreview (.review-card-attrs / .review-attr-badge) & ProductPreview
+    // (.card-rating-row / .card-intensity-badge) dark/light visual parity & zero overflow
+    await page.setViewport({ width: 1280, height: 800 });
+    const attrBadgeParity = await page.evaluate(async () => {
+      const loadStylesheet = (id, href) =>
+        new Promise((resolve, reject) => {
+          const existing = document.getElementById(id);
+          if (existing) {
+            resolve();
+            return;
+          }
+          const link = document.createElement("link");
+          link.id = id;
+          link.rel = "stylesheet";
+          link.href = href;
+          link.addEventListener("load", () => resolve(), { once: true });
+          link.addEventListener("error", () => reject(new Error(`Failed to load ${href}`)), {
+            once: true
+          });
+          document.head.appendChild(link);
+        });
+      await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
+
+      const host = document.createElement("div");
+      host.id = "test-attr-badge-parity-host";
+      host.style.cssText =
+        "position:fixed;inset:0;z-index:999999;overflow:auto;background:#17130f;padding:16px;";
+      document.body.appendChild(host);
+
+      const vnodeToDom = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return null;
+        if (typeof node === "string" || typeof node === "number") {
+          return document.createTextNode(String(node));
+        }
+        if (Array.isArray(node)) {
+          const frag = document.createDocumentFragment();
+          node.forEach((child) => {
+            const el = vnodeToDom(child);
+            if (el) frag.appendChild(el);
+          });
+          return frag;
+        }
+        if (typeof node !== "object" || typeof node.type !== "string") return null;
+        const el = document.createElement(node.type);
+        const props = node.props || {};
+        Object.keys(props).forEach((k) => {
+          if (k === "children" || k === "key" || typeof props[k] === "function") return;
+          const v = props[k];
+          if (v === undefined || v === null || v === false) return;
+          if (k === "className") {
+            el.setAttribute("class", String(v));
+          } else if (k === "tabIndex") {
+            el.setAttribute("tabindex", String(v));
+          } else if (k === "htmlFor") {
+            el.setAttribute("for", String(v));
+          } else if (v === true) {
+            el.setAttribute(k, "");
+          } else {
+            el.setAttribute(k, String(v));
+          }
+        });
+        const children = props.children !== undefined ? props.children : node.children;
+        const childDom = vnodeToDom(children);
+        if (childDom) el.appendChild(childDom);
+        return el;
+      };
+
+      const previews = window.YL_CMS_PREVIEWS;
+      const reviewsDom = vnodeToDom(
+        new previews.reviews({
+          entry: {
+            data: {
+              reviews: [
+                {
+                  name: "Rowan M.",
+                  rating: 5,
+                  date: "2026-04-12",
+                  text: "Absorbs fast and smells gently earthy.",
+                  skinType: "Dry & Sensitive",
+                  scentFeel: "Earthy & Subtle",
+                  verifiedBuyer: true
+                },
+                {
+                  name: "Casey T.",
+                  rating: 5,
+                  date: "2026-04-08",
+                  text: "No attribute pills on this one."
+                }
+              ]
+            }
+          }
+        }).render()
+      );
+      const productRatedDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "cedar-salve",
+              name: "Cedar & Sage Tallow Balm",
+              category: "salves",
+              price: 34,
+              blurb: "Small-batch tallow salve.",
+              rating: { value: 4.9, count: 14 },
+              scentProfile: { intensity: "Medium" }
+            }
+          }
+        }).render()
+      );
+      const productUnscentedDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "unscented-salve",
+              name: "Pure Unscented Balm",
+              category: "salves",
+              price: 22,
+              blurb: "Gentle unscented salve.",
+              scentProfile: { intensity: "Unscented" }
+            }
+          }
+        }).render()
+      );
+
+      host.appendChild(reviewsDom);
+      host.appendChild(productRatedDom);
+      host.appendChild(productUnscentedDom);
+
+      const measure = () => {
+        const reviewCards = Array.from(reviewsDom.querySelectorAll(".cms-review-card"));
+        const attrsWrap = reviewCards[0].querySelector(".review-card-attrs");
+        const attrBadges = Array.from(reviewCards[0].querySelectorAll(".review-attr-badge"));
+        const emptyCardAttrs = reviewCards[1].querySelector(".review-card-attrs");
+        const attrsCs = window.getComputedStyle(attrsWrap);
+        const badge0Cs = window.getComputedStyle(attrBadges[0]);
+        const reviewCardRect = reviewCards[0].getBoundingClientRect();
+
+        const ratedCard = productRatedDom.querySelector(".card");
+        const ratedRow = ratedCard.querySelector(".card-rating-row");
+        const ratedBadge = ratedRow.querySelector(".card-intensity-badge");
+        const ratedRowCs = window.getComputedStyle(ratedRow);
+        const ratedBadgeCs = window.getComputedStyle(ratedBadge);
+        const ratedCardRect = ratedCard.getBoundingClientRect();
+
+        const unscentedCard = productUnscentedDom.querySelector(".card");
+        const unscentedRow = unscentedCard.querySelector(".card-rating-row");
+        const unscentedBadge = unscentedRow.querySelector(".card-intensity-badge");
+
+        return {
+          reviewAttrsDisplay: attrsCs.display,
+          reviewAttrsWrap: attrsCs.flexWrap,
+          reviewBadgeTexts: attrBadges.map((el) => el.textContent.trim()),
+          reviewBadgeBg: badge0Cs.backgroundColor,
+          reviewBadgeColor: badge0Cs.color,
+          reviewBadgeBorderRadius: badge0Cs.borderRadius,
+          reviewBadgeOverflow: attrBadges.some(
+            (el) => el.getBoundingClientRect().right > reviewCardRect.right + 1
+          ),
+          emptyCardHasAttrs: Boolean(emptyCardAttrs),
+          ratedRowDisplay: ratedRowCs.display,
+          ratedRowHasRating: Boolean(ratedRow.querySelector(".card-rating")),
+          ratedBadgeText: ratedBadge.textContent.trim(),
+          ratedBadgeAttr: ratedBadge.getAttribute("data-intensity"),
+          ratedBadgeColor: ratedBadgeCs.color,
+          ratedBadgeBg: ratedBadgeCs.backgroundColor,
+          ratedBadgeBorderRadius: ratedBadgeCs.borderRadius,
+          ratedBadgeOverflow: ratedBadge.getBoundingClientRect().right > ratedCardRect.right + 1,
+          unscentedHasRow: Boolean(unscentedRow),
+          unscentedHasRating: Boolean(unscentedRow.querySelector(".card-rating")),
+          unscentedBadgeText: unscentedBadge.textContent.trim(),
+          unscentedBadgeAttr: unscentedBadge.getAttribute("data-intensity")
+        };
+      };
+
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const dark = measure();
+      [reviewsDom, productRatedDom, productUnscentedDom].forEach((dom) =>
+        dom.setAttribute("data-preview-theme", "light")
+      );
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const light = measure();
+
+      return { dark, light };
+    });
+
+    try {
+      for (const theme of ["dark", "light"]) {
+        const m = attrBadgeParity[theme];
+        if (
+          m.reviewAttrsDisplay !== "flex" ||
+          m.reviewAttrsWrap !== "wrap" ||
+          m.reviewBadgeTexts.length !== 2 ||
+          m.reviewBadgeTexts[0] !== "Skin: Dry & Sensitive" ||
+          m.reviewBadgeTexts[1] !== "Scent: Earthy & Subtle" ||
+          m.reviewBadgeBorderRadius !== "999px" ||
+          m.reviewBadgeOverflow ||
+          m.emptyCardHasAttrs ||
+          m.ratedRowDisplay !== "flex" ||
+          !m.ratedRowHasRating ||
+          m.ratedBadgeText !== "Scent: Medium" ||
+          m.ratedBadgeAttr !== "Medium" ||
+          m.ratedBadgeBorderRadius !== "999px" ||
+          m.ratedBadgeOverflow ||
+          !m.unscentedHasRow ||
+          m.unscentedHasRating ||
+          m.unscentedBadgeText !== "Scent: Unscented" ||
+          m.unscentedBadgeAttr !== "Unscented"
+        ) {
+          throw new Error(
+            `CMS preview attribute badge parity check failed (${theme}): ${JSON.stringify(m)}`
+          );
+        }
+      }
+      if (
+        attrBadgeParity.dark.reviewBadgeBg === attrBadgeParity.light.reviewBadgeBg ||
+        attrBadgeParity.dark.reviewBadgeColor === attrBadgeParity.light.reviewBadgeColor ||
+        attrBadgeParity.dark.ratedBadgeColor === attrBadgeParity.light.ratedBadgeColor
+      ) {
+        throw new Error(
+          `CMS preview attribute badges should adapt colors between dark and light themes: ${JSON.stringify(attrBadgeParity)}`
+        );
+      }
+
+      await page.setViewport({ width: 375, height: 812 });
+      const mobileOverflow = await page.evaluate(async () => {
+        await new Promise((r) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(r))
+        );
+        const host = document.getElementById("test-attr-badge-parity-host");
+        const reviewCard = host.querySelector(".cms-review-card");
+        const reviewRect = reviewCard.getBoundingClientRect();
+        const attrOverflow = Array.from(reviewCard.querySelectorAll(".review-attr-badge")).some(
+          (el) => el.getBoundingClientRect().right > reviewRect.right + 1
+        );
+        const productCards = Array.from(host.querySelectorAll(".cms-preview-card-wrap .card"));
+        const intensityOverflow = productCards.some((card) => {
+          const badge = card.querySelector(".card-intensity-badge");
+          return (
+            badge && badge.getBoundingClientRect().right > card.getBoundingClientRect().right + 1
+          );
+        });
+        return {
+          hostOverflow: host.scrollWidth > host.clientWidth + 1,
+          attrOverflow,
+          intensityOverflow
+        };
+      });
+      if (
+        mobileOverflow.hostOverflow ||
+        mobileOverflow.attrOverflow ||
+        mobileOverflow.intensityOverflow
+      ) {
+        throw new Error(
+          `CMS preview attribute badges overflowed on 375px mobile viewport: ${JSON.stringify(mobileOverflow)}`
+        );
+      }
+    } finally {
+      await page.evaluate(() => {
+        const host = document.getElementById("test-attr-badge-parity-host");
+        if (host) host.remove();
+      });
+      await page.setViewport({ width: 1280, height: 800 });
+    }
+    console.log(
+      "  ✓ ReviewsPreview attribute badges & ProductPreview intensity badges verified across dark/light themes and mobile viewport"
     );
 
     // 9. Zero unexpected console errors

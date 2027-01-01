@@ -1597,6 +1597,7 @@
         dispatch.innerHTML = getDispatchBadgeHTML(pdpProduct);
       }
       initPdpBundleCards();
+      root.YL_ALLERGEN_PROFILE?.initPdp?.(document);
     }
 
     function initPdpLiveStock() {
