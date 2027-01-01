@@ -88,7 +88,12 @@ import {
   mergeShipmentBySession,
   shortOrderRef
 } from "../state/orders.js";
-import { SHIPPED_STATUSES } from "./ship-notice.js";
+import {
+  emailSessionFulfillmentNotice,
+  emailShipNotice,
+  PICKUP_READY_STATUS,
+  SHIPPED_STATUSES
+} from "./ship-notice.js";
 import { safeUrl } from "../state/stripe-orders.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
@@ -197,7 +202,7 @@ const tokenCache = new Map();
  * ship-notice sweep and order-status.html understand, nothing else. Undoing
  * a shipment is done in the Stripe Dashboard, where the metadata lives.
  */
-export const FULFILLMENT_STATUSES = [...SHIPPED_STATUSES];
+export const FULFILLMENT_STATUSES = [...SHIPPED_STATUSES, PICKUP_READY_STATUS];
 
 /** Stripe PaymentIntent ids: `pi_` + alphanumerics. Anything else is not a path segment. */
 const PAYMENT_INTENT_RE = /^pi_[A-Za-z0-9]{1,255}$/;
@@ -1456,7 +1461,7 @@ export async function handleUpdateClaimStatus(request, env, origin) {
  * falls back to updating D1 by session_id only when the stored row confirms
  * payment_intent IS NULL.
  */
-export async function handleFulfillOrder(request, env, origin) {
+export async function handleFulfillOrder(request, env, origin, ctx) {
   const { refused, login } = await gate(request, env, origin);
   if (refused) return refused;
 
@@ -1524,15 +1529,31 @@ export async function handleFulfillOrder(request, env, origin) {
       trackingUrl: trackingUrl || null,
       shippedAt
     });
+    if (env.RESEND_API_KEY) {
+      try {
+        await emailSessionFulfillmentNotice(
+          { sessionId: rawSessionId, status, trackingUrl: trackingUrl || null },
+          env,
+          ctx
+        );
+      } catch (err) {
+        console.warn(
+          "fulfillment: $0 milestone email failed (non-fatal):",
+          rawSessionId,
+          err && err.message
+        );
+      }
+    }
     console.log(
       `fulfillment: ${login || "(unknown login)"} set ${rawSessionId} ($0/no-PI) to ${status}`
     );
     return json({ success: true }, 200, origin, env);
   }
 
+  let existingOrder = null;
   if (env.STATE_DB) {
     await ensureSchema(env.STATE_DB);
-    const existingOrder = await findOrderByPaymentIntent(env.STATE_DB, rawPaymentIntent);
+    existingOrder = await findOrderByPaymentIntent(env.STATE_DB, rawPaymentIntent);
     const resolvedSessionId =
       (existingOrder && existingOrder.session_id) ||
       (ORDER_SESSION_ID_RE.test(rawSessionId) ? rawSessionId : rawPaymentIntent);
@@ -1575,6 +1596,33 @@ export async function handleFulfillOrder(request, env, origin) {
       });
     } catch (err) {
       console.warn("fulfillment: Stripe updated but immediate D1 sync failed:", err && err.message);
+    }
+  }
+
+  if (env.RESEND_API_KEY) {
+    const updatedMeta =
+      updated && updated.metadata && typeof updated.metadata === "object" ? updated.metadata : {};
+    const intentForNotice = {
+      ...(updated && typeof updated === "object" ? updated : {}),
+      id: rawPaymentIntent,
+      metadata: {
+        ...updatedMeta,
+        fulfillment_status: status,
+        ...(trackingUrl ? { tracking_url: trackingUrl } : {}),
+        shipped_at: shippedAt
+      }
+    };
+    try {
+      await emailShipNotice(intentForNotice, env, ctx, Date.now(), {
+        skipMerge: true,
+        d1Order: existingOrder
+      });
+    } catch (err) {
+      console.warn(
+        "fulfillment: milestone email failed (will retry on sweep):",
+        rawPaymentIntent,
+        err && err.message
+      );
     }
   }
 

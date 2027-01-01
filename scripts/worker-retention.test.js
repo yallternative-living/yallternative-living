@@ -4107,6 +4107,179 @@ async function testShipNotice() {
     )),
     "and nothing is recorded, so the retry is free to send properly"
   );
+
+  /* --- delivered & pickup-ready templates and transitions ----------------- */
+  const deliveredTpl = mod.deliveredNoticeEmail(
+    "cs_deliv_1",
+    "https://tools.usps.com/go/deliv1",
+    SITE
+  );
+  assert(
+    deliveredTpl.subject.includes("delivered") &&
+      !deliveredTpl.subject.includes("left Landrum") &&
+      deliveredTpl.html.includes("order-status.html?session_id=cs_deliv_1") &&
+      deliveredTpl.html.includes("tools.usps.com/go/deliv1") &&
+      !/unsubscribe/i.test(deliveredTpl.html),
+    "deliveredNoticeEmail uses neutral delivery copy, status link, and no unsubscribe footer"
+  );
+
+  const pickupTpl = mod.pickupReadyEmail("cs_pick_1", "Landrum Farmers Market", SITE);
+  assert(
+    pickupTpl.subject.includes("Landrum Farmers Market") &&
+      pickupTpl.html.includes("Landrum Farmers Market") &&
+      pickupTpl.html.includes("order-status.html?session_id=cs_pick_1") &&
+      !/unsubscribe/i.test(pickupTpl.html),
+    "pickupReadyEmail includes market name, status link, and no unsubscribe footer"
+  );
+
+  // Advancing pi_test_ship (already sent SHIP_NOTICE) to delivered sends DELIVERED_NOTICE
+  // and re-anchors pending retention emails without duplicating email_queue rows.
+  const queueBeforeDelivered = await db
+    .prepare("SELECT id, send_after FROM email_queue WHERE id LIKE '%:cs_test_shipped' ORDER BY id")
+    .all();
+  await withMocks(async (calls) => {
+    const out = await mod.emailShipNotice(
+      {
+        id: "pi_test_ship",
+        metadata: {
+          fulfillment_status: "delivered",
+          tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"
+        }
+      },
+      env,
+      noCtx,
+      Date.now() + 2 * 86400000
+    );
+    eq(
+      out.kind,
+      orderEmails.DELIVERED_NOTICE,
+      "advancing shipped -> delivered sends DELIVERED_NOTICE"
+    );
+    eq(out.recorded, true, "DELIVERED_NOTICE is recorded");
+    eq(calls.resend.length, 1, "exactly one delivered email sent");
+    eq(
+      calls.resend[0].headers["Idempotency-Key"],
+      "delivered-notice-pi_test_ship",
+      "delivered email uses distinct delivered-notice- Idempotency-Key"
+    );
+    assert(
+      !calls.resend[0].message.subject.includes("left Landrum") &&
+        /delivered/i.test(calls.resend[0].message.subject),
+      "delivered email uses delivery confirmation subject"
+    );
+
+    const repeat = await mod.emailShipNotice(
+      { id: "pi_test_ship", metadata: { fulfillment_status: "delivered" } },
+      env,
+      noCtx
+    );
+    eq(repeat.skipped, "already-sent", "a second delivered pass skips with already-sent");
+    eq(calls.resend.length, 1, "no duplicate delivered email");
+  });
+  const queueAfterDelivered = await db
+    .prepare("SELECT id, send_after FROM email_queue WHERE id LIKE '%:cs_test_shipped' ORDER BY id")
+    .all();
+  eq(
+    queueAfterDelivered.results.length,
+    queueBeforeDelivered.results.length,
+    "re-anchoring on delivered does not duplicate scheduled email_queue rows"
+  );
+
+  // Market pickup ready_for_pickup sends PICKUP_READY (not skipped as non-shipping:pickup)
+  await withMocks(
+    async (calls) => {
+      const out = await mod.emailShipNotice(
+        { id: "pi_pickup_ready_1", metadata: { fulfillment_status: "ready_for_pickup" } },
+        env,
+        noCtx
+      );
+      eq(
+        out.kind,
+        orderEmails.PICKUP_READY,
+        "pickup order marked ready_for_pickup sends PICKUP_READY"
+      );
+      eq(calls.resend.length, 1, "one pickup-ready email sent");
+      eq(
+        calls.resend[0].headers["Idempotency-Key"],
+        "pickup-ready-pi_pickup_ready_1",
+        "pickup-ready email uses pickup-ready- Idempotency-Key"
+      );
+      assert(
+        calls.resend[0].message.html.includes("Landrum Farmers Market"),
+        "pickup-ready email includes pickup market name from session metadata"
+      );
+    },
+    {
+      session: {
+        id: "cs_pickup_ready_1",
+        customer_details: { email: "market@example.com" },
+        metadata: { pickup_market: "Landrum Farmers Market" }
+      }
+    }
+  );
+
+  // Non-pickup order marked ready_for_pickup is skipped
+  await withMocks(
+    async (calls) => {
+      const out = await mod.emailShipNotice(
+        { id: "pi_ship_not_pickup", metadata: { fulfillment_status: "ready_for_pickup" } },
+        env,
+        noCtx
+      );
+      eq(out.skipped, "non-pickup:ship", "ready_for_pickup skips non-pickup orders");
+      eq(calls.resend.length, 0, "no email sent for non-pickup ready_for_pickup");
+    },
+    {
+      session: {
+        id: "cs_ship_not_pickup",
+        customer_details: { email: "parcel@example.com" },
+        shipping_details: { address: { city: "Landrum", state: "SC", country: "US" } }
+      }
+    }
+  );
+
+  // runShipNoticeSweep batch-checks SHIP_NOTICE, DELIVERED_NOTICE, and PICKUP_READY
+  await withMocks(
+    async (calls) => {
+      const sweepRes = await mod.runShipNoticeSweep(env, noCtx);
+      eq(sweepRes.shipped, 3, "sweep recognizes shipped, delivered, and ready_for_pickup intents");
+      eq(sweepRes.sent, 2, "sweep sends unsent delivered and pickup-ready intents");
+      eq(sweepRes.skipped, 1, "sweep skips already-sent shipped intent");
+      const keys = calls.resend.map((c) => c.headers["Idempotency-Key"]).sort();
+      eq(
+        keys,
+        ["delivered-notice-pi_sweep_deliv", "pickup-ready-pi_sweep_pickup"],
+        "sweep uses distinct Idempotency-Keys for delivered and pickup-ready"
+      );
+    },
+    {
+      session: null,
+      intents: {
+        has_more: false,
+        data: [
+          { id: "pi_test_ship", metadata: { fulfillment_status: "shipped" } },
+          {
+            id: "pi_sweep_deliv",
+            metadata: {
+              fulfillment_status: "delivered",
+              yl_checkout_flow: "express",
+              yl_has_physical: "true"
+            },
+            receipt_email: "express-deliv@example.com"
+          },
+          {
+            id: "pi_sweep_pickup",
+            metadata: {
+              fulfillment_status: "ready_for_pickup",
+              yl_checkout_flow: "express",
+              pickup_market: "Tryon Market"
+            },
+            receipt_email: "express-pickup@example.com"
+          }
+        ]
+      }
+    }
+  );
 }
 
 /* ==========================================================================

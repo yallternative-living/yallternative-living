@@ -462,9 +462,10 @@ reporting.
 Owns `order_emails` (90-day retention) so the hourly ship-notice sweep tells
 each customer once even as it re-scans the last 45 days of PaymentIntents.
 
-- **Key exports:** `SHIP_NOTICE`, `WORKSHOP_REMINDER`, `SUB_RENEWAL_NOTICE`,
-  `SUB_PAYMENT_FAILED`, `workshopReminderSendId`, `orderEmailSent`,
-  `recordOrderEmail`, `sweepOrderEmails`.
+- **Key exports:** `SHIP_NOTICE`, `DELIVERED_NOTICE`, `PICKUP_READY`,
+  `WORKSHOP_REMINDER`, `SUB_RENEWAL_NOTICE`, `SUB_PAYMENT_FAILED`,
+  `workshopReminderSendId`, `orderEmailSent`, `sentOrderEmailIds`,
+  `sentOrderEmailKeys`, `recordOrderEmail`, `sweepOrderEmails`.
 - **Contract:** Written **after** Resend accepts the message (the opposite of
   `analytics-sends.js`), so a transient mail refusal retries on the next hour
   while Resend's `Idempotency-Key` closes the concurrent-tick window.

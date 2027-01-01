@@ -5634,6 +5634,51 @@ async function testSharedStripeOrderHelpers() {
   await testStateDocsSync();
   resetSchemaMemo();
 
+  // Verify order-emails.js exports DELIVERED_NOTICE and PICKUP_READY and batches across kinds
+  {
+    const orderEmails = await import("../workers/state/order-emails.js");
+    const db = await makeDb();
+    eq(orderEmails.DELIVERED_NOTICE, "delivered-notice", "DELIVERED_NOTICE constant exported");
+    eq(orderEmails.PICKUP_READY, "pickup-ready", "PICKUP_READY constant exported");
+
+    const orderId = "pi_multi_kind_test";
+    eq(
+      await orderEmails.recordOrderEmail(db, orderEmails.SHIP_NOTICE, orderId, 1000),
+      true,
+      "records SHIP_NOTICE for order"
+    );
+    eq(
+      await orderEmails.orderEmailSent(db, orderEmails.DELIVERED_NOTICE, orderId),
+      false,
+      "SHIP_NOTICE does not collide with DELIVERED_NOTICE on same order id"
+    );
+    eq(
+      await orderEmails.orderEmailSent(db, orderEmails.PICKUP_READY, orderId),
+      false,
+      "SHIP_NOTICE does not collide with PICKUP_READY on same order id"
+    );
+    eq(
+      await orderEmails.recordOrderEmail(db, orderEmails.DELIVERED_NOTICE, orderId, 2000),
+      true,
+      "records independent DELIVERED_NOTICE row on same order id"
+    );
+    eq(
+      await orderEmails.recordOrderEmail(db, orderEmails.PICKUP_READY, "cs_pickup_1", 3000),
+      true,
+      "records PICKUP_READY keyed by session_id"
+    );
+    const keys = await orderEmails.sentOrderEmailKeys(db, [
+      [orderEmails.SHIP_NOTICE, orderId],
+      [orderEmails.DELIVERED_NOTICE, orderId],
+      [orderEmails.PICKUP_READY, orderId],
+      [orderEmails.PICKUP_READY, "cs_pickup_1"]
+    ]);
+    eq(keys.has(`ship-notice:${orderId}`), true, "sentOrderEmailKeys finds SHIP_NOTICE");
+    eq(keys.has(`delivered-notice:${orderId}`), true, "sentOrderEmailKeys finds DELIVERED_NOTICE");
+    eq(keys.has(`pickup-ready:${orderId}`), false, "sentOrderEmailKeys omits unsent PICKUP_READY");
+    eq(keys.has("pickup-ready:cs_pickup_1"), true, "sentOrderEmailKeys finds session PICKUP_READY");
+  }
+
   // Verify loadProductIndex fetches products.json and events.json concurrently
   {
     const { loadProductIndex } = await import("../workers/state/site-data.js");

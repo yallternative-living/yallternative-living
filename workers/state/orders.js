@@ -647,7 +647,7 @@ export async function findOrderByPaymentIntent(db, paymentIntent) {
   return db
     .prepare(
       "SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, " +
-        "tracking_url, updated_at FROM orders WHERE payment_intent = ? LIMIT 1"
+        "tracking_url, delivery, updated_at FROM orders WHERE payment_intent = ? LIMIT 1"
     )
     .bind(intent)
     .first();

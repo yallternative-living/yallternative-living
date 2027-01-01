@@ -816,7 +816,19 @@ async function testCheckoutAndWebhook() {
         env,
         noCtx
       );
-      eq(out.skipped, "already-sent", "a later pass sends no second notice");
+      eq(out.kind, "delivered-notice", "advancing shipped -> delivered sends DELIVERED_NOTICE");
+      const repeat = await ship.emailShipNotice(
+        {
+          id: "pi_cs_test_persist",
+          metadata: {
+            fulfillment_status: "delivered",
+            tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9401"
+          }
+        },
+        env,
+        noCtx
+      );
+      eq(repeat.skipped, "already-sent", "a repeat delivered pass sends no second notice");
     },
     { session: { id: "cs_test_persist", customer_details: { email: "hooked@example.com" } } }
   );
@@ -2397,6 +2409,70 @@ async function testExpressPaymentIntentPostPurchase() {
       shippedAt
     );
     eq(nonExpressSkip.skipped, "no-session", "non-express bare PI still skips with no-session");
+
+    // 5e. $0 gift-card order via emailSessionFulfillmentNotice (keyed by session_id)
+    const zeroSessionId = "cs_test_zero_gc_notice";
+    await recordOrderRow(db, {
+      sessionId: zeroSessionId,
+      email: "giftbuyer@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "ship",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          kind: "product"
+        }
+      ]
+    });
+    await recordOrder(
+      db,
+      {
+        orderId: zeroSessionId,
+        email: "giftbuyer@example.com",
+        productIds: "sleep-salve",
+        categories: "salves"
+      },
+      placedAt
+    );
+    const zeroShip = await ship.emailSessionFulfillmentNotice(
+      {
+        sessionId: zeroSessionId,
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/gc99"
+      },
+      env,
+      noCtx,
+      shippedAt
+    );
+    eq(
+      zeroShip.emailed,
+      "giftbuyer@example.com",
+      "$0 order resolves email from D1 and sends SHIP_NOTICE"
+    );
+    eq(zeroShip.kind, "ship-notice", "$0 order records SHIP_NOTICE");
+    assert(
+      await orderEmailSent(db, SHIP_NOTICE, zeroSessionId),
+      "$0 order idempotency is keyed on session_id"
+    );
+    const zeroShipRepeat = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroSessionId, status: "shipped" },
+      env,
+      noCtx,
+      shippedAt + 1000
+    );
+    eq(zeroShipRepeat.skipped, "already-sent", "$0 order skips duplicate SHIP_NOTICE");
+
+    const zeroDeliv = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroSessionId, status: "delivered" },
+      env,
+      noCtx,
+      shippedAt + 2000
+    );
+    eq(zeroDeliv.kind, "delivered-notice", "$0 order sends DELIVERED_NOTICE after SHIP_NOTICE");
   } finally {
     global.fetch = origFetch2;
   }
