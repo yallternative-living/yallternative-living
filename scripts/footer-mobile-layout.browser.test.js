@@ -24,6 +24,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 const {
   playwrightMobileContextOptions,
@@ -162,11 +163,13 @@ async function run() {
     undefined;
   let browser;
   try {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = wrapBrowserWithErrorCollector(
+      await chromium.launch({
+        headless: true,
+        executablePath,
+        args: ["--no-sandbox", "--disable-setuid-sandbox"]
+      })
+    );
 
     // 1. Mobile 390x844 EN (events.html and index.html)
     const enContext = await browser.newContext(playwrightMobileContextOptions("iphone"));

@@ -1494,6 +1494,9 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   const tabInventory = makeEl("button", "fulfillment-tab-inventory");
   tabInventory.setAttribute("role", "tab");
   tabInventory.setAttribute("data-tab", "inventory");
+  const tabQuestions = makeEl("button", "fulfillment-tab-questions");
+  tabQuestions.setAttribute("role", "tab");
+  tabQuestions.setAttribute("data-tab", "questions");
 
   els["fulfillment-workspace"].appendChild(backdrop);
   els["fulfillment-workspace"].appendChild(els["fulfillment-actions-menu"]);
@@ -1501,6 +1504,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
   els["fulfillment-workspace"].appendChild(tabUnfulfilled);
   els["fulfillment-workspace"].appendChild(tabAll);
   els["fulfillment-workspace"].appendChild(tabInventory);
+  els["fulfillment-workspace"].appendChild(tabQuestions);
   els["fulfillment-workspace"].appendChild(els.app);
 
   const docListeners = new Map();
@@ -1636,6 +1640,7 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
     els,
     backdrop,
     tabInventory,
+    tabQuestions,
     storageMap,
     mockWin,
     mockDoc,
@@ -2867,6 +2872,131 @@ async function runSessionRecoveryTests() {
           typeof fulfillment.buildPackingSlipHtml === "function" &&
           typeof fulfillment.buildMarketPrepSheetHtml === "function",
         "admin/fulfillment.js retains module.exports helpers for Node consumers"
+      );
+    }
+
+    // Product Q&A tab: card markup, accessible label linkage, hidden filter bar, and workspace summary sync
+    {
+      assert(
+        /aria-label="Orders, inventory, and product Q&amp;A views"/.test(adminHtml),
+        "admin/index.html .fulfillment-tabs aria-label includes product Q&A"
+      );
+      assert(
+        adminCss.includes(".fulfillment-workspace .fulfillment-qa-answer") &&
+          adminCss.includes(".fulfillment-workspace .fulfillment-card-actions"),
+        "admin/admin.css defines .fulfillment-qa-answer and .fulfillment-card-actions styles"
+      );
+
+      let qaRows = [
+        {
+          id: "qa_1",
+          productId: "magnesium-salve",
+          askerName: "Morgan",
+          status: "pending",
+          question: "Is the scent strong?",
+          answer: ""
+        },
+        {
+          id: "qa_2",
+          productId: "cleansing-spray",
+          askerName: "Case",
+          status: "published",
+          question: "Safe for pillows?",
+          answer: "Yes."
+        }
+      ];
+      const h = createFulfillmentHarness({
+        initialToken: "gho_qa_tok",
+        fetchImpl: async (url) => {
+          if (String(url).includes("/api/fulfillment/questions")) {
+            return { ok: true, status: 200, json: async () => ({ questions: qaRows }) };
+          }
+          if (String(url).includes("/api/unfulfilled-orders")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                orders: [
+                  {
+                    session_id: "cs_q1",
+                    status: "processing",
+                    email: "a@example.com",
+                    line_items_json: "[]"
+                  },
+                  {
+                    session_id: "cs_q2",
+                    status: "processing",
+                    email: "b@example.com",
+                    line_items_json: "[]"
+                  }
+                ]
+              })
+            };
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+      });
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+      eq(
+        h.els["fulfillment-filter-bar"].hidden,
+        false,
+        "Precondition: filter bar visible on To Ship with 2 orders"
+      );
+
+      h.tabQuestions.click();
+      await flushMicrotasks();
+      eq(
+        h.els["fulfillment-filter-bar"].hidden,
+        true,
+        "Product Q&A tab hides #fulfillment-filter-bar"
+      );
+      eq(
+        h.els["fulfillment-status-chips"].hidden,
+        true,
+        "Product Q&A tab hides #fulfillment-status-chips"
+      );
+      eq(
+        h.els["inventory-filter-chips"].hidden,
+        true,
+        "Product Q&A tab hides #inventory-filter-chips"
+      );
+      eq(h.els["inventory-print-prep"].hidden, true, "Product Q&A tab hides #inventory-print-prep");
+      eq(
+        h.els["fulfillment-export-csv"].hidden,
+        true,
+        "Product Q&A tab hides #fulfillment-export-csv"
+      );
+      assert(
+        h.els["fulfillment-workspace-summary"].textContent.startsWith("2 product questions"),
+        "Product Q&A tab updates #fulfillment-workspace-summary with question count"
+      );
+      const qaHtml = h.els.app.innerHTML || "";
+      assert(
+        qaHtml.includes('class="card fulfillment-qa-card"') &&
+          qaHtml.includes('class="card-header"') &&
+          qaHtml.includes('class="card-body"') &&
+          qaHtml.includes("order-status-badge--shipped") &&
+          qaHtml.includes('class="fulfillment-card-actions"'),
+        "Product Q&A renders .card, .card-header, .card-body, status badge, and .fulfillment-card-actions"
+      );
+      const labelMatch = qaHtml.match(/<label[^>]*for="([^"]+)"[^>]*>Answer for Morgan<\/label>/);
+      assert(
+        Boolean(labelMatch && qaHtml.includes(`id="${labelMatch[1]}"`)),
+        "Product Q&A links <label for> to <textarea id> for Morgan"
+      );
+
+      qaRows = [];
+      h.els["fulfillment-refresh"].click();
+      await flushMicrotasks();
+      eq(
+        h.els["fulfillment-filter-bar"].hidden,
+        true,
+        "Empty Product Q&A list keeps #fulfillment-filter-bar hidden"
+      );
+      assert(
+        h.els["fulfillment-workspace-summary"].textContent.startsWith("No product questions yet"),
+        "Empty Product Q&A list updates #fulfillment-workspace-summary"
       );
     }
   }

@@ -25,7 +25,12 @@
 const fs = require("fs");
 const path = require("path");
 const { partitionBrowserSuites } = require("./integration-shards.js");
-const { runSuitePool, parseTimeoutMs } = require("./lib/parallel-test-runner.js");
+const {
+  runSuitePool,
+  parseTimeoutMs,
+  writeFailureExcerpts,
+  appendStepSummary
+} = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
@@ -104,6 +109,7 @@ const formatHeader = (res) =>
   `==================================================`;
 
 (async () => {
+  const results = [];
   const failures = [];
 
   const serialRes = await runSuitePool({
@@ -114,6 +120,7 @@ const formatHeader = (res) =>
     timeoutMs: suiteTimeoutMs,
     formatHeader
   });
+  results.push(...serialRes.results);
   failures.push(...serialRes.failures);
 
   const parallelRes = await runSuitePool({
@@ -124,7 +131,10 @@ const formatHeader = (res) =>
     timeoutMs: suiteTimeoutMs,
     formatHeader
   });
+  results.push(...parallelRes.results);
   failures.push(...parallelRes.failures);
+
+  appendStepSummary(results, { title: "Cross-browser tests" });
 
   console.log("\n" + "=".repeat(50));
   if (failures.length) {
@@ -132,6 +142,7 @@ const formatHeader = (res) =>
       `Cross-browser test suites: ${totalSuites - failures.length}/${totalSuites} passed.`
     );
     failures.forEach((f) => console.log(`  ✗ ${f}`));
+    writeFailureExcerpts(results);
     console.log("=".repeat(50));
     process.exit(1);
   }

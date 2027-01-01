@@ -1116,7 +1116,7 @@ function recordFail(msg) {
       process.exit(1);
     } else {
       console.log("ALL ADVERSARIAL M2 CHALLENGE CHECKS PASSED EMPIRICALLY WITH ZERO DEFECTS.");
-      process.exit(0);
+      process.exit(process.exitCode ? 1 : 0);
     }
   }
 })();

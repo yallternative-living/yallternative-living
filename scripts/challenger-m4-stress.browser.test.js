@@ -495,7 +495,23 @@ async function runAllTests() {
     assert(prod !== null && prod.id === id, `Direct ID "${id}" resolves correctly`);
   });
 
-  // 3.2 renderFeaturedProductCardHtml() markup & data attributes
+  // 3.2 renderFeaturedProductCardHtml() markup & data attributes (against frozen catalog fixture)
+  const fixtureProductsData = JSON.parse(
+    fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
+  );
+  const sampleFixtureProduct =
+    fixtureProductsData.products.find(
+      (p) => p && typeof p.price === "number" && !p.soldOut && p.inStock !== false
+    ) || fixtureProductsData.products[0];
+  const sampleFixturePriceWhole = Number.isInteger(sampleFixtureProduct.price)
+    ? `$${sampleFixtureProduct.price}<`
+    : `$${sampleFixtureProduct.price.toFixed(2)}<`;
+  const sampleFixturePriceFixed = sampleFixtureProduct.price.toFixed(2);
+  const sampleFixtureNameEscaped = sampleFixtureProduct.name.replace(/'/g, "&#39;");
+  const sampleFixtureCategories = Array.isArray(sampleFixtureProduct.categories)
+    ? sampleFixtureProduct.categories.join(",")
+    : sampleFixtureProduct.category || "";
+
   eq(
     main.renderFeaturedProductCardHtml(null),
     "",
@@ -507,41 +523,57 @@ async function runAllTests() {
     "renderFeaturedProductCardHtml('invalid-id') returns empty string"
   );
 
-  const sleepCardHtml = main.renderFeaturedProductCardHtml("sleep-salve");
+  const prevProducts = global.window.YL_PRODUCTS;
+  global.window.YL_PRODUCTS = fixtureProductsData;
+  let sampleCardHtml;
+  try {
+    sampleCardHtml = main.renderFeaturedProductCardHtml(sampleFixtureProduct.id);
+  } finally {
+    global.window.YL_PRODUCTS = prevProducts;
+  }
   assert(
-    sleepCardHtml.includes('class="journal-featured-card reveal"'),
+    sampleCardHtml.includes('class="journal-featured-card reveal"'),
     "Featured card has .journal-featured-card and .reveal"
   );
   assert(
-    sleepCardHtml.includes('class="journal-featured-pill"'),
+    sampleCardHtml.includes('class="journal-featured-pill"'),
     "Contains 'Featured in this Article' pill badge"
   );
   assert(
-    sleepCardHtml.includes('class="journal-featured-thumb"'),
+    sampleCardHtml.includes('class="journal-featured-thumb"'),
     "Contains thumbnail image element"
   );
   assert(
-    sleepCardHtml.includes('href="/products/sleep-salve.html"'),
-    "Links to /products/sleep-salve.html"
+    sampleCardHtml.includes(`href="/products/${sampleFixtureProduct.id}.html"`),
+    `Links to /products/${sampleFixtureProduct.id}.html`
   );
-  assert(sleepCardHtml.includes("$20<"), "Contains formatted price $20");
   assert(
-    sleepCardHtml.includes('class="btn btn-sm btn-primary yl-add-item"'),
+    sampleCardHtml.includes(sampleFixturePriceWhole),
+    `Contains formatted price ${sampleFixturePriceWhole.slice(0, -1)}`
+  );
+  assert(
+    sampleCardHtml.includes('class="btn btn-sm btn-primary yl-add-item"'),
     "Add button has .btn.btn-sm.btn-primary.yl-add-item"
   );
-  assert(sleepCardHtml.includes('data-item-id="sleep-salve"'), "Button has data-item-id");
-  assert(sleepCardHtml.includes('data-item-price="20.00"'), "Button has data-item-price");
   assert(
-    sleepCardHtml.includes('data-item-name="Hush Y&#39;all Magnesium Arnica Sleep Salve"') ||
-      sleepCardHtml.includes("Hush Y'all Magnesium Arnica Sleep Salve"),
+    sampleCardHtml.includes(`data-item-id="${sampleFixtureProduct.id}"`),
+    "Button has data-item-id"
+  );
+  assert(
+    sampleCardHtml.includes(`data-item-price="${sampleFixturePriceFixed}"`),
+    "Button has data-item-price"
+  );
+  assert(
+    sampleCardHtml.includes(`data-item-name="${sampleFixtureNameEscaped}"`) ||
+      sampleCardHtml.includes(sampleFixtureProduct.name),
     "Button has data-item-name"
   );
   assert(
-    sleepCardHtml.includes('data-item-image="assets/img/sleep-salve.jpg"'),
+    sampleCardHtml.includes(`data-item-image="${sampleFixtureProduct.image}"`),
     "Button has data-item-image"
   );
   assert(
-    sleepCardHtml.includes('data-item-categories="salves"'),
+    sampleCardHtml.includes(`data-item-categories="${sampleFixtureCategories}"`),
     "Button has data-item-categories"
   );
 
@@ -597,7 +629,7 @@ async function runAllTests() {
   assert(
     soldOutCardHtml.includes("Notify me") &&
       !soldOutCardHtml.includes("yl-add-item") &&
-      soldOutCardHtml.includes('href="/products/soldout-salve.html"'),
+      soldOutCardHtml.includes(`href="/products/${mockSoldOutProduct.id}.html"`),
     "Zero-stock product renders Notify me link instead of an add-to-cart button"
   );
 

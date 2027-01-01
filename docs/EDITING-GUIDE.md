@@ -357,6 +357,10 @@ Use **Orders & Fulfillment** — the button at the bottom left of `/admin` (hidd
 
 Need a spreadsheet of orders for bookkeeping or market records? Switch to the **All Orders** tab in **Orders & Fulfillment** and click **Export CSV**.
 
+#### Moderating Product Q&A
+
+Per-product shopper questions live in **Orders & Fulfillment → Product Q&A** (separate from the store-wide questions in **Shop & Catalog Settings → FAQ**). Open a question, type your reply in the answer box, and click **Publish** to post it immediately or **Reject** to hide it. Publishing updates the product page right away without waiting for a CMS publish and emails the asker with a link to the answer when they provided an email address.
+
 If it ever tells you that you are signed out, click its **Go to CMS Sign-In** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute.
 
 Marking an order shipped does three things. Their order-status page starts saying **Shipped**
@@ -509,7 +513,7 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
 
 #### E. Site Settings (Site Settings)
 1. Click **Site Settings**.
-2. Update homepage headlines, the footer message and newsletter sign-up copy (shown across every page), About page story text, Contact page copy and form example hints (Name, Email, and Message boxes), or swap non-product photos (homepage hero banner, About bio photo, site logos).
+2. Update homepage headlines (including the **“Shop by Category” discovery section** and the **“Apothecary Matchmaker” quiz banner** under **Homepage**), the footer message and newsletter sign-up copy (shown across every page), About page story text, Contact page copy and form example hints (Name, Email, and Message boxes), or swap non-product photos (homepage hero banner, About bio photo, site logos). The **Shop · Show the product quiz** switch under **Switches & branding** toggles both the Shop quiz and the homepage quiz banner.
 3. Under **Switches & branding** (the first thing in the Site Settings section), you can toggle features on or off anytime with simple checkboxes -- including **Show live chat (Tawk.to)**, which hides the chat bubble everywhere without losing your Tawk.to IDs:
    - Restock Email Alerts (a request now really is emailed to the shop -- it
      used to be accepted and discarded)
@@ -577,6 +581,7 @@ Shoppers on the Shop page can take a 4-step quiz — three preference questions 
      - **Weight**: An editable whole number from `1` to `100` (default `5`) that controls how strongly this answer counts towards its recommendations; the live Quiz preview shows a `Weight` chip next to each answer so you can compare scoring at a glance.
    - Step 4 is an optional multi-select allergen exclusions step where shoppers check any ingredients to avoid (or choose No Sensitivities) to filter recommendations without adding score weight.
 4. Internal technical identifiers stay hidden and managed automatically behind the scenes.
+5. To edit the homepage `“Apothecary Matchmaker” quiz banner` wording (eyebrow, heading, text, and button label), go to **Site Settings → Homepage**. To show or hide both the Shop quiz and the homepage quiz banner together, toggle **Site Settings → Switches & branding → Shop · Show the product quiz**.
 
 ---
 
@@ -641,6 +646,8 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
 | **Print a packing slip** | `Orders & Fulfillment` → `To Ship` → `Print Packing Slip` | Prints a packing slip with items, chosen free salve, gift note, and address |
+| **Moderate product Q&A** | `Orders & Fulfillment` → `Product Q&A` → answer box → `Publish` or `Reject` | Publishes right away on the product page (and emails the asker) or hides it; store-wide FAQ stays in `Shop & Catalog Settings` → `FAQ` |
+| **Edit homepage discovery or quiz banner** | `Site Settings` → `Homepage` → `“Shop by Category” discovery section` or `“Apothecary Matchmaker” quiz banner` | Updates the homepage sections; `Shop · Show the product quiz` toggles both the Shop quiz and the homepage quiz banner |
 | **Export orders to CSV** | `Orders & Fulfillment` → `All Orders` → `Export CSV` | Downloads a CSV spreadsheet of orders |
 | **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |

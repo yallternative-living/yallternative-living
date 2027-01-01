@@ -57,8 +57,10 @@ export async function verifyOrdersSession(signingSecret, token, options = {}) {
  */
 export async function resolveEmailForOrdersSession(db, signingSecret, emailHash, scope) {
   if (!emailHash) return null;
-  const found = await emailForHash(db, emailHash);
-  if (found) return found;
+  if (db) {
+    const found = await emailForHash(db, emailHash);
+    if (found) return found;
+  }
   if (scope) {
     const unsealed = await openText(signingSecret, scope, ORDERS_SESSION_EMAIL_DOMAIN);
     if (unsealed && (await hashEmail(unsealed)) === emailHash) {
@@ -82,9 +84,11 @@ export async function resolveOrdersSessionEmail(env, config, token) {
   if (!token || !config || !config.signingSecret) return null;
   const session = await verifyOrdersSession(config.signingSecret, token);
   if (!session) return null;
-  await ensureSchema(env.STATE_DB);
+  if (env && env.STATE_DB) {
+    await ensureSchema(env.STATE_DB);
+  }
   return resolveEmailForOrdersSession(
-    env.STATE_DB,
+    env && env.STATE_DB,
     config.signingSecret,
     session.emailHash,
     session.scope

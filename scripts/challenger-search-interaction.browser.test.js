@@ -1553,6 +1553,6 @@ function recordFail(msg) {
     process.exit(1);
   } else {
     console.log("\nALL ADVERSARIAL STRESS CHECKS PASSED EMPIRICALLY.");
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   }
 })();

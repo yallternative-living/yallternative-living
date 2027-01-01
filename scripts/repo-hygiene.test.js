@@ -903,18 +903,34 @@ console.log("\n3. .github/ workflow and action pins & routing");
   assert(
     /^\s*storefront_only:\s*$/m.test(deployYml) &&
       /^\s*allow_same_sha:\s*$/m.test(deployYml) &&
-      /^\s*notify_indexnow:\s*$/m.test(deployYml),
-    "deploy.yml declares workflow_dispatch inputs storefront_only, allow_same_sha, and notify_indexnow"
+      /^\s*notify_indexnow:\s*$/m.test(deployYml) &&
+      /^\s*target_sha:\s*$/m.test(deployYml),
+    "deploy.yml declares workflow_dispatch inputs storefront_only, allow_same_sha, notify_indexnow, and target_sha"
   );
   assert(
-    deployYml.includes("STOREFRONT_ONLY: ${{ inputs.storefront_only == true }}") &&
+    deployYml.includes("Validate Target Commit SHA") &&
+      deployYml.includes("inputs.target_sha != '' && inputs.target_sha || github.ref") &&
+      deployYml.includes("STOREFRONT_ONLY: ${{ inputs.storefront_only == true }}") &&
       deployYml.includes("ALLOW_SAME_SHA: ${{ inputs.allow_same_sha == true }}") &&
       deployYml.includes('[ "$STOREFRONT_ONLY" != "true" ]') &&
+      deployYml.includes("Refusing storefront_only deploy: undeployed backend changes") &&
       deployYml.includes('git merge-base --is-ancestor "$HEAD_SHA" "$LIVE_SHA"'),
-    "deploy.yml Detect Deploy Targets skips workers/ and cms-auth/ when storefront_only=true and enforces _version.txt ancestry on workflow_dispatch"
+    "deploy.yml validates target_sha, guards storefront_only skips against backend diffs, and enforces _version.txt ancestry"
+  );
+  const verifyStepStart = deployYml.indexOf("- name: Verify Live Production Deploy");
+  const indexNowStepStart = deployYml.indexOf("- name: Notify IndexNow");
+  assert(
+    verifyStepStart !== -1 && indexNowStepStart !== -1 && verifyStepStart < indexNowStepStart,
+    "deploy.yml declares Verify Live Production Deploy before Notify IndexNow"
+  );
+  const verifyStepBlock = deployYml.slice(verifyStepStart, indexNowStepStart);
+  const indexNowStepBlock = deployYml.slice(indexNowStepStart);
+  assert(
+    !verifyStepBlock.includes("notify_indexnow"),
+    "deploy.yml Verify Live Production Deploy runs regardless of notify_indexnow"
   );
   assert(
-    deployYml.includes("inputs.notify_indexnow != false"),
+    indexNowStepBlock.includes("inputs.notify_indexnow != false"),
     "deploy.yml gates Notify IndexNow on inputs.notify_indexnow != false"
   );
 
@@ -924,6 +940,12 @@ console.log("\n3. .github/ workflow and action pins & routing");
   const dailyBuildHookYml = fs.readFileSync(
     path.join(ROOT, ".github/workflows/daily-build-hook.yml"),
     "utf8"
+  );
+  assert(
+    cmsPublishYml.includes('-f target_sha="$PUBLISHED_HEAD"') &&
+      searchEnrichYml.includes('-f target_sha="$PUBLISHED_HEAD"') &&
+      dailyBuildHookYml.includes('-f target_sha="$LIVE_SHA"'),
+    "cms-publish.yml, search-enrich.yml, and daily-build-hook.yml pin target_sha when dispatching deploy.yml"
   );
   assert(
     /\n {4}concurrency:\n {6}group:\s*event-rollover-deploy\n {6}cancel-in-progress:\s*false\b/.test(

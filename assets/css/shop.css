@@ -2016,6 +2016,10 @@ html[data-yl-lang="es"] {
   .shop-search-popover {
     width: calc(100vw - 2rem);
     max-width: 420px;
+    max-height: calc(100vh - var(--shop-bar-top, 65px) - 76px);
+    max-height: calc(100dvh - var(--shop-bar-top, 65px) - 76px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 

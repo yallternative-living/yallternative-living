@@ -6,6 +6,7 @@
  * Run: PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome node scripts/review-photo-tray.browser.test.js
  */
 
+const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
@@ -519,13 +520,17 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
   const browser = await launchBrowser();
 
   try {
+    const pdpDir = path.join(ROOT, "products");
+    const pdpFile = fs
+      .readdirSync(pdpDir)
+      .filter((f) => f.endsWith(".html"))
+      .sort()
+      .find((f) => fs.readFileSync(path.join(pdpDir, f), "utf8").includes("reviewForm"));
+    if (!pdpFile) {
+      throw new Error("No built PDP in products/ contains a reviewForm element");
+    }
     await testReviewPage(browser, baseUrl, "/reviews.html", "reviews.html");
-    await testReviewPage(
-      browser,
-      baseUrl,
-      "/products/backroad-soak.html",
-      "products/backroad-soak.html"
-    );
+    await testReviewPage(browser, baseUrl, `/products/${pdpFile}`, `products/${pdpFile}`);
   } finally {
     await browser.close();
     server.close();

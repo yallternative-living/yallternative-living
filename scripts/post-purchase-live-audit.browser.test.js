@@ -542,5 +542,5 @@ async function testMobileViewports(browser, base) {
     server.close();
   }
   console.log(`\npost-purchase-live-audit: ${passed} passed, ${failed} failed`);
-  process.exit(failed || !passed ? 1 : 0);
+  process.exit(failed || !passed || process.exitCode ? 1 : 0);
 })();

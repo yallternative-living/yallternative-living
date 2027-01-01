@@ -39,6 +39,7 @@
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const {
   startFixtureStaticServer,
   productRoute,
@@ -511,7 +512,7 @@ async function run() {
     if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
       launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
     }
-    browser = await chromium.launch(launchOpts);
+    browser = wrapBrowserWithErrorCollector(await chromium.launch(launchOpts));
 
     // 1. Mobile 390x844 full audit across all 13 core routes
     console.log("\n=== 1. Core routes @390x844 (isMobile, hasTouch) ===");

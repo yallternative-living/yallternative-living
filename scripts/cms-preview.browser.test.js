@@ -494,7 +494,19 @@ async function run() {
           home: {
             heroTitle: "Self-Care For Bold Hearts",
             featureImage: "assets/img/shea-butter.jpg",
-            featureImageAlt: "Small batch shea butter"
+            featureImageAlt: "Small batch shea butter",
+            discovery: {
+              eyebrow: "Browse The Apothecary",
+              title: "Shop by Category",
+              text: "Jump straight to the shelf you need.",
+              vibeScentLabel: "Browse by Vibe & Scent:"
+            },
+            quizBanner: {
+              eyebrow: "Apothecary Matchmaker",
+              title: "Find Your Custom Self-Care Match",
+              text: "Answer 4 quick questions to match you.",
+              buttonText: "Take the Quiz"
+            }
           }
         },
         quiz: {
@@ -1250,6 +1262,14 @@ async function run() {
         });
         return out;
       };
+      const findByClass = (tree, cls) => {
+        const out = [];
+        walk(tree, (n) => {
+          const c = n.props && typeof n.props.className === "string" ? n.props.className : "";
+          if (c.split(/\s+/).includes(cls)) out.push(n);
+        });
+        return out;
+      };
 
       const sharedHelpersLoaded =
         typeof window.YL_UTILS?.formatLoyaltyBadgeText === "function" &&
@@ -1278,6 +1298,18 @@ async function run() {
           replenishmentDelayDays: ""
         },
         home: {
+          discovery: {
+            eyebrow: "Browse The Apothecary",
+            title: "Shop by Category",
+            text: "Jump straight to the shelf you need.",
+            vibeScentLabel: "Browse by Vibe & Scent:"
+          },
+          quizBanner: {
+            eyebrow: "Apothecary Matchmaker",
+            title: "Find Your Custom Self-Care Match",
+            text: "Answer 4 quick questions to match you.",
+            buttonText: "Take the Quiz"
+          },
           story: {
             title: "Small Batch, Big Feels",
             body: "First porch paragraph.\n\nSecond porch paragraph."
@@ -1297,12 +1329,16 @@ async function run() {
       const socialLine = findByProp(tree, "data-social-profiles", "true")[0];
       const storyCopy = findByProp(tree, "data-copy-field", "home.story.body")[0];
       const bioCopy = findByProp(tree, "data-copy-field", "about.bio")[0];
+      const discoveryCard = findByProp(tree, "data-content-card", "home-discovery")[0];
+      const quizBannerCard = findByProp(tree, "data-content-card", "home-quiz-banner")[0];
+      const quizBannerOnHasDraft = findByClass(quizBannerCard, "cms-banner-draft").length > 0;
 
       // Verify disabled/paused states
       const pausedTree = new ContentPreview({
         entry: {
           data: {
             site: {
+              enableApothecaryQuiz: false,
               enableLoyaltyPoints: false,
               enableDispatchCountdown: false,
               dispatch: { cutoffHour: "", cutoffMinute: "" },
@@ -1312,6 +1348,14 @@ async function run() {
               usageGuideDelayDays: 99,
               enableReplenishmentEmails: false,
               replenishmentDelayDays: 3
+            },
+            home: {
+              quizBanner: {
+                eyebrow: "Apothecary Matchmaker",
+                title: "Find Your Custom Self-Care Match",
+                text: "Answer 4 quick questions to match you.",
+                buttonText: "Take the Quiz"
+              }
             }
           }
         }
@@ -1320,6 +1364,8 @@ async function run() {
       const pausedDispatch = findByProp(pausedTree, "data-preview-card", "dispatch")[0];
       const pausedPromo = findByProp(pausedTree, "data-preview-card", "promo")[0];
       const pausedEmails = findByProp(pausedTree, "data-preview-card", "emails")[0];
+      const pausedQuizBanner = findByProp(pausedTree, "data-content-card", "home-quiz-banner")[0];
+      const pausedQuizDraftText = extractText(findByClass(pausedQuizBanner, "cms-banner-draft")[0]);
 
       // Verify computed CSS styles in dark and light themes
       const cssText = await fetch("/admin/preview.css").then((r) => r.text());
@@ -1342,16 +1388,36 @@ async function run() {
         const promoBox = document.createElement("div");
         promoBox.className = "cms-promo-prompt-box";
         promoBox.textContent = "Add promo code";
+        const discoveryCopy = document.createElement("p");
+        discoveryCopy.className = "cms-hero-sub cms-home-discovery-copy";
+        discoveryCopy.textContent = "Jump straight to the shelf you need.";
+        const vibeLabel = document.createElement("span");
+        vibeLabel.className = "cms-home-discovery-vibe-label";
+        vibeLabel.textContent = "Browse by Vibe & Scent:";
+        const quizCta = document.createElement("span");
+        quizCta.className = "cms-home-quiz-cta";
+        quizCta.textContent = "Take the Quiz";
         wrap.appendChild(pill);
         wrap.appendChild(promoBox);
+        wrap.appendChild(discoveryCopy);
+        wrap.appendChild(vibeLabel);
+        wrap.appendChild(quizCta);
         host.appendChild(wrap);
         const pillCs = window.getComputedStyle(pill);
         const promoCs = window.getComputedStyle(promoBox);
+        const discCopyCs = window.getComputedStyle(discoveryCopy);
+        const vibeCs = window.getComputedStyle(vibeLabel);
+        const quizCtaCs = window.getComputedStyle(quizCta);
         themeStyles[theme] = {
           pillBg: pillCs.backgroundColor,
           pillColor: pillCs.color,
           promoBg: promoCs.backgroundColor,
-          promoPointerEvents: promoCs.pointerEvents
+          promoPointerEvents: promoCs.pointerEvents,
+          discCopyColor: discCopyCs.color,
+          discCopyWrap: discCopyCs.textWrap,
+          vibeColor: vibeCs.color,
+          quizCtaBg: quizCtaCs.backgroundColor,
+          quizCtaColor: quizCtaCs.color
         };
       }
       styleEl.remove();
@@ -1372,6 +1438,10 @@ async function run() {
         pausedDispatchText: extractText(pausedDispatch),
         pausedPromoText: extractText(pausedPromo),
         pausedEmailText: extractText(pausedEmails),
+        discoveryText: extractText(discoveryCard),
+        quizBannerText: extractText(quizBannerCard),
+        quizBannerOnHasDraft,
+        pausedQuizDraftText,
         themeStyles
       };
     });
@@ -1398,8 +1468,24 @@ async function run() {
       !storefrontPreviewCheck.pausedEmailText.includes(
         "Restock Reminder — 7 days after shipping"
       ) ||
+      !storefrontPreviewCheck.discoveryText.includes("Browse The Apothecary") ||
+      !storefrontPreviewCheck.discoveryText.includes("Shop by Category") ||
+      !storefrontPreviewCheck.discoveryText.includes("Jump straight to the shelf you need.") ||
+      !storefrontPreviewCheck.discoveryText.includes("Browse by Vibe & Scent:") ||
+      !storefrontPreviewCheck.quizBannerText.includes("Apothecary Matchmaker") ||
+      !storefrontPreviewCheck.quizBannerText.includes("Find Your Custom Self-Care Match") ||
+      !storefrontPreviewCheck.quizBannerText.includes("Answer 4 quick questions to match you.") ||
+      !storefrontPreviewCheck.quizBannerText.includes("Take the Quiz") ||
+      storefrontPreviewCheck.quizBannerOnHasDraft ||
+      !storefrontPreviewCheck.pausedQuizDraftText.includes("Shop · Show the product quiz") ||
       storefrontPreviewCheck.themeStyles.dark.pillColor ===
         storefrontPreviewCheck.themeStyles.light.pillColor ||
+      storefrontPreviewCheck.themeStyles.dark.discCopyColor ===
+        storefrontPreviewCheck.themeStyles.light.discCopyColor ||
+      storefrontPreviewCheck.themeStyles.dark.vibeColor ===
+        storefrontPreviewCheck.themeStyles.light.vibeColor ||
+      storefrontPreviewCheck.themeStyles.dark.quizCtaBg ===
+        storefrontPreviewCheck.themeStyles.light.quizCtaBg ||
       storefrontPreviewCheck.themeStyles.dark.promoPointerEvents !== "none" ||
       storefrontPreviewCheck.themeStyles.light.promoPointerEvents !== "none"
     ) {

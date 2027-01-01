@@ -5284,6 +5284,66 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     }
   }
 
+  // Fulfillment tab parity: every .fulfillment-tab label in admin/index.html must
+  // appear in admin/help.html (<b>...</b>) and docs/EDITING-GUIDE.md.
+  const decodeHtmlEntities = (s) =>
+    s
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+
+  const tabsContainerMatch =
+    /<div\b[^>]*class=["'][^"']*\bfulfillment-tabs\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i.exec(
+      adminIndexSrc
+    );
+  const fulfillmentTabLabels = [];
+  if (tabsContainerMatch) {
+    const tabBtnRe =
+      /<button\b[^>]*class=["'][^"']*\bfulfillment-tab\b[^"']*["'][^>]*>([\s\S]*?)<\/button>/gi;
+    let tabMatch;
+    while ((tabMatch = tabBtnRe.exec(tabsContainerMatch[1])) !== null) {
+      const label = decodeHtmlEntities(tabMatch[1].replace(/<[^>]+>/g, ""))
+        .replace(/\s+/g, " ")
+        .trim();
+      if (label) fulfillmentTabLabels.push(label);
+    }
+  }
+  if (fulfillmentTabLabels.length === 0) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminIndexPath})`,
+      `extracted 0 .fulfillment-tab labels from .fulfillment-tabs in ${adminIndexPath}`
+    );
+    foundFailure = true;
+  } else {
+    const helpBoldLabels = new Set(
+      [...helpWithoutComments.matchAll(/<b>([\s\S]*?)<\/b>/gi)].map((m) =>
+        decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ""))
+          .replace(/\s+/g, " ")
+          .trim()
+      )
+    );
+    for (const tabLabel of fulfillmentTabLabels) {
+      if (!helpBoldLabels.has(tabLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminIndexPath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must document fulfillment tab <b>${tabLabel}</b>`
+        );
+        foundFailure = true;
+      }
+      if (!editingGuideSrc.includes(tabLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminIndexPath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must document fulfillment tab "${tabLabel}"`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
   // Sveltia CMS 5.26+ create-button label & Products filter wording drift checks
   const staleCreateLabelRe = /\b(?:New Product|New Post)\b/;
   for (const [labelPath, text] of [

@@ -30,7 +30,11 @@ const {
   runSuite,
   runSuitePool,
   formatFailure,
-  parseTimeoutMs
+  parseTimeoutMs,
+  isGitHubActionsEnv,
+  writeSuiteResult,
+  writeFailureExcerpts,
+  appendStepSummary
 } = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
@@ -172,6 +176,7 @@ if (runPool && runFixed) {
   // Sequential Node-only gates. They are not `*.test.js` and are run last so
   // the build-driving one cannot race the pool.
   if (runFixed) {
+    const githubActions = isGitHubActionsEnv(process.env);
     for (const file of FIXED_GATES) {
       const res = await runSuite(file, {
         scriptsDir: SCRIPTS_DIR,
@@ -180,18 +185,20 @@ if (runPool && runFixed) {
         timeoutMs: suiteTimeoutMs
       });
       results.push(res);
-      console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
-      if (res.stdout) process.stdout.write(res.stdout);
-      if (res.stderr) process.stderr.write(res.stderr);
-      if (res.timedOut) {
-        const prefix = res.stderr && !res.stderr.endsWith("\n") ? "\n" : "";
-        process.stderr.write(`${prefix}[watchdog] ${formatFailure(res)}\n`);
-      }
+      writeSuiteResult(res, {
+        githubActions,
+        scriptsDir: SCRIPTS_DIR,
+        cwd: ROOT_DIR
+      });
       if (!res.ok) {
         failures.push(formatFailure(res));
       }
     }
   }
+
+  appendStepSummary(results, {
+    title: POOL_ONLY ? "Unit tests (pool)" : FIXED_ONLY ? "Unit tests (fixed gates)" : "Unit tests"
+  });
 
   const total = (runPool ? suites.length : 0) + (runFixed ? FIXED_GATES.length : 0);
   console.log("\n==================================================");
@@ -204,6 +211,7 @@ if (runPool && runFixed) {
           "        time into feed.xml <lastBuildDate> and sw.js CACHE_NAME (audit H-20)."
       );
     }
+    writeFailureExcerpts(results);
     console.log("==================================================");
     process.exit(1);
   }

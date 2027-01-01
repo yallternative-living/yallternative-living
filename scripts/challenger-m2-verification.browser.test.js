@@ -10,6 +10,7 @@
 const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 const { chromium, firefox, webkit } = require("playwright");
 
@@ -921,7 +922,7 @@ async function runAdversarialSuite() {
 
     for (const eng of engines) {
       console.log(`\n  [Engine: ${eng.name}]`);
-      const pwBrowser = await eng.type.launch();
+      const pwBrowser = wrapBrowserWithErrorCollector(await eng.type.launch());
       const pwContext = await pwBrowser.newContext();
       const pwPage = await pwContext.newPage();
 

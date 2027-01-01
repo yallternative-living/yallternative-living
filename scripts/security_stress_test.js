@@ -272,7 +272,17 @@ function readSiteCsp() {
     //    CSP report while doing so.
     console.log("--- 4. Testing Product Page under CSP ---");
     consoleErrors = [];
-    const productUrl = `${baseUrl}/products/backroad-soak.html`;
+    const pdpDir = path.resolve(__dirname, "..", "products");
+    const pdpFile = fs
+      .readdirSync(pdpDir)
+      .filter((f) => f.endsWith(".html"))
+      .sort()
+      .find((f) => fs.readFileSync(path.join(pdpDir, f), "utf8").includes("pdp-layout"));
+    if (!pdpFile) {
+      throw new Error("No built PDP in products/ contains .pdp-layout");
+    }
+    const pdpRoute = `/products/${pdpFile}`;
+    const productUrl = `${baseUrl}${pdpRoute}`;
     await page.goto(productUrl, { waitUntil: "networkidle2" });
     await new Promise((r) => setTimeout(r, 800));
 
@@ -283,7 +293,7 @@ function readSiteCsp() {
         !!document.querySelector("#pdpAddToCart, .pdp-cta-btn")
     );
 
-    if (finalUrl.includes("/products/backroad-soak.html") && pdpRendered) {
+    if (finalUrl.includes(pdpRoute) && pdpRendered) {
       console.log(
         `  ✓ Product page stays on its own URL and renders its purchase controls under CSP`
       );

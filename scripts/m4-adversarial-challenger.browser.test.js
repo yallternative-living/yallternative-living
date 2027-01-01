@@ -15,6 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 const {
   enableLocalOnlyRequestInterception,
@@ -947,7 +948,7 @@ async function runAdversarialStressSuite() {
       for (const engine of engines) {
         let pwBrowser;
         try {
-          pwBrowser = await engine.type.launch({ headless: true });
+          pwBrowser = wrapBrowserWithErrorCollector(await engine.type.launch({ headless: true }));
           const context = await pwBrowser.newContext(
             playwrightLocalOnlyContextOptions({ viewport: { width: 1280, height: 800 } })
           );

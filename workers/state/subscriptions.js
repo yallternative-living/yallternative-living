@@ -84,14 +84,6 @@ export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
   });
 }
 
-export async function getSubscriptionById(db, subscriptionId) {
-  const row = await db
-    .prepare(`SELECT ${SUB_COLS} FROM subscriptions WHERE subscription_id = ? LIMIT 1`)
-    .bind(String(subscriptionId))
-    .first();
-  return row ? rowToSub(row) : null;
-}
-
 export async function findOwnedCustomerId(db, emailHash, requestedCustomerId = "") {
   const row = requestedCustomerId
     ? await db

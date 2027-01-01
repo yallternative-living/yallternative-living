@@ -60,10 +60,11 @@ export async function handleQuizRoutineEmail(request, env, origin, ctx) {
     return json({ ok: false, error: "Please complete the verification check." }, 400, origin, env);
   }
 
-  const email = normalizeEmail(body && body.email);
-  if (!email || email.length > 254 || !EMAIL_RE.test(email)) {
+  const rawEmail = typeof (body && body.email) === "string" ? body.email.trim() : "";
+  if (!rawEmail || rawEmail.length > 254 || !EMAIL_RE.test(rawEmail)) {
     throw new ClientError("Please enter a valid email address.", 400);
   }
+  const email = normalizeEmail(rawEmail);
 
   const ipLimit = await checkRateLimit(env, `quiz-email-ip:${clientIp(request)}`, {
     ...QUIZ_ROUTINE_IP_LIMIT,

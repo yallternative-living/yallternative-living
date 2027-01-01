@@ -13,6 +13,7 @@
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 const {
   playwrightMobileContextOptions,
@@ -80,7 +81,7 @@ async function run() {
     launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
   }
 
-  const browser = await chromium.launch(launchOpts);
+  const browser = wrapBrowserWithErrorCollector(await chromium.launch(launchOpts));
   try {
     // 2. Portrait tablet (768x1024) on /reviews.html and /shop.html
     console.log("\n[2/5] Portrait tablet (768x1024) filter layouts");

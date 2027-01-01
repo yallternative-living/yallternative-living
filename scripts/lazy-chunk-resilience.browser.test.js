@@ -721,7 +721,7 @@ async function run() {
           }
           await page.evaluate(() => {
             const btn = document.querySelector(".yl-cart-promo-toggle");
-            btn?.scrollIntoView?.({ block: "center" });
+            btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
             btn?.click?.();
           });
           const alertInfo = await waitFor(page, () => {
@@ -753,7 +753,7 @@ async function run() {
 
           await page.evaluate(() => {
             const btn = document.querySelector(".yl-cart-promo-toggle");
-            btn?.scrollIntoView?.({ block: "center" });
+            btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
             btn?.click?.();
           });
           const promoRecovered = await waitFor(

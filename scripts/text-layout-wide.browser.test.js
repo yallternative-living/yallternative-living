@@ -38,6 +38,27 @@ function findGiftCardProductRoute() {
   return `/products/${match}`;
 }
 
+function findOddReviewedPdpRoute() {
+  const productsDir = path.join(ROOT, "products");
+  const files = fs
+    .readdirSync(productsDir)
+    .filter((f) => f.endsWith(".html"))
+    .sort();
+  const match = files.find((f) => {
+    const html = fs.readFileSync(path.join(productsDir, f), "utf8");
+    const section = html.match(/id="pdpReviewsGrid"[^>]*>([\s\S]*?)<\/section>/);
+    if (!section) return false;
+    const count = (section[1].match(/class="quote-card/g) || []).length;
+    return count >= 3 && count % 2 === 1;
+  });
+  if (!match) {
+    throw new Error(
+      "Could not locate a reviewed product page with #pdpReviewsGrid and an odd count (>= 3) of .quote-card items"
+    );
+  }
+  return `/products/${match}`;
+}
+
 function measureElementLayout(selector) {
   const el = document.querySelector(selector);
   if (!el) return null;
@@ -155,13 +176,12 @@ async function runSpanishWideChecks() {
     console.log("\n--- Spanish wide-viewport checks (768/1024/1440px) ---");
     {
       const giftCardRoute = findGiftCardProductRoute();
+      const giftViewports = [{ width: 768, height: 1024 }, ...VIEWPORTS];
       const { context, page } = await openSpanishPage(browser, base, giftCardRoute);
       try {
-        for (let vi = 0; vi < VIEWPORTS.length; vi++) {
-          const vp = VIEWPORTS[vi];
-          if (vi > 0) {
-            await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
-          }
+        for (let vi = 0; vi < giftViewports.length; vi++) {
+          const vp = giftViewports[vi];
+          await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
           await page.evaluate(async () => {
             document
               .querySelectorAll(".reveal-armed")
@@ -176,13 +196,14 @@ async function runSpanishWideChecks() {
               const r = btn.getBoundingClientRect();
               return {
                 text: (btn.textContent || "").replace(/\s+/g, " ").trim(),
+                top: Math.round(r.top),
                 width: Math.round(r.width),
                 height: Math.round(r.height)
               };
             })
           );
           check(
-            `[es @${vp.width}px] #customPresetBtn renders Spanish label on one 44px line`,
+            `[es @${vp.width}x${vp.height}] #customPresetBtn renders Spanish label on one 44px line`,
             Boolean(
               customBtn &&
               customBtn.text === "Personalizado" &&
@@ -200,9 +221,71 @@ async function runSpanishWideChecks() {
           );
           const uniformHeight = presetButtons.every((b) => b.height === 44);
           check(
-            `[es @${vp.width}px] all gift card preset buttons keep >=44px width and uniform 44px height`,
+            `[es @${vp.width}x${vp.height}] all gift card preset buttons keep >=44px width and uniform 44px height`,
             presetButtons.length === 5 && minWidth >= 44 && uniformHeight,
             JSON.stringify(presetButtons)
+          );
+          if (vp.width === 768 && vp.height === 1024) {
+            const firstTop = presetButtons.length ? presetButtons[0].top : 0;
+            const singleRow =
+              presetButtons.length === 5 &&
+              presetButtons.every((b) => Math.abs(b.top - firstTop) <= 1);
+            check(
+              `[es @768x1024] all 5 .preset-grid .preset-btn buttons sit on one row`,
+              singleRow,
+              JSON.stringify(presetButtons)
+            );
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    }
+
+    {
+      const pdpRoute = findOddReviewedPdpRoute();
+      const pdpViewports = [
+        { width: 768, height: 1024 },
+        { width: 900, height: 900 },
+        { width: 1024, height: 900 }
+      ];
+      const { context, page } = await openSpanishPage(browser, base, pdpRoute);
+      try {
+        for (const vp of pdpViewports) {
+          await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+          await page.evaluate(async () => {
+            document
+              .querySelectorAll(".reveal-armed")
+              .forEach((el) => el.classList.remove("reveal-armed"));
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve))
+            );
+          });
+          const gridInfo = await page.evaluate(() => {
+            const grid = document.getElementById("pdpReviewsGrid");
+            if (!grid) return null;
+            const cards = Array.from(grid.querySelectorAll(":scope > .quote-card")).map((c) => {
+              const r = c.getBoundingClientRect();
+              return { width: r.width, height: r.height };
+            });
+            return {
+              gridWidth: grid.getBoundingClientRect().width,
+              cardCount: cards.length,
+              cards
+            };
+          });
+          const lastCard =
+            gridInfo && gridInfo.cards.length ? gridInfo.cards[gridInfo.cards.length - 1] : null;
+          check(
+            `[${pdpRoute} @${vp.width}x${vp.height}] trailing odd card in #pdpReviewsGrid spans both tablet columns`,
+            Boolean(
+              gridInfo &&
+              gridInfo.cardCount >= 3 &&
+              gridInfo.cardCount % 2 === 1 &&
+              lastCard &&
+              Math.abs(lastCard.width - gridInfo.gridWidth) <= 1.5
+            ),
+            JSON.stringify(gridInfo)
           );
         }
       } finally {
@@ -258,6 +341,103 @@ async function runSpanishWideChecks() {
   });
 }
 
+async function runFooterWordmarkChecks() {
+  const runner = createCheckRunner("text-layout-wide.browser.test.js (footer wordmark)");
+  const { check } = runner;
+  const server = await startStaticServer({ root: ROOT });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const widths = [960, 980, 1024];
+  let browser;
+
+  try {
+    browser = await launchBrowser({ protocolTimeout: 120000 });
+    for (const lang of ["en", "es"]) {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const reqUrl = req.url();
+        if (reqUrl === base + "/sw.js") {
+          return void req.abort("blockedbyclient").catch(() => {});
+        }
+        if (reqUrl.startsWith(base + "/api/")) {
+          return void req
+            .respond({ status: 200, contentType: "application/json", body: "{}" })
+            .catch(() => {});
+        }
+        const local =
+          reqUrl.startsWith(base) || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:");
+        (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+      });
+      await page.evaluateOnNewDocument((l) => {
+        try {
+          localStorage.setItem("yl-lang", l);
+        } catch {
+          /* ignore storage errors */
+        }
+      }, lang);
+      try {
+        await page.setViewport({ width: widths[0], height: 900, deviceScaleFactor: 1 });
+        await page.goto(base + "/index.html", { waitUntil: "networkidle2", timeout: 45000 });
+        await page.waitForFunction(
+          (l) => document.documentElement.getAttribute("lang") === l,
+          { timeout: 15000 },
+          lang
+        );
+        await page.evaluate(async () => {
+          if (document.fonts && document.fonts.ready) {
+            let timer;
+            await Promise.race([
+              document.fonts.ready,
+              new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new Error("fonts timeout")), 10000);
+              })
+            ])
+              .catch(() => {})
+              .finally(() => clearTimeout(timer));
+          }
+        });
+        for (const width of widths) {
+          await page.setViewport({ width, height: 900, deviceScaleFactor: 1 });
+          await page.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+          );
+          const layout = await page.evaluate(
+            measureElementLayout,
+            ".footer-brand .brand .brand-word"
+          );
+          const overflow = await page.evaluate(() => {
+            const el = document.querySelector(".footer-brand .brand .brand-word");
+            if (!el) return null;
+            return { scrollWidth: el.scrollWidth, clientWidth: el.clientWidth };
+          });
+          check(
+            `[${lang} @${width}px] footer wordmark is not horizontally clipped`,
+            Boolean(
+              layout &&
+              !layout.clipped &&
+              overflow &&
+              overflow.scrollWidth <= overflow.clientWidth + 1
+            ),
+            JSON.stringify({ layout, overflow })
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  runner.finish({
+    onFail: ({ errors }) => {
+      emitWorkflowError("Footer wordmark gate failed", errors.slice(0, 3).join("; "));
+    }
+  });
+}
+
 async function main() {
   await runTextLayout({
     viewports: VIEWPORTS,
@@ -265,6 +445,7 @@ async function main() {
     suiteName: "text-layout-wide.browser.test.js"
   });
   await runSpanishWideChecks();
+  await runFooterWordmarkChecks();
 }
 
 main().catch((err) => {

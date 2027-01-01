@@ -688,7 +688,7 @@ function check(cond, msg, detail) {
       if (process.env.YL_SHOT_DIR && fs.existsSync(process.env.YL_SHOT_DIR)) {
         await mobilePage.evaluate(() => {
           const note = document.getElementById("shopMedicalNote");
-          if (note) note.scrollIntoView({ block: "center" });
+          if (note) note.scrollIntoView({ behavior: "instant", block: "center" });
         });
         await sleep(200);
         await mobilePage.screenshot({
@@ -708,7 +708,7 @@ function check(cond, msg, detail) {
       const intoView = () =>
         page.evaluate(() => {
           const note = document.getElementById("shopMedicalNote");
-          if (note) note.scrollIntoView({ block: "center" });
+          if (note) note.scrollIntoView({ behavior: "instant", block: "center" });
         });
       await search("psoriasis");
       await intoView();
@@ -731,5 +731,5 @@ function check(cond, msg, detail) {
   console.log("MEDICAL-QUERY ROUTER: " + passed + " passed, " + failed + " failed");
   if (failures.length) failures.forEach((f) => console.log("  - " + f));
   console.log("=".repeat(80));
-  process.exit(failed ? 1 : 0);
+  process.exit(failed || process.exitCode ? 1 : 0);
 })();

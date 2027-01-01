@@ -23,6 +23,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -553,7 +554,7 @@ async function run() {
     const execPath =
       process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.PLAYWRIGHT_EXECUTABLE_PATH;
     if (execPath) launchOpts.executablePath = execPath;
-    browser = await chromium.launch(launchOpts);
+    browser = wrapBrowserWithErrorCollector(await chromium.launch(launchOpts));
 
     for (const vp of VIEWPORTS) {
       for (const lang of LOCALES) {

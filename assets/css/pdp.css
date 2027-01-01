@@ -614,7 +614,7 @@ a.pdp-ritual-item-name:focus-visible {
   padding: 10px 14px;
   min-height: 44px;
   border-radius: var(--radius-md);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  border: 1px solid var(--whiskey-dim);
   background: var(--ink-2);
   color: var(--paper);
   font-size: 0.88rem;
@@ -634,10 +634,6 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-bundle-jump-arrow {
   color: var(--whiskey);
   flex-shrink: 0;
-}
-
-:root[data-theme="light"] .pdp-bundle-jump {
-  border-color: oklch(from var(--whiskey-dim) l c h / 0.45);
 }
 
 :root[data-theme="light"] .pdp-bundle-jump-arrow {
@@ -1659,7 +1655,7 @@ a.pdp-ritual-item-name:focus-visible {
   right: auto;
   width: 48px;
   min-height: 48px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   border-radius: 999px;
   background: transparent;
   color: var(--paper);

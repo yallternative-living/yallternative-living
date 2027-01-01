@@ -1632,6 +1632,106 @@ async function checkControlBorderContrast(page, rootSelector, label) {
   };
 }
 
+const SC1411_CONTROLS_BY_PAGE = {
+  "index.html": [{ selector: "a.home-category-tile" }],
+  "shop.html": [
+    { selector: "button.filter-pill:not(.active)" },
+    { selector: "button.filter-pill.active", parentOnly: true }
+  ],
+  "products/backroad-soak.html": [
+    { selector: "select#pdpReviewSort.reviews-select" },
+    { selector: "button.pdp-wish-btn" },
+    { selector: "button.pdp-compare-btn" },
+    { selector: "button.review-helpful-btn" },
+    { selector: "a.pdp-bundle-jump" }
+  ]
+};
+
+async function checkSc1411ControlBorders(page, pageName, label) {
+  const targets = SC1411_CONTROLS_BY_PAGE[pageName];
+  if (!targets) return { violations: 0, violationDetails: [], logs: [] };
+  await page.evaluate(installColorContrastHelpers);
+  const report = await page.evaluate(
+    (specs, minRatio) => {
+      const { parseRgba, composite, contrastRatio, resolveSurfaceBg } = window.__a11yColorContrast;
+      const sides = ["Top", "Right", "Bottom", "Left"];
+      const failures = [];
+      let checkedCount = 0;
+
+      for (const spec of specs) {
+        const el = document.querySelector(spec.selector);
+        if (!el) {
+          failures.push({ target: spec.selector, reason: "element not found" });
+          continue;
+        }
+        const cs = window.getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0 || cs.display === "none") {
+          failures.push({ target: spec.selector, reason: "element not visible" });
+          continue;
+        }
+        const borderColors = new Map();
+        for (const side of sides) {
+          const width = parseFloat(cs[`border${side}Width`]);
+          const style = cs[`border${side}Style`];
+          if (!(width > 0) || style === "none" || style === "hidden") continue;
+          const rawColor = cs[`border${side}Color`];
+          const parsed = parseRgba(rawColor);
+          if (parsed && parsed.a > 0) borderColors.set(rawColor, parsed);
+        }
+        if (!borderColors.size) {
+          failures.push({ target: spec.selector, reason: "no visible border" });
+          continue;
+        }
+        checkedCount++;
+        const parentBg = resolveSurfaceBg(el.parentElement);
+        const rawInnerBg = parseRgba(cs.backgroundColor);
+        const innerBg = rawInnerBg && rawInnerBg.a > 0 ? composite(rawInnerBg, parentBg) : parentBg;
+        borderColors.forEach((rgba, raw) => {
+          const parentRatio = contrastRatio(composite(rgba, parentBg), parentBg);
+          const innerRatio = contrastRatio(composite(rgba, innerBg), innerBg);
+          const failsParent = parentRatio < minRatio;
+          const failsInner = !spec.parentOnly && innerRatio < minRatio;
+          if (failsParent || failsInner) {
+            failures.push({
+              target: spec.selector,
+              reason: `border ${raw} parent=${parentRatio.toFixed(2)}:1 inner=${innerRatio.toFixed(2)}:1 (min ${minRatio.toFixed(1)}:1)`
+            });
+          }
+        });
+      }
+      return { checkedCount, failures };
+    },
+    targets,
+    MIN_CONTROL_BORDER_CONTRAST
+  );
+
+  if (!report.failures.length) {
+    return { violations: 0, violationDetails: [], logs: [], checkedCount: report.checkedCount };
+  }
+  const logs = [
+    `  ✗ ${label} -- ${report.failures.length} SC 1.4.11 control border contrast failure(s):`
+  ];
+  report.failures.forEach((f) => {
+    logs.push(`      [serious] sc-1-4-11-border-contrast: ${f.target} -> ${f.reason}`);
+  });
+  return {
+    violations: report.failures.length,
+    violationDetails: [
+      {
+        label,
+        page: pageName,
+        id: "sc-1-4-11-border-contrast",
+        impact: "serious",
+        help: `Interactive control borders must meet ${MIN_CONTROL_BORDER_CONTRAST}:1 non-text contrast (WCAG 2.2 SC 1.4.11)`,
+        nodes: report.failures.length
+      }
+    ],
+    logs,
+    checkedCount: report.checkedCount
+  };
+}
+
 const MIN_PLACEHOLDER_CONTRAST = 4.5;
 
 /* Verifies WCAG 2.2 SC 1.4.3 text contrast (>= 4.5:1) and full opacity
@@ -1974,13 +2074,20 @@ async function checkPlaceholderContrast(page, checks, label) {
             baselineFor(label),
             PAGE_SKIP_RULES[pageName] || []
           );
-          const logs = [...scan.logs];
-          if (!scan.violations) logs.push(`  ✓ ${label}`);
+          const sc1411 = await checkSc1411ControlBorders(page, pageName, label);
+          const logs = [...scan.logs, ...sc1411.logs];
+          const totalViolations = scan.violations + sc1411.violations;
+          if (!totalViolations) {
+            const borderNote = sc1411.checkedCount
+              ? ` (${sc1411.checkedCount} SC 1.4.11 border(s) >= ${MIN_CONTROL_BORDER_CONTRAST}:1)`
+              : "";
+            logs.push(`  ✓ ${label}${borderNote}`);
+          }
           return {
             label,
             logs,
-            violations: scan.violations,
-            violationDetails: scan.violationDetails,
+            violations: totalViolations,
+            violationDetails: [...scan.violationDetails, ...sc1411.violationDetails],
             incompleteEntry: scan.incompleteEntry
           };
         } catch (err) {
@@ -2220,7 +2327,7 @@ async function checkPlaceholderContrast(page, checks, label) {
       `${myInteractiveCount * THEMES.length} interactive-state scans).${shardNote}`
   );
   console.log("==================================================");
-  process.exit(0);
+  process.exit(process.exitCode ? 1 : 0);
 })().catch((err) => {
   console.error("Accessibility gate crashed:", err);
   emitWorkflowError(

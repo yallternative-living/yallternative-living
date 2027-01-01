@@ -388,6 +388,11 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          PUBLISHED_HEAD: ${{ needs.enrich.outputs.published_head }}
         run: |
           set -euo pipefail
-          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false
+          if ! [[ "$PUBLISHED_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Missing or invalid published_head ('$PUBLISHED_HEAD') for storefront deploy dispatch."
+            exit 1
+          fi
+          gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false -f target_sha="$PUBLISHED_HEAD"

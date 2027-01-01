@@ -8500,6 +8500,98 @@ runTest(
 );
 
 runTest(
+  "ContentPreview renders home.discovery and home.quizBanner, defaults quiz flag on, warns cleanly when false, and ignores non-string/blank fields",
+  () => {
+    const discoveryCopy = {
+      eyebrow: "Browse The Apothecary",
+      title: "Shop by Category",
+      text: "Jump straight to the shelf you need.",
+      vibeScentLabel: "Browse by Vibe & Scent:"
+    };
+    const quizCopy = {
+      eyebrow: "Apothecary Matchmaker",
+      title: "Find Your Custom Self-Care Match",
+      text: "Answer 4 quick questions to match you.",
+      buttonText: "Take the Quiz"
+    };
+
+    for (const [label, site] of [
+      ["omitted", {}],
+      ["true", { enableApothecaryQuiz: true }]
+    ]) {
+      const vdom = new ContentPreview({
+        entry: { data: { site, home: { discovery: discoveryCopy, quizBanner: quizCopy } } }
+      }).render();
+      const discCards = findNodesByProp(vdom, "data-content-card", "home-discovery");
+      const quizCards = findNodesByProp(vdom, "data-content-card", "home-quiz-banner");
+      assert.strictEqual(discCards.length, 1, `home-discovery must render when quiz is ${label}`);
+      assert.strictEqual(quizCards.length, 1, `home-quiz-banner must render when quiz is ${label}`);
+      const discText = extractText(discCards[0]);
+      const quizText = extractText(quizCards[0]);
+      for (const val of Object.values(discoveryCopy)) {
+        assert(discText.includes(val), `home-discovery must include ${val}`);
+      }
+      for (const val of Object.values(quizCopy)) {
+        assert(quizText.includes(val), `home-quiz-banner must include ${val}`);
+      }
+      assert.strictEqual(
+        findNodesByClass(quizCards[0], "cms-banner-draft").length,
+        0,
+        `home-quiz-banner must omit off-state banner when enableApothecaryQuiz is ${label}`
+      );
+    }
+
+    const vdomOff = new ContentPreview({
+      entry: {
+        data: {
+          site: { enableApothecaryQuiz: false },
+          home: { discovery: discoveryCopy, quizBanner: quizCopy }
+        }
+      }
+    }).render();
+    const quizOffCards = findNodesByProp(vdomOff, "data-content-card", "home-quiz-banner");
+    assert.strictEqual(quizOffCards.length, 1, "home-quiz-banner stays visible when quiz is off");
+    const draftBanners = findNodesByClass(quizOffCards[0], "cms-banner-draft");
+    assert.strictEqual(draftBanners.length, 1, "home-quiz-banner renders off-state banner");
+    assert.strictEqual(draftBanners[0].props.role, "status", "off-state banner uses role='status'");
+    assert(
+      String(draftBanners[0].props.className || "").includes("cms-banner-bar"),
+      "off-state banner reuses .cms-banner-bar"
+    );
+    const bannerText = extractText(draftBanners[0]);
+    assert(
+      bannerText.includes("Shop · Show the product quiz") &&
+        !bannerText.includes("enableApothecaryQuiz") &&
+        !bannerText.includes("content.json"),
+      "off-state banner uses plain-English label without raw developer keys"
+    );
+
+    // Non-string inputs and completely blank cards must be omitted cleanly
+    const vdomBad = new ContentPreview({
+      entry: {
+        data: {
+          site: {},
+          home: {
+            discovery: { eyebrow: 123, title: { bad: true }, text: ["x"], vibeScentLabel: "   " },
+            quizBanner: { eyebrow: false, title: null, text: "  ", buttonText: {} }
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByProp(vdomBad, "data-content-card", "home-discovery").length,
+      0,
+      "Blank/non-string home.discovery skips card rendering"
+    );
+    assert.strictEqual(
+      findNodesByProp(vdomBad, "data-content-card", "home-quiz-banner").length,
+      0,
+      "Blank/non-string home.quizBanner skips card rendering"
+    );
+  }
+);
+
+runTest(
   "StoreConfigPreview renders milestone SVG icons for all 4 config options and falls back to truck for unknown or prototype keys",
   () => {
     const configYml = yaml.load(

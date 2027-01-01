@@ -11,6 +11,9 @@
  */
 
 const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
 const { EventEmitter } = require("events");
 const {
   resolvePoolConcurrency,
@@ -22,6 +25,17 @@ const {
   createBrowserErrorCollector,
   wrapBrowserWithErrorCollector
 } = require("./lib/browser-error-collector.js");
+const {
+  formatWorkflowError,
+  extractWorkflowErrorFromLog,
+  sanitizeAnnotationFile
+} = require("./lib/gh-annotations.js");
+const {
+  writeSuiteResult,
+  writeFailureExcerpts,
+  appendStepSummary
+} = require("./lib/parallel-test-runner.js");
+const { parseSuiteDurations } = require("./integration-shards.js");
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -430,6 +444,155 @@ async function run() {
     assert.strictEqual(collector.getErrors().length, 0);
     assert.ok(err.some((l) => l.includes("uncaught drawer crash")));
     assert.ok(err.some((l) => l.includes("/assets/css/cart.css")));
+  });
+
+  console.log("\n--- CI annotations, grouping, failure excerpts, and step summaries ---");
+
+  await test("gh-annotations formats and parses sanitized file= property", () => {
+    assert.strictEqual(
+      sanitizeAnnotationFile("./scripts\\bad:file,name%\n.js"),
+      "scripts/badfilename .js"
+    );
+    const line = formatWorkflowError("Suite failed", "boom\n::endgroup::", {
+      file: "scripts/sample.browser.test.js"
+    });
+    assert.strictEqual(
+      line,
+      "::error file=scripts/sample.browser.test.js,title=Suite failed::boom : endgroup:"
+    );
+    assert.deepStrictEqual(extractWorkflowErrorFromLog(`prefix\n${line}\nsuffix`), {
+      file: "scripts/sample.browser.test.js",
+      title: "Suite failed",
+      message: "boom : endgroup:"
+    });
+  });
+
+  await test("writeSuiteResult wraps passing suites in ::group::/::endgroup:: and keeps parseSuiteDurations intact", () => {
+    let out = "";
+    let err = "";
+    writeSuiteResult(
+      {
+        file: "pass-suite.browser.test.js",
+        ok: true,
+        status: 0,
+        signal: null,
+        durationMs: 12340,
+        stdout: "all good\n",
+        stderr: ""
+      },
+      {
+        githubActions: true,
+        stdout: { write: (s) => (out += s) },
+        stderr: { write: (s) => (err += s) }
+      }
+    );
+    assert.ok(out.startsWith("::group::pass-suite.browser.test.js (12.34s)\n"));
+    assert.ok(out.includes("--- pass-suite.browser.test.js (12.34s) ---\n"));
+    assert.ok(out.endsWith("::endgroup::\n"));
+    assert.strictEqual(err, "");
+    assert.deepStrictEqual(parseSuiteDurations(out), { "pass-suite.browser.test.js": 12 });
+  });
+
+  await test("writeSuiteResult leaves failing suites unfolded and emits sanitized ::error annotation", () => {
+    let out = "";
+    let err = "";
+    writeSuiteResult(
+      {
+        file: "fail-suite.browser.test.js",
+        ok: false,
+        status: 1,
+        signal: null,
+        durationMs: 4500,
+        stdout: "step 1\n",
+        stderr: "AssertionError: boom\n::set-output::injected\n"
+      },
+      {
+        githubActions: true,
+        scriptsDir: path.join(os.tmpdir(), "scripts"),
+        cwd: os.tmpdir(),
+        stdout: { write: (s) => (out += s) },
+        stderr: { write: (s) => (err += s) }
+      }
+    );
+    assert.ok(!out.includes("::group::"));
+    assert.ok(!out.includes("::endgroup::"));
+    assert.ok(err.includes("AssertionError: boom"));
+    const extracted = extractWorkflowErrorFromLog(out);
+    assert.ok(extracted);
+    assert.strictEqual(extracted.file, "scripts/fail-suite.browser.test.js");
+    assert.ok(extracted.title.includes("fail-suite.browser.test.js (exit 1)"));
+    assert.ok(extracted.message.includes("AssertionError: boom"));
+    assert.ok(!extracted.message.includes("::"));
+  });
+
+  await test("writeSuiteResult leaves local output unchanged when githubActions is false", () => {
+    let out = "";
+    writeSuiteResult(
+      {
+        file: "local-suite.test.js",
+        ok: true,
+        status: 0,
+        signal: null,
+        durationMs: 1500,
+        stdout: "ok\n",
+        stderr: ""
+      },
+      {
+        githubActions: false,
+        stdout: { write: (s) => (out += s) },
+        stderr: { write: () => {} }
+      }
+    );
+    assert.strictEqual(out, "--- local-suite.test.js (1.50s) ---\nok\n");
+  });
+
+  await test("writeFailureExcerpts and appendStepSummary sort failures first and ignore write errors", () => {
+    const tmpSummary = path.join(os.tmpdir(), `yl-step-summary-${process.pid}-${Date.now()}.md`);
+    try {
+      const results = [
+        { file: "fast-pass.js", ok: true, durationMs: 1200, stdout: "", stderr: "" },
+        { file: "slow-pass.js", ok: true, durationMs: 8500, stdout: "", stderr: "" },
+        {
+          file: "broken.js",
+          ok: false,
+          status: 1,
+          signal: null,
+          durationMs: 3200,
+          stdout: "",
+          stderr: "bad | pipe\nline two"
+        }
+      ];
+      let excerptOut = "";
+      assert.strictEqual(
+        writeFailureExcerpts(results, { stdout: { write: (s) => (excerptOut += s) } }),
+        true
+      );
+      assert.ok(excerptOut.includes("broken.js (exit 1)"));
+      assert.ok(excerptOut.includes("bad | pipe"));
+
+      assert.strictEqual(
+        appendStepSummary(results, { title: "Integration shard 1/8", summaryPath: tmpSummary }),
+        true
+      );
+      const md = fs.readFileSync(tmpSummary, "utf8");
+      const rows = md
+        .split("\n")
+        .filter((l) => l.startsWith("| Fail |") || l.startsWith("| Pass |"));
+      assert.strictEqual(rows.length, 3);
+      assert.ok(rows[0].includes("`broken.js`") && rows[0].includes("bad \\| pipe"));
+      assert.ok(rows[1].includes("`slow-pass.js`"));
+      assert.ok(rows[2].includes("`fast-pass.js`"));
+
+      // Unwritable directory must return false without throwing
+      assert.strictEqual(
+        appendStepSummary(results, {
+          summaryPath: path.join(tmpSummary, "nonexistent", "file.md")
+        }),
+        false
+      );
+    } finally {
+      fs.rmSync(tmpSummary, { force: true });
+    }
   });
 
   runner.finish();

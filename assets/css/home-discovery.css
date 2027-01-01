@@ -51,7 +51,7 @@
   padding: 22px 20px;
   border-radius: var(--radius-lg, 10px);
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   color: var(--paper);
   text-decoration: none;
   transition:

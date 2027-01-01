@@ -2967,6 +2967,18 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "docs/EDITING-GUIDE.md",
       mutate: (src) => src.replace(/Export CSV/g, "Download Orders"),
       expectedToken: "Export CSV"
+    },
+    {
+      name: "omitted Product Q&A tab in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/<b>Product Q&amp;A<\/b>/g, "<b>Shopper Messages</b>"),
+      expectedToken: "Product Q&A"
+    },
+    {
+      name: "omitted Product Q&A tab in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Product Q&A/g, "Shopper Messages"),
+      expectedToken: "Product Q&A"
     }
   ];
 
@@ -3057,6 +3069,12 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/index.html",
       mutate: (src) => src.replace('id="fulfillment-export-csv"', 'id="fulfillment-other-csv"'),
       expectedToken: "#fulfillment-export-csv"
+    },
+    {
+      name: "removed .fulfillment-tabs from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('class="fulfillment-tabs"', 'class="fulfillment-other-tabs"'),
+      expectedToken: ".fulfillment-tabs"
     }
   ];
 

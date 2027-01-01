@@ -152,6 +152,16 @@ const MOCK_FULFILLMENT_ORDERS = [
       request_type: "edit_address",
       note: "Updated apartment number to Apt 4B"
     },
+    claims: [
+      {
+        id: "clm_test_1002",
+        claim_type: "damaged",
+        resolution: "replacement",
+        status: "submitted",
+        notes: "Lid cracked in transit.",
+        photo_count: 1
+      }
+    ],
     shipping_address: "45 Mountain View Ave, Greenville, SC 29601",
     line_items_json: JSON.stringify([
       { id: "cleansing-spray", name: "Cleansing Spray", quantity: 1 }
@@ -202,6 +212,33 @@ const MOCK_FULFILLMENT_INVENTORY = [
   }
 ];
 
+const MOCK_FULFILLMENT_QUESTIONS = [
+  {
+    id: "qa_test_1",
+    productId: "magnesium-salve",
+    askerName: "Morgan",
+    status: "pending",
+    question: "Is the lavender scent subtle enough for sensitive noses?",
+    answer: ""
+  },
+  {
+    id: "qa_test_2",
+    productId: "cleansing-spray",
+    askerName: "Case",
+    status: "published",
+    question: "Can I use this on linen pillowcases?",
+    answer: "Yes — spritz lightly from about 12 inches away."
+  },
+  {
+    id: "qa_test_3",
+    productId: "whiskey-lip-balm",
+    askerName: "Devon",
+    status: "rejected",
+    question: "Do you sell this in 5-gallon buckets?",
+    answer: ""
+  }
+];
+
 function handleFulfillmentApiRequest({ req, url, safeRespond }) {
   if (url.includes("/api/unfulfilled-orders")) {
     return safeRespond(req, {
@@ -227,6 +264,14 @@ function handleFulfillmentApiRequest({ req, url, safeRespond }) {
       headers: CORS_HEADERS,
       contentType: "application/json",
       body: JSON.stringify({ inventory: MOCK_FULFILLMENT_INVENTORY })
+    });
+  }
+  if (url.includes("/api/fulfillment/questions")) {
+    return safeRespond(req, {
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: "application/json",
+      body: JSON.stringify({ questions: MOCK_FULFILLMENT_QUESTIONS })
     });
   }
   return false;
@@ -2219,7 +2264,8 @@ async function verifyFulfillmentMobileErgonomics(
     const tabs = [
       { id: "fulfillment-tab-unfulfilled", name: "To Ship", expectedCards: 2 },
       { id: "fulfillment-tab-all", name: "All Orders", expectedCards: 3 },
-      { id: "fulfillment-tab-inventory", name: "Live Inventory", expectedCards: 3 }
+      { id: "fulfillment-tab-inventory", name: "Live Inventory", expectedCards: 3 },
+      { id: "fulfillment-tab-questions", name: "Product Q&A", expectedCards: 3 }
     ];
 
     for (const tab of tabs) {
@@ -2248,7 +2294,7 @@ async function verifyFulfillmentMobileErgonomics(
             !el.closest("[hidden]")
           );
         };
-        const controls = Array.from(ws.querySelectorAll("button, a, input, select"))
+        const controls = Array.from(ws.querySelectorAll("button, a, input, select, textarea"))
           .filter(visible)
           .map((el) => {
             const r = el.getBoundingClientRect();
@@ -2264,6 +2310,23 @@ async function verifyFulfillmentMobileErgonomics(
               fontSize: parseFloat(cs.fontSize)
             };
           });
+        const claimItems = Array.from(ws.querySelectorAll(".order-claim-item")).map((el) => ({
+          scrollW: el.scrollWidth,
+          clientW: el.clientWidth
+        }));
+        const qaTextareas = Array.from(ws.querySelectorAll("textarea.fulfillment-qa-answer")).map(
+          (el) => ({
+            id: el.id || "",
+            hasLabel: Boolean(el.id && ws.querySelector(`label[for="${el.id}"]`))
+          })
+        );
+        const qaActionGaps = Array.from(ws.querySelectorAll(".fulfillment-card-actions")).map(
+          (el) => {
+            const cs = window.getComputedStyle(el);
+            return Math.min(parseFloat(cs.columnGap) || 0, parseFloat(cs.rowGap) || 0);
+          }
+        );
+        const filterBar = document.getElementById("fulfillment-filter-bar");
         return {
           docScrollW: document.documentElement.scrollWidth,
           docClientW: document.documentElement.clientWidth,
@@ -2275,7 +2338,13 @@ async function verifyFulfillmentMobileErgonomics(
           bodyClientW: body.clientWidth,
           innerWidth: window.innerWidth,
           holdButtons: ws.querySelectorAll(".order-hold-btn").length,
+          claimButtons: ws.querySelectorAll(".order-claim-btn").length,
+          claimNoteInputs: ws.querySelectorAll(".order-claim-note-input").length,
+          claimItems,
           waitlistBadges: ws.querySelectorAll(".inventory-waitlist-badge").length,
+          filterBarHidden: Boolean(filterBar && filterBar.hidden),
+          qaTextareas,
+          qaActionGaps,
           controls
         };
       });
@@ -2285,10 +2354,42 @@ async function verifyFulfillmentMobileErgonomics(
           `[${label} / ${tab.name}] Expected held order action buttons (.order-hold-btn) to render, found ${audit.holdButtons}`
         );
       }
+      if (tab.id === "fulfillment-tab-unfulfilled") {
+        if (audit.claimButtons < 1 || audit.claimNoteInputs < 1) {
+          throw new Error(
+            `[${label} / ${tab.name}] Expected claim controls (.order-claim-btn & .order-claim-note-input) to render`
+          );
+        }
+        const overflowingClaims = audit.claimItems.filter((ci) => ci.scrollW > ci.clientW + 1);
+        if (overflowingClaims.length > 0) {
+          throw new Error(
+            `[${label} / ${tab.name}] .order-claim-item horizontal overflow: ${JSON.stringify(overflowingClaims)}`
+          );
+        }
+      }
       if (tab.id === "fulfillment-tab-inventory" && audit.waitlistBadges < 2) {
         throw new Error(
           `[${label} / ${tab.name}] Expected inventory waitlist badges (.inventory-waitlist-badge) to render, found ${audit.waitlistBadges}`
         );
+      }
+      if (tab.id === "fulfillment-tab-questions") {
+        if (!audit.filterBarHidden) {
+          throw new Error(
+            `[${label} / ${tab.name}] Expected #fulfillment-filter-bar to be hidden on Product Q&A tab`
+          );
+        }
+        const unlabeled = audit.qaTextareas.filter((t) => !t.hasLabel);
+        if (audit.qaTextareas.length < 3 || unlabeled.length > 0) {
+          throw new Error(
+            `[${label} / ${tab.name}] Expected labeled Q&A textareas, got ${JSON.stringify(audit.qaTextareas)}`
+          );
+        }
+        const tightGaps = audit.qaActionGaps.filter((g) => g < 7.5);
+        if (audit.qaActionGaps.length < 3 || tightGaps.length > 0) {
+          throw new Error(
+            `[${label} / ${tab.name}] Expected .fulfillment-card-actions gap >= 8px, got ${JSON.stringify(audit.qaActionGaps)}`
+          );
+        }
       }
 
       if (audit.docScrollW > audit.docClientW + 1) {
@@ -2318,12 +2419,47 @@ async function verifyFulfillmentMobileErgonomics(
         );
       }
       const badFont = audit.controls.filter(
-        (c) => (c.tag === "input" || c.tag === "select") && c.fontSize < 16
+        (c) => (c.tag === "input" || c.tag === "select" || c.tag === "textarea") && c.fontSize < 16
       );
       if (badFont.length > 0) {
         throw new Error(
-          `[${label} / ${tab.name}] Inputs/selects below 16px font: ${JSON.stringify(badFont)}`
+          `[${label} / ${tab.name}] Inputs/selects/textareas below 16px font: ${JSON.stringify(badFont)}`
         );
+      }
+      if (tab.id === "fulfillment-tab-unfulfilled") {
+        await page.evaluate(() => {
+          const btn = document.querySelector(".order-claim-btn:not([disabled])");
+          if (btn) btn.click();
+        });
+        await waitForAnimationsSettled(page, ".order-claim-confirm");
+        const confirmAudit = await page.evaluate(() => {
+          const item = document.querySelector(".order-claim-item");
+          const confirmBtn = document.querySelector(".order-claim-confirm-btn");
+          const cancelBtn = document.querySelector(".order-claim-cancel-btn");
+          const cr = confirmBtn ? confirmBtn.getBoundingClientRect() : null;
+          const xr = cancelBtn ? cancelBtn.getBoundingClientRect() : null;
+          const res = {
+            itemScrollW: item ? item.scrollWidth : 0,
+            itemClientW: item ? item.clientWidth : 0,
+            confirmW: cr ? cr.width : 0,
+            confirmH: cr ? cr.height : 0,
+            cancelW: xr ? xr.width : 0,
+            cancelH: xr ? xr.height : 0
+          };
+          if (cancelBtn) cancelBtn.click();
+          return res;
+        });
+        if (
+          confirmAudit.confirmW < 43.5 ||
+          confirmAudit.confirmH < 43.5 ||
+          confirmAudit.cancelW < 43.5 ||
+          confirmAudit.cancelH < 43.5 ||
+          confirmAudit.itemScrollW > confirmAudit.itemClientW + 1
+        ) {
+          throw new Error(
+            `[${label} / ${tab.name}] Claim confirm/cancel ergonomics failed: ${JSON.stringify(confirmAudit)}`
+          );
+        }
       }
       const clippedRight = audit.controls.filter(
         (c) =>
@@ -2372,7 +2508,7 @@ async function verifyFulfillmentMobileErgonomics(
     }
 
     log(
-      `  ✓ ${label}: To Ship, All Orders (incl. tracking links), Live Inventory, More menu & .publish-now-status__link all >=44x44px, inputs >=16px, zero overflow`
+      `  ✓ ${label}: To Ship (incl. claims), All Orders (incl. tracking links), Live Inventory, Product Q&A, More menu & .publish-now-status__link all >=44x44px, inputs/textareas >=16px, zero overflow`
     );
   } finally {
     await page.close();

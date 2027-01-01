@@ -1734,6 +1734,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   background: var(--fw-surface-alt);
   color: var(--fw-ink);
   font-size: 13px;
+  box-sizing: border-box;
 }
 
 .fulfillment-workspace .order-claim-actions,
@@ -1767,6 +1768,52 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   min-height: 36px;
   padding: 6px 12px;
   font-size: 13px;
+}
+
+.fulfillment-workspace .fulfillment-qa-question {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fw-ink);
+  overflow-wrap: anywhere;
+}
+
+.fulfillment-workspace .fulfillment-qa-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fw-muted);
+}
+
+.fulfillment-workspace .fulfillment-qa-answer {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  margin-bottom: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--fw-border);
+  background: var(--fw-surface-alt);
+  color: var(--fw-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  box-sizing: border-box;
+  resize: vertical;
+}
+
+.fulfillment-workspace .fulfillment-qa-answer:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 1px;
+  border-color: var(--fw-focus-ring);
+}
+
+.fulfillment-workspace .fulfillment-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .fulfillment-workspace .order-tracking-row {
@@ -2650,6 +2697,11 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .order-hold-btn,
   .fulfillment-workspace .order-hold-confirm-btn,
   .fulfillment-workspace .order-hold-cancel-btn,
+  .fulfillment-workspace .order-claim-btn,
+  .fulfillment-workspace .order-claim-confirm-btn,
+  .fulfillment-workspace .order-claim-cancel-btn,
+  .fulfillment-workspace .order-claim-note-input,
+  .fulfillment-workspace .fulfillment-qa-answer,
   .fulfillment-workspace .btn-retry {
     min-height: 44px;
     min-width: 44px;
@@ -2677,7 +2729,9 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-filter-input,
   .fulfillment-workspace .fulfillment-form input,
   .fulfillment-workspace .fulfillment-form select,
-  .fulfillment-workspace .inventory-input {
+  .fulfillment-workspace .inventory-input,
+  .fulfillment-workspace .order-claim-note-input,
+  .fulfillment-workspace .fulfillment-qa-answer {
     font-size: 16px;
   }
 }

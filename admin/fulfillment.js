@@ -939,7 +939,9 @@
     if (filterBar) {
       var showBar = false;
       if (validCount !== null) {
-        if (tab === "all" || tab === "inventory") {
+        if (tab === "questions") {
+          showBar = false;
+        } else if (tab === "all" || tab === "inventory") {
           showBar = validCount >= 1;
         } else {
           showBar = validCount >= 2;
@@ -988,6 +990,14 @@
           summaryEl.textContent = "1 tracked product" + suffix;
         } else {
           summaryEl.textContent = validCount + " tracked products" + suffix;
+        }
+      } else if (tab === "questions") {
+        if (validCount === 0) {
+          summaryEl.textContent = "No product questions yet" + suffix;
+        } else if (validCount === 1) {
+          summaryEl.textContent = "1 product question" + suffix;
+        } else {
+          summaryEl.textContent = validCount + " product questions" + suffix;
         }
       }
     }
@@ -3030,34 +3040,63 @@
       return;
     }
     var html = questions
-      .map(function (q) {
+      .map(function (q, idx) {
+        var qId = String(q && q.id ? q.id : "");
+        var safeId = qId.replace(/[^A-Za-z0-9_-]/g, "") || String(idx);
+        var answerId = "qa-answer-" + safeId + "-" + idx;
+        var statusRaw = String((q && q.status) || "pending")
+          .trim()
+          .toLowerCase();
+        var badgeMod =
+          statusRaw === "published"
+            ? " order-status-badge--shipped"
+            : statusRaw === "rejected"
+              ? " order-status-badge--refunded"
+              : "";
+        var askerName = q && q.askerName ? String(q.askerName) : "Customer";
         return (
-          '<article class="order-card" data-qa-id="' +
-          escapeHtml(q.id) +
+          '<article class="card fulfillment-qa-card" data-qa-id="' +
+          escapeHtml(qId) +
           '">' +
-          "<p><strong>" +
-          escapeHtml(q.productId) +
-          "</strong> &middot; " +
-          escapeHtml(q.askerName) +
-          ' <span class="muted">(' +
-          escapeHtml(q.status) +
-          ")</span></p>" +
-          "<p>" +
-          escapeHtml(q.question) +
+          '<header class="card-header">' +
+          '<div class="card-header-meta">' +
+          '<strong class="item-name">' +
+          escapeHtml(q && q.productId ? q.productId : "") +
+          "</strong>" +
+          '<span class="order-date">' +
+          escapeHtml(askerName) +
+          "</span>" +
+          "</div>" +
+          '<span class="order-status-badge' +
+          badgeMod +
+          '">' +
+          escapeHtml(statusRaw) +
+          "</span>" +
+          "</header>" +
+          '<div class="card-body">' +
+          '<p class="fulfillment-qa-question">' +
+          escapeHtml(q && q.question ? q.question : "") +
           "</p>" +
-          '<textarea rows="2" class="fulfillment-qa-answer" data-qa-answer="' +
-          escapeHtml(q.id) +
+          '<label class="fulfillment-qa-label" for="' +
+          escapeHtml(answerId) +
+          '">Answer for ' +
+          escapeHtml(askerName) +
+          "</label>" +
+          '<textarea id="' +
+          escapeHtml(answerId) +
+          '" rows="2" class="fulfillment-qa-answer" data-qa-answer="' +
+          escapeHtml(qId) +
           '" placeholder="Write answer to publish...">' +
-          escapeHtml(q.answer || "") +
+          escapeHtml((q && q.answer) || "") +
           "</textarea>" +
           '<div class="fulfillment-card-actions">' +
           '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-qa-moderate="published" data-qa-target="' +
-          escapeHtml(q.id) +
+          escapeHtml(qId) +
           '">Publish</button>' +
           '<button type="button" class="fulfillment-btn fulfillment-btn--ghost" data-qa-moderate="rejected" data-qa-target="' +
-          escapeHtml(q.id) +
+          escapeHtml(qId) +
           '">Reject</button>' +
-          "</div></article>"
+          "</div></div></article>"
         );
       })
       .join("");
@@ -3066,7 +3105,10 @@
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-qa-target");
         var status = btn.getAttribute("data-qa-moderate");
-        var ansEl = container.querySelector('[data-qa-answer="' + id + '"]');
+        var card = btn.closest ? btn.closest(".card") : null;
+        var ansEl = card
+          ? card.querySelector(".fulfillment-qa-answer")
+          : container.querySelector('[data-qa-answer="' + id + '"]');
         var answer = ansEl ? ansEl.value.trim() : "";
         var tok = readGitHubToken();
         if (!tok) return;
@@ -3094,7 +3136,9 @@
 
   function fetchQuestions() {
     runScopedFetch("/api/fulfillment/questions", "questions", function (data) {
-      renderQuestions((data && data.questions) || []);
+      var questions = Array.isArray(data && data.questions) ? data.questions : [];
+      updateToolbarAndSummary("questions", questions.length, false);
+      renderQuestions(questions);
     });
   }
 

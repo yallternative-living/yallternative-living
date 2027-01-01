@@ -4410,7 +4410,7 @@
     );
   }
 
-  function renderContentHomeSection(home, getAsset) {
+  function renderContentHomeSection(home, getAsset, site) {
     var heroTitle = safeString(home.heroTitle, "Self-Care For The Black Sheep & Bold Hearts");
     var heroText = safeString(home.heroText, "");
     var heroImg =
@@ -4428,6 +4428,21 @@
       var bText = safeString(badgesObj["badge" + bIdx + "Text"]);
       if (bTitle || bText) trustBadges.push({ title: bTitle, text: bText });
     }
+    var discovery = safeObj(home.discovery);
+    var discoveryEyebrow = safeString(discovery.eyebrow);
+    var discoveryTitle = safeString(discovery.title);
+    var discoveryText = safeString(discovery.text);
+    var discoveryVibeLabel = safeString(discovery.vibeScentLabel);
+    var hasDiscovery = Boolean(
+      discoveryEyebrow || discoveryTitle || discoveryText || discoveryVibeLabel
+    );
+    var quizBanner = safeObj(home.quizBanner);
+    var quizEyebrow = safeString(quizBanner.eyebrow);
+    var quizTitle = safeString(quizBanner.title);
+    var quizText = safeString(quizBanner.text);
+    var quizButtonText = safeString(quizBanner.buttonText);
+    var hasQuizBanner = Boolean(quizEyebrow || quizTitle || quizText || quizButtonText);
+    var quizOn = isSiteFlagOn(safeObj(site), { key: "enableApothecaryQuiz" });
     var featured = safeObj(home.featured);
     var story = safeObj(home.story);
     var reviews = safeObj(home.reviews);
@@ -4464,6 +4479,23 @@
             )
           : null
       ),
+      hasDiscovery
+        ? renderSectionCard(
+            {
+              className: "cms-home-discovery-card",
+              eyebrow: discoveryEyebrow || null,
+              title: discoveryTitle || null,
+              props: { "data-content-card": "home-discovery" }
+            },
+            discoveryText ? hP("cms-hero-sub cms-home-discovery-copy", discoveryText) : null,
+            discoveryVibeLabel
+              ? hDiv(
+                  "cms-home-discovery-vibes",
+                  hSpan("cms-home-discovery-vibe-label", discoveryVibeLabel)
+                )
+              : null
+          )
+        : null,
       safeString(story.title) || safeString(story.body) || featureImg
         ? renderSectionCard(
             {
@@ -4481,6 +4513,27 @@
                 })
               : null,
             renderCopyParagraphs(story.body, "home.story.body")
+          )
+        : null,
+      hasQuizBanner
+        ? renderSectionCard(
+            {
+              className: "cms-home-quiz-card",
+              eyebrow: quizEyebrow || null,
+              title: quizTitle || null,
+              props: { "data-content-card": "home-quiz-banner" }
+            },
+            !quizOn
+              ? hDiv(
+                  { className: "cms-banner-bar cms-banner-draft", role: "status" },
+                  h("strong", null, "Product quiz is turned off — "),
+                  "This quiz banner stays hidden on the homepage until Shop · Show the product quiz is enabled under Switches & branding."
+                )
+              : null,
+            quizText ? hP("cms-hero-sub cms-home-quiz-copy", quizText) : null,
+            quizButtonText
+              ? hDiv("cms-home-quiz-actions", hSpan("cms-home-quiz-cta", quizButtonText))
+              : null
           )
         : null,
       safeString(featured.title) ||
@@ -5166,7 +5219,9 @@
         hDiv(
           "cms-singleton-preview",
           show("site") ? renderContentSiteSection(safeObj(data.site), getAsset) : null,
-          show("home") ? renderContentHomeSection(safeObj(data.home), getAsset) : null,
+          show("home")
+            ? renderContentHomeSection(safeObj(data.home), getAsset, safeObj(data.site))
+            : null,
           show("about") ? renderContentAboutSection(safeObj(data.about), getAsset) : null,
           show("shop") ? renderContentShopSection(safeObj(data.shop), getAsset) : null,
           show("events") ? renderContentEventsSection(safeObj(data.events)) : null,

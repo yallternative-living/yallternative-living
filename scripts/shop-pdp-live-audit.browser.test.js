@@ -244,7 +244,9 @@ async function run() {
     check("its own page offers no ritual", own && own.shown === false, own);
 
     await page.evaluate(() =>
-      document.querySelector(".pdp-actions .pdp-cta-btn").scrollIntoView({ block: "center" })
+      document
+        .querySelector(".pdp-actions .pdp-cta-btn")
+        .scrollIntoView({ behavior: "instant", block: "center" })
     );
     await page
       .waitForFunction(

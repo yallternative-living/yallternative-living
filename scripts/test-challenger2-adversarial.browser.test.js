@@ -114,7 +114,7 @@ function assert(condition, message) {
         () => {
           const el = document.querySelector('.concern-pill[data-concern="dry-skin"]');
           if (!el) return false;
-          el.scrollIntoView({ block: "center" });
+          el.scrollIntoView({ behavior: "instant", block: "center" });
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.height > 0;
         },
@@ -607,5 +607,5 @@ function assert(condition, message) {
   }
   console.log("==================================================");
 
-  process.exit(failedChecks === 0 ? 0 : 1);
+  process.exit(failedChecks === 0 && !process.exitCode ? 0 : 1);
 })();

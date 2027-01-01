@@ -222,7 +222,7 @@ async function run() {
         await page.evaluate(() => {
           const btn = document.querySelector('#filterRow button[data-filter="gift-sets"]');
           if (btn) {
-            btn.scrollIntoView({ block: "nearest", inline: "center" });
+            btn.scrollIntoView({ behavior: "instant", block: "nearest", inline: "center" });
             btn.click();
           }
         });

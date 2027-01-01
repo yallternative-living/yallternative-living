@@ -294,7 +294,7 @@ async function measure(page) {
     });
     targets.push(["checkout", freshDock && freshDock.querySelector(".yl-cart-checkout")]);
     for (const [k, box] of targets) {
-      box.scrollIntoView({ block: "nearest" });
+      box.scrollIntoView({ behavior: "instant", block: "nearest" });
       await sleep(60);
       const b = box.getBoundingClientRect();
       const probeY = b.top + Math.min(b.height / 2, 12);
@@ -528,7 +528,7 @@ async function testPhoneSingleScroller(browser, base) {
         const sb = shipping ? shipping.getBoundingClientRect() : null;
         const clipped = [];
         for (let i = 0; i < lines.length; i++) {
-          lines[i].scrollIntoView({ block: "nearest" });
+          lines[i].scrollIntoView({ behavior: "instant", block: "nearest" });
           await pause(40);
           const b = lines[i].getBoundingClientRect();
           const dockTop = dock.getBoundingClientRect().top;
@@ -1638,7 +1638,7 @@ async function testUpsells(browser, base) {
       return native.apply(this, arguments);
     };
     const first = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
-    if (first) first.scrollIntoView({ block: "center" });
+    if (first) first.scrollIntoView({ behavior: "instant", block: "center" });
   });
   await sleep(250);
   const cards = () =>
@@ -1934,7 +1934,7 @@ async function testUpsells(browser, base) {
     const fadePage = await openCatalogueCart(browser, base, w, h, { count: 1, pick: "plain" });
     await fadePage.evaluate(() => {
       const track = document.querySelector("#yl-cart-foot .yl-cart-upsell-track");
-      if (track) track.scrollIntoView({ block: "center" });
+      if (track) track.scrollIntoView({ behavior: "instant", block: "center" });
     });
     await sleep(150);
 

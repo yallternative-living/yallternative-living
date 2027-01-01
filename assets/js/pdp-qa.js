@@ -34,7 +34,8 @@
       Array.from(listEl.querySelectorAll("[data-qa-id]")).map((el) => el.getAttribute("data-qa-id"))
     );
     items.forEach((q) => {
-      if (!q || seen.has(q.id)) return;
+      if (!q || (q.id && seen.has(q.id))) return;
+      if (q.id) seen.add(q.id);
       var li = document.createElement("li");
       li.className = "pdp-qa-item";
       li.setAttribute("data-qa-id", q.id || "");

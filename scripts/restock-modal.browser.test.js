@@ -23,6 +23,7 @@
 
 const assert = require("assert");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const { playwrightMobileContextOptions } = require("./lib/mobile-viewport.js");
 
@@ -58,11 +59,13 @@ async function run() {
 
   const executablePath =
     process.env.PLAYWRIGHT_EXECUTABLE_PATH || process.env.PUPPETEER_EXECUTABLE_PATH || undefined;
-  const browser = await chromium.launch({
-    headless: true,
-    ...(executablePath ? { executablePath } : {}),
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  });
+  const browser = wrapBrowserWithErrorCollector(
+    await chromium.launch({
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+      args: ["--no-sandbox", "--disable-setuid-sandbox"]
+    })
+  );
 
   const context = await browser.newContext({
     ...playwrightMobileContextOptions("iphone"),

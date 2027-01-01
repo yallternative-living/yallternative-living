@@ -876,7 +876,7 @@ async function run() {
     process.exit(1);
   } else {
     console.log("\nALL ADVERSARIAL STRESS & EMPIRICAL INTERACTION CHECKS PASSED EMPIRICALLY.");
-    process.exit(0);
+    process.exit(process.exitCode ? 1 : 0);
   }
 }
 

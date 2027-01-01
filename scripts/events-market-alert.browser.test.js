@@ -20,6 +20,7 @@
 
 const assert = require("assert");
 const { chromium } = require("playwright");
+const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
   playwrightMobileContextOptions,
@@ -76,11 +77,13 @@ async function run() {
     process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
     process.env.PUPPETEER_EXECUTABLE_PATH ||
     undefined;
-  const browser = await chromium.launch({
-    headless: true,
-    ...(executablePath ? { executablePath } : {}),
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  });
+  const browser = wrapBrowserWithErrorCollector(
+    await chromium.launch({
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+      args: ["--no-sandbox", "--disable-setuid-sandbox"]
+    })
+  );
 
   try {
     for (const vpName of ["iphone", "motoG5"]) {
@@ -597,7 +600,9 @@ async function run() {
                   ({ initLang, initTheme }) => {
                     localStorage.setItem("yl-lang", initLang);
                     localStorage.setItem("yl-theme", initTheme);
-                    document.documentElement.setAttribute("data-theme", initTheme);
+                    if (document.documentElement) {
+                      document.documentElement.setAttribute("data-theme", initTheme);
+                    }
                   },
                   { initLang: lang, initTheme: theme }
                 );
