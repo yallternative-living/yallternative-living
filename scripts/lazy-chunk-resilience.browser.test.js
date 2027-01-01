@@ -29,13 +29,30 @@
  *  11. PDP degradation: aborting pdp-subscribe.js, pdp-qa.js, and scent-alternatives.js
  *      leaves core PDP actions and sold-out restock alert triggers functional with
  *      zero uncaught pageerrors.
+ *  12. Cart Rewards abort & retry: aborting cart-rewards.js on drawer open shows
+ *      visible #yl-lazy-load-alert without rendering Free shipping or understated
+ *      totals, and retrying loads cart-rewards.js with accurate shipping, total,
+ *      promo toggle, and loyalty earn card.
+ *  13. Cart Checkout Flow abort & retry: aborting cart-checkout-flow.js during
+ *      YLCart.openEmbeddedCheckout shows visible #yl-lazy-load-alert with zero
+ *      unhandled rejections and recovers cleanly on retry.
  *
  * Run: node scripts/lazy-chunk-resilience.browser.test.js
  */
 
+const fs = require("fs");
+const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { applyPuppeteerMobileViewport } = require("./lib/mobile-viewport.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+
+const FIXTURES_DIR = path.join(__dirname, "fixtures", "catalog");
+const FIXTURE_PRODUCTS = JSON.parse(
+  fs.readFileSync(path.join(FIXTURES_DIR, "products.json"), "utf8")
+);
+const FIXTURE_CONTENT = JSON.parse(
+  fs.readFileSync(path.join(FIXTURES_DIR, "content.json"), "utf8")
+);
 
 let passed = 0;
 let failed = 0;
@@ -106,8 +123,10 @@ async function run() {
     errorGuard: {
       ignoreFailedRequests: [
         /\/assets\/js\/cart-checkout\.js(?:$|\?)/,
+        /\/assets\/js\/cart-checkout-flow\.js(?:$|\?)/,
         /\/assets\/js\/cart-milestones\.js(?:$|\?)/,
         /\/assets\/js\/cart-drawer\.js(?:$|\?)/,
+        /\/assets\/js\/cart-rewards\.js(?:$|\?)/,
         /\/assets\/js\/products-details-data\.js(?:$|\?)/,
         /\/assets\/js\/cart-ops\.js(?:$|\?)/,
         /\/assets\/js\/mobile-nav\.js(?:$|\?)/,
@@ -1190,6 +1209,235 @@ async function run() {
         } finally {
           await context.close();
         }
+      }
+    }
+
+    // 12. Cart Rewards abort & retry on drawer open using deterministic static fixtures
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      const salve = FIXTURE_PRODUCTS.products.find((p) => p && p.id === "frankincense-salve");
+      const salvePrice = Number(salve?.price || 20);
+      const flatShip = 10;
+      const expectedShipText = `$${flatShip}`;
+      const expectedTotalText = `$${salvePrice + flatShip}`;
+      const fixtureContent = {
+        ...FIXTURE_CONTENT,
+        site: { ...(FIXTURE_CONTENT.site || {}), enablePromoCodes: true }
+      };
+      try {
+        await page.evaluateOnNewDocument(
+          (seededItem) => {
+            try {
+              localStorage.setItem("yl-cart-v1", JSON.stringify([seededItem]));
+            } catch {
+              /* ignore */
+            }
+          },
+          {
+            id: salve.id,
+            name: salve.name,
+            price: salvePrice,
+            variantLabel: salve.variants?.options?.[0]?.label || "",
+            qty: 1
+          }
+        );
+        await page.setRequestInterception(true);
+        let failRewardsOnce = true;
+        const rewardsReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/products-data.js")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/javascript; charset=utf-8",
+              body: `window.YL_PRODUCTS = ${JSON.stringify(FIXTURE_PRODUCTS)};`
+            });
+          }
+          if (u.includes("/assets/js/content-data.js")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/javascript; charset=utf-8",
+              body: `window.YL_CONTENT = ${JSON.stringify(fixtureContent)};`
+            });
+          }
+          if (u.includes("/assets/js/cart-rewards.js")) {
+            rewardsReqs.push(new URL(u).pathname);
+            if (failRewardsOnce) {
+              failRewardsOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        await page.click(".cart-toggle");
+
+        const alertInfo = await waitFor(page, () => {
+          const el = document.getElementById("yl-lazy-load-alert");
+          if (!el || el.hidden || !el.textContent.trim()) return null;
+          const rect = el.getBoundingClientRect();
+          return {
+            role: el.getAttribute("role"),
+            text: el.textContent.trim(),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height)
+          };
+        });
+        const afterFailState = await page.evaluate(() => ({
+          drawerOpen: (() => {
+            const d = document.getElementById("yl-cart-drawer");
+            if (!d) return false;
+            if (d.hasAttribute("open") || d.classList.contains("open")) return true;
+            try {
+              return d.matches(":popover-open");
+            } catch {
+              return false;
+            }
+          })(),
+          hasRewardsGlobal: !!window.YL_CART_REWARDS,
+          shippingText:
+            document.querySelector("#yl-cart-foot .yl-cart-total-shipping")?.textContent?.trim() ||
+            ""
+        }));
+        if (process.env.CAPTURE_REWARDS_ALERT_SCREENSHOT) {
+          await page.screenshot({ path: process.env.CAPTURE_REWARDS_ALERT_SCREENSHOT });
+        }
+        check(
+          "failed cart-rewards.js load shows visible #yl-lazy-load-alert and keeps drawer closed without rendering Free shipping",
+          !!alertInfo &&
+            alertInfo.role === "alert" &&
+            alertInfo.width > 0 &&
+            alertInfo.height > 0 &&
+            afterFailState.drawerOpen === false &&
+            afterFailState.hasRewardsGlobal === false &&
+            !/free/i.test(afterFailState.shippingText) &&
+            rewardsReqs.length === 1,
+          JSON.stringify({ alertInfo, afterFailState, rewardsReqs })
+        );
+
+        // Retry tap: cart-rewards.js loads and drawer renders accurate shipping, total, promo, and loyalty controls
+        await page.click(".cart-toggle");
+        const drawerRecovered = await waitFor(page, isDrawerOpenInDom, 8000);
+        const recoveredState = await page.evaluate(() => ({
+          hasRewardsGlobal: !!window.YL_CART_REWARDS,
+          shippingText:
+            document.querySelector("#yl-cart-foot .yl-cart-total-shipping")?.textContent?.trim() ||
+            "",
+          totalText:
+            document.querySelector("#yl-cart-foot .yl-cart-total-due")?.textContent?.trim() || "",
+          hasPromoToggle: !!document.querySelector("#yl-cart-foot .yl-cart-promo-toggle"),
+          hasLoyaltyEarn: !!document.querySelector("#yl-cart-foot .yl-cart-loyalty-earn")
+        }));
+        if (process.env.CAPTURE_REWARDS_RECOVERED_SCREENSHOT) {
+          await page.screenshot({ path: process.env.CAPTURE_REWARDS_RECOVERED_SCREENSHOT });
+        }
+        check(
+          "retrying cart toggle loads cart-rewards.js and renders accurate shipping, total, promo toggle, and loyalty earn with zero pageerrors",
+          drawerRecovered === true &&
+            recoveredState.hasRewardsGlobal === true &&
+            rewardsReqs.length === 2 &&
+            recoveredState.shippingText.includes(expectedShipText) &&
+            recoveredState.totalText.includes(expectedTotalText) &&
+            recoveredState.hasPromoToggle === true &&
+            recoveredState.hasLoyaltyEarn === true &&
+            pageErrors.length === 0,
+          JSON.stringify({
+            drawerRecovered,
+            recoveredState,
+            expectedShipText,
+            expectedTotalText,
+            rewardsReqs,
+            pageErrors
+          })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 13. Cart Checkout Flow abort & retry on YLCart.openEmbeddedCheckout
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failCoFlowOnce = true;
+        const coFlowReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/cart-checkout-flow.js")) {
+            coFlowReqs.push(new URL(u).pathname);
+            if (failCoFlowOnce) {
+              failCoFlowOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/assets/js/cart-checkout.js")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/javascript; charset=utf-8",
+              body: 'window.YL_CART_CHECKOUT = { openEmbeddedCheckout: () => Promise.resolve({ mode: "embedded-mock" }) };'
+            });
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        const firstRes = await page.evaluate(() =>
+          window.YLCart.openEmbeddedCheckout("cs_test_secret", "")
+        );
+        const alertInfo = await waitFor(page, () => {
+          const el = document.getElementById("yl-lazy-load-alert");
+          if (!el || el.hidden || !el.textContent.trim()) return null;
+          const rect = el.getBoundingClientRect();
+          return {
+            role: el.getAttribute("role"),
+            text: el.textContent.trim(),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height)
+          };
+        });
+        check(
+          "failed cart-checkout-flow.js on openEmbeddedCheckout shows visible #yl-lazy-load-alert with zero pageerrors",
+          firstRes === false &&
+            !!alertInfo &&
+            alertInfo.role === "alert" &&
+            alertInfo.width > 0 &&
+            alertInfo.height > 0 &&
+            coFlowReqs.length === 1 &&
+            pageErrors.length === 0,
+          JSON.stringify({ firstRes, alertInfo, coFlowReqs, pageErrors })
+        );
+
+        const retryRes = await page.evaluate(() =>
+          window.YLCart.openEmbeddedCheckout("cs_test_secret", "")
+        );
+        const hasCoFlowGlobal = await page.evaluate(() => !!window.YL_CART_CHECKOUT_FLOW);
+        check(
+          "retrying openEmbeddedCheckout loads cart-checkout-flow.js cleanly with zero pageerrors",
+          retryRes &&
+            retryRes.mode === "embedded-mock" &&
+            hasCoFlowGlobal === true &&
+            coFlowReqs.length === 2 &&
+            pageErrors.length === 0,
+          JSON.stringify({ retryRes, hasCoFlowGlobal, coFlowReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
       }
     }
   } finally {

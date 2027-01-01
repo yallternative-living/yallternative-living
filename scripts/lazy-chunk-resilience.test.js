@@ -36,6 +36,14 @@ const EVENT_TIME_UTILS_SRC = fs.readFileSync(
 );
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 const CART_DRAWER_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.js"), "utf8");
+const CART_REWARDS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-rewards.js"), "utf8");
+const CART_CHECKOUT_FLOW_SRC = fs.readFileSync(
+  path.join(ROOT, "assets/js/cart-checkout-flow.js"),
+  "utf8"
+);
+const CART_PROMO_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-promo.js"), "utf8");
+const CART_PICKUP_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-pickup.js"), "utf8");
+const WELCOME_PILL_SRC = fs.readFileSync(path.join(ROOT, "assets/js/welcome-pill.js"), "utf8");
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
 const CHECKOUT_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
 const GLOBAL_SEARCH_BOOTSTRAP_SRC = fs.readFileSync(
@@ -561,6 +569,11 @@ async function run() {
     let buyNowRuns = 0;
     const env = createBrowserSandbox({
       onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-checkout-flow.js")) {
+          vm.runInContext(CART_CHECKOUT_FLOW_SRC, ctx, { filename: "cart-checkout-flow.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("cart-checkout.js")) {
           checkoutAttempts++;
           if (checkoutAttempts === 1) {
@@ -633,6 +646,11 @@ async function run() {
     let buyNowRuns = 0;
     const env = createBrowserSandbox({
       onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-checkout-flow.js")) {
+          vm.runInContext(CART_CHECKOUT_FLOW_SRC, ctx, { filename: "cart-checkout-flow.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("cart-checkout.js")) {
           vm.runInContext(CART_CHECKOUT_SRC, ctx, { filename: "cart-checkout.js" });
           scriptEl.dispatchEvent("load");
@@ -718,6 +736,16 @@ async function run() {
           scriptEl.dispatchEvent("error");
           return;
         }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("events-data.js")) {
           ctx.YL_EVENTS = { upcoming: [], past: [] };
           scriptEl.dispatchEvent("load");
@@ -797,6 +825,16 @@ async function run() {
           ctx.YL_CART_MILESTONES = {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -1103,6 +1141,16 @@ async function run() {
           ctx.YL_CART_MILESTONES = {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -1432,6 +1480,16 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("events-data.js")) {
           ctx.YL_EVENTS = { upcoming: [], past: [] };
           scriptEl.dispatchEvent("load");
@@ -1618,6 +1676,16 @@ async function run() {
     let syncCalls = 0;
     const cartEnv = createBrowserSandbox({
       onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-promo.js")) {
+          vm.runInContext(CART_PROMO_SRC, ctx, { filename: "cart-promo.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("promo-banner.js")) {
           cartPromoAttempts++;
           if (cartPromoAttempts === 1) {
@@ -1698,6 +1766,16 @@ async function run() {
           ctx.YL_CART_MILESTONES = {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -1815,6 +1893,16 @@ async function run() {
           ctx.YL_CART_MILESTONES = {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -1946,6 +2034,16 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("events-data.js")) {
           ctx.YL_EVENTS = { upcoming: [], past: [] };
           scriptEl.dispatchEvent("load");
@@ -2018,6 +2116,11 @@ async function run() {
     const env = createBrowserSandbox({
       readyState: "loading",
       onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("welcome-pill.js")) {
+          vm.runInContext(WELCOME_PILL_SRC, ctx, { filename: "welcome-pill.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("welcome-modal.js")) {
           welcomeAttempts++;
           if (welcomeAttempts === 1) {
@@ -2349,6 +2452,324 @@ async function run() {
         0,
         `expected zero unhandled rejections, got: ${unhandled.length}`
       );
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("loadCartDrawer requires cart-rewards.js: abort shows #yl-lazy-load-alert without rendering Free shipping, and retry restores $10 shipping, $30 total, promo, and loyalty controls", async () => {
+    const salve = FIXTURE_PRODUCTS.products.find((p) => p && p.id === "frankincense-salve");
+    assert.ok(salve && Number(salve.price) === 20, "fixture must contain $20 frankincense-salve");
+
+    let rewardsAttempts = 0;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          vm.runInContext(CART_DRAWER_SRC, ctx, { filename: "cart-drawer.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {
+            bindPopoverDrawer: () => {},
+            captureScroll: () => null,
+            restoreScroll: () => {}
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          ctx.YL_CART_OPS = { create: () => ({}) };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          ctx.YL_CART_MILESTONES = {
+            getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          rewardsAttempts++;
+          if (rewardsAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          vm.runInContext(CART_REWARDS_SRC, ctx, { filename: "cart-rewards.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-pickup.js")) {
+          vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      env.window.YL_CONTENT.site = {
+        ...(env.window.YL_CONTENT.site || {}),
+        enablePromoCodes: true
+      };
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      env.window.YLCart.add({
+        id: salve.id,
+        name: salve.name,
+        price: Number(salve.price),
+        qty: 1
+      });
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.strictEqual(rewardsAttempts, 1, "cart-rewards.js should be attempted once");
+      assert.ok(
+        alertEl,
+        "showCartLoadError must create #yl-lazy-load-alert when cart-rewards.js fails"
+      );
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.strictEqual(
+        env.document.getElementById("yl-cart-drawer"),
+        null,
+        "cart drawer must not bind or render Free shipping / understated totals when cart-rewards.js fails"
+      );
+
+      // Retry open: cart-rewards.js loads and drawer opens with accurate $10 shipping and $30 total
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      assert.strictEqual(rewardsAttempts, 2, "cart-rewards.js must be retried cleanly");
+      assert.ok(env.window.YL_CART_REWARDS, "YL_CART_REWARDS must be loaded after retry");
+      const footEl = env.document.getElementById("yl-cart-foot");
+      assert.ok(footEl, "cart drawer footer must render after cart-rewards.js retry");
+      assert.ok(
+        /Shipping<\/span><strong>\$10(?:\.00)?<\/strong>/.test(footEl.innerHTML),
+        `expected $10 shipping in drawer footer, got: ${footEl.innerHTML}`
+      );
+      assert.ok(
+        /Estimated total \(before tax\)<\/span><strong>\$30(?:\.00)?<\/strong>/.test(
+          footEl.innerHTML
+        ),
+        `expected $30 estimated total in drawer footer, got: ${footEl.innerHTML}`
+      );
+      assert.ok(
+        footEl.querySelector(".yl-cart-promo-toggle"),
+        "retry must render .yl-cart-promo-toggle"
+      );
+      assert.ok(
+        footEl.querySelector(".yl-cart-loyalty-earn"),
+        "retry must render .yl-cart-loyalty-earn"
+      );
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("cartTotals() fallback returns complete default fields including flat shipping and promoEnabled without cart-rewards.js", async () => {
+    const salve = FIXTURE_PRODUCTS.products.find((p) => p && p.id === "frankincense-salve");
+    assert.ok(salve && Number(salve.price) === 20);
+
+    let capturedCtx = null;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-checkout-flow.js")) {
+          ctx.YL_CART_CHECKOUT_FLOW = {
+            create(drawerCtx) {
+              capturedCtx = drawerCtx;
+              return {
+                openEmbeddedCheckout: () => Promise.resolve(true)
+              };
+            }
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      env.window.YL_CONTENT.site = {
+        ...(env.window.YL_CONTENT.site || {}),
+        enablePromoCodes: true
+      };
+      env.window.localStorage.setItem(
+        "yl-cart-v1",
+        JSON.stringify([
+          {
+            id: salve.id,
+            name: salve.name,
+            price: Number(salve.price),
+            variantLabel: salve.variants?.options?.[0]?.label || "",
+            qty: 1
+          }
+        ])
+      );
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      await env.window.YLCart.openEmbeddedCheckout("cs_test", "");
+      assert.ok(capturedCtx && typeof capturedCtx.cartTotals === "function");
+      assert.strictEqual(env.window.YL_CART_REWARDS, undefined);
+
+      const totals = capturedCtx.cartTotals();
+      assert.strictEqual(totals.subtotal, 20);
+      assert.strictEqual(totals.physicalSubtotal, 20);
+      assert.strictEqual(totals.shippingCost, 10);
+      assert.strictEqual(totals.goodsSubtotal, 20);
+      assert.strictEqual(totals.estimatedTotal, 30);
+      assert.strictEqual(totals.promoEnabled, true);
+      assert.strictEqual(totals.promoActive, false);
+      assert.strictEqual(totals.promoDiscount, 0);
+      assert.strictEqual(totals.loyaltyActive, false);
+      assert.strictEqual(totals.loyaltyDiscount, 0);
+      assert.strictEqual(totals.gcDiscount, 0);
+      assert.strictEqual(Array.isArray(totals.gcShares) && totals.gcShares.length === 0, true);
+      assert.strictEqual(totals.subscribeSavings, 0);
+      assert.strictEqual(totals.hasSubscription, false);
+      assert.strictEqual(totals.giftWrapCost, 0);
+      assert.strictEqual(totals.buyingGiftCard, false);
+      assert.strictEqual(totals.minChargeCapped, false);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("applyLoyaltyReward and applyGiftCard surface #yl-lazy-load-alert when cart-rewards.js fails and succeed on retry", async () => {
+    let rewardsAttempts = 0;
+    let appliedRewards = 0;
+    let appliedCards = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-rewards.js")) {
+          rewardsAttempts++;
+          if (rewardsAttempts <= 2) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_REWARDS = {
+            applyLoyaltyReward: () => {
+              appliedRewards++;
+              return true;
+            },
+            applyGiftCard: () => {
+              appliedCards++;
+              return true;
+            }
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      env.window.YLCart.applyLoyaltyReward({ code: "LOYAL5", amountOffCents: 500, valid: true });
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(alertEl, "applyLoyaltyReward failure must show #yl-lazy-load-alert");
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.ok(/Couldn't load cart rewards/i.test(alertEl.textContent));
+
+      alertEl.hidden = true;
+      env.window.YLCart.applyGiftCard({ code: "YLGC-AAAA-BBBB", balance: 25, valid: true });
+      await flushMicrotasks();
+
+      assert.strictEqual(
+        alertEl.hidden,
+        false,
+        "applyGiftCard failure must show #yl-lazy-load-alert"
+      );
+      assert.strictEqual(rewardsAttempts, 2);
+
+      // Retry both after transient failure clears
+      env.window.YLCart.applyLoyaltyReward({ code: "LOYAL5", amountOffCents: 500, valid: true });
+      await flushMicrotasks();
+      env.window.YLCart.applyGiftCard({ code: "YLGC-AAAA-BBBB", balance: 25, valid: true });
+      await flushMicrotasks();
+
+      assert.strictEqual(rewardsAttempts, 3, "cart-rewards.js should load on third attempt");
+      assert.strictEqual(
+        appliedRewards,
+        1,
+        "loyalty reward must apply after cart-rewards.js loads"
+      );
+      assert.strictEqual(appliedCards, 1, "gift card must apply after cart-rewards.js loads");
+      assert.strictEqual(unhandled.length, 0, "must produce zero unhandled rejections");
+    } finally {
+      process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("YLCart.openEmbeddedCheckout shows #yl-lazy-load-alert with zero unhandled rejections when cart-checkout-flow.js fails and recovers on retry", async () => {
+    let coFlowAttempts = 0;
+    let embeddedCalls = 0;
+    const unhandled = [];
+    const onUnhandled = (err) => unhandled.push(err);
+    process.on("unhandledRejection", onUnhandled);
+
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-checkout-flow.js")) {
+          coFlowAttempts++;
+          if (coFlowAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_CHECKOUT_FLOW = {
+            create: () => ({
+              openEmbeddedCheckout: (secret, fb) => {
+                embeddedCalls++;
+                return Promise.resolve({ mode: "embedded", secret, fb });
+              }
+            })
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      const firstRes = await env.window.YLCart.openEmbeddedCheckout(
+        "cs_test_secret",
+        "https://checkout.stripe.com/c/pay/cs_test"
+      );
+      await flushMicrotasks();
+
+      assert.strictEqual(
+        firstRes,
+        false,
+        "openEmbeddedCheckout should resolve false on chunk failure"
+      );
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(alertEl, "cart-checkout-flow.js failure must render #yl-lazy-load-alert");
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.strictEqual(unhandled.length, 0, "must produce zero unhandled rejections");
+
+      const retryRes = await env.window.YLCart.openEmbeddedCheckout(
+        "cs_test_secret",
+        "https://checkout.stripe.com/c/pay/cs_test"
+      );
+      assert.strictEqual(coFlowAttempts, 2, "cart-checkout-flow.js should be retried cleanly");
+      assert.strictEqual(embeddedCalls, 1, "openEmbeddedCheckout should run once chunk loads");
+      assert.strictEqual(retryRes && retryRes.mode, "embedded");
+      assert.strictEqual(unhandled.length, 0);
     } finally {
       process.removeListener("unhandledRejection", onUnhandled);
       env.cleanup();
