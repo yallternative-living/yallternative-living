@@ -16,6 +16,14 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
+const {
+  enableLocalOnlyRequestInterception,
+  playwrightLocalOnlyContextOptions,
+  waitForAnimationFrames,
+  waitForCondition,
+  waitForFontsReady,
+  waitForScrollSettled
+} = require("./lib/browser-readiness.js");
 // Required unguarded on purpose. This used to sit in a try/catch that set
 // `playwright = null`, and Dimension 6 then logged "skipping" and passed --
 // so the three-engine gate quietly reported green on any machine where the
@@ -138,8 +146,6 @@ function journalFixture(reqPath) {
   return null;
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function runAdversarialStressSuite() {
   console.log("================================================================================");
   console.log("EMPIRICAL ADVERSARIAL CHALLENGER SUITE: MILESTONE 4 (JOURNAL & CONTENT HUB)");
@@ -188,6 +194,7 @@ async function runAdversarialStressSuite() {
 
     for (const vp of viewports) {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       try {
         await page.setViewport({ width: vp.width, height: vp.height });
         /* The old fragment address. main.js replaces it with the post's own
@@ -196,11 +203,15 @@ async function runAdversarialStressSuite() {
         await page.goto(`http://127.0.0.1:${PORT}/journal.html#post-magnesium-salve-benefits`, {
           waitUntil: "networkidle2"
         });
-        await page.waitForFunction(
-          () => window.location.pathname === "/journal/magnesium-salve-benefits.html",
+        await waitForCondition(
+          page,
+          () =>
+            window.location.pathname === "/journal/magnesium-salve-benefits.html" &&
+            document.readyState === "complete" &&
+            Boolean(document.querySelector(".journal-featured-card")),
           { timeout: 5000 }
         );
-        await sleep(300);
+        await waitForFontsReady(page);
         assert(
           (await page.evaluate(() => window.location.pathname)) ===
             "/journal/magnesium-salve-benefits.html",
@@ -288,12 +299,22 @@ async function runAdversarialStressSuite() {
 
     {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       try {
         await page.setViewport({ width: 1200, height: 800 });
         await page.goto(`http://127.0.0.1:${PORT}/journal.html#post-magnesium-salve-benefits`, {
           waitUntil: "networkidle2"
         });
-        await sleep(300);
+        await waitForCondition(
+          page,
+          () =>
+            window.location.pathname === "/journal/magnesium-salve-benefits.html" &&
+            document.readyState === "complete" &&
+            Boolean(document.querySelector(".journal-featured-card .yl-add-item")) &&
+            Boolean(window.YLCart),
+          { timeout: 5000 }
+        );
+        await waitForFontsReady(page);
 
         // Clear cart first to ensure sterile test state
         await page.evaluate(() => {
@@ -310,7 +331,7 @@ async function runAdversarialStressSuite() {
           const btn = document.querySelector(".journal-featured-card .yl-add-item");
           if (btn) btn.scrollIntoView({ block: "center", behavior: "instant" });
         });
-        await sleep(200);
+        await waitForScrollSettled(page);
 
         // Record scroll position right before clicking Add to Cart
         const scrollBefore = await page.evaluate(() => window.scrollY);
@@ -320,7 +341,20 @@ async function runAdversarialStressSuite() {
           const btn = document.querySelector(".journal-featured-card .yl-add-item");
           if (btn) btn.click();
         });
-        await sleep(350);
+        await waitForCondition(
+          page,
+          () => {
+            const drawer = document.getElementById("yl-cart-drawer");
+            const isOpen = drawer
+              ? drawer.hasAttribute("data-open") ||
+                drawer.classList.contains("open") ||
+                drawer.matches(":popover-open")
+              : false;
+            return Boolean(window.YLCart && window.YLCart.count() >= 1 && isOpen);
+          },
+          { timeout: 5000 }
+        );
+        await waitForAnimationFrames(page, 2);
 
         const afterClickState = await page.evaluate(() => {
           const items = window.YLCart.items();
@@ -378,14 +412,21 @@ async function runAdversarialStressSuite() {
         await page.goto(`http://127.0.0.1:${PORT}/journal/small-batch-difference.html`, {
           waitUntil: "networkidle2"
         });
-        await sleep(350);
+        await waitForCondition(
+          page,
+          () =>
+            document.readyState === "complete" &&
+            Boolean(document.querySelector(".journal-featured-card .yl-add-item")),
+          { timeout: 5000 }
+        );
+        await waitForFontsReady(page);
 
         // Scroll to featured card on second post
         await page.evaluate(() => {
           const btn = document.querySelector(".journal-featured-card .yl-add-item");
           if (btn) btn.scrollIntoView({ block: "center", behavior: "instant" });
         });
-        await sleep(200);
+        await waitForScrollSettled(page);
 
         // Click Add to Cart for the second post's featured product. Which
         // product that is, and what it costs, is read from the data the page
@@ -433,7 +474,10 @@ async function runAdversarialStressSuite() {
           const btn = document.querySelector(".journal-featured-card .yl-add-item");
           if (btn) btn.click();
         });
-        await sleep(350);
+        await waitForCondition(page, () => Boolean(window.YLCart && window.YLCart.count() >= 2), {
+          timeout: 5000
+        });
+        await waitForAnimationFrames(page, 2);
 
         const multiItemState = await page.evaluate(() => {
           const items = window.YLCart.items();
@@ -482,7 +526,7 @@ async function runAdversarialStressSuite() {
             if (btn) btn.click();
           });
         }
-        await sleep(300);
+        await waitForAnimationFrames(page, 2);
 
         const expectedRapidCount = 1 + Math.min(1 + 5, secondMaxQty);
         const rapidClickCount = await page.evaluate(() => window.YLCart.count());
@@ -643,10 +687,13 @@ async function runAdversarialStressSuite() {
     // posts) so the assertion holds whichever way the real switch is set.
     {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       serveJournalEnabled = false;
       try {
         await page.goto(`http://127.0.0.1:${PORT}/journal.html`, { waitUntil: "networkidle2" });
-        await sleep(300);
+        await waitForCondition(page, () => Boolean(document.querySelector("#journalApp h2")), {
+          timeout: 5000
+        });
 
         const comingSoonRendered = await page.evaluate(() => {
           const h2 = document.querySelector("#journalApp h2");
@@ -665,6 +712,7 @@ async function runAdversarialStressSuite() {
     // Test 2: Active Journal State (enableJournal=true intercept via Object.defineProperty)
     {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       try {
         await page.evaluateOnNewDocument(() => {
           let _val = null;
@@ -679,7 +727,11 @@ async function runAdversarialStressSuite() {
         });
 
         await page.goto(`http://127.0.0.1:${PORT}/journal.html`, { waitUntil: "networkidle2" });
-        await sleep(300);
+        await waitForCondition(
+          page,
+          () => document.querySelectorAll("#journalApp article.card").length >= 2,
+          { timeout: 5000 }
+        );
 
         // Verify active list view rendered cards
         const activeCards = await page.evaluate(
@@ -695,7 +747,11 @@ async function runAdversarialStressSuite() {
           firstTag.click();
           return t;
         });
-        await sleep(250);
+        await waitForCondition(
+          page,
+          () => Boolean(document.querySelector(".journal-filter-banner")),
+          { timeout: 3000 }
+        );
 
         const filterBanner = await page.evaluate(() => {
           const banner = document.querySelector(".journal-filter-banner");
@@ -715,7 +771,11 @@ async function runAdversarialStressSuite() {
           const btn = document.getElementById("journalClearFilter");
           if (btn) btn.click();
         });
-        await sleep(200);
+        await waitForCondition(
+          page,
+          () => document.querySelector(".journal-filter-banner") === null,
+          { timeout: 3000 }
+        );
 
         const clearedBanner = await page.evaluate(() =>
           document.querySelector(".journal-filter-banner")
@@ -733,7 +793,14 @@ async function runAdversarialStressSuite() {
             if (link) link.click();
           })
         ]);
-        await sleep(300);
+        await waitForCondition(
+          page,
+          () =>
+            Boolean(
+              document.querySelector(".journal-detail") && document.getElementById("journalBackBtn")
+            ),
+          { timeout: 5000 }
+        );
 
         const isDetailView = await page.evaluate(() => {
           const detail = document.querySelector(".journal-detail");
@@ -757,7 +824,11 @@ async function runAdversarialStressSuite() {
             if (back) back.click();
           })
         ]);
-        await sleep(300);
+        await waitForCondition(
+          page,
+          () => document.querySelectorAll("#journalApp article.card").length > 0,
+          { timeout: 5000 }
+        );
 
         const backToList = await page.evaluate(
           () => document.querySelectorAll("#journalApp article.card").length > 0
@@ -780,6 +851,7 @@ async function runAdversarialStressSuite() {
 
     {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       try {
         // 1. Audit List View (with enableJournal enabled)
         await page.evaluateOnNewDocument(() => {
@@ -794,7 +866,12 @@ async function runAdversarialStressSuite() {
           });
         });
         await page.goto(`http://127.0.0.1:${PORT}/journal.html`, { waitUntil: "networkidle2" });
-        await sleep(300);
+        await waitForCondition(
+          page,
+          () => document.querySelectorAll("#journalApp article.card").length > 0,
+          { timeout: 5000 }
+        );
+        await waitForFontsReady(page);
 
         await page.evaluate(axeSource);
         const listAxeResult = await page.evaluate(async (tags) => {
@@ -820,7 +897,20 @@ async function runAdversarialStressSuite() {
           const btn = document.querySelector(".journal-featured-card .yl-add-item");
           if (btn) btn.click();
         });
-        await sleep(400);
+        await waitForCondition(
+          page,
+          () => {
+            const drawer = document.getElementById("yl-cart-drawer");
+            return Boolean(
+              drawer &&
+              (drawer.hasAttribute("data-open") ||
+                drawer.classList.contains("open") ||
+                drawer.matches(":popover-open"))
+            );
+          },
+          { timeout: 5000 }
+        );
+        await waitForFontsReady(page);
 
         await page.evaluate(axeSource);
         const detailAxeResult = await page.evaluate(async (tags) => {
@@ -858,8 +948,11 @@ async function runAdversarialStressSuite() {
         let pwBrowser;
         try {
           pwBrowser = await engine.type.launch({ headless: true });
-          const context = await pwBrowser.newContext({ viewport: { width: 1280, height: 800 } });
+          const context = await pwBrowser.newContext(
+            playwrightLocalOnlyContextOptions({ viewport: { width: 1280, height: 800 } })
+          );
           const page = await context.newPage();
+          await enableLocalOnlyRequestInterception(page);
 
           await page.goto(`http://127.0.0.1:${PORT}/journal.html#post-magnesium-salve-benefits`, {
             waitUntil: "domcontentloaded"
@@ -892,7 +985,9 @@ async function runAdversarialStressSuite() {
             const btn = document.querySelector(".journal-featured-card .yl-add-item");
             if (btn) btn.click();
           });
-          await sleep(500);
+          await waitForCondition(page, () => Boolean(window.YLCart && window.YLCart.count() >= 1), {
+            timeout: 5000
+          });
 
           const pwCartCount = await page.evaluate(() => window.YLCart.count());
           assert(

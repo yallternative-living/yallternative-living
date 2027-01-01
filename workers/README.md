@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **46 active backend endpoints** (`/checkout` plus the 45 entries in `ROUTES`
+all **53 active backend endpoints** (`/checkout` plus the 52 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -59,6 +59,14 @@ live behind the same router:
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
 | `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
 | `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |
+| `POST /api/quiz-routine-email`        | emails a shopper's allergen-safe Apothecary Quiz routine using server-authoritative catalog items, Turnstile, honest honeypot, dual rate limits, and D1 suppression (`workers/routes/quiz-routine.js`) |
+| `GET /api/product-questions`          | public listing of published product-page Q&A items for `?product=<id>` (omits `asker_email`, `max-age=60`) (`workers/routes/product-questions.js`) |
+| `POST /api/product-questions`         | submits a pending product-page question with catalog check, Turnstile, honest honeypot, IP rate limit, and owner alert (`workers/routes/product-questions.js`) |
+| `GET /api/fulfillment/questions`      | admin Q&A moderation queue (`Authorization: Bearer <GitHub OAuth token>`, optional `?status=...`) (`workers/routes/product-questions.js`) |
+| `POST /api/fulfillment/questions/moderate` | admin publish/reject product question with optional answer; emails non-suppressed `asker_email` on publish (`workers/routes/product-questions.js`) |
+| `POST /api/subscribe-checkout`        | starts a Stripe Checkout Session (`mode=subscription`) for eligible consumables (`salves`, `soaks`, `body`, `ritual`) at 10% off with live stock check (`workers/routes/subscriptions.js`) |
+| `GET /api/orders/subscriptions`       | authenticated orders-session listing of the buyer's Subscribe-and-Save records (omits raw `customer_id`/`email_hash`) (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/billing-portal`     | authenticated orders-session Stripe Customer Portal launcher verifying `email_hash` customer ownership (`workers/routes/subscriptions.js`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
 | `GET /api/merchant-feed.xml`          | Google Merchant Center RSS 2.0 product feed with per-variant items and live D1 availability |
@@ -214,7 +222,7 @@ trigger unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 46 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 53 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.
@@ -859,6 +867,10 @@ logged only.
 | `routes/stripe-webhook.js` dispute   | `dispute:created:<dispute id>`  | A Stripe chargeback was opened (`charge.dispute.created`); the D1 order was marked `disputed` and pending retention emails were cancelled. |
 | `routes/stripe-webhook.js` dispute   | `dispute:closed:<dispute id>`   | A Stripe chargeback closed (`charge.dispute.closed`); reports the final outcome (`won`/`lost`) and updated D1 order status. |
 | `routes/stripe-webhook.js` payment   | `payment-failed:<failure tag>`  | A non-routine/systemic Stripe payment failure occurred (`payment_intent.payment_failed`; ordinary card declines do not alert). |
+| `routes/product-questions.js` Q&A    | `product-question:new`          | A shopper submitted a new pending product-page question awaiting moderation. |
+| `routes/stripe-webhook.js` subs      | `subscription:renewal`          | A Stripe Subscribe-and-Save renewal cycle invoice was paid (`invoice.paid`). |
+| `routes/stripe-webhook.js` subs      | `subscription:low-stock`        | Live D1 stock for a renewing subscription item is below the renewal quantity. |
+| `routes/stripe-webhook.js` subs      | `subscription:payment-failed`   | A Stripe subscription renewal invoice payment failed (`invoice.payment_failed`). |
 | `routes/inventory.js` sell-out       | `inventory-sold-out:<product id>` | The last available unit of a tracked product sold out on an online order. |
 | `routes/inventory.js` commit         | `inventory-late-commit:<session id>` | A paid order's hold had expired and its units were sold to another order before payment confirmation arrived (potential oversell). |
 | `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |
@@ -1125,7 +1137,17 @@ Subscribe to all **10 active events** handled by `processStripeEvent` in
   and tracking URL,
 - `charge.dispute.closed`, updates the D1 order status from the final dispute
   outcome (`disputed_lost` when lost, or restores `shipped`/`paid` when won) and
-  alerts the owner (`dispute:closed:<dispute id>`).
+  alerts the owner (`dispute:closed:<dispute id>`),
+- `customer.subscription.created`, syncs a new Stripe Subscribe-and-Save record
+  into D1 `subscriptions`,
+- `customer.subscription.updated`, updates subscription status, renewal date,
+  and cancellation flag in D1 `subscriptions`,
+- `customer.subscription.deleted`, marks the subscription `canceled` in D1,
+- `invoice.paid`, updates `current_period_end` on `subscription_cycle` renewals
+  and sends `subscription:renewal` (plus `subscription:low-stock` if live D1
+  stock is below renewal quantity),
+- `invoice.payment_failed`, marks the subscription `past_due` and sends
+  `subscription:payment-failed`.
 
 Note on `payment_intent.updated`: the "your order is on its way" email is NOT
 webhook-driven. Stripe has no `payment_intent.updated` event and fires nothing
