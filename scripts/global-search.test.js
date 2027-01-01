@@ -540,7 +540,11 @@ it("renderVariantChipsHtml returns empty string for single-option or non-variant
 // stays clean of condition words regardless of who last touched it.
 console.log("\n--- 7. FDA Compliance: Query-Side-Only Synonym Table ---");
 
-const mainJsSrc = fs.readFileSync(path.join(ROOT, "assets", "js", "shop-filters.js"), "utf8");
+const shopSearchEngineSrc = fs.readFileSync(
+  path.join(ROOT, "assets", "js", "shop-search-engine.js"),
+  "utf8"
+);
+const shopFiltersSrc = fs.readFileSync(path.join(ROOT, "assets", "js", "shop-filters.js"), "utf8");
 
 function findMatchingBraceEnd(src, openBraceIdx) {
   let depth = 0;
@@ -554,21 +558,26 @@ function findMatchingBraceEnd(src, openBraceIdx) {
   return -1;
 }
 
-it("SYNONYM_GROUPS and CATEGORY_TERMS (buildFilters' table) are referenced only inside buildFilters() -- query time, not product-rendering time", () => {
-  const fnStart = mainJsSrc.indexOf("function buildFilters(");
-  assert.ok(fnStart !== -1, "buildFilters() must still exist in main.js");
-  const braceStart = mainJsSrc.indexOf("{", fnStart);
-  const fnEnd = findMatchingBraceEnd(mainJsSrc, braceStart);
-  assert.ok(fnEnd !== -1, "could not find the end of buildFilters()");
+it("SYNONYM_GROUPS and CATEGORY_TERMS (shop search engine table) are referenced only inside makeShopSearchEngine() -- query time, not product-rendering time", () => {
+  const fnStart = shopSearchEngineSrc.indexOf("function makeShopSearchEngine(");
+  assert.ok(fnStart !== -1, "makeShopSearchEngine() must exist in shop-search-engine.js");
+  const braceStart = shopSearchEngineSrc.indexOf("{", fnStart);
+  const fnEnd = findMatchingBraceEnd(shopSearchEngineSrc, braceStart);
+  assert.ok(fnEnd !== -1, "could not find the end of makeShopSearchEngine()");
 
   ["SYNONYM_GROUPS", "CATEGORY_TERMS", "SYNONYM_MAP"].forEach((identifier) => {
-    const totalOccurrences = mainJsSrc.split(identifier).length - 1;
-    const withinBuildFilters = mainJsSrc.slice(fnStart, fnEnd).split(identifier).length - 1;
+    const totalOccurrences = shopSearchEngineSrc.split(identifier).length - 1;
+    const withinEngine = shopSearchEngineSrc.slice(fnStart, fnEnd).split(identifier).length - 1;
     assert.strictEqual(
       totalOccurrences,
-      withinBuildFilters,
-      `${identifier} appears ${totalOccurrences} time(s) in main.js but only ${withinBuildFilters} inside buildFilters() -- ` +
-        "it must never be read from product-rendering code, only from the query-time filter/search closure"
+      withinEngine,
+      `${identifier} appears ${totalOccurrences} time(s) in shop-search-engine.js but only ${withinEngine} inside makeShopSearchEngine() -- ` +
+        "it must never be read from product-rendering code, only from the lazy query-time search engine"
+    );
+    assert.strictEqual(
+      shopFiltersSrc.includes(identifier),
+      false,
+      `${identifier} must not remain inline in shop-filters.js`
     );
   });
 });
@@ -594,14 +603,14 @@ const ROUTER_WORDS = searchRules.MEDICAL_QUERY_TERMS.map((e) => e.term);
    real objects, and the rules module's own containsPhrase() does the
    whole-word match the router itself uses. */
 function loadShopGridTables() {
-  const fnStart = mainJsSrc.indexOf("function buildFilters(");
-  const braceStart = mainJsSrc.indexOf("{", fnStart);
-  const fnEnd = findMatchingBraceEnd(mainJsSrc, braceStart);
-  const tableStart = mainJsSrc.indexOf("var SYNONYM_GROUPS", fnStart);
-  const tableEnd = mainJsSrc.indexOf("var SYNONYM_MAP = new Map()", tableStart);
+  const fnStart = shopSearchEngineSrc.indexOf("function makeShopSearchEngine(");
+  const braceStart = shopSearchEngineSrc.indexOf("{", fnStart);
+  const fnEnd = findMatchingBraceEnd(shopSearchEngineSrc, braceStart);
+  const tableStart = shopSearchEngineSrc.indexOf("var SYNONYM_GROUPS", fnStart);
+  const tableEnd = shopSearchEngineSrc.indexOf("var SYNONYM_MAP = new Map()", tableStart);
   assert.ok(tableStart > -1 && tableEnd > tableStart && tableEnd < fnEnd, "table slice located");
   return new Function(
-    mainJsSrc.slice(tableStart, tableEnd) +
+    shopSearchEngineSrc.slice(tableStart, tableEnd) +
       "\nreturn { SYNONYM_GROUPS: SYNONYM_GROUPS, CATEGORY_TERMS: CATEGORY_TERMS };"
   )();
 }

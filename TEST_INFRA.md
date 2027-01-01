@@ -919,7 +919,7 @@ matching by whole word through the rules module's own `containsPhrase()` so
 `assets/js/search-data.js` **on disk**, because a build guard proves nothing
 about a file that was hand-edited or restored from a branch, and also pins that
 the shipped router list is the full 40. `scripts/global-search.test.js` pins
-`assets/js/shop-filters.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS` against the same list, parsed
+`assets/js/shop-search-engine.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS` against the same list, parsed
 rather than grepped, that table's `CATEGORY_TERMS` half maps a typed phrase
 straight onto product ids, so `eczema: ["shea-butter", ...]` was the sharper
 half of the problem and is gone.

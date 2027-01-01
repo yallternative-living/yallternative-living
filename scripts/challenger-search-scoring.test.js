@@ -731,25 +731,7 @@ it("Executes 10,000 diverse synthetic queries with average latency < 1.0ms per q
 console.log("\n--- 7. Shop-Grid Synonym Table: Adversarial & Precision ---");
 
 function loadShopGridSearchEngine() {
-  const src = fs.readFileSync(path.join(ROOT, "assets", "js", "shop-filters.js"), "utf8");
-  const startMarker = "var STOPWORDS = new Set([";
-  const fnMarker = "function matchesQuery(p, qContext) {";
-  const startIdx = src.indexOf(startMarker);
-  const fnIdx = src.indexOf(fnMarker, startIdx);
-  let i = src.indexOf("{", fnIdx);
-  let depth = 0;
-  let endIdx = -1;
-  for (; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}") {
-      depth--;
-      if (depth === 0) {
-        endIdx = i + 1;
-        break;
-      }
-    }
-  }
-  const snippet = src.slice(startIdx, endIdx);
+  const makeShopSearchEngine = require(path.join(ROOT, "assets", "js", "shop-search-engine.js"));
 
   const productData = JSON.parse(
     fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "products.json"), "utf8")
@@ -763,36 +745,16 @@ function loadShopGridSearchEngine() {
     concernLabel[c.id] = c.name;
   });
 
-  /* The sliced snippet now calls medicalQueryRoute(), which is declared far
-     above STOPWORDS and is therefore not in the slice. It is injected as a
-     parameter rather than sliced in a second time, and the one that goes in is
-     main.js's OWN export -- so this harness exercises the shipped router
-     against the shipped index, not a copy of either. That is the point of the
-     change it is testing: the stripping is a property of the engine now, so a
-     test that reached the engine without it would be testing something that no
-     longer exists. */
-  const factory = new Function(
-    "catLabel",
-    "concernLabel",
-    "medicalQueryRoute",
-    /* Shared with the search modal, so declared outside the slice too. */
-    "normalizeSearchDiacritics",
-    "damerauLevenshtein",
-    "SPANISH_SEARCH_ALIASES",
-    "replaceSpanishSearchPhrases",
-    snippet +
-      "\nreturn { expandQuery: expandQuery, matchesQuery: matchesQuery, SYNONYM_GROUPS: SYNONYM_GROUPS, CATEGORY_TERMS: CATEGORY_TERMS };"
-  );
   return {
-    engine: factory(
+    engine: makeShopSearchEngine({
       catLabel,
       concernLabel,
-      mainJs.medicalQueryRoute,
-      mainJs.normalizeSearchDiacritics,
-      mainJs.damerauLevenshtein,
-      mainJs.SPANISH_SEARCH_ALIASES,
-      mainJs.replaceSpanishSearchPhrases
-    ),
+      medicalQueryRoute: mainJs.medicalQueryRoute,
+      normalizeSearchDiacritics: mainJs.normalizeSearchDiacritics,
+      damerauLevenshtein: mainJs.damerauLevenshtein,
+      SPANISH_SEARCH_ALIASES: mainJs.SPANISH_SEARCH_ALIASES,
+      replaceSpanishSearchPhrases: mainJs.replaceSpanishSearchPhrases
+    }),
     productData
   };
 }

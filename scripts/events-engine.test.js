@@ -20,6 +20,12 @@ const main = require("../assets/js/main.js");
 const mainSource =
   fs.readFileSync(path.join(__dirname, "..", "assets/js/main.js"), "utf8") +
   "\n" +
+  fs.readFileSync(path.join(__dirname, "..", "assets/js/event-helpers.js"), "utf8") +
+  "\n" +
+  fs.readFileSync(path.join(__dirname, "..", "assets/js/events-carousel.js"), "utf8") +
+  "\n" +
+  fs.readFileSync(path.join(__dirname, "..", "assets/js/events-market-alerts.js"), "utf8") +
+  "\n" +
   fs.readFileSync(path.join(__dirname, "..", "assets/js/events-engine.js"), "utf8") +
   "\n" +
   fs.readFileSync(path.join(__dirname, "..", "assets/js/countdown-ticker.js"), "utf8");
