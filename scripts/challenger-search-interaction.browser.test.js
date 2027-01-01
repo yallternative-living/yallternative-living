@@ -20,6 +20,7 @@ const {
   waitForDialogOpen,
   waitForDialogClose,
   waitForAnimations,
+  waitForTransformAndLayoutSettled,
   waitForFontsReady,
   waitForAnimationFrames
 } = require("./lib/browser-readiness.js");
@@ -33,8 +34,9 @@ async function ensureSearchModalOpen(page, timeout = 10000) {
     }
   });
   await waitForDialogOpen(page, "#global-search-modal", { timeout });
-  await waitForAnimations(page, "#global-search-modal", { timeout: 1000 });
-  await waitForFontsReady(page);
+  await waitForTransformAndLayoutSettled(page, "#global-search-modal", {
+    timeout: Math.min(timeout, 3000)
+  });
 }
 
 let passedChecks = 0;
@@ -990,6 +992,7 @@ function recordFail(msg) {
         visible: true,
         timeout: 5000
       });
+      await waitForTransformAndLayoutSettled(page, "#global-search-modal", { timeout: 3000 });
 
       const chipAudit = await page.evaluate(() => {
         const chips = Array.from(
@@ -1062,6 +1065,7 @@ function recordFail(msg) {
       visible: true,
       timeout: 5000
     });
+    await waitForTransformAndLayoutSettled(page, "#global-search-modal", { timeout: 3000 });
 
     const emptySuggestionAudit = await page.evaluate(() => {
       const chips = Array.from(document.querySelectorAll(".search-empty-suggestions .search-chip"));
