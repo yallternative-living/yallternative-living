@@ -155,7 +155,7 @@ per-transaction fee.
    the restricted one later.
 4. **Developers → Webhooks → Add endpoint** → paste
    `https://yallternativeliving.com/api/stripe-webhook`
-   → choose **ten** events, not one:
+   → choose **fifteen** events, not one:
    - `checkout.session.completed` (delivers the gift card, commits stock,
      records the order, and sends notifications once the payment has actually
      gone through)

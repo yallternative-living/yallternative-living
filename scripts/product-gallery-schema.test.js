@@ -7,11 +7,8 @@
  * Run: node scripts/product-gallery-schema.test.js
  */
 
-const {
-  extractImagePath,
-  resolveProductImage,
-  resolveRasterPath
-} = require("./generate-og-cards.js");
+const { resolveProductImage, resolveRasterPath } = require("./generate-og-cards.js");
+const { productImageSrc } = require("./lib/site-metadata.js");
 const shopToolsFactory = require("../assets/js/shop-tools.js");
 const { createMockElement } = require("./lib/mock-dom.js");
 
@@ -42,23 +39,23 @@ function eq(actual, expected, label) {
 console.log("Testing generate-og-cards.js photo object unwrapping...");
 
 eq(
-  extractImagePath({ photo: "assets/img/backroad-soak-alt1.jpg", alt: "Closeup" }),
+  productImageSrc({ photo: "assets/img/backroad-soak-alt1.jpg", alt: "Closeup" }),
   "assets/img/backroad-soak-alt1.jpg",
-  "extractImagePath unwraps { photo, alt } object"
+  "productImageSrc unwraps { photo, alt } object"
 );
 eq(
-  extractImagePath("assets/img/backroad-soak-alt1.jpg"),
+  productImageSrc("assets/img/backroad-soak-alt1.jpg"),
   "assets/img/backroad-soak-alt1.jpg",
-  "extractImagePath preserves legacy string fallback"
+  "productImageSrc preserves legacy string fallback"
 );
-eq(extractImagePath({ photo: "" }), "", "extractImagePath returns empty string for blank photo");
+eq(productImageSrc({ photo: "" }), "", "productImageSrc returns empty string for blank photo");
 eq(
-  extractImagePath({ photo: "   " }),
+  productImageSrc({ photo: "   " }),
   "",
-  "extractImagePath trims whitespace-only photo to empty string"
+  "productImageSrc trims whitespace-only photo to empty string"
 );
-eq(extractImagePath(null), "", "extractImagePath handles null");
-eq(extractImagePath(undefined), "", "extractImagePath handles undefined");
+eq(productImageSrc(null), "", "productImageSrc handles null");
+eq(productImageSrc(undefined), "", "productImageSrc handles undefined");
 
 const objImg = resolveProductImage({
   id: "backroad-soak",

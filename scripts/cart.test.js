@@ -7289,6 +7289,11 @@ assert(
         "every-30-days",
         "invalid cadence falls back to every-30-days"
       );
+      const noConflict = cartSub.subscriptionConflict({ isPickup: false, items: [] });
+      eq(noConflict.blocked, false, "no conflict when neither pickup nor gift card is present");
+      eq(noConflict.hasGiftCard, false, "no conflict flags hasGiftCard false");
+      eq(noConflict.hasPickup, false, "no conflict flags hasPickup false");
+      eq(noConflict.reason, "", "no conflict has empty reason");
       const pickupConflict = cartSub.subscriptionConflict({ isPickup: true, items: [] });
       eq(pickupConflict.blocked, true, "pickup conflict blocks subscription");
       eq(pickupConflict.hasPickup, true, "pickup conflict flags hasPickup");
@@ -7298,6 +7303,17 @@ assert(
       });
       eq(gcConflict.blocked, true, "gift card conflict blocks subscription");
       eq(gcConflict.hasGiftCard, true, "gift card conflict flags hasGiftCard");
+      const bothConflict = cartSub.subscriptionConflict({
+        isPickup: true,
+        items: [{ id: "yallternative-gift-card" }]
+      });
+      eq(bothConflict.blocked, true, "combined gift card + pickup conflict blocks subscription");
+      eq(bothConflict.hasGiftCard, true, "combined conflict flags hasGiftCard");
+      eq(bothConflict.hasPickup, true, "combined conflict flags hasPickup");
+      assert(
+        bothConflict.reason.includes("local market pickup or gift cards"),
+        "combined conflict reason mentions both local market pickup and gift cards"
+      );
       eq(
         cartSub.subscriptionSavings([
           { price: 24, qty: 1, subscribe: true },
@@ -7306,6 +7322,263 @@ assert(
         2.4,
         "subscriptionSavings computes 10% savings across subscribed lines only"
       );
+
+      // cart-subscribe.js DOM & HTML renderers (ensureCss, renderPriceHTML,
+      // renderLineControl, renderScheduleNote, renderSavingsRow, renderPickupHelper)
+      {
+        const escapeHtmlFn = (s) =>
+          String(s ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        const trFn = (_k, varsOrFb, fb) => (fb !== undefined ? fb : varsOrFb);
+        const moneyFn = (n) => "$" + Number(n).toFixed(2);
+
+        // 1) ensureCss: delegates to YL_ENSURE_CSS when present, otherwise injects <link> once
+        const prevEnsureCss = mockWindow.YL_ENSURE_CSS;
+        const prevHead = mockDocument.head;
+        const prevDocQuerySelector = mockDocument.querySelector;
+        try {
+          const delegatedHrefs = [];
+          mockWindow.YL_ENSURE_CSS = (href) => delegatedHrefs.push(href);
+          cartSub.ensureCss();
+          eq(
+            delegatedHrefs,
+            ["/assets/css/cart-subscribe.css"],
+            "ensureCss delegates to window.YL_ENSURE_CSS when available"
+          );
+
+          delete mockWindow.YL_ENSURE_CSS;
+          const fakeHead = createEl("head");
+          mockDocument.head = fakeHead;
+          mockDocument.querySelector = (sel) =>
+            fakeHead.children.find(
+              (c) =>
+                sel.includes("cart-subscribe.css") &&
+                String(c.href || "").includes("cart-subscribe.css")
+            ) || null;
+          cartSub.ensureCss();
+          eq(fakeHead.children.length, 1, "ensureCss injects <link> into document.head");
+          eq(fakeHead.children[0].rel, "stylesheet", "injected link has rel=stylesheet");
+          eq(
+            fakeHead.children[0].href,
+            "/assets/css/cart-subscribe.css",
+            "injected link points to /assets/css/cart-subscribe.css"
+          );
+          cartSub.ensureCss();
+          eq(
+            fakeHead.children.length,
+            1,
+            "ensureCss does not duplicate <link> when stylesheet is already present"
+          );
+        } finally {
+          if (prevEnsureCss === undefined) delete mockWindow.YL_ENSURE_CSS;
+          else mockWindow.YL_ENSURE_CSS = prevEnsureCss;
+          if (prevHead === undefined) delete mockDocument.head;
+          else mockDocument.head = prevHead;
+          if (prevDocQuerySelector === undefined) delete mockDocument.querySelector;
+          else mockDocument.querySelector = prevDocQuerySelector;
+        }
+
+        // 2) renderPriceHTML: single-qty and multi-qty
+        const singlePriceHtml = cartSub.renderPriceHTML(
+          { qty: 1 },
+          24,
+          21.6,
+          moneyFn,
+          escapeHtmlFn,
+          trFn
+        );
+        assert(
+          singlePriceHtml.includes('<s class="yl-cart-price-strike">$24.00</s>') &&
+            singlePriceHtml.includes('<span class="yl-cart-line-total">$21.60</span>') &&
+            singlePriceHtml.includes('<span class="yl-cart-sub-save-pill">Save 10%</span>') &&
+            !singlePriceHtml.includes("yl-cart-unit-price"),
+          "renderPriceHTML renders struck-through base, discounted total, save pill, and omits unit price for qty=1"
+        );
+        const multiPriceHtml = cartSub.renderPriceHTML(
+          { qty: 3 },
+          24,
+          21.6,
+          moneyFn,
+          escapeHtmlFn,
+          trFn
+        );
+        assert(
+          multiPriceHtml.includes('<s class="yl-cart-price-strike">$72.00</s>') &&
+            multiPriceHtml.includes('<span class="yl-cart-line-total">$64.80</span>') &&
+            multiPriceHtml.includes('<span class="yl-cart-unit-price">$21.60 ea</span>'),
+          "renderPriceHTML multiplies totals and renders per-unit price for qty > 1"
+        );
+
+        // 3) renderLineControl: ineligible, inactive, multi-qty inactive, active, and conflicts
+        const subCatalog = {
+          products: [
+            { id: "salve-1", name: "Healing Salve", category: "salves", price: 24, stock: 5 },
+            { id: "tee-1", name: "Band Tee", category: "merch", price: 28, stock: 5 }
+          ]
+        };
+        const subCtx = { getCatalog: () => subCatalog };
+        eq(
+          cartSub.renderLineControl(
+            { id: "tee-1", name: "Band Tee", category: "merch", price: 28, qty: 1 },
+            "tee-1",
+            { items: [], isPickup: false },
+            subCtx,
+            escapeHtmlFn,
+            trFn,
+            moneyFn
+          ),
+          "",
+          "renderLineControl returns empty string for ineligible merch item"
+        );
+
+        const inactiveHtml = cartSub.renderLineControl(
+          { id: "salve-1", name: "Healing Salve", category: "salves", price: 24, qty: 2 },
+          "salve-1|2 oz",
+          { items: [], isPickup: false },
+          subCtx,
+          escapeHtmlFn,
+          trFn,
+          moneyFn
+        );
+        assert(
+          inactiveHtml.includes('class="yl-cart-sub-upgrade"') &&
+            inactiveHtml.includes('data-cart-action="toggle-subscribe"') &&
+            inactiveHtml.includes('data-key="salve-1|2 oz"') &&
+            inactiveHtml.includes('aria-pressed="false"') &&
+            inactiveHtml.includes("$43.20") &&
+            !inactiveHtml.includes(" disabled") &&
+            !inactiveHtml.includes("yl-cart-sub-helper"),
+          "renderLineControl renders enabled upgrade button with multi-qty discounted price when inactive"
+        );
+
+        const activeHtml = cartSub.renderLineControl(
+          {
+            id: "salve-1",
+            name: "Healing Salve",
+            category: "salves",
+            price: 24,
+            qty: 1,
+            subscribe: true
+          },
+          "salve-1|2 oz",
+          {
+            items: [{ id: "salve-1", subscribe: true }],
+            isPickup: false,
+            subscribeInterval: "every-60-days"
+          },
+          subCtx,
+          escapeHtmlFn,
+          trFn,
+          moneyFn
+        );
+        assert(
+          activeHtml.includes('role="switch"') &&
+            activeHtml.includes('aria-checked="true"') &&
+            activeHtml.includes('data-cart-action="toggle-subscribe"') &&
+            activeHtml.includes('data-cart-action="subscribe-interval"') &&
+            activeHtml.includes('<option value="every-60-days" selected>Every 60 days</option>'),
+          "renderLineControl renders active switch and cadence select with current interval selected"
+        );
+
+        const conflictPickupHtml = cartSub.renderLineControl(
+          { id: "salve-1", name: "Healing Salve", category: "salves", price: 24, qty: 1 },
+          "salve-1|2 oz",
+          { items: [], isPickup: true },
+          subCtx,
+          escapeHtmlFn,
+          trFn,
+          moneyFn
+        );
+        assert(
+          conflictPickupHtml.includes('disabled aria-describedby="yl-sub-help-salve-1_2_oz"') &&
+            conflictPickupHtml.includes(
+              '<p class="yl-cart-sub-helper" id="yl-sub-help-salve-1_2_oz">'
+            ) &&
+            conflictPickupHtml.includes("local market pickup"),
+          "renderLineControl disables upgrade button with aria-describedby helper on pickup conflict"
+        );
+
+        const conflictGcActiveHtml = cartSub.renderLineControl(
+          {
+            id: "salve-1",
+            name: "Healing Salve",
+            category: "salves",
+            price: 24,
+            qty: 1,
+            subscribe: true
+          },
+          "salve-1",
+          {
+            items: [{ id: "salve-1", subscribe: true }, { id: "yallternative-gift-card" }],
+            isPickup: true
+          },
+          subCtx,
+          escapeHtmlFn,
+          trFn,
+          moneyFn
+        );
+        assert(
+          !conflictGcActiveHtml.includes('role="switch"') &&
+            conflictGcActiveHtml.includes('disabled aria-describedby="yl-sub-help-salve-1"') &&
+            conflictGcActiveHtml.includes("local market pickup or gift cards"),
+          "renderLineControl falls back to disabled upgrade button with combined conflict reason when gift card is present"
+        );
+
+        // 4) renderScheduleNote
+        eq(
+          cartSub.renderScheduleNote({ items: [{ id: "salve-1" }] }, escapeHtmlFn, trFn),
+          "",
+          "renderScheduleNote returns empty string when no subscribed items exist"
+        );
+        assert(
+          cartSub
+            .renderScheduleNote({ items: [{ id: "salve-1", subscribe: true }] }, escapeHtmlFn, trFn)
+            .includes(
+              '<p class="yl-cart-sub-schedule-note">Subscribed items share one delivery schedule.</p>'
+            ),
+          "renderScheduleNote renders shared schedule note when subscribed items exist"
+        );
+
+        // 5) renderSavingsRow
+        eq(
+          cartSub.renderSavingsRow(0, escapeHtmlFn, trFn, moneyFn),
+          "",
+          "renderSavingsRow returns empty string for 0 savings"
+        );
+        eq(
+          cartSub.renderSavingsRow(-2, escapeHtmlFn, trFn, moneyFn),
+          "",
+          "renderSavingsRow returns empty string for negative savings"
+        );
+        assert(
+          cartSub
+            .renderSavingsRow(2.4, escapeHtmlFn, trFn, moneyFn)
+            .includes("yl-cart-sub-savings-line") &&
+            cartSub.renderSavingsRow(2.4, escapeHtmlFn, trFn, moneyFn).includes("-$2.40"),
+          "renderSavingsRow renders formatted discount row for positive savings"
+        );
+
+        // 6) renderPickupHelper
+        eq(
+          cartSub.renderPickupHelper({ items: [{ id: "salve-1" }] }, escapeHtmlFn, trFn),
+          "",
+          "renderPickupHelper returns empty string when no subscribed items exist"
+        );
+        const pickupHelperHtml = cartSub.renderPickupHelper(
+          { items: [{ id: "salve-1", subscribe: true }] },
+          escapeHtmlFn,
+          trFn
+        );
+        assert(
+          pickupHelperHtml.includes(
+            '<p class="yl-cart-sub-helper" id="yl-cart-pickup-sub-note">'
+          ) && pickupHelperHtml.includes("local market pickup"),
+          "renderPickupHelper renders #yl-cart-pickup-sub-note when subscribed items exist"
+        );
+      }
 
       // toCheckoutPayload serializes subscribe flag and subscribeInterval when subscribed
       const subPayload = cartCheckout.toCheckoutPayload(
@@ -7352,78 +7625,470 @@ assert(
         "one-time-only payload omits subscribeInterval"
       );
 
-      // cart.js state persistence & pricing with subscribed lines
-      storage.clear();
-      mockWindow.YL_CATALOG = [
-        { id: "salve-1", name: "Healing Salve", category: "salves", price: 24, stock: 5 },
-        { id: "soak-1", name: "Epsom Soak", category: "soaks", price: 16, stock: 5 },
-        {
+      // cart.js state persistence, sanitizeStoredItems, load() pickup clearing,
+      // toggleSubscribe, setSubscribeInterval, cart-drawer.js delegation & rendering
+      const prevSubMod = mockWindow.YL_CART_SUBSCRIBE;
+      const prevProductsForSub = mockWindow.YL_PRODUCTS;
+      const prevEventsForSub = mockWindow.YL_EVENTS;
+      const prevA11yDrawer = mockWindow.YL_A11yDrawer;
+      try {
+        mockWindow.YL_CART_SUBSCRIBE = cartSub;
+        const subTestCatalog = {
+          products: [
+            { id: "salve-1", name: "Healing Salve", category: "salves", price: 24, stock: 5 },
+            { id: "soak-1", name: "Epsom Soak", category: "soaks", price: 16, stock: 5 },
+            { id: "tee-1", name: "Band Tee", category: "merch", price: 28, stock: 5 },
+            {
+              id: "yallternative-gift-card",
+              name: "Gift Card",
+              category: "gift-cards",
+              isGiftCard: true,
+              price: 50,
+              stock: 99
+            }
+          ]
+        };
+        mockWindow.YL_PRODUCTS = subTestCatalog;
+        mockWindow.YL_CATALOG = subTestCatalog.products;
+        mockWindow.YL_EVENTS = {
+          upcoming: [
+            {
+              id: "future-market",
+              name: "Future Night Market",
+              date: "2030-06-15",
+              dateLabel: "Jun 15, 2030",
+              location: "Landrum, SC"
+            }
+          ]
+        };
+
+        // sanitizeStoredItems strips subscribe from ineligible items and subscribe:false,
+        // and load() clears isPickup & pickupMarket when subscribed items exist
+        storage.clear();
+        storage.set(
+          "yl-cart-v1",
+          JSON.stringify({
+            v: 1,
+            items: [
+              {
+                id: "salve-1",
+                name: "Healing Salve",
+                category: "salves",
+                price: 24,
+                qty: 1,
+                subscribe: true
+              },
+              {
+                id: "soak-1",
+                name: "Epsom Soak",
+                category: "soaks",
+                price: 16,
+                qty: 1,
+                subscribe: false
+              },
+              {
+                id: "tee-1",
+                name: "Band Tee",
+                category: "merch",
+                price: 28,
+                qty: 1,
+                subscribe: true
+              },
+              {
+                id: "custom-box",
+                name: "Build-Your-Own Box",
+                price: 30,
+                qty: 1,
+                boxProductIds: ["salve-1", "soak-1"],
+                subscribe: true
+              }
+            ],
+            subscribeInterval: "every-90-days"
+          })
+        );
+        storage.set("yl_cart_is_pickup", "true");
+        storage.set("yl_cart_pickup_market", "Future Night Market — Jun 15, 2030");
+        YLCart.init({ force: true });
+
+        const loadedItems = YLCart.items();
+        const loadedSalve = loadedItems.find((i) => i.id === "salve-1");
+        const loadedSoak = loadedItems.find((i) => i.id === "soak-1");
+        const loadedTee = loadedItems.find((i) => i.id === "tee-1");
+        const loadedBox = loadedItems.find((i) => i.id === "custom-box");
+        eq(
+          loadedSalve && loadedSalve.subscribe,
+          true,
+          "sanitizeStoredItems preserves subscribe:true on eligible salve"
+        );
+        eq(
+          "subscribe" in (loadedSoak || {}),
+          false,
+          "sanitizeStoredItems removes subscribe:false property"
+        );
+        eq(
+          "subscribe" in (loadedTee || {}),
+          false,
+          "sanitizeStoredItems strips subscribe:true from ineligible merch item"
+        );
+        eq(
+          "subscribe" in (loadedBox || {}),
+          false,
+          "sanitizeStoredItems strips subscribe:true from custom-box"
+        );
+
+        const drawerElSub = mockDocument.body.children.find((el) => el.id === "yl-cart-drawer");
+        const itemsElSub = drawerElSub.querySelector("#yl-cart-items");
+        const liveRegionSub = mockDocument.body.children.find(
+          (child) => child.getAttribute && child.getAttribute("aria-live") === "polite"
+        );
+        const subFootHTML = drawerFootHTML();
+        const expectedSubTotal = (21.6 + 16 + 28 + (loadedBox ? loadedBox.price : 0)).toFixed(2);
+        assert(
+          subFootHTML.includes(`$${expectedSubTotal}`),
+          `cart drawer subtotal applies 10% discount to subscribed line ($${expectedSubTotal})`
+        );
+        assert(
+          subFootHTML.includes("yl-cart-sub-savings-line") && subFootHTML.includes("-$2.40"),
+          "cart-drawer footer renders Subscribe & Save savings row"
+        );
+        assert(
+          subFootHTML.includes(
+            'id="yl-cart-pickup-checkbox" disabled aria-describedby="yl-cart-pickup-sub-note"'
+          ) &&
+            subFootHTML.includes('class="yl-cart-pickup-wrap is-disabled"') &&
+            subFootHTML.includes('id="yl-cart-pickup-sub-note"'),
+          "load() clears isPickup when subscribed items exist and drawer disables #yl-cart-pickup-checkbox with aria-describedby"
+        );
+        assert(
+          itemsElSub.innerHTML.includes("yl-cart-line--sub") &&
+            itemsElSub.innerHTML.includes("yl-cart-price-discount-row") &&
+            itemsElSub.innerHTML.includes("yl-cart-sub-save-pill") &&
+            itemsElSub.innerHTML.includes("yl-cart-sub-schedule-note"),
+          "cart-drawer renders subscription line class, discounted price row, save pill, and shared schedule note"
+        );
+
+        const savedAfterReload = JSON.parse(storage.get("yl-cart-v1"));
+        eq(
+          savedAfterReload.subscribeInterval,
+          "every-90-days",
+          "subscribeInterval persists in yl-cart-v1"
+        );
+        eq(
+          savedAfterReload.items[0].subscribe,
+          true,
+          "line subscribe boolean persists in yl-cart-v1"
+        );
+
+        // Spy on focus restoration for toggleSubscribe and setSubscribeInterval
+        const focusRestores = [];
+        const realA11yDrawer = require("../assets/js/modules/a11y-drawer.js");
+        mockWindow.YL_A11yDrawer = Object.assign({}, realA11yDrawer, {
+          restoreActionFocus: (container, key, action, fallbackMap, memberId) => {
+            focusRestores.push({ key, action });
+            return realA11yDrawer.restoreActionFocus(container, key, action, fallbackMap, memberId);
+          }
+        });
+
+        const fireDrawerEv = (type, target) => {
+          (drawerElSub._listeners[type] || [])
+            .slice()
+            .forEach((fn) =>
+              fn({ type, target, preventDefault: () => {}, stopPropagation: () => {} })
+            );
+        };
+
+        // Delegated change on subscribe-interval calls setSubscribeInterval
+        const salveKeySub = YLCart.lineKey(loadedSalve);
+        const fakeIntervalSelect = {
+          value: "every-60-days",
+          getAttribute: (a) =>
+            a === "data-key" ? salveKeySub : a === "data-cart-action" ? "subscribe-interval" : null,
+          closest: (s) =>
+            s === '[data-cart-action="subscribe-interval"]' ? fakeIntervalSelect : null
+        };
+        fireDrawerEv("change", fakeIntervalSelect);
+        eq(
+          JSON.parse(storage.get("yl-cart-v1")).subscribeInterval,
+          "every-60-days",
+          "delegated subscribe-interval change persists new interval"
+        );
+        eq(
+          focusRestores[focusRestores.length - 1],
+          { key: salveKeySub, action: "subscribe-interval" },
+          "setSubscribeInterval restores focus to subscribe-interval control"
+        );
+        assert(
+          liveRegionSub &&
+            liveRegionSub.textContent.includes(
+              "Delivery schedule updated to Every 60 days for all subscribed items."
+            ),
+          "setSubscribeInterval announces schedule update to live region"
+        );
+
+        // No-op when setting same interval
+        const focusCountBeforeNoop = focusRestores.length;
+        if (liveRegionSub) liveRegionSub.textContent = "";
+        fireDrawerEv("change", fakeIntervalSelect);
+        eq(
+          focusRestores.length,
+          focusCountBeforeNoop,
+          "setSubscribeInterval is a no-op when interval is unchanged"
+        );
+        eq(
+          liveRegionSub ? liveRegionSub.textContent : "",
+          "",
+          "setSubscribeInterval does not re-announce when interval is unchanged"
+        );
+
+        // Delegated click on toggle-subscribe turns subscription OFF
+        const fakeToggleSalve = {
+          getAttribute: (a) =>
+            a === "data-key" ? salveKeySub : a === "data-cart-action" ? "toggle-subscribe" : null,
+          closest: (s) => (s === "[data-cart-action]" ? fakeToggleSalve : null)
+        };
+        fireDrawerEv("click", fakeToggleSalve);
+        eq(
+          YLCart.items().find((i) => i.id === "salve-1").subscribe,
+          undefined,
+          "delegated toggle-subscribe click turns subscription off"
+        );
+        eq(
+          focusRestores[focusRestores.length - 1],
+          { key: salveKeySub, action: "toggle-subscribe" },
+          "toggleSubscribe restores focus to toggle-subscribe button when turning off"
+        );
+        assert(
+          liveRegionSub &&
+            liveRegionSub.textContent.includes("Healing Salve switched to one-time purchase."),
+          "toggleSubscribe announces switch to one-time purchase"
+        );
+        assert(
+          !drawerFootHTML().includes('id="yl-cart-pickup-checkbox" disabled'),
+          "turning off last subscription re-enables #yl-cart-pickup-checkbox"
+        );
+
+        // Delegated click on toggle-subscribe turns subscription ON for soak-1
+        const soakKeySub = YLCart.lineKey(loadedSoak);
+        const fakeToggleSoak = {
+          getAttribute: (a) =>
+            a === "data-key" ? soakKeySub : a === "data-cart-action" ? "toggle-subscribe" : null,
+          closest: (s) => (s === "[data-cart-action]" ? fakeToggleSoak : null)
+        };
+        fireDrawerEv("click", fakeToggleSoak);
+        eq(
+          YLCart.items().find((i) => i.id === "soak-1").subscribe,
+          true,
+          "delegated toggle-subscribe click turns subscription on for eligible item"
+        );
+        eq(
+          focusRestores[focusRestores.length - 1],
+          { key: soakKeySub, action: "toggle-subscribe" },
+          "toggleSubscribe restores focus to toggle-subscribe control when turning on"
+        );
+        assert(
+          liveRegionSub &&
+            liveRegionSub.textContent.includes(
+              "Epsom Soak switched to Subscribe & Save 10%, Every 60 days."
+            ),
+          "toggleSubscribe announces switch to Subscribe & Save with active cadence"
+        );
+
+        // Delegated click on ineligible merch item does not subscribe it
+        const teeKeySub = YLCart.lineKey(loadedTee);
+        const fakeToggleTee = {
+          getAttribute: (a) =>
+            a === "data-key" ? teeKeySub : a === "data-cart-action" ? "toggle-subscribe" : null,
+          closest: (s) => (s === "[data-cart-action]" ? fakeToggleTee : null)
+        };
+        fireDrawerEv("click", fakeToggleTee);
+        eq(
+          YLCart.items().find((i) => i.id === "tee-1").subscribe,
+          undefined,
+          "toggleSubscribe ignores ineligible merch items"
+        );
+
+        // Conflict blocking: pickup blocks toggleSubscribe and announces conflict
+        fireDrawerEv("click", fakeToggleSoak); // turn soak off first
+        storage.set("yl_cart_is_pickup", "true");
+        YLCart.init({ force: true });
+        if (liveRegionSub) liveRegionSub.textContent = "";
+        fireDrawerEv("click", fakeToggleSoak);
+        eq(
+          YLCart.items().find((i) => i.id === "soak-1").subscribe,
+          undefined,
+          "toggleSubscribe blocks enabling subscription when local pickup is active"
+        );
+        assert(
+          liveRegionSub && liveRegionSub.textContent.includes("local market pickup"),
+          "toggleSubscribe announces pickup conflict reason to live region"
+        );
+
+        // Adding a gift card clears subscribe on existing items and blocks toggleSubscribe
+        storage.set("yl_cart_is_pickup", "false");
+        YLCart.init({ force: true });
+        fireDrawerEv("click", fakeToggleSoak);
+        eq(
+          YLCart.items().find((i) => i.id === "soak-1").subscribe,
+          true,
+          "soak re-subscribed before gift card addition"
+        );
+        YLCart.add({
           id: "yallternative-gift-card",
           name: "Gift Card",
           category: "gift-cards",
           isGiftCard: true,
-          price: 50,
-          stock: 99
-        }
-      ];
-      storage.set(
-        "yl-cart-v1",
-        JSON.stringify({
-          v: 1,
-          items: [
-            {
-              id: "salve-1",
-              name: "Healing Salve",
-              category: "salves",
-              price: 24,
-              qty: 1,
-              subscribe: true
-            },
-            {
-              id: "soak-1",
-              name: "Epsom Soak",
-              category: "soaks",
-              price: 16,
-              qty: 1,
-              subscribe: false
-            }
-          ],
-          subscribeInterval: "every-90-days",
-          pickup: false
-        })
-      );
-      YLCart.init({ force: true });
-      const subFootHTML = drawerFootHTML();
-      assert(
-        subFootHTML.includes("$37.60"),
-        "cart drawer subtotal applies 10% discount to subscribed line ($21.60 + $16 = $37.60)"
-      );
-      const savedAfterReload = JSON.parse(storage.get("yl-cart-v1"));
-      eq(
-        savedAfterReload.subscribeInterval,
-        "every-90-days",
-        "subscribeInterval persists in yl-cart-v1"
-      );
-      eq(
-        savedAfterReload.items[0].subscribe,
-        true,
-        "line subscribe boolean persists in yl-cart-v1"
-      );
+          price: 50
+        });
+        const savedAfterGc = JSON.parse(storage.get("yl-cart-v1"));
+        eq(
+          savedAfterGc.items.some((it) => it.subscribe),
+          false,
+          "adding a gift card clears subscribe on existing lines"
+        );
+        if (liveRegionSub) liveRegionSub.textContent = "";
+        fireDrawerEv("click", fakeToggleSoak);
+        eq(
+          YLCart.items().find((i) => i.id === "soak-1").subscribe,
+          undefined,
+          "toggleSubscribe blocks enabling subscription when gift card is in cart"
+        );
+        assert(
+          liveRegionSub && liveRegionSub.textContent.includes("gift card"),
+          "toggleSubscribe announces gift card conflict reason to live region"
+        );
 
-      // Adding a gift card clears subscribe on existing items
-      YLCart.add({
-        id: "yallternative-gift-card",
-        name: "Gift Card",
-        category: "gift-cards",
-        isGiftCard: true,
-        price: 50
-      });
-      const savedAfterGc = JSON.parse(storage.get("yl-cart-v1"));
-      eq(
-        savedAfterGc.items.some((it) => it.subscribe),
-        false,
-        "adding a gift card clears subscribe on existing lines"
-      );
+        // cart-checkout.js: syncCartExpressCheckout unmounts express checkout when subscribed
+        const prevExpressMod = mockWindow.YL_EXPRESS_CHECKOUT;
+        const prevContentForSub = mockWindow.YL_CONTENT;
+        const prevFetchForSub = global.fetch;
+        try {
+          const exCalls = [];
+          mockWindow.YL_EXPRESS_CHECKOUT = {
+            syncPdp: () => exCalls.push("syncPdp"),
+            unmount: (target) => exCalls.push(`unmount:${target}`),
+            unmountCart: () => exCalls.push("unmountCart"),
+            syncCart: () => exCalls.push("syncCart")
+          };
+          cartCheckout.syncCartExpressCheckout({
+            state: { items: [{ id: "salve-1", qty: 1, subscribe: true }] },
+            getExpressCtx: () => ({ totalDue: 21.6 }),
+            isDrawerOpen: () => true
+          });
+          assert(
+            exCalls.includes("unmount:cart") &&
+              exCalls.includes("unmountCart") &&
+              !exCalls.includes("syncCart"),
+            "syncCartExpressCheckout unmounts express checkout and skips syncCart when any item is subscribed"
+          );
+
+          // cart-checkout.js: checkout() routes subscribed cart to /api/subscribe-checkout
+          // and omits uiMode: "embedded" even when stripePublishableKey is configured
+          mockWindow.YL_CONTENT = {
+            site: { loyaltyPointsPerDollar: 1, stripePublishableKey: "pk_test_1234567890" }
+          };
+          const checkoutReqs = [];
+          global.fetch = (url, opts) => {
+            checkoutReqs.push({
+              url,
+              body: opts && opts.body ? JSON.parse(opts.body) : null
+            });
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ ok: true, url: "https://checkout.stripe.com/c/pay/cs_sub_1" })
+            });
+          };
+          const makeCheckoutCtx = (items) => ({
+            state: {
+              items,
+              isPickup: false,
+              pickupMarket: "",
+              appliedGiftCards: [],
+              appliedPromo: null,
+              appliedLoyaltyRewards: [],
+              isGiftOrder: false,
+              giftMessage: "",
+              giftWrap: false,
+              hidePrices: true,
+              orderNote: "",
+              freeGiftId: "",
+              declineFreeGift: false,
+              subscribeInterval: "every-60-days"
+            },
+            checkoutUrl: "/api/checkout",
+            isCheckoutBusy: () => false,
+            setCheckoutStarting: () => {},
+            clearRedirectGuard: () => {},
+            syncCheckoutButton: () => {},
+            clearCheckoutError: () => {},
+            settleCheckout: () => {},
+            render: () => {},
+            showCheckoutError: () => {},
+            genericCheckoutError: () => "Checkout failed",
+            track: () => {},
+            totalCount: (list) => list.reduce((s, it) => s + (it.qty || 1), 0),
+            subtotal: (list) => list.reduce((s, it) => s + (it.price || 0) * (it.qty || 1), 0),
+            physicalSubtotal: (list) =>
+              list.reduce((s, it) => s + (it.price || 0) * (it.qty || 1), 0),
+            freeGiftFor: () => null,
+            selectedFreeGiftOption: () => null,
+            promoCodeToSend: () => null,
+            buyingGiftCard: () => false,
+            giftWrapConfig: () => null,
+            loadModule: () => Promise.resolve({ finishCartCheckout: () => Promise.resolve() })
+          });
+
+          cartCheckout.checkout(
+            makeCheckoutCtx([
+              { id: "salve-1", price: 24, qty: 1, subscribe: true },
+              { id: "tee-1", price: 28, qty: 1 }
+            ])
+          );
+          await new Promise((r) => setTimeout(r, 0));
+          eq(
+            checkoutReqs[0] && checkoutReqs[0].url,
+            "/api/subscribe-checkout",
+            "checkout() routes mixed subscribed cart to /api/subscribe-checkout"
+          );
+          eq(
+            checkoutReqs[0] && checkoutReqs[0].body && checkoutReqs[0].body.uiMode,
+            undefined,
+            "checkout() omits uiMode when hasSub is true even with stripePublishableKey"
+          );
+          eq(
+            checkoutReqs[0] && checkoutReqs[0].body && checkoutReqs[0].body.subscribeInterval,
+            "every-60-days",
+            "checkout() includes subscribeInterval in /api/subscribe-checkout body"
+          );
+
+          cartCheckout.checkout(makeCheckoutCtx([{ id: "tee-1", price: 28, qty: 1 }]));
+          await new Promise((r) => setTimeout(r, 0));
+          eq(
+            checkoutReqs[1] && checkoutReqs[1].url,
+            "/api/checkout",
+            "checkout() routes one-time-only cart to /api/checkout"
+          );
+          eq(
+            checkoutReqs[1] && checkoutReqs[1].body && checkoutReqs[1].body.uiMode,
+            "embedded",
+            "checkout() sets uiMode: embedded for one-time cart when stripePublishableKey is set"
+          );
+        } finally {
+          if (prevExpressMod === undefined) delete mockWindow.YL_EXPRESS_CHECKOUT;
+          else mockWindow.YL_EXPRESS_CHECKOUT = prevExpressMod;
+          mockWindow.YL_CONTENT = prevContentForSub;
+          global.fetch = prevFetchForSub;
+        }
+      } finally {
+        if (prevSubMod === undefined) delete mockWindow.YL_CART_SUBSCRIBE;
+        else mockWindow.YL_CART_SUBSCRIBE = prevSubMod;
+        if (prevProductsForSub === undefined) delete mockWindow.YL_PRODUCTS;
+        else mockWindow.YL_PRODUCTS = prevProductsForSub;
+        if (prevEventsForSub === undefined) delete mockWindow.YL_EVENTS;
+        else mockWindow.YL_EVENTS = prevEventsForSub;
+        if (prevA11yDrawer === undefined) delete mockWindow.YL_A11yDrawer;
+        else mockWindow.YL_A11yDrawer = prevA11yDrawer;
+      }
 
       storage.clear();
       YLCart.init({ force: true });

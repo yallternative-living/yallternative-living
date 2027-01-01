@@ -228,7 +228,6 @@ async function testSignupStore() {
     ],
     "pendingRestockCounts groups the un-notified rows by (product, variant)"
   );
-  eq(await mod.pendingRestockCount(db, "sleep-salve"), 2, "pendingRestockCount counts one product");
   eq(
     await mod.pendingRestockCountsFor(db, ["sleep-salve"]),
     [{ productId: "sleep-salve", waiting: 2 }],
@@ -254,8 +253,8 @@ async function testSignupStore() {
   eq(pending.length, 1, "pendingRestockSignups honours its limit");
   await mod.markRestockNotified(db, pending[0].id, 1770000000000);
   eq(
-    await mod.pendingRestockCount(db, "sleep-salve"),
-    1,
+    await mod.pendingRestockCountsFor(db, ["sleep-salve"]),
+    [{ productId: "sleep-salve", waiting: 1 }],
     "a notified row drops out of the pending count"
   );
   eq(

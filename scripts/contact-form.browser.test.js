@@ -824,6 +824,160 @@ async function run() {
         } finally {
           await session.context.close();
         }
+
+        const wholesaleSession = await openContactPage(browser, base, { path: "/wholesale.html" });
+        const { page: wPage, contactRequests: wRequests, pageErrors: wErrors } = wholesaleSession;
+        try {
+          const wMarkers = await wPage.evaluate(() => ({
+            note: !!document.querySelector(".contact-form .form-required-note"),
+            stars: document.querySelectorAll(".contact-form .required-star").length,
+            optionalCount: document.querySelectorAll(".contact-form .optional-tag").length
+          }));
+          assert(wMarkers.note, "wholesale.html displays .form-required-note");
+          assert(
+            wMarkers.stars >= 9,
+            `expected note star + 8 required field stars on wholesale.html, got ${wMarkers.stars}`
+          );
+          assert(
+            wMarkers.optionalCount >= 3,
+            `expected optional tags on wholesale.html, got ${wMarkers.optionalCount}`
+          );
+
+          await clickCentered(wPage, '.contact-form button[type="submit"]');
+          const wInvalidState = await wPage.evaluate(() => ({
+            activeId: document.activeElement?.id,
+            invalidIds: [...document.querySelectorAll('.contact-form [aria-invalid="true"]')].map(
+              (el) => el.id
+            ),
+            alertCount: document.querySelectorAll('.contact-form .field-error[role="alert"]').length
+          }));
+          assert.strictEqual(
+            wRequests.length,
+            0,
+            "empty wholesale submit must not POST /api/contact"
+          );
+          assert.strictEqual(
+            wInvalidState.activeId,
+            "wholesaleName",
+            "focus moves to #wholesaleName on empty wholesale submit"
+          );
+          assert.strictEqual(
+            wInvalidState.invalidIds.length,
+            8,
+            `all 8 required wholesale fields flagged invalid, got ${wInvalidState.invalidIds.join(", ")}`
+          );
+          for (const expectedId of [
+            "wholesaleName",
+            "wholesaleEmail",
+            "wholesaleOrganization",
+            "wholesaleRetailChannel",
+            "wholesaleCityState",
+            "wholesaleResaleCert",
+            "wholesaleOrderTier",
+            "wholesaleMessage"
+          ]) {
+            assert(
+              wInvalidState.invalidIds.includes(expectedId),
+              `expected #${expectedId} to be flagged aria-invalid="true"`
+            );
+          }
+          assert.strictEqual(
+            wInvalidState.alertCount,
+            8,
+            "all 8 wholesale required controls render inline role=alert errors"
+          );
+
+          // Invalid email stays invalid on input; valid text inputs clear immediately on input
+          await typeCentered(wPage, "#wholesaleName", "Clara Vance");
+          await typeCentered(wPage, "#wholesaleEmail", "not-an-email");
+          await typeCentered(wPage, "#wholesaleOrganization", "Blue Ridge Mercantile");
+          await typeCentered(wPage, "#wholesaleCityState", "Asheville, NC");
+          await typeCentered(wPage, "#wholesaleMessage", "Interested in wholesale salves.");
+
+          const afterTextInput = await wPage.evaluate(() => ({
+            nameInvalid: document.getElementById("wholesaleName").getAttribute("aria-invalid"),
+            emailInvalid: document.getElementById("wholesaleEmail").getAttribute("aria-invalid"),
+            orgInvalid: document
+              .getElementById("wholesaleOrganization")
+              .getAttribute("aria-invalid"),
+            cityInvalid: document.getElementById("wholesaleCityState").getAttribute("aria-invalid"),
+            msgInvalid: document.getElementById("wholesaleMessage").getAttribute("aria-invalid"),
+            channelInvalid: document
+              .getElementById("wholesaleRetailChannel")
+              .getAttribute("aria-invalid"),
+            certInvalid: document
+              .getElementById("wholesaleResaleCert")
+              .getAttribute("aria-invalid"),
+            tierInvalid: document.getElementById("wholesaleOrderTier").getAttribute("aria-invalid")
+          }));
+          assert.strictEqual(afterTextInput.nameInvalid, null, "valid wholesaleName clears error");
+          assert.strictEqual(
+            afterTextInput.emailInvalid,
+            "true",
+            "invalid wholesaleEmail stays flagged"
+          );
+          assert.strictEqual(
+            afterTextInput.orgInvalid,
+            null,
+            "valid wholesaleOrganization clears error"
+          );
+          assert.strictEqual(
+            afterTextInput.cityInvalid,
+            null,
+            "valid wholesaleCityState clears error"
+          );
+          assert.strictEqual(
+            afterTextInput.msgInvalid,
+            null,
+            "valid wholesaleMessage clears error"
+          );
+          assert.strictEqual(
+            afterTextInput.channelInvalid,
+            "true",
+            "unselected wholesaleRetailChannel stays invalid"
+          );
+          assert.strictEqual(
+            afterTextInput.certInvalid,
+            "true",
+            "unselected wholesaleResaleCert stays invalid"
+          );
+          assert.strictEqual(
+            afterTextInput.tierInvalid,
+            "true",
+            "unselected wholesaleOrderTier stays invalid"
+          );
+
+          // Fix email via input event and select valid options via change events
+          await wPage.$eval("#wholesaleEmail", (el) => {
+            el.value = "buyer@blueridgemercantile.com";
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+          await wPage.select("#wholesaleRetailChannel", "Brick-and-Mortar Boutique");
+          await wPage.select("#wholesaleResaleCert", "Active / On File");
+          await wPage.select("#wholesaleOrderTier", "$400–$750");
+
+          const afterAllFixed = await wPage.evaluate(() => ({
+            invalidCount: document.querySelectorAll('.contact-form [aria-invalid="true"]').length,
+            alertCount: document.querySelectorAll('.contact-form .field-error[role="alert"]').length
+          }));
+          assert.strictEqual(
+            afterAllFixed.invalidCount,
+            0,
+            "all 8 wholesale controls clear aria-invalid after input/change"
+          );
+          assert.strictEqual(
+            afterAllFixed.alertCount,
+            0,
+            "all 8 wholesale role=alert messages clear after input/change"
+          );
+          assert.strictEqual(
+            wErrors.length,
+            0,
+            `unexpected wholesale validation errors: ${wErrors.join("; ")}`
+          );
+        } finally {
+          await wholesaleSession.context.close();
+        }
       }
     );
   } finally {

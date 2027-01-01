@@ -232,6 +232,7 @@ const LIVE_DATA_FILES = [
 ];
 const LIVE_DATA_SUBDIRS = ["products", "journal"];
 const BROWSER_LIVE_BUILT_SITE_MARKER = "browser:live-built-site";
+const BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER = "browser:fixture-html-fallthrough";
 const SERVE_REQUIRE_DESTRUCTURE_RE =
   /\{([^}]*)\}\s*=\s*require\s*\(\s*["']\.\/serve(?:\.js)?["']\s*\)/g;
 const SERVE_NAMESPACE_REQUIRE_RE =
@@ -266,9 +267,7 @@ function loadArrayFilenamesFromScript(scriptFile, constName) {
   return files;
 }
 
-const FIXED_INTEGRATION_SUITE_FILES = new Set(
-  loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES")
-);
+const FIXED_INTEGRATION_SUITE_FILES = new Set(loadFixedIntegrationSuiteFilenames());
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -339,8 +338,12 @@ const LIVE_BUNDLE_ID_PATTERN =
  * consumes the live built storefront by serving the built repository root via
  * createStaticServer/startStaticServer (including aliased destructured imports
  * and namespace member calls) or navigating to built /products/*.html or
- * /shop.html routes (excluding fixture-backed browser suites serving temp
- * directories or mocking catalog data from scripts/fixtures/catalog/).
+ * /shop.html routes. Fixture-overlay servers (`startFixtureStaticServer()`)
+ * overlay catalog JSON/JS bundles from `scripts/fixtures/catalog/` but fall
+ * through to live built `products/<slug>.html` files on disk, so they emit
+ * `BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER` (enforcing PDP route-pin rules
+ * while keeping fixture price/bundle assertions allowed). Temp-directory
+ * servers and direct fixture catalog mocks remain exempt.
  */
 function detectLiveBrowserRouteConsumers(strippedSource, filename = "") {
   const markers = new Set();
@@ -367,6 +370,7 @@ function detectLiveBrowserRouteConsumers(strippedSource, filename = "") {
     return markers;
   }
   if (FIXTURE_STATIC_SERVER_RE.test(strippedSource)) {
+    markers.add(BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER);
     return markers;
   }
   if (!hasServerCall && BROWSER_BUILT_ROUTE_NAV_RE.test(strippedSource)) {
@@ -699,10 +703,10 @@ const RULES = [
   },
   {
     id: "browser-live-pdp-route-pin",
-    requiresAny: [BROWSER_LIVE_BUILT_SITE_MARKER],
+    requiresAny: [BROWSER_LIVE_BUILT_SITE_MARKER, BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER],
     pattern: /["'`][^"'`]*\/products\/[a-z0-9-]+\.html(?:[?#][^"'`]*)?["'`]/g,
     message:
-      "Hard-coded /products/<slug>.html route in a browser suite serving the live built site (discover product routes dynamically from catalog data or use scripts/fixtures/catalog/)"
+      "Hard-coded /products/<slug>.html route in a browser suite serving live built PDP HTML (derive product routes dynamically from catalog helpers such as productRoute())"
   },
   {
     id: "browser-live-price-literal-pin",
@@ -811,12 +815,18 @@ function loadFixedGateFilenames() {
 }
 
 /**
- * Parse FIXED_SUITES entries from scripts/run-integration-tests.js so fixed
- * browser integration gates receive the same live-route policy coverage as
+ * Parse FIXED_SUITES entries from scripts/run-integration-tests.js and
+ * scripts/run-cross-browser-tests.js so all fixed browser integration and
+ * cross-browser gates receive the same live-route policy coverage as
  * `*.browser.test.js` suites.
  */
 function loadFixedIntegrationSuiteFilenames() {
-  return loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES");
+  return Array.from(
+    new Set([
+      ...loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES"),
+      ...loadArrayFilenamesFromScript("run-cross-browser-tests.js", "FIXED_SUITES")
+    ])
+  );
 }
 
 /**
@@ -1572,6 +1582,75 @@ if (require.main === module) {
     }
   });
 
+  test("flags hardcoded PDP routes in startFixtureStaticServer suites while allowing fixture prices, totals, and bundle counts", () => {
+    const pinnedFixtureSample = `
+      const { startFixtureStaticServer } = require("./lib/fixture-static-server.js");
+      const { baseUrl } = await startFixtureStaticServer();
+      await page.goto(baseUrl + "/products/yallternative-gift-card.html");
+      check("price", byBundleId["discovery-flight"].now === "$46");
+      assert.strictEqual(initial.created[0].amount, 3000);
+      check("3 bundles", pdpState.cards.length === 3);
+    `;
+    const dynamicFixtureSample = `
+      const {
+        startFixtureStaticServer,
+        productRoute,
+        selectGiftCardProduct
+      } = require("./lib/fixture-static-server.js");
+      const { baseUrl, catalog } = await startFixtureStaticServer();
+      const giftCardRoute = productRoute(selectGiftCardProduct(catalog));
+      await page.goto(baseUrl + giftCardRoute);
+      check("price", byBundleId["discovery-flight"].now === "$46");
+      assert.strictEqual(initial.created[0].amount, 3000);
+      check("3 bundles", pdpState.cards.length === 3);
+    `;
+
+    const markers = detectLiveBrowserRouteConsumers(
+      pinnedFixtureSample,
+      "synthetic-fixture-pdp.browser.test.js"
+    );
+    assert(
+      markers.has(BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER),
+      `Expected ${BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER} marker for startFixtureStaticServer(), got: ${JSON.stringify(Array.from(markers))}`
+    );
+    assert(
+      !markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
+      `Did not expect ${BROWSER_LIVE_BUILT_SITE_MARKER} for startFixtureStaticServer(), got: ${JSON.stringify(Array.from(markers))}`
+    );
+
+    const fixedSuiteName = Array.from(FIXED_INTEGRATION_SUITE_FILES)[0];
+    const fixedMarkers = detectLiveBrowserRouteConsumers(pinnedFixtureSample, fixedSuiteName);
+    assert(
+      fixedMarkers.has(BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER),
+      `Expected ${BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER} for fixed integration suite ${fixedSuiteName}`
+    );
+
+    const pinnedHits = checkTestSourceForLiveSnapshotPins(
+      pinnedFixtureSample,
+      "synthetic-fixture-pdp.browser.test.js"
+    );
+    assert.strictEqual(
+      pinnedHits.length,
+      1,
+      `Expected exactly 1 violation (browser-live-pdp-route-pin) on fixture-server suite, got: ${JSON.stringify(pinnedHits)}`
+    );
+    assert.strictEqual(
+      pinnedHits[0].rule,
+      "browser-live-pdp-route-pin",
+      `Expected browser-live-pdp-route-pin, got: ${JSON.stringify(pinnedHits)}`
+    );
+
+    const dynamicHits = checkTestSourceForLiveSnapshotPins(
+      dynamicFixtureSample,
+      "synthetic-fixture-pdp.browser.test.js"
+    );
+    assert.strictEqual(
+      dynamicHits.length,
+      0,
+      `Expected 0 violations when using productRoute() with fixture prices and bundle counts, got: ${JSON.stringify(dynamicHits)}`
+    );
+  });
+
   test("does not let a stray fixture-static-server import mask a live-root startStaticServer call", () => {
     const mixedSample = `
       const { formatCatalogPrice } = require("./lib/fixture-static-server.js");
@@ -1644,17 +1723,27 @@ if (require.main === module) {
       const server = await startStaticServer({ root: ROOT });
       await page.goto(base + "/products/bug-spray.html");
     `;
-    const fixedSuiteName = Array.from(FIXED_INTEGRATION_SUITE_FILES)[0];
-    const markers = detectLiveBrowserRouteConsumers(sample, fixedSuiteName);
+    const discoveredFixedSuites = loadFixedIntegrationSuiteFilenames();
     assert(
-      markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
-      `Expected browser:live-built-site marker for fixed integration suite ${fixedSuiteName}`
+      FIXED_INTEGRATION_SUITE_FILES.has("cross-browser-check.js") &&
+        discoveredFixedSuites.includes("cross-browser-check.js"),
+      "Expected cross-browser-check.js from run-cross-browser-tests.js FIXED_SUITES to be discovered"
     );
-    const hits = checkTestSourceForLiveSnapshotPins(sample, fixedSuiteName);
-    assert(
-      hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
-      `Expected browser-live-pdp-route-pin for fixed integration suite ${fixedSuiteName}, got: ${JSON.stringify(hits)}`
+    const fixedSuitesToTest = Array.from(
+      new Set([Array.from(FIXED_INTEGRATION_SUITE_FILES)[0], "cross-browser-check.js"])
     );
+    for (const fixedSuiteName of fixedSuitesToTest) {
+      const markers = detectLiveBrowserRouteConsumers(sample, fixedSuiteName);
+      assert(
+        markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
+        `Expected browser:live-built-site marker for fixed integration suite ${fixedSuiteName}`
+      );
+      const hits = checkTestSourceForLiveSnapshotPins(sample, fixedSuiteName);
+      assert(
+        hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
+        `Expected browser-live-pdp-route-pin for fixed integration suite ${fixedSuiteName}, got: ${JSON.stringify(hits)}`
+      );
+    }
   });
 
   test("flags fixture JS bundle drift for products-data.js, content-data.js, and events-data.js", () => {

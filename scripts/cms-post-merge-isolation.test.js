@@ -1254,8 +1254,11 @@ async function runParallelStageTests() {
       pushSection.includes("compgen -v GIT_CONFIG_") &&
       pushSection.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
       pushSection.includes("node scripts/smoke-test.js") &&
-      pushSection.includes("npm test"),
-    "push-main retry must scrub GITHUB_TOKEN, GH_TOKEN, and GIT_CONFIG_* before running compile, smoke, and npm test"
+      pushSection.includes("npm run test:perf") &&
+      pushSection.includes("npm test") &&
+      pushSection.includes("node scripts/a11y-check.js") &&
+      pushSection.includes("node scripts/text-layout-check.js"),
+    "push-main retry must scrub GITHUB_TOKEN, GH_TOKEN, and GIT_CONFIG_* before running compile, smoke, test:perf, npm test, a11y-check, and text-layout-check"
   );
 
   // Extract the exact push/retry block from cms-publish.yml so tests execute live workflow code
@@ -1399,6 +1402,30 @@ if (process.env.FAIL_REPLAY_STEP === "test-perf") {
 const STEP_NAME = "npm-test";
 ${recordEnvSnippet}
 if (process.env.FAIL_REPLAY_STEP === "npm-test") {
+  process.exit(1);
+}
+`,
+      "utf8"
+    );
+
+    fs.writeFileSync(
+      path.join(workDir, "scripts", "a11y-check.js"),
+      `"use strict";
+const STEP_NAME = "a11y-check";
+${recordEnvSnippet}
+if (process.env.FAIL_REPLAY_STEP === "a11y-check") {
+  process.exit(1);
+}
+`,
+      "utf8"
+    );
+
+    fs.writeFileSync(
+      path.join(workDir, "scripts", "text-layout-check.js"),
+      `"use strict";
+const STEP_NAME = "text-layout-check";
+${recordEnvSnippet}
+if (process.env.FAIL_REPLAY_STEP === "text-layout-check") {
   process.exit(1);
 }
 `,
@@ -1621,12 +1648,12 @@ if (process.env.FAIL_REPLAY_STEP === "npm-test") {
         "Remote main must point at the replayed published HEAD"
       );
 
-      // Verify compile, smoke, test:perf, and npm test ran in credential-scrubbed subshell
+      // Verify compile, smoke, test:perf, npm test, a11y-check, and text-layout-check ran in credential-scrubbed subshell
       const replayCalls = fx.readReplayLog();
       assert.deepStrictEqual(
         replayCalls.map((c) => c.step),
-        ["cms-compile", "smoke-test", "test-perf", "npm-test"],
-        "Replay must run cms-compile, smoke-test, test:perf, and npm test in order"
+        ["cms-compile", "smoke-test", "test-perf", "npm-test", "a11y-check", "text-layout-check"],
+        "Replay must run cms-compile, smoke-test, test:perf, npm test, a11y-check, and text-layout-check in order"
       );
       for (const call of replayCalls) {
         assert.strictEqual(call.githubToken, null, `${call.step} must not see GITHUB_TOKEN`);
@@ -1746,31 +1773,53 @@ if (process.env.FAIL_REPLAY_STEP === "npm-test") {
     }
   }
 
-  // 10h. Replay gate failure (compile/smoke/npm test) aborts without pushing
-  {
+  // 10h. Replay gate failure (compile/smoke/perf/npm test/a11y/text-layout) aborts without pushing
+  for (const { failStep, expectedSteps } of [
+    {
+      failStep: "smoke-test",
+      expectedSteps: ["cms-compile", "smoke-test"]
+    },
+    {
+      failStep: "a11y-check",
+      expectedSteps: ["cms-compile", "smoke-test", "test-perf", "npm-test", "a11y-check"]
+    },
+    {
+      failStep: "text-layout-check",
+      expectedSteps: [
+        "cms-compile",
+        "smoke-test",
+        "test-perf",
+        "npm-test",
+        "a11y-check",
+        "text-layout-check"
+      ]
+    }
+  ]) {
     const fx = createBareRemoteCmsFixture();
     try {
       const concurrentMainSha = fx.pushConcurrentCommit(
         "main",
         "assets/data/other.txt",
         "concurrent\n",
-        "chore: concurrent commit before gate failure"
+        `chore: concurrent commit before ${failStep} failure`
       );
-      const res = fx.runRetryScript({ FAIL_REPLAY_STEP: "smoke-test" });
-      assert.notStrictEqual(res.status, 0, "Replay gate failure must exit non-zero");
+      const res = fx.runRetryScript({ FAIL_REPLAY_STEP: failStep });
+      assert.notStrictEqual(res.status, 0, `Replay ${failStep} failure must exit non-zero`);
       assert(
-        res.stdout.includes("::error title=CMS replay verification failed::"),
-        `Expected replay verification ::error:: annotation, got: ${res.stdout}`
+        res.stdout.includes("::error title=CMS replay verification failed::") &&
+          res.stdout.includes("accessibility") &&
+          res.stdout.includes("text-layout"),
+        `Expected replay verification ::error:: annotation naming accessibility and text-layout, got: ${res.stdout}`
       );
       assert.strictEqual(
         fx.runGit(fx.remoteDir, ["rev-parse", "refs/heads/main"]),
         concurrentMainSha,
-        "Replay gate failure must not push to remote main"
+        `Replay ${failStep} failure must not push to remote main`
       );
       assert.deepStrictEqual(
         fx.readReplayLog().map((c) => c.step),
-        ["cms-compile", "smoke-test"],
-        "Replay must stop after failing smoke-test without running npm test"
+        expectedSteps,
+        `Replay must stop after failing ${failStep}`
       );
     } finally {
       fx.cleanup();

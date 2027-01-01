@@ -3646,7 +3646,7 @@ assert.strictEqual(
 console.log("✓ CMS preSave product ID sync verified");
 
 console.log("--- Testing live CMS claims heads-up & config UX hints ---");
-const { findClaimTermsInText, inspectProductClaimInputs } = cmsLabels;
+const { findClaimTermsInText, inspectEditorClaimInputs } = cmsLabels;
 
 assert.deepStrictEqual(
   findClaimTermsInText("Y'all Heal Now Salve for pain relief and mosquitoes"),
@@ -3680,7 +3680,7 @@ const mockClaimRoot = {
     return [];
   }
 };
-const claimMsg = inspectProductClaimInputs(mockClaimRoot, "#/collections/products/entries/foo");
+const claimMsg = inspectEditorClaimInputs(mockClaimRoot, "#/collections/products/entries/foo");
 assert(
   claimMsg.includes("Claims heads-up (still lets you save):") &&
     claimMsg.includes('"relief"') &&
@@ -3688,7 +3688,7 @@ assert(
   "Builds non-blocking heads-up message for product editor route"
 );
 assert.strictEqual(
-  inspectProductClaimInputs(mockClaimRoot, "#/collections/products"),
+  inspectEditorClaimInputs(mockClaimRoot, "#/collections/products"),
   "",
   "Stays quiet outside product editor routes"
 );
