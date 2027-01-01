@@ -3121,6 +3121,18 @@ async function runSection15(browser, base) {
       const snap = await readGridSnapshot(desk);
       await desk.click(`#filterRow .filter-pill[data-filter="${initial.targetCat}"]`);
       await waitForGridUpdate(desk, snap, 1000);
+      await desk
+        .waitForFunction(
+          (zTier) => {
+            const el = document.querySelector(
+              `#intensityFilterRow .intensity-pill[data-intensity="${zTier}"]`
+            );
+            return el && parseFloat(getComputedStyle(el).opacity) <= 0.5;
+          },
+          { timeout: 1000 },
+          initial.zeroTier
+        )
+        .catch(() => {});
 
       const afterCat = await desk.evaluate(
         (cid, zTier) => {

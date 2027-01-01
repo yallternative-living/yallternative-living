@@ -704,7 +704,12 @@ async function run() {
       if (status) status.textContent = "__sentinel__";
       return status ? status.textContent : "";
     });
-    await page.click('#filterRow [data-filter="salves"]');
+    await page
+      .locator(
+        '#filterRow .filter-pill[data-filter]:not([aria-pressed="true"]):not([aria-disabled="true"])'
+      )
+      .first()
+      .click();
     await waitForAnimationFrames(page, 3);
     const afterClosedFilter = await page.evaluate(() => {
       const status = document.querySelector(
