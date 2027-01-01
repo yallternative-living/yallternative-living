@@ -1645,6 +1645,463 @@ async function run() {
     }
   });
 
+  await test("mixed-cart checkout reserves custom box and bundle component holds, enforces bundle availability, and caps shared stock", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 220 });
+    const catalog = {
+      shop: {
+        freeShippingThreshold: 150,
+        customBox: {
+          minItems: 2,
+          maxItems: 6,
+          discountPercent: 10,
+          eligibleCategories: ["salves", "soaks"]
+        }
+      },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 4 },
+        {
+          id: "pride-tee",
+          name: "Pride Tee",
+          category: "merch",
+          price: 25,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "Medium", priceDelta: 0, stock: 2 },
+              { label: "2X", priceDelta: 5, stock: 2 },
+              { label: "Small", priceDelta: 0, stock: 0, soldOut: true }
+            ]
+          }
+        },
+        {
+          id: "future-balm",
+          name: "Future Balm",
+          category: "salves",
+          price: 18,
+          stock: 3,
+          comingSoon: true
+        },
+        {
+          id: "sold-out-soak",
+          name: "Sold Out Soak",
+          category: "soaks",
+          price: 22,
+          stock: 0,
+          inStock: false
+        }
+      ],
+      bundles: [
+        {
+          id: "gift-duo",
+          name: "Gift Duo",
+          price: 45,
+          productIds: ["epsom-soak", "pride-tee"]
+        },
+        {
+          id: "broken-bundle",
+          name: "Broken Bundle",
+          price: 35,
+          productIds: ["epsom-soak", "future-balm"]
+        }
+      ]
+    };
+
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        const idx = capturedParams.length;
+        return new Response(
+          JSON.stringify({
+            id: `cs_comp_${idx}`,
+            url: `https://checkout.stripe.com/c/pay/cs_comp_${idx}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      for (const [pid, stock] of [
+        ["sleep-salve", 5],
+        ["epsom-soak", 4],
+        ["pride-tee::medium", 2],
+        ["pride-tee::2x", 2]
+      ]) {
+        await env.STATE_DB.prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(pid, stock, 0, stock, Date.now())
+          .run();
+      }
+
+      // 1. Subscribed salve + custom box containing that salve and soak reserves every component unit
+      const boxRes = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "custom-box", qty: 1, boxProductIds: ["sleep-salve", "epsom-soak"] }
+            ],
+            subscribeInterval: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(boxRes.status, 200);
+      assert.strictEqual(capturedParams.length, 1);
+      // Custom box: ($20 + $30) * 0.9 = $45.00 -> 4500 cents
+      assert.strictEqual(capturedParams[0].get("line_items[1][price_data][unit_amount]"), "4500");
+
+      const salveAfterBox = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const soakAfterBox = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("epsom-soak")
+        .first();
+      assert.strictEqual(salveAfterBox.reserved, 2, "1 sub + 1 box component reserved");
+      assert.strictEqual(soakAfterBox.reserved, 1, "1 box component reserved");
+
+      // 2. Subscribed salve + gift bundle with variant upgrade reserves bundle members and applies priceDelta
+      const bundleRes = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "bundle-gift-duo", qty: 1, bundleVariants: { "pride-tee": "2x" } }
+            ],
+            subscribeInterval: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(bundleRes.status, 200);
+      assert.strictEqual(capturedParams.length, 2);
+      // Bundle: $45 + $5 (2X priceDelta) = $50 -> 5000 cents
+      assert.strictEqual(capturedParams[1].get("line_items[1][price_data][unit_amount]"), "5000");
+
+      const salveAfterBundle = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const soakAfterBundle = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("epsom-soak")
+        .first();
+      const tee2xAfterBundle = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("pride-tee::2x")
+        .first();
+      assert.strictEqual(salveAfterBundle.reserved, 3);
+      assert.strictEqual(soakAfterBundle.reserved, 2);
+      assert.strictEqual(tee2xAfterBundle.reserved, 1);
+
+      // 3. Unavailable bundle member (comingSoon) fails before Stripe session creation
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "bundle-broken-bundle", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400 && err.details?.errorCode === "bundle_member_unavailable"
+      );
+      assert.strictEqual(
+        capturedParams.length,
+        2,
+        "Stripe not called for unavailable bundle member"
+      );
+
+      // 4. Missing bundle variant choice fails before Stripe session creation
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "bundle-gift-duo", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400 && err.details?.errorCode === "bundle_missing_choice"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called for missing bundle choice");
+
+      // 5. Duplicate stockKey lines exceeding remaining stock (2 left for sleep-salve) -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 2, subscribe: true },
+                  { id: "sleep-salve", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called on duplicate stockKey cap");
+
+      // 6. Shared component stock cap across subscription line + custom box (only 2 sleep-salve left) -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 2, subscribe: true },
+                  { id: "custom-box", qty: 1, boxProductIds: ["sleep-salve", "epsom-soak"] }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called on exhausted box component");
+
+      // 7. Coming-soon product -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "future-balm", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+
+      // 8. Sold-out product -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "sold-out-soak", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+
+      // 9. Sold-out variant option -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "pride-tee", qty: 1, variant: "Small" }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called for 409 pre-checks");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart checkout returns 502 on missing Stripe URL and expires session on reserveForCheckout failure", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 240 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 1 },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 2 }
+      ],
+      bundles: []
+    };
+
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+    );
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 1, 0, 1, Date.now())
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("epsom-soak", 2, 0, 2, Date.now())
+      .run();
+
+    let mode = "missing_url";
+    const expiredSessions = [];
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      const expireMatch = /api\.stripe\.com\/v1\/checkout\/sessions\/([^/]+)\/expire/.exec(s);
+      if (expireMatch) {
+        expiredSessions.push(decodeURIComponent(expireMatch[1]));
+        return new Response(JSON.stringify({ id: expireMatch[1], status: "expired" }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        if (mode === "missing_url") {
+          return new Response(JSON.stringify({ id: "cs_missing_url" }), { status: 200 });
+        }
+        if (mode === "race_out_of_stock") {
+          // Simulate another shopper reserving the last sleep-salve unit while Stripe creates the session
+          await env.STATE_DB.prepare("UPDATE inventory SET reserved = on_hand WHERE product_id = ?")
+            .bind("sleep-salve")
+            .run();
+          return new Response(
+            JSON.stringify({
+              id: "cs_race_1",
+              url: "https://checkout.stripe.com/c/pay/cs_race_1"
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // 1. Missing session.url -> HTTP 502
+      const res502 = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "epsom-soak", qty: 1 }
+            ]
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res502.status, 502);
+
+      // 2. reserveForCheckout fails after Stripe creates session -> calls expireSession + throws 409 sold_out
+      mode = "race_out_of_stock";
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "epsom-soak", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+      assert.deepStrictEqual(expiredSessions, ["cs_race_1"]);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

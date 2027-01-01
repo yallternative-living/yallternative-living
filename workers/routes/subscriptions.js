@@ -15,8 +15,7 @@ import {
 } from "../state/subscriptions.js";
 import { hashEmail } from "../state/retention.js";
 import { availableCounts } from "../state/inventory.js";
-import { availabilityForCheckout, reserveForCheckout } from "./inventory.js";
-import { unitFor } from "../state/stock-units.js";
+import { availabilityForCheckout, holdsFromAllocation, reserveForCheckout } from "./inventory.js";
 import { expireSession, stripeGet, stripePost } from "./stripe.js";
 import { resolveOrdersSessionEmail } from "./orders-session.js";
 import { retentionConfig } from "./retention-emails.js";
@@ -25,12 +24,17 @@ import {
   GIFT_CARD_ID,
   SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT,
   SUBSCRIBE_INTERVALS,
+  allocateStock,
+  assertBundleMembersAvailable,
+  bundleMapOf,
   computeSubscriptionUnitCents,
   findEntry,
   findVariantOption,
   isSubscribableProduct,
   loadCatalog,
+  productMapOf,
   resolveBundlePriceDollars,
+  resolveBundleVariantChoices,
   resolveCustomBoxCents,
   resolveFreeShippingThresholdCents
 } from "../checkout-internals.js";
@@ -81,12 +85,6 @@ function appendLineItem(params, idx, item) {
   params.append(`line_items[${idx}][quantity]`, String(item.qty));
 }
 
-function addHold(holdsByKey, key, name, qty, lineId, label) {
-  const prev = holdsByKey.get(key);
-  if (prev) prev.qty += qty;
-  else holdsByKey.set(key, { productId: key, name, qty, lineId, ...(label ? { label } : {}) });
-}
-
 async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
   const rawItems = body.items;
   if (!Array.isArray(rawItems) || !rawItems.length || rawItems.length > 50) {
@@ -116,8 +114,9 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
 
   const catalog = await loadCatalog(env, ctx);
   const liveCounts = await availabilityForCheckout(env, catalog);
-  const holdsByKey = new Map();
-  const stockCaps = new Map();
+  const productMap = productMapOf(catalog);
+  const bundleMap = bundleMapOf(catalog);
+  const allocationItems = [];
   const stripeLines = [];
   const subItems = [];
   const metaItems = [];
@@ -141,6 +140,12 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
       if (!(boxCents > 0)) {
         throw new ClientError("Custom box contents are unavailable.", 400);
       }
+      allocationItems.push({
+        id: CUSTOM_BOX_ID,
+        qty,
+        boxProductIds: boxIds,
+        bundleVariants: raw.bundleVariants
+      });
       stripeLines.push({
         name: `Build-Your-Own Box (${boxIds.length} items)`,
         unitCents: boxCents,
@@ -164,15 +169,24 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
     if (!entry) throw new ClientError("Unknown item in cart.", 400);
 
     const isBundle = Boolean(
-      entry.kind === "bundle" || Array.isArray(entry.items) || id.startsWith("bundle-")
+      entry.kind === "bundle" ||
+      Array.isArray(entry.items) ||
+      id.startsWith("bundle-") ||
+      (!productMap.has(id) && bundleMap.has(entry.id))
     );
     if (isBundle) {
       if (isSub) {
         throw new ClientError("Bundles are not eligible for Subscribe & Save.", 400);
       }
-      const dollars = resolveBundlePriceDollars(catalog, entry, raw.bundleVariants);
+      assertBundleMembersAvailable(catalog, entry, id, liveCounts);
+      const bundleChoices = resolveBundleVariantChoices(catalog, entry, raw.bundleVariants, id);
+      const dollars = resolveBundlePriceDollars(catalog, entry, bundleChoices);
       const unitCents = Math.max(50, Math.round((Number(dollars) || 0) * 100));
       const bName = String(entry.name || id);
+      const canonicalBundleVariants = bundleChoices.length
+        ? Object.fromEntries(bundleChoices.map((c) => [c.productId, c.label]))
+        : raw.bundleVariants;
+      allocationItems.push({ id, qty, bundleVariants: canonicalBundleVariants });
       stripeLines.push({ name: bName, unitCents, qty, productId: id, kind: "bundle" });
       metaItems.push({ id, n: bName.slice(0, 80), q: qty, a: unitCents, v: "", k: "bundle" });
       physicalSubtotalCents += unitCents * qty;
@@ -204,27 +218,11 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
     }
 
     const chosenLabel = opt ? String(opt.label || "") : "";
-    const stockUnit = unitFor(product, chosenLabel);
-    const stockKey = (stockUnit && stockUnit.id) || product.id;
-    let avail = typeof product.stock === "number" ? product.stock : null;
-    if (liveCounts && typeof liveCounts.get === "function") {
-      if (typeof liveCounts.get(stockKey) === "number") avail = liveCounts.get(stockKey);
-      else if (typeof liveCounts.get(product.id) === "number") avail = liveCounts.get(product.id);
-    }
-    if (typeof opt?.stock === "number") {
-      avail = avail === null ? opt.stock : Math.min(avail, opt.stock);
-    }
-    if (avail !== null) {
-      stockCaps.set(stockKey, avail);
-      addHold(
-        holdsByKey,
-        stockKey,
-        String(product.name || product.id),
-        qty,
-        product.id,
-        chosenLabel
-      );
-    }
+    allocationItems.push({
+      id: product.id,
+      qty,
+      ...(chosenLabel ? { variant: chosenLabel } : {})
+    });
 
     const basePrice = Number(product.price) || 0;
     const delta = opt && typeof opt.priceDelta === "number" ? opt.priceDelta : 0;
@@ -264,14 +262,15 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
     physicalSubtotalCents += unitCents * qty;
   }
 
-  for (const [stockKey, hold] of holdsByKey.entries()) {
-    const cap = stockCaps.get(stockKey);
-    if (cap !== undefined && (cap <= 0 || hold.qty > cap)) {
+  const allocation = allocateStock(allocationItems, catalog, liveCounts);
+  for (let i = 0; i < allocationItems.length; i++) {
+    if (allocation[i].qty < allocationItems[i].qty) {
       throw new ClientError("Not enough small-batch stock left to start that subscription.", 409, {
         errorCode: "sold_out"
       });
     }
   }
+  const holds = holdsFromAllocation(allocationItems, allocation, CUSTOM_BOX_ID);
 
   const freeShipThresholdCents = resolveFreeShippingThresholdCents(catalog);
   if (
@@ -333,7 +332,6 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
     return json({ error: "Could not start subscription checkout." }, 502, origin, env);
   }
 
-  const holds = Array.from(holdsByKey.values());
   if (env.STATE_DB && holds.length && session.id) {
     const res = await reserveForCheckout(env, session.id, holds);
     if (!res.ok) {

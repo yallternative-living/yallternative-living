@@ -389,13 +389,13 @@ import {
   GIFT_CARD_ID,
   SESSION_EXPIRES_SECONDS,
   STRIPE_MIN_CHARGE_CENTS,
+  allocateStock,
   applyFreeGift,
-  boxChoiceLabels,
+  assertBundleMembersAvailable,
   bundleMapOf,
   findEntry,
   getVolumePricingRules,
   hasTaxableExpressItems,
-  hasVariantOptions,
   isTaxEnabled,
   itemMatchesVolumeRule,
   loadCatalog,
@@ -403,6 +403,7 @@ import {
   lookupPickupEvent,
   productMapOf,
   resolveBoxVariantChoices,
+  resolveBundleVariantChoices,
   resolveCustomBoxCents,
   resolveFreeShippingThresholdCents,
   resolveGiftCardAmountCents,
@@ -410,8 +411,8 @@ import {
   resolvePickupAddress,
   resolveUnitAmountCents,
   routeOf,
+  sellableQty,
   unavailableDetails,
-  unavailableReasonOf,
   validateGiftRecipientEmail
 } from "./checkout-internals.js";
 
@@ -428,7 +429,6 @@ const TAX_CODE_SHIPPING = "txcd_92010001"; // Shipping
 // account's preset code in Stripe Tax, which is a taxable one.
 const TAX_CODE_NONTAXABLE = "txcd_00000000"; // Nontaxable
 
-const MAX_QTY_PER_ITEM = 99;
 const MAX_LINE_ITEMS = 50;
 // The site offers English and Spanish, and cart.js sends only those two. The rest
 // were offered until October 2026 and are still valid Stripe locales. This Worker's own JSON
@@ -489,125 +489,6 @@ async function createPickupCustomer(env, address, marketLabel) {
 }
 
 /**
- * Which members of a gift set are sold in sizes/scents/blends, and therefore
- * need a choice from the shopper before the set can be packed.
- *
- * Derived from the bundle's own productIds against the live catalog -- the
- * bundle records carry no variant slot of their own, and the client derives
- * the identical list in main.js's bundleVariantMembers(). A product that
- * grows an option starts being required here on the next catalog fetch,
- * with no data migration and nothing for the client to assert.
- */
-function bundleVariantMembers(catalog, bundle) {
-  if (!bundle || !Array.isArray(bundle.productIds)) return [];
-  const productMap = productMapOf(catalog);
-  const members = [];
-  for (const id of bundle.productIds) {
-    const p = productMap.get(id);
-    if (!hasVariantOptions(p)) continue;
-    members.push({ productId: id, product: p });
-  }
-  return members;
-}
-
-/**
- * Validate the per-member choices a gift-set line arrived with.
- *
- * Until the 2026-09-02 live audit a gift set checked out as `{id, qty}` with
- * no variant field anywhere in the payload, and this Worker never asked:
- * $45 was taken for a Pride Set containing a tee (4 sizes) and an oil
- * (3 scents), and the order carried neither. Every choice is now matched
- * against the catalog's real option list -- an unknown label, a sold-out
- * one, or a missing one is a 400 the cart drawer surfaces, never a silent
- * fallback to "the first size".
- *
- * Returns [{productId, productName, variantName, label, priceDelta}] using
- * the CATALOG's spelling of every label, which is what reaches Stripe.
- */
-function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
-  const members = bundleVariantMembers(catalog, bundle);
-  if (!members.length) return [];
-  const choices =
-    rawChoices && typeof rawChoices === "object" && !Array.isArray(rawChoices) ? rawChoices : {};
-  const setName = bundle.name || bundle.id;
-
-  // A choice naming something that is not a variant-bearing member of THIS
-  // set is a tampered or stale payload, not a harmless extra.
-  const memberIds = new Set(members.map((m) => m.productId));
-  for (const key of Object.keys(choices)) {
-    if (!memberIds.has(key)) {
-      throw new ClientError(`"${key}" is not part of the ${setName}.`, 400, {
-        errorCode: "bundle_invalid_choice",
-        errorParams: { key: String(key), set: String(setName) }
-      });
-    }
-  }
-
-  const resolved = [];
-  for (const m of members) {
-    const variantName = (m.product.variants && m.product.variants.name) || "Option";
-    const requested = choices[m.productId];
-    if (requested === undefined || requested === null || requested === "") {
-      throw new ClientError(
-        `Please choose a ${variantName.toLowerCase()} for the ${m.product.name} in the ${setName}.`,
-        400,
-        {
-          errorCode: "bundle_missing_choice",
-          errorParams: {
-            variant: variantName.toLowerCase(),
-            product: String(m.product.name),
-            set: String(setName)
-          }
-        }
-      );
-    }
-    const opt = findVariantOption(m.product, requested);
-    if (!opt) {
-      throw new ClientError(
-        `That ${variantName.toLowerCase()} isn't available for the ${m.product.name} in the ${setName}.`,
-        400,
-        {
-          errorCode: "bundle_unavailable_choice",
-          errorParams: {
-            variant: variantName.toLowerCase(),
-            product: String(m.product.name),
-            set: String(setName)
-          }
-        }
-      );
-    }
-    if (opt.soldOut) {
-      throw new ClientError(
-        `${m.product.name} (${opt.label}) is sold out, so the ${setName} can't be made up that way.`,
-        400,
-        {
-          ...unavailableDetails({
-            id: lineId || bundle.id,
-            variant: opt.label,
-            reason: "sold_out",
-            member: m.productId
-          }),
-          errorCode: "bundle_member_sold_out",
-          errorParams: {
-            product: String(m.product.name),
-            variant: String(opt.label),
-            set: String(setName)
-          }
-        }
-      );
-    }
-    resolved.push({
-      productId: m.productId,
-      productName: m.product.name,
-      variantName,
-      label: opt.label,
-      priceDelta: typeof opt.priceDelta === "number" ? opt.priceDelta : 0
-    });
-  }
-  return resolved;
-}
-
-/**
  * Refuses a cart asking for more than is left, when the caller asked to be
  * told (`exactQuantities`, which cart.js sends). Without it the order was
  * quietly made smaller and the shopper found out on Stripe's page, if at all
@@ -631,182 +512,6 @@ function assertQuantitiesMet(items, allocation, lineItems) {
     400,
     { shortened }
   );
-}
-
-/**
- * A gift set is only sellable when every one of its members is. Until the
- * 2026-09-08 audit only the bundle's OWN `inStock` was checked, so a member
- * that had sold out as a standalone product could still be sold inside a set
- * (the member's variant options were checked; the member itself was not).
- * Throws the same ClientError a sold-out variant does, naming the member and
- * the set, so the drawer can show it -- fail closed, never take money for a
- * set that cannot be made up.
- */
-function assertBundleMembersAvailable(catalog, bundle, lineId, availability) {
-  if (!bundle || !Array.isArray(bundle.productIds)) return;
-  const productMap = productMapOf(catalog);
-  const live = availability instanceof Map ? availability : null;
-  const setName = bundle.name || bundle.id;
-  for (const id of bundle.productIds) {
-    const p = productMap.get(id);
-    const reason = unavailableReasonOf(p, live);
-    if (!reason) continue;
-    const memberName = (p && p.name) || id;
-    throw new ClientError(
-      `${reason}: ${memberName}, so the ${setName} can't be made up right now.`,
-      400,
-      {
-        ...unavailableDetails({
-          id: lineId || bundle.id,
-          reason: "member_unavailable",
-          member: id
-        }),
-        errorCode: "bundle_member_unavailable",
-        errorParams: { product: String(memberName), set: String(setName) }
-      }
-    );
-  }
-}
-
-/**
- * The quantity of a line the Worker will actually sell, from the client's
- * `qty` and the catalog entry it resolved to. Two caps, applied in order:
- * the per-line ceiling (MAX_QTY_PER_ITEM), then the tracked on-hand `stock`
- * where the CMS records one (null/absent = not tracked, e.g. made to order).
- * A shopper who asks for 10 of the 3 that exist gets 3 -- charged for what
- * can actually be shipped. A tracked stock of 0 returns 0; the line-item
- * path refuses that before pricing, this helper only counts.
- *
- * ONE function on purpose: the volume-price tiers count units across the
- * cart BEFORE each line is priced, and until the 2026-09-08 audit that count
- * used the raw client qty while the line itself was capped later -- so qty 2
- * of a stock-1 salve unlocked the multi-buy price on the single unit that
- * shipped. Both places now count through here, so they cannot disagree.
- */
-function sellableQty(rawQty, entry) {
-  const parsed = parseInt(rawQty, 10);
-  let qty = Number.isNaN(parsed) || parsed < 1 ? 1 : Math.min(parsed, MAX_QTY_PER_ITEM);
-  if (entry && typeof entry.stock === "number" && Number.isFinite(entry.stock)) {
-    qty = Math.min(qty, Math.max(0, Math.floor(entry.stock)));
-  }
-  return qty;
-}
-
-/**
- * Sellable quantity of EVERY line, allocated against tracked stock across the
- * whole cart -- one pass, in cart order, so the volume-tier count and the
- * line items below agree with each other AND with the shelf.
- *
- * sellableQty() caps one line. Stock is counted per STOCK UNIT
- * (workers/state/stock-units.js): the product, or each of its sizes when the
- * owner counts them separately. Lines are per product-and-option and a
- * custom box is a line that holds several products at once, so a per-line
- * cap alone oversold (2026-09-09 audit): a tee with `stock: 3` sold as a
- * Small line and a Medium line was capped at 3 twice and sold 6, and five
- * boxes each holding a stock-1 salve went through with no stock check on the
- * contents at all. Here each line takes what is left of its unit's count
- * after the lines before it, a box takes one unit of each of its contents
- * per box, a gift set takes the size chosen for each member, and a line that
- * finds nothing left gets 0 -- which the line-item mapping refuses by name,
- * so the drawer drops exactly that line.
- *
- * @returns {Array<{qty: number, exhausted: (string|null)}>} one entry per
- *   cart line; `exhausted` names the product that ran out when qty is 0.
- */
-function allocateStock(items, catalog, availability) {
-  const remaining = new Map();
-  const productMap = productMapOf(catalog);
-  // The ledger's live count where it has one (routes/inventory.js), else the
-  // catalog's own `stock` -- the pre-ledger behaviour, and the fail-open one.
-  const live = availability instanceof Map ? availability : null;
-  const opening = (unit) => (live && live.has(unit.id) ? live.get(unit.id) : unit.stock);
-  const left = (unit) => (remaining.has(unit.id) ? remaining.get(unit.id) : opening(unit));
-  // `unit` is null for anything nothing counts (made to order, a gift card).
-  const take = (unit, wanted) => {
-    if (!unit) return wanted;
-    const got = Math.min(wanted, left(unit));
-    remaining.set(unit.id, left(unit) - got);
-    return got;
-  };
-
-  const bundleMap = bundleMapOf(catalog);
-  // `choices` is `{memberId: option label}` for a gift set or a custom box
-  // (boxChoiceLabels); a member nobody chose a size for draws from the size
-  // its own page pre-selects (stock-units.js unitFor).
-  const allocateComposite = (memberIds, wanted, choices) => {
-    const picked = choices && typeof choices === "object" ? choices : {};
-    const perUnit = new Map();
-    for (const rawId of memberIds) {
-      const member = productMap.get(String(rawId));
-      const unit = member ? unitFor(member, picked[member.id]) : null;
-      if (!unit) continue;
-      const prior = perUnit.get(unit.id);
-      perUnit.set(unit.id, { unit, member, units: (prior ? prior.units : 0) + 1 });
-    }
-    let qty = wanted;
-    let exhausted = null;
-    for (const { unit, member, units } of perUnit.values()) {
-      const sets = Math.floor(left(unit) / units);
-      if (sets < qty) {
-        qty = sets;
-        if (qty <= 0) exhausted = member.id;
-      }
-    }
-    qty = Math.max(0, qty);
-    for (const { unit, units } of perUnit.values()) take(unit, qty * units);
-    const holds = [...perUnit.values()].map(({ unit, units }) => ({
-      productId: unit.id,
-      name: unit.name,
-      units,
-      ...(unit.label ? { label: unit.label } : {})
-    }));
-    return { qty, exhausted, holds };
-  };
-
-  return items.map((item) => {
-    const wanted = sellableQty(item && item.qty, null);
-    if (!item || typeof item.id !== "string") return { qty: wanted, exhausted: null, holds: [] };
-    if (item.id === CUSTOM_BOX_ID) {
-      const ids = Array.isArray(item.boxProductIds) ? item.boxProductIds : [];
-      return allocateComposite(ids, wanted, boxChoiceLabels(catalog, ids, item.bundleVariants));
-    }
-    // The storefront sends a gift set as "bundle-<id>" (cart.js) while the
-    // catalog keys it by the bare id. Looking the line up by the id as sent
-    // missed every real gift-set line, which then fell through to findEntry,
-    // resolved to the bundle itself (no tracked stock of its own) and held
-    // nothing: sets sold past their members' stock and a paid set never
-    // decremented a member. Resolve it exactly the way findEntry does, a
-    // product id winning over a bundle of the same name.
-    const bundle = productMap.has(item.id)
-      ? null
-      : bundleMap.get(item.id.startsWith("bundle-") ? item.id.slice("bundle-".length) : item.id);
-    if (bundle && Array.isArray(bundle.productIds)) {
-      return allocateComposite(bundle.productIds, wanted, item.bundleVariants);
-    }
-    const entry = findEntry(catalog, item.id);
-    if (!entry) return { qty: wanted, exhausted: null, holds: [] };
-    // The count this line draws from: the size it names when the product's
-    // sizes are counted separately, else the product's one count.
-    const unit = unitFor(entry, item.variant);
-    const qty = take(unit, wanted);
-    // A workshop ticket's hold says so: when the ledger cannot count or hold
-    // it, checkout refuses the line instead of selling it on its starting
-    // spots (routes/inventory.js uncountedTickets).
-    const holds = unit
-      ? [
-          {
-            productId: unit.id,
-            name: unit.name,
-            units: 1,
-            // The size, where it is counted on its own: a refusal names it
-            // so the drawer drops that size's line and not its siblings.
-            ...(unit.label ? { label: unit.label } : {}),
-            ...(entry.isTicket === true ? { isTicket: true } : {})
-          }
-        ]
-      : [];
-    return { qty, exhausted: qty <= 0 && unit ? entry.id : null, holds };
-  });
 }
 
 function truncate(s, max) {
