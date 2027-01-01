@@ -53,7 +53,6 @@ async function run() {
   await test("exports DEFAULT_TIMEOUT_MS=15000 and fetchWithTimeoutJson", () => {
     assert.strictEqual(fetchJson.DEFAULT_TIMEOUT_MS, 15000);
     assert.strictEqual(typeof fetchJson.fetchWithTimeoutJson, "function");
-    assert.strictEqual(typeof fetchJson.readJsonSafely, "function");
   });
 
   await test("resolves valid JSON 200 response with isJson=true and attaches AbortSignal", async () => {

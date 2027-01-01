@@ -34,6 +34,8 @@ const BUDGETS_GZ_KB = {
   "assets/js/cart.js": 16.5,
   "assets/js/telemetry.js": 4.2,
   "assets/js/products-data.js": 20,
+  "assets/js/content-data.js": 2.5,
+  "assets/js/porch-light.js": 0.8,
   "assets/js/locales/en.js": 16.5,
   "assets/js/translator.js": 3.15
 };
@@ -166,8 +168,76 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/welcome-pill.js": 1.5,
   "assets/js/turnstile-loader.js": 2.2,
   "assets/js/translator-engine.js": 4.5,
-  "assets/js/locales-data.js": 1.9
+  "assets/js/locales-data.js": 1.9,
+  "assets/js/locales/es.js": 60.0,
+  "assets/js/locales/en-index.js": 64.0,
+  "assets/js/thank-you.js": 12.0,
+  "assets/js/gift-card.js": 7.0,
+  "assets/js/promo-banner.js": 7.2,
+  "assets/js/welcome.js": 3.0,
+  "assets/js/browsing-extras.js": 3.8,
+  "assets/js/safety.js": 3.0,
+  "assets/js/markdown.js": 1.8,
+  "assets/js/site-reviews-data.js": 4.0,
+  "assets/js/quiz-data.js": 2.5,
+  "assets/js/image-manifest.js": 1.5,
+  "assets/js/social-feed-data.js": 1.0,
+  "assets/js/journal-data.js": 2.0
 };
+
+const STOREFRONT_ASSET_ROOTS = [
+  { dir: "assets/js", ext: ".js" },
+  { dir: "assets/css", ext: ".css" }
+];
+
+function discoverStorefrontAssets(root = ROOT) {
+  const discovered = [];
+
+  function walk(absDir, ext) {
+    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+      const full = path.join(absDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, ext);
+      } else if (entry.isFile() && entry.name.endsWith(ext)) {
+        discovered.push(path.relative(root, full).split(path.sep).join("/"));
+      }
+    }
+  }
+
+  for (const { dir, ext } of STOREFRONT_ASSET_ROOTS) {
+    const absDir = path.join(root, dir);
+    if (fs.existsSync(absDir)) {
+      walk(absDir, ext);
+    }
+  }
+
+  return discovered.sort();
+}
+
+function verifyAssetCoverage(
+  root = ROOT,
+  coreBudgets = BUDGETS_GZ_KB,
+  pageBudgets = PAGE_BUDGETS_GZ_KB
+) {
+  const discovered = discoverStorefrontAssets(root);
+  const discoveredSet = new Set(discovered);
+  const coreKeys = Object.keys(coreBudgets);
+  const pageKeys = Object.keys(pageBudgets);
+  const pageSet = new Set(pageKeys);
+  const allBudgeted = new Set([...coreKeys, ...pageKeys]);
+
+  const unbudgeted = discovered.filter((rel) => !allBudgeted.has(rel));
+  const duplicates = coreKeys.filter((rel) => pageSet.has(rel)).sort();
+  const stale = [...allBudgeted].filter((rel) => !discoveredSet.has(rel)).sort();
+
+  return {
+    ok: unbudgeted.length === 0 && duplicates.length === 0 && stale.length === 0,
+    discovered,
+    unbudgeted,
+    duplicates,
+    stale
+  };
+}
 
 async function measureAsset(rel) {
   const abs = path.join(ROOT, rel);
@@ -273,8 +343,11 @@ async function main() {
   const failures = [];
   let coreGzTotal = 0;
 
-  const coreEntries = Object.entries(BUDGETS_GZ_KB);
-  const pageEntries = Object.entries(PAGE_BUDGETS_GZ_KB);
+  const coverage = verifyAssetCoverage();
+  const staleSet = new Set(coverage.stale);
+
+  const coreEntries = Object.entries(BUDGETS_GZ_KB).filter(([rel]) => !staleSet.has(rel));
+  const pageEntries = Object.entries(PAGE_BUDGETS_GZ_KB).filter(([rel]) => !staleSet.has(rel));
 
   const [coreResults, pageResults, workerOutcome] = await Promise.all([
     Promise.all(coreEntries.map(([rel]) => measureAsset(rel))),
@@ -307,6 +380,24 @@ async function main() {
       `  [${ok ? "PASS" : "FAIL"}] ${rel.padEnd(28)} gz=${m.gzKb.toFixed(1)}KB (limit ${maxGzKb}KB, not in the core total)`
     );
     if (!ok) failures.push(`${rel}: ${m.gzKb.toFixed(1)}KB gz exceeds ${maxGzKb}KB budget`);
+  }
+
+  const coverageStatus = coverage.ok ? "PASS" : "FAIL";
+  console.log(
+    `  [${coverageStatus}] ${"ASSET COVERAGE".padEnd(28)} ${coverage.discovered.length} storefront assets (unbudgeted=${coverage.unbudgeted.length}, duplicates=${coverage.duplicates.length}, stale=${coverage.stale.length})`
+  );
+  for (const rel of coverage.unbudgeted) {
+    failures.push(
+      `Unbudgeted storefront asset: ${rel} (add to BUDGETS_GZ_KB or PAGE_BUDGETS_GZ_KB)`
+    );
+  }
+  for (const rel of coverage.duplicates) {
+    failures.push(
+      `Duplicate budget entry: ${rel} appears in both BUDGETS_GZ_KB and PAGE_BUDGETS_GZ_KB`
+    );
+  }
+  for (const rel of coverage.stale) {
+    failures.push(`Stale budget entry: ${rel} does not exist on disk`);
   }
 
   const totalStatus = coreGzTotal <= CORE_INITIAL_JS_CSS_GZ_BUDGET_KB ? "PASS" : "FAIL";
@@ -355,9 +446,12 @@ async function main() {
 
 module.exports = {
   BUDGETS_GZ_KB,
+  PAGE_BUDGETS_GZ_KB,
   WORKER_BUNDLE_GZ_BUDGET_KB,
   WORKER_BUDGETS_GZ_KB,
+  discoverStorefrontAssets,
   measureAsset,
+  verifyAssetCoverage,
   verifyWorkerBundlesCleanly,
   verifyWranglerMinification
 };

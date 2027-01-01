@@ -25,6 +25,7 @@
 const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -231,6 +232,7 @@ async function run() {
     await page
       .waitForFunction(() => document.querySelector(".yl-cart-storage-notice"))
       .catch(() => {});
+    await waitForCartDrawerOpen(page, { readySelector: '[data-cart-action="inc"]' });
     let items = await page.cart();
     check(`${LOW_LEFT + 1} become ${LOW_LEFT}`, items[0] && items[0].qty === LOW_LEFT, items);
     let notice = await page.notice();
