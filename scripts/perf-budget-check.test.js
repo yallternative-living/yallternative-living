@@ -12,9 +12,11 @@ const path = require("path");
 const {
   BUDGETS_GZ_KB,
   PAGE_BUDGETS_GZ_KB,
+  ADMIN_BUDGETS_GZ_KB,
   WORKER_BUNDLE_GZ_BUDGET_KB,
   WORKER_BUDGETS_GZ_KB,
   discoverStorefrontAssets,
+  measureAsset,
   verifyAssetCoverage,
   verifyWorkerBundlesCleanly,
   verifyWranglerMinification
@@ -232,7 +234,7 @@ async function run() {
     }
   });
 
-  await test("verifyAssetCoverage() passes on live repository with every storefront JS and CSS file budgeted", () => {
+  await test("verifyAssetCoverage() passes on live repository with every storefront and admin JS/CSS file budgeted", () => {
     const result = verifyAssetCoverage();
     assert.strictEqual(result.ok, true);
     assert.deepStrictEqual(result.unbudgeted, []);
@@ -240,15 +242,27 @@ async function run() {
     assert.deepStrictEqual(result.stale, []);
     assert.strictEqual(
       result.discovered.length,
-      Object.keys(BUDGETS_GZ_KB).length + Object.keys(PAGE_BUDGETS_GZ_KB).length
+      Object.keys(BUDGETS_GZ_KB).length +
+        Object.keys(PAGE_BUDGETS_GZ_KB).length +
+        Object.keys(ADMIN_BUDGETS_GZ_KB).length
     );
     assert.ok(Object.hasOwn(BUDGETS_GZ_KB, "assets/js/porch-light.js"));
     assert.ok(Object.hasOwn(BUDGETS_GZ_KB, "assets/js/content-data.js"));
     assert.ok(Object.hasOwn(PAGE_BUDGETS_GZ_KB, "assets/js/locales/es.js"));
     assert.ok(Object.hasOwn(PAGE_BUDGETS_GZ_KB, "assets/js/locales/en-index.js"));
+    assert.ok(Object.hasOwn(ADMIN_BUDGETS_GZ_KB, "admin/admin.css"));
+    assert.ok(Object.hasOwn(ADMIN_BUDGETS_GZ_KB, "admin/help.css"));
+    assert.ok(Object.hasOwn(ADMIN_BUDGETS_GZ_KB, "admin/preview.css"));
+    assert.ok(Object.hasOwn(ADMIN_BUDGETS_GZ_KB, "admin/fulfillment.js"));
+    assert.ok(Object.hasOwn(ADMIN_BUDGETS_GZ_KB, "admin/preview-templates.js"));
+    assert.ok(Object.hasOwn(ADMIN_BUDGETS_GZ_KB, "admin/cms-labels.js"));
+    for (const rel of Object.keys(ADMIN_BUDGETS_GZ_KB)) {
+      assert.strictEqual(Object.hasOwn(BUDGETS_GZ_KB, rel), false);
+      assert.strictEqual(Object.hasOwn(PAGE_BUDGETS_GZ_KB, rel), false);
+    }
   });
 
-  await test("discoverStorefrontAssets() finds nested JS and CSS files with POSIX paths and ignores other extensions", () => {
+  await test("discoverStorefrontAssets() finds nested storefront and admin JS/CSS files and ignores other extensions", () => {
     const tmp = makeTempDir();
     try {
       writeFile(tmp, "assets/js/app.js", "console.log(1);");
@@ -257,8 +271,16 @@ async function run() {
       writeFile(tmp, "assets/js/README.md", "# ignored");
       writeFile(tmp, "assets/css/styles.css", "body {}");
       writeFile(tmp, "assets/css/notes.txt", "ignored");
+      writeFile(tmp, "admin/admin.css", ".admin {}");
+      writeFile(tmp, "admin/fulfillment.js", "console.log(2);");
+      writeFile(tmp, "admin/config.yml", "backend: {}");
+      writeFile(tmp, "admin/index.html", "<!doctype html>");
+      writeFile(tmp, "admin/help.html", "<!doctype html>");
+      writeFile(tmp, "admin/fulfillment.html", "<!doctype html>");
       const discovered = discoverStorefrontAssets(tmp);
       assert.deepStrictEqual(discovered, [
+        "admin/admin.css",
+        "admin/fulfillment.js",
         "assets/css/styles.css",
         "assets/js/app.js",
         "assets/js/locales/es.js",
@@ -327,6 +349,79 @@ async function run() {
         "assets/css/deleted-page.css",
         "assets/js/deleted-core.js"
       ]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyAssetCoverage() fails when an unbudgeted admin JS or CSS file exists on disk", () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "admin/admin.css", ".admin {}");
+      writeFile(tmp, "admin/unbudgeted.css", ".x {}");
+      writeFile(tmp, "admin/fulfillment.js", "console.log(1);");
+      writeFile(tmp, "admin/unbudgeted.js", "console.log(2);");
+      writeFile(tmp, "admin/config.yml", "backend: {}");
+      writeFile(tmp, "admin/index.html", "<!doctype html>");
+      const result = verifyAssetCoverage(
+        tmp,
+        {},
+        {},
+        { "admin/admin.css": 10, "admin/fulfillment.js": 20 }
+      );
+      assert.strictEqual(result.ok, false);
+      assert.deepStrictEqual(result.unbudgeted, ["admin/unbudgeted.css", "admin/unbudgeted.js"]);
+      assert.deepStrictEqual(result.duplicates, []);
+      assert.deepStrictEqual(result.stale, []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyAssetCoverage() fails when an asset is duplicated across admin and storefront budgets", () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "admin/admin.css", ".admin {}");
+      writeFile(tmp, "admin/fulfillment.js", "console.log(1);");
+      const result = verifyAssetCoverage(
+        tmp,
+        { "admin/admin.css": 10 },
+        { "admin/fulfillment.js": 20 },
+        { "admin/admin.css": 10, "admin/fulfillment.js": 20 }
+      );
+      assert.strictEqual(result.ok, false);
+      assert.deepStrictEqual(result.unbudgeted, []);
+      assert.deepStrictEqual(result.duplicates, ["admin/admin.css", "admin/fulfillment.js"]);
+      assert.deepStrictEqual(result.stale, []);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyAssetCoverage() fails when an admin budget entry is missing on disk (stale entry)", () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "admin/admin.css", ".admin {}");
+      const result = verifyAssetCoverage(
+        tmp,
+        {},
+        {},
+        { "admin/admin.css": 10, "admin/deleted-admin.js": 5 }
+      );
+      assert.strictEqual(result.ok, false);
+      assert.deepStrictEqual(result.unbudgeted, []);
+      assert.deepStrictEqual(result.duplicates, []);
+      assert.deepStrictEqual(result.stale, ["admin/deleted-admin.js"]);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("measureAsset() rejects an admin JS file with invalid syntax (esbuild transform failure)", async () => {
+    const tmp = makeTempDir();
+    try {
+      writeFile(tmp, "admin/broken.js", "function broken( { return 1;");
+      await assert.rejects(() => measureAsset("admin/broken.js", tmp));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
