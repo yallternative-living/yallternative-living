@@ -726,8 +726,11 @@ Stripe Dashboard. Subject: `New order $30 -- 1× <first line> +N more`.
   so a redelivery sends one copy.
 - **What it prints where.** The address is the one Checkout collected for
   shipping and nothing else, an all-gift-card order has none and is marked
-  `Digital delivery -- no shipping`, never the card's billing address. A
-  `pickup_market_rejected` flag from `checkout.js` is called out. Every line
+  `Digital delivery -- no shipping`, never the card's billing address. Any
+  legacy `pickup_market_rejected` flag in session metadata is still called out
+  (current `checkout.js` rejects closed or unknown pickup markets up front with
+  HTTP 409 `pickup_market_unavailable`, or HTTP 503 when `events.json` cannot
+  be loaded). Every line
   of a gift message is quoted in the plain-text body, and a buyer name is kept
   to one line, so neither can pose as the real Ship-to block.
 - **Off** when `site.enableOrderEmails` is `false` ("Email me each order as

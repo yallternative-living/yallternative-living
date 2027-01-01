@@ -437,6 +437,7 @@
       genericCheckoutError: c.genericCheckoutError,
       trackCheckoutFailed: (err) => trackCheckoutFailed(c, err),
       showCheckoutError: c.showCheckoutError,
+      upcomingPickupEvents: c.upcomingPickupEvents,
       announce: c.announce,
       tr: tr,
       track: c.track

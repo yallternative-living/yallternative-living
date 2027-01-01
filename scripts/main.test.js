@@ -2451,7 +2451,9 @@ eq(
   "parsePickupMarketParam resolves event by id"
 );
 
-const cardMarkup = main.eventCardHTML(testEv);
+const cardMarkup = main.eventCardHTML(
+  Object.assign({}, testEv, { date: "2099-08-15", endDate: "2099-08-16" })
+);
 assert(
   cardMarkup.includes("Reserve / Pick Up at This Booth"),
   "eventCardHTML includes Reserve / Pick Up button"

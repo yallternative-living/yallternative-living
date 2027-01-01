@@ -1517,6 +1517,15 @@ singletons:
               hint: "Needed if customers can pick up orders here: sales tax depends on where the order is received, and this ZIP is how the right amount is worked out. Leave blank and pickup orders use the customer's home address, which may be slightly off."
             }
           - {
+              name: pickupCutoffHours,
+              label: "Pickup cutoff (hours before start)",
+              widget: number,
+              value_type: int,
+              min: 0,
+              required: false,
+              hint: "Optional hours before the event starts when booth pickup pre-orders close. Leave blank to close at 6:00 PM Eastern the evening before the event."
+            }
+          - {
               name: type,
               label: "Type",
               widget: string,
@@ -1658,6 +1667,15 @@ singletons:
               widget: string,
               required: false,
               hint: "e.g. 211 N Trade Ave (without city, state, or ZIP)"
+            }
+          - {
+              name: pickupCutoffHours,
+              label: "Pickup cutoff (hours before start)",
+              widget: number,
+              value_type: int,
+              min: 0,
+              required: false,
+              hint: "Optional hours before the workshop starts when pickup pre-orders close. Leave blank to close at 6:00 PM Eastern the evening before the workshop."
             }
           - {
               name: zip,

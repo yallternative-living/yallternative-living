@@ -18,7 +18,6 @@
     getVolumePricingRules,
     normalizeGiftCardCode,
     money,
-    todayInEastern: todayInEasternCart,
     bundleMembersAvailable,
     getProductMap: getCartProductMap,
     pickupLabelFor,
@@ -993,10 +992,99 @@
     return day ? name + ", " + day : name;
   }
 
-  /* The two facts the short option leaves out: when (the CMS's own date
-     line, which carries the weekday and the hours) and where. */
+  function pickupTimeUtils() {
+    return root.YL_EVENT_TIME_UTILS || cjsReq("./event-time-utils.js") || null;
+  }
+
+  function fallbackPickupCutoffMs(evt) {
+    if (!evt || typeof evt !== "object") return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(evt.date || "").trim());
+    if (!m) return null;
+    var y = Number(m[1]),
+      mo = Number(m[2]),
+      d = Number(m[3]);
+    var offsetFor = (dt) => {
+      try {
+        var parts = new Intl.DateTimeFormat("en-US", {
+          timeZone: "America/New_York",
+          timeZoneName: "shortOffset"
+        }).formatToParts(dt);
+        var tz = parts.find((p) => p.type === "timeZoneName")?.value || "";
+        var om = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(tz);
+        return om ? om[1] + om[2].padStart(2, "0") + ":" + (om[3] || "00") : "-05:00";
+      } catch {
+        return "-05:00";
+      }
+    };
+    var rawH = evt.pickupCutoffHours;
+    var hasH =
+      (isNum(rawH) && rawH >= 0) ||
+      (isStr(rawH) && rawH.trim() !== "" && isNum(Number(rawH)) && Number(rawH) >= 0);
+    if (hasH) {
+      var rawStr = String(evt.date || "").trim();
+      var startMs = /T\d{2}:\d{2}/.test(rawStr)
+        ? Date.parse(rawStr)
+        : Date.parse(
+            m[1] +
+              "-" +
+              m[2] +
+              "-" +
+              m[3] +
+              "T09:00:00" +
+              offsetFor(new Date(Date.UTC(y, mo - 1, d, 12)))
+          );
+      if (isNum(startMs)) return startMs - Number(rawH) * 3600000;
+    }
+    var prev = new Date(Date.UTC(y, mo - 1, d - 1, 12));
+    var pIso =
+      String(prev.getUTCFullYear()).padStart(4, "0") +
+      "-" +
+      String(prev.getUTCMonth() + 1).padStart(2, "0") +
+      "-" +
+      String(prev.getUTCDate()).padStart(2, "0");
+    var ms = Date.parse(pIso + "T18:00:00" + offsetFor(prev));
+    return isNum(ms) ? ms : null;
+  }
+
+  function isPickupEventOpen(evt, nowMs) {
+    var utils = pickupTimeUtils();
+    if (utils && isFn(utils.isPickupOpen)) return utils.isPickupOpen(evt, nowMs);
+    if (!evt) return false;
+    var cutoff = fallbackPickupCutoffMs(evt);
+    var now = isNum(nowMs) ? nowMs : Date.now();
+    if (cutoff === null) {
+      var isOver = root.YL_EVENT_OVER;
+      return !(isFn(isOver) && isOver(evt));
+    }
+    return now < cutoff;
+  }
+
+  function formatPickupCutoffFor(evt) {
+    var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en-US";
+    var utils = pickupTimeUtils();
+    if (utils && isFn(utils.formatPickupCutoff)) return utils.formatPickupCutoff(evt, lang);
+    var cutoff = fallbackPickupCutoffMs(evt);
+    if (cutoff === null) return "";
+    try {
+      return new Intl.DateTimeFormat(lang, {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: "America/New_York",
+        timeZoneName: "short"
+      }).format(new Date(cutoff));
+    } catch {
+      return "";
+    }
+  }
+
+  /* The facts the short option leaves out: when (the CMS's own date line,
+     which carries the weekday and the hours), where, and the pre-order
+     pickup cutoff deadline. */
   function pickupDetailFor(evt) {
-    if (!evt) return { when: "", where: "" };
+    if (!evt) return { when: "", where: "", cutoff: "" };
     var place = [];
     if (evt.venue) place.push(String(evt.venue));
     place.push(String(evt.location || "Landrum, SC"));
@@ -1006,22 +1094,18 @@
     if (evt.ticketUrl || isNum(evt.price)) {
       where = tr("tpl.ticketHolders", { place: where }, where + ". Ticket holders only.");
     }
-    return { when: String(evt.dateLabel || ""), where: where };
+    var cutoffStr = formatPickupCutoffFor(evt);
+    return {
+      when: String(evt.dateLabel || ""),
+      where: where,
+      cutoff: cutoffStr ? "Order by " + cutoffStr : ""
+    };
   }
 
-  var upcomingPickupEvents = () => {
+  var upcomingPickupEvents = (nowMs) => {
     var list = calendarUpcoming() || [];
     if (!list.length) return [];
-    var today = todayInEasternCart();
-    return list.filter((evt) => {
-      if (!evt) return false;
-      // Over once its own hours say so, not at midnight (main.js or lazy event-time-utils).
-      var isOver = root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver;
-      if (isFn(isOver) && isOver(evt)) return false;
-      var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return true;
-      return lastDay >= today;
-    });
+    return list.filter((evt) => evt && isPickupEventOpen(evt, nowMs));
   };
 
   /* Map a deep-link value (event id, event name, or the full label) to the

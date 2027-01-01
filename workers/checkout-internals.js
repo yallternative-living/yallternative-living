@@ -304,38 +304,159 @@ export async function isTaxEnabled(env, ctx) {
  * the state is read off the tail of the "City, ST" location string, since
  * markets aren't always in SC (past events include Flat Rock, NC).
  */
-// Is this label a market that's actually on the calendar? This is the single
-// gate on whether an order is treated as a pickup at all -- it runs on every
-// checkout, tax on or off (an unvalidated label used to waive shipping on any
-// order that merely sent the field). Returns the calendar event, or null.
-export function findPickupEvent(events, pickupMarket, todayStr = easternToday()) {
-  if (!events || !pickupMarket || typeof pickupMarket !== "string") return null;
-  // Workshops are on the calendar too (the events page and cart.js list them
-  // with the markets), and an order can be picked up at one.
-  const upcoming = (Array.isArray(events.upcoming) ? events.upcoming : []).concat(
-    Array.isArray(events.workshops) ? events.workshops : []
+const DEFAULT_PICKUP_CUTOFF_HOUR_ET = 18; // 6:00 PM Eastern the evening before evt.date
+
+function easternOffsetForUtcNoon(year, month, day) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      timeZoneName: "shortOffset"
+    }).formatToParts(new Date(Date.UTC(year, month - 1, day, 12)));
+    const tzPart = parts.find((p) => p.type === "timeZoneName");
+    const m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(tzPart ? tzPart.value : "");
+    return m ? `${m[1]}${m[2].padStart(2, "0")}:${m[3] || "00"}` : "-05:00";
+  } catch {
+    return "-05:00";
+  }
+}
+
+function parseIsoDay(rawDate) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(String(rawDate || "").trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return { y, mo, d, iso: `${m[1]}-${m[2]}-${m[3]}` };
+}
+
+function parseStartClockFromLabel(label) {
+  const text = String(label || "");
+  const m = /(?:^|[^\d:])(?:(\d{1,2})(?::([0-5]\d))?\s*([ap])\.?\s?m(?![a-z])\.?|\b(noon)\b)/i.exec(
+    text
   );
-  return (
-    upcoming.find(
-      (e) => e && isStillOnCalendar(e, todayStr) && pickupLabelFor(e) === pickupMarket
-    ) || null
-  );
+  if (!m) return null;
+  if (m[4]) return { hour: 12, minute: 0 };
+  const h = parseInt(m[1], 10);
+  const minute = m[2] ? parseInt(m[2], 10) : 0;
+  if (h < 1 || h > 12) return null;
+  const mer = m[3].toLowerCase();
+  return { hour: (h % 12) + (mer === "p" ? 12 : 0), minute };
+}
+
+function resolveNowMs(nowOrDate) {
+  if (nowOrDate === undefined || nowOrDate === null) return Date.now();
+  if (typeof nowOrDate === "number" && Number.isFinite(nowOrDate)) return nowOrDate;
+  if (nowOrDate instanceof Date && Number.isFinite(nowOrDate.getTime())) return nowOrDate.getTime();
+  if (typeof nowOrDate === "string") {
+    const trimmed = nowOrDate.trim();
+    const dayOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (dayOnly) {
+      const y = Number(dayOnly[1]);
+      const mo = Number(dayOnly[2]);
+      const d = Number(dayOnly[3]);
+      const offset = easternOffsetForUtcNoon(y, mo, d);
+      return Date.parse(`${trimmed}T12:00:00${offset}`);
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return Date.now();
 }
 
 /**
- * Is this entry still one a shopper could collect at? Exactly the rule the
- * build archives by (scripts/build-site-data.js: an entry moves to "Where
- * We've Been" once `endDate || date` sorts before today), judged on today in
- * Eastern time rather than on the day of the last build. events.json's
- * `upcoming` keeps a market until someone moves it, and `workshops` keeps
- * every class ever listed, so without this a pickup label for "Old Class --
- * Jan 1, 2020" waived shipping (red team, 2026-10-09). An entry with no date
- * at all -- a standing market like "Saturdays 9am-12pm" -- stays, as the
- * build keeps it.
+ * Compute the Eastern-time pre-market pickup cutoff timestamp (UTC ms) for an
+ * event. Anchored to the first day (`evt.date`) for multi-day events.
+ * Standing markets without a valid ISO `date` return `null` (always open).
+ * When `evt.pickupCutoffHours` is a finite non-negative number, the cutoff is
+ * that many hours before the event's Eastern start time; otherwise it defaults
+ * to 6:00 PM Eastern the evening before `evt.date`.
  */
-function isStillOnCalendar(evt, todayStr) {
-  const lastDay = evt.endDate || evt.date;
-  return !lastDay || !(String(lastDay) < todayStr);
+export function pickupCutoffMs(evt) {
+  if (!evt || typeof evt !== "object") return null;
+  const day = parseIsoDay(evt.date);
+  if (!day) return null;
+
+  const rawHours = evt.pickupCutoffHours;
+  const hasHours =
+    (typeof rawHours === "number" && Number.isFinite(rawHours) && rawHours >= 0) ||
+    (typeof rawHours === "string" &&
+      rawHours.trim() !== "" &&
+      Number.isFinite(Number(rawHours)) &&
+      Number(rawHours) >= 0);
+
+  if (hasHours) {
+    const hours = Number(rawHours);
+    const rawStr = String(evt.date || "").trim();
+    let startMs;
+    if (/T\d{2}:\d{2}/.test(rawStr)) {
+      startMs = Date.parse(rawStr);
+    } else {
+      const clock = parseStartClockFromLabel(evt.dateLabel) || { hour: 9, minute: 0 };
+      const offset = easternOffsetForUtcNoon(day.y, day.mo, day.d);
+      startMs = Date.parse(
+        `${day.iso}T${String(clock.hour).padStart(2, "0")}:${String(clock.minute).padStart(2, "0")}:00${offset}`
+      );
+    }
+    if (Number.isFinite(startMs)) return startMs - hours * 3600000;
+  }
+
+  const prevUtc = new Date(Date.UTC(day.y, day.mo - 1, day.d - 1, 12));
+  const py = prevUtc.getUTCFullYear();
+  const pm = prevUtc.getUTCMonth() + 1;
+  const pd = prevUtc.getUTCDate();
+  const prevIso = `${String(py).padStart(4, "0")}-${String(pm).padStart(2, "0")}-${String(pd).padStart(2, "0")}`;
+  const offset = easternOffsetForUtcNoon(py, pm, pd);
+  const cutoff = Date.parse(
+    `${prevIso}T${String(DEFAULT_PICKUP_CUTOFF_HOUR_ET).padStart(2, "0")}:00:00${offset}`
+  );
+  return Number.isFinite(cutoff) ? cutoff : null;
+}
+
+/**
+ * True while pre-order pickup is still open for `evt` at `nowOrDate`.
+ * Standing markets with no `date` remain eligible; dated events close at
+ * `pickupCutoffMs(evt)` in Eastern time.
+ */
+export function isPickupOpen(evt, nowOrDate) {
+  if (!evt || typeof evt !== "object") return false;
+  const cutoff = pickupCutoffMs(evt);
+  if (cutoff === null) return true;
+  return resolveNowMs(nowOrDate) < cutoff;
+}
+
+/**
+ * Inspect a submitted pickup label against `events` and return either the
+ * eligible event (`{ event, reason: null }`) or a structured refusal reason
+ * (`"cutoff_passed"` when the label matches a known market whose cutoff has
+ * passed or that is already in `past`, or `"unknown_market"` otherwise).
+ */
+export function inspectPickupEvent(events, pickupMarket, nowOrDate) {
+  if (!events || !pickupMarket || typeof pickupMarket !== "string") {
+    return { event: null, reason: "unknown_market" };
+  }
+  const active = (Array.isArray(events.upcoming) ? events.upcoming : []).concat(
+    Array.isArray(events.workshops) ? events.workshops : []
+  );
+  const matchedActive = active.find((e) => e && pickupLabelFor(e) === pickupMarket) || null;
+  if (matchedActive) {
+    if (isPickupOpen(matchedActive, nowOrDate)) {
+      return { event: matchedActive, reason: null };
+    }
+    return { event: null, reason: "cutoff_passed" };
+  }
+  const past = Array.isArray(events.past) ? events.past : [];
+  if (past.some((e) => e && pickupLabelFor(e) === pickupMarket)) {
+    return { event: null, reason: "cutoff_passed" };
+  }
+  return { event: null, reason: "unknown_market" };
+}
+
+// Is this label a market that's still open for pre-order pickup? This is the
+// single gate on whether an order is treated as a pickup at all -- it runs on
+// every physical checkout, tax on or off. Returns the calendar event, or null.
+export function findPickupEvent(events, pickupMarket, nowOrDate) {
+  return inspectPickupEvent(events, pickupMarket, nowOrDate).event;
 }
 
 export function resolvePickupAddress(events, pickupMarket) {

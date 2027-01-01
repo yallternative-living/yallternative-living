@@ -493,8 +493,7 @@ function section(title) {
 
     // Pickup market order test: a label that is on the market calendar is
     // honoured (metadata set, no shipping line at all); an invented label is
-    // rejected (no metadata, shipping charged). Both halves must hold -- the
-    // second is what stops "pickup_market: x" from buying free shipping.
+    // rejected with HTTP 409 pickup_market_unavailable (no Stripe session).
     const pickupLabel = checkoutInternals.pickupLabelFor(mockPickupEvent);
     const pickupRes = await executeCheckout({
       items: [{ id: "lavender-soak", qty: 1 }],
@@ -509,17 +508,17 @@ function section(title) {
       pickup_market: "Landrum SC Farmers Market"
     });
     const forgedRejected =
-      forgedRes.sessionParams &&
-      !forgedRes.sessionParams.get("metadata[pickup_market]") &&
-      forgedRes.sessionParams.get(
-        "shipping_options[0][shipping_rate_data][fixed_amount][amount]"
-      ) === "1000";
+      forgedRes.status === 409 &&
+      forgedRes.data &&
+      forgedRes.data.errorCode === "pickup_market_unavailable" &&
+      forgedRes.data.reason === "unknown_market" &&
+      !forgedRes.sessionParams;
     if (pickupHonoured && forgedRejected) {
-      pass("Calendar pick-up label suppresses shipping; a forged label is rejected");
+      pass("Calendar pick-up label suppresses shipping; a forged label returns HTTP 409");
     } else {
       fail(
         "Pickup market validation mismatch",
-        `honoured=${Boolean(pickupHonoured)} forgedRejected=${Boolean(forgedRejected)}`
+        `honoured=${Boolean(pickupHonoured)} forgedRejected=${Boolean(forgedRejected)} status=${forgedRes.status}`
       );
     }
   } catch (err) {

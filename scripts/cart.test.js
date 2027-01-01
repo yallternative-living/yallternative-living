@@ -1212,10 +1212,19 @@ assert(
     "Merry Little Market — December 13, 2026 · Sunday, 11am to 4pm (Landrum, SC)",
     "the label checkout matches on is unchanged"
   );
+  const detail = internals.pickupDetailFor(market);
   eq(
-    internals.pickupDetailFor(market),
-    { when: "December 13, 2026 · Sunday, 11am to 4pm", where: "The Depot, Landrum, SC" },
-    "the detail line carries the weekday, the hours, the venue and the town"
+    detail.when,
+    "December 13, 2026 · Sunday, 11am to 4pm",
+    "the detail line carries the weekday and hours"
+  );
+  eq(detail.where, "The Depot, Landrum, SC", "the detail line carries the venue and town");
+  assert(
+    typeof detail.cutoff === "string" &&
+      detail.cutoff.startsWith("Order by ") &&
+      detail.cutoff.includes("Dec 12") &&
+      detail.cutoff.includes("6:00 PM"),
+    "the detail line formats the evening-before Eastern cutoff deadline"
   );
   eq(
     internals.pickupOptionText({ name: "Mystery Market", dateLabel: "Sometime soon" }),
@@ -1229,8 +1238,8 @@ assert(
   );
   eq(
     internals.pickupDetailFor({ name: "Bare Market" }),
-    { when: "", where: "Landrum, SC" },
-    "a market with no venue or town falls back to Landrum, as the label does"
+    { when: "", where: "Landrum, SC", cutoff: "" },
+    "a market with no venue, town, or date falls back to Landrum with no cutoff"
   );
   eq(
     ["ticketUrl", "price"].map(
@@ -1239,7 +1248,62 @@ assert(
     Array(2).fill("The Depot, Landrum, SC. Ticket holders only."),
     "a ticketed workshop says who can collect there"
   );
-  eq(internals.pickupDetailFor(null), { when: "", where: "" }, "no market, no detail");
+  eq(internals.pickupDetailFor(null), { when: "", where: "", cutoff: "" }, "no market, no detail");
+
+  // 409 pickup_market_unavailable preserves applied gift cards and prompts market/shipping update
+  const buyNowMod = require("../assets/js/buy-now.js");
+  const mockState = {
+    items: [{ id: "lavender-soak", qty: 1 }],
+    appliedGiftCards: [{ code: "YALL-KEEP-CARD-1234", balanceCents: 1500 }],
+    isPickup: true,
+    pickupMarket: "Closed Market — Yesterday (Landrum, SC)",
+    optionsOpen: false
+  };
+  let savedCount = 0;
+  const refusalCtx = {
+    state: mockState,
+    save: () => {
+      savedCount++;
+    },
+    serverErrorCopy: (_c, _p, fb) => fb,
+    tr: (_k, _p, fb) => fb,
+    giftCardConflict: "Gift card conflict",
+    upcomingPickupEvents: () => []
+  };
+  const pickup409Err = buyNowMod.classifyCheckoutRefusal(
+    { status: 409 },
+    {
+      errorCode: "pickup_market_unavailable",
+      reason: "cutoff_passed",
+      error:
+        "Pre-order pickup for that market has closed. Please choose another upcoming market or switch to shipping."
+    },
+    refusalCtx
+  );
+  eq(
+    pickup409Err.clearGiftCard,
+    undefined,
+    "409 pickup_market_unavailable does not set clearGiftCard"
+  );
+  eq(pickup409Err.pickupUnavailable, true, "409 pickup_market_unavailable flags pickupUnavailable");
+  const pickup409Msg = buyNowMod.reconcileCheckoutRefusal(pickup409Err, refusalCtx);
+  eq(
+    mockState.appliedGiftCards.length,
+    1,
+    "409 pickup_market_unavailable preserves applied gift cards"
+  );
+  eq(mockState.optionsOpen, true, "409 pickup_market_unavailable expands cart options");
+  eq(mockState.pickupMarket, "", "409 pickup_market_unavailable clears expired pickupMarket");
+  eq(
+    mockState.isPickup,
+    false,
+    "409 pickup_market_unavailable unchecks pickup when no markets remain"
+  );
+  assert(savedCount >= 1, "409 pickup_market_unavailable saves updated cart state");
+  assert(
+    pickup409Msg.includes("Pre-order pickup for that market has closed"),
+    "409 pickup_market_unavailable surfaces the server refusal message"
+  );
 }
 
 mockWindow.YL_PRODUCTS = null;

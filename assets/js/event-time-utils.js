@@ -231,6 +231,61 @@
     return label + " \u00b7 from " + start;
   }
 
+  /* Pre-market pickup cutoff (UTC ms) in America/New_York: anchored to the
+     first day (`evt.date`). Standing markets without an ISO date return null
+     (always open). `pickupCutoffHours` overrides the default 6:00 PM Eastern
+     cutoff on the evening before `evt.date`. */
+  function pickupCutoffMs(evt) {
+    if (!evt || typeof evt !== "object") return null;
+    var day = extractEventIsoDay(evt.date);
+    if (!day) return null;
+    var rawH = evt.pickupCutoffHours;
+    var hasH =
+      (typeof rawH === "number" && isFinite(rawH) && rawH >= 0) ||
+      (typeof rawH === "string" &&
+        rawH.trim() !== "" &&
+        isFinite(Number(rawH)) &&
+        Number(rawH) >= 0);
+    if (hasH) {
+      var start = eventStartMs(evt);
+      if (isFinite(start)) return start - Number(rawH) * 3600000;
+    }
+    var parts = day.split("-");
+    var prev = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]) - 1, 12));
+    var py = String(prev.getUTCFullYear()).padStart(4, "0");
+    var pm = String(prev.getUTCMonth() + 1).padStart(2, "0");
+    var pd = String(prev.getUTCDate()).padStart(2, "0");
+    var offset = getEasternOffsetForDate(prev) || "-05:00";
+    var ms = new Date(py + "-" + pm + "-" + pd + "T18:00:00" + offset).getTime();
+    return isFinite(ms) ? ms : null;
+  }
+
+  function isPickupOpen(evt, nowMs) {
+    if (!evt || typeof evt !== "object") return false;
+    var cutoff = pickupCutoffMs(evt);
+    var now = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+    if (cutoff === null) return !eventIsOver(evt, now);
+    return now < cutoff;
+  }
+
+  function formatPickupCutoff(evt, lang) {
+    var cutoff = pickupCutoffMs(evt);
+    if (cutoff === null) return "";
+    try {
+      return new Intl.DateTimeFormat(lang || "en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+        timeZone: "America/New_York",
+        timeZoneName: "short"
+      }).format(new Date(cutoff));
+    } catch {
+      return "";
+    }
+  }
+
   var api = {
     labelClockMinutes: labelClockMinutes,
     labelStartClock: labelStartClock,
@@ -241,7 +296,10 @@
     eventEndMs: eventEndMs,
     eventIsOver: eventIsOver,
     eventStartTimeLabel: eventStartTimeLabel,
-    eventDateLabelWithTime: eventDateLabelWithTime
+    eventDateLabelWithTime: eventDateLabelWithTime,
+    pickupCutoffMs: pickupCutoffMs,
+    isPickupOpen: isPickupOpen,
+    formatPickupCutoff: formatPickupCutoff
   };
 
   if (root) root.YL_EVENT_TIME_UTILS = api;

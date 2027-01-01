@@ -385,10 +385,10 @@ import {
   boxChoiceLabels,
   bundleMapOf,
   findEntry,
-  findPickupEvent,
   getVolumePricingRules,
   hasTaxableExpressItems,
   hasVariantOptions,
+  inspectPickupEvent,
   isTaxEnabled,
   itemMatchesVolumeRule,
   loadCatalog,
@@ -1755,23 +1755,34 @@ async function resolvePickupEvent(
   preloadedEvents = null,
   eventsUnavailable = false
 ) {
-  let pickupEvent;
-  if (eventsUnavailable) {
-    pickupEvent = null;
-  } else {
+  let events = null;
+  if (!eventsUnavailable) {
     try {
-      const events = preloadedEvents || (await loadEvents(env, ctx));
-      pickupEvent = findPickupEvent(events, rawPickup);
+      events = preloadedEvents || (await loadEvents(env, ctx));
     } catch {
-      pickupEvent = null;
+      events = null;
     }
   }
+  if (!events) {
+    throw new ClientError(
+      "We couldn't verify local market pickup right now. Please try again in a moment, or switch to shipping.",
+      503,
+      { errorCode: "pickup_verification_unavailable", retryable: true }
+    );
+  }
+  const { event: pickupEvent, reason } = inspectPickupEvent(events, rawPickup);
   if (pickupEvent) {
     metadata.pickup_market = truncate(pickupLabelFor(pickupEvent), 250);
-  } else {
-    metadata.pickup_market_rejected = "true";
+    return pickupEvent;
   }
-  return pickupEvent;
+  const message =
+    reason === "cutoff_passed"
+      ? "Pre-order pickup for that market has closed. Please choose another upcoming market or switch to shipping."
+      : "That pickup market is no longer available. Please choose an upcoming market or switch to shipping.";
+  throw new ClientError(message, 409, {
+    errorCode: "pickup_market_unavailable",
+    reason: reason || "unknown_market"
+  });
 }
 
 async function prepareCheckoutLineItems(env, catalog, items, body, metadata) {
@@ -2617,31 +2628,7 @@ async function handleCheckout(request, env, ctx, origin) {
         yl_checkout_source: normalizeCheckoutSource(body && body.checkoutSource)
       }; // Stripe session-level metadata (gift recipient/sender/message)
 
-      // Market pickup, validated on EVERY checkout rather than only when tax
-      // is on. Claiming a pickup waives the shipping charge and (below) the
-      // shipping-address form, so an unchecked label was a free-shipping
-      // switch any client could flip by sending a string; and a made-up
-      // market on the packing list is a physical order nobody can hand over.
-      // The label is re-derived from events.json exactly as cart.js renders
-      // it -- anything that doesn't match a real upcoming market is ignored
-      // (ordinary shipped order) and flagged in metadata so a legitimate
-      // mismatch, e.g. a market pulled from the calendar mid-session, is
-      // visible in the Stripe dashboard instead of silent. A calendar that
-      // won't load is treated the same way: it can't be honoured, so it
-      // falls back to the shipped flow rather than trusting the client.
       const rawPickup = body && (body.pickupMarket || body.pickup_market);
-      const pickupEvent =
-        rawPickup && typeof rawPickup === "string"
-          ? await resolvePickupEvent(
-              env,
-              ctx,
-              rawPickup,
-              metadata,
-              catalog && !catalog.ticketsUnavailable ? catalog.events : null,
-              Boolean(catalog && catalog.ticketsUnavailable)
-            )
-          : null;
-      const isPickup = Boolean(pickupEvent);
 
       // The language the shopper was reading the shop in, sent by cart.js from
       // the same `yl-lang` preference assets/js/translator.js writes. Without
@@ -2679,6 +2666,27 @@ async function handleCheckout(request, env, ctx, origin) {
         availability,
         allocation
       } = await prepareCheckoutLineItems(env, catalog, items, body, metadata);
+
+      // Market pickup, validated on every physical checkout (tax on or off)
+      // against events.json and its Eastern-time pre-market cutoff. Invalid or
+      // closed markets return HTTP 409 (`pickup_market_unavailable`) and an
+      // unreachable calendar returns HTTP 503 (`pickup_verification_unavailable`)
+      // rather than silently adding shipping.
+      const hasPhysicalPrecheck = lineItems.some(
+        (li) => !li.isGiftCard && !li.isTicket && li.unitAmount * li.qty > 0
+      );
+      const pickupEvent =
+        hasPhysicalPrecheck && rawPickup && typeof rawPickup === "string" && rawPickup.trim()
+          ? await resolvePickupEvent(
+              env,
+              ctx,
+              rawPickup,
+              metadata,
+              catalog && !catalog.ticketsUnavailable ? catalog.events : null,
+              Boolean(catalog && catalog.ticketsUnavailable)
+            )
+          : null;
+      const isPickup = Boolean(pickupEvent && hasPhysicalPrecheck);
 
       const { totalCents, hasPhysicalItems, shippingCents } = computeCheckoutPricing(
         body,

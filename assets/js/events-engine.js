@@ -1753,27 +1753,46 @@
       /* A past market is a record of where the table has been. It gets no
        "Reserve / Pick Up", calendar or RSVP buttons and no directions --
        every one of those used to be rendered for past dates too, offering
-       pickup at a booth that had already been packed up. */
+       pickup at a booth that had already been packed up. After a market's
+       pre-order cutoff passes, hide the booth pickup CTA while keeping the
+       event details and calendar links. */
+      var pickupOpen = !isPast && (!eventTimeUtils.isPickupOpen || eventTimeUtils.isPickupOpen(ev));
+      var pickupCutoff =
+        pickupOpen && eventTimeUtils.formatPickupCutoff
+          ? eventTimeUtils.formatPickupCutoff(ev)
+          : "";
+      var pickupNoticeHtml = isPast
+        ? ""
+        : pickupOpen
+          ? pickupCutoff
+            ? '<p class="event-note event-pickup-cutoff">Pre-order pickup closes ' +
+              attrEsc(pickupCutoff) +
+              "</p>"
+            : ""
+          : '<p class="event-note event-pickup-closed">Pre-order pickup closed for this event.</p>';
       var actionsHtml = isPast
         ? ""
-        : '<div class="event-actions-row">' +
+        : pickupNoticeHtml +
+          '<div class="event-actions-row">' +
           '<div class="event-cta-main">' +
           ticket.cta +
-          '<a class="btn ' +
-          (ticket.cta ? "btn-outline" : "btn-primary") +
-          ' btn-sm btn-block" href="shop.html?pickup_market=' +
-          pickupParam +
-          '#shop-catalog">' +
-          '<svg class="yl-icon" width="12" height="12" ' +
-          _S.a +
-          ">" +
-          _S.cart +
-          "</svg> " +
-          // A workshop has no booth: the order is picked up at the night itself.
-          (ev.kind === "workshop"
-            ? "Order Ahead / Pick Up Here"
-            : "Reserve / Pick Up at This Booth") +
-          "</a>" +
+          (pickupOpen
+            ? '<a class="btn ' +
+              (ticket.cta ? "btn-outline" : "btn-primary") +
+              ' btn-sm btn-block" href="shop.html?pickup_market=' +
+              pickupParam +
+              '#shop-catalog">' +
+              '<svg class="yl-icon" width="12" height="12" ' +
+              _S.a +
+              ">" +
+              _S.cart +
+              "</svg> " +
+              // A workshop has no booth: the order is picked up at the night itself.
+              (ev.kind === "workshop"
+                ? "Order Ahead / Pick Up Here"
+                : "Reserve / Pick Up at This Booth") +
+              "</a>"
+            : "") +
           (safeUrl(ev.url)
             ? '<a class="btn btn-outline btn-sm btn-block" href="' +
               attrEsc(safeUrl(ev.url)) +

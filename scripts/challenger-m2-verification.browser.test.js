@@ -870,6 +870,14 @@ async function runAdversarialSuite() {
     });
     check("events.html contains clickable pickup links", pickupLinks.length >= 1);
 
+    const cutoffNotices = await navPage.$$eval(".event-card .event-pickup-cutoff", (els) =>
+      els.map((el) => el.textContent.trim())
+    );
+    check(
+      "events.html displays pre-order pickup cutoff deadlines on open upcoming event cards",
+      cutoffNotices.length >= 1 && cutoffNotices.every((t) => t.includes("Pre-order pickup closes"))
+    );
+
     // Click the upcoming event pickup link
     await Promise.all([
       navPage.waitForNavigation({ waitUntil: "networkidle0" }),
@@ -886,7 +894,67 @@ async function runAdversarialSuite() {
     const navBanner = await navPage.$("#pickupMarketBanner");
     check("Navigated shop page displays banner for selected event", !!navBanner);
 
+    // Open cart drawer and verify #yl-cart-pickup-detail displays the cutoff deadline
+    await navPage.evaluate(() => {
+      if (window.YLCart && window.YLCart.open) window.YLCart.open();
+    });
+    await waitForDrawerOpen(navPage);
+    const drawerCutoffText = await navPage.$eval(
+      "#yl-cart-pickup-detail .yl-cart-pickup-cutoff",
+      (el) => el.textContent.trim()
+    );
+    check(
+      "Cart drawer #yl-cart-pickup-detail displays pickup cutoff deadline",
+      drawerCutoffText.startsWith("Order by ")
+    );
+
     await navPage.close();
+
+    // 3.6 Same-day cutoff-passed market hides booth pickup CTA via mocked events-data.js
+    const cutoffPage = await browser.newPage();
+    const todayIso = easternToday();
+    const sameDayEvents = {
+      upcoming: [
+        {
+          id: "fixture-same-day-market",
+          date: todayIso,
+          dateLabel: `${longDate(todayIso)} · 11am–6pm`,
+          name: "Fixture Same-Day Market",
+          type: "Alt Market",
+          location: "Landrum, SC",
+          zip: "29356",
+          note: "Same-day fixture market past evening-before pickup cutoff."
+        }
+      ],
+      past: []
+    };
+    await cutoffPage.setRequestInterception(true);
+    cutoffPage.on("request", (req) => {
+      if (req.url().includes("/assets/js/events-data.js")) {
+        return req.respond({
+          status: 200,
+          contentType: "application/javascript; charset=utf-8",
+          body: `window.YL_EVENTS = ${JSON.stringify(sameDayEvents)};`
+        });
+      }
+      return req.continue();
+    });
+    await cutoffPage.goto(`${baseUrl}/events.html`, { waitUntil: "networkidle0" });
+    const closedCardState = await cutoffPage.evaluate(() => {
+      const card = document.querySelector("#fixture-same-day-market");
+      return {
+        exists: Boolean(card),
+        hasPickupLink: Boolean(card && card.querySelector('a[href*="pickup_market="]')),
+        closedText: card?.querySelector(".event-pickup-closed")?.textContent?.trim() || ""
+      };
+    });
+    check(
+      "Same-day event past pickup cutoff hides booth pickup CTA and shows closed notice",
+      closedCardState.exists &&
+        !closedCardState.hasPickupLink &&
+        closedCardState.closedText.includes("Pre-order pickup closed")
+    );
+    await cutoffPage.close();
 
     // =========================================================================
     // CATEGORY 4: PLAYWRIGHT MULTI-ENGINE VERIFICATION (Chromium, Firefox, WebKit)

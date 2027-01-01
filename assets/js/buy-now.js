@@ -76,7 +76,7 @@
   var checkoutRefusal = (res, data, ctx) => {
     var status = res?.status || 0;
     var err = new Error("Checkout unavailable");
-    if (status === 400 || status === 409 || status === 429) {
+    if (status === 400 || status === 409 || status === 429 || (status === 503 && data?.errorCode)) {
       var raw = str(data?.error).trim();
       if (data?.errorCode) {
         err.shopperMessage = ctx.serverErrorCopy(data.errorCode, data.errorParams, raw);
@@ -194,9 +194,14 @@
     var err = checkoutRefusal(res, data, ctx),
       s = err.checkoutStatus;
     if (s === 409) {
-      err.clearGiftCard = true;
-      err.gc = str(data?.giftCardCode);
-      err.shopperMessage ||= ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
+      if (data?.errorCode === "pickup_market_unavailable") {
+        err.pickupUnavailable = true;
+        err.pickupReason = str(data?.reason);
+      } else {
+        err.clearGiftCard = true;
+        err.gc = str(data?.giftCardCode);
+        err.shopperMessage ||= ctx.tr("cart.giftCardConflict", null, ctx.giftCardConflict);
+      }
     }
     if (data?.promo?.applied === false && data.promo.reason) {
       err.promoReason = ctx.promoReasonClass(data.promo.reason);
@@ -223,6 +228,12 @@
 
   var reconcileCheckoutRefusal = (err, ctx) => {
     var state = ctx.state;
+    if (state && err?.pickupUnavailable) {
+      state.optionsOpen = true;
+      state.pickupMarket = "";
+      if (ctx.upcomingPickupEvents && !ctx.upcomingPickupEvents().length) state.isPickup = false;
+      ctx.save();
+    }
     if (state && err?.clearGiftCard) {
       state.appliedGiftCards = err.gc
         ? state.appliedGiftCards.filter((c) => c.code !== err.gc)

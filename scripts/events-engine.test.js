@@ -2525,6 +2525,51 @@ function runEventsFilterAndAlertTests() {
     "Showing 2 of 2 upcoming markets",
     "Reset filters restores all markets"
   );
+
+  // Pickup cutoff notice & booth CTA hiding after cutoff
+  const openCardHtml = main.eventCardHTML(
+    {
+      id: "future-pickup-market",
+      name: "Future Pickup Market",
+      date: "2099-09-12",
+      dateLabel: "September 12, 2099 · Saturday, 11am–4pm",
+      type: "Alt Market",
+      location: "Landrum, SC",
+      zip: "29356"
+    },
+    { isPast: false, noReveal: true }
+  );
+  assert(
+    openCardHtml.includes("event-pickup-cutoff") &&
+      openCardHtml.includes("Pre-order pickup closes"),
+    "open upcoming event card displays pickup cutoff deadline"
+  );
+  assert(
+    openCardHtml.includes("Reserve / Pick Up at This Booth"),
+    "open upcoming event card displays booth pickup CTA"
+  );
+
+  const closedCardHtml = main.eventCardHTML(
+    {
+      id: "closed-pickup-market",
+      name: "Closed Pickup Market",
+      date: "2020-09-12",
+      dateLabel: "September 12, 2020 · Saturday, 11am–4pm",
+      type: "Alt Market",
+      location: "Landrum, SC",
+      zip: "29356"
+    },
+    { isPast: false, noReveal: true }
+  );
+  assert(
+    closedCardHtml.includes("event-pickup-closed") &&
+      closedCardHtml.includes("Pre-order pickup closed"),
+    "cutoff-passed upcoming event card displays pickup closed notice"
+  );
+  assert(
+    !closedCardHtml.includes("Reserve / Pick Up at This Booth"),
+    "cutoff-passed upcoming event card hides booth pickup CTA"
+  );
 }
 
 runCountdownRolloverTests();
