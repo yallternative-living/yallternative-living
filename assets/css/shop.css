@@ -2047,6 +2047,80 @@ html[data-yl-lang="es"] {
   }
 }
 
+.shop-count {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  margin: 0 0 16px;
+}
+/* The empty state's one control (renderCards in main.js). */
+#resetFiltersBtn {
+  min-height: 44px;
+}
+
+#shopGrid:empty::before {
+  content: "";
+  display: block;
+  grid-column: 1 / -1;
+  min-height: inherit;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(
+    100deg,
+    var(--ink-2) 30%,
+    color-mix(in srgb, var(--ink-2) 80%, var(--paper) 20%) 50%,
+    var(--ink-2) 70%
+  );
+  background-size: 300% 100%;
+  animation: yl-skeleton-sheen 1.6s ease-in-out infinite;
+}
+@keyframes yl-skeleton-sheen {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #shopGrid:empty::before {
+    animation: none;
+  }
+}
+
+.allergen-clear-saved {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 8px;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
+  background: transparent;
+  color: var(--paper-dim);
+  font-family: inherit;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.allergen-clear-saved:hover,
+.allergen-clear-saved:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+.allergen-clear-saved:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .allergen-clear-saved {
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
+
 
 
 

@@ -21,91 +21,7 @@
     "src": "/assets/js/locales/es.js"
   }
 ];
-  var BRAND_GLOSSARY = {
-  "protectedTerms": [
-    "Y'allternative Living",
-    "Y'allternative",
-    "Landrum, SC",
-    "Landrum",
-    "Savanna",
-    "Alt-Points",
-    "Alt-Point",
-    "YALL10",
-    "Porch Sweep Clearing Mist",
-    "Cathedral Dust",
-    "Bless Your Heart",
-    "Unbothered",
-    "Hush Y'all Magnesium Arnica Sleep Salve",
-    "Y'all Heal Now Miracle Frankincense Salve",
-    "Y'allternative Miracle Balm",
-    "Feral but FRESH Cream Deodorant",
-    "Bug Off B*tch Natural Bug Spray",
-    "Bourbon Beard Salve",
-    "Bourbon Vanilla Hand Scrub",
-    "Lavender Shea Body Butter",
-    "Lavender Epsom Salt Soak",
-    "Backroad Recovery Epsom Salt Soak",
-    "Protection Potion Keychain",
-    "Y'all Means All Sugar Scrub",
-    "Y'all Means All Rainbow Whipped Body Butter",
-    "Appalachian Rain Clearing Mist",
-    "Moonlit Meadow Bath Tea",
-    "Porch Sweep",
-    "Shimmer Body Oil",
-    "Y'allternative Living Tank Top",
-    "Y'allternative Living Unisex T-Shirt",
-    "Not Today, Satan Spell Bottle",
-    "Hot & Unbothered Spell Bottle",
-    "Grit & Grace Starter Set",
-    "Bourbon & Grit Gift Set",
-    "Backwoods Burnout Recovery Kit",
-    "Y'all Means All Pride Set",
-    "Everyday Armor Kit",
-    "Gentle Landing Set",
-    "Discovery Flight",
-    "Frost & Flannel Reset",
-    "Y'all Means All",
-    "Black Sheep & Bold Hearts",
-    "Spotted In The Wild",
-    "Pop Up In The Wild",
-    "Calendula officinalis",
-    "Arnica montana",
-    "Boswellia carterii",
-    "Butyrospermum parkii",
-    "Cera alba",
-    "Lavandula angustifolia",
-    "Magnesium chloride",
-    "Pogostemon cablin",
-    "Citrus sinensis",
-    "Simmondsia chinensis",
-    "Cocos nucifera",
-    "Melaleuca alternifolia",
-    "Eucalyptus globulus",
-    "Mentha piperita",
-    "Pelargonium graveolens",
-    "Cedrus atlantica",
-    "Eugenia caryophyllus",
-    "Cinnamomum zeylanicum",
-    "Rosmarinus officinalis",
-    "Spartanburg, SC",
-    "Charlotte, NC",
-    "Ladson, SC",
-    "Summerville, SC",
-    "Asheville, NC",
-    "Greenville, SC",
-    "Root & Ritual",
-    "@yallternativeliving",
-    "The Venue at Locust Hill",
-    "Rogers Park",
-    "NoDa Brewing Company",
-    "NoDa Brewing Co",
-    "Renewal Wellness",
-    "The Gathering Farm",
-    "Tryon International",
-    "Mills River Brewing Co",
-    "Pack Square Park",
-    "Landrum Depot"
-  ],
+  var GLOSSARY_DATA = {
   "categories": {
     "brand": [
       "Y'allternative Living",
@@ -196,6 +112,14 @@
       "Rosmarinus officinalis"
     ]
   },
+  "extraTerms": [
+    "Spartanburg, SC",
+    "Charlotte, NC",
+    "Ladson, SC",
+    "Summerville, SC",
+    "Asheville, NC",
+    "Greenville, SC"
+  ],
   "rules": {
     "preserveProtectedTerms": true,
     "neverTranslateBrandName": true,
@@ -209,6 +133,19 @@
     }
   }
 };
+  var BRAND_GLOSSARY = {
+    protectedTerms: Array.from(
+      new Set(
+        Object.values(GLOSSARY_DATA.categories || {})
+          .reduce(function (a, b) {
+            return a.concat(b);
+          }, [])
+          .concat(GLOSSARY_DATA.extraTerms || [])
+      )
+    ),
+    categories: GLOSSARY_DATA.categories,
+    rules: GLOSSARY_DATA.rules
+  };
 
   if (typeof window !== 'undefined') {
     /* The registry the per-locale files write into. Created here rather

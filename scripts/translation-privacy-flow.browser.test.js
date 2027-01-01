@@ -505,18 +505,19 @@ async function runChallenger2Tests() {
        ========================================================================= */
     console.log("\n--- 6. Testing Offline Translation Support via Service Worker ---");
 
-    /* 6.1 Verify sw.js precaches the translation CORE.
-       The dictionaries moved out of locales-data.js on 2026-09-04: it now
-       carries the glossary and the manifest, each language is its own file
-       under /assets/js/locales/, and only English -- the index every lookup
-       starts from -- is precached with it. Spanish is fetched when a
-       shopper first reads the shop in that language and cached by the fetch
-       handler, so what "offline translation" means changed shape and 6.3
-       below asserts the new shape rather than the old claim. */
+    /* 6.1 Verify sw.js precaches the eager English shim + en.js only.
+       locales-data.js, translator-engine.js, locales/en-index.js, and
+       locales/es.js are fetched on demand when a shopper first reads the shop
+       in Spanish and cached at runtime by the fetch handler, so 6.3 below
+       warms them online and proves offline switching still works from cache. */
     const swSource = fs.readFileSync(path.join(__dirname, "..", "sw.js"), "utf8");
     assert(
-      swSource.includes("'/assets/js/locales-data.js'"),
-      "sw.js ASSETS_TO_CACHE must include '/assets/js/locales-data.js'"
+      !swSource.includes("'/assets/js/locales-data.js'"),
+      "sw.js ASSETS_TO_CACHE must not precache '/assets/js/locales-data.js'"
+    );
+    assert(
+      !swSource.includes("'/assets/js/translator-engine.js'"),
+      "sw.js ASSETS_TO_CACHE must not precache '/assets/js/translator-engine.js'"
     );
     assert(
       swSource.includes("'/assets/js/locales/en.js'"),
@@ -526,7 +527,7 @@ async function runChallenger2Tests() {
       swSource.includes("'/assets/js/translator.js'"),
       "sw.js ASSETS_TO_CACHE must include '/assets/js/translator.js'"
     );
-    pass("sw.js precaches the translation core, the English index and translator.js.");
+    pass("sw.js precaches the English runtime dictionary and translator.js shim only.");
 
     // 6.2 Test Service Worker registration in browser
     await page.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle0" });

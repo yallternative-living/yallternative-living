@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-ve2871761e8eb";
+const CACHE_NAME = "yallternative-cache-v31d66dc4cee5";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -46,6 +46,7 @@ const ASSETS_TO_CACHE = [
   '/offline.html',
   '/shop.html',
   '/assets/css/styles.css',
+  '/assets/css/card-gallery.css',
   '/assets/css/shop.css',
   '/assets/css/ugc.css',
   '/assets/js/dispatch.js',
@@ -62,23 +63,20 @@ const ASSETS_TO_CACHE = [
   '/assets/js/products-data.js',
   '/assets/js/search-data.js',
   '/assets/js/translator.js',
-  // The translation core (glossary + manifest, no phrase data) and the
-  // ENGLISH dictionary, which is the index every lookup starts from.
-  // The other languages (Spanish today: assets/js/locales/es.js, ~117KB) are
-  // deliberately NOT precached: each is fetched the first time a shopper
-  // actually reads the shop in that language, and the network-first-then-cache
-  // handler below stores it, so switching back to a language they have used
-  // works offline. Keeping non-English dictionaries out of the precache avoids
-  // making every English-only visitor download them whenever a precached asset
-  // changes and CACHE_NAME updates (this used to avoid ~490KB when nine
-  // languages shipped).
+  // The eager English-first translator shim and English runtime dictionary
+  // (carrying tpl.* templates). The brand glossary (assets/js/locales-data.js),
+  // lazy translation engine (assets/js/translator-engine.js), static English
+  // reverse-lookup index (assets/js/locales/en-index.js), and Spanish
+  // dictionary (assets/js/locales/es.js) are deliberately NOT precached: each
+  // is fetched the first time a shopper actually reads the shop in a
+  // non-English language, and the network-first-then-cache handler below stores
+  // them, so switching back to a language they have used works offline.
   //
   // The trade, stated plainly: going offline and switching to a language this
   // browser has never displayed cannot work. translator.js fails closed there
   // -- English copy, English badge -- rather than claiming a language it
   // cannot render. scripts/translation-privacy-flow.browser.test.js §6.3
   // asserts both halves of that.
-  '/assets/js/locales-data.js',
   '/assets/js/locales/en.js',
   // Self-hosted webfonts (2026-09 perf pass, plus dm-sans-600). Precaching
   // them is cheap -- 83KB of WOFF2 all told -- and it is what makes an offline

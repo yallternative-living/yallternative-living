@@ -18,7 +18,8 @@
   var tr = (...a) => getUtils().tr(...a);
   var money = (v) => getUtils().money(v);
   var normalizePromoCode = (v) => getUtils().normalizePromoCode(v);
-  var normalizeGiftCardCode = (v) => getUtils().normalizeGiftCardCode(v);
+  var normalizeGiftCardCode = (v) =>
+    (env().YL_Cart || root.YL_Cart || cjsReq("./cart.js") || {}).normalizeGiftCardCode?.(v) || "";
 
   var normList = (raw, fn) => {
     var out = [];

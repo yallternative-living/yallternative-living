@@ -55,6 +55,10 @@ const MEDICAL_QUERY_ROUTER_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/medical-query-router.js"),
   "utf8"
 );
+const PRODUCT_CARD_GRID_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/product-card-grid.js"),
+  "utf8"
+);
 const MAIN_JS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/main.js"), "utf8");
 
 function buildShopMarkup(extraTagButtonsHtml = "", bundlesListInnerHtml = "") {
@@ -236,6 +240,9 @@ function createShopEnv(options = {}) {
   vm.runInContext(SHOP_BUNDLES_SRC, context, { filename: "assets/js/shop-bundles.js" });
   vm.runInContext(MEDICAL_QUERY_ROUTER_SRC, context, {
     filename: "assets/js/medical-query-router.js"
+  });
+  vm.runInContext(PRODUCT_CARD_GRID_SRC, context, {
+    filename: "assets/js/product-card-grid.js"
   });
   vm.runInContext(MAIN_JS_SRC, context, { filename: "assets/js/main.js" });
 

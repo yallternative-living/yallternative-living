@@ -42,8 +42,13 @@
   var setGiftRecipientInList = (items, key, nextEmail, d) =>
     setGiftField(items, key, "giftRecipientEmail", nextEmail, d);
 
+  var isValidGiftEmail = (raw) => {
+    var v = String(raw ?? "").trim();
+    return !v || (v.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(v));
+  };
+
   var giftRecipientErr = (raw) =>
-    getUtils().isValidGiftEmail(raw)
+    isValidGiftEmail(raw)
       ? ""
       : tr("gift.cartBadRecipient", "Please enter a valid recipient email.");
 
@@ -356,6 +361,7 @@
   };
 
   root.YL_CART_OPS = {
+    isValidGiftEmail,
     setGiftField,
     setGiftDeliverInList,
     setGiftRecipientInList,

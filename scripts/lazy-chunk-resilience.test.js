@@ -38,6 +38,10 @@ const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 const CART_DRAWER_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.js"), "utf8");
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
 const CHECKOUT_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
+const GLOBAL_SEARCH_BOOTSTRAP_SRC = fs.readFileSync(
+  path.join(ROOT, "assets/js/global-search-bootstrap.js"),
+  "utf8"
+);
 const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
 const PDP_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/pdp-engine.js"), "utf8");
 const RESTOCK_MODAL_SRC = fs.readFileSync(path.join(ROOT, "assets/js/restock-modal.js"), "utf8");
@@ -973,6 +977,13 @@ async function run() {
     const env = createBrowserSandbox({
       readyState: "loading",
       onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("global-search-bootstrap.js")) {
+          vm.runInContext(GLOBAL_SEARCH_BOOTSTRAP_SRC, ctx, {
+            filename: "global-search-bootstrap.js"
+          });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("global-search.js")) {
           searchAttempts++;
           if (searchAttempts === 1) {
@@ -1179,13 +1190,15 @@ async function run() {
     try {
       env.window.YL_UTILS = {
         tr: (_k, _v, fb) => fb || _v,
-        normalizeGiftCardCode: (c) => c,
         shipsNothing: () => false,
         clampQty: (q) => q,
         normalizeBundleVariants: () => null,
         normalizePromoCode: () => "",
+        postJson: () => Promise.reject(new Error("should not post"))
+      };
+      env.window.YLCart = {
+        normalizeGiftCardCode: (c) => c,
         getStripePublishableKey: () => "",
-        postJson: () => Promise.reject(new Error("should not post")),
         serverErrorCopy: (_c, _p, fb) => fb
       };
       delete env.window.YL_CHECKOUT_UTILS;
@@ -1297,6 +1310,13 @@ async function run() {
     const env = createBrowserSandbox({
       readyState: "loading",
       onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("global-search-bootstrap.js")) {
+          vm.runInContext(GLOBAL_SEARCH_BOOTSTRAP_SRC, ctx, {
+            filename: "global-search-bootstrap.js"
+          });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("events-data.js")) {
           eventsAttempts++;
           if (eventsAttempts === 1) {

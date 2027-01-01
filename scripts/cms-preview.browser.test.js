@@ -1656,7 +1656,7 @@ async function run() {
       };
 
       const sharedHelpersLoaded =
-        typeof window.YL_UTILS?.formatLoyaltyBadgeText === "function" &&
+        typeof window.YL_UTILS?.loyaltyPointsForPrice === "function" &&
         typeof window.YL_DISPATCH?.cutoff === "function";
 
       const sampleData = {
@@ -3305,6 +3305,7 @@ async function run() {
           document.head.appendChild(link);
         });
       await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-card-gallery-css", "/assets/css/card-gallery.css");
       await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
 
       const host = document.createElement("div");

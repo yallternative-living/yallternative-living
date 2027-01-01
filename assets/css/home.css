@@ -111,3 +111,52 @@
     margin: 0;
   }
 }
+
+/* --- index.html featured product grid CLS reservation & shimmer -------- */
+#featuredGrid:empty {
+  min-height: 740px;
+}
+@media (min-width: 981px) {
+  #featuredGrid:empty {
+    min-height: 920px;
+  }
+}
+#featuredGrid:empty::before {
+  content: "";
+  display: block;
+  grid-column: 1 / -1;
+  min-height: inherit;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(
+    100deg,
+    var(--ink-2) 30%,
+    color-mix(in srgb, var(--ink-2) 80%, var(--paper) 20%) 50%,
+    var(--ink-2) 70%
+  );
+  background-size: 300% 100%;
+  animation: yl-skeleton-sheen 1.6s ease-in-out infinite;
+}
+@keyframes yl-skeleton-sheen {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #featuredGrid:empty::before {
+    animation: none;
+  }
+}
+
+/* .btn-row was used in the markup and defined nowhere: index.html's two
+   closing buttons sat flush against each other. */
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+

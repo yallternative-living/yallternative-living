@@ -179,7 +179,8 @@ section is held to.
 
 - **`scripts/translator.test.js`** (unit pool; run `node scripts/translator.test.js`
   for live suite and assertion counts). Requires the real
-  `assets/js/translator.js`, `assets/js/locales-data.js` and every
+  `assets/js/translator.js` (which synchronously loads `assets/js/translator-engine.js`
+  under Node), `assets/js/locales-data.js` and every
   `assets/js/locales/<code>.js`, not a re-implementation, against a mock
   DOM. Covers selector injection and its ARIA contract, the full keyboard
   flow, dictionary structure across the active locales (`en` and `es`), in-place translation of text nodes / `data-i18n` / `placeholder` /
@@ -212,23 +213,24 @@ section is held to.
   scenarios.
 
 - **`scripts/translator-lazy-locales.browser.test.js`** (integration pool).
-  `locales/en.js` (eager English runtime keys) loads on every page because
-  English pages render `tpl.*` templates, while `locales/en-index.js` (static
-  HTML reverse-lookup keys) and non-English dictionaries (`locales/es.js`,
-  value-array-encoded) are fetched on demand. Three scenarios:
-  Scenario 1 asserts that an English visit requests `en` alone (no other
-  `/assets/js/locales/*.js` files) and keeps `en` alone in `window.YL_LOCALES`
-  so `tpl.*` templates render English copy rather than raw keys; Scenario 2
-  asserts that switching to Spanish fetches `en-index` and `es` on demand
-  without re-fetching `en` (three total requests across the visit: `en` on load,
-  plus `en-index` and `es` on switch),
-  and a second switch to the same language re-fetches nothing; and Scenario 3
-  asserts that a BLOCKED
-  dictionary fetch leaves the page English, `setLanguage` returning `"en"`,
-  the badge not claiming ES, and nothing written to storage. That last one is
-  the point of the suite: on-demand loading puts a network request between
-  "the shopper clicked Español" and "the shop can render Español", which is
-  exactly where the 2026-09-02 audit's "English page announcing itself as
+  `locales/en.js` (eager English runtime keys) and `translator.js` (the
+  English-first shim) load on every page because English pages render `tpl.*`
+  templates, while `locales-data.js`, `translator-engine.js`,
+  `locales/en-index.js` (static HTML reverse-lookup keys), and non-English
+  dictionaries (`locales/es.js`, value-array-encoded) are fetched on demand.
+  Scenario 1 asserts that an English visit requests `en` alone (zero requests
+  for `locales-data.js`, `translator-engine.js`, `en-index.js`, or `es.js`) and
+  keeps `en` alone in `window.YL_LOCALES` so `tpl.*` templates render English
+  copy rather than raw keys; Scenario 2 asserts that switching to Spanish
+  fetches `locales-data.js`, `translator-engine.js`, `en-index`, and `es` on
+  demand without re-fetching `en` (three total locale dictionary requests across
+  the visit: `en` on load, plus `en-index` and `es` on switch), and a second
+  switch to the same language re-fetches nothing; and Scenario 3 asserts that a
+  BLOCKED dictionary fetch leaves the page English, `setLanguage` returning
+  `"en"`, the badge not claiming ES, and nothing written to storage. That last
+  one is the point of the suite: on-demand loading puts a network request
+  between "the shopper clicked Español" and "the shop can render Español", which
+  is exactly where the 2026-09-02 audit's "English page announcing itself as
   Spanish" defect could come back.
 
 - **`scripts/challenger1-translation-adversarial.browser.test.js`**
@@ -256,9 +258,9 @@ section is held to.
   legacy Google Translate CSS, valid active dictionaries (`en` and `es`) with
   matching key sets, brand glossary validation (`assets/data/brand-glossary.json`),
   one `assets/js/locales/<code>.js` per active locale, a size ceiling
-  on the always-loaded `locales-data.js` core, `locales-data.js`,
-  `locales/en.js` and `translator.js` precached in `sw.js` while
-  `locales/es.js` deliberately is not, and the inverse SEO assertions: no page carries an `hreflang`
+  on the on-demand `locales-data.js` core, `locales/en.js` and `translator.js`
+  precached in `sw.js` while `locales-data.js`, `translator-engine.js`,
+  `locales/en-index.js`, and `locales/es.js` deliberately are not, and the inverse SEO assertions: no page carries an `hreflang`
   alternate, `sitemap.xml` has zero `<xhtml:link>` and zero `?lang=`, and
   `robots.txt` carries `Disallow: /*?lang=`.
 

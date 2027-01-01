@@ -74,6 +74,7 @@
   // Register storefront and preview stylesheets with Sveltia CMS preview frame
   if (root.CMS && typeof root.CMS.registerPreviewStyle === "function") {
     root.CMS.registerPreviewStyle("/assets/css/styles.css");
+    root.CMS.registerPreviewStyle("/assets/css/card-gallery.css");
     root.CMS.registerPreviewStyle("/admin/preview.css");
   }
 
@@ -3977,7 +3978,14 @@
   }
 
   function formatLoyaltySample(price, loyalty) {
-    return sharedUtils.formatLoyaltyBadgeText(price, Object.assign({}, loyalty, { enabled: true }));
+    var cfg = Object.assign({}, loyalty, { enabled: true });
+    var pts = sharedUtils.loyaltyPointsForPrice(price, 1, cfg);
+    var unit = pts === 1 && cfg.singular ? cfg.singular : cfg.name;
+    return {
+      points: pts,
+      unit: unit,
+      text: cfg.emoji + " Earn " + pts + " " + unit
+    };
   }
 
   function resolveSiteDispatchCutoff(site) {

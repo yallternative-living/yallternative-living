@@ -61,6 +61,27 @@ async function switchLang(page, lang) {
   await waitForAnimationFrames(page, 3);
 }
 
+async function openCartDrawer(page) {
+  await page.evaluate(() => {
+    const btn = document.querySelector(".cart-toggle, [data-yl-cart-open]");
+    if (btn) btn.click();
+    else if (window.YL_CART && window.YL_CART.open) window.YL_CART.open();
+  });
+  await page.waitForFunction(
+    () => {
+      const d = document.querySelector("#yl-cart-drawer");
+      if (!d || !d.textContent.trim()) return false;
+      const isOpen =
+        (typeof d.matches === "function" && d.matches(":popover-open")) ||
+        d.getAttribute("data-open") === "true" ||
+        d.classList.contains("open");
+      return isOpen;
+    },
+    { timeout: 10000 }
+  );
+  await waitForAnimationFrames(page, 2);
+}
+
 async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
@@ -149,12 +170,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       );
 
       // Open cart drawer and verify staged detail is Spanish
-      await page.evaluate(() => {
-        const btn = document.querySelector(".cart-toggle, [data-yl-cart-open]");
-        if (btn) btn.click();
-        else if (window.YL_CART && window.YL_CART.open) window.YL_CART.open();
-      });
-      await waitForAnimationFrames(page, 4);
+      await openCartDrawer(page);
       const stagedDetail = await page.evaluate(
         () => document.querySelector("#yl-cart-drawer")?.textContent || ""
       );
@@ -726,12 +742,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       });
       await page.reload({ waitUntil: "networkidle0" });
       await waitForSpanish(page);
-      await page.evaluate(() => {
-        const btn = document.querySelector(".cart-toggle, [data-yl-cart-open]");
-        if (btn) btn.click();
-        else if (window.YL_CART && window.YL_CART.open) window.YL_CART.open();
-      });
-      await waitForAnimationFrames(page, 4);
+      await openCartDrawer(page);
       const editBoxEs = await page.evaluate(
         () =>
           document.querySelector("#yl-cart-drawer .yl-cart-edit-box-btn")?.textContent?.trim() || ""

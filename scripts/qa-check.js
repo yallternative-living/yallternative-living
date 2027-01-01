@@ -5269,16 +5269,20 @@ async function runFullQa() {
     }
 
     var mainJsForLazyLoad = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+    var searchBootstrapForLazyLoad = fs.readFileSync(
+      path.join(ROOT, "assets/js/global-search-bootstrap.js"),
+      "utf8"
+    );
     if (
-      mainJsForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
-      mainJsForLazyLoad.indexOf("/assets/js/search-data.js?v=2.0") !== -1
+      searchBootstrapForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
+      searchBootstrapForLazyLoad.indexOf("/assets/js/search-data.js?v=2.0") !== -1
     ) {
       ok(
-        "assets/js/main.js lazy-loads /assets/js/search-data.js?v=2.0 via ensureSearchIndexLoaded()"
+        "assets/js/global-search-bootstrap.js lazy-loads /assets/js/search-data.js?v=2.0 via ensureSearchIndexLoaded()"
       );
     } else {
       fail(
-        "assets/js/main.js search lazy-loader",
+        "assets/js/global-search-bootstrap.js search lazy-loader",
         "missing ensureSearchIndexLoaded() for /assets/js/search-data.js?v=2.0"
       );
     }
@@ -8467,19 +8471,33 @@ async function runFullQa() {
       fail("PWA maskable icons", "missing favicon-192-maskable.png or favicon-512-maskable.png");
     }
 
-    // 7. sw.js includes /assets/js/locales-data.js and /assets/js/translator.js in ASSETS_TO_CACHE
+    // 7. sw.js precaches /assets/js/translator.js and /assets/js/locales/en.js,
+    //    while keeping lazy non-English assets (locales-data.js, translator-engine.js,
+    //    and non-English dictionaries) out of ASSETS_TO_CACHE.
     var swPath = path.join(ROOT, "sw.js");
     if (fs.existsSync(swPath)) {
       var swContent = fs.readFileSync(swPath, "utf8");
-      if (swContent.indexOf("'/assets/js/locales-data.js'") !== -1) {
-        ok("sw.js ASSETS_TO_CACHE includes '/assets/js/locales-data.js'");
+      if (swContent.indexOf("'/assets/js/locales-data.js'") === -1) {
+        ok("sw.js ASSETS_TO_CACHE omits '/assets/js/locales-data.js' (loads on demand)");
       } else {
-        fail("sw.js", "missing '/assets/js/locales-data.js' in ASSETS_TO_CACHE");
+        fail(
+          "sw.js",
+          "precaches '/assets/js/locales-data.js' -- glossary loads on demand for non-English visits"
+        );
       }
-      /* en is the index every lookup starts from, so it is precached with the
-       core. The other eight are deliberately NOT here -- see the note in
-       sw.js -- and this asserts that too, because quietly precaching all nine
-       would undo the split without failing anything else. */
+      if (swContent.indexOf("'/assets/js/translator-engine.js'") === -1) {
+        ok("sw.js ASSETS_TO_CACHE omits '/assets/js/translator-engine.js' (loads on demand)");
+      } else {
+        fail(
+          "sw.js",
+          "precaches '/assets/js/translator-engine.js' -- engine loads on demand for non-English visits"
+        );
+      }
+      /* en is the runtime template dictionary every English page needs, so it is
+       precached with the translator shim. Non-English dictionaries are
+       deliberately NOT here -- see the note in sw.js -- and this asserts that
+       too, because quietly precaching them would undo the split without failing
+       anything else. */
       if (swContent.indexOf("'/assets/js/locales/en.js'") !== -1) {
         ok("sw.js ASSETS_TO_CACHE includes '/assets/js/locales/en.js'");
       } else {

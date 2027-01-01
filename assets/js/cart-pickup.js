@@ -16,7 +16,8 @@
   var env = () => (typeof window !== "undefined" ? window : root);
   var getUtils = () => env().YL_UTILS || root.YL_UTILS || cjsReq("./storefront-utils.js") || {};
   var tr = (...a) => getUtils().tr(...a);
-  var pickupLabelFor = (evt) => getUtils().pickupLabelFor(evt);
+  var pickupLabelFor = (evt) =>
+    (env().YL_Cart || root.YL_Cart || cjsReq("./cart.js") || {}).pickupLabelFor?.(evt) || "";
   var todayInEasternCart = () => getUtils().todayInEastern();
   var calendarUpcoming = () => {
     var w = env();

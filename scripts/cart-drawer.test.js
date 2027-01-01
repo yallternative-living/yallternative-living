@@ -291,6 +291,15 @@ function createDrawerHarness(env, opts = {}) {
     ruleQualifyingCount: () => 0,
     calculateDispatchStatus: () => ({ message: "Ships within 2 business days." }),
     upcomingPickupEvents: () => [],
+    pickupLabelFor: (evt) =>
+      evt
+        ? (evt.name || "Pop-up Market") +
+          " \u2014 " +
+          (evt.dateLabel || "") +
+          " (" +
+          (evt.location || "Landrum, SC") +
+          ")"
+        : "",
     pickupOptionText: () => "",
     pickupDetailFor: () => "",
     giftRecipientErr: () => "",

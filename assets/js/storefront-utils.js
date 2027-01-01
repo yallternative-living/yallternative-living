@@ -174,16 +174,6 @@
 
     loyaltyPointsForCents: (n, c) => api.loyaltyPointsForPrice(posNum(n) / 100, 1, c),
 
-    formatLoyaltyBadgeText(price, c = api.getLoyaltyConfig()) {
-      var pts = api.loyaltyPointsForPrice(price, 1, c);
-      var unit = pts === 1 && c.singular ? c.singular : c.name;
-      return {
-        points: pts,
-        unit: unit,
-        text: c.emoji + " Earn " + pts + " " + unit
-      };
-    },
-
     tr(key, vars, fb) {
       if (fb === undefined) {
         fb = vars;
@@ -210,16 +200,6 @@
       (u = str(u).replace(/[\0- \x7f]+/g, "")) && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(u)
         ? u
         : "",
-
-    normalizeGiftCardCode(code) {
-      var r = str(code)
-          .toUpperCase()
-          .replace(/[^A-Z0-9]/g, ""),
-        b = r.slice(4);
-      return r.startsWith("YALL") && b
-        ? "YALL-" + (b.length === 12 ? b.replace(/.{4}(?=.)/g, "$&-") : b)
-        : r;
-    },
 
     async readJsonWithFlag(res) {
       try {
@@ -301,16 +281,6 @@
       return "$" + (c % 100 ? (c / 100).toFixed(2) : c / 100);
     },
 
-    pickupLabelFor: (evt) =>
-      evt
-        ? (evt.name || "Pop-up Market") +
-          " \u2014 " +
-          (evt.dateLabel || "") +
-          " (" +
-          (evt.location || "Landrum, SC") +
-          ")"
-        : "",
-
     siteFlagEnabled: (name) => (resolveGlobal("YL_CONTENT")?.site || {})[name] !== false,
 
     deltaForLabel(optionsStr, label) {
@@ -383,35 +353,6 @@
       return io;
     },
 
-    getGiftWrapConfig(shop) {
-      var gw = shop?.giftWrap,
-        p,
-        c;
-      if (
-        !gw ||
-        typeof gw != "object" ||
-        isArr(gw) ||
-        gw.enabled !== true ||
-        (!isNum(gw.price) && typeof gw.price != "string") ||
-        (p = posNum(gw.price)) < 0.01 ||
-        p > 100 ||
-        !(c = cents(p))
-      )
-        return null;
-      return {
-        enabled: true,
-        label: str(gw.label).trim() || "Add gift wrapping",
-        description: str(gw.description).trim(),
-        price: c / 100,
-        priceCents: c
-      };
-    },
-
-    isValidGiftEmail(raw) {
-      var v = str(raw).trim();
-      return !v || (v.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(v));
-    },
-
     postJson(url, body, timeoutMs) {
       return (resolveGlobal("YL_FETCH_JSON") || api.YL_FETCH_JSON).fetchWithTimeoutJson(
         url,
@@ -424,29 +365,12 @@
       );
     },
 
-    serverErrorCopy: (code, params, fb) =>
-      code && /^[a-z0-9_]+$/.test(code)
-        ? api.tr((params ? "tpl.err_" : "cart.err_") + code, params || null, fb)
-        : fb,
-
-    getStripePublishableKey(content = resolveGlobal("YL_CONTENT")) {
-      var k = strTrim(content?.site?.stripePublishableKey);
-      return k.startsWith("pk_") && k.length >= 10 ? k : "";
-    },
-
     freeShipThreshold(shop = resolveGlobal("YL_PRODUCTS")?.shop) {
       var r = shop?.freeShippingThreshold;
       if (r == null || r === "") return DEFAULT_FREE_SHIP;
       var n = +r;
       return isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_SHIP;
     },
-
-    loadCheckoutUtils: () =>
-      api.loadModule("checkout-utils", "YL_CHECKOUT_UTILS").catch((e) => {
-        throw e instanceof Error && e.message !== "Unavailable"
-          ? e
-          : err("Checkout utilities unavailable");
-      }),
 
     hydrateDialog(dialog) {
       if (!dialog || dialog._ylHydrated) return false;
