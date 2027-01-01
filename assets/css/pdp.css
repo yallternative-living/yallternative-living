@@ -2242,3 +2242,209 @@ a.pdp-ritual-item-name:focus-visible {
   min-height: 44px;
 }
 
+.pdp-ritual-item-thumb img[src*="unisex-tshirt"],
+.pdp-ritual-item-thumb img[src*="tank-top"] {
+  object-position: 50% 12%;
+}
+
+/* The product page's live-stock line (main.js applyLiveStockToPdp), inserted
+   above the Add to Cart row only when the live count is low or gone. */
+.pdp-live-stock {
+  margin-bottom: 0.75rem;
+}
+
+/* PDP Compare button (includes base pill styles previously inherited from .card-compare-btn) */
+.pdp-actions .pdp-compare-btn {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 var(--space-4);
+  border-radius: 999px;
+  border: 1px solid var(--control-border);
+  background: transparent;
+  color: var(--paper-dim);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  gap: var(--space-2);
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s var(--ease-spring-soft);
+}
+.pdp-actions .pdp-compare-btn:not([aria-pressed="true"]) {
+  background: transparent;
+}
+.pdp-actions .pdp-compare-btn::after {
+  display: none;
+}
+.pdp-actions .pdp-compare-btn:hover,
+.pdp-actions .pdp-compare-btn:focus-visible {
+  border-color: var(--hide);
+  background: var(--ink-3);
+  color: var(--whiskey);
+}
+.pdp-actions .pdp-compare-btn.is-active,
+.pdp-actions .pdp-compare-btn[aria-pressed="true"] {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+@media (max-width: 640px) {
+  .pdp-actions .pdp-compare-btn {
+    flex: 1 0 100%;
+  }
+  .pdp-actions .pdp-compare-btn:not([aria-pressed="true"]) {
+    min-height: 44px;
+    border-color: transparent;
+  }
+}
+
+/* Bundle cards on PDP (shared with shop cards in card-gallery.css) */
+.bundle-includes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+
+  & li {
+    padding-left: 1.2em;
+    position: relative;
+    margin-bottom: 2px;
+    &::before {
+      content: "+";
+      position: absolute;
+      left: 0;
+      color: var(--whiskey);
+      font-weight: 700;
+    }
+  }
+}
+.bundle-variants {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 2px;
+  padding: 12px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-3);
+}
+.bundle-variants-hint {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--paper-dim);
+}
+.bundle-variant-field {
+  margin: 0;
+  gap: 8px;
+}
+.bundle-variant-label {
+  width: 100%;
+  margin-bottom: 4px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--paper);
+}
+.bundle-variant-field.is-missing .pdp-variant-option:not(.is-sold-out) {
+  border-color: var(--whiskey);
+}
+.bundle-variant-error {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--rose-text);
+}
+.bundle-full-price,
+.original-price {
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+  font-weight: 400;
+  margin-left: 6px;
+}
+
+/* Inline allergen badges & glossary disclosures on PDP (shared with card-gallery.css) */
+.ing-item {
+  margin-bottom: 6px;
+}
+.ing-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+.ing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  border: 1px solid color-mix(in srgb, var(--whiskey) 65%, transparent);
+  background: color-mix(in srgb, var(--whiskey) 14%, var(--ink-2));
+  color: var(--paper);
+}
+[data-theme="light"] .ing-badge {
+  background: color-mix(in srgb, var(--whiskey) 16%, #fff);
+  color: #3a2308;
+  border-color: color-mix(in srgb, var(--whiskey) 70%, #3a2308);
+}
+.ing-glossary {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.78rem;
+}
+.ing-glossary[open] {
+  display: block;
+  margin: 2px 0 4px 0;
+}
+.ing-glossary-toggle {
+  cursor: pointer;
+  color: var(--whiskey);
+  font-size: var(--font-size-micro);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  list-style: none;
+  display: inline;
+}
+.ing-glossary-toggle::-webkit-details-marker {
+  display: none;
+}
+.ing-glossary-toggle:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.ing-glossary-note {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--paper-dim);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .ing-glossary-toggle {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+    padding: 0 2px;
+  }
+}
+@media (forced-colors: active) {
+  .ing-badge {
+    border: 1px solid CanvasText;
+  }
+}
+
+

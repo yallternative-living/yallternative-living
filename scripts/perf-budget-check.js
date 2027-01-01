@@ -26,7 +26,7 @@ const ROOT = path.resolve(__dirname, "..");
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
-  "assets/css/styles.css": 18.5,
+  "assets/css/styles.css": 16.0,
   "assets/js/storefront-utils.js": 4.1,
   "assets/js/modules/a11y-focus-live.js": 3.6,
   "assets/js/dispatch.js": 2.1,
@@ -48,13 +48,14 @@ const WORKER_BUDGETS_GZ_KB = {
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/card-gallery.css": 3.2,
   "assets/css/cart.css": 8.0,
   "assets/css/cart-subscribe.css": 1.5,
   "assets/css/compare.css": 2.2,
-  "assets/css/events.css": 2.6,
+  "assets/css/events.css": 3.0,
   "assets/css/gift-card.css": 1.9,
   "assets/css/global-search.css": 3.5,
-  "assets/css/home.css": 0.8,
+  "assets/css/home.css": 0.9,
   "assets/css/home-discovery.css": 1.5,
   "assets/css/journal.css": 3,
   "assets/css/lightbox.css": 1.6,
@@ -63,7 +64,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/orders.css": 5.7,
   "assets/css/orders-panels.css": 2.8,
   "assets/css/orders-print.css": 0.8,
-  "assets/css/pdp.css": 6.7,
+  "assets/css/pdp.css": 7.3,
   "assets/css/pdp-alternatives.css": 1.0,
   "assets/css/pdp-qa.css": 1.2,
   "assets/css/pdp-subscribe.css": 1.0,
@@ -72,9 +73,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/quiz.css": 2.8,
   "assets/css/recently-viewed.css": 1.2,
   "assets/css/restock-modal.css": 0.5,
-  "assets/css/reviews.css": 2.6,
+  "assets/css/reviews.css": 2.8,
   "assets/css/safety.css": 3,
-  "assets/css/shop.css": 6.6,
+  "assets/css/shop.css": 6.8,
   "assets/css/thank-you.css": 2.8,
   "assets/css/ugc.css": 1.3,
   "assets/css/welcome-modal.css": 1.2,

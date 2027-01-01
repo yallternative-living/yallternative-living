@@ -74,6 +74,7 @@
   // Register storefront and preview stylesheets with Sveltia CMS preview frame
   if (root.CMS && typeof root.CMS.registerPreviewStyle === "function") {
     root.CMS.registerPreviewStyle("/assets/css/styles.css");
+    root.CMS.registerPreviewStyle("/assets/css/card-gallery.css");
     root.CMS.registerPreviewStyle("/admin/preview.css");
   }
 

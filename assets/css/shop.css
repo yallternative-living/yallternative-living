@@ -2047,6 +2047,47 @@ html[data-yl-lang="es"] {
   }
 }
 
+.shop-count {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  margin: 0 0 16px;
+}
+/* The empty state's one control (renderCards in main.js). */
+#resetFiltersBtn {
+  min-height: 44px;
+}
+
+#shopGrid:empty::before {
+  content: "";
+  display: block;
+  grid-column: 1 / -1;
+  min-height: inherit;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(
+    100deg,
+    var(--ink-2) 30%,
+    color-mix(in srgb, var(--ink-2) 80%, var(--paper) 20%) 50%,
+    var(--ink-2) 70%
+  );
+  background-size: 300% 100%;
+  animation: yl-skeleton-sheen 1.6s ease-in-out infinite;
+}
+@keyframes yl-skeleton-sheen {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #shopGrid:empty::before {
+    animation: none;
+  }
+}
+
+
 
 
 
