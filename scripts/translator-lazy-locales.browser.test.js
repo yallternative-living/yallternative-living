@@ -89,6 +89,16 @@ function trackLocaleRequests(page) {
   return seen;
 }
 
+function trackLazyCoreRequests(page) {
+  const seen = [];
+  page.on("request", (req) => {
+    if (req.resourceType() !== "script") return;
+    const m = req.url().match(/\/assets\/js\/(locales-data|translator-engine)\.js/);
+    if (m) seen.push(m[1]);
+  });
+  return seen;
+}
+
 async function main() {
   const server = await startStaticServer({ root: ROOT, port: PORT });
   const port = server.address().port;
@@ -105,25 +115,38 @@ async function main() {
     /* --------------------------------------------------------------
        1. The English visitor pays nothing.
        -------------------------------------------------------------- */
-    console.log("Scenario 1: an English visit fetches ENGLISH and nothing else");
+    console.log("Scenario 1: an English visit fetches ENGLISH shim + en.js and nothing else");
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
       const localeRequests = trackLocaleRequests(page);
+      const lazyCoreRequests = trackLazyCoreRequests(page);
       await page.goto(`${base}/`, { waitUntil: "networkidle2" });
 
-      /* Control first: the engine and its core must actually be present, or
-         "no dictionary was fetched" would pass on a page that loaded nothing
-         at all. */
-      const ready = await page.evaluate(
-        () => !!(window.YL_TRANSLATOR && window.YL_BRAND_GLOSSARY && window.YL_LOCALE_MANIFEST)
+      /* Control first: the shim must actually be present, while the lazy
+         glossary/manifest and non-English engine stay deferred on English. */
+      const ready = await page.evaluate(() => ({
+        hasShim: !!window.YL_TRANSLATOR,
+        hasGlossary: !!window.YL_BRAND_GLOSSARY,
+        hasManifest: !!window.YL_LOCALE_MANIFEST,
+        hasEngine: !!window.__YL_TE
+      }));
+      check("control: translator shim is present", ready.hasShim === true, JSON.stringify(ready));
+      check(
+        "lazy engine and locales-data globals are NOT loaded on an English visit",
+        !ready.hasGlossary && !ready.hasManifest && !ready.hasEngine,
+        JSON.stringify(ready)
       );
-      check("control: engine, glossary and manifest are present", ready === true);
+      check(
+        "zero requests for locales-data.js or translator-engine.js on /",
+        lazyCoreRequests.length === 0,
+        JSON.stringify(lazyCoreRequests)
+      );
 
       /* English IS fetched, and must be: en.js carries the tpl.* templates
          that cart.js and main.js render on an English page. Shipping without
          it put the literal string "tpl.milestoneFirst" in the cart drawer.
-         What must NOT be fetched is any of the other eight. */
+         What must NOT be fetched is any of the other dictionaries. */
       check(
         "exactly one dictionary was requested, and it is en",
         localeRequests.length === 1 && localeRequests[0] === "en",
@@ -149,11 +172,6 @@ async function main() {
         JSON.stringify(rendered)
       );
 
-      const manifestCodes = await page.evaluate(() =>
-        (window.YL_LOCALE_MANIFEST || []).map((e) => e.code)
-      );
-      /* Compared against the picker's own list rather than a number: ">= 6"
-         could not notice vi, ko and pt falling out of the manifest. */
       const pickerCodes = await page.evaluate(() =>
         (window.YL_TRANSLATOR.LANGUAGES || []).map((l) => l.code)
       );
@@ -162,11 +180,13 @@ async function main() {
         JSON.stringify(pickerCodes) === JSON.stringify(["en", "es"]),
         JSON.stringify(pickerCodes)
       );
+
+      /* Verify /shop.html also defers locales-data.js and translator-engine.js on English. */
+      await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
       check(
-        "and the manifest names exactly those two",
-        manifestCodes.length === pickerCodes.length &&
-          pickerCodes.every((c) => manifestCodes.includes(c)),
-        JSON.stringify({ manifestCodes, pickerCodes })
+        "zero requests for locales-data.js or translator-engine.js on /shop.html",
+        lazyCoreRequests.length === 0,
+        JSON.stringify(lazyCoreRequests)
       );
 
       await context.close();
@@ -175,11 +195,14 @@ async function main() {
     /* --------------------------------------------------------------
        2. Switching fetches exactly what it needs, and translates.
        -------------------------------------------------------------- */
-    console.log("\nScenario 2: switching to Spanish fetches es + en and translates");
+    console.log(
+      "\nScenario 2: switching to Spanish fetches lazy core + en-index + es and translates"
+    );
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
       const localeRequests = trackLocaleRequests(page);
+      const lazyCoreRequests = trackLazyCoreRequests(page);
       await page.goto(`${base}/`, { waitUntil: "networkidle2" });
 
       const before = await readNav(page);
@@ -200,6 +223,30 @@ async function main() {
         JSON.stringify(await readNav(page))
       );
 
+      const sortedCore = lazyCoreRequests.slice().sort();
+      check(
+        "switching to Spanish fetches locales-data.js and translator-engine.js once each",
+        sortedCore.length === 2 &&
+          sortedCore[0] === "locales-data" &&
+          sortedCore[1] === "translator-engine",
+        JSON.stringify(lazyCoreRequests)
+      );
+
+      const lazyGlobals = await page.evaluate(() => ({
+        hasGlossary: !!(
+          window.YL_BRAND_GLOSSARY && Array.isArray(window.YL_BRAND_GLOSSARY.protectedTerms)
+        ),
+        manifestCodes: (window.YL_LOCALE_MANIFEST || []).map((e) => e.code),
+        pickerCodes: (window.YL_TRANSLATOR.LANGUAGES || []).map((l) => l.code)
+      }));
+      check(
+        "glossary and manifest are populated after switching to Spanish",
+        lazyGlobals.hasGlossary &&
+          lazyGlobals.manifestCodes.length === lazyGlobals.pickerCodes.length &&
+          lazyGlobals.pickerCodes.every((c) => lazyGlobals.manifestCodes.includes(c)),
+        JSON.stringify(lazyGlobals)
+      );
+
       const sorted = localeRequests.slice().sort();
       check(
         "exactly en, en-index, and es were fetched -- en by the page, en-index + es by the switch",
@@ -214,8 +261,8 @@ async function main() {
       await sleep(300);
       check(
         "a second switch to the same language re-fetches nothing",
-        localeRequests.length === 3,
-        JSON.stringify(localeRequests)
+        localeRequests.length === 3 && lazyCoreRequests.length === 2,
+        JSON.stringify({ localeRequests, lazyCoreRequests })
       );
 
       await context.close();

@@ -2416,6 +2416,7 @@ function checkProjectI18nParity(root, { ok, fail }) {
   const cartCheckoutPath = "assets/js/cart-checkout.js";
   const checkoutPath = "workers/checkout.js";
   const translatorPath = "assets/js/translator.js";
+  const translatorEnginePath = "assets/js/translator-engine.js";
 
   const doc = readRel(root, docPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
@@ -2426,17 +2427,19 @@ function checkProjectI18nParity(root, { ok, fail }) {
     : "";
   const checkoutSrc = readRel(root, checkoutPath, { fail });
   const translatorSrc = readRel(root, translatorPath, { fail });
+  const translatorEngineSrc = readRel(root, translatorEnginePath, { fail });
   if (
     doc === null ||
     mainSrc === null ||
     cartSrc === null ||
     checkoutSrc === null ||
-    translatorSrc === null
+    translatorSrc === null ||
+    translatorEngineSrc === null
   ) {
     return;
   }
 
-  // Non-vacuous source contract assertion on assets/js/translator.js
+  // Non-vacuous source contract assertions on assets/js/translator.js & translator-engine.js
   if (
     !/document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/.test(
       translatorSrc
@@ -2448,17 +2451,26 @@ function checkProjectI18nParity(root, { ok, fail }) {
     );
     return;
   }
-  if (!translatorSrc.includes("en-index.js")) {
+  if (!translatorEngineSrc.includes("en-index.js")) {
+    fail(
+      `Project i18n parity (${translatorEnginePath} -> ${docPath})`,
+      `could not locate en-index.js on-demand reverse-lookup contract in ${translatorEnginePath}`
+    );
+    return;
+  }
+  if (
+    !translatorSrc.includes("locales-data.js") ||
+    !translatorSrc.includes("translator-engine.js")
+  ) {
     fail(
       `Project i18n parity (${translatorPath} -> ${docPath})`,
-      `could not locate en-index.js on-demand reverse-lookup contract in ${translatorPath}`
+      `could not locate lazy locales-data.js / translator-engine.js loader contract in ${translatorPath}`
     );
     return;
   }
 
   // Non-vacuous source contract assertions on assets/js/main.js
   const eagerScripts = [
-    ["locales-data.js", /locales-data\.js[\s\S]{0,160}\.async\s*=\s*false/],
     ["/locales/en.js", /\/locales\/en\.js[\s\S]{0,160}\.async\s*=\s*false/],
     ["translator.js", /translator\.js[\s\S]{0,160}\.async\s*=\s*false/]
   ];
@@ -2470,6 +2482,13 @@ function checkProjectI18nParity(root, { ok, fail }) {
       );
       return;
     }
+  }
+  if (/\/assets\/js\/locales-data\.js/.test(mainSrc)) {
+    fail(
+      `Project i18n parity (${mainPath} -> ${docPath})`,
+      `${mainPath} must not eagerly inject locales-data.js (deferred to ${translatorPath})`
+    );
+    return;
   }
 
   // Non-vacuous source contract assertions on assets/js/cart-checkout.js & workers/checkout.js
@@ -2544,21 +2563,22 @@ function checkProjectI18nParity(root, { ok, fail }) {
     if (m) {
       fail(
         `Project i18n parity (${mainPath} -> ${docPath})`,
-        `stale claim "${m[0]}" in ${docPath} contradicts eager locales-data.js, locales/en.js, and translator.js loading in ${mainPath}`
+        `stale claim "${m[0]}" in ${docPath} contradicts eager locales/en.js and translator.js loading in ${mainPath}`
       );
       foundFailure = true;
       break;
     }
   }
 
-  // 1b) Retired two-script injection claim
-  const twoScriptRe = /`?assets\/js\/main\.js`?\s+injects\s+both\s+scripts/i;
+  // 1b) Retired eager three-script (locales-data.js) injection claim
+  const staleThreeScriptRe =
+    /`?assets\/js\/main\.js`?\s+(?:eagerly\s+)?injects\s+(?:all\s+three\s+scripts|both\s+scripts)/i;
   for (const para of paragraphs) {
-    const m = twoScriptRe.exec(para);
+    const m = staleThreeScriptRe.exec(para);
     if (m) {
       fail(
         `Project i18n parity (${mainPath} -> ${docPath})`,
-        `stale claim "${m[0]}" in ${docPath} contradicts three-script injection (locales-data.js, locales/en.js, translator.js) in ${mainPath}`
+        `stale claim "${m[0]}" in ${docPath} contradicts eager locales/en.js + translator.js injection (with lazy locales-data.js + translator-engine.js) in ${mainPath}`
       );
       foundFailure = true;
       break;

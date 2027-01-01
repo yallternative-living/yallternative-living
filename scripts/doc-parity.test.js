@@ -906,6 +906,7 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "assets/js/cart.js",
       "assets/js/cart-checkout.js",
       "assets/js/translator.js",
+      "assets/js/translator-engine.js",
       "workers/checkout.js",
       "faq.html",
       "reviews.html",

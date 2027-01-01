@@ -34,7 +34,8 @@ const BUDGETS_GZ_KB = {
   "assets/js/cart.js": 16.5,
   "assets/js/telemetry.js": 4.2,
   "assets/js/products-data.js": 20,
-  "assets/js/locales/en.js": 16.5
+  "assets/js/locales/en.js": 16.5,
+  "assets/js/translator.js": 3.15
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
@@ -145,7 +146,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/mobile-nav.js": 3.0,
   "assets/js/newsletter-signup.js": 1.5,
   "assets/js/welcome-modal.js": 2.5,
-  "assets/js/turnstile-loader.js": 2.2
+  "assets/js/turnstile-loader.js": 2.2,
+  "assets/js/translator-engine.js": 4.5,
+  "assets/js/locales-data.js": 1.9
 };
 
 async function measureAsset(rel) {

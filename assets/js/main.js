@@ -6015,13 +6015,6 @@
      late, so a page that loads these some other way still recovers. */
   (function () {
     if (typeof document === "undefined") return;
-    if (!window.YL_LOCALES && !qs('script[src*="locales-data.js"]')) {
-      var sLoc = document.createElement("script");
-      sLoc.src = "/assets/js/locales-data.js?v=2.0";
-      sLoc.async = false;
-      sLoc.defer = true;
-      document.body.appendChild(sLoc);
-    }
     if (!qs('script[src*="/locales/en.js"]')) {
       var sEn = document.createElement("script");
       sEn.src = "/assets/js/locales/en.js?v=2.0";

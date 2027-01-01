@@ -113,7 +113,7 @@ build-compiled dictionary engine.
      layer. The site ships English and hand-translated Latin American Spanish
      (`es`) only (earlier machine-translated locales were removed on
      2026-10-23; see "Known limitations" below).
-   - Compiled to a small always-loaded core (`assets/js/locales-data.js`,
+   - Compiled to a small on-demand core (`assets/js/locales-data.js`,
      carrying `window.YL_BRAND_GLOSSARY` and `window.YL_LOCALE_MANIFEST`) plus
      three locale artifacts under `assets/js/locales/`: an eager English runtime
      subset (`assets/js/locales/en.js`, carrying `tpl.*` templates and dynamic
@@ -121,35 +121,37 @@ build-compiled dictionary engine.
      (`assets/js/locales/en-index.js`), and a value-array-encoded on-demand
      Spanish dictionary (`assets/js/locales/es.js`, hydrated against the
      combined key order of `en.js` + `en-index.js` into `window.YL_LOCALES`).
-     `locales-data.js`, `locales/en.js`, and `translator.js` load eagerly on
-     every page because English pages render `tpl.*` templates from `en.js`
-     (e.g., cart milestones); `locales/en-index.js` and non-English dictionaries
-     (`locales/es.js`) load on demand only when switching away from English.
+     Only `locales/en.js` and the lightweight `translator.js` shim load eagerly
+     on every page because English pages render `tpl.*` templates from `en.js`
+     (e.g., cart milestones); `locales-data.js`, `translator-engine.js`,
+     `locales/en-index.js`, and non-English dictionaries (`locales/es.js`) load
+     on demand only when switching away from English.
    - `validateLocalesAndGlossary()` fails the build when a translation drops a
      protected term the English string contains.
-   - `locales-data.js`, `locales/en.js` (the eager English runtime dictionary)
-     and `translator.js` are in `sw.js` `ASSETS_TO_CACHE`. `locales/en-index.js`
-     and `locales/es.js` are NOT precached: they are fetched when a shopper
-     first reads the shop in Spanish and cached by the fetch handler, so
-     switching back to it works offline. Switching
-     offline to a language this browser has never displayed does not -- the
-     engine fails closed to English rather than claiming it.
+   - `locales/en.js` (the eager English runtime dictionary) and `translator.js`
+     (the English-first shim) are in `sw.js` `ASSETS_TO_CACHE`. `locales-data.js`,
+     `translator-engine.js`, `locales/en-index.js`, and `locales/es.js` are NOT
+     precached: they are fetched when a shopper first reads the shop in Spanish
+     and cached by the fetch handler, so switching back to it works offline.
+     Switching offline to a language this browser has never displayed does not
+     -- the engine fails closed to English rather than claiming it.
    - **No SEO layer.** There is deliberately no `hreflang` injection and no
      `<xhtml:link>` in `sitemap.xml`; `robots.txt` carries
      `Disallow: /*?lang=`. See "Why there is no hreflang" below.
 
-2. **Client runtime (`assets/js/translator.js`)**
+2. **Client runtime (`assets/js/translator.js` shim + `assets/js/translator-engine.js` lazy engine)**
    - Zero external scripts, zero iframes, zero cookies, zero network requests.
      Verified empirically: repeated language switches on `shop.html` produced `[]`
      external requests and `[]` cookies.
    - In-place text-node replacement via a `TreeWalker` over
-     `SHOW_ELEMENT | SHOW_TEXT`, with the original cached on
-     `node.__ylOriginalText` so English restores byte-identically.
+     `SHOW_ELEMENT | SHOW_TEXT` (in `assets/js/translator-engine.js`), with the
+     original cached on `node.__ylOriginalText` so English restores
+     byte-identically.
    - `MutationObserver` on `document.body` (`childList` + `subtree` only)
      translates dynamically injected DOM -- the cart drawer
-     (`.yl-cart-drawer`), search results, quiz, reviews. It returns
-     immediately while the language is English, so English visitors pay
-     nothing.
+     (`.yl-cart-drawer`), search results, quiz, reviews. Because the engine
+     itself is not loaded on English visits, English visitors pay zero engine
+     or observer cost.
    - Preference in `localStorage['yl-lang']`, overridable per-visit with
      `?lang=xx`. Both reads and both writes are in `try/catch`; translation
      still works with `localStorage` throwing.
@@ -161,22 +163,20 @@ build-compiled dictionary engine.
      decision the shopper never made and could not see -- so changing the
      device language changes the shop. A stored `en` on a Spanish-language
      phone still wins: choosing English is a choice.
-   - `assets/js/main.js` eagerly injects all three scripts (`locales-data.js`,
-     `locales/en.js`, and `translator.js`) in dependency order with
-     **`.async = false`** so English pages can render `tpl.*` templates right
-     away while `locales/en-index.js` and non-English dictionaries
+   - `assets/js/main.js` eagerly injects `locales/en.js` and `translator.js` in
+     dependency order with **`.async = false`** so English pages can render
+     `tpl.*` templates right away while `locales-data.js`,
+     `translator-engine.js`, `locales/en-index.js`, and non-English dictionaries
      (`locales/es.js`) stay on demand.
      `defer` does nothing on a dynamically created script -- the spec sets
-     force-async -- and without the ordering the 28KB engine beat the 71KB
-     dictionaries on 10 cold loads out of 10, translating nothing while still
-     flipping the header badge. The core is ~7KB now, which removes the size
-     half of that race; the ordering still matters because the core creates
-     `window.YL_LOCALES` and carries the protected terms, and `locales/en.js`
-     populates `tpl.*` templates before the engine runs. `setLanguage()`
-     fetches `locales/en-index.js` and any non-English dictionary it needs
-     (`locales/es.js`) BEFORE
-     claiming the language, and `translator.js` still re-runs `init()` if
-     dictionaries arrive late.
+     force-async -- and without `.async = false` ordering, `translator.js` could
+     beat its data scripts on cold loads. Keeping `.async = false` on eager
+     `locales/en.js` + `translator.js` (and on lazy `locales-data.js` +
+     `translator-engine.js`) guarantees `locales/en.js` populates `tpl.*`
+     templates before the shim runs. `setLanguage()` fetches `locales-data.js`,
+     `translator-engine.js`, `locales/en-index.js`, and any non-English
+     dictionary it needs (`locales/es.js`) BEFORE claiming the language, and
+     `translator.js` still re-runs `init()` if dictionaries arrive late.
    - Accessible language selector in `.nav-cta`: `aria-haspopup="listbox"`,
      `aria-controls="langDropdown"`, maintained `aria-expanded`,
      ArrowUp/Down/Home/End/Escape/Tab with correct focus return, 42-44px
@@ -355,11 +355,12 @@ window.YL_TRANSLATOR = {
 ## Code Layout (translation)
 - `assets/data/locales/{en,es}.json`: canonical dictionaries.
 - `assets/data/brand-glossary.json`: protected terms, categories, rules.
-- `assets/js/locales-data.js`: compiled core manifest and brand glossary (generated -- do not hand-edit).
+- `assets/js/locales-data.js`: compiled on-demand manifest and brand glossary (generated -- do not hand-edit).
 - `assets/js/locales/en.js`: compiled eager English runtime dictionary (generated -- do not hand-edit).
 - `assets/js/locales/en-index.js`: compiled on-demand static HTML reverse-lookup index (generated -- do not hand-edit).
 - `assets/js/locales/es.js`: compiled on-demand value-array Spanish dictionary hydrated against `en.js` + `en-index.js` (generated -- do not hand-edit).
-- `assets/js/translator.js`: client runtime and selector UI.
+- `assets/js/translator.js`: eager English-first shim, template renderer, and selector UI.
+- `assets/js/translator-engine.js`: lazy-loaded non-English translation engine, TreeWalker, glossary matcher, and MutationObserver.
 - `scripts/translator.test.js`: unit gate against the shipped engine.
 - `scripts/translator-script-order.browser.test.js`: script-order race regression.
 - `scripts/challenger1-translation-adversarial.browser.test.js`: adversarial stress.

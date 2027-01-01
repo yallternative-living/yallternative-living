@@ -4531,6 +4531,26 @@ function buildSiteData() {
     };
   });
 
+  const glossaryCategories = (BRAND_GLOSSARY && BRAND_GLOSSARY.categories) || {};
+  const categorizedTermSet = new Set();
+  Object.keys(glossaryCategories).forEach(function (cat) {
+    if (Array.isArray(glossaryCategories[cat])) {
+      glossaryCategories[cat].forEach(function (term) {
+        categorizedTermSet.add(term);
+      });
+    }
+  });
+  const extraProtectedTerms = ((BRAND_GLOSSARY && BRAND_GLOSSARY.protectedTerms) || []).filter(
+    function (term) {
+      return !categorizedTermSet.has(term);
+    }
+  );
+  const compactGlossary = {
+    categories: glossaryCategories,
+    extraTerms: extraProtectedTerms,
+    rules: (BRAND_GLOSSARY && BRAND_GLOSSARY.rules) || {}
+  };
+
   const localesDataJs =
     "/**\n" +
     " * @fileoverview Auto-generated brand glossary and locale manifest.\n" +
@@ -4544,9 +4564,22 @@ function buildSiteData() {
     "  var LOCALE_MANIFEST = " +
     JSON.stringify(localeManifest, null, 2) +
     ";\n" +
-    "  var BRAND_GLOSSARY = " +
-    JSON.stringify(BRAND_GLOSSARY, null, 2) +
-    ";\n\n" +
+    "  var GLOSSARY_DATA = " +
+    JSON.stringify(compactGlossary, null, 2) +
+    ";\n" +
+    "  var BRAND_GLOSSARY = {\n" +
+    "    protectedTerms: Array.from(\n" +
+    "      new Set(\n" +
+    "        Object.values(GLOSSARY_DATA.categories || {})\n" +
+    "          .reduce(function (a, b) {\n" +
+    "            return a.concat(b);\n" +
+    "          }, [])\n" +
+    "          .concat(GLOSSARY_DATA.extraTerms || [])\n" +
+    "      )\n" +
+    "    ),\n" +
+    "    categories: GLOSSARY_DATA.categories,\n" +
+    "    rules: GLOSSARY_DATA.rules\n" +
+    "  };\n\n" +
     "  if (typeof window !== 'undefined') {\n" +
     "    /* The registry the per-locale files write into. Created here rather\n" +
     "       than by whichever file happens to land first. */\n" +

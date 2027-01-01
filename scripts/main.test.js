@@ -4011,8 +4011,12 @@ assert(
   "main.js loads translator.js from a root-absolute path (C-5)"
 );
 assert(
-  mainSrc.indexOf('sLoc.src = "/assets/js/locales-data.js?v=2.0";') !== -1,
-  "main.js loads locales-data.js from a root-absolute path"
+  mainSrc.indexOf('sEn.src = "/assets/js/locales/en.js?v=2.0";') !== -1,
+  "main.js loads locales/en.js from a root-absolute path"
+);
+assert(
+  mainSrc.indexOf('"/assets/js/locales-data.js?v=2.0"') === -1,
+  "main.js does not eagerly inject locales-data.js (deferred to translator.js)"
 );
 
 /* ---------- site.webmanifest identity ---------- */

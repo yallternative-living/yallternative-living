@@ -98,11 +98,11 @@ function getHttp(port, reqPath) {
   );
 
   // -------------------------------------------------------------------------
-  // 2. DOM_SKIP_RULES parity with assets/js/translator.js & shouldSkipElement
+  // 2. DOM_SKIP_RULES parity with assets/js/translator-engine.js & shouldSkipElement
   // -------------------------------------------------------------------------
-  const translatorSrc = fs.readFileSync(path.join(ROOT, "assets/js/translator.js"), "utf8");
+  const translatorSrc = fs.readFileSync(path.join(ROOT, "assets/js/translator-engine.js"), "utf8");
   const skipFnMatch = translatorSrc.match(/function shouldSkipElement\(el\)\s*\{[\s\S]*?\n {2}\}/);
-  assert(Boolean(skipFnMatch), "located shouldSkipElement() in assets/js/translator.js");
+  assert(Boolean(skipFnMatch), "located shouldSkipElement() in assets/js/translator-engine.js");
   const skipFnSrc = skipFnMatch ? skipFnMatch[0] : "";
 
   assert(
