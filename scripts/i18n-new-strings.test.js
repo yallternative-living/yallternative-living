@@ -174,12 +174,20 @@ assert(
 
 const firstProduct = catalog.products[0];
 const firstReview = reviewsDoc.reviews[0];
+const sampleIngredient =
+  catalog.products
+    .flatMap(function (p) {
+      return Array.isArray(p.ingredients) ? p.ingredients : [];
+    })
+    .find(function (ing) {
+      return atoms.has(ing) && !ctx.enValues.has(ing);
+    }) || "Damiana";
 const cases = [
   ["Skip to main content", "in-dictionary", "an existing English value"],
   ["A string only cart.js ever renders", "runtime-manifest", "a declared runtime string"],
   ["Enlarge photo of " + firstProduct.name, "tpl-template", "a filled tpl.* template"],
   [firstProduct.name, "catalog-atom", "a product name"],
-  ["Shea Butter (Butyrospermum parkii)", "catalog-atom", "an ingredient token"],
+  [sampleIngredient, "catalog-atom", "an ingredient token"],
   [
     ": " + firstProduct.variants.options[0].label,
     "catalog-atom",

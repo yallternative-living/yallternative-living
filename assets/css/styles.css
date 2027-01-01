@@ -2024,10 +2024,29 @@ section {
   outline-offset: 1px;
 }
 
-.filter-pill:disabled {
+.filter-pill:disabled,
+.filter-pill[aria-disabled="true"],
+.concern-pill[aria-disabled="true"],
+.intensity-pill[aria-disabled="true"] {
   opacity: 0.45;
   cursor: not-allowed;
   transform: none;
+}
+
+.filter-pill[aria-disabled="true"]:hover,
+.concern-pill[aria-disabled="true"]:hover,
+.intensity-pill[aria-disabled="true"]:hover {
+  color: var(--paper-dim);
+  border-color: var(--control-border);
+  transform: none;
+}
+
+.facet-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-pill .facet-count {
+  margin-left: 0.3em;
 }
 
 /* =============== FOOTER =============== */
@@ -2442,6 +2461,23 @@ section {
     background-repeat: no-repeat;
     background-position: right 14px center;
     background-size: 10px 6px;
+  }
+}
+
+/* Align multi-column .review-form rows with subgrid so wrapped labels and
+   optional .review-form-note hints never shift adjacent controls out of line.
+   Kept in styles.css because reviews.css sits near its 2.8KB gzip budget. */
+@media (min-width: 601px) {
+  .review-form > .field:not(.field-wide),
+  .review-form:has(#review_variant) > .field:has(#review_rating) {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+    align-items: end;
+
+    & > :not(label, .review-attr-field-label) {
+      align-self: start;
+    }
   }
 }
 

@@ -30,6 +30,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const { waitForIntentionalCooldown } = require("./lib/browser-readiness.js");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
@@ -99,6 +100,16 @@ function trackLazyCoreRequests(page) {
   return seen;
 }
 
+function countScriptTags(page, substring) {
+  return page.evaluate(
+    (sub) =>
+      Array.from(document.querySelectorAll("script")).filter((s) =>
+        (s.getAttribute("src") || s.src || "").includes(sub)
+      ).length,
+    substring
+  );
+}
+
 async function main() {
   const server = await startStaticServer({ root: ROOT, port: PORT });
   const port = server.address().port;
@@ -107,7 +118,10 @@ async function main() {
 
   const browser = await launchBrowser({
     errorGuard: {
-      ignoreFailedRequests: [/\/assets\/js\/locales\/[a-z-]+\.js(?:$|\?)/]
+      ignoreFailedRequests: [
+        /\/assets\/js\/locales\/[a-z-]+\.js(?:$|\?)/,
+        /\/assets\/js\/(?:translator-engine|locales-data)\.js(?:$|\?)/
+      ]
     }
   });
 
@@ -402,6 +416,12 @@ async function main() {
         failedState.hasValues === true && failedState.hasPhrases === false,
         JSON.stringify(failedState)
       );
+      const enIndexScriptsAfterFail = await countScriptTags(page, "/assets/js/locales/en-index.js");
+      check(
+        "failed en-index.js <script> tag is removed from the DOM",
+        enIndexScriptsAfterFail === 0,
+        `scriptCount=${enIndexScriptsAfterFail}`
+      );
 
       // Allow HTTP 200 on the second en-index.js request and retry.
       failEnIndex = false;
@@ -425,6 +445,15 @@ async function main() {
         "en-index.js retried once and es.js was not re-fetched",
         requestCounts["en-index"] === 2 && requestCounts.es === 1,
         JSON.stringify(requestCounts)
+      );
+      const scriptCountsAfterRetry = {
+        enIndex: await countScriptTags(page, "/assets/js/locales/en-index.js"),
+        es: await countScriptTags(page, "/assets/js/locales/es.js")
+      };
+      check(
+        "at most one <script> tag per loaded locale chunk remains after retry",
+        scriptCountsAfterRetry.enIndex === 1 && scriptCountsAfterRetry.es === 1,
+        JSON.stringify(scriptCountsAfterRetry)
       );
 
       const hydratedState = await page.evaluate(() => {
@@ -589,6 +618,375 @@ async function main() {
           }
         ]);
       }
+
+      await context.close();
+    }
+
+    /* --------------------------------------------------------------
+       6. translator-engine.js HTTP 500 fails closed, removes the failed
+          <script> tag, and retries cleanly without re-fetching locales-data.js.
+       -------------------------------------------------------------- */
+    console.log(
+      "\nScenario 6: translator-engine.js HTTP 500 fails closed, cleans up <script>, and recovers on retry"
+    );
+    {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+
+      let failEngine = true;
+      const counts = { engine: 0, localesData: 0, es: 0 };
+      page.on("request", (req) => {
+        const url = req.url();
+        if (req.resourceType() === "script") {
+          if (/\/assets\/js\/translator-engine\.js(?:$|\?)/.test(url)) {
+            counts.engine++;
+            if (failEngine) {
+              req
+                .respond({
+                  status: 500,
+                  contentType: "text/plain",
+                  body: "Simulated translator-engine failure"
+                })
+                .catch(() => {});
+              return;
+            }
+          } else if (/\/assets\/js\/locales-data\.js(?:$|\?)/.test(url)) {
+            counts.localesData++;
+          } else if (/\/assets\/js\/locales\/es\.js(?:$|\?)/.test(url)) {
+            counts.es++;
+          }
+        }
+        req.continue().catch(() => {});
+      });
+
+      await page.goto(`${base}/`, { waitUntil: "networkidle2" });
+
+      const firstApplied = await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+      check(
+        "setLanguage('es') fails closed to 'en' when translator-engine.js returns 500",
+        firstApplied === "en",
+        String(firstApplied)
+      );
+      check(
+        "translator-engine.js was attempted once and es.js was not requested",
+        counts.engine === 1 && counts.es === 0,
+        JSON.stringify(counts)
+      );
+      const engineScriptsAfterFail = await countScriptTags(page, "/assets/js/translator-engine.js");
+      check(
+        "failed translator-engine.js <script> tag is removed from the DOM",
+        engineScriptsAfterFail === 0,
+        `scriptCount=${engineScriptsAfterFail}`
+      );
+      const stateAfterFail = await page.evaluate(() => ({
+        current: window.YL_TRANSLATOR.getCurrentLanguage(),
+        badge: (document.querySelector(".lang-current-code") || {}).textContent || "",
+        stored: window.localStorage.getItem("yl-lang")
+      }));
+      check(
+        "page stays English and does not persist 'es' on translator-engine.js failure",
+        stateAfterFail.current === "en" &&
+          stateAfterFail.badge.trim().toUpperCase() === "EN" &&
+          stateAfterFail.stored === null,
+        JSON.stringify(stateAfterFail)
+      );
+
+      failEngine = false;
+      const retryApplied = await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+      check(
+        "setLanguage('es') recovers cleanly after translator-engine.js succeeds",
+        retryApplied === "es",
+        String(retryApplied)
+      );
+      const navAfterRetry = await waitFor(async () => {
+        const labels = await readNav(page);
+        return labels.includes("Tienda") ? labels : null;
+      }, SETTLE_TIMEOUT_MS);
+      check(
+        "nav translates to Spanish after translator-engine.js retry",
+        navAfterRetry !== null,
+        JSON.stringify(await readNav(page))
+      );
+      check(
+        "retry fetches translator-engine.js once more without re-fetching locales-data.js",
+        counts.engine === 2 && counts.localesData === 1 && counts.es === 1,
+        JSON.stringify(counts)
+      );
+      const scriptCounts = {
+        engine: await countScriptTags(page, "/assets/js/translator-engine.js"),
+        localesData: await countScriptTags(page, "/assets/js/locales-data.js")
+      };
+      check(
+        "exactly one <script> tag remains for translator-engine.js and locales-data.js",
+        scriptCounts.engine === 1 && scriptCounts.localesData === 1,
+        JSON.stringify(scriptCounts)
+      );
+
+      await context.close();
+    }
+
+    /* --------------------------------------------------------------
+       7. locales-data.js HTTP 500 fails closed, removes the failed
+          <script> tag, and retries cleanly without re-fetching engine/locales.
+       -------------------------------------------------------------- */
+    console.log(
+      "\nScenario 7: locales-data.js HTTP 500 fails closed, cleans up <script>, and recovers on retry"
+    );
+    {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+
+      let failLocalesData = true;
+      const counts = { engine: 0, localesData: 0, enIndex: 0, es: 0 };
+      page.on("request", (req) => {
+        const url = req.url();
+        if (req.resourceType() === "script") {
+          if (/\/assets\/js\/locales-data\.js(?:$|\?)/.test(url)) {
+            counts.localesData++;
+            if (failLocalesData) {
+              req
+                .respond({
+                  status: 500,
+                  contentType: "text/plain",
+                  body: "Simulated locales-data failure"
+                })
+                .catch(() => {});
+              return;
+            }
+          } else if (/\/assets\/js\/translator-engine\.js(?:$|\?)/.test(url)) {
+            counts.engine++;
+          } else if (/\/assets\/js\/locales\/en-index\.js(?:$|\?)/.test(url)) {
+            counts.enIndex++;
+          } else if (/\/assets\/js\/locales\/es\.js(?:$|\?)/.test(url)) {
+            counts.es++;
+          }
+        }
+        req.continue().catch(() => {});
+      });
+
+      await page.goto(`${base}/`, { waitUntil: "networkidle2" });
+
+      const firstApplied = await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+      check(
+        "setLanguage('es') fails closed to 'en' when locales-data.js returns 500",
+        firstApplied === "en",
+        String(firstApplied)
+      );
+      const localesDataScriptsAfterFail = await countScriptTags(page, "/assets/js/locales-data.js");
+      check(
+        "failed locales-data.js <script> tag is removed from the DOM",
+        localesDataScriptsAfterFail === 0,
+        `scriptCount=${localesDataScriptsAfterFail}`
+      );
+      const stateAfterFail = await page.evaluate(() => ({
+        current: window.YL_TRANSLATOR.getCurrentLanguage(),
+        badge: (document.querySelector(".lang-current-code") || {}).textContent || "",
+        stored: window.localStorage.getItem("yl-lang")
+      }));
+      check(
+        "page stays English and does not persist 'es' on locales-data.js failure",
+        stateAfterFail.current === "en" &&
+          stateAfterFail.badge.trim().toUpperCase() === "EN" &&
+          stateAfterFail.stored === null,
+        JSON.stringify(stateAfterFail)
+      );
+
+      failLocalesData = false;
+      const retryApplied = await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+      check(
+        "setLanguage('es') recovers cleanly after locales-data.js succeeds",
+        retryApplied === "es",
+        String(retryApplied)
+      );
+      const navAfterRetry = await waitFor(async () => {
+        const labels = await readNav(page);
+        return labels.includes("Tienda") ? labels : null;
+      }, SETTLE_TIMEOUT_MS);
+      check(
+        "nav translates to Spanish after locales-data.js retry",
+        navAfterRetry !== null,
+        JSON.stringify(await readNav(page))
+      );
+      check(
+        "retry fetches only locales-data.js without re-fetching engine, en-index, or es",
+        counts.localesData === 2 && counts.engine === 1 && counts.enIndex === 1 && counts.es === 1,
+        JSON.stringify(counts)
+      );
+      const scriptCounts = {
+        localesData: await countScriptTags(page, "/assets/js/locales-data.js"),
+        engine: await countScriptTags(page, "/assets/js/translator-engine.js")
+      };
+      check(
+        "exactly one <script> tag remains for locales-data.js and translator-engine.js",
+        scriptCounts.localesData === 1 && scriptCounts.engine === 1,
+        JSON.stringify(scriptCounts)
+      );
+
+      await context.close();
+    }
+
+    /* --------------------------------------------------------------
+       8. Booting /?lang=es with persistent translator-engine.js failure
+          fails closed immediately with zero polling or es.js requests.
+       -------------------------------------------------------------- */
+    console.log(
+      "\nScenario 8: /?lang=es boot with persistent translator-engine.js failure terminates cleanly"
+    );
+    {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+
+      const counts = { engine: 0, es: 0 };
+      page.on("request", (req) => {
+        const url = req.url();
+        if (req.resourceType() === "script") {
+          if (/\/assets\/js\/translator-engine\.js(?:$|\?)/.test(url)) {
+            counts.engine++;
+            req
+              .respond({
+                status: 500,
+                contentType: "text/plain",
+                body: "Persistent translator-engine failure"
+              })
+              .catch(() => {});
+            return;
+          }
+          if (/\/assets\/js\/locales\/es\.js(?:$|\?)/.test(url)) {
+            counts.es++;
+          }
+        }
+        req.continue().catch(() => {});
+      });
+
+      await page.goto(`${base}/?lang=es`, { waitUntil: "networkidle2" });
+      await waitForIntentionalCooldown(
+        600,
+        "confirm no 50ms boot polling fires after translator-engine.js failure"
+      );
+
+      check(
+        "persistent translator-engine.js boot failure triggers only 1 request and 0 es.js requests",
+        counts.engine === 1 && counts.es === 0,
+        JSON.stringify(counts)
+      );
+      const engineScripts = await countScriptTags(page, "/assets/js/translator-engine.js");
+      check(
+        "zero orphaned translator-engine.js <script> tags remain after boot failure",
+        engineScripts === 0,
+        `scriptCount=${engineScripts}`
+      );
+      const nav = await readNav(page);
+      const bootState = await page.evaluate(() => ({
+        current: window.YL_TRANSLATOR.getCurrentLanguage(),
+        badge: (document.querySelector(".lang-current-code") || {}).textContent || ""
+      }));
+      check(
+        "page stays in English with EN badge after translator-engine.js boot failure",
+        nav.includes("Shop") &&
+          !nav.includes("Tienda") &&
+          bootState.current === "en" &&
+          bootState.badge.trim().toUpperCase() === "EN",
+        JSON.stringify({ nav, bootState })
+      );
+
+      await context.close();
+    }
+
+    /* --------------------------------------------------------------
+       9. Booting /?lang=es with persistent locales-data.js failure does
+          not enter a 50ms retry storm, cleans up its <script> tag, and
+          recovers cleanly on a later user-initiated setLanguage("es").
+       -------------------------------------------------------------- */
+    console.log(
+      "\nScenario 9: /?lang=es boot with persistent locales-data.js failure stops without retry storm"
+    );
+    {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+
+      let failLocalesData = true;
+      const counts = { localesData: 0, engine: 0, es: 0 };
+      page.on("request", (req) => {
+        const url = req.url();
+        if (req.resourceType() === "script") {
+          if (/\/assets\/js\/locales-data\.js(?:$|\?)/.test(url)) {
+            counts.localesData++;
+            if (failLocalesData) {
+              req
+                .respond({
+                  status: 500,
+                  contentType: "text/plain",
+                  body: "Persistent locales-data failure"
+                })
+                .catch(() => {});
+              return;
+            }
+          } else if (/\/assets\/js\/translator-engine\.js(?:$|\?)/.test(url)) {
+            counts.engine++;
+          } else if (/\/assets\/js\/locales\/es\.js(?:$|\?)/.test(url)) {
+            counts.es++;
+          }
+        }
+        req.continue().catch(() => {});
+      });
+
+      await page.goto(`${base}/?lang=es`, { waitUntil: "networkidle2" });
+      await waitForIntentionalCooldown(
+        600,
+        "confirm no 50ms retry storm fires after locales-data.js boot failure"
+      );
+
+      check(
+        "persistent locales-data.js boot failure triggers exactly 1 request over 600ms (no retry storm)",
+        counts.localesData === 1,
+        JSON.stringify(counts)
+      );
+      const localesDataScripts = await countScriptTags(page, "/assets/js/locales-data.js");
+      check(
+        "zero orphaned locales-data.js <script> tags remain after boot failure",
+        localesDataScripts === 0,
+        `scriptCount=${localesDataScripts}`
+      );
+      const bootState = await page.evaluate(() => ({
+        current: window.YL_TRANSLATOR.getCurrentLanguage(),
+        badge: (document.querySelector(".lang-current-code") || {}).textContent || ""
+      }));
+      check(
+        "page stays in English with EN badge after locales-data.js boot failure",
+        bootState.current === "en" && bootState.badge.trim().toUpperCase() === "EN",
+        JSON.stringify(bootState)
+      );
+
+      // Connectivity returns: user clicks Español / calls setLanguage("es")
+      failLocalesData = false;
+      const retryApplied = await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+      check(
+        "subsequent setLanguage('es') succeeds once locales-data.js recovers",
+        retryApplied === "es",
+        String(retryApplied)
+      );
+      const navAfterRetry = await waitFor(async () => {
+        const labels = await readNav(page);
+        return labels.includes("Tienda") ? labels : null;
+      }, SETTLE_TIMEOUT_MS);
+      check(
+        "nav translates to Spanish after recovery from boot failure",
+        navAfterRetry !== null,
+        JSON.stringify(await readNav(page))
+      );
+      check(
+        "recovery fetches locales-data.js once more without duplicating engine or es.js",
+        counts.localesData === 2 && counts.engine === 1 && counts.es === 1,
+        JSON.stringify(counts)
+      );
 
       await context.close();
     }
