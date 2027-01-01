@@ -136,10 +136,13 @@ async function run() {
     await page.visit("/shop.html#custom-box-section");
     await page.stockIs(SOLD_OUT, 0);
     const boxIds = () =>
-      page.$$eval("#customBoxCard input[name=custom_box_items]", (els) => els.map((e) => e.value));
+      page.$$eval("#customBoxCard .custom-box-option[data-product-id]", (els) =>
+        els.map((e) => e.getAttribute("data-product-id"))
+      );
     await page
       .waitForFunction(
-        (id) => !document.querySelector(`#customBoxCard input[value="${id}"]`),
+        (id) =>
+          !document.querySelector(`#customBoxCard .custom-box-option[data-product-id="${id}"]`),
         { timeout: 3000 },
         SOLD_OUT
       )

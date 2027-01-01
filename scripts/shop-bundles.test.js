@@ -24,11 +24,16 @@ const FIXTURE_PRODUCTS = JSON.parse(
   fs.readFileSync(path.join(FIXTURES_DIR, "products.json"), "utf8")
 );
 
+const PRODUCT_CARD_UTILS_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/product-card-utils.js"),
+  "utf8"
+);
 const BUNDLE_CARD_UTILS_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/bundle-card-utils.js"),
   "utf8"
 );
 const SHOP_BUNDLES_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-bundles.js"), "utf8");
+const SHOP_TOOLS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-tools.js"), "utf8");
 
 function createBundlesEnv(options = {}) {
   const hash = options.hash || "";
@@ -174,10 +179,27 @@ function createBundlesEnv(options = {}) {
 
 let passed = 0;
 let failed = 0;
+const pendingAsync = [];
 
 function test(name, fn) {
   try {
-    fn();
+    const res = fn();
+    if (res && typeof res.then === "function") {
+      pendingAsync.push(
+        res.then(
+          () => {
+            passed++;
+            console.log(`  [PASS] ${name}`);
+          },
+          (err) => {
+            failed++;
+            console.error(`  [FAIL] ${name}`);
+            console.error(`         ${err && err.stack ? err.stack : err}`);
+          }
+        )
+      );
+      return;
+    }
     passed++;
     console.log(`  [PASS] ${name}`);
   } catch (err) {
@@ -474,7 +496,371 @@ test("YL_SHOP_BUNDLES preserves exported factory method contract", () => {
   }
 });
 
-console.log(`\nshop-bundles.test.js: ${passed} passed, ${failed} failed.`);
-if (failed > 0) {
-  process.exit(1);
+function createCustomBoxEnv(options = {}) {
+  const query = options.query || "";
+  const hash = options.hash || "";
+  const url = `https://yallternativeliving.com/shop.html${query}${hash}`;
+  const win = new Window({ url });
+  const doc = win.document;
+
+  const catalog = structuredClone(FIXTURE_PRODUCTS);
+  catalog.shop = catalog.shop || {};
+  catalog.shop.customBox = {
+    minItems: 3,
+    maxItems: 5,
+    discountPercent: 15,
+    eligibleCategories: [],
+    ...(catalog.shop.customBox || {}),
+    ...(options.customBoxCfg || {})
+  };
+  if (typeof options.mutateCatalog === "function") {
+    options.mutateCatalog(catalog);
+  }
+  win.YL_CONTENT = { site: { enableCustomBoxBuilder: true } };
+  win.YL_PRODUCTS = catalog;
+  win.YL_UTILS = {};
+
+  if (options.initialDraft !== undefined) {
+    win.localStorage.setItem(
+      "yl_custom_box_draft",
+      typeof options.initialDraft === "string"
+        ? options.initialDraft
+        : JSON.stringify(options.initialDraft)
+    );
+  }
+  if (options.editKey) {
+    win.sessionStorage.setItem("yl-edit-box-key", options.editKey);
+  }
+  if (options.cart) {
+    win.YLCart = options.cart;
+  }
+  if (options.clipboard !== undefined) {
+    Object.defineProperty(win.navigator, "clipboard", {
+      value: options.clipboard,
+      configurable: true
+    });
+  }
+
+  doc.body.innerHTML = `
+    <main>
+      <section id="custom-box-section">
+        <div id="customBoxCard"></div>
+      </section>
+    </main>
+  `;
+
+  const stockListeners = [];
+  const context = vm.createContext({
+    window: win,
+    document: doc,
+    navigator: win.navigator,
+    localStorage: win.localStorage,
+    sessionStorage: win.sessionStorage,
+    history: win.history,
+    URLSearchParams: win.URLSearchParams,
+    CustomEvent: win.CustomEvent,
+    console,
+    setTimeout,
+    clearTimeout
+  });
+  vm.runInContext(PRODUCT_CARD_UTILS_SRC, context, { filename: "product-card-utils.js" });
+  vm.runInContext(BUNDLE_CARD_UTILS_SRC, context, { filename: "bundle-card-utils.js" });
+  vm.runInContext(SHOP_BUNDLES_SRC, context, { filename: "shop-bundles.js" });
+  vm.runInContext(SHOP_TOOLS_SRC, context, { filename: "shop-tools.js" });
+
+  const attrEsc = (s) =>
+    String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  const tools = win.YL_SHOP_TOOLS({
+    attrEsc,
+    cssAttrEsc: (s) => String(s).replace(/["\\]/g, "\\$&"),
+    i18nTplAttr: () => "",
+    i18nTr: (_k, _v, fb) => fb,
+    onLang: () => {},
+    formatMoney: (n) => "$" + Number(n).toFixed(2),
+    pictureHTML: () => "",
+    onStockChange: (fn) => stockListeners.push(fn)
+  });
+  tools.initCustomBox();
+
+  return {
+    win,
+    doc,
+    catalog,
+    card: doc.getElementById("customBoxCard"),
+    triggerStockChange() {
+      stockListeners.forEach((fn) => fn());
+    },
+    close() {
+      win.close();
+    }
+  };
 }
+
+function pickFixtureIds(catalog) {
+  const plain = catalog.products.filter(
+    (p) =>
+      !p.comingSoon &&
+      p.inStock !== false &&
+      p.stock !== 0 &&
+      p.id !== "yallternative-gift-card" &&
+      !(p.variants && Array.isArray(p.variants.options) && p.variants.options.length)
+  );
+  const variantProd = catalog.products.find(
+    (p) =>
+      !p.comingSoon &&
+      p.inStock !== false &&
+      p.stock !== 0 &&
+      p.id !== "yallternative-gift-card" &&
+      p.variants &&
+      Array.isArray(p.variants.options) &&
+      p.variants.options.filter((o) => !o.soldOut).length >= 2
+  );
+  return { plain, variantProd };
+}
+
+test("Custom Box steppers support duplicate SKUs up to maxItems/stock and render one variant picker per unique SKU", () => {
+  const { plain, variantProd } = pickFixtureIds(FIXTURE_PRODUCTS);
+  assert.ok(plain.length >= 2 && variantProd, "fixture has plain and multi-variant products");
+  const p1 = plain[0];
+  const env = createCustomBoxEnv({
+    mutateCatalog(cat) {
+      const target = cat.products.find((p) => p.id === p1.id);
+      target.stock = 2;
+    }
+  });
+  try {
+    const inc1 = () => env.card.querySelector(`.custom-box-inc[data-product-id="${p1.id}"]`);
+    const incV = () =>
+      env.card.querySelector(`.custom-box-inc[data-product-id="${variantProd.id}"]`);
+
+    inc1().click();
+    inc1().click();
+    assert.strictEqual(
+      env.card.querySelector(`.custom-box-option[data-product-id="${p1.id}"] .custom-box-qty`)
+        .textContent,
+      "2",
+      "quantity increments to 2"
+    );
+    assert.strictEqual(inc1().disabled, true, "stock cap of 2 disables further increment");
+
+    incV().click();
+    incV().click();
+    assert.strictEqual(
+      env.card.querySelectorAll(`.custom-box-choice-group[data-product-id="${variantProd.id}"]`)
+        .length,
+      1,
+      "duplicate variant SKU renders exactly one variant picker"
+    );
+    const trackerText = env.card.querySelector(".custom-box-tracker").textContent;
+    assert.ok(trackerText.includes("\u00d72"), "tracker pill shows duplicate count");
+
+    const draft = JSON.parse(env.win.localStorage.getItem("yl_custom_box_draft"));
+    assert.deepStrictEqual(
+      draft.items.map((x) => [x.id, x.qty]),
+      [
+        [p1.id, 2],
+        [variantProd.id, 2]
+      ],
+      "draft persists grouped items with quantities"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+test("Custom Box restores valid draft with Clear box cue and ignores corrupted JSON safely", () => {
+  const { plain, variantProd } = pickFixtureIds(FIXTURE_PRODUCTS);
+  const openOpt = variantProd.variants.options.find((o) => !o.soldOut).label;
+
+  const badEnv = createCustomBoxEnv({ initialDraft: "{not valid json" });
+  try {
+    assert.strictEqual(badEnv.card.querySelector("#customBoxClear"), null);
+    assert.strictEqual(badEnv.card.querySelector("#customBoxAdd").disabled, true);
+  } finally {
+    badEnv.close();
+  }
+
+  const restoredEnv = createCustomBoxEnv({
+    initialDraft: {
+      items: [
+        { id: plain[0].id, variant: "", qty: 2 },
+        { id: variantProd.id, variant: openOpt, qty: 1 }
+      ]
+    }
+  });
+  try {
+    assert.ok(restoredEnv.card.querySelector(".custom-box-draft-cue"), "shows draft restored cue");
+    assert.strictEqual(
+      restoredEnv.card.querySelector("#customBoxAdd").disabled,
+      false,
+      "restored 3-item draft unlocks Add Box to Cart"
+    );
+    const checked = restoredEnv.card.querySelector(
+      `.custom-box-choice-radio[data-product-id="${variantProd.id}"]:checked`
+    );
+    assert.strictEqual(checked?.value, openOpt, "restores saved variant choice");
+
+    restoredEnv.card.querySelector("#customBoxClear").click();
+    assert.strictEqual(restoredEnv.win.localStorage.getItem("yl_custom_box_draft"), null);
+    assert.strictEqual(restoredEnv.card.querySelector(".custom-box-draft-cue"), null);
+    assert.strictEqual(restoredEnv.card.querySelector("#customBoxAdd").disabled, true);
+  } finally {
+    restoredEnv.close();
+  }
+});
+
+test("Custom Box prunes sold-out draft items and variants on stock change", () => {
+  const { plain, variantProd } = pickFixtureIds(FIXTURE_PRODUCTS);
+  const openOpt = variantProd.variants.options.find((o) => !o.soldOut).label;
+  const env = createCustomBoxEnv({
+    initialDraft: {
+      items: [
+        { id: plain[0].id, variant: "", qty: 2 },
+        { id: variantProd.id, variant: openOpt, qty: 1 }
+      ]
+    }
+  });
+  try {
+    env.catalog.products.find((p) => p.id === plain[0].id).inStock = false;
+    env.catalog.products
+      .find((p) => p.id === variantProd.id)
+      .variants.options.find((o) => o.label === openOpt).soldOut = true;
+    env.triggerStockChange();
+
+    const notice = env.card.querySelector('.custom-box-notice[role="alert"]');
+    assert.ok(notice, "shows unavailable notice on stock change");
+    assert.ok(notice.textContent.includes(plain[0].name), "mentions sold-out product");
+    const saved = JSON.parse(env.win.localStorage.getItem("yl_custom_box_draft"));
+    assert.strictEqual(saved.items.length, 1, "pruned sold-out product from persisted draft");
+    assert.strictEqual(saved.items[0].variant, "", "cleared sold-out variant from persisted draft");
+  } finally {
+    env.close();
+  }
+});
+
+test("Custom Box supports multi-item ?box= URLs, legacy single-id ?box=, and Share this box", async () => {
+  const { plain, variantProd } = pickFixtureIds(FIXTURE_PRODUCTS);
+  const openOpt = variantProd.variants.options.find((o) => !o.soldOut).label;
+  const multiQuery = `?box=${encodeURIComponent(plain[0].id)}::2,${encodeURIComponent(
+    variantProd.id
+  )}:${encodeURIComponent(openOpt)}:1`;
+
+  let copiedText = "";
+  const multiEnv = createCustomBoxEnv({
+    query: multiQuery,
+    initialDraft: { items: [{ id: plain[1].id, variant: "", qty: 3 }] },
+    clipboard: {
+      writeText: (t) => {
+        copiedText = t;
+        return Promise.resolve();
+      }
+    }
+  });
+  try {
+    assert.strictEqual(
+      multiEnv.card.querySelector(".custom-box-draft-cue"),
+      null,
+      "?box= takes priority over saved draft"
+    );
+    assert.strictEqual(
+      multiEnv.card.querySelector(
+        `.custom-box-option[data-product-id="${plain[0].id}"] .custom-box-qty`
+      ).textContent,
+      "2"
+    );
+    assert.strictEqual(
+      multiEnv.card.querySelector(
+        `.custom-box-option[data-product-id="${plain[1].id}"] .custom-box-qty`
+      ).textContent,
+      "0"
+    );
+    multiEnv.card.querySelector("#customBoxShare").click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(copiedText.includes("?box="), "copies ?box= share link to clipboard");
+    assert.ok(copiedText.includes("#custom-box-section"), "includes custom-box anchor");
+    const status = multiEnv.card.querySelector('.custom-box-share-status[role="status"]');
+    assert.strictEqual(status.hidden, false);
+    assert.ok(/copied/i.test(status.textContent), "announces copied status");
+  } finally {
+    multiEnv.close();
+  }
+
+  const fallbackEnv = createCustomBoxEnv({
+    query: `?box=${encodeURIComponent(plain[0].id)}`,
+    clipboard: null
+  });
+  try {
+    assert.strictEqual(
+      fallbackEnv.card.querySelector(
+        `.custom-box-option[data-product-id="${plain[0].id}"] .custom-box-qty`
+      ).textContent,
+      "1",
+      "legacy single-ID ?box= still preselects 1 unit"
+    );
+    fallbackEnv.card.querySelector("#customBoxShare").click();
+    const status = fallbackEnv.card.querySelector('.custom-box-share-status[role="status"]');
+    assert.strictEqual(status.hidden, false);
+    assert.ok(status.textContent.includes("?box="), "fallback displays share URL in status");
+  } finally {
+    fallbackEnv.close();
+  }
+});
+
+test("Custom Box edit mode preserves duplicate SKUs and clears draft on completion", () => {
+  const { plain } = pickFixtureIds(FIXTURE_PRODUCTS);
+  let replacedPayload = null;
+  const lineKey = "custom-box::test";
+  const env = createCustomBoxEnv({
+    hash: "#custom-box-section",
+    editKey: lineKey,
+    initialDraft: { items: [{ id: plain[1].id, variant: "", qty: 3 }] },
+    cart: {
+      items: () => [
+        {
+          id: "custom-box",
+          boxProductIds: [plain[0].id, plain[0].id, plain[1].id],
+          bundleVariants: {}
+        }
+      ],
+      lineKey: () => lineKey,
+      replaceCustomBox: (_k, payload) => {
+        replacedPayload = payload;
+        return true;
+      }
+    }
+  });
+  try {
+    assert.strictEqual(
+      env.card.querySelector(`.custom-box-option[data-product-id="${plain[0].id}"] .custom-box-qty`)
+        .textContent,
+      "2",
+      "edit mode restores duplicate SKU count"
+    );
+    assert.strictEqual(env.card.querySelector("#customBoxShare"), null);
+    assert.ok(env.card.querySelector("#customBoxCancel"));
+    env.card.querySelector("#customBoxAdd").click();
+    assert.deepStrictEqual(Array.from(replacedPayload.productIds), [
+      plain[0].id,
+      plain[0].id,
+      plain[1].id
+    ]);
+    assert.strictEqual(
+      env.win.localStorage.getItem("yl_custom_box_draft"),
+      null,
+      "completing edit clears saved draft"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+Promise.all(pendingAsync).then(() => {
+  console.log(`\nshop-bundles.test.js: ${passed} passed, ${failed} failed.`);
+  if (failed > 0) {
+    process.exit(1);
+  }
+});

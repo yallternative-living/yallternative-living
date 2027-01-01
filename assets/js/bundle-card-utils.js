@@ -226,6 +226,53 @@
     });
   }
 
+  function renderBoxOption(p, state, helpers) {
+    var { attrEsc, formatMoney, pic, price, imgUrl, incAttr } = helpers;
+    var { qty, canInc } = state;
+    var id = attrEsc(p.id),
+      name = attrEsc(p.name),
+      cat = p.category ? p.category.toUpperCase() : "";
+    return (
+      '<li><div class="custom-box-option' +
+      (qty ? " is-chosen" : !canInc ? " is-disabled" : "") +
+      '" data-product-id="' +
+      id +
+      '"><div class="custom-box-option-img-wrap">' +
+      (imgUrl
+        ? pic(p, 48, imgUrl)
+        : '<div class="custom-box-option-img-placeholder" aria-hidden="true"></div>') +
+      '</div><div class="custom-box-option-body"><span class="custom-box-option-name">' +
+      name +
+      "</span>" +
+      (cat ? '<span class="custom-box-option-cat">' + attrEsc(cat) + "</span>" : "") +
+      '</div><div class="custom-box-option-meta"><span class="custom-box-option-price" data-product-id="' +
+      id +
+      '">' +
+      formatMoney(price) +
+      '</span><div class="custom-box-stepper" role="group" aria-label="Quantity for ' +
+      name +
+      '"><button type="button" class="custom-box-step-btn custom-box-dec" data-action="dec" data-product-id="' +
+      id +
+      '" aria-label="Decrease ' +
+      name +
+      '"' +
+      (qty ? "" : " disabled") +
+      '>\u2212</button><span class="custom-box-qty" data-product-id="' +
+      id +
+      '">' +
+      qty +
+      '</span><button type="button" class="custom-box-step-btn custom-box-inc" data-action="inc" data-product-id="' +
+      id +
+      '"' +
+      incAttr +
+      ' aria-label="Include ' +
+      name +
+      '"' +
+      (canInc ? "" : " disabled") +
+      ">+</button></div></div></div></li>"
+    );
+  }
+
   var bundleApi = {
     isProductBuyable: isProductBuyable,
     isBundleAvailable: isBundleAvailable,
@@ -233,7 +280,8 @@
     refreshBundleCardPrice: refreshBundleCardPrice,
     syncBundleCardOptions: syncBundleCardOptions,
     formatBundleMissingError: formatBundleMissingError,
-    bindBundleCardInteractions: bindBundleCardInteractions
+    bindBundleCardInteractions: bindBundleCardInteractions,
+    renderBoxOption: renderBoxOption
   };
 
   if (root) {

@@ -3107,8 +3107,8 @@ delete global.window.YL_PRODUCTS;
     "cartSignature changes when custom box bundleVariants changes"
   );
 
-  // 10. replaceCustomBoxInList deduplicates productIds and rejects negative stock
-  const repDedup = cart.replaceCustomBoxInList(
+  // 10. replaceCustomBoxInList preserves duplicate productIds up to maxItems and rejects negative stock
+  const repDup = cart.replaceCustomBoxInList(
     boxStart,
     cart.lineKey(boxStart[0]),
     {
@@ -3117,12 +3117,29 @@ delete global.window.YL_PRODUCTS;
     },
     compCatalog
   );
-  eq(repDedup.changed, true, "replaceCustomBoxInList deduplicates duplicate productIds");
+  eq(repDup.changed, true, "replaceCustomBoxInList preserves duplicate productIds up to maxItems");
   eq(
-    repDedup.item.boxProductIds,
-    ["frankincense-salve", "hand-scrub", "shea-butter"],
-    "deduplicated boxProductIds preserves order without duplicates"
+    repDup.item.boxProductIds,
+    ["frankincense-salve", "frankincense-salve", "hand-scrub", "shea-butter"],
+    "duplicate boxProductIds preserves order and repeated SKUs"
   );
+  const repOverMax = cart.replaceCustomBoxInList(
+    boxStart,
+    cart.lineKey(boxStart[0]),
+    {
+      productIds: [
+        "frankincense-salve",
+        "frankincense-salve",
+        "frankincense-salve",
+        "hand-scrub",
+        "hand-scrub",
+        "shea-butter"
+      ],
+      choices: { "shea-butter": "4 oz" }
+    },
+    compCatalog
+  );
+  eq(repOverMax.changed, false, "replaceCustomBoxInList rejects boxes exceeding maxItems");
 
   const negStockCatalog = structuredClone(compCatalog);
   negStockCatalog.products.find((p) => p.id === "hand-scrub").stock = -1;
