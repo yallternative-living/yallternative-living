@@ -11,7 +11,7 @@
 
   var TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
   var TURNSTILE_FORM_SELECTOR =
-    ".contact-form, .review-form, #restock-alert-modal, #restockAlertForm, #eventsMarketAlertForm, #ordersRequestForm, .yl-cart-loyalty-vault";
+    ".contact-form, .review-form, #restock-alert-modal, #restockAlertForm, #eventsMarketAlertForm, #ordersRequestForm, .yl-cart-loyalty-vault, #quizEmailForm, #pdpQaForm";
   var TURNSTILE_RETRY_GRACE_MS = 2500;
   /* Set by an active Turnstile loader: mounts the widget into a form. */
   var mountTurnstileInto = null;
@@ -34,6 +34,8 @@
     var id = String(targetForm.id || "");
     var cls = typeof targetForm.className === "string" ? targetForm.className : "";
     if (id === "ordersRequestForm") return "order_link";
+    if (id === "quizEmailForm") return "quiz_routine";
+    if (id === "pdpQaForm") return "product_question";
     if (id === "eventsMarketAlertForm" || cls.indexOf("events-market-alert-form") !== -1) {
       return "market_alert";
     }

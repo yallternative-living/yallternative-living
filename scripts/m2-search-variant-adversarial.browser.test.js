@@ -13,27 +13,46 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
-
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
+const {
+  enableLocalOnlyRequestInterception,
+  waitForAnimationFrames,
+  waitForCondition,
+  waitForFontsReady
+} = require("./lib/browser-readiness.js");
 
 /* Search results render after a 150ms debounce plus a synchronous render.
-   A fixed 220ms sleep left ~50ms for that render, which a loaded CI runner
-   does not always have (2026-09-09: one query out of forty missed it and the
-   suite went red on a timing margin, not a defect). Wait out the debounce,
-   then wait for the result card the query is expected to produce, for up to
-   2.5s; the assertion that follows still reports a card that never comes. */
-async function settleSearch(page, expectId) {
-  await sleep(180);
+   Stamp any existing result nodes as stale before dispatching `input`, then
+   wait for freshly rendered nodes so consecutive queries never resolve on
+   stale DOM while the new query's debounce is still pending. */
+async function searchAndSettle(page, query, expectId, openIfNeeded = false) {
+  await page.evaluate(
+    (q, shouldOpen) => {
+      if (shouldOpen) {
+        const modal = document.getElementById("global-search-modal");
+        const trigger = document.getElementById("globalSearchTrigger");
+        if (trigger && (!modal || !modal.open)) trigger.click();
+      }
+      document.querySelectorAll(".search-item-action").forEach((el) => {
+        el.setAttribute("data-yl-stale", "1");
+      });
+      const input = document.getElementById("globalSearchInput");
+      if (input) {
+        input.value = q;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    },
+    query,
+    openIfNeeded
+  );
   const selector = expectId
-    ? `.search-item-action[data-product-id="${expectId}"]`
-    : ".search-item-action";
+    ? `.search-item-action[data-product-id="${expectId}"]:not([data-yl-stale="1"])`
+    : '.search-item-action:not([data-yl-stale="1"])';
   try {
-    await page.waitForSelector(selector, { timeout: 2500 });
+    await page.waitForSelector(selector, { timeout: 3000 });
   } catch {
     /* reported by the caller's own assertion */
   }
+  await waitForAnimationFrames(page, 2);
 }
 
 let passedChecks = 0;
@@ -90,6 +109,7 @@ function recordFail(msg) {
     });
 
     const page = await browser.newPage();
+    await enableLocalOnlyRequestInterception(page);
 
     // Catch page crashes and unhandled exceptions
     const pageErrors = [];
@@ -125,17 +145,7 @@ function recordFail(msg) {
       });
 
       // Open search modal and search for product
-      await page.evaluate((query) => {
-        const trigger = document.getElementById("globalSearchTrigger");
-        if (trigger) trigger.click();
-        const input = document.getElementById("globalSearchInput");
-        if (input) {
-          input.value = query;
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-        }
-      }, prod.name);
-
-      await settleSearch(page, prod.id);
+      await searchAndSettle(page, prod.name, prod.id, true);
 
       // Verify product card and variant trigger
       const itemActionSelector = `.search-item-action[data-product-id="${prod.id}"]`;
@@ -199,7 +209,12 @@ function recordFail(msg) {
       const triggerSelector = `${itemActionSelector} .search-variant-trigger`;
       await page.waitForSelector(triggerSelector, { visible: true, timeout: 10000 });
       await page.click(triggerSelector);
-      await sleep(100);
+      await waitForCondition(
+        page,
+        (sel) => Boolean(document.querySelector(sel)?.classList.contains("is-expanded")),
+        { arg: itemActionSelector, timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 2);
 
       /* Re-read through selectors for the same reason: a handle that survived
          the click can still be detached by the next re-render. */
@@ -290,7 +305,19 @@ function recordFail(msg) {
         );
 
         expectedCartQty++;
-        await sleep(60);
+        await waitForCondition(
+          page,
+          ({ pickerId, label }) => {
+            const picker = document.getElementById(pickerId);
+            if (!picker) return false;
+            const target = Array.from(picker.querySelectorAll(".search-variant-chip")).find(
+              (c) => c.getAttribute("data-variant-label") === label
+            );
+            return Boolean(target && target.getAttribute("aria-checked") === "true");
+          },
+          { arg: { pickerId: expectedPickerId, label: targetChip.variantLabel }, timeout: 2000 }
+        ).catch(() => {});
+        await waitForAnimationFrames(page, 2);
 
         // Check aria-checked exclusively on the selected chip
         const checkedState = await page.evaluate(
@@ -349,7 +376,7 @@ function recordFail(msg) {
       if (availableChips.length >= 2) {
         // Press ArrowRight to move focus
         await page.keyboard.press("ArrowRight");
-        await sleep(50);
+        await waitForAnimationFrames(page, 2);
 
         const focusedChipLabel1 = await page.evaluate((pickerId) => {
           const active = document.activeElement;
@@ -360,7 +387,7 @@ function recordFail(msg) {
 
         // Press Space or Enter to activate focused chip
         await page.keyboard.press("Space");
-        await sleep(60);
+        await waitForAnimationFrames(page, 2);
 
         const cartCountAfterSpace = await page.evaluate(() => {
           const items = (function () {
@@ -382,7 +409,15 @@ function recordFail(msg) {
 
         // Press Escape to collapse picker and restore focus to trigger
         await page.keyboard.press("Escape");
-        await sleep(80);
+        await waitForCondition(
+          page,
+          (pickerId) => {
+            const picker = document.getElementById(pickerId);
+            return Boolean(picker && picker.hidden);
+          },
+          { arg: expectedPickerId, timeout: 2000 }
+        ).catch(() => {});
+        await waitForAnimationFrames(page, 2);
 
         const escapeState = await page.evaluate(
           (pickerId, actionSel) => {
@@ -415,14 +450,7 @@ function recordFail(msg) {
 
     // Test Mutual Exclusion: Opening Picker A then Picker B closes Picker A
     console.log("\nTesting Mutual Exclusion between multiple variant pickers...");
-    await page.evaluate(() => {
-      const input = document.getElementById("globalSearchInput");
-      if (input) {
-        input.value = "soak"; // brings up lavender-soak and backroad-soak, both have variants
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-    });
-    await settleSearch(page, "backroad-soak");
+    await searchAndSettle(page, "soak", "backroad-soak");
 
     const mutualExclusionResult = await page.evaluate(async () => {
       const triggers = Array.from(document.querySelectorAll(".search-variant-trigger"));
@@ -431,14 +459,14 @@ function recordFail(msg) {
 
       // Click trigger 0
       triggers[0].click();
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const action0Open = triggers[0]
         .closest(".search-item-action")
         .classList.contains("is-expanded");
 
       // Click trigger 1
       triggers[1].click();
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       const action0Closed = !triggers[0]
         .closest(".search-item-action")
         .classList.contains("is-expanded");
@@ -481,12 +509,7 @@ function recordFail(msg) {
     });
 
     // Search tank-top
-    await page.evaluate(() => {
-      const input = document.getElementById("globalSearchInput");
-      input.value = "tank top";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await settleSearch(page, "tank-top");
+    await searchAndSettle(page, "tank top", "tank-top");
 
     // Expand tank-top variant picker
     await page.evaluate(() => {
@@ -495,7 +518,15 @@ function recordFail(msg) {
       );
       if (trigger) trigger.click();
     });
-    await sleep(100);
+    await waitForCondition(
+      page,
+      () => {
+        const picker = document.getElementById("search-variant-picker-tank-top");
+        return Boolean(picker && !picker.hidden);
+      },
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     // Verify 'S' chip properties
     const soldOutChipProps = await page.evaluate(() => {
@@ -540,7 +571,7 @@ function recordFail(msg) {
         sChip.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       }
     });
-    await sleep(100);
+    await waitForAnimationFrames(page, 2);
 
     let cartAfterClick = await page.evaluate(() =>
       (function () {
@@ -571,7 +602,7 @@ function recordFail(msg) {
         );
       }
     });
-    await sleep(100);
+    await waitForAnimationFrames(page, 2);
 
     let cartAfterKey = await page.evaluate(() =>
       (function () {
@@ -599,7 +630,7 @@ function recordFail(msg) {
         }
       }
     });
-    await sleep(100);
+    await waitForAnimationFrames(page, 2);
 
     let cartAfterProgClick = await page.evaluate(() =>
       (function () {
@@ -623,7 +654,16 @@ function recordFail(msg) {
       );
       if (lChip) lChip.click();
     });
-    await sleep(100);
+    await waitForCondition(
+      page,
+      () => {
+        const p = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
+        const items = Array.isArray(p) ? p : Array.isArray(p.items) ? p.items : [];
+        return items.length > 0;
+      },
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     let cartAfterL = await page.evaluate(() =>
       (function () {
@@ -657,12 +697,7 @@ function recordFail(msg) {
     // shoppers enter the recipient's email via #giftCardModal instead of skipping it).
     for (const prod of multiVariantProducts) {
       // Search product
-      await page.evaluate((query) => {
-        const input = document.getElementById("globalSearchInput");
-        input.value = query;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }, prod.name);
-      await settleSearch(page, prod.id);
+      await searchAndSettle(page, prod.name, prod.id);
 
       if (prod.id === "yallternative-gift-card") {
         const gcLink = await page.evaluate(() => {
@@ -691,7 +726,15 @@ function recordFail(msg) {
         );
         if (trigger) trigger.click();
       }, prod.id);
-      await sleep(80);
+      await waitForCondition(
+        page,
+        (id) => {
+          const picker = document.getElementById(`search-variant-picker-${id}`);
+          return Boolean(picker && !picker.hidden);
+        },
+        { arg: prod.id, timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 2);
 
       const chipsAnalysis = await page.evaluate(
         (id, basePrice) => {
@@ -801,12 +844,7 @@ function recordFail(msg) {
     ];
 
     for (const item of basketItemsToAdd) {
-      await page.evaluate((q) => {
-        const input = document.getElementById("globalSearchInput");
-        input.value = q;
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      }, item.query);
-      await settleSearch(page, item.id);
+      await searchAndSettle(page, item.query, item.id);
 
       await page.evaluate(
         (id, label) => {
@@ -825,7 +863,7 @@ function recordFail(msg) {
         item.id,
         item.label
       );
-      await sleep(100);
+      await waitForAnimationFrames(page, 2);
     }
 
     const basketSummary = await page.evaluate(() => {
@@ -878,17 +916,10 @@ function recordFail(msg) {
     for (const vp of viewports) {
       console.log(`\nTesting Viewport ${vp.name}...`);
       await page.setViewport({ width: vp.width, height: vp.height });
-      await sleep(150);
+      await waitForFontsReady(page);
 
       // Open search modal with multi-variant results query
-      await page.evaluate(() => {
-        const trigger = document.getElementById("globalSearchTrigger");
-        if (trigger) trigger.click();
-        const input = document.getElementById("globalSearchInput");
-        input.value = "soak";
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await settleSearch(page, "backroad-soak");
+      await searchAndSettle(page, "soak", "backroad-soak", true);
 
       // Check overflow on modal & results list before expanding pickers
       const initialOverflow = await page.evaluate(() => {
@@ -935,7 +966,9 @@ function recordFail(msg) {
         const trigger = document.querySelector(".search-variant-trigger");
         if (trigger) trigger.click();
 
-        await new Promise((r) => setTimeout(r, 150));
+        await new Promise((r) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))
+        );
 
         if (observer) observer.disconnect();
 
@@ -990,12 +1023,7 @@ function recordFail(msg) {
       }
 
       // Test Unisex T-Shirt (multi-chip sizes) and Keychains (long text chips) flex-wrapping
-      await page.evaluate(() => {
-        const input = document.getElementById("globalSearchInput");
-        input.value = "Unisex T-Shirt";
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await settleSearch(page, "unisex-tshirt");
+      await searchAndSettle(page, "Unisex T-Shirt", "unisex-tshirt");
 
       const tshirtChipsWrap = await page.evaluate(() => {
         const trigger = document.querySelector(
@@ -1026,12 +1054,7 @@ function recordFail(msg) {
       }
 
       // Test Long Label Keychains
-      await page.evaluate(() => {
-        const input = document.getElementById("globalSearchInput");
-        input.value = "Protection Potion Keychain";
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await settleSearch(page, "protection-keychain");
+      await searchAndSettle(page, "Protection Potion Keychain", "protection-keychain");
 
       const keychainChipsWrap = await page.evaluate(() => {
         const trigger = document.querySelector(

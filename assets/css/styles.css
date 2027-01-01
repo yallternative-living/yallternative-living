@@ -658,6 +658,7 @@ section {
   }
   &.btn-block {
     width: 100%;
+    text-align: center;
   }
 }
 
@@ -2149,7 +2150,7 @@ section {
     border-top: 1px solid var(--hide);
   }
 
-  & summary {
+  & > summary {
     cursor: pointer;
     color: var(--paper-dim);
     font-weight: 600;
@@ -2178,10 +2179,10 @@ section {
     }
   }
 
-  &[open] summary {
+  &[open] > summary {
     padding-bottom: 4px;
   }
-  &[open] summary::after {
+  &[open] > summary::after {
     transform: rotate(45deg);
   }
   & ul {
@@ -2190,6 +2191,81 @@ section {
   }
   & li {
     margin-bottom: 2px;
+  }
+}
+
+/* Shared inline allergen badges & glossary disclosures (PDP + shop cards) */
+.ing-item {
+  margin-bottom: 6px;
+}
+.ing-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+.ing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.02em;
+  border: 1px solid color-mix(in srgb, var(--whiskey) 65%, transparent);
+  background: color-mix(in srgb, var(--whiskey) 14%, var(--ink-2));
+  color: var(--paper);
+}
+[data-theme="light"] .ing-badge {
+  background: color-mix(in srgb, var(--whiskey) 16%, #fff);
+  color: #3a2308;
+  border-color: color-mix(in srgb, var(--whiskey) 70%, #3a2308);
+}
+.ing-glossary {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 0.78rem;
+}
+.ing-glossary[open] {
+  display: block;
+  margin: 2px 0 4px 0;
+}
+.ing-glossary-toggle {
+  cursor: pointer;
+  color: var(--whiskey);
+  font-size: var(--font-size-micro);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  list-style: none;
+  display: inline;
+}
+.ing-glossary-toggle::-webkit-details-marker {
+  display: none;
+}
+.ing-glossary-toggle:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.ing-glossary-note {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--paper-dim);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .ing-glossary-toggle {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+    padding: 0 2px;
+  }
+}
+@media (forced-colors: active) {
+  .ing-badge {
+    border: 1px solid CanvasText;
   }
 }
 
@@ -3240,6 +3316,64 @@ section {
     &.active {
       border-style: solid;
     }
+  }
+}
+
+/* Events page filter bar & always-visible market alert panel */
+.events-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.events-filter-bar[hidden] {
+  display: none;
+}
+.events-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.events-filter-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--paper-dim);
+  margin-right: 4px;
+}
+.events-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.events-filter-status {
+  margin: 0;
+  font-size: 0.85rem;
+}
+.events-filter-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 24px 16px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+}
+.events-filter-empty p {
+  margin: 0 0 12px;
+}
+.events-market-alert-panel {
+  margin-top: 28px;
+  padding: 20px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .events-filter-bar .filter-pill {
+    min-height: var(--touch-target-min, 44px);
+    padding: 8px 14px;
   }
 }
 
@@ -4377,10 +4511,6 @@ dialog.gift-modal::backdrop {
     display: inline-flex;
     align-items: center;
   }
-}
-.btn-block {
-  width: 100%;
-  text-align: center;
 }
 
 /* Scoped and utility layout overrides for centralization */

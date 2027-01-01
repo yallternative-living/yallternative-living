@@ -31,8 +31,10 @@ export const SCHEMA_STATEMENTS = [
   // --- schema version 2: the retention layer --------------------------------
   `CREATE TABLE IF NOT EXISTS order_signals (order_id TEXT PRIMARY KEY, email TEXT NOT NULL, email_hash TEXT NOT NULL, product_ids TEXT, categories TEXT, placed_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS order_signals_email ON order_signals (email, placed_at)`,
+  `CREATE INDEX IF NOT EXISTS order_signals_email_hash_placed ON order_signals (email_hash, placed_at DESC)`,
   `CREATE TABLE IF NOT EXISTS email_queue (id TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, payload TEXT, send_after INTEGER NOT NULL, status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, sent_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS email_queue_due ON email_queue (status, send_after)`,
+  `CREATE INDEX IF NOT EXISTS email_queue_kind_email_created ON email_queue (kind, email, created_at)`,
   `CREATE TABLE IF NOT EXISTS email_suppression (email TEXT PRIMARY KEY, reason TEXT, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS email_contacts (unsub_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS birthday_club (email TEXT PRIMARY KEY, month_day TEXT NOT NULL CHECK (length(month_day) = 5), consent_at INTEGER NOT NULL, source TEXT)`,
@@ -121,7 +123,14 @@ export const SCHEMA_STATEMENTS = [
   // v27: per-seat workshop attendee roster and allergy notes (workers/state/workshop-attendees.js)
   `CREATE TABLE IF NOT EXISTS workshop_attendees (session_id TEXT NOT NULL, workshop_id TEXT NOT NULL, seat_index INTEGER NOT NULL CHECK (seat_index >= 0), use_buyer INTEGER NOT NULL DEFAULT 0 CHECK (use_buyer IN (0, 1)), attendee_name TEXT NOT NULL DEFAULT '', attendee_email TEXT NOT NULL DEFAULT '', allergy_notes TEXT NOT NULL DEFAULT '', workshop_date TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK (status IN ('pending','confirmed','released','cancelled')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, workshop_id, seat_index))`,
   `CREATE INDEX IF NOT EXISTS workshop_attendees_status ON workshop_attendees (status, updated_at)`,
-  `CREATE INDEX IF NOT EXISTS workshop_attendees_purge ON workshop_attendees (workshop_date, status)`
+  `CREATE INDEX IF NOT EXISTS workshop_attendees_purge ON workshop_attendees (workshop_date, status)`,
+  // v30: moderated product Q&A and Stripe Subscribe-and-Save records
+  `CREATE TABLE IF NOT EXISTS product_questions (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, asker_name TEXT NOT NULL, asker_email TEXT NOT NULL DEFAULT '', question TEXT NOT NULL, answer TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK (status IN ('pending','published','rejected')), answered_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS product_questions_pub ON product_questions (product_id, status, created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS product_questions_status ON product_questions (status, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS subscriptions (subscription_id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, email_hash TEXT NOT NULL, status TEXT NOT NULL, product_id TEXT NOT NULL DEFAULT '', product_name TEXT NOT NULL DEFAULT '', variant_label TEXT NOT NULL DEFAULT '', quantity INTEGER NOT NULL DEFAULT 1, interval_key TEXT NOT NULL DEFAULT 'every-30-days', unit_amount_cents INTEGER NOT NULL DEFAULT 0, current_period_end INTEGER, cancel_at_period_end INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS subscriptions_email ON subscriptions (email_hash, updated_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS subscriptions_customer ON subscriptions (customer_id)`
 ];
 
 /**
