@@ -814,13 +814,13 @@ body.shop-sheet-open {
 
 .custom-box-option {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.85rem;
+  gap: 0.75rem 0.85rem;
   padding: 0.85rem 1rem;
   background: var(--ink-3);
   border: 1px solid var(--control-border);
   border-radius: var(--radius-md);
-  cursor: pointer;
   transition:
     transform 0.2s cubic-bezier(0.16, 1, 0.3, 1),
     border-color 0.2s ease,
@@ -866,31 +866,23 @@ body.shop-sheet-open {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.custom-box-option-img-wrap > *,
 .custom-box-option-img-wrap img {
   width: 100%;
   height: 100%;
+  display: block;
   object-fit: cover;
-  display: block;
-}
-
-.custom-box-option-img-wrap picture {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 .custom-box-option-img-placeholder {
-  width: 100%;
-  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--whiskey);
-  font-size: 1.1rem;
 }
 
 .custom-box-option-body {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -916,12 +908,11 @@ body.shop-sheet-open {
 }
 
 .custom-box-option-meta {
-  flex-shrink: 0;
+  width: 100%;
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 0.35rem;
-  margin-left: auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
 }
 
 .custom-box-option-price {
@@ -931,53 +922,82 @@ body.shop-sheet-open {
   font-variant-numeric: tabular-nums;
 }
 
-.custom-box-checkbox-wrap {
-  position: relative;
-  width: 22px;
-  height: 22px;
+.custom-box-draft-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--control-border);
+  background: var(--ink-2);
+  font-size: var(--font-size-micro);
+  color: var(--paper-dim);
+}
 
-  & input[type="checkbox"] {
-    position: absolute;
-    opacity: 0;
-    width: 100%;
-    height: 100%;
-    cursor: inherit;
-    margin: 0;
-    z-index: 2;
+.custom-box-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  border: 0;
+  border-radius: 3px;
+  background: 0;
+  padding: 0 0.2rem;
+  font: inherit;
+  color: var(--whiskey);
+  text-decoration: underline;
+  cursor: pointer;
+  &:focus-visible {
+    box-shadow: var(--focus-ring-shadow);
   }
 }
 
-.custom-box-check-badge {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  border: 2px solid var(--control-border);
-  background: var(--ink-1);
-  display: flex;
+@media (pointer: coarse) {
+  .custom-box-clear-btn {
+    min-height: 44px;
+    padding: 0 0.4rem;
+  }
+}
+
+.custom-box-stepper {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  color: transparent;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  z-index: 1;
-
-  .custom-box-option:hover & {
-    border-color: var(--whiskey);
-  }
-
-  .custom-box-checkbox-wrap input:focus-visible + & {
-    box-shadow: var(--focus-ring-shadow);
-    border-color: var(--whiskey);
-  }
-
+  border-radius: 999px;
+  border: 1px solid var(--control-border);
+  background: var(--ink-1);
   .custom-box-option.is-chosen & {
-    background: var(--whiskey);
     border-color: var(--whiskey);
-    color: var(--ink-1);
-    box-shadow: 0 2px 8px oklch(from var(--whiskey) l c h / 0.4);
   }
+}
+
+.custom-box-step-btn {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: 0;
+  padding: 0;
+  color: var(--paper);
+  font-weight: 700;
+  border-radius: 999px;
+  cursor: pointer;
+  &:hover:not(:disabled) {
+    color: var(--whiskey);
+  }
+  &:focus-visible {
+    box-shadow: var(--focus-ring-shadow);
+  }
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+}
+
+.custom-box-qty {
+  min-width: 1.4rem;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 /* The scent/blend/size picked for each chosen product that has one (2026-12
@@ -1010,7 +1030,7 @@ body.shop-sheet-open {
 }
 
 .custom-box-summary-block {
-  flex: 1 1 auto;
+  flex: 1;
 }
 
 .custom-box-summary {
@@ -1069,7 +1089,15 @@ body.shop-sheet-open {
   gap: 0.65rem;
 }
 
-.custom-box-cancel-btn {
+.custom-box-share-status {
+  margin: 0.35rem 0 0;
+  font-size: var(--font-size-micro);
+  color: var(--paper-dim);
+  overflow-wrap: anywhere;
+}
+
+.custom-box-cancel-btn,
+.custom-box-share-btn {
   min-height: 44px;
   padding: 0.65rem 1.1rem;
 }
@@ -1149,19 +1177,17 @@ body.shop-sheet-open {
   }
   .custom-box-option {
     min-height: 44px;
-    scroll-margin-top: var(--sticky-top-offset);
-    scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
   }
+  .custom-box-option,
   .custom-box-choices,
   .custom-box-choice-group,
   .custom-box-choice-error {
     scroll-margin-top: var(--sticky-top-offset);
-    scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
   }
-  /* scroll-margin-bottom does not inherit; apply it directly to focusable
-     descendants so keyboard Tab scrolling clears sticky .custom-box-foot
-     (WCAG 2.2 SC 2.4.11, Technique C43). Root html scroll-padding-bottom
-     handles .yl-compare-bar stacking without double-counting. */
+  .custom-box-option,
+  .custom-box-choices,
+  .custom-box-choice-group,
+  .custom-box-choice-error,
   .custom-box-option :is(input, button, select, textarea, a),
   .custom-box-choice-group :is(input, button, select, textarea, a) {
     scroll-margin-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
@@ -1214,11 +1240,11 @@ body.shop-sheet-open {
     width: 100%;
     gap: 0.5rem;
   }
-  .custom-box-cancel-btn {
+  .custom-box-cancel-btn,
+  .custom-box-share-btn {
     flex: 0 0 auto;
-    min-height: 44px;
-    padding: 0.55rem 0.85rem;
-    font-size: 0.85rem;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.82rem;
     white-space: nowrap;
   }
   .custom-box-btn {
@@ -1321,7 +1347,8 @@ body.shop-sheet-open {
   .custom-box-foot-actions {
     gap: 0.35rem;
   }
-  .custom-box-cancel-btn {
+  .custom-box-cancel-btn,
+  .custom-box-share-btn {
     padding: 0.45rem 0.55rem;
     font-size: 0.78rem;
     letter-spacing: 0.01em;
@@ -1509,12 +1536,11 @@ body.shop-sheet-open {
     box-shadow: none;
   }
 
-  .custom-box-option:has(input:checked),
-  .custom-box-option.is-selected {
+  .custom-box-option.is-chosen {
     border: 2px solid Highlight;
   }
 
-  .custom-box-option:has(input:focus-visible),
+  .custom-box-option:has(:focus-visible),
   dialog.shop-filter-sheet :focus-visible {
     outline: 2px solid Highlight !important;
     outline-offset: 2px !important;

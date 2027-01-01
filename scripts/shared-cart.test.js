@@ -315,13 +315,26 @@ test("parses valid custom-box and rejects duplicate, under-min, over-max, or ine
     Math.round(expectedSum * (1 - (catalog.shop.customBox.discountPercent || 0) / 100) * 100) / 100;
   assert.strictEqual(validBox[0].price, expectedDiscounted);
 
-  /* Duplicate IDs rejected */
+  /* Duplicate IDs accepted up to maxItems with accurate discount math */
   const dupBox = cartEngine.parseSharedCartParam(
     `custom-box:1:~${p1.id}=|${p1.id}=|${p2.id}=`,
     catalog
   );
-  assert.strictEqual(dupBox.length, 0);
-  assert.strictEqual(dupBox.lost, 1);
+  assert.strictEqual(dupBox.length, 1, "duplicate SKU custom box parses");
+  assert.deepStrictEqual(dupBox[0].boxProductIds, [p1.id, p1.id, p2.id]);
+  const expectedDupSum = p1.price + p1.price + p2.price;
+  const expectedDupDisc =
+    Math.round(expectedDupSum * (1 - (catalog.shop.customBox.discountPercent || 0) / 100) * 100) /
+    100;
+  assert.strictEqual(dupBox[0].price, expectedDupDisc);
+
+  /* Over maxItems (6 > 5) rejected */
+  const overMaxBox = cartEngine.parseSharedCartParam(
+    `custom-box:1:~${p1.id}=|${p1.id}=|${p1.id}=|${p2.id}=|${p2.id}=|${p3.id}=`,
+    catalog
+  );
+  assert.strictEqual(overMaxBox.length, 0);
+  assert.strictEqual(overMaxBox.lost, 1);
 
   /* Under minimum items (2 < 3) rejected */
   const smallBox = cartEngine.parseSharedCartParam(`custom-box:1:~${p1.id}=|${p2.id}=`, catalog);

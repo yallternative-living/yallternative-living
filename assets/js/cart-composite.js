@@ -124,15 +124,7 @@
       orig = idx !== -1 ? list[idx] : null;
     if (!orig || orig.id !== "custom-box" || !isArr(nextBox?.productIds))
       return compRes(list, orig, oldKey);
-    var seen = new Set(),
-      productIds = [];
-    for (var rawId of nextBox.productIds) {
-      var sid = String(rawId || "");
-      if (sid && !seen.has(sid)) {
-        seen.add(sid);
-        productIds.push(sid);
-      }
-    }
+    var productIds = nextBox.productIds.map((rawId) => String(rawId || "")).filter(Boolean);
     if (!productIds.length) return compRes(list, orig, oldKey);
     var cat = catalog || deps.getCatalog?.() || {},
       cfg = cat.shop?.customBox;

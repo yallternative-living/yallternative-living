@@ -80,7 +80,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/restock-modal.css": 0.5,
   "assets/css/reviews.css": 2.8,
   "assets/css/safety.css": 3,
-  "assets/css/shop.css": 6.8,
+  "assets/css/shop.css": 6.9,
   "assets/css/thank-you.css": 2.8,
   "assets/css/ugc.css": 1.3,
   "assets/css/welcome-modal.css": 1.2,
