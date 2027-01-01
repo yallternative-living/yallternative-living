@@ -266,9 +266,7 @@ function loadArrayFilenamesFromScript(scriptFile, constName) {
   return files;
 }
 
-const FIXED_INTEGRATION_SUITE_FILES = new Set(
-  loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES")
-);
+const FIXED_INTEGRATION_SUITE_FILES = new Set(loadFixedIntegrationSuiteFilenames());
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -811,12 +809,18 @@ function loadFixedGateFilenames() {
 }
 
 /**
- * Parse FIXED_SUITES entries from scripts/run-integration-tests.js so fixed
- * browser integration gates receive the same live-route policy coverage as
+ * Parse FIXED_SUITES entries from scripts/run-integration-tests.js and
+ * scripts/run-cross-browser-tests.js so all fixed browser integration and
+ * cross-browser gates receive the same live-route policy coverage as
  * `*.browser.test.js` suites.
  */
 function loadFixedIntegrationSuiteFilenames() {
-  return loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES");
+  return Array.from(
+    new Set([
+      ...loadArrayFilenamesFromScript("run-integration-tests.js", "FIXED_SUITES"),
+      ...loadArrayFilenamesFromScript("run-cross-browser-tests.js", "FIXED_SUITES")
+    ])
+  );
 }
 
 /**
@@ -1644,17 +1648,27 @@ if (require.main === module) {
       const server = await startStaticServer({ root: ROOT });
       await page.goto(base + "/products/bug-spray.html");
     `;
-    const fixedSuiteName = Array.from(FIXED_INTEGRATION_SUITE_FILES)[0];
-    const markers = detectLiveBrowserRouteConsumers(sample, fixedSuiteName);
+    const discoveredFixedSuites = loadFixedIntegrationSuiteFilenames();
     assert(
-      markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
-      `Expected browser:live-built-site marker for fixed integration suite ${fixedSuiteName}`
+      FIXED_INTEGRATION_SUITE_FILES.has("cross-browser-check.js") &&
+        discoveredFixedSuites.includes("cross-browser-check.js"),
+      "Expected cross-browser-check.js from run-cross-browser-tests.js FIXED_SUITES to be discovered"
     );
-    const hits = checkTestSourceForLiveSnapshotPins(sample, fixedSuiteName);
-    assert(
-      hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
-      `Expected browser-live-pdp-route-pin for fixed integration suite ${fixedSuiteName}, got: ${JSON.stringify(hits)}`
+    const fixedSuitesToTest = Array.from(
+      new Set([Array.from(FIXED_INTEGRATION_SUITE_FILES)[0], "cross-browser-check.js"])
     );
+    for (const fixedSuiteName of fixedSuitesToTest) {
+      const markers = detectLiveBrowserRouteConsumers(sample, fixedSuiteName);
+      assert(
+        markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
+        `Expected browser:live-built-site marker for fixed integration suite ${fixedSuiteName}`
+      );
+      const hits = checkTestSourceForLiveSnapshotPins(sample, fixedSuiteName);
+      assert(
+        hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
+        `Expected browser-live-pdp-route-pin for fixed integration suite ${fixedSuiteName}, got: ${JSON.stringify(hits)}`
+      );
+    }
   });
 
   test("flags fixture JS bundle drift for products-data.js, content-data.js, and events-data.js", () => {

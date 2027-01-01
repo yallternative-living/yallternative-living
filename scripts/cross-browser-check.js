@@ -52,6 +52,10 @@
 const fs = require("fs");
 const path = require("path");
 const { startStaticServer } = require("./serve.js");
+const {
+  wrapBrowserWithErrorCollector,
+  formatCollectedError
+} = require("./lib/browser-error-collector.js");
 
 let playwright;
 try {
@@ -79,6 +83,17 @@ function isAllowedCrossBrowserUrl(rawUrl, baseUrl) {
     rawUrl.startsWith("data:") ||
     rawUrl.startsWith("blob:")
   );
+}
+
+function isExpectedBlockedMainJsError(entry) {
+  if (!entry || entry.type !== "requestfailed" || typeof entry.url !== "string") {
+    return false;
+  }
+  try {
+    return new URL(entry.url).pathname === "/assets/js/main.js";
+  } catch {
+    return false;
+  }
 }
 
 function createSemaphore(limit) {
@@ -290,6 +305,7 @@ function buildEngineTasks(engine, browser, baseUrl) {
     {
       label: "main.js blocked",
       phase: "exclusive",
+      ignoreExpectedError: isExpectedBlockedMainJsError,
       run: async ({ check }) => {
         const context = await makeContext(browser, baseUrl);
         try {
@@ -343,8 +359,6 @@ function buildEngineTasks(engine, browser, baseUrl) {
         });
         try {
           const page = await context.newPage();
-          const errors = [];
-          page.on("pageerror", (e) => errors.push(e.message.split("\n")[0]));
           await page.route("**/main.js*", async (r) => {
             await sleep(1500);
             r.continue();
@@ -380,11 +394,6 @@ function buildEngineTasks(engine, browser, baseUrl) {
             `${engine.name}: ${variant.label} -- scroll animation still armed below the fold`,
             result.armed > 0,
             `${result.armed} armed`
-          );
-          check(
-            `${engine.name}: ${variant.label} -- no page errors`,
-            errors.length === 0,
-            errors.join("; ")
           );
         } finally {
           await context.close().catch(() => {});
@@ -775,8 +784,6 @@ async function runMobileProfile(browser, profile, baseUrl, check, log) {
   const context = await makeContext(browser, baseUrl, { device, sampleFrames: true });
   try {
     const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", (e) => errors.push(e.message.split("\n")[0]));
     await page.route("**/main.js*", async (r) => {
       await sleep(1500);
       r.continue();
@@ -796,7 +803,6 @@ async function runMobileProfile(browser, profile, baseUrl, check, log) {
       `min ${result.min} story ${result.story}`
     );
     check(`${profile.name}: no horizontal overflow`, !result.hScroll, "page scrolls sideways");
-    check(`${profile.name}: no page errors`, errors.length === 0, errors.join("; "));
 
     await page.click(".nav-toggle");
     await page.waitForSelector(".nav-links.open", { timeout: 5000 });
@@ -858,7 +864,7 @@ async function executeEngineBundle(engine, attachedProfiles, baseUrl) {
 
   let browser;
   try {
-    browser = await engine.type().launch(engine.options());
+    browser = wrapBrowserWithErrorCollector(await engine.type().launch(engine.options()));
   } catch (e) {
     const reason = e.message.split("\n")[0];
     engineBucket.check(
@@ -909,11 +915,27 @@ async function executeEngineBundle(engine, attachedProfiles, baseUrl) {
     await Promise.allSettled(
       staticTasks.map(({ task, idx }) => staticSemaphore.run(() => runDesktopTask(task, idx)))
     );
+    const staticErrors = browser.consumeErrors();
+    engineBucket.check(
+      `${engine.name}: static desktop checks -- no runtime or asset errors`,
+      staticErrors.length === 0,
+      staticErrors.map(formatCollectedError).join("; ")
+    );
 
     // Run all rAF/hover/timing-sensitive desktop sections and mobile profiles
     // strictly sequentially (1 active context per engine process).
     for (const { task, idx } of exclusiveTasks) {
       await runDesktopTask(task, idx);
+      const rawErrors = browser.consumeErrors();
+      const taskErrors =
+        typeof task.ignoreExpectedError === "function"
+          ? rawErrors.filter((entry) => !task.ignoreExpectedError(entry))
+          : rawErrors;
+      desktopBuckets[idx].check(
+        `${engine.name}: ${task.label} -- no runtime or asset errors`,
+        taskErrors.length === 0,
+        taskErrors.map(formatCollectedError).join("; ")
+      );
     }
 
     for (const profile of attachedProfiles) {
@@ -927,6 +949,12 @@ async function executeEngineBundle(engine, attachedProfiles, baseUrl) {
           `${e.message.split("\n")[0]}`
         );
       }
+      const profileErrors = browser.consumeErrors();
+      bucket.check(
+        `${profile.name}: no runtime or asset errors`,
+        profileErrors.length === 0,
+        profileErrors.map(formatCollectedError).join("; ")
+      );
     }
 
     const engineResult = engineBucket.toResult(engine.name);
