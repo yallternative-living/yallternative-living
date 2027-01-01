@@ -538,6 +538,32 @@ async function runAsyncTests() {
     assert.strictEqual(collector.getErrors().length, 1);
   });
 
+  await testAsync(
+    "createBrowserErrorCollector ignores benign View Transition navigation-abort pageerror unless includeAborted is true",
+    () => {
+      const defaultCollector = createBrowserErrorCollector();
+      const page1 = createFakePage("http://127.0.0.1:8080/shop.html?stripe=1");
+      defaultCollector.attachPage(page1);
+      page1.emit("pageerror", new Error("AbortError: Transition was skipped. Navigation aborted"));
+      page1.emit("pageerror", new Error("Transition was skipped. Navigation aborted"));
+      assert.strictEqual(defaultCollector.getErrors().length, 0);
+
+      // Unrelated AbortErrors are still collected
+      page1.emit("pageerror", new Error("AbortError: The user aborted a request."));
+      assert.strictEqual(defaultCollector.getErrors().length, 1);
+      assert.ok(
+        defaultCollector.getErrors()[0].message.includes("AbortError: The user aborted a request.")
+      );
+
+      // Opt-in includeAborted: true still captures the View Transition abort
+      const strictCollector = createBrowserErrorCollector({ includeAborted: true });
+      const page2 = createFakePage("http://127.0.0.1:8080/shop.html?stripe=1");
+      strictCollector.attachPage(page2);
+      page2.emit("pageerror", new Error("AbortError: Transition was skipped. Navigation aborted"));
+      assert.strictEqual(strictCollector.getErrors().length, 1);
+    }
+  );
+
   console.log(`\npuppeteer-launch.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) {
     process.exit(1);

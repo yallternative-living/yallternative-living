@@ -11,6 +11,10 @@
 "use strict";
 
 const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|jpe?g|webp|avif|gif|ico)$/i;
+// Chromium emits an unhandled DOMException when a declarative CSS `@view-transition`
+// cross-document transition is cancelled by page.close() or a superseding navigation.
+const BENIGN_VIEW_TRANSITION_ABORT_RE =
+  /^(?:AbortError:\s*)?Transition was skipped\.\s*Navigation aborted\b/i;
 
 /**
  * Returns true if the given hostname is a local loopback host.
@@ -166,6 +170,9 @@ function createBrowserErrorCollector(options = {}) {
         stack,
         url: pageUrl
       };
+      if (!opts.includeAborted && BENIGN_VIEW_TRANSITION_ABORT_RE.test(message)) {
+        return;
+      }
       if (matchesFilter(opts.ignorePageErrors, entry, message)) {
         return;
       }
