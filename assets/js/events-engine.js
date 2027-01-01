@@ -1774,7 +1774,7 @@
               : "Pre-order pickup for this market has closed — shop in person at the booth!") +
             "</p>"
           : cutoffLabel
-            ? '<p class="event-goodtoknow event-pickup-cutoff">Pre-order pickup closes ' +
+            ? '<p class="event-goodtoknow event-pickup-cutoff"><span>Pre-order pickup closes</span> ' +
               attrEsc(cutoffLabel) +
               "</p>"
             : "";
