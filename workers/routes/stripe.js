@@ -27,10 +27,6 @@ export function isSessionId(value, { strict = false } = {}) {
   return typeof value === "string" && (strict ? STRICT_SESSION_ID_RE : SESSION_ID_RE).test(value);
 }
 
-export function isStrictSessionId(value) {
-  return isSessionId(value, { strict: true });
-}
-
 export function isPaymentIntentId(value) {
   return typeof value === "string" && PAYMENT_INTENT_ID_RE.test(value);
 }
