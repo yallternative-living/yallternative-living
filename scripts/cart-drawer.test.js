@@ -242,17 +242,28 @@ function createDrawerHarness(env, opts = {}) {
     },
     announceAdded: () => {},
     ensureLiveEl: () => liveEl,
-    addToList: () => {},
-    makeCartLine: (it) => it,
+    addToList:
+      opts.addToList ||
+      ((list, item) => {
+        const key = `${item.id}::${item.variantLabel || ""}`;
+        const existing = list.find((it) => `${it.id}::${it.variantLabel || ""}` === key);
+        if (existing) {
+          return list.map((it) =>
+            `${it.id}::${it.variantLabel || ""}` === key ? { ...it, qty: (it.qty || 1) + 1 } : it
+          );
+        }
+        return list.concat([Object.assign({ qty: 1 }, item)]);
+      }),
+    makeCartLine: (it) => Object.assign({ qty: 1 }, it),
     lineKey: (it) => `${it.id}::${it.variantLabel || ""}`,
-    unitPrice: (it) => Number(it.price) || 0,
+    unitPrice: (it) => (Number(it.price) || 0) + (Number(it.variantDelta) || 0),
     subtotal,
     physicalSubtotal: subtotal,
     gcBalanceCents,
     cartTotals,
-    roomFor: () => 99,
-    optionCounted: () => 0,
-    isOptionSoldOut: () => false,
+    roomFor: opts.roomFor || (() => 99),
+    optionCounted: opts.optionCounted || (() => 0),
+    isOptionSoldOut: opts.isOptionSoldOut || (() => false),
     shipsNothing: () => false,
     catalogEntry: (id) => fixtureProducts.products.find((p) => p.id === id) || null,
     catalogBundle: () => null,
@@ -1040,6 +1051,168 @@ async function testLazyPairsWithUpsells(env) {
   }
 }
 
+async function testSavedForLaterSection(env) {
+  console.log("\n=== 8. Collapsible Saved-for-later section ===");
+  const { win, doc } = env;
+  const variantProd = fixtureProducts.products.find(
+    (p) =>
+      p &&
+      p.inStock !== false &&
+      p.variants &&
+      Array.isArray(p.variants.options) &&
+      p.variants.options.length > 1
+  );
+  const plainProd = fixtureProducts.products.find(
+    (p) =>
+      p &&
+      p.inStock !== false &&
+      p.id !== variantProd.id &&
+      p.id !== "yallternative-gift-card" &&
+      !(p.variants && Array.isArray(p.variants.options) && p.variants.options.length)
+  );
+  const soldOutProd = fixtureProducts.products.find(
+    (p) => p && (p.inStock === false || p.comingSoon === true)
+  );
+  const secondOpt = variantProd.variants.options[1];
+  const prevWishlist = win.YL_WISHLIST;
+  const prevLS = win.localStorage;
+  try {
+    delete win.YL_WISHLIST;
+    // Legacy string entry + variant object + unknown product ID + sold-out fixture
+    const seed = [
+      plainProd.id,
+      { id: variantProd.id, variantLabel: secondOpt.label },
+      { id: "deleted-ghost-product", variantLabel: "" }
+    ];
+    if (soldOutProd) seed.push({ id: soldOutProd.id, variantLabel: "" });
+    win.localStorage.setItem("yl-wishlist", JSON.stringify(seed));
+
+    const clearDrawers = () => {
+      doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+    };
+    clearDrawers();
+    // Populated cart: collapsed by default
+    const popHarness = createDrawerHarness(env, {
+      state: { items: [{ id: plainProd.id, name: plainProd.name, price: plainProd.price, qty: 1 }] }
+    });
+    popHarness.drawerApi.openDrawer();
+    const popDrawer = popHarness.drawerApi.getDrawer();
+    const popToggle = popDrawer.querySelector('[data-cart-action="toggle-saved"]');
+    const popPanel = popDrawer.querySelector("#yl-cart-saved-panel");
+    assert(!!popToggle && !!popPanel, "Saved-for-later disclosure mounts in populated cart");
+    eq(popToggle.getAttribute("aria-expanded"), "false", "Populated cart defaults collapsed");
+    eq(popPanel.hidden, true, "Saved panel is hidden when collapsed");
+    const expectedSavedCount = soldOutProd ? 3 : 2;
+    eq(
+      popToggle.querySelector(".yl-cart-options-badge").textContent.trim(),
+      String(expectedSavedCount),
+      "Badge skips deleted/unknown catalog IDs"
+    );
+
+    // Toggle open and verify state.savedOpen persists across render()
+    popToggle.click();
+    eq(popHarness.state.savedOpen, true, "Toggle persists state.savedOpen = true");
+    eq(
+      popDrawer.querySelector('[data-cart-action="toggle-saved"]').getAttribute("aria-expanded"),
+      "true",
+      "Saved panel expands after click"
+    );
+    eq(popDrawer.querySelector("#yl-cart-saved-panel").hidden, false, "Saved panel un-hides");
+    clearDrawers();
+
+    // Empty cart: expanded by default
+    const emptyHarness = createDrawerHarness(env, { state: { items: [], savedOpen: undefined } });
+    emptyHarness.drawerApi.openDrawer();
+    const emptyDrawer = emptyHarness.drawerApi.getDrawer();
+    const emptyToggle = emptyDrawer.querySelector('[data-cart-action="toggle-saved"]');
+    eq(emptyToggle.getAttribute("aria-expanded"), "true", "Empty cart defaults expanded");
+    eq(emptyDrawer.querySelector("#yl-cart-saved-panel").hidden, false, "Empty cart panel visible");
+
+    // Move variant item to bag -> preserves variantLabel & delta, removes from localStorage
+    const moveVarBtn = emptyDrawer.querySelector(
+      `[data-cart-action="move-saved"][data-id="${variantProd.id}"]`
+    );
+    assert(!!moveVarBtn && !moveVarBtn.disabled, "In-stock variant Move to bag button enabled");
+    moveVarBtn.click();
+    const added = emptyHarness.state.items.find((it) => it.id === variantProd.id);
+    assert(!!added, "Moved item added to cart items");
+    eq(added.variantLabel, secondOpt.label, "Move to bag preserves saved variantLabel");
+    eq(
+      Number(added.variantDelta) || 0,
+      Number(secondOpt.priceDelta) || 0,
+      "Move to bag preserves variantDelta"
+    );
+    const afterMove = JSON.parse(win.localStorage.getItem("yl-wishlist"));
+    assert(
+      !afterMove.some((e) => (typeof e === "string" ? e : e.id) === variantProd.id),
+      "Moved item removed from localStorage yl-wishlist"
+    );
+
+    // Sold-out product renders disabled button when present
+    if (soldOutProd) {
+      const soBtn = emptyDrawer.querySelector(
+        `[data-cart-action="move-saved"][data-id="${soldOutProd.id}"]`
+      );
+      assert(!!soBtn && soBtn.disabled === true, "Sold-out saved item disables Move to bag");
+    }
+
+    // Remove legacy string item -> syncs localStorage and announces
+    const remBtn = emptyDrawer.querySelector(
+      `[data-cart-action="remove-saved"][data-id="${plainProd.id}"]`
+    );
+    assert(!!remBtn, "Remove button renders for legacy string saved item");
+    remBtn.click();
+    const afterRem = JSON.parse(win.localStorage.getItem("yl-wishlist"));
+    assert(!afterRem.includes(plainProd.id), "Legacy string ID removed from localStorage");
+    assert(
+      emptyHarness.calls.announce.some((m) => m.includes("Removed") && m.includes(plainProd.name)),
+      "Remove announces removed product name"
+    );
+    clearDrawers();
+
+    // roomFor === 0 disables Move to bag
+    win.localStorage.setItem(
+      "yl-wishlist",
+      JSON.stringify([{ id: plainProd.id, variantLabel: "" }])
+    );
+    const fullHarness = createDrawerHarness(env, { state: { items: [] }, roomFor: () => 0 });
+    fullHarness.drawerApi.openDrawer();
+    const maxBtn = fullHarness.drawerApi
+      .getDrawer()
+      .querySelector(`[data-cart-action="move-saved"][data-id="${plainProd.id}"]`);
+    assert(!!maxBtn && maxBtn.disabled === true, "roomFor === 0 disables Move to bag");
+    clearDrawers();
+
+    // localStorage throwing errors fails gracefully without crashing
+    Object.defineProperty(win, "localStorage", {
+      configurable: true,
+      get: () => {
+        throw new Error("SecurityError");
+      }
+    });
+    const errHarness = createDrawerHarness(env, { state: { items: [] } });
+    errHarness.drawerApi.openDrawer();
+    eq(
+      errHarness.drawerApi.getDrawer().querySelector(".yl-cart-saved-wrap"),
+      null,
+      "Throws gracefully on blocked storage"
+    );
+    clearDrawers();
+  } finally {
+    Object.defineProperty(win, "localStorage", {
+      configurable: true,
+      value: prevLS
+    });
+    if (prevWishlist === undefined) delete win.YL_WISHLIST;
+    else win.YL_WISHLIST = prevWishlist;
+    try {
+      win.localStorage.removeItem("yl-wishlist");
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 async function main() {
   const env = await setupDomEnvironment();
   await testMultiGiftCards(env);
@@ -1049,6 +1222,7 @@ async function main() {
   await testMobileDrawerRegressions(env);
   await testOptionalLazyChunkFallbacks(env);
   await testLazyPairsWithUpsells(env);
+  await testSavedForLaterSection(env);
 
   console.log(`\ncart-drawer.test.js: ${passed} passed, ${failed} failed`);
   try {

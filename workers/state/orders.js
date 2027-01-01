@@ -34,6 +34,14 @@ import { hashEmail, normalizeEmail } from "./retention.js";
 
 /** The page shows at most this many orders, newest first. */
 export const MAX_ORDERS_LISTED = 25;
+export const DEFAULT_ORDERS_PAGE_SIZE = 20;
+export const ORDER_STATUS_FILTERS = Object.freeze({
+  all: null,
+  processing: ["processing", "disputed"],
+  shipped: ["shipped", "fulfilled"],
+  delivered: ["delivered"],
+  cancelled: ["cancelled", "canceled", "refunded", "disputed_lost"]
+});
 
 /** Line items are capped per order so a row can never grow past D1's limits. */
 const MAX_LINES = 50;
@@ -967,38 +975,120 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
     )
     .bind(String(emailHash || ""), cap)
     .all();
-  return ((res && res.results) || []).map((row) => {
-    let items;
-    try {
-      items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
-    } catch {
-      items = [];
+  return ((res && res.results) || []).map(mapListedOrder);
+}
+
+function escapeLike(s) {
+  return s.replace(/[\\%_]/g, "\\$&");
+}
+
+function mapListedOrder(row) {
+  let items;
+  try {
+    items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
+  } catch {
+    items = [];
+  }
+  const hasBreakdown = row.amount_subtotal !== null && row.amount_subtotal !== undefined;
+  return {
+    sessionId: row.session_id,
+    placedAt: Math.floor(Number(row.created) / 1000) || null,
+    amountTotalCents: whole(row.amount_total),
+    amountSubtotalCents: hasBreakdown ? nullableWhole(row.amount_subtotal) : null,
+    amountDiscountCents: hasBreakdown ? (nullableWhole(row.amount_discount) ?? 0) : null,
+    discountCode: hasBreakdown ? sanitizeDiscountCode(row.discount_code) : null,
+    giftCardAppliedCents: hasBreakdown ? (nullableWhole(row.gift_card_applied) ?? 0) : null,
+    amountShippingCents: hasBreakdown ? (nullableWhole(row.amount_shipping) ?? 0) : null,
+    amountTaxCents: hasBreakdown ? (nullableWhole(row.amount_tax) ?? 0) : null,
+    currency: row.currency || "usd",
+    status: row.status || "processing",
+    trackingUrl: row.tracking_url || null,
+    shippedAt: row.shipped_at || null,
+    delivery: normalizeDelivery(row.delivery),
+    isGiftOrder: Boolean(row.is_gift_order),
+    hidePrices: Boolean(row.hide_prices),
+    orderNote: normalizeOrderNote(row.order_note),
+    items: items.map((line) => ({ ...line, reorderable: isLineReorderable(line) }))
+  };
+}
+
+/**
+ * Paginated, filtered order history reusing `orders_email_hash (email_hash, created)`.
+ */
+export async function queryOrders(
+  db,
+  emailHash,
+  { limit = DEFAULT_ORDERS_PAGE_SIZE, offset = 0, status = "all", q = "" } = {}
+) {
+  const hash = String(emailHash || "");
+  const cap = Math.min(
+    Math.max(Math.floor(Number(limit) || DEFAULT_ORDERS_PAGE_SIZE), 1),
+    MAX_ORDERS_LISTED
+  );
+  const off = Math.min(Math.max(Math.floor(Number(offset) || 0), 0), 10000);
+  const statusKey = String(status || "all").toLowerCase();
+  const statuses = Object.hasOwn(ORDER_STATUS_FILTERS, statusKey)
+    ? ORDER_STATUS_FILTERS[statusKey]
+    : null;
+  const where = ["email_hash = ?"];
+  const binds = [hash];
+  if (statuses) {
+    where.push(`status IN (${statuses.map(() => "?").join(", ")})`);
+    binds.push(...statuses);
+  }
+  const cleanQ = String(q || "")
+    .trim()
+    .slice(0, 80)
+    .toLowerCase();
+  if (cleanQ) {
+    const like = `%${escapeLike(cleanQ)}%`;
+    const refQ = cleanQ.replace(/^#/, "");
+    const refLike = `%${escapeLike(refQ)}%`;
+    where.push(
+      "(LOWER(line_items_json) LIKE ? ESCAPE '\\' OR LOWER(session_id) LIKE ? ESCAPE '\\' OR LOWER(REPLACE(session_id, '_', '')) LIKE ? ESCAPE '\\')"
+    );
+    binds.push(like, refLike, refLike);
+  }
+  const whereSql = where.join(" AND ");
+  const [pageRes, countRes, statusRes] = await Promise.all([
+    db
+      .prepare(
+        "SELECT session_id, created, amount_total, amount_subtotal, amount_discount, discount_code, " +
+          "gift_card_applied, amount_shipping, amount_tax, currency, status, line_items_json, " +
+          "tracking_url, shipped_at, delivery, is_gift_order, hide_prices, order_note FROM orders " +
+          `WHERE ${whereSql} ORDER BY created DESC, session_id DESC LIMIT ? OFFSET ?`
+      )
+      .bind(...binds, cap, off)
+      .all(),
+    db
+      .prepare(`SELECT COUNT(*) AS n FROM orders WHERE ${whereSql}`)
+      .bind(...binds)
+      .first(),
+    db
+      .prepare("SELECT status, COUNT(*) AS n FROM orders WHERE email_hash = ? GROUP BY status")
+      .bind(hash)
+      .all()
+  ]);
+  const orders = ((pageRes && pageRes.results) || []).map(mapListedOrder);
+  const totalCount = Math.max(0, Number(countRes && countRes.n) || 0);
+  const statusCounts = { all: 0, processing: 0, shipped: 0, delivered: 0, cancelled: 0 };
+  for (const r of (statusRes && statusRes.results) || []) {
+    const st = String((r && r.status) || "processing").toLowerCase();
+    const n = Math.max(0, Number(r && r.n) || 0);
+    statusCounts.all += n;
+    for (const [bucket, list] of Object.entries(ORDER_STATUS_FILTERS)) {
+      if (list && list.includes(st)) statusCounts[bucket] += n;
     }
-    const hasBreakdown = row.amount_subtotal !== null && row.amount_subtotal !== undefined;
-    return {
-      sessionId: row.session_id,
-      placedAt: Math.floor(Number(row.created) / 1000) || null,
-      amountTotalCents: whole(row.amount_total),
-      amountSubtotalCents: hasBreakdown ? nullableWhole(row.amount_subtotal) : null,
-      amountDiscountCents: hasBreakdown ? (nullableWhole(row.amount_discount) ?? 0) : null,
-      discountCode: hasBreakdown ? sanitizeDiscountCode(row.discount_code) : null,
-      giftCardAppliedCents: hasBreakdown ? (nullableWhole(row.gift_card_applied) ?? 0) : null,
-      amountShippingCents: hasBreakdown ? (nullableWhole(row.amount_shipping) ?? 0) : null,
-      amountTaxCents: hasBreakdown ? (nullableWhole(row.amount_tax) ?? 0) : null,
-      currency: row.currency || "usd",
-      status: row.status || "processing",
-      trackingUrl: row.tracking_url || null,
-      shippedAt: row.shipped_at || null,
-      delivery: normalizeDelivery(row.delivery),
-      isGiftOrder: Boolean(row.is_gift_order),
-      hidePrices: Boolean(row.hide_prices),
-      orderNote: normalizeOrderNote(row.order_note),
-      items: items.map((line) => ({
-        ...line,
-        reorderable: isLineReorderable(line)
-      }))
-    };
-  });
+  }
+  const hasMore = off + orders.length < totalCount;
+  return {
+    orders,
+    totalCount,
+    totalAllCount: statusCounts.all,
+    hasMore,
+    nextOffset: hasMore ? off + orders.length : null,
+    statusCounts
+  };
 }
 
 /**
@@ -1070,6 +1160,49 @@ export async function emailsForHashes(db, hashes) {
     for (const row of (res && res.results) || []) {
       if (row && row.email_hash && row.email && !map.has(row.email_hash)) {
         map.set(row.email_hash, row.email);
+      }
+    }
+  }
+  return map;
+}
+
+/**
+ * Batched lookup of current shipment fields in `orders` keyed by
+ * `payment_intent`, chunked at 80 parameters.
+ *
+ * @param {object} db
+ * @param {string[]} paymentIntents
+ * @returns {Promise<Map<string, {status: string, trackingUrl: string|null, shippedAt: string|null}>>}
+ */
+export async function findShipmentsByPaymentIntents(db, paymentIntents) {
+  const map = new Map();
+  const unique = Array.from(
+    new Set(
+      (Array.isArray(paymentIntents) ? paymentIntents : [])
+        .map((id) => text(id, 255))
+        .filter(Boolean)
+    )
+  );
+  if (!db || unique.length === 0) return map;
+  const CHUNK = 80;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const slice = unique.slice(i, i + CHUNK);
+    const placeholders = slice.map(() => "?").join(", ");
+    const res = await db
+      .prepare(
+        "SELECT payment_intent, status, tracking_url, shipped_at FROM orders WHERE payment_intent IN (" +
+          placeholders +
+          ")"
+      )
+      .bind(...slice)
+      .all();
+    for (const row of (res && res.results) || []) {
+      if (row && row.payment_intent && !map.has(row.payment_intent)) {
+        map.set(row.payment_intent, {
+          status: row.status ? String(row.status).trim().toLowerCase() : "",
+          trackingUrl: row.tracking_url ? String(row.tracking_url) : null,
+          shippedAt: row.shipped_at ? String(row.shipped_at) : null
+        });
       }
     }
   }

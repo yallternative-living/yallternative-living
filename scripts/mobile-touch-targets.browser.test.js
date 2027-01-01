@@ -50,6 +50,16 @@ const {
   playwrightMobileContextOptions,
   measureHorizontalOverflow
 } = require("./lib/mobile-viewport.js");
+const {
+  enableLocalOnlyRequestInterception,
+  playwrightLocalOnlyContextOptions,
+  waitForAnimationFrames,
+  waitForAnimations,
+  waitForCondition,
+  waitForFontsReady,
+  waitForIntentionalCooldown,
+  waitForScrollSettled
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -505,8 +515,11 @@ async function run() {
 
     // 1. Mobile 390x844 full audit across all 13 core routes
     console.log("\n=== 1. Core routes @390x844 (isMobile, hasTouch) ===");
-    const mContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+    const mContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("iphone"))
+    );
     const page = await mContext.newPage();
+    await enableLocalOnlyRequestInterception(page);
 
     try {
       for (const route of CORE_ROUTES) {
@@ -516,7 +529,7 @@ async function run() {
           resp && resp.status() === 200,
           `status=${resp ? resp.status() : "none"}`
         );
-        await page.waitForTimeout(250);
+        await waitForFontsReady(page);
         const scan = await scanTouchTargets(page);
         const ov = await measureHorizontalOverflow(page);
         check(
@@ -586,9 +599,12 @@ async function run() {
 
       // Mobile nav drawer
       await page.goto(baseUrl + "/", { waitUntil: "networkidle" });
-      await page.waitForTimeout(200);
+      await waitForFontsReady(page);
       await page.click(".nav-toggle");
-      await page.waitForTimeout(300);
+      await waitForCondition(page, () => Boolean(document.querySelector(".nav-links.open")), {
+        timeout: 5000
+      });
+      await waitForFontsReady(page);
       const navScan = await scanTouchTargets(page, ".nav-links");
       const themeToggle = await measureGroup(page, "#mobileThemeToggle");
       const navPrefs = await measureGroup(
@@ -615,11 +631,18 @@ async function run() {
 
       // Global search modal with query "salve"
       await page.goto(baseUrl + "/", { waitUntil: "networkidle" });
-      await page.waitForTimeout(200);
+      await waitForFontsReady(page);
       await page.click("#globalSearchTrigger");
       await page.waitForSelector("#globalSearchInput", { state: "visible", timeout: 5000 });
       await page.fill("#globalSearchInput", "salve");
-      await page.waitForTimeout(400);
+      await waitForCondition(
+        page,
+        () =>
+          document.querySelectorAll("#globalSearchResultsList a, #globalSearchResultsList button")
+            .length > 0,
+        { timeout: 5000 }
+      );
+      await waitForFontsReady(page);
       const searchScan = await scanTouchTargets(page, "#global-search-modal");
       const searchOv = await measureHorizontalOverflow(page);
       check(
@@ -633,10 +656,15 @@ async function run() {
 
       // Populated cart drawer
       await page.goto(baseUrl + primaryPdpRoute, { waitUntil: "networkidle" });
-      await page.waitForTimeout(250);
+      await waitForFontsReady(page);
       await page.click("#pdpAddToCart");
       await page.waitForSelector("#yl-cart-drawer", { state: "visible", timeout: 5000 });
-      await page.waitForTimeout(350);
+      await waitForCondition(
+        page,
+        () => document.querySelectorAll("#yl-cart-drawer .yl-cart-line").length > 0,
+        { timeout: 5000 }
+      );
+      await waitForFontsReady(page);
       const cartScan = await scanTouchTargets(page, "#yl-cart-drawer");
       const cartOv = await measureHorizontalOverflow(page);
       check(
@@ -653,12 +681,15 @@ async function run() {
 
     // 3. Narrow mobile 360x640 overflow guard on touched routes
     console.log("\n=== 3. Narrow mobile 360x640 overflow guard ===");
-    const sContext = await browser.newContext(playwrightMobileContextOptions("motoG5"));
+    const sContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("motoG5"))
+    );
     const sPage = await sContext.newPage();
+    await enableLocalOnlyRequestInterception(sPage);
     try {
       for (const route of ["/", primaryPdpRoute, "/events.html", "/404.html"]) {
         await sPage.goto(baseUrl + route, { waitUntil: "networkidle" });
-        await sPage.waitForTimeout(200);
+        await waitForFontsReady(sPage);
         const ov = await measureHorizontalOverflow(sPage);
         check(
           `${route} @360x640: 0px horizontal overflow`,
@@ -686,14 +717,18 @@ async function run() {
       new Set([`/products/${variantPdpFile}`, `/products/${secondPdpFile}`])
     );
 
-    const lContext = await browser.newContext(playwrightMobileContextOptions("motoG5Landscape"));
+    const lContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("motoG5Landscape"))
+    );
     const lPage = await lContext.newPage();
+    await enableLocalOnlyRequestInterception(lPage);
     try {
       for (const route of landscapePdpRoutes) {
         await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
-        await lPage.waitForTimeout(200);
+        await waitForFontsReady(lPage);
         await lPage.evaluate(() => window.scrollTo(0, 700));
-        await lPage.waitForTimeout(300);
+        await waitForScrollSettled(lPage);
+        await waitForAnimationFrames(lPage, 2);
         const stickyState = await lPage.evaluate(() => {
           const bar = document.getElementById("pdpStickyBar");
           if (!bar) return { found: false };
@@ -726,9 +761,18 @@ async function run() {
       // Portrait -> landscape -> portrait rotation closes sticky variant sheet, keeps promo banner visible, and restores reserve cleanly
       await lPage.setViewportSize({ width: 360, height: 640 });
       await lPage.goto(baseUrl + `/products/${variantPdpFile}`, { waitUntil: "networkidle" });
-      await lPage.waitForTimeout(200);
+      await waitForFontsReady(lPage);
       await lPage.evaluate(() => window.scrollTo(0, 900));
-      await lPage.waitForTimeout(300);
+      await waitForScrollSettled(lPage);
+      await waitForCondition(
+        lPage,
+        () => {
+          const bar = document.getElementById("pdpStickyBar");
+          return Boolean(bar && bar.getBoundingClientRect().height > 0);
+        },
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(lPage, 2);
       const portraitSticky = await lPage.evaluate(() => {
         const bar = document.getElementById("pdpStickyBar");
         if (!bar) return { found: false };
@@ -754,7 +798,15 @@ async function run() {
         };
       });
       await lPage.setViewportSize({ width: 640, height: 360 });
-      await lPage.waitForTimeout(250);
+      await waitForCondition(
+        lPage,
+        () => {
+          const bar = document.getElementById("pdpStickyBar");
+          return Boolean(bar && window.getComputedStyle(bar).display === "none");
+        },
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(lPage, 2);
       const rotatedLandscape = await lPage.evaluate(() => {
         const bar = document.getElementById("pdpStickyBar");
         const sheet = document.getElementById("pdpStickyVariantSheet");
@@ -800,7 +852,16 @@ async function run() {
       // Reverse rotation 640x360 -> 360x640 restores #pdpStickyBar and bottom reserve
       await lPage.setViewportSize({ width: 360, height: 640 });
       await lPage.evaluate(() => window.scrollTo(0, 900));
-      await lPage.waitForTimeout(300);
+      await waitForScrollSettled(lPage);
+      await waitForCondition(
+        lPage,
+        () => {
+          const bar = document.getElementById("pdpStickyBar");
+          return Boolean(bar && bar.getBoundingClientRect().height > 0);
+        },
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(lPage, 2);
       const restoredPortrait = await lPage.evaluate(() => {
         const bar = document.getElementById("pdpStickyBar");
         if (!bar) return { found: false };
@@ -827,7 +888,7 @@ async function run() {
       await lPage.setViewportSize({ width: 640, height: 360 });
       for (const route of ["/", "/shop.html"]) {
         await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
-        await lPage.waitForTimeout(250);
+        await waitForFontsReady(lPage);
         const summaries = await measureGroup(lPage, ".card-ingredients summary");
         const ov = await measureHorizontalOverflow(lPage);
         check(
@@ -842,14 +903,18 @@ async function run() {
 
     // 5. Desktop 1280x800 layout preservation
     console.log("\n=== 5. Desktop 1280x800 layout preservation ===");
-    const dContext = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      isMobile: false,
-      hasTouch: false
-    });
+    const dContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 1280, height: 800 },
+        isMobile: false,
+        hasTouch: false
+      })
+    );
     const dPage = await dContext.newPage();
+    await enableLocalOnlyRequestInterception(dPage);
     try {
       await dPage.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      await waitForFontsReady(dPage);
       const desktopSocial = await measureGroup(dPage, ".social-row a");
       check(
         "Desktop /: footer .social-row a preserves 38x38px sizing",
@@ -922,14 +987,18 @@ async function run() {
     }
 
     // 5b. Wide coarse-pointer tablet 1280x800: 44x44px targets & 8px gap while .nav-toggle stays hidden
-    const wideCoarseContext = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      isMobile: false,
-      hasTouch: true
-    });
+    const wideCoarseContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 1280, height: 800 },
+        isMobile: false,
+        hasTouch: true
+      })
+    );
     const wideCoarsePage = await wideCoarseContext.newPage();
+    await enableLocalOnlyRequestInterception(wideCoarsePage);
     try {
       await wideCoarsePage.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      await waitForFontsReady(wideCoarsePage);
       const wideCoarseHeader = await measureHeaderHitBoxes(
         wideCoarsePage,
         "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
@@ -953,12 +1022,15 @@ async function run() {
 
     // 6. Tablet 768x1024 card ingredients summary touch targets
     console.log("\n=== 6. Tablet 768x1024 .card-ingredients summary touch targets ===");
-    const tContext = await browser.newContext({
-      viewport: { width: 768, height: 1024 },
-      isMobile: false,
-      hasTouch: true
-    });
+    const tContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 768, height: 1024 },
+        isMobile: false,
+        hasTouch: true
+      })
+    );
     const tPage = await tContext.newPage();
+    await enableLocalOnlyRequestInterception(tPage);
     try {
       for (const { route, gridSel } of [
         { route: "/", gridSel: "#featuredGrid" },
@@ -972,7 +1044,7 @@ async function run() {
         );
         const summarySel = `${gridSel} > .card[data-id] .card-ingredients summary`;
         await tPage.waitForSelector(summarySel, { state: "visible", timeout: 10000 });
-        await tPage.waitForTimeout(200);
+        await waitForFontsReady(tPage);
 
         const collapsed = await measureGroup(tPage, summarySel);
         check(
@@ -982,8 +1054,9 @@ async function run() {
         );
 
         await tPage.locator(summarySel).first().click();
-        await tPage.waitForTimeout(150);
         const openSel = `${gridSel} > .card[data-id] .card-ingredients[open] > summary`;
+        await tPage.waitForSelector(openSel, { state: "visible", timeout: 3000 });
+        await waitForAnimationFrames(tPage, 2);
         const expanded = await measureGroup(tPage, openSel);
         check(
           `${route} @768x1024: [open] .card-ingredients summary height >= 44px`,
@@ -1012,8 +1085,11 @@ async function run() {
       { name: "430x932", width: 430, height: 932, expectBrandWordVisible: true },
       { name: "640x360", width: 640, height: 360, expectBrandWordVisible: true }
     ];
-    const gContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+    const gContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("iphone"))
+    );
     const gPage = await gContext.newPage();
+    await enableLocalOnlyRequestInterception(gPage);
     try {
       let wrappedNotFoundChecked = 0;
       const wrappedFitHelpChecked = Object.fromEntries(apparelRoutes.map((r) => [r, 0]));
@@ -1023,7 +1099,7 @@ async function run() {
 
         // /shop.html: .nav-cta, .brand-word, and #shopMobileBar
         await gPage.goto(baseUrl + "/shop.html", { waitUntil: "networkidle" });
-        await gPage.waitForTimeout(150);
+        await waitForFontsReady(gPage);
         const navCta = await measurePairwiseGaps(
           gPage,
           ".nav-cta",
@@ -1092,7 +1168,7 @@ async function run() {
 
         // /404.html: nav.not-found-links
         await gPage.goto(baseUrl + "/404.html", { waitUntil: "networkidle" });
-        await gPage.waitForTimeout(150);
+        await waitForFontsReady(gPage);
         const notFoundLinks = await measurePairwiseGaps(gPage, "nav.not-found-links", "a");
         if (notFoundLinks.verticalPairCount > 0) {
           wrappedNotFoundChecked++;
@@ -1114,7 +1190,7 @@ async function run() {
             const guide = document.getElementById("pdpFitGuide");
             if (guide && !guide.open) guide.open = true;
           });
-          await gPage.waitForTimeout(150);
+          await waitForFontsReady(gPage);
           const fitHelp = await measurePairwiseGaps(
             gPage,
             ".pdp-fit-help-actions",
@@ -1149,16 +1225,19 @@ async function run() {
       "\n=== 8. Coarse-pointer landscape 844x390: .card-compare-btn vs .card-title-link hit boxes ==="
     );
     const landscapeHitContext = await browser.newContext(
-      playwrightMobileContextOptions({
-        name: "mobile-landscape-844x390",
-        width: 844,
-        height: 390,
-        deviceScaleFactor: 2,
-        isMobile: true,
-        hasTouch: true
-      })
+      playwrightLocalOnlyContextOptions(
+        playwrightMobileContextOptions({
+          name: "mobile-landscape-844x390",
+          width: 844,
+          height: 390,
+          deviceScaleFactor: 2,
+          isMobile: true,
+          hasTouch: true
+        })
+      )
     );
     const landscapeHitPage = await landscapeHitContext.newPage();
+    await enableLocalOnlyRequestInterception(landscapeHitPage);
     try {
       for (const { route, gridSel } of [
         { route: "/shop.html", gridSel: "#shopGrid" },
@@ -1174,7 +1253,7 @@ async function run() {
           state: "visible",
           timeout: 10000
         });
-        await landscapeHitPage.waitForTimeout(200);
+        await waitForFontsReady(landscapeHitPage);
 
         const audit = await auditCompareTitleHitBoxes(landscapeHitPage, gridSel);
         const ov = await measureHorizontalOverflow(landscapeHitPage);
@@ -1229,17 +1308,20 @@ async function run() {
     const HEADER_TOUCH_SEL = "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle";
 
     for (const vp of WIDE_TOUCH_VIEWPORTS) {
-      const wtContext = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height },
-        deviceScaleFactor: 2,
-        isMobile: vp.isMobile,
-        hasTouch: vp.hasTouch
-      });
+      const wtContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions({
+          viewport: { width: vp.width, height: vp.height },
+          deviceScaleFactor: 2,
+          isMobile: vp.isMobile,
+          hasTouch: vp.hasTouch
+        })
+      );
       const wtPage = await wtContext.newPage();
+      await enableLocalOnlyRequestInterception(wtPage);
       try {
         for (const route of WIDE_TOUCH_ROUTES) {
           await wtPage.goto(baseUrl + route, { waitUntil: "networkidle" });
-          await wtPage.waitForTimeout(150);
+          await waitForFontsReady(wtPage);
 
           const headerHits = await measureHeaderHitBoxes(wtPage, HEADER_TOUCH_SEL);
           const brandWord = await measureBrandWord(wtPage);
@@ -1297,8 +1379,11 @@ async function run() {
       }
     ];
     for (const qc of QUIZ_CASES) {
-      const qContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+      const qContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("iphone"))
+      );
       const qPage = await qContext.newPage();
+      await enableLocalOnlyRequestInterception(qPage);
       try {
         await qPage.setViewportSize({ width: qc.width, height: qc.height });
         await qPage.goto(baseUrl + qc.path, { waitUntil: "networkidle" });
@@ -1307,8 +1392,8 @@ async function run() {
             () => document.documentElement.getAttribute("lang") === "es",
             { timeout: 10000 }
           );
-          await qPage.waitForTimeout(150);
         }
+        await waitForFontsReady(qPage);
         await qPage.evaluate(() => {
           const btn = document.getElementById("open-apothecary-quiz-btn");
           if (btn) btn.click();
@@ -1343,7 +1428,10 @@ async function run() {
         );
 
         for (const stepNo of [2, 3, 4]) {
-          await qPage.waitForTimeout(450);
+          await waitForIntentionalCooldown(
+            400,
+            "apothecary quiz 350ms double-tap guard cooldown between step transitions"
+          );
           await qPage
             .locator(`#quiz-step-${stepNo - 1} .quiz-option-card`)
             .first()
@@ -1356,7 +1444,8 @@ async function run() {
             `quiz-step-${stepNo}`,
             { timeout: 5000 }
           );
-          await qPage.waitForTimeout(300);
+          await waitForAnimations(qPage, "#apothecary-quiz-modal");
+          await waitForFontsReady(qPage);
 
           const m = await qPage.evaluate((id) => {
             const step = document.getElementById(id);

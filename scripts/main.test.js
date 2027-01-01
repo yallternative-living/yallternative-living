@@ -6879,6 +6879,104 @@ eq(
     })()
   );
 
+  /* Shop-card .card-ingredients toggle: allergen badges & glossary disclosures. */
+  await (async () => {
+    const origProducts = global.window.YL_PRODUCTS;
+    const origGlossary = global.window.YL_INGREDIENT_GLOSSARY;
+    const origDocListeners = {};
+    try {
+      const sampleTopical = {
+        id: "test-salve-gloss",
+        name: "Test Salve",
+        category: "salves",
+        ingredients: ["Sweet Almond Oil", "Beeswax (Cera alba)", "Mystery Herb"]
+      };
+      const sampleMaterial = {
+        id: "test-potion-gloss",
+        name: "Test Spell Bottle",
+        category: "potions",
+        ingredients: ["Beeswax (Cera alba)", "Glass"]
+      };
+      global.window.YL_PRODUCTS = { products: [sampleTopical, sampleMaterial] };
+      global.window.YL_INGREDIENT_GLOSSARY = {
+        allergens: { "tree-nuts": "Tree Nut", beeswax: "Beeswax" },
+        items: {
+          "sweet almond oil": { a: ["tree-nuts"], n: "Nut-derived carrier oil." },
+          "beeswax (cera alba)": { a: ["beeswax"], n: "Natural honeycomb wax." },
+          glass: { n: "Clear vessel material." }
+        }
+      };
+      const makeDetails = (pid) => {
+        let html = "";
+        return {
+          open: true,
+          classList: { contains: (c) => c === "card-ingredients" },
+          querySelector: (s) => (s === "ul" && html.includes("<ul") ? {} : null),
+          getAttribute: (k) => (k === "data-ingredients-for" ? pid : null),
+          closest: () => null,
+          insertAdjacentHTML: (_pos, markup) => {
+            html += markup;
+          },
+          getHtml: () => html
+        };
+      };
+      // Trigger the registered capture-phase toggle listener via document.dispatchEvent if wired,
+      // or re-require main.js's listener capture safely.
+      let toggleHandler = null;
+      const origAdd = global.document.addEventListener;
+      global.document.addEventListener = function (type, fn, opts) {
+        if (type === "toggle") toggleHandler = fn;
+        return origAdd.call(this, type, fn, opts);
+      };
+      const mainPath = require.resolve("../assets/js/main.js");
+      delete require.cache[mainPath];
+      require(mainPath);
+      global.document.addEventListener = origAdd;
+      assert(
+        typeof toggleHandler === "function",
+        "main.js registers .card-ingredients toggle handler"
+      );
+
+      const topicalEl = makeDetails(sampleTopical.id);
+      toggleHandler({ target: topicalEl });
+      const topicalHtml = topicalEl.getHtml();
+      assert(
+        topicalHtml.includes('data-allergen="tree-nuts"') && topicalHtml.includes(">Tree Nut<"),
+        "topical card-ingredients renders Tree Nut allergen badge"
+      );
+      assert(
+        topicalHtml.includes("Beeswax (Cera alba)") && topicalHtml.includes("ing-glossary"),
+        "topical card-ingredients preserves INCI verbatim and renders glossary disclosure"
+      );
+      assert(
+        topicalHtml.includes("<li>Mystery Herb</li>"),
+        "unmatched ingredient falls back to plain <li>"
+      );
+
+      const matEl = makeDetails(sampleMaterial.id);
+      toggleHandler({ target: matEl });
+      const matHtml = matEl.getHtml();
+      assert(
+        !matHtml.includes("ing-badge--allergen"),
+        "potions/Materials card-ingredients emits zero allergen badges"
+      );
+
+      delete global.window.YL_INGREDIENT_GLOSSARY;
+      const fallbackEl = makeDetails(sampleTopical.id);
+      toggleHandler({ target: fallbackEl });
+      const fallbackHtml = fallbackEl.getHtml();
+      assert(
+        fallbackHtml.includes("<li>Sweet Almond Oil</li>") && !fallbackHtml.includes("ing-badge"),
+        "missing ingredientGlossary falls back cleanly to plain <li> list"
+      );
+    } finally {
+      void origDocListeners;
+      global.window.YL_PRODUCTS = origProducts;
+      if (origGlossary === undefined) delete global.window.YL_INGREDIENT_GLOSSARY;
+      else global.window.YL_INGREDIENT_GLOSSARY = origGlossary;
+    }
+  })();
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
