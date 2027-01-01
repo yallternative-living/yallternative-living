@@ -18,7 +18,11 @@
 
 const { DatabaseSync } = require("node:sqlite");
 const { makeD1 } = require("./lib/d1-emulator.js");
-const { createWorkerEnvFactory, makeMigratedDb } = require("./lib/worker-test-env.js");
+const {
+  collectingCtx,
+  createWorkerEnvFactory,
+  makeMigratedDb
+} = require("./lib/worker-test-env.js");
 
 const workerModule = require("../workers/checkout.js");
 const worker = workerModule.default || workerModule;
@@ -1845,6 +1849,130 @@ async function run() {
       eq(totalRowWrites, 0, "steady-state cold sync wrote zero rows in D1");
     } finally {
       console.warn = quietWarn;
+    }
+  }
+
+  /* ======================================================================
+     10. Production scheduled() beforeRelease callback for stale pi_ holds
+     ====================================================================== */
+  console.log("\n10. scheduled() beforeRelease cancels stale pi_ PaymentIntents");
+  {
+    const { reservePromoRedemption, countPromoRedemptions } =
+      await import("../workers/state/promo-redemptions.js");
+    const env = await makeEnv({
+      STRIPE_SECRET_KEY: "sk_test_sched_pi",
+      RESEND_API_KEY: undefined,
+      SQUARE_ACCESS_TOKEN: undefined
+    });
+    const t0 = Date.now();
+    const staleAt = t0 - inv.HOLD_TTL_MS - 60_000;
+
+    await inv.syncInventory(env.STATE_DB, [{ id: "last-three-balm", stock: 3 }], staleAt);
+    await inv.reserveInventory(
+      env.STATE_DB,
+      "pi_stale_cancel_ok",
+      [{ productId: "last-three-balm", qty: 1 }],
+      staleAt
+    );
+    await inv.reserveInventory(
+      env.STATE_DB,
+      "pi_stale_cancel_fail",
+      [{ productId: "last-three-balm", qty: 1 }],
+      staleAt
+    );
+    await reservePromoRedemption(
+      env.STATE_DB,
+      {
+        sessionId: "pi_stale_cancel_ok",
+        promoId: "promo_SCHED_OK",
+        code: "SCHEDOK",
+        maxPromoRedemptions: 1
+      },
+      staleAt
+    );
+    await reservePromoRedemption(
+      env.STATE_DB,
+      {
+        sessionId: "pi_stale_cancel_fail",
+        promoId: "promo_SCHED_FAIL",
+        code: "SCHEDFAIL",
+        maxPromoRedemptions: 1
+      },
+      staleAt
+    );
+
+    const cancelCalls = [];
+    const originalFetch = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.includes("/v1/payment_intents/") && u.endsWith("/cancel") && init.method === "POST") {
+        cancelCalls.push(u);
+        if (u.includes("pi_stale_cancel_ok")) {
+          return new Response(JSON.stringify({ id: "pi_stale_cancel_ok", status: "canceled" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        return new Response(JSON.stringify({ error: { message: "stripe_down" } }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return new Response("{}", { status: 404 });
+    };
+
+    try {
+      const ctx = collectingCtx();
+      const logs = await capture(async () => {
+        await worker.scheduled({ scheduledTime: t0 }, env, ctx);
+        await ctx.settle();
+      });
+
+      assert(
+        cancelCalls.some((u) => u.includes("/v1/payment_intents/pi_stale_cancel_ok/cancel")),
+        "scheduled() beforeRelease calls Stripe cancel for pi_stale_cancel_ok"
+      );
+      assert(
+        cancelCalls.some((u) => u.includes("/v1/payment_intents/pi_stale_cancel_fail/cancel")),
+        "scheduled() beforeRelease calls Stripe cancel for pi_stale_cancel_fail"
+      );
+      assert(
+        logs.some((line) =>
+          line.includes("could not cancel stale PaymentIntent pi_stale_cancel_fail")
+        ),
+        "scheduled() beforeRelease logs a warning when Stripe cancel fails"
+      );
+
+      const okHold = (await inv.holdRows(env.STATE_DB, "pi_stale_cancel_ok"))[0];
+      const failHold = (await inv.holdRows(env.STATE_DB, "pi_stale_cancel_fail"))[0];
+      eq(okHold.state, "released", "pi_stale_cancel_ok inventory hold is released after cancel");
+      eq(
+        failHold.state,
+        "active",
+        "pi_stale_cancel_fail inventory hold stays active when Stripe cancel fails"
+      );
+
+      const avail = (await inv.readAvailability(env.STATE_DB, ["last-three-balm"])).get(
+        "last-three-balm"
+      );
+      eq(
+        [avail.onHand, avail.reserved, avail.available],
+        [3, 1, 2],
+        "only the canceled pi_ hold's inventory is returned to availability"
+      );
+
+      eq(
+        (await countPromoRedemptions(env.STATE_DB, "promo_SCHED_OK")).promoCount,
+        0,
+        "pi_stale_cancel_ok promo redemption is released after cancel"
+      );
+      eq(
+        (await countPromoRedemptions(env.STATE_DB, "promo_SCHED_FAIL")).promoCount,
+        1,
+        "pi_stale_cancel_fail promo redemption stays held when Stripe cancel fails"
+      );
+    } finally {
+      global.fetch = originalFetch;
     }
   }
 
