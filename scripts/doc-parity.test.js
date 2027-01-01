@@ -4796,6 +4796,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
       "assets/js/apothecary-quiz.js",
       "assets/js/shop-tools.js",
       "assets/js/shop-filters.js",
+      "assets/js/shop-search-engine.js",
       "assets/js/global-search.js",
       "scripts/global-search.test.js",
       "package.json",
@@ -4922,7 +4923,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
     const file = path.join(dir, "TEST_INFRA.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "`assets/js/shop-filters.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`",
+      "`assets/js/shop-search-engine.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`",
       "`main.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`"
     );
     assert.notStrictEqual(mutated, src, "TEST_INFRA.md mutator must apply");
@@ -4930,7 +4931,9 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
     const c = makeCollector();
     docParity.checkFrontendModuleAndTestStackParity(dir, c);
     assert.ok(
-      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("assets/js/shop-filters.js")),
+      c.fails.some(
+        (f) => f.includes("TEST_INFRA.md") && f.includes("assets/js/shop-search-engine.js")
+      ),
       "expected TEST_INFRA.md stale main.js synonym failure: " + c.fails.join("; ")
     );
   });
