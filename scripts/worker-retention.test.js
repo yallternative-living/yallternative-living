@@ -695,6 +695,40 @@ async function testTemplates() {
     "the review ask explicitly invites a negative review"
   );
 
+  // Multi-item review request lists every deduplicated item with order ref & zero incentives
+  const multiReview = mod.reviewRequestEmail(
+    [
+      { id: "sleep-salve", name: "Sleep Salve", variant: "2 oz" },
+      { id: "backroad-soak", name: "Backroad Soak" },
+      { id: "sleep-salve", name: "Sleep Salve", variant: "2 oz" }
+    ],
+    SITE,
+    "",
+    "cs_test_1234567890ab"
+  );
+  assert(
+    multiReview.html.includes(
+      `${SITE}/products/sleep-salve.html?variant=2%20oz&order=567890AB#pdpReviews`
+    ) ||
+      multiReview.html.includes(
+        `${SITE}/products/sleep-salve.html?variant=2%20oz&amp;order=567890AB#pdpReviews`
+      ),
+    "multi-item review email links first item with variant and short order ref"
+  );
+  assert(
+    multiReview.text.includes(`${SITE}/products/backroad-soak.html?order=567890AB#pdpReviews`),
+    "multi-item review plain text includes second item link with order ref"
+  );
+  eq(
+    (multiReview.text.match(/sleep-salve\.html/g) || []).length,
+    1,
+    "multi-item review email deduplicates repeated product IDs"
+  );
+  const multiLower = `${multiReview.subject} ${multiReview.html} ${multiReview.text}`.toLowerCase();
+  for (const word of bannedInReviewCopy) {
+    assert(!multiLower.includes(word), `multi-item review email never says "${word}"`);
+  }
+
   const birthday = mod.birthdayEmail("BDAY1", 500, SITE);
   assert(birthday.html.includes("BDAY1"), "the birthday email shows the code");
   assert(

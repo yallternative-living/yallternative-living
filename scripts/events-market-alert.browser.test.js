@@ -474,6 +474,113 @@ async function run() {
       };
     });
 
+    await checkAsync(
+      "populated schedule: #eventsMarketAlertForm mounts once alongside upcoming cards and state/type filters work",
+      async () => {
+        const context = await browser.newContext(
+          playwrightMobileContextOptions("iphone", { serviceWorkers: "block" })
+        );
+        const page = await context.newPage();
+        try {
+          const fixtureEvents = {
+            upcoming: [
+              {
+                id: "fx-sc-alt",
+                name: "Fixture SC Alt Market",
+                date: "2028-02-10",
+                location: "Rock Hill, SC",
+                type: "Alt Market",
+                description: "Fixture description."
+              },
+              {
+                id: "fx-nc-expo",
+                name: "Fixture NC Expo",
+                date: "2028-03-10",
+                location: "Charlotte, NC",
+                type: "Expo",
+                description: "Fixture expo."
+              }
+            ],
+            workshops: [],
+            past: []
+          };
+          await page.route("**/assets/js/events-data.js*", (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "application/javascript; charset=utf-8",
+              body: `window.YL_EVENTS = ${JSON.stringify(fixtureEvents)};`
+            })
+          );
+          await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
+          await page.goto(`${baseUrl}/events.html`, { waitUntil: "domcontentloaded" });
+          await page.waitForSelector("#eventsFilterBar:not([hidden])", {
+            state: "visible",
+            timeout: 10000
+          });
+          await page.waitForSelector("#eventsMarketAlertForm", {
+            state: "visible",
+            timeout: 10000
+          });
+
+          const initial = await page.evaluate(() => ({
+            formCount: document.querySelectorAll("#eventsMarketAlertForm").length,
+            cardCount: document.querySelectorAll("#upcomingEvents .event-card").length,
+            status: document.querySelector(".events-filter-status")?.textContent.trim() || ""
+          }));
+          assert.strictEqual(initial.formCount, 1, "Expected exactly one #eventsMarketAlertForm");
+          assert.strictEqual(initial.cardCount, 2, "Expected 2 upcoming fixture cards");
+          assert.strictEqual(initial.status, "Showing 2 of 2 upcoming markets");
+
+          const overflow = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflow.hasOverflow,
+            false,
+            `Expected zero horizontal overflow with filter bar, got ${JSON.stringify(overflow)}`
+          );
+
+          const pillControls = await inspectTouchControls(
+            page,
+            [
+              '[data-event-filter="state"][data-value="SC"]',
+              '[data-event-filter="type"][data-value="Expo"]'
+            ],
+            { minHeight: 44, minWidth: 40 }
+          );
+          assert.strictEqual(
+            pillControls.ok,
+            true,
+            `Filter pill touch targets failed: ${JSON.stringify(pillControls.results)}`
+          );
+
+          // Filter to SC -> 1 card
+          await page.click('[data-event-filter="state"][data-value="SC"]');
+          const afterSc = await page.evaluate(() => ({
+            cardCount: document.querySelectorAll("#upcomingEvents .event-card").length,
+            status: document.querySelector(".events-filter-status")?.textContent.trim() || "",
+            pressed: document
+              .querySelector('[data-event-filter="state"][data-value="SC"]')
+              ?.getAttribute("aria-pressed")
+          }));
+          assert.strictEqual(afterSc.cardCount, 1);
+          assert.strictEqual(afterSc.status, "Showing 1 of 2 upcoming markets");
+          assert.strictEqual(afterSc.pressed, "true");
+
+          // Combine SC + Expo -> 0 matches + Reset restores both
+          await page.click('[data-event-filter="type"][data-value="Expo"]');
+          await page.waitForSelector(".events-filter-reset", { state: "visible", timeout: 5000 });
+          await page.click(".events-filter-reset");
+          const afterReset = await page.evaluate(() => ({
+            cardCount: document.querySelectorAll("#upcomingEvents .event-card").length,
+            status: document.querySelector(".events-filter-status")?.textContent.trim() || ""
+          }));
+          assert.strictEqual(afterReset.cardCount, 2);
+          assert.strictEqual(afterReset.status, "Showing 2 of 2 upcoming markets");
+        } finally {
+          await context.close();
+        }
+      }
+    );
+
     for (const width of [981, 1024, 1080]) {
       for (const lang of ["en", "es"]) {
         for (const theme of ["light", "dark"]) {

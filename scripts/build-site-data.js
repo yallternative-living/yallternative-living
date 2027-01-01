@@ -402,6 +402,93 @@ const ALLERGEN_INGREDIENT_RULES = [
 
 const NON_TOPICAL_CATEGORIES = new Set(["apparel", "gift-cards", "potions"]);
 
+function loadIngredientGlossary(root) {
+  const base = root || ROOT;
+  const full = path.join(base, "assets/data/ingredient-glossary.json");
+  if (!fs.existsSync(full)) return { allergens: {}, entries: {}, _lowerMap: {} };
+  try {
+    const raw = JSON.parse(fs.readFileSync(full, "utf8"));
+    const entries = raw && typeof raw.entries === "object" ? raw.entries : {};
+    const _lowerMap = {};
+    Object.keys(entries).forEach(function (k) {
+      _lowerMap[k.toLowerCase()] = entries[k];
+    });
+    return {
+      allergens: raw && typeof raw.allergens === "object" ? raw.allergens : {},
+      entries: entries,
+      _lowerMap: _lowerMap
+    };
+  } catch {
+    return { allergens: {}, entries: {}, _lowerMap: {} };
+  }
+}
+
+function lookupGlossaryNote(rawIngredient, glossary) {
+  if (!glossary) return "";
+  let lowerMap = glossary._lowerMap;
+  if (!lowerMap) {
+    const entries = glossary.entries || {};
+    lowerMap = {};
+    Object.keys(entries).forEach(function (k) {
+      lowerMap[k.toLowerCase()] = entries[k];
+    });
+  }
+  const raw = String(rawIngredient || "").trim();
+  const lower = raw.toLowerCase();
+  if (lowerMap[lower]) return lowerMap[lower];
+  const base = lower.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  if (base && lowerMap[base]) return lowerMap[base];
+  return "";
+}
+
+function annotateIngredient(rawIngredient, options) {
+  const opts = options || {};
+  const glossary = opts.glossary || { allergens: {}, entries: {} };
+  const text = String(rawIngredient || "");
+  const allergens = [];
+  if (opts.isTopical) {
+    const labels = (glossary && glossary.allergens) || {};
+    ALLERGEN_INGREDIENT_RULES.forEach(function (rule) {
+      if (rule.re.test(text)) {
+        allergens.push({ key: rule.key, label: labels[rule.key] || rule.key });
+      }
+    });
+  }
+  const note = lookupGlossaryNote(text, glossary);
+  return { text: text, allergens: allergens, note: note };
+}
+
+function buildClientIngredientGlossary(catalog, glossary) {
+  const g = glossary || { allergens: {}, entries: {} };
+  const allergens = Object.assign({}, g.allergens || {});
+  const items = {};
+  const products = (catalog && Array.isArray(catalog.products) && catalog.products) || [];
+  products.forEach(function (p) {
+    if (!p || !Array.isArray(p.ingredients)) return;
+    const cat = String(p.category || "")
+      .trim()
+      .toLowerCase();
+    const isTopical =
+      !NON_TOPICAL_CATEGORIES.has(cat) && resolveIngredientsLabel(p) !== "Materials";
+    p.ingredients.forEach(function (ing) {
+      const raw = String(ing || "").trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      const ann = annotateIngredient(raw, { isTopical: isTopical, glossary: g });
+      if (!ann.allergens.length && !ann.note) return;
+      const existing = items[key] || {};
+      if (ann.allergens.length) {
+        existing.a = ann.allergens.map(function (a) {
+          return a.key;
+        });
+      }
+      if (ann.note && !existing.n) existing.n = ann.note;
+      items[key] = existing;
+    });
+  });
+  return { allergens: allergens, items: items };
+}
+
 function compileProductAllergens(p, sourceRel) {
   const seen = new Set();
   if (Array.isArray(p && p.allergens)) {
@@ -3774,6 +3861,7 @@ function buildSiteData() {
   const SITE_REVIEWS = readJson("assets/data/site-reviews.json").reviews || [];
   const SOCIAL_FEED = readJson("assets/data/social-feed.json");
   const CONTENT = readJson("assets/data/content.json");
+  const INGREDIENT_GLOSSARY = loadIngredientGlossary(ROOT);
   /* The quiz has its own file so /admin can offer it as its own section;
      main.js still reads it as YL_CONTENT.quiz, so it is merged back here. */
   CONTENT.quiz = readJson("assets/data/quiz.json");
@@ -4211,6 +4299,8 @@ function buildSiteData() {
     " */\n" +
     "window.YL_PRODUCTS = " +
     JSON.stringify(projectClientCatalog(CATALOG), null, 2) +
+    ";\nwindow.YL_INGREDIENT_GLOSSARY = " +
+    JSON.stringify(buildClientIngredientGlossary(CATALOG, INGREDIENT_GLOSSARY), null, 2) +
     ";\n";
   writeFile("assets/js/products-data.js", productsDataJs);
 
@@ -8783,6 +8873,7 @@ function buildSiteData() {
           shop: CATALOG.shop || {},
           volumePricing: CATALOG.volumePricing || [],
           safetyNotes: (CONTENT.shop || {}).safetyNotes || null,
+          ingredientGlossary: INGREDIENT_GLOSSARY,
           search: SEARCH_CONFIG,
           // Carries the CMS-owned Tawk.to ids into the PDP's chat loader.
           site: SITE_CONFIG
@@ -11975,7 +12066,15 @@ function renderProductPdpHtml(
 
   let ingredientsHtml = "";
   if (Array.isArray(product.ingredients) && product.ingredients.length) {
-    const ingLabel = escapeHtml(resolveIngredientsLabel(product));
+    const rawIngLabel = resolveIngredientsLabel(product);
+    const ingLabel = escapeHtml(rawIngLabel);
+    const isTopical =
+      !NON_TOPICAL_CATEGORIES.has(
+        String(product.category || "")
+          .trim()
+          .toLowerCase()
+      ) && rawIngLabel !== "Materials";
+    const glossary = (c && c.ingredientGlossary) || loadIngredientGlossary(ROOT);
     ingredientsHtml =
       '      <div class="pdp-ingredients-block">\n' +
       '        <h2 class="pdp-section-title">' +
@@ -11987,7 +12086,38 @@ function renderProductPdpHtml(
       '        <ul class="pdp-ingredients-list">\n' +
       product.ingredients
         .map(function (ing) {
-          return "          <li>" + escapeHtml(ing) + "</li>";
+          const ann = annotateIngredient(ing, { isTopical: isTopical, glossary: glossary });
+          const escaped = escapeHtml(ing);
+          if (!ann.allergens.length && !ann.note) {
+            return "          <li>" + escaped + "</li>";
+          }
+          const badges = ann.allergens
+            .map(function (a) {
+              return (
+                '<span class="ing-badge ing-badge--allergen" data-allergen="' +
+                escapeHtml(a.key) +
+                '">' +
+                escapeHtml(a.label) +
+                "</span>"
+              );
+            })
+            .join("");
+          const details = ann.note
+            ? '<details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: ' +
+              escaped +
+              '">What it is</summary><p class="ing-glossary-note">' +
+              escapeHtml(ann.note) +
+              "</p></details>"
+            : "";
+          return (
+            '          <li class="ing-item"><span class="ing-row"><span class="ing-name">' +
+            escaped +
+            "</span>" +
+            badges +
+            "</span>" +
+            details +
+            "</li>"
+          );
         })
         .join("\n") +
       "\n        </ul>\n" +
@@ -14720,6 +14850,9 @@ if (typeof module !== "undefined" && module.exports) {
     generateAppleMapsDirUrl: generateAppleMapsDirUrl,
     loadCatalog: loadCatalog,
     CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
+    loadIngredientGlossary: loadIngredientGlossary,
+    annotateIngredient: annotateIngredient,
+    buildClientIngredientGlossary: buildClientIngredientGlossary,
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     renderStaticProductCardHtml: renderStaticProductCardHtml,

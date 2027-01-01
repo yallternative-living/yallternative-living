@@ -832,6 +832,7 @@
    * @param {!Object} order Individual order record to render.
    * @return {!HTMLElement} The constructed order card DOM node.
    */
+  var fm = () => win()?.YL_ORDERS_FILTERS || cjsReq("./orders-filters.js");
   function renderOrder(order) {
     var card = el("article", "orders-card");
     var head = el("div", "orders-card-head");
@@ -873,35 +874,8 @@
     card.appendChild(badgesWrap);
     paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
 
-    var items = isArr(order.items) ? order.items : [];
-    if (items.length) {
-      var list = el("ul", "orders-items");
-      for (var i = 0; i < items.length; i++) {
-        var line = items[i] || {};
-        var qty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
-        var li = el("li", "orders-item");
-        li.appendChild(
-          el("span", "orders-item-name", String(line.name == null ? "Item" : line.name))
-        );
-        var unit = money(line.unitCents, order.currency);
-        var qtySpan = el("span", "orders-item-qty");
-        qtySpan.appendChild(el("span", "orders-item-qty-count", "× " + qty));
-        if (unit) {
-          qtySpan.appendChild(el("span", "orders-item-unit-price", " · " + unit + " each"));
-        }
-        li.appendChild(qtySpan);
-        list.appendChild(li);
-      }
-      card.appendChild(list);
-    } else {
-      card.appendChild(
-        el(
-          "p",
-          "muted",
-          tr("orders.noLines", "The line items for this order are on its status page.")
-        )
-      );
-    }
+    var itemsNode = fm()?.renderOrderItems?.(order, { el, money, tr, shortOrderRef });
+    if (itemsNode) card.appendChild(itemsNode);
 
     var totalsCtl = isFn(win()?.YL_ORDER_TOTALS?.mountOrderTotals)
       ? win().YL_ORDER_TOTALS.mountOrderTotals(document, card, order, {
@@ -1856,58 +1830,54 @@
     lastRenderedOrdersContainer = container;
     lastRenderedOrdersData = data;
     container.textContent = "";
-    var orders = data && isArr(data.orders) ? data.orders : [];
-    var heading = el(
-      "h2",
-      "orders-list-heading",
-      orders.length
-        ? tr(
-            "orders.heading",
-            { count: orders.length },
-            orders.length === 1 ? "Your order" : "Your " + orders.length + " orders"
-          )
-        : tr("orders.none", "No orders yet")
+    var add = (n) => container.appendChild(n);
+    var orders = isArr(data?.orders) ? data.orders : [];
+    var totalAll = data?.totalAllCount ?? data?.totalCount ?? orders.length;
+    add(
+      el(
+        "h2",
+        "orders-list-heading",
+        totalAll
+          ? tr(
+              "orders.heading",
+              { count: totalAll },
+              totalAll === 1 ? "Your order" : "Your " + totalAll + " orders"
+            )
+          : tr("orders.none", "No orders yet")
+      )
     );
-    container.appendChild(heading);
-    if (data && data.loyalty) container.appendChild(renderLoyalty(data.loyalty));
-    var site = win()?.YL_CONTENT?.site || null;
-    if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
-      container.appendChild(renderReferral(data.referral));
+    if (data?.loyalty) add(renderLoyalty(data.loyalty));
+    if (data?.referral?.code && win()?.YL_CONTENT?.site?.enablePromoCodes !== false) {
+      add(renderReferral(data.referral));
     }
-    if (data && data.emailPreferences && typeof data.emailPreferences === "object") {
-      container.appendChild(renderEmailPreferences(data.emailPreferences));
+    if (data?.emailPreferences && typeof data.emailPreferences === "object") {
+      add(renderEmailPreferences(data.emailPreferences));
     }
-    if (data && isArr(data.restockSignups) && data.restockSignups.length) {
-      container.appendChild(mountRestockWaitlists(data));
-    }
-    if (!orders.length) {
-      container.appendChild(
+    if (data?.restockSignups?.length) add(mountRestockWaitlists(data));
+    if (!totalAll && !orders.length) {
+      return add(
         el(
           "p",
           "muted",
           tr("orders.noneText", "Nothing has been placed with this address on the site yet.")
         )
       );
-      return;
+    }
+    var f = fm();
+    if (f?.mountOrderBrowser) {
+      return f.mountOrderBrowser(container, data, {
+        el,
+        tr,
+        renderOrder,
+        fetchPage: (q) => {
+          var t = readSavedSessionToken();
+          return t ? loadOrders(t, true, q) : Promise.resolve({ status: 403, data: null });
+        }
+      });
     }
     var list = el("div", "orders-list");
-    var topClaims = data && isArr(data.claims) ? data.claims : [];
-    var topChanges = data && isArr(data.changeRequests) ? data.changeRequests : [];
-    for (var i = 0; i < orders.length; i++) {
-      var ord = orders[i] || {};
-      if (!isArr(ord.claims) && topClaims.length && ord.sessionId) {
-        ord.claims = topClaims.filter((c) => {
-          return c && c.sessionId === ord.sessionId;
-        });
-      }
-      if (!isArr(ord.changeRequests) && topChanges.length && ord.sessionId) {
-        ord.changeRequests = topChanges.filter((r) => {
-          return r && r.sessionId === ord.sessionId;
-        });
-      }
-      list.appendChild(renderOrder(ord));
-    }
-    container.appendChild(list);
+    orders.forEach((o) => list.appendChild(renderOrder(o || {})));
+    add(list);
   }
 
   /* ---------------------------------------------------------- order claims */
@@ -2649,11 +2619,18 @@
    * @param {boolean=} asSession True to send as Authorization Bearer header.
    * @return {!Promise<{status: number, data: ?Object}>} Network response promise.
    */
-  function loadOrders(token, asSession) {
-    var h = { Accept: "application/json" };
-    if (asSession) h.Authorization = "Bearer " + token;
+  function loadOrders(token, asSession, query) {
+    var h = asSession
+      ? { Accept: "application/json", Authorization: "Bearer " + token }
+      : { Accept: "application/json" };
+    var extra = fm()?.buildQueryString?.(query);
     return request(
-      asSession ? LIST_ENDPOINT : LIST_ENDPOINT + "?token=" + encodeURIComponent(token),
+      LIST_ENDPOINT +
+        (asSession
+          ? extra
+            ? "?" + extra
+            : ""
+          : "?token=" + encodeURIComponent(token) + (extra ? "&" + extra : "")),
       { method: "GET", headers: h, cache: "no-store" }
     );
   }

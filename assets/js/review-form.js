@@ -166,6 +166,33 @@
       };
     };
 
+    function prefillFromQuery(form) {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        const lc = (v) =>
+          String(v || "")
+            .trim()
+            .toLowerCase();
+        for (const n of ["product", "variant"]) {
+          const w = lc(sp.get(n));
+          const sel = w && form.querySelector(`select[name="${n}"]`);
+          const o =
+            sel &&
+            [...(sel.options || [])].find((x) => lc(x.value) === w || lc(x.textContent) === w);
+          if (o) sel.value = o.value;
+        }
+        const m = /^#?([A-Za-z0-9]{8})$/.exec((sp.get("order") || "").trim());
+        if (m) {
+          (
+            form.querySelector('input[name="orderRef"]') ||
+            form.appendChild(mk("input", "", { type: "hidden", name: "orderRef" }))
+          ).value = m[1].toUpperCase();
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
     function initReviewForms() {
       const reviewForms = shared.qsa(".review-form");
       if (!reviewForms.length) return;
@@ -186,6 +213,7 @@
       }
 
       reviewForms.forEach((form) => {
+        prefillFromQuery(form);
         const textarea = form.querySelector('textarea[name="review"]');
         let charCounter = null;
         const maxLen = textarea ? Number(textarea.getAttribute("maxlength")) || 0 : 0;
