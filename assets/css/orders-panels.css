@@ -87,7 +87,7 @@
 .orders-claim-body {
   padding: 18px 22px 22px;
   overflow-y: auto;
-  scroll-padding-block: 8px;
+  scroll-padding-block: 8px 96px;
 }
 
 .orders-claim-field {
@@ -508,7 +508,8 @@
     font-size: 1rem;
   }
 
-  .orders-claim-photo-remove {
+  .orders-claim-photo-remove,
+  .gift-receipt-track-strip a {
     display: inline-flex;
     align-items: center;
     min-height: 44px;

@@ -11,6 +11,12 @@
 "use strict";
 
 const fs = require("fs");
+const {
+  isSameOriginStaticAssetUrl,
+  formatCollectedError,
+  createBrowserErrorCollector,
+  wrapBrowserWithErrorCollector
+} = require("./browser-error-collector.js");
 
 const SYSTEM_CHROME_CANDIDATES = Object.freeze([
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -31,7 +37,8 @@ const HANDLED_KEYS = new Set([
   "headless",
   "executablePath",
   "protocolTimeout",
-  "ignoreDefaultArgs"
+  "ignoreDefaultArgs",
+  "errorGuard"
 ]);
 
 /**
@@ -122,7 +129,12 @@ function resolvePlaywrightChromiumPath() {
  * Playwright's cached Chromium binary when no explicit `executablePath`,
  * `PUPPETEER_EXECUTABLE_PATH`, or `CHROME_PATH` is configured.
  *
+ * By default, wraps the returned browser with `wrapBrowserWithErrorCollector()`
+ * so `browser.newPage()` and `browser.createBrowserContext()` attach `pageerror`
+ * and same-origin static-asset `requestfailed` listeners automatically.
+ *
  * @param {object} [overrides]
+ * @param {boolean|object} [overrides.errorGuard] Optional error collector configuration (`enabled`, `ignorePageErrors`, `ignoreFailedRequests`, `failOnClose`).
  * @param {object} [deps] Optional dependency overrides for unit testing.
  * @returns {Promise<import("puppeteer-core").Browser>}
  */
@@ -137,12 +149,35 @@ function launchBrowser(overrides, deps) {
       launchOpts.executablePath = playwrightPath;
     }
   }
-  return puppeteer.launch(launchOpts);
+
+  let errorGuard = overrides && typeof overrides === "object" ? overrides.errorGuard : undefined;
+  if (deps && (deps.stderr || deps.setExitCode)) {
+    if (errorGuard === false) {
+      errorGuard = { enabled: false, stderr: deps.stderr, setExitCode: deps.setExitCode };
+    } else {
+      errorGuard = Object.assign(
+        {},
+        errorGuard && typeof errorGuard === "object" ? errorGuard : {},
+        deps.stderr ? { stderr: deps.stderr } : {},
+        deps.setExitCode ? { setExitCode: deps.setExitCode } : {}
+      );
+    }
+  }
+
+  const launched = puppeteer.launch(launchOpts);
+  if (launched && typeof launched.then === "function") {
+    return launched.then((browser) => wrapBrowserWithErrorCollector(browser, errorGuard));
+  }
+  return wrapBrowserWithErrorCollector(launched, errorGuard);
 }
 
 module.exports = {
   DEFAULT_PUPPETEER_ARGS,
   buildPuppeteerLaunchOptions,
   resolvePlaywrightChromiumPath,
-  launchBrowser
+  launchBrowser,
+  isSameOriginStaticAssetUrl,
+  formatCollectedError,
+  createBrowserErrorCollector,
+  wrapBrowserWithErrorCollector
 };

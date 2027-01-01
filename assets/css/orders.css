@@ -154,6 +154,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  text-wrap: balance;
   color: var(--paper-dim);
   border-radius: var(--radius-sm);
   transition: color 0.18s ease;
@@ -924,15 +925,69 @@
 .orders-item {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 16px;
-  padding: 8px 0;
+  gap: 10px 16px;
+  padding: 12px 0;
   border-top: 1px solid var(--hide);
 }
 
-.orders-item-qty {
+.orders-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.orders-item-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.orders-item-link {
+  color: var(--paper);
+  text-decoration: underline;
+  text-decoration-color: var(--hide);
+  text-underline-offset: 4px;
+  transition: color 0.15s ease, text-decoration-color 0.15s ease;
+}
+
+.orders-item-link:hover,
+.orders-item-link:focus-visible {
+  color: var(--whiskey);
+  text-decoration-color: var(--whiskey);
+}
+
+.orders-item-stock-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hide);
+  background: var(--ink);
   color: var(--paper-dim);
+  font-size: 0.75rem;
+  font-weight: 600;
   white-space: nowrap;
+}
+
+.orders-item-qty {
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.orders-buy-again-btn,
+.orders-notify-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  font-size: 0.84rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .orders-item-review-wrap {
@@ -1156,10 +1211,71 @@
 .orders-notice {
   margin: 12px 0 0;
 }
-.orders-rebuild-link {
-  text-decoration: underline;
-  text-underline-offset: 2px;
+.orders-reorder-note.is-partial {
+  margin-top: 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: oklch(from var(--whiskey) l c h / 0.08);
+}
+.orders-reorder-summary {
+  margin: 0 0 10px;
   font-weight: 600;
+  color: var(--paper);
+}
+.orders-skipped-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.orders-skipped-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+}
+.orders-skipped-info {
+  display: block;
+  position: relative;
+  padding-left: 14px;
+  line-height: 1.45;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.orders-skipped-info::before {
+  content: "\2022";
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--whiskey);
+}
+.orders-skipped-name {
+  color: var(--paper);
+  font-weight: 500;
+}
+.orders-skipped-link,
+.orders-rebuild-link {
+  margin-left: 8px;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+}
+.orders-skipped-item .orders-notify-btn {
+  border-color: oklch(from var(--whiskey) l c h / 0.6);
+  color: var(--whiskey);
+}
+.orders-skipped-item .orders-notify-btn:hover,
+.orders-skipped-item .orders-notify-btn:focus-visible {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
@@ -1167,10 +1283,27 @@
     font-size: 1rem;
   }
 
-  .orders-totals-load-btn {
+  .orders-totals-load-btn,
+  .orders-item-link,
+  .orders-skipped-link,
+  .orders-rebuild-link {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+
+  .yl-workshop-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  .yl-workshop-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
   }
 }
 
@@ -1343,7 +1476,9 @@
   .orders-gift-badge,
   .orders-confirm,
   .orders-email-prefs-notice,
-  .orders-waitlists {
+  .orders-waitlists,
+  .orders-reorder-note.is-partial,
+  .orders-item-stock-badge {
     border-width: 1.5px;
   }
 
@@ -1363,14 +1498,16 @@
   .orders-loyalty-reward-row,
   .orders-confirm,
   .orders-email-prefs-notice,
-  .orders-waitlists {
+  .orders-waitlists,
+  .orders-reorder-note.is-partial {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
 
   .orders-claim-badge,
   .orders-gift-badge,
-  .orders-loyalty-code {
+  .orders-loyalty-code,
+  .orders-item-stock-badge {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
