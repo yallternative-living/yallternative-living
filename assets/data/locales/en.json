@@ -2251,7 +2251,7 @@
     "sub.starting": "Starting subscription checkout…",
     "sub.error": "Could not start subscription checkout right now.",
     "orders.activeSubscriptions": "Active Subscriptions",
-    "orders.manageSubscriptions": "Manage Subscription",
+    "orders.manageSubscriptions": "Manage payment & cancel",
     "orders.openingPortal": "Opening billing portal…",
     "orders.portalError": "Could not open billing portal right now.",
     "home.discovery.eyebrow": "Browse The Apothecary",

@@ -884,9 +884,7 @@
     "sub.starting": "Starting subscription checkout…",
     "sub.error": "Could not start subscription checkout right now.",
     "orders.activeSubscriptions": "Active Subscriptions",
-    "orders.manageSubscriptions": "Manage Subscription",
-    "orders.openingPortal": "Opening billing portal…",
-    "orders.portalError": "Could not open billing portal right now."
+    "orders.manageSubscriptions": "Manage payment & cancel"
   }
 };
 

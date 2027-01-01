@@ -2251,7 +2251,7 @@
     "sub.starting": "Iniciando pago de suscripción…",
     "sub.error": "No se pudo iniciar la suscripción ahora mismo.",
     "orders.activeSubscriptions": "Suscripciones activas",
-    "orders.manageSubscriptions": "Administrar suscripción",
+    "orders.manageSubscriptions": "Administrar pago y cancelar",
     "orders.openingPortal": "Abriendo portal de facturación…",
     "orders.portalError": "No se pudo abrir el portal de facturación ahora mismo.",
     "home.discovery.eyebrow": "Explora la botica",

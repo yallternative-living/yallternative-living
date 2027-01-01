@@ -998,6 +998,254 @@ async function run() {
     }
   });
 
+  await test("skip and cadence routes enforce auth, ownership, status, Stripe payloads, D1 persistence, and Origin allowlist", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const makeToken = async (email) =>
+      (
+        await signToken(secret, {
+          purpose: ORDERS_SESSION_PURPOSE,
+          subject: await sealSubject(secret, await hashEmail(email)),
+          scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+          ttlSeconds: 3600
+        })
+      ).token;
+
+    const ownerEmail = "owner@example.com";
+    const otherEmail = "other@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = await makeToken(ownerEmail);
+    const tokOther = await makeToken(otherEmail);
+    const startMs = Date.UTC(2027, 1, 14, 12, 0, 0); // Feb 14, 2027
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_active_1",
+      customerId: "cus_owner_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      variantLabel: "2 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_paused_1",
+      customerId: "cus_owner_1",
+      emailHash: ownerHash,
+      status: "paused",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.endsWith("/v1/subscriptions/sub_active_1") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: "sub_active_1",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            items: {
+              data: [
+                {
+                  id: "si_item_1",
+                  price: { product: "prod_salve_1", unit_amount: 1800 }
+                }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.endsWith("/v1/subscriptions/sub_active_1") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push(params);
+        const resumesAt = Number(params.get("pause_collection[resumes_at]")) || null;
+        return new Response(
+          JSON.stringify({
+            id: "sub_active_1",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            ...(resumesAt ? { pause_collection: { behavior: "void", resumes_at: resumesAt } } : {})
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // Disallowed Origin -> 403, GET -> 405, unauthenticated -> 401
+      const badOrigin = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_active_1/skip`, {
+          method: "POST",
+          headers: { Origin: "https://evil.example", Authorization: `Bearer ${tokOwner}` }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(badOrigin.status, 403);
+
+      const get405 = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_active_1/cadence`, {
+          method: "GET",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tokOwner}` }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(get405.status, 405);
+
+      const unauth401 = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_active_1/skip`, {
+          method: "POST",
+          headers: { Origin: siteOrigin }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(unauth401.status, 401);
+
+      // Cross-buyer ownership check -> 404, inactive status -> 409
+      const unowned404 = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_active_1/skip`, {
+          method: "POST",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tokOther}` }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(unowned404.status, 404);
+
+      const inactive409 = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_paused_1/skip`, {
+          method: "POST",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tokOwner}` }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(inactive409.status, 409);
+
+      // Skip happy path
+      const skipRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_active_1/skip`, {
+          method: "POST",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tokOwner}` }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(skipRes.status, 200);
+      const skipBody = await skipRes.json();
+      assert.strictEqual(skipBody.ok, true);
+      assert.strictEqual(skipBody.subscription.customerId, undefined);
+      assert.strictEqual(skipBody.subscription.emailHash, undefined);
+      const expectedNextMs = Date.UTC(2027, 2, 14, 12, 0, 0); // Mar 14, 2027
+      assert.strictEqual(skipBody.subscription.currentPeriodEnd, expectedNextMs);
+      assert.strictEqual(stripePosts[0].get("pause_collection[behavior]"), "void");
+      assert.strictEqual(
+        stripePosts[0].get("pause_collection[resumes_at]"),
+        String(Math.floor(expectedNextMs / 1000))
+      );
+
+      // Invalid cadence -> 400
+      const badCadence = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_active_1/cadence`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tokOwner}`
+          },
+          body: JSON.stringify({ intervalKey: "every-7-days" })
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(badCadence.status, 400);
+
+      // Cadence switch happy path (30 -> 60 days)
+      const cadRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_active_1/cadence`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tokOwner}`
+          },
+          body: JSON.stringify({ intervalKey: "every-60-days" })
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(cadRes.status, 200);
+      const cadBody = await cadRes.json();
+      assert.strictEqual(cadBody.subscription.intervalKey, "every-60-days");
+      assert.strictEqual(cadBody.subscription.customerId, undefined);
+      const cadParams = stripePosts[1];
+      assert.strictEqual(cadParams.get("items[0][id]"), "si_item_1");
+      assert.strictEqual(cadParams.get("items[0][price_data][currency]"), "usd");
+      assert.strictEqual(cadParams.get("items[0][price_data][product]"), "prod_salve_1");
+      assert.strictEqual(cadParams.get("items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(cadParams.get("items[0][price_data][recurring][interval]"), "month");
+      assert.strictEqual(cadParams.get("items[0][price_data][recurring][interval_count]"), "2");
+      assert.strictEqual(cadParams.get("proration_behavior"), "none");
+      assert.strictEqual(cadParams.get("metadata[yl_interval_key]"), "every-60-days");
+
+      // Webhook customer.subscription.updated preserves pause_collection.resumes_at & interval_key
+      const resumesSec = Math.floor(Date.UTC(2027, 4, 14, 12, 0, 0) / 1000);
+      await processStripeEvent(
+        {
+          id: "evt_sub_pause_sync_1",
+          type: "customer.subscription.updated",
+          data: {
+            object: {
+              id: "sub_active_1",
+              customer: { id: "cus_owner_1", email: ownerEmail },
+              status: "active",
+              current_period_end: Math.floor(startMs / 1000),
+              pause_collection: { behavior: "void", resumes_at: resumesSec },
+              metadata: { yl_interval_key: "every-90-days" },
+              items: { data: [{ price: { recurring: { interval: "month", interval_count: 3 } } }] }
+            }
+          }
+        },
+        env,
+        null
+      );
+      const syncedRow = await env.STATE_DB.prepare(
+        "SELECT interval_key, current_period_end FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_active_1")
+        .first();
+      assert.strictEqual(syncedRow.interval_key, "every-90-days");
+      assert.strictEqual(syncedRow.current_period_end, resumesSec * 1000);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

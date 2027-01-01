@@ -67,6 +67,15 @@ export async function upsertSubscription(db, sub) {
     .run();
 }
 
+/** Strips internal identifiers before returning a subscription to a buyer. */
+export function toPublicSubscription(sub) {
+  if (!sub) return null;
+  const out = { ...sub };
+  delete out.customerId;
+  delete out.emailHash;
+  return out;
+}
+
 /** Public-to-owner listing — intentionally omits raw `customer_id` / `email_hash`. */
 export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
   const cap = Math.max(1, Math.min(50, Number(limit) || 25));
@@ -76,12 +85,18 @@ export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
     )
     .bind(String(emailHash), cap)
     .all();
-  return ((res && res.results) || []).map((r) => {
-    const s = rowToSub(r);
-    delete s.customerId;
-    delete s.emailHash;
-    return s;
-  });
+  return ((res && res.results) || []).map((r) => toPublicSubscription(rowToSub(r)));
+}
+
+export async function getOwnedSubscription(db, subscriptionId, emailHash) {
+  if (!subscriptionId || !emailHash) return null;
+  const row = await db
+    .prepare(
+      `SELECT ${SUB_COLS} FROM subscriptions WHERE subscription_id = ? AND email_hash = ? LIMIT 1`
+    )
+    .bind(String(subscriptionId), String(emailHash))
+    .first();
+  return row ? rowToSub(row) : null;
 }
 
 export async function findOwnedCustomerId(db, emailHash, requestedCustomerId = "") {
@@ -108,6 +123,10 @@ export async function updateSubscriptionStatus(db, subscriptionId, patch = {}) {
   if (patch.status) {
     sets.push("status = ?");
     args.push(String(patch.status));
+  }
+  if (patch.intervalKey) {
+    sets.push("interval_key = ?");
+    args.push(String(patch.intervalKey));
   }
   if (patch.currentPeriodEnd !== undefined && patch.currentPeriodEnd !== null) {
     sets.push("current_period_end = ?");

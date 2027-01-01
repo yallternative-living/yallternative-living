@@ -331,9 +331,13 @@ async function testOrdersSubscriptions() {
   let nextSubResp = () => Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
   let nextPortalResp = () =>
     Promise.resolve({ ok: true, json: () => Promise.resolve({ url: "https://billing.test/ok" }) });
+  let nextCadenceResp = () => Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+  let nextSkipResp = () => Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
 
   global.fetch = (url, opts) => {
     fetchCalls.push({ url, opts });
+    if (url.endsWith("/cadence")) return nextCadenceResp();
+    if (url.endsWith("/skip")) return nextSkipResp();
     if (url.includes("/api/orders/subscriptions")) return nextSubResp();
     if (url.includes("/api/orders/billing-portal")) return nextPortalResp();
     return Promise.reject(new Error("unexpected url: " + url));
@@ -406,11 +410,13 @@ async function testOrdersSubscriptions() {
           canOpenBillingPortal: true,
           subscriptions: [
             {
+              subscriptionId: "sub_portal_1",
               productId: FIXTURE_SUB_PRODUCT.id,
               productName: FIXTURE_SUB_PRODUCT.name,
               intervalKey: "every-30-days",
               unitAmountCents: 1500,
-              status: "active"
+              status: "active",
+              currentPeriodEnd: Date.UTC(2027, 1, 14)
             }
           ]
         })
@@ -473,6 +479,89 @@ async function testOrdersSubscriptions() {
     navCalls,
     ["https://billing.stripe.test/session_123"],
     "redirects to res.d.url on billing portal success"
+  );
+
+  // Cadence selector error rollback + happy path
+  const cadSelect = sec2.querySelector(".orders-sub-select");
+  const cardFeedback = sec2.querySelector(".orders-sub-feedback");
+  check("renders cadence selector on active subscription card", Boolean(cadSelect));
+  fetchCalls.length = 0;
+  nextCadenceResp = () =>
+    Promise.resolve({ ok: false, json: () => Promise.resolve({ error: "Cadence offline" }) });
+  cadSelect.value = "every-60-days";
+  cadSelect.dispatchEvent(new env.win.Event("change", { bubbles: true }));
+  await flushMicrotasks();
+  eq(
+    fetchCalls[0].url,
+    "/api/orders/subscriptions/sub_portal_1/cadence",
+    "posts cadence change to parameterized endpoint"
+  );
+  eq(cadSelect.value, "every-30-days", "reverts cadence select on API failure");
+  eq(cardFeedback.textContent, "Cadence offline", "announces cadence error");
+
+  fetchCalls.length = 0;
+  nextCadenceResp = () =>
+    Promise.resolve({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          ok: true,
+          subscription: {
+            subscriptionId: "sub_portal_1",
+            intervalKey: "every-60-days",
+            currentPeriodEnd: Date.UTC(2027, 1, 14)
+          }
+        })
+    });
+  cadSelect.value = "every-60-days";
+  cadSelect.dispatchEvent(new env.win.Event("change", { bubbles: true }));
+  await flushMicrotasks();
+  eq(cadSelect.value, "every-60-days", "keeps updated cadence on success");
+  check(
+    "announces updated cadence confirmation",
+    cardFeedback.textContent.includes("Every 60 days")
+  );
+
+  // 2-click skip confirmation: Keep date cancels, Confirm skip posts & updates date
+  const skipBtn = sec2.querySelector(".orders-sub-skip-btn");
+  const confirmBox = sec2.querySelector(".orders-sub-confirm");
+  const cancelBtn = sec2.querySelector(".orders-sub-cancel-btn");
+  const confirmBtn = sec2.querySelector(".orders-sub-confirm-btn");
+  skipBtn.click();
+  check("reveals inline skip confirmation on first click", confirmBox.hidden === false);
+  cancelBtn.click();
+  check("hides inline skip confirmation when Keep date clicked", confirmBox.hidden === true);
+
+  fetchCalls.length = 0;
+  nextSkipResp = () =>
+    Promise.resolve({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          ok: true,
+          subscription: {
+            subscriptionId: "sub_portal_1",
+            intervalKey: "every-60-days",
+            currentPeriodEnd: Date.UTC(2027, 3, 14)
+          }
+        })
+    });
+  skipBtn.click();
+  confirmBtn.click();
+  await flushMicrotasks();
+  eq(
+    fetchCalls[0].url,
+    "/api/orders/subscriptions/sub_portal_1/skip",
+    "posts skip to parameterized endpoint"
+  );
+  eq(
+    sec2.querySelector(".orders-sub-next-date").textContent,
+    "Apr 14, 2027",
+    "updates displayed next shipment date after skip"
+  );
+  check(
+    "announces moved shipment date in card feedback",
+    cardFeedback.textContent.includes("Apr 14, 2027")
   );
 }
 

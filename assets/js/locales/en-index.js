@@ -1382,6 +1382,8 @@
   "welcome.sortYouOutSuffix": "and I’ll sort you out.",
   "welcome.title": "Welcome To The List",
   "welcome.unsubscribeNote": "New batches, market dates, and the occasional bad pun. Nothing else.\n        Unsubscribe anytime; every email has a link.",
+  "orders.openingPortal": "Opening billing portal…",
+  "orders.portalError": "Could not open billing portal right now.",
   "home.discovery.eyebrow": "Browse The Apothecary",
   "home.discovery.title": "Shop by Category",
   "home.discovery.text": "Jump straight to the shelf you need—mixed by hand in small batches.",

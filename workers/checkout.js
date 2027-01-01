@@ -306,6 +306,8 @@ import {
 } from "./routes/product-questions.js";
 import {
   handleOrdersBillingPortal,
+  handleOrdersSubscriptionCadence,
+  handleOrdersSubscriptionSkip,
   handleOrdersSubscriptionsGet,
   handleSubscribeCheckout
 } from "./routes/subscriptions.js";
@@ -3788,7 +3790,8 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
-    const known = route === "/checkout" || Object.hasOwn(ROUTES, route);
+    const subActionMatch = /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence)$/.exec(route);
+    const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
 
     if (request.method === "OPTIONS") {
       // Preflight for a route that does not exist still gets a CORS answer;
@@ -4000,6 +4003,17 @@ export default {
     if (route === "/checkout") return handleCheckout(request, env, ctx, origin);
 
     try {
+      if (subActionMatch) {
+        let subId = "";
+        try {
+          subId = decodeURIComponent(subActionMatch[1]);
+        } catch {
+          return json({ error: "Subscription not found." }, 404, origin, env);
+        }
+        return subActionMatch[2] === "skip"
+          ? await handleOrdersSubscriptionSkip(request, env, origin, subId)
+          : await handleOrdersSubscriptionCadence(request, env, origin, subId);
+      }
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {
       if (err instanceof ClientError) {

@@ -6,10 +6,16 @@
 import { ClientError, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import { findOwnedCustomerId, listSubscriptionsByEmailHash } from "../state/subscriptions.js";
+import {
+  findOwnedCustomerId,
+  getOwnedSubscription,
+  listSubscriptionsByEmailHash,
+  toPublicSubscription,
+  updateSubscriptionStatus
+} from "../state/subscriptions.js";
 import { hashEmail } from "../state/retention.js";
 import { availableCounts } from "../state/inventory.js";
-import { stripePost } from "./stripe.js";
+import { stripeGet, stripePost } from "./stripe.js";
 import { resolveOrdersSessionEmail } from "./orders-session.js";
 import { retentionConfig } from "./retention-emails.js";
 import {
@@ -171,4 +177,158 @@ export async function handleOrdersBillingPortal(request, env, origin) {
     return json({ error: "Could not open billing portal." }, 502, origin, env);
   }
   return json({ ok: true, url: portal.url }, 200, origin, env);
+}
+
+const SUB_ID_RE = /^sub_[A-Za-z0-9_]{4,200}$/;
+
+function addMonthsUtc(ms, months) {
+  const d = new Date(ms);
+  const targetMonth = d.getUTCMonth() + months;
+  const next = new Date(
+    Date.UTC(
+      d.getUTCFullYear(),
+      targetMonth,
+      d.getUTCDate(),
+      d.getUTCHours(),
+      d.getUTCMinutes(),
+      d.getUTCSeconds()
+    )
+  );
+  const expectedMonth = ((targetMonth % 12) + 12) % 12;
+  if (next.getUTCMonth() !== expectedMonth) next.setUTCDate(0);
+  return next.getTime();
+}
+
+async function requireOwnedActiveSubscription(request, env, origin, subscriptionId) {
+  const email = await requireOrdersSessionEmail(request, env);
+  if (!email) return { response: json({ error: "Unauthorized" }, 401, origin, env) };
+  if (!env.STATE_DB) return { response: json({ error: "STATE_DB unavailable" }, 503, origin, env) };
+  const id = String(subscriptionId || "").trim();
+  if (!SUB_ID_RE.test(id)) {
+    return { response: json({ error: "Subscription not found." }, 404, origin, env) };
+  }
+  await ensureSchema(env.STATE_DB);
+  const emailHash = await hashEmail(email);
+  const sub = await getOwnedSubscription(env.STATE_DB, id, emailHash);
+  if (!sub) return { response: json({ error: "Subscription not found." }, 404, origin, env) };
+  if (sub.status !== "active" || sub.cancelAtPeriodEnd) {
+    return {
+      response: json({ error: "Only active subscriptions can be updated." }, 409, origin, env)
+    };
+  }
+  return { sub };
+}
+
+export async function handleOrdersSubscriptionSkip(request, env, origin, subscriptionId) {
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
+  let baseMs = Number(sub.currentPeriodEnd) || 0;
+  if (!baseMs) {
+    const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
+    const resumesAt =
+      live && live.pause_collection && Number(live.pause_collection.resumes_at) > 0
+        ? Number(live.pause_collection.resumes_at) * 1000
+        : 0;
+    const periodEnd =
+      live && Number(live.current_period_end) > 0 ? Number(live.current_period_end) * 1000 : 0;
+    baseMs = Math.max(resumesAt, periodEnd, Date.now());
+  }
+  const nextRenewalMs = addMonthsUtc(baseMs, spec.intervalCount);
+  const resumesAtSec = Math.floor(nextRenewalMs / 1000);
+  const params = new URLSearchParams();
+  params.append("pause_collection[behavior]", "void");
+  params.append("pause_collection[resumes_at]", String(resumesAtSec));
+  const updated = await stripePost(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+    params
+  );
+  if (!updated || !updated.id) {
+    return json({ error: "Could not skip the next shipment right now." }, 502, origin, env);
+  }
+  const persistedMs =
+    (updated.pause_collection && Number(updated.pause_collection.resumes_at) > 0
+      ? Number(updated.pause_collection.resumes_at) * 1000
+      : null) || nextRenewalMs;
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
+    currentPeriodEnd: persistedMs
+  });
+  return json(
+    { ok: true, subscription: toPublicSubscription({ ...sub, currentPeriodEnd: persistedMs }) },
+    200,
+    origin,
+    env
+  );
+}
+
+export async function handleOrdersSubscriptionCadence(request, env, origin, subscriptionId) {
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  const body = await readJson(request, "Invalid cadence update request.");
+  const intervalKey = String((body && body.intervalKey) || "").trim();
+  const spec = SUBSCRIBE_INTERVALS[intervalKey];
+  if (!spec) throw new ClientError("Invalid delivery cadence.", 400);
+  if (sub.intervalKey === intervalKey) {
+    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
+  }
+  const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
+  const item = live && live.items && Array.isArray(live.items.data) ? live.items.data[0] : null;
+  const itemId = item && item.id ? String(item.id) : "";
+  const productId =
+    item && item.price
+      ? typeof item.price.product === "string"
+        ? item.price.product
+        : (item.price.product && item.price.product.id) || ""
+      : "";
+  const unitAmount =
+    Number(sub.unitAmountCents) || (item && item.price && Number(item.price.unit_amount)) || 0;
+  if (!live || !itemId || !productId || unitAmount <= 0) {
+    return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
+  }
+  const params = new URLSearchParams();
+  params.append("items[0][id]", itemId);
+  params.append("items[0][price_data][currency]", "usd");
+  params.append("items[0][price_data][product]", productId);
+  params.append("items[0][price_data][unit_amount]", String(Math.round(unitAmount)));
+  params.append("items[0][price_data][recurring][interval]", spec.interval);
+  params.append("items[0][price_data][recurring][interval_count]", String(spec.intervalCount));
+  params.append("proration_behavior", "none");
+  params.append("metadata[yl_interval_key]", intervalKey);
+  const updated = await stripePost(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+    params
+  );
+  if (!updated || !updated.id) {
+    return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
+  }
+  const resumesAtMs =
+    updated.pause_collection && Number(updated.pause_collection.resumes_at) > 0
+      ? Number(updated.pause_collection.resumes_at) * 1000
+      : null;
+  const periodEndMs =
+    Number(updated.current_period_end) > 0 ? Number(updated.current_period_end) * 1000 : null;
+  const persistedMs =
+    (resumesAtMs && (!periodEndMs || resumesAtMs > periodEndMs) ? resumesAtMs : periodEndMs) ||
+    sub.currentPeriodEnd;
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
+    intervalKey,
+    ...(persistedMs ? { currentPeriodEnd: persistedMs } : {})
+  });
+  return json(
+    {
+      ok: true,
+      subscription: toPublicSubscription({
+        ...sub,
+        intervalKey,
+        currentPeriodEnd: persistedMs
+      })
+    },
+    200,
+    origin,
+    env
+  );
 }
