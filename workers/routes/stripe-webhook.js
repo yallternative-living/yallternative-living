@@ -3024,12 +3024,12 @@ export async function processStripeEvent(event, env, ctx) {
       return outcome;
     }
     if (session.mode === "subscription" && session.subscription) {
+      const md = session.metadata || {};
       if (env.STATE_DB) {
         try {
           await ensureSchema(env.STATE_DB);
           const email = buyerEmailOf(session);
           const emailHash = email ? await hashEmail(email) : "";
-          const md = session.metadata || {};
           await upsertSubscription(env.STATE_DB, {
             subscriptionId:
               typeof session.subscription === "string"
@@ -3053,15 +3053,26 @@ export async function processStripeEvent(event, env, ctx) {
           failures.push(`subscription: ${err && err.message}`);
         }
       }
-      if (failures.length) {
-        const error = new Error(failures.join("; "));
-        error.partial = outcome;
-        throw error;
+      const isMixedOrCartSub =
+        md.yl_mixed_cart === "1" || Boolean(md.yl_items) || Boolean(md.yl_subscribe_items);
+      if (!isMixedOrCartSub) {
+        if (failures.length) {
+          const error = new Error(failures.join("; "));
+          error.partial = outcome;
+          throw error;
+        }
+        return outcome;
       }
-      return outcome;
+      const hydrated =
+        !session.line_items && md.yl_items
+          ? { ...session, line_items: { data: parseExpressLineItems(md), has_more: false } }
+          : session;
+      const subFulfillRes = await fulfillPaidSession(hydrated, env, ctx, outcome, failures);
+      if (subFulfillRes && subFulfillRes.halted) return outcome;
+    } else {
+      const res = await fulfillPaidSession(session, env, ctx, outcome, failures);
+      if (res && res.halted) return outcome;
     }
-    const res = await fulfillPaidSession(session, env, ctx, outcome, failures);
-    if (res && res.halted) return outcome;
   } else if (event.type === "payment_intent.succeeded") {
     const pi = event.data.object || {};
     if (!isExpressPaymentIntent(pi)) {
@@ -3304,17 +3315,57 @@ export async function processStripeEvent(event, env, ctx) {
             status: "active",
             ...(periodEnd !== undefined ? { currentPeriodEnd: periodEnd } : {})
           });
-          if (md.yl_product_id) {
-            const counts = await availableCounts(env.STATE_DB, [md.yl_product_id]).catch(
-              () => null
-            );
-            const left = counts && counts.get ? counts.get(md.yl_product_id) : null;
-            const qty = Number(md.yl_quantity) || 1;
-            if (typeof left === "number" && left < qty) {
+          const renewalItems = [];
+          if (typeof md.yl_subscribe_items === "string" && md.yl_subscribe_items.trim()) {
+            try {
+              const parsed = JSON.parse(md.yl_subscribe_items);
+              if (Array.isArray(parsed)) {
+                for (const entry of parsed) {
+                  const pid = String((entry && (entry.id || entry.productId)) || "").trim();
+                  const qty = Math.max(1, Number((entry && (entry.q || entry.qty)) || 1) || 1);
+                  if (pid) renewalItems.push({ id: pid, qty });
+                }
+              }
+            } catch {
+              /* fall back to yl_product_id below */
+            }
+          }
+          if (!renewalItems.length && md.yl_product_id) {
+            renewalItems.push({
+              id: String(md.yl_product_id).trim(),
+              qty: Number(md.yl_quantity) || 1
+            });
+          }
+          if (renewalItems.length) {
+            const uniqueIds = [...new Set(renewalItems.map((r) => r.id))];
+            const counts = await availableCounts(env.STATE_DB, uniqueIds).catch(() => null);
+            const lowItems = [];
+            for (const item of renewalItems) {
+              const left = counts && counts.get ? counts.get(item.id) : null;
+              if (typeof left === "number" && left < item.qty) {
+                lowItems.push({ productId: item.id, qty: item.qty, left });
+              }
+            }
+            if (lowItems.length) {
+              const idList = lowItems.map((x) => x.productId).join(", ");
+              const first = lowItems[0];
               alertOwner(env, ctx, {
                 key: "subscription:low-stock",
-                subject: `Low stock for subscription renewal (${md.yl_product_id})`,
-                details: { subscriptionId: subId, productId: md.yl_product_id, qty, left }
+                subject: `Low stock for subscription renewal (${idList})`,
+                details:
+                  lowItems.length === 1
+                    ? {
+                        subscriptionId: subId,
+                        productId: first.productId,
+                        qty: first.qty,
+                        left: first.left
+                      }
+                    : {
+                        subscriptionId: subId,
+                        items: lowItems
+                          .map((x) => `${x.productId} (qty ${x.qty}, left ${x.left})`)
+                          .join("; ")
+                      }
               });
             }
           }

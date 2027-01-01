@@ -2502,6 +2502,15 @@
     "pdp.glossary.note.waterSolubleCrystalsThatGently": "Cristales solubles en agua que pulen suavemente la piel antes de disolverse por completo.",
     "pdp.glossary.note.waxyFattyAlcoholDerivedFrom": "Alcohol graso ceroso de origen vegetal que espesa las emulsiones y suaviza la textura sin resecar.",
     "pdp.glossary.note.wholeDriedLavenderBlossomsUsed": "Flores enteras secas de lavanda utilizadas en baños de inmersión, infusiones y mezclas de botica.",
-    "pdp.glossary.note.wholeDriedLavenderFlowersAdding": "Flores enteras secas de lavanda que aportan un color morado natural y un suave aroma herbáceo."
+    "pdp.glossary.note.wholeDriedLavenderFlowersAdding": "Flores enteras secas de lavanda que aportan un color morado natural y un suave aroma herbáceo.",
+    "cart.subConflictBoth": "Las suscripciones se envían directamente y no se combinan con retiro en mercado local ni tarjetas de regalo.",
+    "cart.subConflictGiftCard": "Las suscripciones se envían directamente y no se combinan con tarjetas de regalo.",
+    "cart.subConflictPickup": "Las suscripciones se envían directamente y no se combinan con retiro en mercado local.",
+    "cart.subPickupBlocked": "Las suscripciones se envían directamente y no se combinan con retiro en mercado local.",
+    "cart.subSaveBadge": "Ahorra 10%",
+    "cart.subSavingsRow": "Suscríbete y ahorra (10% incluido)",
+    "cart.subScheduleNote": "Los artículos suscritos comparten un solo calendario de entrega.",
+    "tpl.subIntervalAria": "Calendario de entrega para {item}",
+    "tpl.subUpgradeBtn": "Cambiar a Suscríbete y ahorra 10% ({price})"
   }
 }

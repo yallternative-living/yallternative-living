@@ -1,0 +1,174 @@
+/* ==========================================================
+   Y'allternative Living | Cart drawer inline Subscribe & Save
+   Lazy-loaded by assets/js/cart-subscribe.js so cart.css stays
+   under its gzip performance budget.
+   ========================================================== */
+
+.yl-cart-line--sub {
+  flex-wrap: wrap;
+}
+.yl-cart-secondary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.yl-cart-sub-slot {
+  flex: 1 0 100%;
+  margin-top: 10px;
+}
+.yl-cart-secondary-row .yl-cart-sub-slot {
+  margin-top: 2px;
+}
+@media (max-height: 650px) {
+  .yl-cart-secondary-row {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+  .yl-cart-secondary-row .yl-cart-sub-slot {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-top: 0;
+  }
+  .yl-cart-secondary-row .yl-cart-sub-upgrade {
+    padding: 4px 8px;
+    font-size: var(--font-size-micro);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.yl-cart-sub-upgrade {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-border);
+  background: transparent;
+  color: var(--paper-dim);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.yl-cart-sub-upgrade:hover:not(:disabled) {
+  background: var(--ink-3);
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+.yl-cart-sub-upgrade:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.yl-cart-sub-upgrade:focus-visible,
+.yl-cart-sub-switch:focus-visible,
+.yl-cart-sub-interval:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+
+.yl-cart-sub-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+}
+.yl-cart-sub-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--paper);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.yl-cart-sub-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--whiskey);
+  border: 1px solid var(--whiskey);
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+.yl-cart-sub-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+  transform: translateX(18px);
+  transition: transform 0.15s ease;
+}
+.yl-cart-sub-interval {
+  min-height: 44px;
+  padding: 4px 28px 4px 10px;
+  font-family: inherit;
+  font-size: 0.8rem;
+  color: var(--paper);
+  background-color: var(--ink-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+  appearance: none;
+  cursor: pointer;
+  max-width: 100%;
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .yl-cart-sub-interval {
+    font-size: 16px;
+  }
+}
+
+.yl-cart-sub-save-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  line-height: 1.25;
+  background: oklch(from var(--sage) l c h / 0.22);
+  color: var(--paper);
+  white-space: nowrap;
+}
+.yl-cart-sub-helper {
+  margin: 6px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--paper-dim);
+}
+.yl-cart-sub-schedule-note {
+  margin: 0;
+  padding: 12px 0;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--paper-dim);
+  border-bottom: 1px solid var(--hide);
+}
+.yl-cart-pickup-wrap.is-disabled {
+  opacity: 0.65;
+}
+.yl-cart-pickup-wrap.is-disabled .yl-cart-pickup-label {
+  cursor: not-allowed;
+}

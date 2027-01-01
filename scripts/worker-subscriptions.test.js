@@ -998,6 +998,405 @@ async function run() {
     }
   });
 
+  await test("mixed-cart handleSubscribeCheckout builds recurring + one-time line_items, shipping, inventory holds, and blocks conflicts", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 200 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 4 },
+        { id: "merch-tee", name: "Tank Top", category: "merch", price: 25, stock: 6 },
+        {
+          id: "gift-card",
+          name: "Gift Card",
+          category: "gift-cards",
+          isGiftCard: true,
+          price: 50,
+          stock: 99
+        }
+      ],
+      bundles: []
+    };
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        const idx = capturedParams.length;
+        return new Response(
+          JSON.stringify({
+            id: `cs_mixed_${idx}`,
+            url: `https://checkout.stripe.com/c/pay/cs_mixed_${idx}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      for (const [pid, stock] of [
+        ["sleep-salve", 5],
+        ["epsom-soak", 4],
+        ["merch-tee", 6]
+      ]) {
+        await env.STATE_DB.prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(pid, stock, 0, stock, Date.now())
+          .run();
+      }
+
+      // 1. Mixed cart below free-shipping threshold ($18 recurring + $25 one-time = $43 < $75 => +$10 shipping)
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "merch-tee", qty: 1 }
+            ],
+            subscribeInterval: "every-60-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.sessionId, "cs_mixed_1");
+      const p1 = capturedParams[0];
+      assert.strictEqual(p1.get("mode"), "subscription");
+      // Line 0: recurring salve at 10% off ($20 -> 1800 cents, every 2 months)
+      assert.strictEqual(p1.get("line_items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(p1.get("line_items[0][price_data][recurring][interval]"), "month");
+      assert.strictEqual(p1.get("line_items[0][price_data][recurring][interval_count]"), "2");
+      // Line 1: one-time merch at full price ($25 -> 2500 cents, no recurring)
+      assert.strictEqual(p1.get("line_items[1][price_data][unit_amount]"), "2500");
+      assert.strictEqual(p1.get("line_items[1][price_data][recurring][interval]"), null);
+      // Line 2: $10 flat shipping (1000 cents, one-time)
+      assert.strictEqual(p1.get("line_items[2][price_data][unit_amount]"), "1000");
+      assert.strictEqual(p1.get("line_items[2][price_data][recurring][interval]"), null);
+      // Metadata
+      assert.strictEqual(p1.get("metadata[yl_mixed_cart]"), "1");
+      assert.deepStrictEqual(JSON.parse(p1.get("metadata[yl_subscribe_items]")), [
+        { id: "sleep-salve", q: 1 }
+      ]);
+      assert.deepStrictEqual(
+        JSON.parse(p1.get("subscription_data[metadata][yl_subscribe_items]")),
+        [{ id: "sleep-salve", q: 1 }]
+      );
+      const parsedAll = JSON.parse(p1.get("metadata[yl_items]"));
+      assert.strictEqual(parsedAll.length, 2);
+      assert.strictEqual(parsedAll[0].id, "sleep-salve");
+      assert.strictEqual(parsedAll[1].id, "merch-tee");
+
+      // Inventory holds reserved in D1 for both items
+      const salveHold = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const merchHold = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("merch-tee")
+        .first();
+      assert.strictEqual(salveHold.reserved, 1);
+      assert.strictEqual(merchHold.reserved, 1);
+
+      // 2. Mixed cart above free-shipping threshold ($18*2 + $27*2 = $90 >= $75 => no shipping line)
+      const freeShipRes = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 2, subscribe: true },
+              { id: "epsom-soak", qty: 2, subscribe: true }
+            ],
+            subscribeInterval: "every-90-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(freeShipRes.status, 200);
+      const p2 = capturedParams[1];
+      assert.strictEqual(p2.get("line_items[2][price_data][unit_amount]"), null);
+      assert.deepStrictEqual(JSON.parse(p2.get("metadata[yl_subscribe_items]")), [
+        { id: "sleep-salve", q: 2 },
+        { id: "epsom-soak", q: 2 }
+      ]);
+
+      // 3. Conflict: pickup -> 400
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+                pickup: true
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400
+      );
+
+      // 4. Conflict: gift card in cart -> 400
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "gift-card", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400
+      );
+
+      // 5. Ineligible item marked subscribe -> 400
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [{ id: "merch-tee", qty: 1, subscribe: true }]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400
+      );
+
+      // 6. No subscribed items in items array -> 400
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [{ id: "merch-tee", qty: 1 }]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart checkout.session.completed upserts D1 subscription AND commits inventory; multi-item invoice.paid checks every subscribed product", async () => {
+    resetSchemaMemo();
+    const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+    resetAlertMemo();
+    const { reserveForCheckout } = await import("../workers/routes/inventory.js");
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        ORDER_NOTIFY_EMAIL: "owner@example.com",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+
+    // Seed inventory and reserve holds as handleMixedCartSubscribeCheckout does
+    for (const [pid, stock] of [
+      ["sleep-salve", 5],
+      ["epsom-soak", 2],
+      ["merch-tee", 4]
+    ]) {
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind(pid, stock, 0, stock, Date.now())
+        .run();
+    }
+    await reserveForCheckout(env, "cs_mixed_complete_1", [
+      { productId: "sleep-salve", qty: 2 },
+      { productId: "merch-tee", qty: 1 }
+    ]);
+
+    const alertSubjects = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        try {
+          const payload = JSON.parse(String(init.body || "{}"));
+          if (payload.subject) alertSubjects.push(payload.subject);
+        } catch {
+          // ignore
+        }
+        return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+    try {
+      const ctx = collectingCtx();
+      const outcome = await processStripeEvent(
+        {
+          id: "evt_mixed_complete_1",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: "cs_mixed_complete_1",
+              mode: "subscription",
+              payment_status: "paid",
+              amount_total: 6100,
+              currency: "usd",
+              subscription: "sub_mixed_1",
+              customer: "cus_mixed_1",
+              customer_details: { email: "mixedbuyer@example.com", name: "Mixed Buyer" },
+              metadata: {
+                yl_mixed_cart: "1",
+                yl_product_id: "sleep-salve",
+                yl_product_name: "Sleep Salve",
+                yl_interval_key: "every-30-days",
+                yl_quantity: "2",
+                yl_unit_amount_cents: "1800",
+                yl_subscribe_items: JSON.stringify([{ id: "sleep-salve", q: 2 }]),
+                yl_items: JSON.stringify([
+                  { id: "sleep-salve", n: "Sleep Salve", q: 2, a: 1800, v: "", k: "product" },
+                  { id: "merch-tee", n: "Tank Top", q: 1, a: 2500, v: "", k: "product" }
+                ])
+              }
+            }
+          }
+        },
+        env,
+        ctx
+      );
+      await ctx.settle();
+
+      assert.deepStrictEqual(outcome.subscription, { recorded: true });
+      assert.ok(
+        outcome.inventory,
+        "mixed-cart subscription session must run fulfillPaidSession and commit inventory"
+      );
+
+      // Subscription row recorded
+      const subRow = await env.STATE_DB.prepare(
+        "SELECT subscription_id, status, product_id, quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_mixed_1")
+        .first();
+      assert.strictEqual(subRow.subscription_id, "sub_mixed_1");
+      assert.strictEqual(subRow.status, "active");
+
+      // Inventory committed & decremented for BOTH subscribed initial item and one-time item
+      const salveInv = await env.STATE_DB.prepare(
+        "SELECT on_hand, reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const merchInv = await env.STATE_DB.prepare(
+        "SELECT on_hand, reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("merch-tee")
+        .first();
+      assert.strictEqual(salveInv.on_hand, 3, "sleep-salve on_hand decremented from 5 to 3");
+      assert.strictEqual(salveInv.reserved, 0, "sleep-salve reserved cleared to 0");
+      assert.strictEqual(merchInv.on_hand, 3, "merch-tee on_hand decremented from 4 to 3");
+      assert.strictEqual(merchInv.reserved, 0, "merch-tee reserved cleared to 0");
+
+      // Multi-item invoice.paid renewal stock check inspects every product in yl_subscribe_items
+      await env.STATE_DB.prepare(
+        "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("sleep-salve", 1, 0, 1, Date.now())
+        .run();
+      await env.STATE_DB.prepare(
+        "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("epsom-soak", 0, 0, 0, Date.now())
+        .run();
+
+      alertSubjects.length = 0;
+      const ctx2 = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_inv_multi_1",
+          type: "invoice.paid",
+          data: {
+            object: {
+              id: "in_multi_1",
+              subscription: "sub_mixed_1",
+              billing_reason: "subscription_cycle",
+              subscription_details: {
+                metadata: {
+                  yl_product_id: "sleep-salve",
+                  yl_product_name: "Sleep Salve (+1 more)",
+                  yl_quantity: "2",
+                  yl_subscribe_items: JSON.stringify([
+                    { id: "sleep-salve", q: 2 },
+                    { id: "epsom-soak", q: 1 }
+                  ])
+                }
+              },
+              lines: { data: [{ period: { end: 1905000000 } }] }
+            }
+          }
+        },
+        env,
+        ctx2
+      );
+      await ctx2.settle();
+
+      assert.ok(
+        alertSubjects.some((s) => s.includes("sleep-salve")),
+        "renewal low-stock alert fired for sleep-salve"
+      );
+      assert.ok(
+        alertSubjects.some((s) => s.includes("epsom-soak")),
+        "renewal low-stock alert fired for epsom-soak"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

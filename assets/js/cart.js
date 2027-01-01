@@ -327,6 +327,9 @@
     var base =
       Math.round(Math.max(0, (Number(item.price) || 0) + (Number(item.variantDelta) || 0)) * 100) /
       100;
+    if (item?.subscribe === true) {
+      return Math.max(50, Math.round(base * 100 * 0.9)) / 100;
+    }
     var activeRule = getActiveRuleForItem(item, items);
     if (activeRule && isNum(activeRule.unitPrice)) {
       return Math.min(base, activeRule.unitPrice);
@@ -592,6 +595,9 @@
   var getCheckoutMod = () => root.YL_CART_CHECKOUT || cjsReq("./cart-checkout.js");
   var getMilestonesMod = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js");
   var getAttendeesMod = () => root.YL_CART_ATTENDEES || cjsReq("./cart-attendees.js");
+  var getSubMod = () => root.YL_CART_SUBSCRIBE || cjsReq("./cart-subscribe.js");
+  var SUB_INTERVALS = { "every-30-days": 1, "every-60-days": 1, "every-90-days": 1 };
+  var normSubInterval = (v) => (isStr(v) && SUB_INTERVALS[v.trim()] ? v.trim() : "every-30-days");
   var getShippingMilestones = () =>
     getMilestonesMod()?.getShippingMilestones?.() || [
       { threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }
@@ -797,6 +803,7 @@
       var boxIds = item.boxProductIds.map((pid) => (isStr(pid) ? pid.trim() : "")).filter(Boolean);
       if (boxIds.length) line.boxProductIds = boxIds;
     }
+    if (item.subscribe === true) line.subscribe = true;
     return line;
   };
 
@@ -918,6 +925,7 @@
       orderNoteOpen: false,
       isPickup: false,
       pickupMarket: "",
+      subscribeInterval: "every-30-days",
       freeGiftId: "",
       declineFreeGift: false,
       loyaltySignInOpen: false,
@@ -1192,6 +1200,21 @@
       var room = roomFor(kept, it, it.maxQty);
       if (room === 0) return dropped++;
       if (room !== null && it.qty > room) it.qty = room;
+      if (it.subscribe === true) {
+        var subMod = getSubMod();
+        var subOk = subMod
+          ? subMod.isSubscribableItem(it, getCatalog())
+          : ["salves", "soaks", "body", "ritual"].includes(
+              String(live?.category || it.category || "").toLowerCase()
+            ) &&
+            it.id !== GIFT_CARD_ID &&
+            it.id !== "custom-box" &&
+            !String(it.id).startsWith("bundle-") &&
+            !isTkt(it);
+        if (!subOk) delete it.subscribe;
+      } else if ("subscribe" in it) {
+        delete it.subscribe;
+      }
       kept.push(it);
     });
     return { items: kept, dropped: dropped };
@@ -1259,10 +1282,10 @@
       }
     };
     try {
+      var parsedCart = JSON.parse(lsGet(STORAGE_KEY) || "[]");
+      state.subscribeInterval = normSubInterval(parsedCart?.subscribeInterval);
       var cleaned = recheckLines(
-        ((p) => (isArr(p) ? p : isArr(p?.items) ? p.items : []))(
-          JSON.parse(lsGet(STORAGE_KEY) || "[]")
-        )
+        isArr(parsedCart) ? parsedCart : isArr(parsedCart?.items) ? parsedCart.items : []
       );
       try {
         var ad = JSON.parse(stGet("sessionStorage", ATT_KEY) || "null");
@@ -1296,6 +1319,13 @@
     state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
     state.freeGiftId = lsGet(FREE_GIFT_ID_KEY) || "";
     state.declineFreeGift = lsGet(DECLINE_FREE_GIFT_KEY) === "true";
+    if (state.items.some((it) => it && String(it.id) === GIFT_CARD_ID)) {
+      state.items.forEach((it) => delete it.subscribe);
+    }
+    if (state.items.some((it) => it?.subscribe === true) && state.isPickup) {
+      state.isPickup = false;
+      state.pickupMarket = "";
+    }
     validatePickupState();
     if (dropped > 0 || state.loadNotice) save();
   };
@@ -1354,7 +1384,11 @@
       stPut("sessionStorage", ATT_KEY, hasAd ? JSON.stringify(ad) : "");
       localStorage.setItem(
         STORAGE_KEY,
-        JSON.stringify({ version: STORAGE_VERSION, items: persisted })
+        JSON.stringify({
+          version: STORAGE_VERSION,
+          items: persisted,
+          subscribeInterval: normSubInterval(state.subscribeInterval)
+        })
       );
       state.storageNotice = "";
       state.recoveryNotice = null;
@@ -1487,6 +1521,9 @@
       optionCounted,
       shipsNothing,
       getCompMod,
+      getSubMod,
+      toggleSubscribe,
+      setSubscribeInterval,
       ensureCompositeLoaded,
       changeCompositeVariantInList,
       normalizePromoCode,
@@ -1607,6 +1644,12 @@
       })
       .catch(() => null);
     loadModule("cart-saved", "YL_CART_SAVED")
+      .then((m) => {
+        if (m && isDrawerOpen()) render();
+        return m;
+      })
+      .catch(() => null);
+    loadModule("cart-subscribe", "YL_CART_SUBSCRIBE")
       .then((m) => {
         if (m && isDrawerOpen()) render();
         return m;
@@ -1766,9 +1809,23 @@
       minChargeCapped = true;
     }
     var gcDiscount = gcDiscountCents / 100;
+    var subSavings =
+      Math.round(
+        state.items.reduce((sum, it) => {
+          if (!it || it.subscribe !== true) return sum;
+          var baseC = Math.max(
+            0,
+            Math.round(((Number(it.price) || 0) + (Number(it.variantDelta) || 0)) * 100)
+          );
+          var subC = Math.max(50, Math.round(baseC * 0.9));
+          return sum + Math.max(0, baseC - subC) * (Number(it.qty) || 1);
+        }, 0)
+      ) / 100;
     return {
       subtotal: sub,
       physicalSubtotal: physSub,
+      subscribeSavings: subSavings,
+      hasSubscription: state.items.some((it) => it?.subscribe === true),
       giftWrapCost: giftWrapCost,
       goodsSubtotal: goodsCents / 100,
       shippingCost: shippingCost,
@@ -1870,6 +1927,7 @@
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
     applyOptionStock(item);
+    if (d.itemId === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
     var before = lineQty(item);
     state.items = addToList(state.items, item);
     save();
@@ -2308,11 +2366,50 @@
 
   /* ---------------- Public add methods ---------------- */
 
+  var toggleSubscribe = (key) => {
+    var idx = findLineIndex(state.items, key);
+    var it = idx !== -1 ? state.items[idx] : null;
+    if (!it) return;
+    var subMod = getSubMod();
+    if (!it.subscribe && (state.isPickup || buyingGiftCard())) {
+      announce(
+        subMod?.subscriptionConflict?.(state)?.reason ||
+          "Subscriptions ship directly and do not combine with local market pickup or gift cards."
+      );
+      return;
+    }
+    if (!it.subscribe && subMod && !subMod.isSubscribableItem(it, getCatalog())) return;
+    it.subscribe = !it.subscribe;
+    if (!it.subscribe) delete it.subscribe;
+    if (it.subscribe) state.subscribeInterval = normSubInterval(state.subscribeInterval);
+    save();
+    render();
+    drawerCtrl?.restoreLineFocus?.(key, "toggle-subscribe");
+    var lbl = subMod?.intervalLabel?.(state.subscribeInterval) || "Every 30 days";
+    announce(
+      it.subscribe
+        ? it.name + " switched to Subscribe & Save 10%, " + lbl + "."
+        : it.name + " switched to one-time purchase."
+    );
+  };
+
+  var setSubscribeInterval = (key, nextInterval) => {
+    var clean = normSubInterval(nextInterval);
+    if (clean === state.subscribeInterval) return;
+    state.subscribeInterval = clean;
+    save();
+    render();
+    drawerCtrl?.restoreLineFocus?.(key, "subscribe-interval");
+    var lbl = getSubMod()?.intervalLabel?.(clean) || clean;
+    announce("Delivery schedule updated to " + lbl + " for all subscribed items.");
+  };
+
   var addItem = (item) => {
     if (!item || !item.id || bundleAddBlocked(item)) return;
     var line = makeCartLine(item);
     var askedQty = line.qty;
     applyOptionStock(line);
+    if (line.id === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
     var before = lineQty(line);
     state.items = addToList(state.items, line);
     save();

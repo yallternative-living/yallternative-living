@@ -227,6 +227,7 @@
           ctx.changeQty(key, 1);
         } else if (action === "dec") ctx.changeQty(key, -1);
         else if (action === "deliver-now") ctx.setGiftDeliverOn(key, "");
+        else if (action === "toggle-subscribe") ctx.toggleSubscribe?.(key);
         else if (action === "remove") ctx.removeLine(key);
         else if (action === "save") ctx.saveForLater(key);
         else if (action === "edit-box") getCompMod()?.openEditBox?.(key, root, closeDrawer);
@@ -269,6 +270,8 @@
           return ctx.setGiftDeliverOn(el.getAttribute("data-key"), el.value);
         if ((el = closestAct("recipient-email")))
           return ctx.setGiftRecipientEmail(el.getAttribute("data-key"), el.value);
+        if ((el = closestAct("subscribe-interval")))
+          return ctx.setSubscribeInterval?.(el.getAttribute("data-key"), el.value);
         if ((el = closestAct("free-gift-select"))) {
           state.freeGiftId = el.value;
           updateFreeGift("free-gift-select");
@@ -344,6 +347,8 @@
           "composite-variant": ["composite-variant", "inc", "dec", "remove"],
           "deliver-date": ["deliver-date", "deliver-now", "remove"],
           "recipient-email": ["recipient-email", "deliver-date", "remove"],
+          "toggle-subscribe": ["toggle-subscribe", "inc", "dec", "remove"],
+          "subscribe-interval": ["subscribe-interval", "toggle-subscribe", "remove"],
           inc: ["inc", "dec", "remove"],
           dec: ["dec", "inc", "remove"]
         },
@@ -948,10 +953,30 @@
             : "";
 
           var rosterHTML = ctx.ticketRoster?.(drawer, it, key, idx, escapeHtml) || "";
+          var subMod = ctx.getSubMod?.();
+          var isSub = it.subscribe === true;
+          var subCtrlHTML =
+            subMod?.renderLineControl?.(it, key, state, ctx, escapeHtml, tr, money) || "";
+          var priceBlockHTML =
+            isSub && subMod?.renderPriceHTML
+              ? subMod.renderPriceHTML(it, baseUnitPrice, uPrice, money, escapeHtml, tr)
+              : (isDiscounted
+                  ? '<div class="yl-cart-price-discount-row"><s class="yl-cart-price-strike">' +
+                    money(baseUnitPrice * it.qty) +
+                    '</s><span class="yl-cart-line-total">' +
+                    money(line) +
+                    "</span></div>"
+                  : '<span class="yl-cart-line-total">' + money(line) + "</span>") +
+                (it.qty > 1 || isDiscounted
+                  ? '<span class="yl-cart-unit-price">' +
+                    tr("tpl.cartEach", { price: money(uPrice) }, money(uPrice) + " ea") +
+                    "</span>"
+                  : "");
 
           return (
             '<div class="yl-cart-line yl-cart-item' +
             (rosterHTML ? " yl-cart-line--ticket" : "") +
+            (subCtrlHTML ? " yl-cart-line--sub" : "") +
             '">' +
             '<img class="yl-cart-thumb" src="' +
             escapeHtml(rootRelativeImage(it.image)) +
@@ -974,7 +999,7 @@
             compositeHTML +
             (recipientText || "") +
             deliverHTML +
-            (isDiscounted
+            (isDiscounted && !isSub
               ? '<span class="yl-cart-badge">' + escapeHtml(badgeLabel) + "</span>"
               : "") +
             '<div class="yl-cart-actions-row">' +
@@ -995,23 +1020,16 @@
             ">+</button>" +
             "</div>" +
             '<div class="yl-cart-price-block">' +
-            (isDiscounted
-              ? '<div class="yl-cart-price-discount-row"><s class="yl-cart-price-strike">' +
-                money(baseUnitPrice * it.qty) +
-                '</s><span class="yl-cart-line-total">' +
-                money(line) +
-                "</span></div>"
-              : '<span class="yl-cart-line-total">' + money(line) + "</span>") +
-            (it.qty > 1 || isDiscounted
-              ? '<span class="yl-cart-unit-price">' +
-                tr("tpl.cartEach", { price: money(uPrice) }, money(uPrice) + " ea") +
-                "</span>"
-              : "") +
+            priceBlockHTML +
             "</div>" +
             "</div>" +
+            '<div class="yl-cart-secondary-row">' +
             saveBtnHTML +
             editBoxBtnHTML +
+            (!isSub ? subCtrlHTML : "") +
             "</div>" +
+            "</div>" +
+            (isSub ? subCtrlHTML : "") +
             rosterHTML +
             "</div>"
           );
@@ -1120,7 +1138,8 @@
           ) +
           "</button></div></div>";
       }
-      itemsEl.innerHTML = linesHTML + freeGiftHTML;
+      var subScheduleHTML = ctx.getSubMod?.()?.renderScheduleNote?.(state, escapeHtml, tr) || "";
+      itemsEl.innerHTML = linesHTML + subScheduleHTML + freeGiftHTML;
       var milestoneStatus = ctx.calculateMilestoneStatus(
         physSub,
         ctx.getShippingMilestones(),
@@ -1310,13 +1329,20 @@
               "</option>";
           }
 
+          var hasSub = state.items.some((it) => it?.subscribe === true);
+          var pickupSubHelper =
+            hasSub && ctx.getSubMod?.()?.renderPickupHelper
+              ? ctx.getSubMod().renderPickupHelper(state, escapeHtml, tr)
+              : "";
           pickupHTML =
             '<div class="yl-cart-pickup-wrap' +
             (state.isPickup ? " is-active" : "") +
+            (hasSub ? " is-disabled" : "") +
             '">' +
             '<label class="yl-cart-pickup-label" for="yl-cart-pickup-checkbox">' +
             '<input type="checkbox" name="pickup" id="yl-cart-pickup-checkbox"' +
             (state.isPickup ? " checked" : "") +
+            (hasSub ? ' disabled aria-describedby="yl-cart-pickup-sub-note"' : "") +
             ">" +
             '<span class="yl-cart-pickup-custom-check" aria-hidden="true"></span>' +
             '<div class="yl-cart-pickup-text">' +
@@ -1324,6 +1350,7 @@
             '<span class="yl-cart-pickup-sub">Skip shipping &amp; pick up at an upcoming market booth</span>' +
             "</div>" +
             "</label>" +
+            pickupSubHelper +
             '<div id="yl-cart-pickup-select-container" class="yl-cart-pickup-select-container"' +
             (state.isPickup ? ' style="display: block;"' : ' style="display: none;"') +
             ">" +
@@ -1776,6 +1803,12 @@
         '<div class="yl-cart-subtotal"><span>Subtotal</span><strong>' +
         money(sub) +
         "</strong></div>" +
+        (totals.subscribeSavings > 0
+          ? ctx.getSubMod?.()?.renderSavingsRow?.(totals.subscribeSavings, escapeHtml, tr, money) ||
+            '<div class="yl-cart-discount-line yl-cart-sub-savings-line"><span>Subscribe &amp; Save (10%)</span><strong>-' +
+              money(totals.subscribeSavings) +
+              "</strong></div>"
+          : "") +
         (giftWrapCost > 0
           ? '<div class="yl-cart-subtotal yl-cart-total-giftwrap"><span>Gift wrap</span><strong>' +
             money(giftWrapCost) +

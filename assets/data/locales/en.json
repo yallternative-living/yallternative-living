@@ -2502,6 +2502,15 @@
     "pdp.glossary.note.waterSolubleCrystalsThatGently": "Water-soluble crystals that gently buff the skin before dissolving cleanly.",
     "pdp.glossary.note.waxyFattyAlcoholDerivedFrom": "Waxy, fatty alcohol derived from plants that thickens emulsions and softens texture without drying.",
     "pdp.glossary.note.wholeDriedLavenderBlossomsUsed": "Whole dried lavender blossoms used in bath soaks, teas, and apothecary blends.",
-    "pdp.glossary.note.wholeDriedLavenderFlowersAdding": "Whole dried lavender flowers adding natural purple color and gentle herbaceous scent."
+    "pdp.glossary.note.wholeDriedLavenderFlowersAdding": "Whole dried lavender flowers adding natural purple color and gentle herbaceous scent.",
+    "cart.subConflictBoth": "Subscriptions ship directly and do not combine with local market pickup or gift cards.",
+    "cart.subConflictGiftCard": "Subscriptions ship directly and do not combine with gift card lines.",
+    "cart.subConflictPickup": "Subscriptions ship directly and do not combine with local market pickup.",
+    "cart.subPickupBlocked": "Subscriptions ship directly and do not combine with local market pickup.",
+    "cart.subSaveBadge": "Save 10%",
+    "cart.subSavingsRow": "Subscribe & Save (10% included)",
+    "cart.subScheduleNote": "Subscribed items share one delivery schedule.",
+    "tpl.subIntervalAria": "Delivery schedule for {item}",
+    "tpl.subUpgradeBtn": "Upgrade to Subscribe & Save 10% ({price})"
   }
 }

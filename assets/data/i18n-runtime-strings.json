@@ -7824,6 +7824,24 @@
         "We couldn't update your orders just now. Please try again."
       ],
       "note": "Batch 58 orders filter/pagination error notice"
+    },
+    {
+      "key": "tpl.subIntervalAria",
+      "text": "Delivery schedule for {item}",
+      "source": "assets/js/cart-subscribe.js",
+      "verify": [
+        "tpl.subIntervalAria"
+      ],
+      "note": "Inline Subscribe & Save delivery cadence select aria-label in cart drawer"
+    },
+    {
+      "key": "tpl.subUpgradeBtn",
+      "text": "Upgrade to Subscribe & Save 10% ({price})",
+      "source": "assets/js/cart-subscribe.js",
+      "verify": [
+        "tpl.subUpgradeBtn"
+      ],
+      "note": "Inline Subscribe & Save upgrade button label in cart drawer"
     }
   ]
 }

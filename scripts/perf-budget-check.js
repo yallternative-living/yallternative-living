@@ -49,6 +49,7 @@ const WORKER_BUDGETS_GZ_KB = {
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
   "assets/css/cart.css": 8.0,
+  "assets/css/cart-subscribe.css": 1.5,
   "assets/css/compare.css": 2.1,
   "assets/css/events.css": 2.6,
   "assets/css/gift-card.css": 1.9,
@@ -81,6 +82,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/checkout-utils.js": 1,
   "assets/js/cart-drawer.js": 17.0,
   "assets/js/cart-ops.js": 2.9,
+  "assets/js/cart-subscribe.js": 3.5,
   "assets/js/modules/a11y-drawer.js": 2.3,
   "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,

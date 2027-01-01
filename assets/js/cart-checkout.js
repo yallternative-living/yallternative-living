@@ -65,12 +65,14 @@
     giftOptions,
     freeGiftPrefs,
     orderNote,
-    loyaltyRewardCodes
+    loyaltyRewardCodes,
+    subscribeInterval
   ) => {
     var payload = {
       items: (items || []).map((it) => {
         var o = { id: it.id, qty: it.qty };
         if (it.variantLabel) o.variant = it.variantLabel;
+        if (it.subscribe === true) o.subscribe = true;
         if (it.id === "custom-box" && isArr(it.boxProductIds)) {
           o.boxProductIds = it.boxProductIds.slice();
         }
@@ -154,6 +156,14 @@
     }
     if (freeGiftPrefs?.optOut) setDual("freeGiftOptOut", "free_gift_opt_out", true);
     else if (freeGiftPrefs?.id) setDual("freeGiftId", "free_gift_id", String(freeGiftPrefs.id));
+    if (payload.items.some((o) => o?.subscribe === true)) {
+      var iv =
+        isStr(subscribeInterval) && /^every-(30|60|90)-days$/.test(subscribeInterval.trim())
+          ? subscribeInterval.trim()
+          : "every-30-days";
+      setDual("subscribeInterval", "subscribe_interval", iv);
+      payload.intervalKey = iv;
+    }
     return payload;
   };
 
@@ -315,7 +325,8 @@
         : null,
       fgPrefs,
       ships ? state.orderNote : "",
-      c.loyaltyRewardCodesToSend?.() || null
+      c.loyaltyRewardCodesToSend?.() || null,
+      state.subscribeInterval
     );
     var earlier = recentCheckoutSessions().map((e) => e.id);
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {
@@ -450,6 +461,7 @@
     var state = c.state;
     var hasTicket = state.items.some((it) => it && String(it.id).startsWith(TICKET_ID_PREFIX));
     if (
+      state.items.some((it) => it?.subscribe === true) ||
       c.invalidGiftDeliver?.(state.items) ||
       c.invalidGiftRecipient?.(state.items) ||
       (hasTicket && !getAttMod()) ||
@@ -523,7 +535,8 @@
     var go = () => {
       var stripePk = getStripePublishableKey();
       var checkoutBody = buildCartCheckoutBody(ctx, true);
-      if (stripePk) checkoutBody.uiMode = "embedded";
+      var hasSub = checkoutBody.items.some((it) => it?.subscribe === true);
+      if (stripePk && !hasSub) checkoutBody.uiMode = "embedded";
 
       ctx.track("Checkout Start", {
         itemCount: ctx.totalCount(state.items),
@@ -532,7 +545,8 @@
       });
 
       var settle = ctx.settleCheckout;
-      var postPromise = postJson(ctx.checkoutUrl, checkoutBody, CHECKOUT_TIMEOUT_MS);
+      var targetUrl = hasSub ? "/api/subscribe-checkout" : ctx.checkoutUrl;
+      var postPromise = postJson(targetUrl, checkoutBody, CHECKOUT_TIMEOUT_MS);
       postPromise.catch(() => {});
 
       var bnCtx = buyNowCtx(ctx, checkoutBody.items, settle);

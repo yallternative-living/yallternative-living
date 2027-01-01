@@ -886,7 +886,20 @@
     "orders.activeSubscriptions": "Active Subscriptions",
     "orders.manageSubscriptions": "Manage Subscription",
     "orders.openingPortal": "Opening billing portal…",
-    "orders.portalError": "Could not open billing portal right now."
+    "orders.portalError": "Could not open billing portal right now.",
+    "sub.saveLabel": "Subscribe & Save 10%",
+    "sub.every30": "Every 30 days",
+    "sub.every60": "Every 60 days",
+    "sub.every90": "Every 90 days",
+    "cart.subConflictBoth": "Subscriptions ship directly and do not combine with local market pickup or gift cards.",
+    "cart.subConflictGiftCard": "Subscriptions ship directly and do not combine with gift card lines.",
+    "cart.subConflictPickup": "Subscriptions ship directly and do not combine with local market pickup.",
+    "cart.subPickupBlocked": "Subscriptions ship directly and do not combine with local market pickup.",
+    "cart.subSaveBadge": "Save 10%",
+    "cart.subSavingsRow": "Subscribe & Save (10% included)",
+    "cart.subScheduleNote": "Subscribed items share one delivery schedule.",
+    "tpl.subIntervalAria": "Delivery schedule for {item}",
+    "tpl.subUpgradeBtn": "Upgrade to Subscribe & Save 10% ({price})"
   }
 };
 
