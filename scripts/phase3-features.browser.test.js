@@ -340,41 +340,73 @@ async function main() {
       String(pdpOverflow)
     );
 
-    // Subscribe-and-Save error recovery then redirect
+    // Subscribe-and-Save adds to YLCart, preserves existing items, opens drawer, and shows FTC renewal disclosure
     await page.setViewport({ width: 1280, height: 800 });
+    await page.evaluate(() => {
+      if (window.YLCart && typeof window.YLCart.add === "function") {
+        window.YLCart.add({
+          id: "existing-test-item",
+          name: "Existing Cart Item",
+          price: 22,
+          qty: 1,
+          subscribe: false
+        });
+        if (typeof window.YLCart.close === "function") window.YLCart.close();
+      }
+    });
     await page.$eval("#pdpSubscribeBtn", (el) =>
       el.scrollIntoView({ behavior: "instant", block: "center" })
     );
-    subCheckoutFail = true;
+    const subBtnLabel = await page.$eval("#pdpSubscribeBtn", (el) => el.textContent.trim());
+    check(
+      "PDP Subscribe-and-Save button reads 'Add Subscription to Cart'",
+      subBtnLabel === "Add Subscription to Cart",
+      subBtnLabel
+    );
     await page.click("#pdpSubscribeBtn");
-    await page.waitForFunction(
-      () =>
-        (document.querySelector("#pdpSubscribeStatus")?.textContent || "").includes(
-          "Subscription checkout unavailable"
+    await page.waitForSelector(".yl-cart-sub-disclosure", { timeout: 5000 });
+    const cartStateAfterSub = await page.evaluate(() => {
+      const items = window.YLCart?.items?.() || [];
+      const stored = JSON.parse(localStorage.getItem("yl-cart-v1") || "{}");
+      const drawer =
+        document.getElementById("yl-cart-drawer") || document.querySelector(".yl-cart-drawer");
+      const disclosure = document.querySelector(".yl-cart-sub-disclosure")?.textContent || "";
+      return {
+        items,
+        subscribeInterval: stored.subscribeInterval || "",
+        drawerOpen: Boolean(
+          drawer &&
+          !drawer.hidden &&
+          drawer.getAttribute("aria-hidden") !== "true" &&
+          drawer.getBoundingClientRect().width > 0
         ),
-      { timeout: 5000 }
+        disclosure
+      };
+    });
+    const addedSubItem = cartStateAfterSub.items.find(
+      (i) => i.id === SUB_PRODUCT.id && i.subscribe === true
     );
-    const subBtnEnabledAfterErr = await page.$eval("#pdpSubscribeBtn", (el) => !el.disabled);
-    check("PDP Subscribe-and-Save re-enables button on 500 error", subBtnEnabledAfterErr);
-    const subPayload = subCheckoutRequests[0] || {};
+    const keptExistingItem = cartStateAfterSub.items.find((i) => i.id === "existing-test-item");
     check(
-      "PDP Subscribe-and-Save posts selected product, variant, qty, and intervalKey",
-      subPayload.productId === SUB_PRODUCT.id &&
-        subPayload.variantLabel === variantInfo.label &&
-        subPayload.qty === 2 &&
-        subPayload.intervalKey === "every-30-days",
-      JSON.stringify(subPayload)
+      "PDP Subscribe-and-Save adds subscribed item with variant, qty, and cadence to YLCart",
+      Boolean(
+        addedSubItem &&
+        addedSubItem.variantLabel === variantInfo.label &&
+        addedSubItem.qty === 2 &&
+        cartStateAfterSub.subscribeInterval === "every-30-days"
+      ),
+      JSON.stringify(cartStateAfterSub)
     );
-
-    subCheckoutFail = false;
-    await Promise.all([
-      page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 5000 }),
-      page.click("#pdpSubscribeBtn")
-    ]);
     check(
-      "PDP Subscribe-and-Save redirects to checkout URL on success",
-      page.url() === `${baseUrl}/thank-you.html?subscription=1`,
-      page.url()
+      "PDP Subscribe-and-Save preserves existing cart items and opens the cart drawer",
+      Boolean(keptExistingItem && cartStateAfterSub.drawerOpen),
+      JSON.stringify({ keptExistingItem, drawerOpen: cartStateAfterSub.drawerOpen })
+    );
+    check(
+      "Cart drawer renders FTC first-delivery renewal disclosure for subscribed items",
+      cartStateAfterSub.disclosure.includes("first delivery only") &&
+        cartStateAfterSub.disclosure.includes("every 30 days"),
+      cartStateAfterSub.disclosure
     );
 
     // 2. Quiz Email My Routine

@@ -1387,7 +1387,13 @@ async function run() {
       );
       assert.strictEqual(freeShipRes.status, 200);
       const p2 = capturedParams[1];
-      assert.strictEqual(p2.get("line_items[2][price_data][unit_amount]"), null);
+      // $90 >= $75 free shipping (no shipping line) AND >= $60 free pocket salve ($0 line_items[2])
+      assert.strictEqual(p2.get("line_items[2][price_data][unit_amount]"), "0");
+      assert.strictEqual(
+        p2.get("line_items[2][price_data][product_data][metadata][yl_kind]"),
+        "free-gift"
+      );
+      assert.strictEqual(p2.get("line_items[3][price_data][unit_amount]"), null);
       assert.deepStrictEqual(JSON.parse(p2.get("metadata[yl_subscribe_items]")), [
         { id: "sleep-salve", q: 2 },
         { id: "epsom-soak", q: 2 }
@@ -1639,6 +1645,340 @@ async function run() {
       assert.ok(
         alertSubjects.some((s) => s.includes("epsom-soak")),
         "renewal low-stock alert fired for epsom-soak"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart subscribe checkout folds promo + Alt-Points + gift card + free pocket salve + gift wrap + order note into one duration=once coupon, commits on completed, and releases on expired", async () => {
+    resetSchemaMemo();
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 230 });
+    const catalog = {
+      shop: {
+        freeShippingThreshold: 75,
+        shippingCost: 10,
+        enablePromoCodes: true,
+        freeGiftThreshold: 60,
+        giftWrap: { enabled: true, price: 5, label: "Add gift wrapping" }
+      },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 },
+        { id: "backroad-soak", name: "Backroad Soak", category: "soaks", price: 45, stock: 10 }
+      ],
+      bundles: []
+    };
+
+    const promoMap = {
+      SAVE10: {
+        id: "promo_SAVE10",
+        code: "SAVE10",
+        active: true,
+        coupon: { id: "coup_SAVE10", valid: true, percent_off: 10, duration: "once" },
+        restrictions: {},
+        metadata: {}
+      },
+      "ALT-5": {
+        id: "promo_ALT5",
+        code: "ALT-5",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: {
+          id: "coup_ALT5",
+          valid: true,
+          amount_off: 500,
+          currency: "usd",
+          duration: "once"
+        },
+        restrictions: {},
+        metadata: { purpose: "loyalty" }
+      },
+      BIG99: {
+        id: "promo_BIG99",
+        code: "BIG99",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: {
+          id: "coup_BIG99",
+          valid: true,
+          amount_off: 10000,
+          currency: "usd",
+          duration: "once"
+        },
+        restrictions: {},
+        metadata: {}
+      }
+    };
+
+    const mintedCoupons = [];
+    const deletedCoupons = [];
+    const capturedSessions = [];
+    let sessionSeq = 0;
+
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String(init.method || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/promotion_codes")) {
+        const u = new URL(s);
+        const code = String(u.searchParams.get("code") || "").toUpperCase();
+        const found = promoMap[code];
+        return new Response(JSON.stringify({ data: found ? [found] : [] }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons") && method === "POST") {
+        const params = new URLSearchParams(String(init.body || ""));
+        const id = `coup_ephem_${mintedCoupons.length + 1}`;
+        mintedCoupons.push({ id, params });
+        return new Response(JSON.stringify({ id }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons/") && method === "DELETE") {
+        deletedCoupons.push(s.split("/v1/coupons/")[1]);
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions") && method === "POST") {
+        sessionSeq++;
+        const id = `cs_mixed_disc_${sessionSeq}`;
+        capturedSessions.push({ id, params: new URLSearchParams(String(init.body || "")) });
+        return new Response(
+          JSON.stringify({ id, url: `https://checkout.stripe.com/c/pay/${id}` }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("api.resend.com/emails")) {
+        return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          RESEND_API_KEY: "re_test_123",
+          ORDER_NOTIFY_EMAIL: "owner@example.com",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      for (const [pid, stock] of [
+        ["sleep-salve", 10],
+        ["backroad-soak", 10]
+      ]) {
+        await env.STATE_DB.prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(pid, stock, 0, stock, Date.now())
+          .run();
+      }
+
+      const gcCode = "YALL-2222-3333-4444";
+      await giftCardLedger(env, gcCode).issue({
+        code: gcCode,
+        initialCents: 2000,
+        source: "test"
+      });
+
+      // 1. Mixed cart: Sleep Salve ($20 -> $18 recurring) + Backroad Soak ($45 one-time) + Gift Wrap ($5) = $68 merchandise
+      //    >= $60 free pocket salve ($0), < $75 free shipping (+$10 shipping)
+      //    SAVE10 (10% of $68 = 680c) + ALT-5 (500c) = 1180c promo + gift card 2000c = 3180c total ephemeral coupon
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "backroad-soak", qty: 1 }
+            ],
+            subscribeInterval: "every-30-days",
+            discountCode: "SAVE10",
+            loyaltyRewardCodes: ["ALT-5"],
+            giftCardCodes: [gcCode],
+            freeGift: "sleep-salve",
+            giftWrap: true,
+            orderNote: "Leave on the front porch"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(mintedCoupons.length, 1, "mints exactly one duration=once coupon");
+      assert.strictEqual(mintedCoupons[0].params.get("duration"), "once");
+      assert.strictEqual(mintedCoupons[0].params.get("amount_off"), "3180");
+
+      const s1 = capturedSessions[0];
+      assert.strictEqual(s1.params.get("mode"), "subscription");
+      assert.strictEqual(s1.params.get("discounts[0][coupon]"), "coup_ephem_1");
+      assert.strictEqual(s1.params.get("metadata[gift_card_ephemeral_coupon_id]"), "coup_ephem_1");
+      assert.strictEqual(s1.params.get("metadata[promo_via]"), "ephemeral_coupon");
+      assert.strictEqual(s1.params.get("metadata[promo_discount_cents]"), "1180");
+      assert.strictEqual(
+        s1.params.get("metadata[promo_redemption_ids]"),
+        "promo_SAVE10,promo_ALT5"
+      );
+      assert.strictEqual(s1.params.get("metadata[order_note]"), "Leave on the front porch");
+      assert.strictEqual(s1.params.get("metadata[gift_wrap]"), "true");
+      assert.ok(s1.params.get("metadata[gift_card_redemptions]"), "records gift_card_redemptions");
+
+      // Verify line items: recurring salve (1800), one-time soak (4500), $0 free-gift, $5 gift-wrap, $10 shipping
+      const kinds = [];
+      for (let i = 0; i < 6; i++) {
+        const amt = s1.params.get(`line_items[${i}][price_data][unit_amount]`);
+        if (amt === null) break;
+        const kind = s1.params.get(`line_items[${i}][price_data][product_data][metadata][yl_kind]`);
+        kinds.push({ amt, kind });
+      }
+      assert.ok(
+        kinds.some((k) => k.kind === "free-gift" && k.amt === "0"),
+        "includes $0 free pocket salve line item"
+      );
+      assert.ok(
+        kinds.some((k) => k.kind === "gift-wrap" && k.amt === "500"),
+        "includes $5 gift wrap line item"
+      );
+      assert.ok(
+        kinds.some((k) => k.kind === "shipping" && k.amt === "1000"),
+        "includes $10 flat shipping line item"
+      );
+
+      // Verify D1 promo holds active
+      const promoHolds = await env.STATE_DB.prepare(
+        "SELECT promo_id, state FROM promo_redemptions WHERE session_id = ? ORDER BY promo_id"
+      )
+        .bind("cs_mixed_disc_1")
+        .all();
+      assert.deepStrictEqual(
+        (promoHolds.results || []).map((r) => [r.promo_id, r.state]),
+        [
+          ["promo_ALT5", "active"],
+          ["promo_SAVE10", "active"]
+        ]
+      );
+
+      // Verify checkout.session.completed commits D1 promos, commits gift card, and deletes ephemeral coupon
+      const completedMeta = {};
+      for (const [k, v] of s1.params.entries()) {
+        const m = /^metadata\[(.+)\]$/.exec(k);
+        if (m) completedMeta[m[1]] = v;
+      }
+      const ctxDone = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_mixed_disc_done",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: "cs_mixed_disc_1",
+              mode: "subscription",
+              payment_status: "paid",
+              amount_total: 4670,
+              currency: "usd",
+              subscription: "sub_mixed_disc_1",
+              customer: "cus_mixed_disc_1",
+              customer_details: { email: "disc@example.com", name: "Disc Buyer" },
+              metadata: completedMeta
+            }
+          }
+        },
+        env,
+        ctxDone
+      );
+      await ctxDone.settle();
+
+      const committedPromos = await env.STATE_DB.prepare(
+        "SELECT promo_id, state FROM promo_redemptions WHERE session_id = ? ORDER BY promo_id"
+      )
+        .bind("cs_mixed_disc_1")
+        .all();
+      assert.deepStrictEqual(
+        (committedPromos.results || []).map((r) => [r.promo_id, r.state]),
+        [
+          ["promo_ALT5", "committed"],
+          ["promo_SAVE10", "committed"]
+        ],
+        "checkout.session.completed commits stacked promo holds"
+      );
+      const gcAfterCommit = await giftCardLedger(env, gcCode).getBalance();
+      assert.strictEqual(gcAfterCommit.balanceCents, 0, "gift card balance committed to 0");
+
+      // 2. Single promo exceeding subtotal caps at $0.50 Stripe min charge, and checkout.session.expired releases all holds
+      const res2 = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+            subscribeInterval: "every-30-days",
+            discountCode: "BIG99"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res2.status, 200);
+      assert.strictEqual(mintedCoupons.length, 2);
+      assert.strictEqual(mintedCoupons[1].params.get("duration"), "once");
+      // Sleep Salve ($18 = 1800c) + shipping ($10 = 1000c) = 2800c gross, promo BIG99 capped to merchandise 1800c
+      // (or subtotal - 50c if no shipping). Here promo applies to merchandise (1800c), leaving $10 shipping >= 50c.
+      assert.strictEqual(mintedCoupons[1].params.get("amount_off"), "1800");
+
+      const s2 = capturedSessions[1];
+      const expiredMeta = {};
+      for (const [k, v] of s2.params.entries()) {
+        const m = /^metadata\[(.+)\]$/.exec(k);
+        if (m) expiredMeta[m[1]] = v;
+      }
+      const ctxExp = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_mixed_disc_exp",
+          type: "checkout.session.expired",
+          data: {
+            object: {
+              id: "cs_mixed_disc_2",
+              mode: "subscription",
+              metadata: expiredMeta
+            }
+          }
+        },
+        env,
+        ctxExp
+      );
+      await ctxExp.settle();
+
+      const releasedPromo = await env.STATE_DB.prepare(
+        "SELECT state FROM promo_redemptions WHERE session_id = ? AND promo_id = ?"
+      )
+        .bind("cs_mixed_disc_2", "promo_BIG99")
+        .first();
+      assert.strictEqual(
+        releasedPromo?.state,
+        "released",
+        "checkout.session.expired releases D1 promo hold"
+      );
+      const salveAfterExp = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(salveAfterExp.reserved, 0, "checkout.session.expired releases inventory");
+      assert.ok(
+        deletedCoupons.includes("coup_ephem_2"),
+        "checkout.session.expired deletes ephemeral coupon"
       );
     } finally {
       global.fetch = prev;
