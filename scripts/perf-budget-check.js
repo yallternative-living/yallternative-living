@@ -54,6 +54,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/gift-card.css": 1.9,
   "assets/css/global-search.css": 3.5,
   "assets/css/home.css": 0.8,
+  "assets/css/home-discovery.css": 1.5,
   "assets/css/journal.css": 3,
   "assets/css/lightbox.css": 1.6,
   "assets/css/longform.css": 1.1,
