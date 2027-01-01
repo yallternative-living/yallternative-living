@@ -18,7 +18,7 @@
   var getA11y = () => env().YL_A11y || root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
   var tr = (...a) => getUtils().tr(...a);
   var getStripePublishableKey = () =>
-    (env().YL_Cart || root.YL_Cart || cjsReq("./cart.js") || {}).getStripePublishableKey?.() || "";
+    (env().YLCart || root.YLCart || cjsReq("./cart.js") || {}).getStripePublishableKey?.() || "";
   var siteConf = () => env().YL_CONTENT?.site || {};
   var isTkt = (it) => !!it && String(it.id).startsWith(getUtils().TICKET_ID_PREFIX);
   var getCheckoutMod = () => env().YL_CART_CHECKOUT || cjsReq("./cart-checkout.js");
