@@ -54,6 +54,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  text-wrap: balance;
   color: var(--paper-dim);
   border-radius: var(--radius-sm);
   transition: color 0.18s ease;
