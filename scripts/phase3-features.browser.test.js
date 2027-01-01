@@ -7,11 +7,19 @@
  *   2. Interactive PDP Q&A (lazy pdp-qa.js + pdp-qa.css)
  *   3. PDP Subscribe-and-Save selector (lazy pdp-subscribe.js + pdp-subscribe.css)
  *   4. Orders Portal Active Subscriptions + Billing Portal (lazy orders-subscriptions.js)
+ *   5. Cart Drawer Subscribe & Save + Mixed-Cart Checkout (fixture-backed via startFixtureStaticServer)
  */
 
 const fs = require("fs");
 const path = require("path");
 const { startStaticServer } = require("./serve.js");
+const {
+  startFixtureStaticServer,
+  selectApparelProduct,
+  selectGiftCardProduct,
+  resolveProductPricing,
+  formatCatalogPrice
+} = require("./lib/fixture-static-server.js");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -54,6 +62,7 @@ function check(name, cond, detail) {
 
 async function main() {
   const server = await startStaticServer({ root: ROOT });
+  const fixtureServer = await startFixtureStaticServer({ root: ROOT });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
@@ -625,10 +634,349 @@ async function main() {
       page.url()
     );
 
+    // 4. Cart Drawer Subscribe & Save & Mixed-Cart Checkout (deterministic fixture catalog)
+    await page.close();
+    const cartPage = await browser.newPage();
+    cartPage.on("pageerror", (e) => errors.push(String(e)));
+
+    const fixtureBaseUrl = fixtureServer.baseUrl;
+    const fixtureSubProd = (fixtureServer.catalog.products || []).find(
+      (p) =>
+        p &&
+        p.id !== "yallternative-gift-card" &&
+        p.inStock !== false &&
+        !p.comingSoon &&
+        !p.soldOut &&
+        SUB_CATS.has(String(p.category || "").toLowerCase())
+    );
+    if (!fixtureSubProd) {
+      throw new Error("No subscribable in-stock product found in fixture catalog");
+    }
+    const fixtureOneTimeProd = selectApparelProduct(fixtureServer.catalog);
+    const fixtureGiftCard = selectGiftCardProduct(fixtureServer.catalog);
+    const subProdPricing = resolveProductPricing(fixtureSubProd);
+    const oneTimePricing = resolveProductPricing(fixtureOneTimeProd);
+    const expectedSubUnitCents = Math.max(50, Math.round(subProdPricing.unitPrice * 100 * 0.9));
+    const expectedSubUnitPrice = formatCatalogPrice(expectedSubUnitCents / 100);
+    const expectedSavingsStr = formatCatalogPrice(
+      (Math.round(subProdPricing.unitPrice * 100) - expectedSubUnitCents) / 100
+    );
+
+    const mixedCheckoutRequests = [];
+    let mixedCheckoutFail = false;
+
+    await cartPage.setRequestInterception(true);
+    cartPage.on("request", (req) => {
+      const u = req.url();
+      if (u.includes("/api/subscribe-checkout")) {
+        mixedCheckoutRequests.push(JSON.parse(req.postData() || "{}"));
+        if (mixedCheckoutFail) {
+          return req.respond({
+            status: 500,
+            contentType: "application/json",
+            body: JSON.stringify({ ok: false, error: "Mixed subscription checkout unavailable." })
+          });
+        }
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: true,
+            url: `${fixtureBaseUrl}/thank-you.html?subscription=mixed`
+          })
+        });
+      }
+      if (u === `${fixtureBaseUrl}/thank-you.html?subscription=mixed`) {
+        return req.respond({
+          status: 200,
+          contentType: "text/html",
+          body: "<!doctype html><head><style>@view-transition{navigation:auto}</style><title>Mixed Subscribed</title></head><body><h1>Mixed subscription started</h1></body>"
+        });
+      }
+      return req.continue();
+    });
+
+    await cartPage.setViewport({ width: 1280, height: 800 });
+    await cartPage.goto(`${fixtureBaseUrl}/shop.html`, { waitUntil: "networkidle2" });
+    await cartPage.waitForFunction(() => Boolean(window.YLCart && window.YLCart.add), {
+      timeout: 5000
+    });
+
+    // Seed mixed cart (1 eligible subscribable item + 1 non-subscribable apparel item)
+    await cartPage.evaluate(
+      (subItem, oneTimeItem) => {
+        window.YLCart.clear();
+        window.YLCart.add(subItem);
+        window.YLCart.add(oneTimeItem);
+        window.YLCart.open();
+      },
+      {
+        id: fixtureSubProd.id,
+        name: fixtureSubProd.name,
+        category: fixtureSubProd.category,
+        price: fixtureSubProd.price,
+        variantLabel: subProdPricing.defaultOption ? subProdPricing.defaultOption.label : "",
+        variantDelta: subProdPricing.delta,
+        image: fixtureSubProd.image
+      },
+      {
+        id: fixtureOneTimeProd.id,
+        name: fixtureOneTimeProd.name,
+        category: fixtureOneTimeProd.category,
+        price: fixtureOneTimeProd.price,
+        variantLabel: oneTimePricing.defaultOption ? oneTimePricing.defaultOption.label : "",
+        variantDelta: oneTimePricing.delta,
+        image: fixtureOneTimeProd.image
+      }
+    );
+
+    await cartPage.waitForSelector(".yl-cart-sub-upgrade", { visible: true, timeout: 5000 });
+    const initialSubSlotCount = await cartPage.$$eval(".yl-cart-sub-slot", (els) => els.length);
+    check(
+      "Cart drawer renders Subscribe & Save control only on eligible line",
+      initialSubSlotCount === 1,
+      String(initialSubSlotCount)
+    );
+
+    // Toggle Subscribe & Save ON for eligible item
+    await cartPage.click('.yl-cart-sub-upgrade[data-cart-action="toggle-subscribe"]');
+    await cartPage.waitForSelector(
+      'button[role="switch"][aria-checked="true"][data-cart-action="toggle-subscribe"]',
+      { visible: true, timeout: 5000 }
+    );
+    const activeDomState = await cartPage.evaluate(() => {
+      const strike = document.querySelector(".yl-cart-line--sub .yl-cart-price-strike");
+      const lineTotal = document.querySelector(".yl-cart-line--sub .yl-cart-line-total");
+      const pill = document.querySelector(".yl-cart-line--sub .yl-cart-sub-save-pill");
+      const note = document.querySelector(".yl-cart-sub-schedule-note");
+      const savings = document.querySelector(".yl-cart-sub-savings-line");
+      const pickupCb = document.querySelector("#yl-cart-pickup-checkbox");
+      const pickupNote = document.querySelector("#yl-cart-pickup-sub-note");
+      return {
+        strikeText: strike ? strike.textContent.trim() : "",
+        lineTotalText: lineTotal ? lineTotal.textContent.trim() : "",
+        pillText: pill ? pill.textContent.trim() : "",
+        noteText: note ? note.textContent.trim() : "",
+        savingsText: savings ? savings.textContent.trim() : "",
+        pickupDisabled: pickupCb ? pickupCb.disabled : false,
+        pickupDescribedBy: pickupCb ? pickupCb.getAttribute("aria-describedby") || "" : "",
+        pickupNoteText: pickupNote ? pickupNote.textContent.trim() : ""
+      };
+    });
+    check(
+      `Cart drawer shows struck-through base price, discounted total (${expectedSubUnitPrice}), and Save 10% pill`,
+      activeDomState.strikeText === subProdPricing.formattedPrice &&
+        activeDomState.lineTotalText === expectedSubUnitPrice &&
+        activeDomState.pillText.includes("10%"),
+      JSON.stringify(activeDomState)
+    );
+    check(
+      "Cart drawer renders shared schedule note and 10% savings footer row",
+      activeDomState.noteText.includes("share one delivery schedule") &&
+        activeDomState.savingsText.includes(expectedSavingsStr),
+      JSON.stringify(activeDomState)
+    );
+    check(
+      "Cart drawer disables #yl-cart-pickup-checkbox with aria-describedby helper when subscribed",
+      activeDomState.pickupDisabled &&
+        activeDomState.pickupDescribedBy === "yl-cart-pickup-sub-note" &&
+        activeDomState.pickupNoteText.includes("local market pickup"),
+      JSON.stringify(activeDomState)
+    );
+
+    // Change cadence to every-60-days
+    await cartPage.select(".yl-cart-sub-interval", "every-60-days");
+    await cartPage.waitForFunction(
+      () => document.querySelector(".yl-cart-sub-interval")?.value === "every-60-days",
+      { timeout: 5000 }
+    );
+    const persistedInterval = await cartPage.evaluate(() => {
+      try {
+        return JSON.parse(localStorage.getItem("yl-cart-v1") || "{}").subscribeInterval || "";
+      } catch {
+        return "";
+      }
+    });
+    check(
+      "Cart drawer cadence change updates selector and persists every-60-days",
+      persistedInterval === "every-60-days",
+      persistedInterval
+    );
+
+    // Mobile overflow check with cart drawer and Subscribe & Save controls expanded
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 }
+    ]) {
+      await cartPage.setViewport(vp);
+      const overflowMetrics = await cartPage.evaluate(() => {
+        const drawer = document.querySelector("#yl-cart-drawer");
+        const items = document.querySelector("#yl-cart-items");
+        return {
+          docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : 0,
+          itemsOverflow: items ? items.scrollWidth - items.clientWidth : 0
+        };
+      });
+      const vpLabel = `${vp.width}x${vp.height}`;
+      check(
+        `Cart drawer Subscribe & Save has zero mobile overflow at ${vpLabel}`,
+        overflowMetrics.docOverflow <= 1 &&
+          overflowMetrics.drawerOverflow <= 1 &&
+          overflowMetrics.itemsOverflow <= 1,
+        JSON.stringify(overflowMetrics)
+      );
+    }
+
+    // Conflict guards: pickup conflict & gift-card conflict
+    await cartPage.setViewport({ width: 1280, height: 800 });
+    await cartPage.click('button[role="switch"][data-cart-action="toggle-subscribe"]');
+    await cartPage.waitForSelector(".yl-cart-sub-upgrade:not([disabled])", { timeout: 5000 });
+
+    // Enable local market pickup -> upgrade button becomes disabled with pickup conflict helper
+    const ensureOptionsOpen = async () => {
+      const toggleSel = 'button[aria-controls="yl-cart-options-panel"]';
+      const isOpen = await cartPage.$eval(
+        toggleSel,
+        (el) => el.getAttribute("aria-expanded") === "true"
+      );
+      if (!isOpen) {
+        await cartPage.$eval(toggleSel, (el) =>
+          el.scrollIntoView({ behavior: "instant", block: "center" })
+        );
+        await cartPage.click(toggleSel);
+      }
+    };
+    await ensureOptionsOpen();
+    await cartPage.$eval('label[for="yl-cart-pickup-checkbox"]', (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await cartPage.click('label[for="yl-cart-pickup-checkbox"]');
+    await cartPage.waitForSelector(".yl-cart-sub-upgrade[disabled]", { timeout: 5000 });
+    const pickupConflictState = await cartPage.evaluate(() => {
+      const btn = document.querySelector(".yl-cart-sub-upgrade");
+      const helpId = btn ? btn.getAttribute("aria-describedby") || "" : "";
+      const helpEl = helpId ? document.getElementById(helpId) : null;
+      return {
+        disabled: btn ? btn.disabled : false,
+        helpId,
+        helpText: helpEl ? helpEl.textContent.trim() : ""
+      };
+    });
+    check(
+      "Local market pickup disables cart Subscribe & Save upgrade button with conflict helper",
+      pickupConflictState.disabled &&
+        pickupConflictState.helpId.startsWith("yl-sub-help-") &&
+        pickupConflictState.helpText.includes("local market pickup"),
+      JSON.stringify(pickupConflictState)
+    );
+
+    // Disable local pickup, add gift card -> upgrade button becomes disabled with gift-card conflict helper
+    await ensureOptionsOpen();
+    await cartPage.$eval('label[for="yl-cart-pickup-checkbox"]', (el) =>
+      el.scrollIntoView({ behavior: "instant", block: "center" })
+    );
+    await cartPage.click('label[for="yl-cart-pickup-checkbox"]');
+    await cartPage.waitForSelector(".yl-cart-sub-upgrade:not([disabled])", { timeout: 5000 });
+    await cartPage.evaluate((gc) => {
+      window.YLCart.add({
+        id: gc.id,
+        name: gc.name,
+        category: gc.category,
+        isGiftCard: true,
+        price: gc.price || 25,
+        image: gc.image
+      });
+    }, fixtureGiftCard);
+    await cartPage.waitForSelector(".yl-cart-sub-upgrade[disabled]", { timeout: 5000 });
+    const gcConflictState = await cartPage.evaluate(() => {
+      const btn = document.querySelector(".yl-cart-sub-upgrade");
+      const helpId = btn ? btn.getAttribute("aria-describedby") || "" : "";
+      const helpEl = helpId ? document.getElementById(helpId) : null;
+      return {
+        disabled: btn ? btn.disabled : false,
+        helpId,
+        helpText: helpEl ? helpEl.textContent.trim() : ""
+      };
+    });
+    check(
+      "Gift card in cart disables cart Subscribe & Save upgrade button with conflict helper",
+      gcConflictState.disabled &&
+        gcConflictState.helpId.startsWith("yl-sub-help-") &&
+        gcConflictState.helpText.includes("gift card"),
+      JSON.stringify(gcConflictState)
+    );
+
+    // Remove gift card, re-enable Subscribe & Save, and test mixed-cart checkout 500 recovery + redirect
+    await cartPage.evaluate((gcId) => {
+      const removeBtns = Array.from(document.querySelectorAll('[data-cart-action="remove"]'));
+      const gcBtn = removeBtns.find((b) => (b.getAttribute("data-key") || "").startsWith(gcId));
+      if (gcBtn) gcBtn.click();
+    }, fixtureGiftCard.id);
+    await cartPage.waitForSelector(".yl-cart-sub-upgrade:not([disabled])", { timeout: 5000 });
+    await cartPage.click('.yl-cart-sub-upgrade[data-cart-action="toggle-subscribe"]');
+    await cartPage.waitForSelector(
+      'button[role="switch"][aria-checked="true"][data-cart-action="toggle-subscribe"]',
+      { timeout: 5000 }
+    );
+    await cartPage.select(".yl-cart-sub-interval", "every-60-days");
+
+    // Mixed-cart checkout 500 error recovery
+    mixedCheckoutFail = true;
+    await cartPage.click(".yl-cart-checkout");
+    await cartPage.waitForFunction(
+      () =>
+        (document.querySelector('.yl-cart-error[role="alert"]')?.textContent || "").trim().length >
+        0,
+      { timeout: 5000 }
+    );
+    const cartCheckoutErrState = await cartPage.evaluate(() => {
+      const errEl = document.querySelector('.yl-cart-error[role="alert"]');
+      const btn = document.querySelector(".yl-cart-checkout");
+      return {
+        errorText: errEl ? errEl.textContent.trim() : "",
+        btnEnabled: btn ? !btn.disabled : false
+      };
+    });
+    check(
+      "Mixed-cart checkout displays error alert and re-enables button on 500",
+      cartCheckoutErrState.errorText.length > 0 && cartCheckoutErrState.btnEnabled,
+      JSON.stringify(cartCheckoutErrState)
+    );
+    const mixedPayload = mixedCheckoutRequests[0] || {};
+    const subLinePayload = (mixedPayload.items || []).find((i) => i.id === fixtureSubProd.id);
+    const oneTimeLinePayload = (mixedPayload.items || []).find(
+      (i) => i.id === fixtureOneTimeProd.id
+    );
+    check(
+      "Mixed-cart checkout posts subscribed + one-time items to /api/subscribe-checkout without uiMode",
+      subLinePayload?.subscribe === true &&
+        oneTimeLinePayload &&
+        oneTimeLinePayload.subscribe === undefined &&
+        mixedPayload.subscribeInterval === "every-60-days" &&
+        mixedPayload.intervalKey === "every-60-days" &&
+        mixedPayload.uiMode === undefined,
+      JSON.stringify(mixedPayload)
+    );
+
+    // Mixed-cart checkout happy path redirect
+    mixedCheckoutFail = false;
+    await Promise.all([
+      cartPage.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 5000 }),
+      cartPage.click(".yl-cart-checkout")
+    ]);
+    check(
+      "Mixed-cart checkout redirects to returned checkout URL on success",
+      cartPage.url() === `${fixtureBaseUrl}/thank-you.html?subscription=mixed`,
+      cartPage.url()
+    );
+    await cartPage.close();
+
     check("Zero uncaught page errors across Phase 3 flows", errors.length === 0, errors.join("; "));
   } finally {
     if (browser) await browser.close();
     server.close();
+    await fixtureServer.close();
   }
   console.log(`\nphase3-features.browser.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exitCode = 1;

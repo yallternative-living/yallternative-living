@@ -1387,6 +1387,24 @@
         badgeWrapEl.classList.add("is-gone");
         badgeWrapEl.hidden = true;
       }
+      /* Collapsing the reserved card box pulls below-fold .reveal elements up
+         into the viewport; promote any armed ones now above the fold in the
+         same task so they never flash at opacity 0 before IntersectionObserver. */
+      var fold =
+        (typeof window !== "undefined" && window.innerHeight) ||
+        (document.documentElement && document.documentElement.clientHeight) ||
+        0;
+      if (fold > 0 && typeof document.querySelectorAll === "function") {
+        document.querySelectorAll(".reveal-armed").forEach(function (el) {
+          if (
+            typeof el.getBoundingClientRect === "function" &&
+            el.getBoundingClientRect().top < fold
+          ) {
+            el.classList.remove("reveal-armed");
+            el.classList.add("in");
+          }
+        });
+      }
     } else {
       /* A real-looking redirect: show the card with the reference, but call
          it what it is until the Worker answers. Still unconfirmed at this

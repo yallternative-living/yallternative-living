@@ -3898,6 +3898,82 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       cmsPublishSrc.includes("lowercase .jpg, .jpeg, .png, or .webp"),
       "cms-publish.yml rejection message must list all four allowed extensions (.jpg, .jpeg, .png, .webp)"
     );
+
+    // Verify cms-publish.yml is_allowed_path() stays in parity with every singleton
+    // and folder collection declared in admin/config.yml, while still blocking non-CMS files.
+    const { spawnSync } = require("child_process");
+    const allowFnMatch = cmsPublishSrc.match(/([ \t]*)is_allowed_path\(\)\s*\{[\s\S]*?\n\1\}/);
+    assert(allowFnMatch, "cms-publish.yml must define is_allowed_path()");
+    const allowFnScript = allowFnMatch[0] + '\nis_allowed_path "$1"';
+    const checkAllowed = (candidatePath) => {
+      const res = spawnSync("bash", ["-c", allowFnScript, "--", candidatePath], {
+        encoding: "utf8"
+      });
+      return res.status === 0;
+    };
+
+    const configDoc = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    const declaredSingletons = (configDoc.singletons || []).filter(
+      (entry) => entry && typeof entry.file === "string" && entry.file.trim()
+    );
+    assert(
+      declaredSingletons.length >= 7,
+      "admin/config.yml must declare all expected singletons (found " +
+        declaredSingletons.length +
+        ")"
+    );
+    for (const singleton of declaredSingletons) {
+      assert.strictEqual(
+        checkAllowed(singleton.file),
+        true,
+        "cms-publish.yml is_allowed_path() must accept singleton " +
+          singleton.name +
+          " (" +
+          singleton.file +
+          ") declared in admin/config.yml"
+      );
+    }
+
+    const declaredFolders = (configDoc.collections || []).filter(
+      (entry) => entry && typeof entry.folder === "string" && entry.folder.trim()
+    );
+    assert(
+      declaredFolders.length >= 2,
+      "admin/config.yml must declare folder collections (found " + declaredFolders.length + ")"
+    );
+    for (const collection of declaredFolders) {
+      const ext = collection.extension || collection.format || "json";
+      const sampleFile = collection.folder.replace(/\/+$/, "") + "/sample-entry." + ext;
+      const nestedFile = collection.folder.replace(/\/+$/, "") + "/nested/sample-entry." + ext;
+      assert.strictEqual(
+        checkAllowed(sampleFile),
+        true,
+        "cms-publish.yml is_allowed_path() must accept folder collection " +
+          collection.name +
+          " (" +
+          sampleFile +
+          ")"
+      );
+      assert.strictEqual(
+        checkAllowed(nestedFile),
+        false,
+        "cms-publish.yml is_allowed_path() must reject nested path " + nestedFile
+      );
+    }
+
+    for (const blockedPath of [
+      "assets/data/products.json",
+      "assets/data/locales/en.json",
+      "assets/data/search-enrichment.json",
+      "assets/data/wholesale.json.bak",
+      "index.html"
+    ]) {
+      assert.strictEqual(
+        checkAllowed(blockedPath),
+        false,
+        "cms-publish.yml is_allowed_path() must keep blocking non-CMS path " + blockedPath
+      );
+    }
   }
   console.log("✓ Unified media validation verified");
   // ---------------------------------------------------------------------------
@@ -5350,6 +5426,16 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       "content.search.extraSynonyms must not emit duplicate copy-prescription-word errors"
     );
 
+    const wholesaleRxRes = rules.validateEntry(
+      "wholesale",
+      { heroIntro: "Non-prescription small-batch botanical salves for stockists." },
+      SAMPLE_CONTEXT
+    );
+    assert(
+      wholesaleRxRes.errors.some((i) => i.ruleId === "copy-prescription-word"),
+      "validateEntry('wholesale', ...) must emit copy-prescription-word when wholesale copy mentions prescription"
+    );
+
     // Live repo CMS data must pass validatePrescriptionCopy cleanly
     const liveFiles = [
       ["storeConfig", "assets/data/catalog-config.json"],
@@ -5357,6 +5443,7 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       ["events", "assets/data/events.json"],
       ["reviews", "assets/data/site-reviews.json"],
       ["quiz", "assets/data/quiz.json"],
+      ["wholesale", "assets/data/wholesale.json"],
       ["socialFeed", "assets/data/social-feed.json"]
     ];
     for (const [target, relPath] of liveFiles) {
