@@ -1650,6 +1650,49 @@
     });
   }
 
+  function buildClaimItemsListElement(claim) {
+    if (!claim || !Array.isArray(claim.items) || !claim.items.length) return null;
+    var isExchange =
+      String(claim.claim_type || "")
+        .trim()
+        .toLowerCase() === "exchange";
+    var list = document.createElement("ul");
+    list.className = "order-claim-items-list";
+    var count = 0;
+
+    for (var i = 0; i < claim.items.length; i++) {
+      var entry = claim.items[i];
+      if (!entry || typeof entry !== "object") continue;
+      var itemName = entry.name ? String(entry.name).trim() : "";
+      if (!itemName) itemName = "Item";
+      var variant = entry.variant ? String(entry.variant).trim() : "";
+      var qty = Number(entry.quantity);
+      var labelText = itemName;
+      if (variant) labelText += " (" + variant + ")";
+      if (qty > 0) labelText += " \u00d7 " + qty;
+
+      var li = document.createElement("li");
+      li.className = "order-claim-items-entry";
+      var labelSpan = document.createElement("span");
+      labelSpan.className = "order-claim-item-label";
+      labelSpan.textContent = labelText;
+      li.appendChild(labelSpan);
+
+      var requestedVariant = entry.requestedVariant ? String(entry.requestedVariant).trim() : "";
+      if (isExchange && requestedVariant) {
+        var exchangeSpan = document.createElement("span");
+        exchangeSpan.className = "order-claim-item-exchange";
+        exchangeSpan.textContent = "-> Requested: " + requestedVariant;
+        li.appendChild(exchangeSpan);
+      }
+
+      list.appendChild(li);
+      count += 1;
+    }
+
+    return count > 0 ? list : null;
+  }
+
   function buildClaimRowElement(order, claim, sessionId, cardError) {
     var claimId = String(claim && claim.id ? claim.id : "");
     var currentStatus = String((claim && claim.status) || "submitted")
@@ -1749,6 +1792,18 @@
           "</p>"
         : "") +
       actionsHtml;
+
+    var claimItemsList = buildClaimItemsListElement(claim);
+    if (claimItemsList) {
+      var headEl = item.querySelector(".order-claim-head");
+      var afterHead =
+        headEl && headEl.nextSibling
+          ? headEl.nextSibling
+          : item.children && item.children.length > 1
+            ? item.children[1]
+            : null;
+      item.insertBefore(claimItemsList, afterHead);
+    }
 
     if (isClosed || !claimId) return item;
 
@@ -1949,6 +2004,30 @@
     }
   }
 
+  var HOLD_EMAIL_SKIPPED_LABELS = {
+    resend_unconfigured: "email service not configured",
+    no_email: "no buyer email on file",
+    suppressed: "recipient address suppressed",
+    resend_refused: "email service refused delivery",
+    resend_error: "email delivery error"
+  };
+
+  function formatHoldEmailFeedback(emailInfo) {
+    if (!emailInfo || typeof emailInfo !== "object") return "";
+    if (emailInfo.emailSent === true) {
+      return " Buyer email sent.";
+    }
+    var rawReason = emailInfo.emailSkippedReason ? String(emailInfo.emailSkippedReason).trim() : "";
+    if (rawReason) {
+      var reasonText = HOLD_EMAIL_SKIPPED_LABELS[rawReason] || rawReason;
+      return " Buyer email not sent (" + reasonText + ").";
+    }
+    if (emailInfo.emailSent === false) {
+      return " Buyer email not sent.";
+    }
+    return "";
+  }
+
   function buildHoldBannerElement(order, sessionId, card, form, cardError) {
     var cr =
       order && order.change_request && typeof order.change_request === "object"
@@ -1957,13 +2036,26 @@
     var crId = cr.id ? String(cr.id) : "";
     var crLabel = holdRequestLabel(cr);
     var crRef = crId ? " (" + escapeHtml(crId) + ")" : "";
+    var crResNote = cr.resolution_note ? String(cr.resolution_note).trim() : "";
+    var holdNoteInputId =
+      "hold-note-" + crId.replace(/[^A-Za-z0-9_-]/g, "") + "-" + Math.floor(Math.random() * 1e5);
 
     var banner = document.createElement("div");
     banner.className = "order-gift-note order-fulfillment-hold";
     banner.setAttribute("role", "status");
 
     var actionsHtml = crId
-      ? '<div class="order-hold-actions">' +
+      ? '<div class="order-hold-note-field">' +
+        '<label class="order-hold-note-label" for="' +
+        escapeHtml(holdNoteInputId) +
+        '">Resolution note (optional, max 500 chars)</label>' +
+        '<input type="text" id="' +
+        escapeHtml(holdNoteInputId) +
+        '" class="order-hold-note-input" maxlength="500" value="' +
+        escapeHtml(crResNote) +
+        '" placeholder="Short note included in buyer email (e.g. address updated)">' +
+        "</div>" +
+        '<div class="order-hold-actions">' +
         '<button type="button" class="fulfillment-btn fulfillment-btn--primary order-hold-btn" data-hold-action="resolved">Mark Resolved</button>' +
         '<button type="button" class="fulfillment-btn fulfillment-btn--ghost order-hold-btn" data-hold-action="rejected">Decline Request</button>' +
         "</div>" +
@@ -1993,6 +2085,7 @@
 
     if (!crId) return banner;
 
+    var noteInput = banner.querySelector(".order-hold-note-input");
     var actionsWrap = banner.querySelector(".order-hold-actions");
     var confirmWrap = banner.querySelector(".order-hold-confirm");
     var confirmText = banner.querySelector(".order-hold-confirm-text");
@@ -2002,7 +2095,7 @@
     var pendingAction = "";
     var lastTriggerBtn = null;
 
-    function unlockCardAfterResolution(statusWord, alreadyClosed) {
+    function unlockCardAfterResolution(statusWord, alreadyClosed, emailInfo) {
       order.fulfillment_hold = false;
       order.change_request = null;
       syncCachedOrderHold(sessionId, false, null);
@@ -2019,7 +2112,8 @@
               crId +
               " marked " +
               (statusWord === "rejected" ? "declined" : "resolved") +
-              ". Shipping unlocked."
+              ". Shipping unlocked." +
+              formatHoldEmailFeedback(emailInfo)
       );
       if (form) {
         var nextFocus =
@@ -2039,8 +2133,8 @@
         if (confirmText) {
           confirmText.textContent =
             pendingAction === "rejected"
-              ? "Decline " + crId + " and unlock shipping?"
-              : "Mark " + crId + " as resolved and unlock shipping?";
+              ? "Decline " + crId + ", email the buyer, and unlock shipping?"
+              : "Mark " + crId + " as resolved, email the buyer, and unlock shipping?";
         }
         if (actionsWrap) actionsWrap.hidden = true;
         if (confirmWrap) confirmWrap.hidden = false;
@@ -2073,8 +2167,13 @@
         confirmBtn.disabled = true;
         confirmBtn.textContent = "Saving...";
         if (cancelBtn) cancelBtn.disabled = true;
+        if (noteInput) noteInput.disabled = true;
 
-        var payload = { id: crId, status: chosenAction };
+        var payload = {
+          id: crId,
+          status: chosenAction,
+          resolution_note: noteInput ? noteInput.value.trim() : ""
+        };
         if (sessionId) payload.session_id = sessionId;
 
         fetch("/api/fulfillment/change-request", {
@@ -2092,9 +2191,12 @@
               return {};
             });
           })
-          .then(function () {
+          .then(function (data) {
             if (renderSeq !== fetchSeq || !readGitHubToken()) return;
-            unlockCardAfterResolution(chosenAction, false);
+            unlockCardAfterResolution(chosenAction, false, {
+              emailSent: data && typeof data.email_sent === "boolean" ? data.email_sent : undefined,
+              emailSkippedReason: data && data.email_skipped_reason ? data.email_skipped_reason : ""
+            });
           })
           .catch(function (err) {
             if (renderSeq !== fetchSeq || !readGitHubToken()) return;
@@ -2108,6 +2210,7 @@
             confirmBtn.disabled = false;
             confirmBtn.textContent = "Confirm";
             if (cancelBtn) cancelBtn.disabled = false;
+            if (noteInput) noteInput.disabled = false;
           });
       });
     }

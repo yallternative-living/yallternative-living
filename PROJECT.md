@@ -5,7 +5,7 @@
 - **Data Pipeline**:
   - Single Source of Truth in `assets/data/`: `content.json`, `products/*.json` (one file per product), `catalog-config.json` (product order, volume pricing, sales, bundles, FAQ, concerns, categories, and shop settings), `events.json`, `site-reviews.json`, `journal/*.json` (one post per file), `quiz.json`, `social-feed.json`.
   - Sveltia CMS configuration in `admin/config.yml`.
-  - Compiler `scripts/build-site-data.js` (`loadCatalog()`) compiles and overwrites `assets/data/products.json` (and `assets/data/product-draft-refs.json`) from `assets/data/products/*.json` and `assets/data/catalog-config.json`, transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into 16 built static HTML pages (`offline.html` omits a footer), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
+  - Compiler `scripts/build-site-data.js` (`loadCatalog()`) compiles and overwrites `assets/data/products.json` (and `assets/data/product-draft-refs.json`) from `assets/data/products/*.json` and `assets/data/catalog-config.json`, transforms JSON files into derived JS data objects (`assets/js/*-data.js`), replaces HTML comment markers (`<!--YL:...-->`), compiles `assets/data/footer.html` into 17 built static HTML pages (`offline.html` omits a footer), compiles `products/*.html`, and updates SEO/discovery files (`sitemap.xml`, `llms.txt`).
   - Client-side runtime in `assets/js/main.js` and `assets/js/cart.js`.
   - For the canonical npm scripts, minifier scope, and CI workflow inventory, see [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline).
 
@@ -83,7 +83,7 @@
 - `assets/js/cart-drawer.js`: Lazy-loaded cart drawer DOM renderer and `seasonalNotice` rendering.
 - `assets/js/cart-checkout.js`: Lazy-loaded checkout payload builder (`checkoutLocale()`, `toCheckoutPayload()`) and Stripe Checkout handoff.
 - `assets/css/styles.css`: Sitewide styles and announcement accents.
-- `assets/css/quiz.css`: Shop-only Apothecary Quiz modal styles (lazy-loaded on demand by `assets/js/main.js` on `shop.html`).
+- `assets/css/quiz.css`: Shop-only Apothecary Quiz modal styles (lazy-loaded on demand by `assets/js/shop-quiz-bootstrap.js` on `shop.html`).
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
 - `scripts/qa-check.js`: Static assertion gate.
 - `scripts/*.test.js`: Unit test suites.
@@ -249,7 +249,7 @@ selectors are excluded from both halves). Re-derive, never quote:
   `<meta name="description">`, `og:title` and `og:description` stay English.
 - **Search uses English catalog data with Spanish query alias expansion.**
   `SPANISH_SEARCH_ALIASES` in `assets/js/global-search.js` (and shared by
-  `assets/js/shop-filters.js`) expands common Spanish queries such as `"dormir"`
+  `assets/js/shop-search-engine.js`) expands common Spanish queries such as `"dormir"`
   (`sleep`) and `"pomada"` (`salve balm`) to English search tokens so Spanish
   shoppers receive matching results, while unmapped Spanish terms fall back to
   the English index.

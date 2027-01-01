@@ -918,8 +918,18 @@ function makeFixture() {
         ["/assets/data/content.json", "content.json", "application/json"],
         ["/assets/data/events.json", "events.json", "application/json"],
         ["/assets/js/products-data.js?v=2.0", "products-data.js", "application/javascript"],
-        ["/assets/js/content-data.js?v=2.0", "content-data.js", "application/javascript"],
+        [
+          "/assets/js/products-details-data.js?v=2.0",
+          "products-details-data.js",
+          "application/javascript"
+        ],
         ["/assets/js/events-data.js?v=2.0", "events-data.js", "application/javascript"],
+        ["/assets/js/events-past-data.js?v=2.0", "events-past-data.js", "application/javascript"],
+        ["/assets/js/site-reviews-data.js?v=2.0", "site-reviews-data.js", "application/javascript"],
+        ["/assets/js/content-data.js?v=2.0", "content-data.js", "application/javascript"],
+        ["/assets/js/quiz-data.js?v=2.0", "quiz-data.js", "application/javascript"],
+        ["/assets/js/journal-data.js?v=2.0", "journal-data.js", "application/javascript"],
+        ["/assets/js/social-feed-data.js?v=2.0", "social-feed-data.js", "application/javascript"],
         ["/assets/js/search-data.js?v=2.0", "search-data.js", "application/javascript"]
       ]) {
         const expectedBody = fs.readFileSync(

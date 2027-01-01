@@ -1073,6 +1073,7 @@ html[data-theme="light"] .fulfillment-workspace {
 
 .fulfillment-tab {
   position: relative;
+  flex-shrink: 0;
   appearance: none;
   background: transparent;
   color: var(--fw-muted);
@@ -1602,6 +1603,35 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   line-height: 1.45;
 }
 
+.fulfillment-workspace .order-hold-note-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fulfillment-workspace .order-hold-note-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fw-error-ink);
+}
+
+.fulfillment-workspace .order-hold-note-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--fw-border);
+  background: var(--fw-surface);
+  color: var(--fw-ink);
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.fulfillment-workspace .order-hold-note-input:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
+  outline-offset: 1px;
+}
+
 .fulfillment-workspace .order-hold-actions,
 .fulfillment-workspace .order-hold-confirm {
   display: flex;
@@ -1716,6 +1746,35 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   background: var(--fw-error-bg);
   border-color: var(--fw-error-ink);
   color: var(--fw-error-ink);
+}
+
+.fulfillment-workspace .order-claim-items-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--fw-ink);
+  overflow-wrap: anywhere;
+}
+
+.fulfillment-workspace .order-claim-items-list li {
+  overflow-wrap: anywhere;
+}
+
+.fulfillment-workspace .order-claim-item-exchange {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--fw-surface-alt);
+  border: 1px solid var(--fw-border);
+  color: var(--fw-badge-ink);
+  overflow-wrap: anywhere;
 }
 
 .fulfillment-workspace .order-claim-customer-note,
@@ -2716,6 +2775,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .order-hold-btn,
   .fulfillment-workspace .order-hold-confirm-btn,
   .fulfillment-workspace .order-hold-cancel-btn,
+  .fulfillment-workspace .order-hold-note-input,
   .fulfillment-workspace .order-claim-btn,
   .fulfillment-workspace .order-claim-confirm-btn,
   .fulfillment-workspace .order-claim-cancel-btn,
@@ -2749,6 +2809,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .fulfillment-form input,
   .fulfillment-workspace .fulfillment-form select,
   .fulfillment-workspace .inventory-input,
+  .fulfillment-workspace .order-hold-note-input,
   .fulfillment-workspace .order-claim-note-input,
   .fulfillment-workspace .fulfillment-qa-answer {
     font-size: 16px;

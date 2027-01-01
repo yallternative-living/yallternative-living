@@ -23,6 +23,7 @@
 
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -54,14 +55,7 @@ async function waitForDrawerOpen(page) {
   await page.evaluate(() => {
     window.YLCart.open();
   });
-  await page.waitForFunction(
-    () => {
-      const d = document.getElementById("yl-cart-drawer");
-      return d && (d.matches(":popover-open") || d.classList.contains("open"));
-    },
-    { timeout: 5000 }
-  );
-  await new Promise((r) => setTimeout(r, 120));
+  await waitForCartDrawerOpen(page, { timeout: 5000 });
 }
 
 async function waitForCartReady(page) {

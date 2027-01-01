@@ -24,6 +24,10 @@ const {
   measureHorizontalOverflow,
   inspectTouchControls
 } = require("./lib/mobile-viewport.js");
+const {
+  waitForCartDrawerOpen: waitForDrawerOpen,
+  waitForCartDrawerClosed: waitForDrawerClosed
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -67,53 +71,10 @@ async function blockThirdPartyRequests(page) {
 
 /* The cart drawer enters and leaves with a 320ms `translate` transition
    (cart.css). `:popover-open` flips at showPopover()/hidePopover(), i.e. at
-   the START of each slide, so the DOM says "open" while the drawer is still
-   entirely off the right edge and "closed" while it still covers the right
-   420px of the page. Both bit this suite:
-
-   - Clicking inside the drawer before it has slid on screen: Puppeteer clips
-     the target's client rects to the viewport and throws "Node is either not
-     clickable or not an Element" when nothing is left. Reproduced on demand
-     with the transition slowed 5x, on the .yl-cart-close click.
-   - Clicking the page behind the drawer before it has slid off: the click
-     lands on the drawer. At 1280px the third ritual checkbox sits at x~864
-     and the open drawer starts at x=860, so a fixed 200ms pause after
-     .yl-cart-close (a 320ms transition) needed the runner to have started the
-     transition promptly. CI run 353 (34069373060) lost that: the uncheck did
-     not register, "Add Selected" added all three items, and the four cart
-     assertions that followed failed on $48 instead of $29.99 -- with no
-     relevant change in the tree, and green on the next push.
-
-   Wait for the drawer to be where it will stay instead of for a clock. */
-async function waitForDrawerOpen(page) {
-  await page.waitForFunction(
-    () => {
-      const d = document.getElementById("yl-cart-drawer");
-      if (!d) return false;
-      const open = d.matches(":popover-open") || d.getAttribute("data-open") === "true";
-      const r = d.getBoundingClientRect();
-      return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
-    },
-    { timeout: 5000, polling: "raf" }
-  );
-}
-
-async function waitForDrawerClosed(page) {
-  await page.waitForFunction(
-    () => {
-      const d = document.getElementById("yl-cart-drawer");
-      if (!d) return true;
-      if (d.matches(":popover-open") || d.getAttribute("data-open") === "true") return false;
-      const r = d.getBoundingClientRect();
-      return (
-        window.getComputedStyle(d).display === "none" ||
-        r.width === 0 ||
-        r.left >= document.documentElement.clientWidth - 0.5
-      );
-    },
-    { timeout: 3000, polling: "raf" }
-  );
-}
+   the START of each slide, so we delegate open/close settlement to
+   `waitForCartDrawerOpen` and `waitForCartDrawerClosed` from
+   `scripts/lib/browser-readiness.js` (previously reproduced in CI run 353 /
+   34069373060). */
 
 function startServer() {
   return startFixtureStaticServer({

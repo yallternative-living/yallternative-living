@@ -311,13 +311,16 @@ Three rules the cart handles for shoppers so you do not have to:
 - **Codes discount goods, not shipping.** Stripe never applies a coupon to
   the shipping rate. For free shipping use the free-shipping threshold.
 - **Codes never discount a gift card.** A shopper buying a gift card sees
-  "Codes can't be used to buy gift cards", and Stripe's own code field is off
-  for that checkout too. Otherwise a 10% code would sell $25 of store credit
-  for $22.50, and the card would still redeem at $25.
+  "Codes can't be used to buy gift cards" in the cart, and
+  `workers/routes/checkout-discounts.js` rejects promo codes on gift-card
+  checkouts (Stripe's hosted promo field is never enabled). Otherwise a 10%
+  code would sell $25 of store credit for $22.50, and the card would still
+  redeem at $25.
 
 To pause the whole thing, `/admin` → **Site Settings → Switches & branding**
 → untick **Shop · Accept promo codes in the cart**. The box disappears from
-the cart; Stripe's own code field on the payment page keeps working. To
+the cart and `workers/routes/checkout-discounts.js` rejects promo codes at
+checkout (Stripe's hosted promo field is never enabled). To
 retire one code, deactivate the promotion code in Stripe (**Products →
 Coupons → the coupon → Promotion codes → ⋯ → Archive**), the cart then
 answers "That code has expired or has already been used" and takes it off
