@@ -78,7 +78,8 @@ dialog.yl-welcome-modal[open] {
 }
 
 .yl-welcome-modal-close:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--focus-ring-shadow);
 }
 
@@ -154,7 +155,8 @@ dialog.yl-welcome-modal[open] {
 }
 
 .yl-welcome-input:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
   box-shadow: var(--focus-ring-shadow);
 }
@@ -197,5 +199,13 @@ dialog.yl-welcome-modal[open] {
 @media (max-width: 600px) {
   dialog.yl-welcome-modal {
     padding: 1.5rem 1.25rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .yl-welcome-modal-close:focus-visible,
+  .yl-welcome-input:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
   }
 }

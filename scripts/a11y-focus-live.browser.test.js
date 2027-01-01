@@ -25,6 +25,9 @@
  *      light themes.
  *  14. WCAG 2.2 SC 1.4.11 non-text contrast (>= 3.0:1) for .event-share-btn, .carousel-pause,
  *      .pdp-layout-gc .preset-btn.active (plus >= 4.5:1 text), and .wish-btn across dark & light themes.
+ *  15. Welcome offer controls (.announcement-welcome-btn:focus-visible, .yl-welcome-pill border,
+ *      .yl-welcome-pill-trigger, .yl-welcome-pill-dismiss, .yl-welcome-modal-close, .yl-welcome-input)
+ *      across dark, light, and prefers-contrast: more modes.
  */
 
 const path = require("path");
@@ -2372,6 +2375,275 @@ async function run() {
               wishM.borderContrast >= 3.0 &&
               wishM.borderOverSelfContrast >= 3.0,
             JSON.stringify(wishM)
+          );
+        } finally {
+          await ctx.close();
+        }
+      }
+
+      /* 15. Welcome offer focus outlines, pill border contrast, forced-colors & prefers-contrast: more */
+      console.log(
+        "\n[15] Welcome offer focus outlines & pill border contrast (dark, light, prefers-contrast: more)"
+      );
+
+      async function focusForFocusVisible(targetPage, selector) {
+        await targetPage.evaluate((sel) => {
+          const el = document.querySelector(sel);
+          if (el) {
+            if (!el.closest("dialog[open]")) {
+              el.scrollIntoView({ behavior: "instant", block: "center" });
+            }
+            el.focus();
+          }
+        }, selector);
+        await targetPage.keyboard.press("Shift+Tab");
+        await targetPage.keyboard.press("Tab");
+        const matched = await targetPage.evaluate((sel) => {
+          const el = document.querySelector(sel);
+          return !!(el && document.activeElement === el && el.matches(":focus-visible"));
+        }, selector);
+        if (!matched) {
+          await targetPage.evaluate((sel) => {
+            const el = document.querySelector(sel);
+            if (el) el.focus();
+          }, selector);
+          await targetPage.keyboard.press("Tab");
+          await targetPage.keyboard.press("Shift+Tab");
+        }
+      }
+
+      async function measureWelcomeOutline(targetPage, selector, surfaceSelector) {
+        return targetPage.evaluate(
+          async ({ sel, surfSel }) => {
+            const el = document.querySelector(sel);
+            if (!el) return { found: false };
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
+
+            function parseRgba(str) {
+              if (!str) return null;
+              const m = str.match(
+                /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+))?\s*\)/i
+              );
+              if (!m) return null;
+              return {
+                r: parseFloat(m[1]),
+                g: parseFloat(m[2]),
+                b: parseFloat(m[3]),
+                a: m[4] === undefined ? 1 : parseFloat(m[4])
+              };
+            }
+            function compositeOver(fg, bg) {
+              const a = fg.a;
+              return {
+                r: fg.r * a + bg.r * (1 - a),
+                g: fg.g * a + bg.g * (1 - a),
+                b: fg.b * a + bg.b * (1 - a),
+                a: 1
+              };
+            }
+            function luminance(c) {
+              const ch = [c.r, c.g, c.b].map((v) => {
+                const s = v / 255;
+                return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+              });
+              return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+            }
+            function contrastRatio(c1, c2) {
+              const l1 = luminance(c1);
+              const l2 = luminance(c2);
+              return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+            }
+            function findSurfaceBg(node) {
+              if (surfSel) {
+                const surfNode = document.querySelector(surfSel);
+                const surfBg = surfNode
+                  ? parseRgba(getComputedStyle(surfNode).backgroundColor)
+                  : null;
+                if (surfBg && surfBg.a >= 0.95) return surfBg;
+              }
+              let cur = node.parentElement;
+              while (cur) {
+                const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+                if (bg && bg.a >= 0.95) return bg;
+                cur = cur.parentElement;
+              }
+              return parseRgba(getComputedStyle(document.body).backgroundColor);
+            }
+
+            const cs = getComputedStyle(el);
+            const surfaceBg = findSurfaceBg(el);
+            const outlineRaw = parseRgba(cs.outlineColor);
+            const outlineColor =
+              outlineRaw && surfaceBg ? compositeOver(outlineRaw, surfaceBg) : null;
+            const outlineContrast =
+              outlineColor && surfaceBg ? contrastRatio(outlineColor, surfaceBg) : 0;
+
+            return {
+              found: true,
+              isActive: document.activeElement === el,
+              focusVisible: el.matches(":focus-visible"),
+              outlineStyle: cs.outlineStyle,
+              outlineWidth: parseFloat(cs.outlineWidth) || 0,
+              outlineOffset: parseFloat(cs.outlineOffset) || 0,
+              outlineColor: cs.outlineColor,
+              outlineTransparent: !!(outlineRaw && outlineRaw.a === 0),
+              outlineContrast: Number(outlineContrast.toFixed(2))
+            };
+          },
+          { sel: selector, surfSel: surfaceSelector || null }
+        );
+      }
+
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(1280, 800, theme);
+        const p = await ctx.newPage();
+        await enableLocalOnlyRequestInterception(p);
+        try {
+          await p.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+          await p.waitForSelector(".announcement-welcome-btn", { state: "visible" });
+          await p.waitForSelector("#yl-welcome-pill", { state: "visible" });
+
+          // 15a. Announcement welcome button :focus-visible outline contrast (>= 3.0:1 over announcement bar)
+          await focusForFocusVisible(p, ".announcement-welcome-btn");
+          const annOutline = await measureWelcomeOutline(
+            p,
+            ".announcement-welcome-btn",
+            ".announcement-bar"
+          );
+          check(
+            `Welcome bar (${theme}): .announcement-welcome-btn:focus-visible draws 2px solid outline >= 3.0:1 over announcement bar`,
+            annOutline.found &&
+              annOutline.isActive &&
+              annOutline.focusVisible &&
+              annOutline.outlineStyle === "solid" &&
+              annOutline.outlineWidth === 2 &&
+              annOutline.outlineOffset === 2 &&
+              !annOutline.outlineTransparent &&
+              annOutline.outlineContrast >= 3.0,
+            JSON.stringify(annOutline)
+          );
+          if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+            await p.screenshot({ path: `/tmp/a11y-welcome-bar-focus-${theme}.png` });
+          }
+
+          // 15b. Floating welcome pill border contrast (>= 3.0:1 against page surface)
+          const pillBorder = await measureControlContrast(p, ".yl-welcome-pill");
+          check(
+            `Welcome pill (${theme}): .yl-welcome-pill border contrast >= 3.0:1`,
+            pillBorder.found && pillBorder.visible && pillBorder.borderContrast >= 3.0,
+            JSON.stringify(pillBorder)
+          );
+
+          // 15c. Floating welcome pill buttons: transparent forced-colors outline + >= 3.0:1 focus ring
+          for (const sel of [".yl-welcome-pill-trigger", ".yl-welcome-pill-dismiss"]) {
+            await focusForFocusVisible(p, sel);
+            const ring = await measureSharedFocusRing(p, sel);
+            check(
+              `Welcome pill (${theme}): ${sel}:focus-visible preserves transparent outline & >= 3.0:1 focus ring`,
+              ring.found &&
+                ring.isActive &&
+                ring.focusVisible &&
+                ring.outlineStyle === "solid" &&
+                ring.outlineWidth >= 2 &&
+                ring.outlineTransparent &&
+                ring.shadowCount >= 2 &&
+                ring.ringContrast >= 3.0,
+              JSON.stringify(ring)
+            );
+            if (
+              process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+              sel === ".yl-welcome-pill-trigger"
+            ) {
+              await p.screenshot({ path: `/tmp/a11y-welcome-pill-focus-${theme}.png` });
+            }
+          }
+
+          // 15d. Open welcome modal (lazy-loads welcome-modal.css after styles.css)
+          await p.click(".yl-welcome-pill-trigger");
+          await p.waitForSelector("#yl-welcome-modal[open]", { state: "visible" });
+          await p.waitForFunction(() =>
+            Array.from(document.styleSheets).some((s) =>
+              (s.href || "").includes("welcome-modal.css")
+            )
+          );
+
+          for (const sel of ["#yl-welcome-email", "#yl-welcome-modal-close"]) {
+            await focusForFocusVisible(p, sel);
+            const ring = await measureSharedFocusRing(p, sel);
+            check(
+              `Welcome modal (${theme}): ${sel}:focus-visible preserves transparent outline & >= 3.0:1 focus ring`,
+              ring.found &&
+                ring.isActive &&
+                ring.focusVisible &&
+                ring.outlineStyle === "solid" &&
+                ring.outlineWidth >= 2 &&
+                ring.outlineTransparent &&
+                ring.shadowCount >= 2 &&
+                ring.ringContrast >= 3.0,
+              JSON.stringify(ring)
+            );
+            if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1" && sel === "#yl-welcome-email") {
+              await p.screenshot({ path: `/tmp/a11y-welcome-modal-focus-${theme}.png` });
+            }
+          }
+
+          // 15e. prefers-contrast: more mode — 3px solid var(--focus-ring) wins on all 4 controls
+          //      even after welcome-modal.css lazy-loads after styles.css, and announcement button stays >= 3.0:1.
+          await p.emulateMedia({ contrast: "more" });
+          await waitForAnimationFrames(p, 2);
+
+          for (const sel of ["#yl-welcome-email", "#yl-welcome-modal-close"]) {
+            await focusForFocusVisible(p, sel);
+            const hcOutline = await measureWelcomeOutline(p, sel);
+            check(
+              `Welcome modal (${theme}, prefers-contrast: more): ${sel}:focus-visible draws 3px solid outline >= 3.0:1`,
+              hcOutline.found &&
+                hcOutline.isActive &&
+                hcOutline.focusVisible &&
+                hcOutline.outlineStyle === "solid" &&
+                hcOutline.outlineWidth === 3 &&
+                !hcOutline.outlineTransparent &&
+                hcOutline.outlineContrast >= 3.0,
+              JSON.stringify(hcOutline)
+            );
+          }
+
+          await p.click("#yl-welcome-modal-close");
+          await waitForDialogClose(p, "#yl-welcome-modal", { timeout: 3000 });
+
+          for (const sel of [".yl-welcome-pill-trigger", ".yl-welcome-pill-dismiss"]) {
+            await focusForFocusVisible(p, sel);
+            const hcOutline = await measureWelcomeOutline(p, sel);
+            check(
+              `Welcome pill (${theme}, prefers-contrast: more): ${sel}:focus-visible draws 3px solid outline >= 3.0:1`,
+              hcOutline.found &&
+                hcOutline.isActive &&
+                hcOutline.focusVisible &&
+                hcOutline.outlineStyle === "solid" &&
+                hcOutline.outlineWidth === 3 &&
+                !hcOutline.outlineTransparent &&
+                hcOutline.outlineContrast >= 3.0,
+              JSON.stringify(hcOutline)
+            );
+          }
+
+          await focusForFocusVisible(p, ".announcement-welcome-btn");
+          const hcAnnOutline = await measureWelcomeOutline(
+            p,
+            ".announcement-welcome-btn",
+            ".announcement-bar"
+          );
+          check(
+            `Welcome bar (${theme}, prefers-contrast: more): .announcement-welcome-btn:focus-visible maintains >= 3.0:1 outline`,
+            hcAnnOutline.found &&
+              hcAnnOutline.isActive &&
+              hcAnnOutline.focusVisible &&
+              hcAnnOutline.outlineStyle === "solid" &&
+              hcAnnOutline.outlineWidth >= 2 &&
+              !hcAnnOutline.outlineTransparent &&
+              hcAnnOutline.outlineContrast >= 3.0,
+            JSON.stringify(hcAnnOutline)
           );
         } finally {
           await ctx.close();

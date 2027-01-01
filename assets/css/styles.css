@@ -3483,7 +3483,7 @@ hr.rule {
 }
 
 .announcement-welcome-btn:focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -3499,7 +3499,7 @@ hr.rule {
   padding: 0 4px 0 8px;
   border-radius: 999px;
   background: var(--ink-2);
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   box-shadow: var(--shadow);
 }
 
@@ -3550,7 +3550,8 @@ hr.rule {
 
 .yl-welcome-pill-trigger:focus-visible,
 .yl-welcome-pill-dismiss:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   box-shadow: var(--focus-ring-shadow);
 }
 
@@ -4988,7 +4989,9 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
   summary:focus-visible,
   [tabindex]:focus-visible,
   .nav-search-btn:focus-visible,
-  .search-chip:focus-visible {
+  .search-chip:focus-visible,
+  .yl-welcome-pill-trigger:focus-visible,
+  .yl-welcome-pill-dismiss:focus-visible {
     outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
   }
