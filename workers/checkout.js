@@ -299,6 +299,10 @@ import {
 import {
   handleOrdersBillingPortal,
   handleOrdersSubscriptionCadence,
+  handleOrdersSubscriptionOrderNow,
+  handleOrdersSubscriptionPause,
+  handleOrdersSubscriptionQuantity,
+  handleOrdersSubscriptionResume,
   handleOrdersSubscriptionSkip,
   handleOrdersSubscriptionsGet,
   handleSubscribeCheckout
@@ -2470,7 +2474,10 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
-    const subActionMatch = /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence)$/.exec(route);
+    const subActionMatch =
+      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now)$/.exec(
+        route
+      );
     const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
 
     if (request.method === "OPTIONS") {
@@ -2690,9 +2697,15 @@ export default {
         } catch {
           return json({ error: "Subscription not found." }, 404, origin, env);
         }
-        return subActionMatch[2] === "skip"
-          ? await handleOrdersSubscriptionSkip(request, env, origin, subId)
-          : await handleOrdersSubscriptionCadence(request, env, origin, subId);
+        const subHandlers = {
+          skip: handleOrdersSubscriptionSkip,
+          cadence: handleOrdersSubscriptionCadence,
+          pause: handleOrdersSubscriptionPause,
+          resume: handleOrdersSubscriptionResume,
+          quantity: handleOrdersSubscriptionQuantity,
+          "order-now": handleOrdersSubscriptionOrderNow
+        };
+        return await subHandlers[subActionMatch[2]](request, env, origin, subId);
       }
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {

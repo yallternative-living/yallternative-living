@@ -3298,23 +3298,28 @@ export async function processStripeEvent(event, env, ctx) {
         const periodEndMs = sub.current_period_end ? Number(sub.current_period_end) * 1000 : null;
         const nextRenewalMs =
           resumesAtMs && (!periodEndMs || resumesAtMs > periodEndMs) ? resumesAtMs : periodEndMs;
+        const rawStatus =
+          event.type === "customer.subscription.deleted" ? "canceled" : sub.status || "active";
+        const effectiveStatus =
+          rawStatus === "active" && sub.pause_collection && String(md.yl_paused || "") === "1"
+            ? "paused"
+            : rawStatus;
         await upsertSubscription(env.STATE_DB, {
           subscriptionId: sub.id,
           customerId: custId,
           emailHash: email ? await hashEmail(email) : "",
-          status:
-            event.type === "customer.subscription.deleted" ? "canceled" : sub.status || "active",
+          status: effectiveStatus,
           productId: md.yl_product_id || "",
           productName: md.yl_product_name || "",
           variantLabel: md.yl_variant_label || "",
-          quantity: Number(md.yl_quantity || (item && item.quantity)) || 1,
+          quantity: Number((item && item.quantity) || md.yl_quantity) || 1,
           intervalKey: md.yl_interval_key || derivedIntervalKey || "every-30-days",
           unitAmountCents:
             Number(md.yl_unit_amount_cents || (item && item.price && item.price.unit_amount)) || 0,
           currentPeriodEnd: nextRenewalMs,
           cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end)
         });
-        outcome.subscription = { id: sub.id, status: sub.status || "canceled" };
+        outcome.subscription = { id: sub.id, status: effectiveStatus };
       } catch (err) {
         failures.push(`subscription-sync: ${err && err.message}`);
       }

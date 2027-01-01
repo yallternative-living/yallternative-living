@@ -751,7 +751,14 @@ function addMonthsUtc(ms, months) {
   return next.getTime();
 }
 
-async function requireOwnedActiveSubscription(request, env, origin, subscriptionId) {
+async function requireOwnedSubscription(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  allowedStatuses = ["active"],
+  conflictMessage = "Only active subscriptions can be updated."
+) {
   const email = await requireOrdersSessionEmail(request, env);
   if (!email) return { response: json({ error: "Unauthorized" }, 401, origin, env) };
   if (!env.STATE_DB) return { response: json({ error: "STATE_DB unavailable" }, 503, origin, env) };
@@ -763,12 +770,218 @@ async function requireOwnedActiveSubscription(request, env, origin, subscription
   const emailHash = await hashEmail(email);
   const sub = await getOwnedSubscription(env.STATE_DB, id, emailHash);
   if (!sub) return { response: json({ error: "Subscription not found." }, 404, origin, env) };
-  if (sub.status !== "active" || sub.cancelAtPeriodEnd) {
+  if (!allowedStatuses.includes(sub.status) || sub.cancelAtPeriodEnd) {
     return {
-      response: json({ error: "Only active subscriptions can be updated." }, 409, origin, env)
+      response: json({ error: conflictMessage }, 409, origin, env)
     };
   }
   return { sub };
+}
+
+async function requireOwnedActiveSubscription(request, env, origin, subscriptionId) {
+  return requireOwnedSubscription(request, env, origin, subscriptionId);
+}
+
+async function assertSubscriptionStock(env, productId, qty) {
+  if (!env.STATE_DB || !productId) return;
+  const counts = await availableCounts(env.STATE_DB, [productId]).catch(() => null);
+  if (counts && typeof counts.get === "function" && typeof counts.get(productId) === "number") {
+    const liveStock = counts.get(productId);
+    if (liveStock <= 0 || qty > liveStock) {
+      throw new ClientError(
+        liveStock <= 0
+          ? "This item is currently out of stock."
+          : `Only ${liveStock} in stock right now.`,
+        409,
+        { errorCode: "sold_out" }
+      );
+    }
+  }
+}
+
+export async function handleOrdersSubscriptionPause(request, env, origin, subscriptionId) {
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  const body = await readJson(request, "Invalid pause request.");
+  const rawMonths = body && body.months;
+  if (
+    typeof rawMonths !== "number" ||
+    !Number.isInteger(rawMonths) ||
+    rawMonths < 1 ||
+    rawMonths > 3
+  ) {
+    throw new ClientError("Pause duration must be 1, 2, or 3 months.", 400);
+  }
+  const months = rawMonths;
+  const baseMs = Math.max(Number(sub.currentPeriodEnd) || 0, Date.now());
+  const resumesAtMs = addMonthsUtc(baseMs, months);
+  const resumesAtSec = Math.floor(resumesAtMs / 1000);
+  const params = new URLSearchParams();
+  params.append("pause_collection[behavior]", "void");
+  params.append("pause_collection[resumes_at]", String(resumesAtSec));
+  params.append("metadata[yl_paused]", "1");
+  const updated = await stripePost(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+    params
+  );
+  if (!updated || !updated.id) {
+    return json({ error: "Could not pause this subscription right now." }, 502, origin, env);
+  }
+  const persistedMs =
+    (updated.pause_collection && Number(updated.pause_collection.resumes_at) > 0
+      ? Number(updated.pause_collection.resumes_at) * 1000
+      : null) || resumesAtMs;
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
+    status: "paused",
+    currentPeriodEnd: persistedMs
+  });
+  return json(
+    {
+      ok: true,
+      subscription: toPublicSubscription({
+        ...sub,
+        status: "paused",
+        currentPeriodEnd: persistedMs
+      })
+    },
+    200,
+    origin,
+    env
+  );
+}
+
+export async function handleOrdersSubscriptionResume(request, env, origin, subscriptionId) {
+  const owned = await requireOwnedSubscription(
+    request,
+    env,
+    origin,
+    subscriptionId,
+    ["paused"],
+    "Only paused subscriptions can be resumed."
+  );
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  const params = new URLSearchParams();
+  params.append("pause_collection", "");
+  params.append("metadata[yl_paused]", "");
+  const updated = await stripePost(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+    params
+  );
+  if (!updated || !updated.id) {
+    return json({ error: "Could not resume this subscription right now." }, 502, origin, env);
+  }
+  const periodEndMs =
+    Number(updated.current_period_end) > 0 ? Number(updated.current_period_end) * 1000 : null;
+  const persistedMs = periodEndMs || sub.currentPeriodEnd;
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
+    status: "active",
+    ...(persistedMs ? { currentPeriodEnd: persistedMs } : {})
+  });
+  return json(
+    {
+      ok: true,
+      subscription: toPublicSubscription({
+        ...sub,
+        status: "active",
+        currentPeriodEnd: persistedMs
+      })
+    },
+    200,
+    origin,
+    env
+  );
+}
+
+export async function handleOrdersSubscriptionQuantity(request, env, origin, subscriptionId) {
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  const body = await readJson(request, "Invalid quantity update request.");
+  const rawQty = body && body.quantity;
+  if (
+    typeof rawQty !== "number" ||
+    !Number.isInteger(rawQty) ||
+    rawQty < 1 ||
+    rawQty > MAX_SUB_QTY
+  ) {
+    throw new ClientError(`Quantity must be a whole number between 1 and ${MAX_SUB_QTY}.`, 400);
+  }
+  const quantity = rawQty;
+  if (sub.quantity === quantity) {
+    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
+  }
+  await assertSubscriptionStock(env, sub.productId, quantity);
+  const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
+  const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
+  const itemId = items[0] && items[0].id ? String(items[0].id).trim() : "";
+  if (!live || !itemId) {
+    return json({ error: "Could not update quantity right now." }, 502, origin, env);
+  }
+  const params = new URLSearchParams();
+  params.append("items[0][id]", itemId);
+  params.append("items[0][quantity]", String(quantity));
+  params.append("proration_behavior", "none");
+  params.append("metadata[yl_quantity]", String(quantity));
+  const updated = await stripePost(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+    params
+  );
+  if (!updated || !updated.id) {
+    return json({ error: "Could not update quantity right now." }, 502, origin, env);
+  }
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, { quantity });
+  return json(
+    { ok: true, subscription: toPublicSubscription({ ...sub, quantity }) },
+    200,
+    origin,
+    env
+  );
+}
+
+export async function handleOrdersSubscriptionOrderNow(request, env, origin, subscriptionId) {
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  await assertSubscriptionStock(env, sub.productId, sub.quantity || 1);
+  const params = new URLSearchParams();
+  params.append("pause_collection", "");
+  params.append("metadata[yl_paused]", "");
+  params.append("billing_cycle_anchor", "now");
+  params.append("proration_behavior", "none");
+  const updated = await stripePost(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+    params
+  );
+  if (!updated || !updated.id) {
+    return json({ error: "Could not trigger an immediate shipment right now." }, 502, origin, env);
+  }
+  const periodEndMs =
+    Number(updated.current_period_end) > 0 ? Number(updated.current_period_end) * 1000 : null;
+  const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
+  const persistedMs = periodEndMs || addMonthsUtc(Date.now(), spec.intervalCount);
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
+    status: "active",
+    currentPeriodEnd: persistedMs
+  });
+  return json(
+    {
+      ok: true,
+      subscription: toPublicSubscription({
+        ...sub,
+        status: "active",
+        currentPeriodEnd: persistedMs
+      })
+    },
+    200,
+    origin,
+    env
+  );
 }
 
 export async function handleOrdersSubscriptionSkip(request, env, origin, subscriptionId) {

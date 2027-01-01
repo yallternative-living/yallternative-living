@@ -3759,6 +3759,299 @@ async function run() {
     }
   });
 
+  await test("pause, resume, quantity, and order-now routes enforce auth, ownership, bounds, stock, Stripe payloads, D1 state, and webhook sync", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const makeToken = async (email) =>
+      (
+        await signToken(secret, {
+          purpose: ORDERS_SESSION_PURPOSE,
+          subject: await sealSubject(secret, await hashEmail(email)),
+          scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+          ttlSeconds: 3600
+        })
+      ).token;
+
+    const ownerEmail = "subctrl-owner@example.com";
+    const otherEmail = "subctrl-other@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = await makeToken(ownerEmail);
+    const tokOther = await makeToken(otherEmail);
+    const startMs = Date.UTC(2027, 1, 14, 12, 0, 0);
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_ctrl_active",
+      customerId: "cus_ctrl_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_ctrl_paused",
+      customerId: "cus_ctrl_1",
+      emailHash: ownerHash,
+      status: "paused",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-60-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: Date.UTC(2027, 2, 20, 12, 0, 0)
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_ctrl_canceled",
+      customerId: "cus_ctrl_1",
+      emailHash: ownerHash,
+      status: "canceled",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 3, 0, 3, Date.now())
+      .run();
+
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: "sub_ctrl_active",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            items: { data: [{ id: "si_ctrl_1", quantity: 1 }] }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push({ url: s, params });
+        const resumesAt = Number(params.get("pause_collection[resumes_at]")) || null;
+        const nextPeriodSec =
+          params.get("billing_cycle_anchor") === "now"
+            ? Math.floor(Date.UTC(2027, 2, 1, 12, 0, 0) / 1000)
+            : Math.floor(Date.UTC(2027, 3, 1, 12, 0, 0) / 1000);
+        return new Response(
+          JSON.stringify({
+            id: s.split("/").pop(),
+            status: "active",
+            current_period_end: nextPeriodSec,
+            ...(resumesAt ? { pause_collection: { behavior: "void", resumes_at: resumesAt } } : {})
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postAction = (id, action, tok, body) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${id}/${action}`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            ...(tok ? { Authorization: `Bearer ${tok}` } : {})
+          },
+          body: JSON.stringify(body || {})
+        }),
+        env,
+        collectingCtx()
+      );
+
+    try {
+      // Quantity bounds (400), ownership (404), stock conflict (409), happy path (200)
+      for (const badQty of [0, 11, -1, 1.5, "2"]) {
+        const r = await postAction("sub_ctrl_active", "quantity", tokOwner, { quantity: badQty });
+        assert.strictEqual(r.status, 400, `quantity ${badQty} -> 400`);
+      }
+      assert.strictEqual(
+        (await postAction("sub_ctrl_active", "quantity", tokOther, { quantity: 2 })).status,
+        404
+      );
+      const qtyStock409 = await postAction("sub_ctrl_active", "quantity", tokOwner, {
+        quantity: 4
+      });
+      assert.strictEqual(qtyStock409.status, 409, "quantity exceeding live stock -> 409");
+
+      const qtyOk = await postAction("sub_ctrl_active", "quantity", tokOwner, { quantity: 2 });
+      assert.strictEqual(qtyOk.status, 200);
+      const qtyBody = await qtyOk.json();
+      assert.strictEqual(qtyBody.subscription.quantity, 2);
+      assert.strictEqual(qtyBody.subscription.customerId, undefined);
+      assert.strictEqual(stripePosts[0].params.get("items[0][id]"), "si_ctrl_1");
+      assert.strictEqual(stripePosts[0].params.get("items[0][quantity]"), "2");
+      assert.strictEqual(stripePosts[0].params.get("proration_behavior"), "none");
+      assert.strictEqual(stripePosts[0].params.get("metadata[yl_quantity]"), "2");
+      const qtyRow = await env.STATE_DB.prepare(
+        "SELECT quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(qtyRow.quantity, 2);
+
+      // Order-now: stock 409 when stock < sub.quantity, happy path clears pause_collection + billing_cycle_anchor=now
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 1 WHERE product_id = ?")
+        .bind("sleep-salve")
+        .run();
+      assert.strictEqual(
+        (await postAction("sub_ctrl_active", "order-now", tokOwner)).status,
+        409,
+        "order-now with insufficient live stock -> 409"
+      );
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 5 WHERE product_id = ?")
+        .bind("sleep-salve")
+        .run();
+      const nowOk = await postAction("sub_ctrl_active", "order-now", tokOwner);
+      assert.strictEqual(nowOk.status, 200);
+      const nowBody = await nowOk.json();
+      assert.strictEqual(nowBody.subscription.currentPeriodEnd, Date.UTC(2027, 2, 1, 12, 0, 0));
+      assert.strictEqual(stripePosts[1].params.get("pause_collection"), "");
+      assert.strictEqual(stripePosts[1].params.get("billing_cycle_anchor"), "now");
+      assert.strictEqual(stripePosts[1].params.get("proration_behavior"), "none");
+
+      // Pause: invalid months -> 400, unowned -> 404, non-active -> 409, happy path -> 200 + D1 paused
+      for (const badM of [0, 4, 1.5, "2"]) {
+        const r = await postAction("sub_ctrl_active", "pause", tokOwner, { months: badM });
+        assert.strictEqual(r.status, 400, `pause months ${badM} -> 400`);
+      }
+      assert.strictEqual(
+        (await postAction("sub_ctrl_active", "pause", tokOther, { months: 2 })).status,
+        404
+      );
+      assert.strictEqual(
+        (await postAction("sub_ctrl_paused", "pause", tokOwner, { months: 1 })).status,
+        409
+      );
+      const pauseOk = await postAction("sub_ctrl_active", "pause", tokOwner, { months: 2 });
+      assert.strictEqual(pauseOk.status, 200);
+      const pauseBody = await pauseOk.json();
+      assert.strictEqual(pauseBody.subscription.status, "paused");
+      assert.strictEqual(stripePosts[2].params.get("pause_collection[behavior]"), "void");
+      assert.ok(Number(stripePosts[2].params.get("pause_collection[resumes_at]")) > 0);
+      assert.strictEqual(stripePosts[2].params.get("metadata[yl_paused]"), "1");
+      const pausedRow = await env.STATE_DB.prepare(
+        "SELECT status FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(pausedRow.status, "paused");
+
+      // Resume: canceled -> 409, unowned -> 404, paused -> 200 + D1 active
+      assert.strictEqual(
+        (await postAction("sub_ctrl_canceled", "resume", tokOwner)).status,
+        409,
+        "resume canceled subscription -> 409"
+      );
+      assert.strictEqual((await postAction("sub_ctrl_paused", "resume", tokOther)).status, 404);
+      const resumeOk = await postAction("sub_ctrl_paused", "resume", tokOwner);
+      assert.strictEqual(resumeOk.status, 200);
+      const resumeBody = await resumeOk.json();
+      assert.strictEqual(resumeBody.subscription.status, "active");
+      assert.strictEqual(stripePosts[3].params.get("pause_collection"), "");
+      assert.strictEqual(stripePosts[3].params.get("metadata[yl_paused]"), "");
+      const resumedRow = await env.STATE_DB.prepare(
+        "SELECT status FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_paused")
+        .first();
+      assert.strictEqual(resumedRow.status, "active");
+      assert.strictEqual(
+        (await postAction("sub_ctrl_paused", "resume", tokOwner)).status,
+        409,
+        "resume already-active subscription -> 409"
+      );
+
+      // Webhook sync: explicit pause preserves paused, skip without yl_paused stays active, live item.quantity beats stale metadata
+      const resumesSec = Math.floor(Date.UTC(2027, 5, 1, 12, 0, 0) / 1000);
+      await processStripeEvent(
+        {
+          id: "evt_wh_pause_qty_1",
+          type: "customer.subscription.updated",
+          data: {
+            object: {
+              id: "sub_ctrl_active",
+              customer: { id: "cus_ctrl_1", email: ownerEmail },
+              status: "active",
+              current_period_end: Math.floor(startMs / 1000),
+              pause_collection: { behavior: "void", resumes_at: resumesSec },
+              metadata: { yl_paused: "1", yl_quantity: "1" },
+              items: { data: [{ id: "si_ctrl_1", quantity: 4 }] }
+            }
+          }
+        },
+        env,
+        null
+      );
+      let whRow = await env.STATE_DB.prepare(
+        "SELECT status, quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(whRow.status, "paused", "webhook preserves paused when yl_paused=1");
+      assert.strictEqual(whRow.quantity, 4, "webhook reads live item.quantity ahead of stale md");
+
+      await processStripeEvent(
+        {
+          id: "evt_wh_skip_distinguish_1",
+          type: "customer.subscription.updated",
+          data: {
+            object: {
+              id: "sub_ctrl_active",
+              customer: { id: "cus_ctrl_1", email: ownerEmail },
+              status: "active",
+              current_period_end: Math.floor(startMs / 1000),
+              pause_collection: { behavior: "void", resumes_at: resumesSec },
+              metadata: { yl_quantity: "1" },
+              items: { data: [{ id: "si_ctrl_1", quantity: 3 }] }
+            }
+          }
+        },
+        env,
+        null
+      );
+      whRow = await env.STATE_DB.prepare(
+        "SELECT status, quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_ctrl_active")
+        .first();
+      assert.strictEqual(
+        whRow.status,
+        "active",
+        "webhook distinguishes one-cycle skip (no yl_paused) from explicit pause"
+      );
+      assert.strictEqual(whRow.quantity, 3);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

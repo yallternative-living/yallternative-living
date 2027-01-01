@@ -157,7 +157,9 @@ async function pageWith(browser, base, scenario) {
     orderStatus: [],
     loyaltyRedeem: [],
     loyaltyBalance: [],
-    receiptTotals: []
+    receiptTotals: [],
+    subActions: [],
+    analytics: []
   };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
@@ -376,8 +378,39 @@ async function pageWith(browser, base, scenario) {
             };
       return respond(answer.status, answer.body);
     }
+    if ((pathname && pathname.startsWith("/porch-light/")) || /umami|plausible/i.test(url)) {
+      seen.analytics.push(url);
+    }
     if (pathname === "/api/orders/subscriptions") {
-      return respond(200, { ok: true, subscriptions: [], canOpenBillingPortal: false });
+      const answer = scenario.subscriptions || {
+        status: 200,
+        body: { ok: true, subscriptions: [], canOpenBillingPortal: false }
+      };
+      return respond(answer.status, answer.body);
+    }
+    if (
+      pathname &&
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now)$/.test(
+        pathname
+      )
+    ) {
+      const postBody = req.postData() || "";
+      seen.subActions.push({
+        method: req.method(),
+        pathname,
+        auth: req.headers().authorization || "",
+        body: postBody
+      });
+      const answer =
+        typeof scenario.subscriptionAction === "function"
+          ? scenario.subscriptionAction({
+              method: req.method(),
+              pathname,
+              auth: req.headers().authorization || "",
+              body: postBody
+            })
+          : { status: 200, body: { ok: true, subscription: {} } };
+      return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
       const headers = req.headers();
@@ -6645,6 +6678,306 @@ async function main() {
       s24.pageErrors.join(" | ")
     );
     await s24.context.close();
+
+    /* --------------------------------------------------------------- 25 */
+    console.log("\nScenario 25: inline subscription controls (quantity, send-now, pause, resume)");
+    const subStartMs = Date.UTC(2027, 1, 14, 12, 0, 0);
+    const subPausedMs = Date.UTC(2027, 2, 20, 12, 0, 0);
+    const s25 = await pageWith(browser, base, {
+      mobile: "iphone",
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "v1.sub-session.sig"
+        }
+      },
+      subscriptions: {
+        status: 200,
+        body: {
+          ok: true,
+          canOpenBillingPortal: true,
+          subscriptions: [
+            {
+              subscriptionId: "sub_ui_active_1",
+              productId: "whipped-tallow-balm",
+              productName: "Whipped Tallow Balm",
+              variantLabel: "Lavender & Cedar",
+              quantity: 2,
+              intervalKey: "every-30-days",
+              unitAmountCents: 2520,
+              status: "active",
+              currentPeriodEnd: subStartMs
+            },
+            {
+              subscriptionId: "sub_ui_paused_1",
+              productId: "sleep-salve",
+              productName: "Sleep Salve",
+              variantLabel: "2 oz Tin",
+              quantity: 1,
+              intervalKey: "every-60-days",
+              unitAmountCents: 1800,
+              status: "paused",
+              currentPeriodEnd: subPausedMs
+            }
+          ]
+        }
+      },
+      subscriptionAction: ({ pathname, body }) => {
+        const parsed = JSON.parse(body || "{}");
+        if (pathname.endsWith("/quantity")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: { subscriptionId: "sub_ui_active_1", quantity: parsed.quantity }
+            }
+          };
+        }
+        if (pathname.endsWith("/order-now")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_ui_active_1",
+                status: "active",
+                currentPeriodEnd: Date.UTC(2027, 2, 1, 12, 0, 0)
+              }
+            }
+          };
+        }
+        if (pathname.endsWith("/pause")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_ui_active_1",
+                status: "paused",
+                currentPeriodEnd: Date.UTC(2027, 4, 1, 12, 0, 0)
+              }
+            }
+          };
+        }
+        if (pathname.endsWith("/resume")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_ui_paused_1",
+                status: "active",
+                currentPeriodEnd: Date.UTC(2027, 3, 20, 12, 0, 0)
+              }
+            }
+          };
+        }
+        return { status: 200, body: { ok: true, subscription: {} } };
+      }
+    });
+    await s25.page.goto(`${base}/orders.html?token=v1.sub.sig`, { waitUntil: "networkidle2" });
+    await waitFor(
+      s25.page,
+      () =>
+        document.querySelectorAll(".orders-sub-card").length === 2 &&
+        document.querySelector("#ordersSubscriptionsSection")?.dataset?.subActionsBound === "1"
+    );
+
+    const s25Init = await s25.page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll(".orders-sub-card"));
+      return {
+        count: cards.length,
+        activeHasStepper: Boolean(cards[0]?.querySelector(".orders-sub-qty")),
+        activeQty: cards[0]?.querySelector(".orders-sub-qty-val")?.textContent?.trim(),
+        activeHasSendNow: Boolean(cards[0]?.querySelector(".orders-sub-order-now-btn")),
+        activeHasSkip: Boolean(cards[0]?.querySelector(".orders-sub-skip-btn")),
+        activeHasPause: Boolean(cards[0]?.querySelector(".orders-sub-pause-btn")),
+        pausedBadge: cards[1]?.querySelector(".orders-sub-badge")?.textContent?.trim(),
+        pausedText: cards[1]?.querySelector(".orders-sub-meta")?.textContent?.trim(),
+        pausedHasResume: Boolean(cards[1]?.querySelector(".orders-sub-resume-btn"))
+      };
+    });
+    check(
+      "active card renders quantity stepper, Send now, Skip, and Pause",
+      s25Init.count === 2 &&
+        s25Init.activeHasStepper &&
+        s25Init.activeQty === "2" &&
+        s25Init.activeHasSendNow &&
+        s25Init.activeHasSkip &&
+        s25Init.activeHasPause,
+      JSON.stringify(s25Init)
+    );
+    check(
+      "paused card renders Paused badge, resume date, and Resume plan button",
+      s25Init.pausedBadge === "Paused" &&
+        /Mar 20, 2027/.test(s25Init.pausedText || "") &&
+        s25Init.pausedHasResume,
+      JSON.stringify(s25Init)
+    );
+
+    // Touch targets and zero horizontal overflow on mobile 390x844
+    const ov25 = await measureHorizontalOverflow(s25.page);
+    check(
+      "[mobile 390x844] subscription cards have zero horizontal overflow",
+      !ov25.hasOverflow,
+      JSON.stringify(ov25)
+    );
+    const tc25 = await inspectTouchControls(
+      s25.page,
+      [
+        ".orders-sub-qty-btn",
+        ".orders-sub-select",
+        ".orders-sub-order-now-btn",
+        ".orders-sub-skip-btn",
+        ".orders-sub-pause-btn",
+        ".orders-sub-resume-btn"
+      ],
+      { minHeight: 44, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] subscription stepper and action buttons meet 44px touch targets",
+      tc25.ok,
+      JSON.stringify(tc25.results)
+    );
+
+    // Quantity stepper increment 2 -> 3
+    await s25.page.click(
+      '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-qty-btn[data-qty="1"]'
+    );
+    await waitFor(
+      s25.page,
+      () =>
+        document
+          .querySelector('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-qty-val')
+          ?.textContent?.trim() === "3"
+    );
+    check(
+      "quantity stepper posts { quantity: 3 } with Bearer token",
+      s25.seen.subActions.some(
+        (a) =>
+          a.pathname === "/api/orders/subscriptions/sub_ui_active_1/quantity" &&
+          a.auth === "Bearer v1.sub-session.sig" &&
+          JSON.parse(a.body).quantity === 3
+      ),
+      JSON.stringify(s25.seen.subActions)
+    );
+
+    // Send now inline charge confirmation ($75.60 for qty 3 x $25.20)
+    await s25.page.click(
+      '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-order-now-btn'
+    );
+    const sendNowConfirm = await waitFor(s25.page, () => {
+      const box = document.querySelector(
+        '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-confirm'
+      );
+      return box && !box.hidden ? box.querySelector(".orders-sub-confirm-text")?.textContent : null;
+    });
+    check(
+      "Send now opens inline confirmation with charge total ($75.60) before firing",
+      /\$75\.60/.test(sendNowConfirm || "") &&
+        !s25.seen.subActions.some((a) => a.pathname.endsWith("/order-now")),
+      String(sendNowConfirm)
+    );
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-confirm-btn');
+    await waitFor(s25.page, () =>
+      /Mar 1, 2027/.test(
+        document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-next-date'
+        )?.textContent || ""
+      )
+    );
+    check(
+      "confirming Send now posts /order-now and updates next cycle date",
+      s25.seen.subActions.some((a) => a.pathname.endsWith("/order-now")),
+      JSON.stringify(s25.seen.subActions)
+    );
+
+    // Pause with inline duration selector (2 months) -> transitions active card to Paused card
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-pause-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        !document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-pause-field'
+        )?.hidden
+    );
+    await s25.page.select(
+      '.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-pause-months',
+      "2"
+    );
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-confirm-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        document
+          .querySelector('.orders-sub-card[data-sub-id="sub_ui_active_1"] .orders-sub-badge')
+          ?.textContent?.trim() === "Paused"
+    );
+    const afterPause = await s25.page.evaluate(() => {
+      const card = document.querySelector('.orders-sub-card[data-sub-id="sub_ui_active_1"]');
+      return {
+        badge: card?.querySelector(".orders-sub-badge")?.textContent?.trim(),
+        hasResume: Boolean(card?.querySelector(".orders-sub-resume-btn")),
+        meta: card?.querySelector(".orders-sub-meta")?.textContent?.trim()
+      };
+    });
+    check(
+      "Pause posts { months: 2 } and re-renders card as Paused with resume date and Resume button",
+      afterPause.badge === "Paused" &&
+        afterPause.hasResume &&
+        /May 1, 2027/.test(afterPause.meta || "") &&
+        s25.seen.subActions.some(
+          (a) => a.pathname.endsWith("/pause") && JSON.parse(a.body).months === 2
+        ),
+      JSON.stringify(afterPause)
+    );
+
+    // Resume paused card -> transitions to Active card with controls
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-resume-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        !document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-confirm'
+        )?.hidden
+    );
+    await s25.page.click('.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-confirm-btn');
+    await waitFor(
+      s25.page,
+      () =>
+        document
+          .querySelector('.orders-sub-card[data-sub-id="sub_ui_paused_1"] .orders-sub-badge')
+          ?.textContent?.trim() === "Active"
+    );
+    const afterResume = await s25.page.evaluate(() => {
+      const card = document.querySelector('.orders-sub-card[data-sub-id="sub_ui_paused_1"]');
+      return {
+        badge: card?.querySelector(".orders-sub-badge")?.textContent?.trim(),
+        hasStepper: Boolean(card?.querySelector(".orders-sub-qty")),
+        hasPause: Boolean(card?.querySelector(".orders-sub-pause-btn"))
+      };
+    });
+    check(
+      "Resume posts /resume and re-renders card as Active with controls",
+      afterResume.badge === "Active" &&
+        afterResume.hasStepper &&
+        afterResume.hasPause &&
+        s25.seen.subActions.some((a) => a.pathname.endsWith("/resume")),
+      JSON.stringify(afterResume)
+    );
+
+    check(
+      "orders.html sends zero analytics requests during subscription actions",
+      s25.seen.analytics.length === 0,
+      JSON.stringify(s25.seen.analytics)
+    );
+    check(
+      "Scenario 25 has zero uncaught page errors",
+      s25.pageErrors.length === 0,
+      s25.pageErrors.join(" | ")
+    );
+    await s25.context.close();
   } finally {
     await browser.close();
     server.close();
