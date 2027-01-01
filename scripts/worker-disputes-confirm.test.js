@@ -1118,11 +1118,81 @@ async function testCmsEmailCopyOverrides() {
   );
 }
 
+async function testGiftCardThemeEmails() {
+  console.log("\n5. Gift card occasion themes: recipientEmailBody & giftCardUnitsFrom");
+  const {
+    recipientEmailBody,
+    giftCardUnitsFrom,
+    GIFT_CARD_THEMES,
+    normalizeGiftCardTheme,
+    validateGiftCardTheme
+  } = await import("../workers/routes/gift-cards.js");
+
+  for (const [slug, meta] of Object.entries(GIFT_CARD_THEMES)) {
+    const email = recipientEmailBody(
+      "YALL-THEME-1234",
+      5000,
+      "Alex <script>",
+      "Enjoy <b>this</b>!",
+      "",
+      slug
+    );
+    const expectedSubject = meta.emailSubject.replace("{amount}", "$50.00");
+    assert(
+      email.subject === expectedSubject,
+      `theme '${slug}' sets expected email subject (${expectedSubject})`
+    );
+    const escapedHeading = meta.emailHeading.replace(/'/g, "&#39;");
+    assert(
+      email.html.includes(escapedHeading) && email.html.includes(meta.editionLabel),
+      `theme '${slug}' renders occasion heading and edition label in HTML`
+    );
+    assert(
+      email.html.includes(meta.emailAccent),
+      `theme '${slug}' applies occasion accent color (${meta.emailAccent})`
+    );
+    assert(
+      !email.html.includes("<script>") &&
+        email.html.includes("&lt;script&gt;") &&
+        !email.html.includes("<b>this</b>") &&
+        email.html.includes("&lt;b&gt;this&lt;/b&gt;"),
+      `theme '${slug}' escapes HTML in sender and personal message`
+    );
+  }
+
+  // Fallback for unknown / missing theme
+  const fallback = recipientEmailBody("YALL-FALLBACK", 2500, "Sam", "", "", "not-a-theme");
+  eq(
+    fallback.subject,
+    GIFT_CARD_THEMES.classic.emailSubject.replace("{amount}", "$25.00"),
+    "unknown theme slug falls back to classic subject"
+  );
+  eq(normalizeGiftCardTheme("unknown"), "classic", "normalizeGiftCardTheme defaults to classic");
+  eq(validateGiftCardTheme("birthday"), { valid: true, theme: "birthday" }, "valid theme passes");
+  eq(validateGiftCardTheme("neon").valid, false, "unknown theme fails validateGiftCardTheme");
+
+  // giftCardUnitsFrom parses theme and defaults omitted/invalid to classic
+  const units = giftCardUnitsFrom({
+    gift_card_1_amount_cents: "5000",
+    gift_card_1_recipient: "bday@example.com",
+    gift_card_1_theme: "birthday",
+    gift_card_2_amount_cents: "2500",
+    gift_card_2_recipient: "classic@example.com",
+    gift_card_3_amount_cents: "7500",
+    gift_card_3_recipient: "bad@example.com",
+    gift_card_3_theme: "bogus"
+  });
+  eq(units[0].theme, "birthday", "giftCardUnitsFrom preserves valid theme slug");
+  eq(units[1].theme, "classic", "giftCardUnitsFrom defaults omitted theme to classic");
+  eq(units[2].theme, "classic", "giftCardUnitsFrom normalizes unknown theme to classic");
+}
+
 async function run() {
   await testBuyerOrderConfirmation();
   await testDisputeWebhooks();
   await testPaymentIntentFailed();
   await testCmsEmailCopyOverrides();
+  await testGiftCardThemeEmails();
 
   assert(passed > 0, "suite ran non-zero assertions");
   console.log(`\nworker-disputes-confirm.test.js: ${passed} passed, ${failed} failed`);

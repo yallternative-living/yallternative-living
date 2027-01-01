@@ -641,6 +641,175 @@ async function main() {
     }
   });
 
+  await test("confirmed /api/restock populates buyable scent-matched alternatives and resets on reopen", async () => {
+    const scentAlts = require("../assets/js/scent-alternatives.js");
+    const productMap = new Map([
+      [
+        "fx-soldout",
+        {
+          id: "fx-soldout",
+          name: "Fixture Sold-Out Deo",
+          category: "body",
+          price: 15,
+          stock: 0,
+          inStock: true,
+          scent: "Herbal & Woodsy",
+          scentProfile: { top: "Orange", heart: "Lavender, Tea Tree", base: "Cedarwood" }
+        }
+      ],
+      [
+        "fx-match-1",
+        {
+          id: "fx-match-1",
+          name: "Fixture Herbal Spray",
+          category: "body",
+          price: 12,
+          stock: 9,
+          inStock: true,
+          image: "assets/img/fx-spray.jpg",
+          scent: "Herbal & Woodsy"
+        }
+      ],
+      [
+        "fx-match-2",
+        {
+          id: "fx-match-2",
+          name: "Fixture Herbal Salve",
+          category: "salves",
+          price: 18,
+          stock: 4,
+          inStock: true,
+          image: "assets/img/fx-salve.jpg",
+          scent: "Herbal & Woodsy"
+        }
+      ],
+      [
+        "fx-excluded-soon",
+        {
+          id: "fx-excluded-soon",
+          name: "Fixture Coming Soon",
+          category: "body",
+          price: 14,
+          stock: 5,
+          comingSoon: true,
+          inStock: true,
+          scent: "Herbal & Woodsy"
+        }
+      ],
+      [
+        "fx-excluded-zero",
+        {
+          id: "fx-excluded-zero",
+          name: "Fixture Zero Stock",
+          category: "body",
+          price: 14,
+          stock: 0,
+          inStock: true,
+          scent: "Herbal & Woodsy"
+        }
+      ],
+      [
+        "fx-no-match",
+        {
+          id: "fx-no-match",
+          name: "Fixture Unscented Orphan",
+          category: "novelty",
+          price: 10,
+          stock: 0,
+          inStock: true
+        }
+      ]
+    ]);
+    const h = createHarness({ productMap });
+    h.win.YL_SCENT_ALTS = scentAlts;
+    try {
+      h.controller.open("fx-soldout", "", {}, h.doc.getElementById("openerBtn1"));
+      h.doc.getElementById("restock-email-input").value = "shopper@example.com";
+      h.submitForm();
+      await flushMicrotasks();
+
+      const altsEl = h.doc.getElementById("restockAlternatives");
+      assert.ok(altsEl, "creates or populates #restockAlternatives inside #restockSuccessMessage");
+      assert.strictEqual(altsEl.hidden, false, "unhides #restockAlternatives on confirmed submit");
+      const rows = [...altsEl.querySelectorAll("a.pdp-alt-row")];
+      assert.deepStrictEqual(
+        rows.map((a) => a.getAttribute("data-alt-id")),
+        ["fx-match-1", "fx-match-2"],
+        "renders only buyable scent-matched items and excludes comingSoon and stock<=0"
+      );
+      assert.strictEqual(
+        rows[0].querySelector("img").getAttribute("src"),
+        "/assets/img/fx-spray.jpg",
+        "uses rootAbsImage for alternative thumbnails"
+      );
+
+      // Reopen for a product with zero matches -> container resets and stays hidden
+      h.controller.open("fx-no-match", "", {}, h.doc.getElementById("openerBtn2"));
+      assert.strictEqual(altsEl.hidden, true, "reopen hides #restockAlternatives");
+      assert.strictEqual(altsEl.innerHTML, "", "reopen clears #restockAlternatives");
+
+      h.doc.getElementById("restock-email-input").value = "shopper@example.com";
+      h.submitForm();
+      await flushMicrotasks();
+      assert.strictEqual(
+        altsEl.hidden,
+        true,
+        "empty-match product keeps #restockAlternatives hidden"
+      );
+      assert.strictEqual(altsEl.querySelectorAll("a.pdp-alt-row").length, 0);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("honeypot fake-success does NOT populate #restockAlternatives", async () => {
+    const scentAlts = require("../assets/js/scent-alternatives.js");
+    const productMap = new Map([
+      [
+        "fx-soldout",
+        {
+          id: "fx-soldout",
+          name: "Fixture Sold-Out Deo",
+          category: "body",
+          price: 15,
+          stock: 0,
+          inStock: true,
+          scent: "Herbal & Woodsy"
+        }
+      ],
+      [
+        "fx-match-1",
+        {
+          id: "fx-match-1",
+          name: "Fixture Herbal Spray",
+          category: "body",
+          price: 12,
+          stock: 9,
+          inStock: true,
+          image: "assets/img/fx-spray.jpg",
+          scent: "Herbal & Woodsy"
+        }
+      ]
+    ]);
+    const h = createHarness({ productMap });
+    h.win.YL_SCENT_ALTS = scentAlts;
+    try {
+      h.controller.open("fx-soldout", "", {}, h.doc.getElementById("openerBtn1"));
+      h.doc.getElementById("restock-hp-field").value = "https://spam.invalid";
+      h.submitForm();
+      await flushMicrotasks();
+
+      const altsEl = h.doc.getElementById("restockAlternatives");
+      assert.strictEqual(
+        !altsEl || (altsEl.hidden && altsEl.innerHTML === ""),
+        true,
+        "honeypot fake-success must never populate #restockAlternatives"
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

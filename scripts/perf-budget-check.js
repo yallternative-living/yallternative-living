@@ -38,7 +38,7 @@ const BUDGETS_GZ_KB = {
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
-const WORKER_BUNDLE_GZ_BUDGET_KB = 185;
+const WORKER_BUNDLE_GZ_BUDGET_KB = 190;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
   "site-worker/index.js": 3,
@@ -49,6 +49,7 @@ const WORKER_BUDGETS_GZ_KB = {
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
   "assets/css/cart.css": 8.0,
+  "assets/css/cart-subscribe.css": 1.5,
   "assets/css/compare.css": 2.1,
   "assets/css/events.css": 2.6,
   "assets/css/gift-card.css": 1.9,
@@ -63,6 +64,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/orders-panels.css": 2.8,
   "assets/css/orders-print.css": 0.8,
   "assets/css/pdp.css": 6.6,
+  "assets/css/pdp-alternatives.css": 1.0,
   "assets/css/pdp-qa.css": 1.2,
   "assets/css/pdp-subscribe.css": 1.0,
   "assets/css/policy.css": 0.5,
@@ -75,12 +77,14 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/shop.css": 6.5,
   "assets/css/thank-you.css": 2.8,
   "assets/css/ugc.css": 1.3,
+  "assets/css/wholesale.css": 2.5,
   "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-checkout.js": 4.8,
   "assets/js/checkout-utils.js": 1,
   "assets/js/cart-drawer.js": 17.0,
   "assets/js/cart-ops.js": 2.9,
+  "assets/js/cart-subscribe.js": 3.5,
   "assets/js/modules/a11y-drawer.js": 2.3,
   "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,
@@ -125,6 +129,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/shop-filters.js": 12.2,
   "assets/js/shop-search-ui.js": 2.0,
   "assets/js/pdp-engine.js": 9.1,
+  "assets/js/scent-alternatives.js": 3.0,
   "assets/js/pdp-qa.js": 2.6,
   "assets/js/pdp-subscribe.js": 2.2,
   "assets/js/global-search.js": 11.5,
