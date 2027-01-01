@@ -1948,28 +1948,73 @@ async function main() {
     globalThis.fetch = savedFetch;
   }
 
-  // M12: GET /api/unfulfilled-orders returns delivery, is_gift_order, hide_prices
+  // M12: GET /api/unfulfilled-orders returns delivery, pickup_market, is_gift_order, hide_prices
+  // and includes ready_for_pickup in scope=unfulfilled but not scope=shipped
   {
     const m12Db = makeD1(new DatabaseSync(":memory:"));
     await applyMigrations(m12Db);
     await m12Db
       .prepare(
-        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
-          "VALUES ('cs_m12_pickup', 'pi_m12', 'hash1', 1700000000, 2000, 'usd', 'processing', 'pickup', 1, 1, '[]', 1700000000)"
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, pickup_market, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES ('cs_m12_pickup', 'pi_m12', 'hash1', 1700000000, 2000, 'usd', 'processing', 'pickup', 'Landrum Farmers Market', 1, 1, '[]', 1700000000)"
       )
       .run();
-    const res = await handleUnfulfilledOrders(
-      request(bearer(freshOwnerToken())),
-      { ...env, STATE_DB: m12Db },
-      ORIGIN
-    );
+    await m12Db
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, pickup_market, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES ('cs_m12_ready', 'pi_m12_ready', 'hash1', 1700000100, 3200, 'usd', 'ready_for_pickup', 'pickup', 'Greenville Saturday Market', 0, 0, '[]', 1700000100)"
+      )
+      .run();
+    await m12Db
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, pickup_market, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES ('cs_m12_shipped', 'pi_m12_shipped', 'hash1', 1700000200, 4100, 'usd', 'shipped', 'shipping', NULL, 0, 0, '[]', 1700000200)"
+      )
+      .run();
+
+    const token = bearer(freshOwnerToken());
+    const unfulfilledReq = {
+      ...request(token),
+      url: "https://yallternativeliving.com/api/fulfillment/orders?scope=unfulfilled"
+    };
+    const res = await handleUnfulfilledOrders(unfulfilledReq, { ...env, STATE_DB: m12Db }, ORIGIN);
     assert(res.status === 200, "M12: /api/unfulfilled-orders returns 200");
     const body = await res.json();
     const row = body.orders && body.orders.find((o) => o.session_id === "cs_m12_pickup");
+    const readyRow = body.orders && body.orders.find((o) => o.session_id === "cs_m12_ready");
+    const shippedInUnfulfilled =
+      body.orders && body.orders.find((o) => o.session_id === "cs_m12_shipped");
     assert(Boolean(row), "M12: pickup gift order returned");
     assert(row && row.delivery === "pickup", "M12: delivery column returned");
+    assert(
+      row && row.pickup_market === "Landrum Farmers Market",
+      "M12: pickup_market column returned"
+    );
     assert(row && Number(row.is_gift_order) === 1, "M12: is_gift_order column returned");
     assert(row && Number(row.hide_prices) === 1, "M12: hide_prices column returned");
+    assert(
+      Boolean(readyRow) && readyRow.pickup_market === "Greenville Saturday Market",
+      "M12: ready_for_pickup row included in scope=unfulfilled with pickup_market"
+    );
+    assert(!shippedInUnfulfilled, "M12: shipped row excluded from scope=unfulfilled");
+
+    const shippedReq = {
+      ...request(token),
+      url: "https://yallternativeliving.com/api/fulfillment/orders?scope=shipped"
+    };
+    const shippedRes = await handleUnfulfilledOrders(
+      shippedReq,
+      { ...env, STATE_DB: m12Db },
+      ORIGIN
+    );
+    assert(shippedRes.status === 200, "M12: scope=shipped returns 200");
+    const shippedBody = await shippedRes.json();
+    const readyInShipped =
+      shippedBody.orders && shippedBody.orders.find((o) => o.session_id === "cs_m12_ready");
+    const shippedInShipped =
+      shippedBody.orders && shippedBody.orders.find((o) => o.session_id === "cs_m12_shipped");
+    assert(!readyInShipped, "M12: ready_for_pickup row excluded from scope=shipped");
+    assert(Boolean(shippedInShipped), "M12: shipped row included in scope=shipped");
   }
 
   // ---------------------------------------------------------------------------

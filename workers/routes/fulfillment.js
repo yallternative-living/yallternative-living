@@ -674,7 +674,7 @@ export async function handleUnfulfilledOrders(request, env, origin) {
 
   let whereClause = "";
   if (scope === "unfulfilled") {
-    whereClause = "WHERE status IN ('processing', 'paid')";
+    whereClause = "WHERE status IN ('processing', 'paid', 'ready_for_pickup')";
   } else if (scope === "shipped") {
     whereClause = "WHERE status IN ('shipped', 'delivered', 'fulfilled')";
   } else if (scope === "refunded") {
@@ -685,7 +685,7 @@ export async function handleUnfulfilledOrders(request, env, origin) {
 
   const res = await env.STATE_DB.prepare(
     "SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, " +
-      "delivery, is_gift_order, hide_prices, " +
+      "delivery, pickup_market, is_gift_order, hide_prices, " +
       "line_items_json, tracking_url, order_note, updated_at FROM orders " +
       whereClause +
       " ORDER BY created DESC LIMIT ?"

@@ -48,6 +48,7 @@
   ];
 
   var STATUS_LABELS = {
+    ready_for_pickup: "Mark Ready for Pickup",
     shipped: "Mark Shipped",
     delivered: "Mark Delivered",
     fulfilled: "Mark Fulfilled"
@@ -150,6 +151,7 @@
 
   function statusDisplayLabel(status) {
     var s = normalizeOrderStatus(status);
+    if (s === "ready_for_pickup") return "Ready for Pickup";
     if (s === "shipped") return "Shipped";
     if (s === "delivered") return "Delivered";
     if (s === "fulfilled") return "Fulfilled";
@@ -161,6 +163,7 @@
 
   function statusTone(status) {
     var s = normalizeOrderStatus(status);
+    if (s === "ready_for_pickup") return "ready";
     if (s === "shipped" || s === "delivered" || s === "fulfilled") return "shipped";
     if (s === "refunded" || s === "partially_refunded") return "refunded";
     if (s === "disputed" || s === "chargeback") return "disputed";
@@ -173,7 +176,18 @@
       .toLowerCase();
     if (!f || f === "all") return true;
     var tone = statusTone(status);
+    if (f === "processing" && tone === "ready") return true;
     return tone === f;
+  }
+
+  function holdRequestLabel(changeRequest) {
+    var cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
+    if (cr.request_type === "cancel_order") return "Cancellation requested";
+    if (cr.request_type === "edit_address") return "Address update requested";
+    if (cr.request_type === "transfer_seat") return "Seat transfer requested";
+    if (cr.request_type === "reschedule_pickup") return "Pickup reschedule requested";
+    if (cr.request_type === "convert_to_shipping") return "Switch to shipping requested";
+    return "Change requested";
   }
 
   /**
@@ -667,6 +681,7 @@
     statusDisplayLabel: statusDisplayLabel,
     statusTone: statusTone,
     matchesStatusFilter: matchesStatusFilter,
+    holdRequestLabel: holdRequestLabel,
     parseOrderItems: parseOrderItems,
     formatShippingAddress: formatShippingAddress,
     sanitizeCsvCell: sanitizeCsvCell,
@@ -1583,14 +1598,6 @@
     );
   }
 
-  function holdRequestLabel(changeRequest) {
-    var cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
-    if (cr.request_type === "cancel_order") return "Cancellation requested";
-    if (cr.request_type === "edit_address") return "Address update requested";
-    if (cr.request_type === "transfer_seat") return "Seat transfer requested";
-    return "Change requested";
-  }
-
   function syncCachedOrderHold(sessionId, held, changeRequest) {
     if (!sessionId) return;
     ["unfulfilled", "all"].forEach(function (bucket) {
@@ -2257,7 +2264,11 @@
     var pickupMarket = typeof order.pickup_market === "string" ? order.pickup_market.trim() : "";
     var giftNote = typeof order.gift_note === "string" ? order.gift_note.trim() : "";
     var orderNote = typeof order.order_note === "string" ? order.order_note.trim() : "";
-    var canFulfill = tone === "processing";
+    var isPickupOrder = Boolean(pickupMarket) || order.delivery === "pickup";
+    var canFulfill = tone === "processing" || tone === "ready";
+    var defaultStatus =
+      status === "ready_for_pickup" ? "fulfilled" : isPickupOrder ? "ready_for_pickup" : "shipped";
+    var renderStatusBadge = showStatusBadge || status === "ready_for_pickup";
     var isHeld = Boolean(order.fulfillment_hold);
 
     var card = document.createElement("div");
@@ -2316,13 +2327,24 @@
         '<select name="status" aria-label="Fulfillment status"' +
         disabledAttr +
         ">" +
-        '<option value="shipped" selected>Shipped</option>' +
-        '<option value="delivered">Delivered</option>' +
-        '<option value="fulfilled">Fulfilled</option>' +
+        '<option value="ready_for_pickup"' +
+        (defaultStatus === "ready_for_pickup" ? " selected" : "") +
+        ">Ready for Pickup</option>" +
+        '<option value="shipped"' +
+        (defaultStatus === "shipped" ? " selected" : "") +
+        ">Shipped</option>" +
+        '<option value="delivered"' +
+        (defaultStatus === "delivered" ? " selected" : "") +
+        ">Delivered</option>" +
+        '<option value="fulfilled"' +
+        (defaultStatus === "fulfilled" ? " selected" : "") +
+        ">Fulfilled</option>" +
         "</select>" +
         '<button type="submit" class="fulfillment-btn fulfillment-btn--primary"' +
         disabledAttr +
-        ">Mark Shipped</button>" +
+        ">" +
+        escapeHtml(STATUS_LABELS[defaultStatus] || "Mark Shipped") +
+        "</button>" +
         "</form>";
     } else if (trackingUrl) {
       fulfillmentAreaHtml =
@@ -2347,7 +2369,7 @@
       escapeHtml(amountFormatted) +
       "</span></div>" +
       '<div class="card-header-meta">' +
-      (showStatusBadge
+      (renderStatusBadge
         ? '<span class="order-status-badge order-status-badge--' +
           escapeHtml(tone) +
           '">' +
@@ -2459,6 +2481,10 @@
           }
         }
       });
+    }
+
+    if (select) {
+      select.value = defaultStatus;
     }
 
     if (select && submitBtn) {
@@ -2619,15 +2645,13 @@
         if (tracking) order.tracking_url = tracking;
 
         setLiveMessage(
-          paymentIntent
-            ? "Order marked " +
-                chosenStatus +
-                " — customer shipping email goes out on the next hourly sweep."
-            : "Order marked " + chosenStatus + "."
+          "Order marked " +
+            statusDisplayLabel(chosenStatus) +
+            " — customer email notification sent."
         );
 
         if (submittedTab === "all") {
-          if (pendingCount && pendingCount > 0) {
+          if (chosenStatus !== "ready_for_pickup" && pendingCount && pendingCount > 0) {
             updateBadgeUI(pendingCount - 1, pendingTruncated);
           }
           var allNextTarget = resolveNextCardFocusTarget(card);
@@ -2646,6 +2670,29 @@
           }
           if (allNextTarget && typeof allNextTarget.focus === "function") {
             allNextTarget.focus();
+          } else {
+            focusEmptyStateFallback();
+          }
+          return;
+        }
+
+        if (chosenStatus === "ready_for_pickup") {
+          var pickupNextTarget = resolveNextCardFocusTarget(card);
+          var pickupReplacement = null;
+          if (card) {
+            pickupReplacement = renderOrder(order, { showStatusBadge: false });
+            card.replaceWith(pickupReplacement);
+          }
+          applyActiveFilter();
+          if (pickupReplacement && !pickupReplacement.hidden) {
+            var pickupCtrl = findCardPrimaryControl(pickupReplacement);
+            if (pickupCtrl && typeof pickupCtrl.focus === "function") {
+              pickupCtrl.focus();
+              return;
+            }
+          }
+          if (pickupNextTarget && typeof pickupNextTarget.focus === "function") {
+            pickupNextTarget.focus();
           } else {
             focusEmptyStateFallback();
           }

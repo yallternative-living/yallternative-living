@@ -2151,8 +2151,8 @@ test("Fulfillment unfulfilled status parity passes on clean fixture and rejects 
     const docPath = copyRel(dir, "workers/README.md");
     const doc = fs.readFileSync(docPath, "utf8");
     const mutated = doc.replace(
-      "lists `processing` and `paid` orders",
-      "lists `processing` orders"
+      "lists `processing`, `paid`, and `ready_for_pickup` orders",
+      "lists `processing` and `ready_for_pickup` orders"
     );
     assert.notStrictEqual(mutated, doc, "doc mutation must apply");
     fs.writeFileSync(docPath, mutated, "utf8");

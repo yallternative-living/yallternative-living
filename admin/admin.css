@@ -1508,6 +1508,11 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-badge-ink);
 }
 
+.fulfillment-workspace .order-status-badge--ready {
+  background: var(--fw-accent);
+  color: var(--fw-accent-ink);
+}
+
 .fulfillment-workspace .order-status-badge--shipped {
   background: var(--fw-success-bg);
   color: var(--fw-success-ink);
