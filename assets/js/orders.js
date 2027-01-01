@@ -1832,7 +1832,23 @@
     if (s === "under_review") return tr("orders.claimStatusReview", "Under review");
     if (s === "approved") return tr("orders.claimStatusApproved", "Approved");
     if (s === "resolved" || s === "closed") return tr("orders.claimStatusResolved", "Resolved");
+    if (s === "rejected") return tr("orders.claimStatusRejected", "Declined");
     return tr("orders.claimStatusSubmitted", "Submitted");
+  }
+
+  function formatClaimUpdatedDate(seconds) {
+    var n = Number(seconds);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    var d = new Date(n > 1e12 ? n : n * 1000);
+    if (isNaN(d.getTime())) return "";
+    try {
+      return d.toLocaleDateString(inSpanish() ? "es-US" : "en-US", {
+        month: "short",
+        day: "numeric"
+      });
+    } catch {
+      return placedOn(n > 1e12 ? Math.floor(n / 1000) : n);
+    }
   }
 
   var CLOSED_CHANGE_REQUEST_STATUSES = {
@@ -2062,11 +2078,36 @@
     for (var i = 0; i < list.length; i++) {
       var c = list[i] || {};
       if (!c.id) continue;
-      var badge = el("span", "orders-claim-badge");
-      badge.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
-      badge.appendChild(
-        txt(" · " + claimTypeLabel(c.claimType) + " · " + claimStatusLabel(c.status))
-      );
+      var rawStatus = String(c.status || "submitted")
+        .trim()
+        .toLowerCase();
+      var badge = el("div", "orders-claim-badge orders-claim-strip");
+      badge.setAttribute("data-claim-status", rawStatus);
+
+      var row = el("div", "orders-claim-row");
+      var meta = el("div", "orders-claim-meta");
+      meta.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
+      meta.appendChild(el("span", "orders-claim-sep", " · "));
+      meta.appendChild(el("span", "orders-claim-type", claimTypeLabel(c.claimType)));
+      row.appendChild(meta);
+
+      var updatedText = formatClaimUpdatedDate(c.updatedAt);
+      var pillText = claimStatusLabel(rawStatus);
+      if (updatedText) {
+        pillText +=
+          " · " + tr("orders.claimUpdated", { date: updatedText }, "Updated " + updatedText);
+      }
+      var pill = el("span", "orders-claim-pill", pillText);
+      pill.setAttribute("data-claim-status", rawStatus);
+      row.appendChild(pill);
+      badge.appendChild(row);
+
+      var noteText = typeof c.resolutionNote === "string" ? c.resolutionNote.trim() : "";
+      if (noteText) {
+        var noteBox = el("div", "orders-claim-note");
+        noteBox.appendChild(el("p", "orders-claim-note-text", noteText));
+        badge.appendChild(noteBox);
+      }
       container.appendChild(badge);
     }
   }

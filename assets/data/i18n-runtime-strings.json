@@ -2828,6 +2828,24 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.claimStatusRejected",
+      "text": "Declined",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Declined"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimUpdated",
+      "text": "Updated {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.claimUpdated"
+      ],
+      "note": "orders claim status updated date label"
+    },
+    {
       "key": "orders.claimSubmit",
       "text": "Submit claim",
       "source": "assets/js/orders-claim-drawer.js",

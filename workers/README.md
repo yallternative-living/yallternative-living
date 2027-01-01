@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **53 active backend endpoints** (`/checkout` plus the 52 entries in `ROUTES`
+all **54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -57,6 +57,7 @@ live behind the same router:
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
+| `POST /api/fulfillment/claim`          | `{id, status, resolution_note?, session_id?}` -> transitions an open order claim (`under_review`, `approved`, `resolved`, `closed`, `rejected`), stores optional note, and emails the buyer via Resend (suppressed for gift-recipient claims and hard-bounced addresses; same GitHub token check + limiter) |
 | `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
 | `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |
 | `POST /api/quiz-routine-email`        | emails a shopper's allergen-safe Apothecary Quiz routine using server-authoritative catalog items, Turnstile, honest honeypot, dual rate limits, and D1 suppression (`workers/routes/quiz-routine.js`) |

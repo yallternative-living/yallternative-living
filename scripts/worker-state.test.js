@@ -2056,13 +2056,13 @@ async function testMigrations() {
 
   resetSchemaMemo();
   const v28Upgraded = await applyMigrations(v26Db);
-  eq(v28Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v30");
-  eq(SCHEMA_VERSION, 30, "SCHEMA_VERSION is 30");
+  eq(v28Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v31");
+  eq(SCHEMA_VERSION, 31, "SCHEMA_VERSION is 31");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v30 migration is idempotent on re-run"
+    "v31 migration is idempotent on re-run"
   );
 
   // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage

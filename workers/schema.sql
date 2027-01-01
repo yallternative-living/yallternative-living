@@ -518,17 +518,19 @@ CREATE INDEX IF NOT EXISTS square_catalog_product ON square_catalog (product_id)
 -- are forwarded solely as Resend email attachments to ORDER_NOTIFY_EMAIL.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_claims (
-  id          TEXT PRIMARY KEY,
-  session_id  TEXT NOT NULL,
-  email_hash  TEXT NOT NULL,
-  claim_type  TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')),
-  resolution  TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')),
-  items_json  TEXT NOT NULL,
-  notes       TEXT NOT NULL DEFAULT '',
-  photo_count INTEGER NOT NULL DEFAULT 0,
-  status      TEXT NOT NULL DEFAULT 'submitted',
-  created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  id              TEXT PRIMARY KEY,
+  session_id      TEXT NOT NULL,
+  email_hash      TEXT NOT NULL,
+  claim_type      TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')),
+  resolution      TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')),
+  items_json      TEXT NOT NULL,
+  notes           TEXT NOT NULL DEFAULT '',
+  photo_count     INTEGER NOT NULL DEFAULT 0,
+  status          TEXT NOT NULL DEFAULT 'submitted',
+  resolution_note TEXT NOT NULL DEFAULT '',
+  is_gift_claim   INTEGER NOT NULL DEFAULT 0,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at);
 CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at);

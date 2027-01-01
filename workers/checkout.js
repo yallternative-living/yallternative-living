@@ -292,6 +292,7 @@ import {
   handleFulfillmentInventoryGet,
   handleFulfillmentInventorySet,
   handleResolveChangeRequest,
+  handleUpdateClaim,
   sweepKnownTokens
 } from "./routes/fulfillment.js";
 import { handleHealth } from "./routes/health.js";
@@ -1444,6 +1445,7 @@ const ROUTES = {
   "/fulfillment/orders": handleUnfulfilledOrders,
   "/fulfillment/inventory": handleFulfillmentInventorySet,
   "/fulfillment/change-request": handleResolveChangeRequest,
+  "/fulfillment/claim": handleUpdateClaim,
   "/fulfill-order": handleFulfillOrder,
   "/quiz-routine-email": handleQuizRoutineEmail,
   "/product-questions": handleProductQuestionPost,

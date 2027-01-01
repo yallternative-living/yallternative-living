@@ -2,9 +2,9 @@
 
 .orders-claim-badges {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0 0 12px;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 14px;
 }
 
 .orders-claim-badge {
@@ -21,12 +21,130 @@
   font-variant-numeric: tabular-nums;
 }
 
+.orders-claim-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink-2);
+  font-weight: 400;
+}
+
+.orders-claim-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.orders-claim-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
 .orders-claim-badge-ref {
   color: var(--whiskey);
+  font-weight: 600;
   letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-claim-sep {
+  color: var(--hide);
+}
+
+.orders-claim-type {
+  color: var(--paper-dim);
+}
+
+.orders-claim-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--hide);
+  background: var(--ink-3);
+  color: var(--paper);
+}
+
+.orders-claim-pill[data-claim-status="under_review"] {
+  background: rgba(214, 155, 92, 0.16);
+  border-color: rgba(214, 155, 92, 0.45);
+  color: #f3d2a6;
+}
+
+.orders-claim-pill[data-claim-status="approved"] {
+  background: rgba(124, 143, 110, 0.22);
+  border-color: rgba(147, 168, 132, 0.45);
+  color: #d0e5c3;
+}
+
+.orders-claim-pill[data-claim-status="resolved"],
+.orders-claim-pill[data-claim-status="closed"] {
+  background: #2f4f39;
+  border-color: #466e52;
+  color: #d6f0db;
+}
+
+.orders-claim-pill[data-claim-status="rejected"] {
+  background: #7c1820;
+  border-color: #a8333c;
+  color: #ffe3e1;
+}
+
+:root[data-theme="light"] .orders-claim-pill[data-claim-status="under_review"] {
+  background: #f6e7cf;
+  border-color: #b88446;
+  color: #5c370c;
+}
+
+:root[data-theme="light"] .orders-claim-pill[data-claim-status="approved"] {
+  background: #e2ecd9;
+  border-color: #6b8759;
+  color: #243b18;
+}
+
+:root[data-theme="light"] .orders-claim-pill[data-claim-status="resolved"],
+:root[data-theme="light"] .orders-claim-pill[data-claim-status="closed"] {
+  background: #d8ebd9;
+  border-color: #4a7a56;
+  color: #153b21;
+}
+
+:root[data-theme="light"] .orders-claim-pill[data-claim-status="rejected"] {
+  background: #f9dede;
+  border-color: #b5454b;
+  color: #6e1017;
+}
+
+.orders-claim-note {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+}
+
+.orders-claim-note-text {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
 }
 
 .orders-change-badge {
+  align-self: flex-start;
   border-color: var(--whiskey);
 }
 

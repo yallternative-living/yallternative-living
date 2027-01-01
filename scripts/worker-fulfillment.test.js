@@ -1646,6 +1646,17 @@ async function main() {
   );
   assert(resolveHoldRouted.status !== 404, "the router knows POST /api/fulfillment/change-request");
 
+  const updateClaimRouted = await worker.fetch(
+    new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+      body: JSON.stringify({ id: "YL-RC-TEST-0001", status: "under_review" })
+    }),
+    routerEnv,
+    routerCtx
+  );
+  assert(updateClaimRouted.status !== 404, "the router knows POST /api/fulfillment/claim");
+
   // ---------------------------------------------------------------------------
   // 14. Live Inventory waitlist counts & ZERO-PII guarantee
   // ---------------------------------------------------------------------------
@@ -1958,6 +1969,376 @@ async function main() {
     assert(row && row.delivery === "pickup", "M12: delivery column returned");
     assert(row && Number(row.is_gift_order) === 1, "M12: is_gift_order column returned");
     assert(row && Number(row.hide_prices) === 1, "M12: hide_prices column returned");
+  }
+
+  // ---------------------------------------------------------------------------
+  // 16. Fulfillment claim status workflow, batched GET claims, Resend emails,
+  //     hard-bounce skip, gift-recipient suppression & active-lock release
+  // ---------------------------------------------------------------------------
+  console.log("--- 16. Fulfillment claim status workflow & customer status emails ---");
+  {
+    const { handleUpdateClaim } = await import("../workers/routes/fulfillment.js");
+    const { findActiveClaim, listClaimsForOrders, listClaimsForSession, recordClaim } =
+      await import("../workers/state/claims.js");
+    const { hashEmail } = await import("../workers/state/retention.js");
+
+    const claimDb = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(claimDb);
+
+    const buyerEmail = "buyer-claim@example.com";
+    const buyerHash = await hashEmail(buyerEmail);
+    const bouncedEmail = "bounced-claim@example.com";
+    const bouncedHash = await hashEmail(bouncedEmail);
+
+    await claimDb
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .bind(
+        "cs_claim_std_1",
+        "pi_claim_std_1",
+        buyerHash,
+        1700000000,
+        4200,
+        "usd",
+        "delivered",
+        "ship",
+        0,
+        0,
+        "[]",
+        1700000000
+      )
+      .run();
+    await claimDb
+      .prepare(
+        "INSERT INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, ?, ?, ?, ?, ?)"
+      )
+      .bind("cs_claim_std_1", buyerEmail, buyerHash, "[]", "[]", 1700000000000)
+      .run();
+
+    await claimDb
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .bind(
+        "cs_claim_bounced_1",
+        "pi_claim_bounced_1",
+        bouncedHash,
+        1700000100,
+        2800,
+        "usd",
+        "delivered",
+        "ship",
+        0,
+        0,
+        "[]",
+        1700000100
+      )
+      .run();
+    await claimDb
+      .prepare(
+        "INSERT INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, ?, ?, ?, ?, ?)"
+      )
+      .bind("cs_claim_bounced_1", bouncedEmail, bouncedHash, "[]", "[]", 1700000100000)
+      .run();
+    await claimDb
+      .prepare("INSERT INTO email_suppression (email, reason, created_at) VALUES (?, 'bounce', ?)")
+      .bind(bouncedEmail, 1700000100000)
+      .run();
+
+    await claimDb
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+      )
+      .bind(
+        "cs_claim_gift_1",
+        "pi_claim_gift_1",
+        buyerHash,
+        1700000200,
+        3500,
+        "usd",
+        "delivered",
+        "ship",
+        1,
+        1,
+        "[]",
+        1700000200
+      )
+      .run();
+
+    await recordClaim(
+      claimDb,
+      {
+        id: "YL-RC-4821-9K3P",
+        sessionId: "cs_claim_std_1",
+        emailHash: buyerHash,
+        claimType: "damaged",
+        resolution: "replacement",
+        items: [{ name: "Tallow Balm", quantity: 1 }],
+        notes: "Jar cracked in transit",
+        photoCount: 2
+      },
+      1700001000000
+    );
+    await recordClaim(
+      claimDb,
+      {
+        id: "YL-RC-3109-4M2A",
+        sessionId: "cs_claim_bounced_1",
+        emailHash: bouncedHash,
+        claimType: "exchange",
+        resolution: "exchange",
+        items: [{ name: "Body Butter", quantity: 1 }]
+      },
+      1700001100000
+    );
+    await recordClaim(
+      claimDb,
+      {
+        id: "YL-RC-GIFT-7777",
+        sessionId: "cs_claim_gift_1",
+        emailHash: buyerHash,
+        claimType: "damaged",
+        resolution: "replacement",
+        items: [{ name: "Soap Bar", quantity: 1 }],
+        isGiftClaim: true
+      },
+      1700001200000
+    );
+
+    const claimOwnerToken = freshOwnerToken();
+    const claimBaseEnv = { ...env, STATE_DB: claimDb, RATE_LIMITER: undefined };
+    const authHeader = { Authorization: "Bearer " + claimOwnerToken };
+
+    // Batched GET /api/fulfillment/orders?scope=all attaches claims
+    const listRes = await handleUnfulfilledOrders(
+      new Request("https://yallternativeliving.com/api/fulfillment/orders?scope=all", {
+        method: "GET",
+        headers: { Origin: ORIGIN, ...authHeader }
+      }),
+      claimBaseEnv,
+      ORIGIN
+    );
+    assert(listRes.status === 200, "GET /api/fulfillment/orders?scope=all returns 200");
+    const listBody = await listRes.json();
+    const stdOrder = (listBody.orders || []).find((o) => o.session_id === "cs_claim_std_1");
+    assert(
+      stdOrder && Array.isArray(stdOrder.claims) && stdOrder.claims.length === 1,
+      "GET /api/fulfillment/orders attaches batched claims array"
+    );
+    assert(
+      stdOrder && stdOrder.claims[0].id === "YL-RC-4821-9K3P",
+      "attached claim includes claim id"
+    );
+
+    // Capture Resend requests while allowing GitHub auth check
+    const resendCalls = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.startsWith("https://api.resend.com/emails")) {
+        const headers = new Headers(init && init.headers);
+        resendCalls.push({
+          idempotencyKey: headers.get("Idempotency-Key"),
+          payload: JSON.parse(String((init && init.body) || "{}"))
+        });
+        return new Response(JSON.stringify({ id: "re_mock_claim" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return prevFetch(url, init);
+    };
+
+    try {
+      const claimEnv = { ...claimBaseEnv, RESEND_API_KEY: "re_test_key" };
+
+      // 1) submitted -> under_review
+      const reviewRes = await handleUpdateClaim(
+        new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+          method: "POST",
+          headers: {
+            Origin: ORIGIN,
+            "Content-Type": "application/json",
+            ...authHeader
+          },
+          body: JSON.stringify({
+            id: "YL-RC-4821-9K3P",
+            session_id: "cs_claim_std_1",
+            status: "under_review",
+            resolution_note: "Checking photos now."
+          })
+        }),
+        claimEnv,
+        ORIGIN
+      );
+      assert(
+        reviewRes.status === 200,
+        "POST /api/fulfillment/claim submitted -> under_review returns 200"
+      );
+      const reviewBody = await reviewRes.json();
+      assert(
+        reviewBody.ok === true && reviewBody.claim.status === "under_review",
+        "status updated to under_review"
+      );
+      assert(
+        reviewBody.claim.resolution_note === "Checking photos now.",
+        "resolution_note persisted"
+      );
+      assert(reviewBody.emailed === true, "status email sent for standard claim");
+      assert(
+        resendCalls.length === 1 &&
+          resendCalls[0].idempotencyKey === "claim-status-YL-RC-4821-9K3P-under_review",
+        "Resend email uses deterministic idempotency key claim-status-<id>-<status>"
+      );
+      assert(
+        resendCalls[0].payload.to === buyerEmail &&
+          resendCalls[0].payload.html.includes("Checking photos now.") &&
+          resendCalls[0].payload.text.includes("Y'allternative Living"),
+        "status email targets buyer with note and neutral brand voice"
+      );
+
+      // 2) under_review -> resolved
+      const resolveRes = await handleUpdateClaim(
+        new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+          method: "POST",
+          headers: {
+            Origin: ORIGIN,
+            "Content-Type": "application/json",
+            ...authHeader
+          },
+          body: JSON.stringify({
+            id: "YL-RC-4821-9K3P",
+            status: "resolved",
+            resolution_note: "Replacement jar packed and sent out via USPS Priority."
+          })
+        }),
+        claimEnv,
+        ORIGIN
+      );
+      assert(resolveRes.status === 200, "under_review -> resolved returns 200");
+      const resolveBody = await resolveRes.json();
+      assert(resolveBody.claim.status === "resolved", "status updated to resolved");
+      assert(
+        resendCalls.length === 2 &&
+          resendCalls[1].idempotencyKey === "claim-status-YL-RC-4821-9K3P-resolved",
+        "second transition sends second email with resolved idempotency key"
+      );
+
+      // 3) Closed claim returns 409 on further edits
+      const closedEditRes = await handleUpdateClaim(
+        new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+          method: "POST",
+          headers: {
+            Origin: ORIGIN,
+            "Content-Type": "application/json",
+            ...authHeader
+          },
+          body: JSON.stringify({
+            id: "YL-RC-4821-9K3P",
+            status: "rejected"
+          })
+        }),
+        claimEnv,
+        ORIGIN
+      );
+      assert(closedEditRes.status === 409, "editing a closed claim returns HTTP 409");
+      const closedEditBody = await closedEditRes.json();
+      assert(closedEditBody.code === "already_closed", "409 response reports code=already_closed");
+      assert(resendCalls.length === 2, "rejected edit on closed claim sends no email");
+
+      // 4) Closing claim releases active lock so a new claim of the same type can be recorded
+      const activeAfterResolve = await findActiveClaim(claimDb, "cs_claim_std_1", "damaged");
+      assert(activeAfterResolve === null, "closing claim releases active-claim lock");
+      const followUp = await recordClaim(
+        claimDb,
+        {
+          id: "YL-RC-4821-NEXT",
+          sessionId: "cs_claim_std_1",
+          emailHash: buyerHash,
+          claimType: "damaged",
+          resolution: "replacement",
+          items: [{ name: "Tallow Balm", quantity: 1 }]
+        },
+        1700005000000
+      );
+      assert(
+        followUp.id === "YL-RC-4821-NEXT",
+        "follow-up claim of same type succeeds after prior claim is resolved"
+      );
+
+      // 5) Hard-bounced buyer address skips Resend email
+      const bouncedRes = await handleUpdateClaim(
+        new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+          method: "POST",
+          headers: {
+            Origin: ORIGIN,
+            "Content-Type": "application/json",
+            ...authHeader
+          },
+          body: JSON.stringify({
+            id: "YL-RC-3109-4M2A",
+            status: "rejected",
+            resolution_note: "Opened body butter jars cannot be exchanged under shop policy."
+          })
+        }),
+        claimEnv,
+        ORIGIN
+      );
+      assert(bouncedRes.status === 200, "bounced buyer claim still updates to rejected");
+      const bouncedBody = await bouncedRes.json();
+      assert(bouncedBody.emailed === false, "hard-bounced buyer address skips Resend email");
+      assert(resendCalls.length === 2, "no Resend request made for hard-bounced buyer");
+
+      // 6) Gift-recipient claim suppresses buyer email
+      const giftRes = await handleUpdateClaim(
+        new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+          method: "POST",
+          headers: {
+            Origin: ORIGIN,
+            "Content-Type": "application/json",
+            ...authHeader
+          },
+          body: JSON.stringify({
+            id: "YL-RC-GIFT-7777",
+            status: "approved",
+            resolution_note: "Replacement approved for gift recipient."
+          })
+        }),
+        claimEnv,
+        ORIGIN
+      );
+      assert(giftRes.status === 200, "gift-recipient claim updates to approved");
+      const giftBody = await giftRes.json();
+      assert(giftBody.emailed === false, "gift-recipient claim suppresses buyer email");
+      assert(
+        resendCalls.length === 2,
+        "no Resend request sent to original buyer for gift-recipient claim"
+      );
+
+      // 7) listClaimsForOrders and listClaimsForSession return updatedAt and resolutionNote
+      const buyerClaims = await listClaimsForOrders(claimDb, buyerHash, ["cs_claim_std_1"]);
+      const resolvedRow = buyerClaims.find((c) => c.id === "YL-RC-4821-9K3P");
+      assert(
+        resolvedRow &&
+          resolvedRow.updatedAt > 0 &&
+          resolvedRow.resolutionNote === "Replacement jar packed and sent out via USPS Priority.",
+        "listClaimsForOrders returns updatedAt and resolutionNote"
+      );
+      const giftClaims = await listClaimsForSession(claimDb, "cs_claim_gift_1");
+      assert(
+        giftClaims.length === 1 &&
+          giftClaims[0].status === "approved" &&
+          giftClaims[0].updatedAt > 0 &&
+          giftClaims[0].resolutionNote === "Replacement approved for gift recipient.",
+        "listClaimsForSession returns updatedAt and resolutionNote for gift receipt"
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   }
 
   if (failed === 0) {

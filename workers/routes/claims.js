@@ -480,7 +480,10 @@ export async function handleOrderClaim(request, env, origin, ctx) {
       return { selectedItems, attachments };
     },
     generateReference: claimReference,
-    writeRecord(db, { reference, sessionId, emailHash, validated, prepared, now }) {
+    writeRecord(
+      db,
+      { reference, sessionId, emailHash, validated, prepared, isGiftRecipient, now }
+    ) {
       return recordClaim(
         db,
         {
@@ -492,7 +495,8 @@ export async function handleOrderClaim(request, env, origin, ctx) {
           items: prepared.selectedItems,
           notes: validated.notes,
           photoCount: prepared.attachments.length,
-          status: "submitted"
+          status: "submitted",
+          isGiftClaim: Boolean(isGiftRecipient)
         },
         now
       );
