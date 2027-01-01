@@ -2451,7 +2451,9 @@ eq(
   "parsePickupMarketParam resolves event by id"
 );
 
-const cardMarkup = main.eventCardHTML(testEv);
+const cardMarkup = main.eventCardHTML(testEv, {
+  nowMs: Date.parse("2026-08-01T12:00:00-04:00")
+});
 assert(
   cardMarkup.includes("Reserve / Pick Up at This Booth"),
   "eventCardHTML includes Reserve / Pick Up button"

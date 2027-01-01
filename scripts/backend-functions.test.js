@@ -625,7 +625,7 @@ async function testWorkerModules() {
     });
     const cleanEnv = { ...extraEnv };
     delete cleanEnv._stub;
-    await checkoutEntry.default.fetch(
+    const res = await checkoutEntry.default.fetch(
       req,
       {
         SITE_ORIGIN: "https://yallternativeliving.com",
@@ -635,7 +635,13 @@ async function testWorkerModules() {
       null
     );
     global.fetch = globalFetch;
-    return { params: captured, customerParams };
+    let resBody;
+    try {
+      resBody = await res.json();
+    } catch {
+      resBody = null;
+    }
+    return { params: captured, customerParams, status: res.status, body: resBody };
   }
 
   // Most assertions only care about the Checkout Session body.
@@ -1024,18 +1030,22 @@ async function testWorkerModules() {
     "pickup without a ZIP: the market is still recorded for the packing list"
   );
 
-  // events.json unreachable must never block a sale.
+  // events.json unreachable during a pickup request returns HTTP 503 with a
+  // retryable verification error instead of silently adding $10 shipping.
   r = await captureStripeParams(
     [{ id: "beard-salve", qty: 1 }],
     { STRIPE_TAX_ENABLED: "true", _stub: { eventsOk: false } },
     { pickupMarket: marketLabel }
   );
-  eq(r.params.get("customer"), null, "events.json down: no pinned customer");
+  eq(r.status, 503, "events.json down (tax on): returns HTTP 503");
   eq(
-    r.params.get("shipping_address_collection[allowed_countries][0]"),
-    "US",
-    "events.json down: checkout still completes via the normal flow"
+    r.body && r.body.errorCode,
+    "pickup_verification_unavailable",
+    "events.json down (tax on): returns pickup_verification_unavailable"
   );
+  eq(r.body && r.body.retryable, true, "events.json down (tax on): marked retryable");
+  eq(r.customerParams, null, "events.json down (tax on): no pinned customer created");
+  eq(r.params, null, "events.json down (tax on): no Stripe checkout session created");
 
   // Customer creation failing must also degrade, not throw.
   r = await captureStripeParams(
@@ -1046,34 +1056,26 @@ async function testWorkerModules() {
   eq(r.params.get("customer"), null, "customer create fails: no pinned customer");
   eq(r.params.get("customer_creation"), "always", "customer create fails: normal flow resumes");
 
-  // A forged label can't smuggle in a cheaper jurisdiction -- and, since it
-  // isn't a pickup at all, can't waive shipping either.
+  // A forged label can't smuggle in a cheaper jurisdiction -- and returns
+  // HTTP 409 pickup_market_unavailable instead of silently charging shipping.
   r = await captureStripeParams(
     [{ id: "beard-salve", qty: 1 }],
     { STRIPE_TAX_ENABLED: "true" },
     { pickupMarket: "Fake Market — (Portland, OR)" }
   );
+  eq(r.status, 409, "forged pickup label: rejected with HTTP 409");
+  eq(
+    r.body && r.body.errorCode,
+    "pickup_market_unavailable",
+    "forged pickup label: returns errorCode=pickup_market_unavailable"
+  );
+  eq(
+    r.body && r.body.reason,
+    "unknown_market",
+    "forged pickup label: returns reason=unknown_market"
+  );
   eq(r.customerParams, null, "forged pickup label: no customer created");
-  eq(
-    r.params.get("shipping_address_collection[allowed_countries][0]"),
-    "US",
-    "forged pickup label: falls back to the buyer's real address"
-  );
-  eq(
-    r.params.get("metadata[pickup_market]"),
-    null,
-    "forged pickup label: never recorded as a market on the order"
-  );
-  eq(
-    r.params.get("metadata[pickup_market_rejected]"),
-    "true",
-    "forged pickup label: flagged as rejected in metadata"
-  );
-  eq(
-    r.params.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
-    "1000",
-    "forged pickup label: still pays shipping (it used to waive it for free)"
-  );
+  eq(r.params, null, "forged pickup label: no Stripe checkout session created");
 
   // Tax off is exactly the case that used to skip pickup validation
   // altogether: a real market is honoured, and still no address is collected.
@@ -1092,38 +1094,33 @@ async function testWorkerModules() {
     "tax off: the market is validated and recorded"
   );
 
-  // ... and an invented one is still rejected with tax off.
+  // ... and an invented one is still rejected with HTTP 409 with tax off.
   r = await captureStripeParams([{ id: "beard-salve", qty: 1 }], pending, {
     pickupMarket: "Fake Market — (Portland, OR)"
   });
+  eq(r.status, 409, "tax off: an invented market label returns HTTP 409");
   eq(
-    r.params.get("metadata[pickup_market_rejected]"),
-    "true",
-    "tax off: an invented market label is validated and rejected"
+    r.body && r.body.errorCode,
+    "pickup_market_unavailable",
+    "tax off: invented market label returns pickup_market_unavailable"
   );
-  eq(
-    r.params.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
-    "1000",
-    "tax off: an invented market label does not waive shipping"
-  );
+  eq(r.params, null, "tax off: invented market label does not create a Stripe session");
 
-  // A calendar that won't load can't honour a pickup, so it fails closed
-  // into the ordinary shipped flow rather than trusting the label.
+  // A calendar that won't load returns HTTP 503 with a retryable pickup
+  // verification error instead of silently adding shipping.
   r = await captureStripeParams(
     [{ id: "beard-salve", qty: 1 }],
     { STRIPE_TAX_ENABLED: "false", _stub: { eventsOk: false } },
     { pickupMarket: marketLabel }
   );
+  eq(r.status, 503, "events.json down: returns HTTP 503");
   eq(
-    r.params.get("metadata[pickup_market_rejected]"),
-    "true",
-    "events.json down: pickup is not honoured"
+    r.body && r.body.errorCode,
+    "pickup_verification_unavailable",
+    "events.json down: returns errorCode=pickup_verification_unavailable"
   );
-  eq(
-    r.params.get("shipping_address_collection[allowed_countries][0]"),
-    "US",
-    "events.json down: checkout still completes as an ordinary shipped order"
-  );
+  eq(r.body && r.body.retryable, true, "events.json down: error is marked retryable");
+  eq(r.params, null, "events.json down: does not silently charge shipping");
 
   // Pickup still records which market, for the packing list.
   r = await captureStripeParams(

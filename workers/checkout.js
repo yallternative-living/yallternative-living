@@ -373,7 +373,6 @@ import {
   boxChoiceLabels,
   bundleMapOf,
   findEntry,
-  findPickupEvent,
   getVolumePricingRules,
   hasTaxableExpressItems,
   hasVariantOptions,
@@ -381,6 +380,7 @@ import {
   itemMatchesVolumeRule,
   loadCatalog,
   loadEvents,
+  lookupPickupEvent,
   productMapOf,
   resolveBoxVariantChoices,
   resolveCustomBoxCents,
@@ -1729,18 +1729,30 @@ function checkoutErrorResponse(err, origin, env, label, errorCode) {
 }
 
 async function resolvePickupEvent(env, ctx, rawPickup, metadata) {
-  let pickupEvent;
+  let events;
   try {
-    pickupEvent = findPickupEvent(await loadEvents(env, ctx), rawPickup);
+    events = await loadEvents(env, ctx);
   } catch {
-    pickupEvent = null;
+    throw new ClientError(
+      "Unable to verify market pickup availability right now. Please try again in a moment, or switch to shipping.",
+      503,
+      { errorCode: "pickup_verification_unavailable", retryable: true }
+    );
   }
-  if (pickupEvent) {
-    metadata.pickup_market = truncate(pickupLabelFor(pickupEvent), 250);
-  } else {
-    metadata.pickup_market_rejected = "true";
+  const lookup = lookupPickupEvent(events, rawPickup);
+  if (lookup.ok && lookup.event) {
+    metadata.pickup_market = truncate(pickupLabelFor(lookup.event), 250);
+    return lookup.event;
   }
-  return pickupEvent;
+  const reason = lookup.reason || "unknown_market";
+  const message =
+    reason === "cutoff_passed"
+      ? "Pre-order pickup for this market has closed. Please choose another upcoming market or switch to shipping."
+      : "That pickup market is no longer available. Please choose another upcoming market or switch to shipping.";
+  throw new ClientError(message, 409, {
+    errorCode: "pickup_market_unavailable",
+    reason
+  });
 }
 
 async function prepareCheckoutLineItems(env, catalog, items, body, metadata) {
@@ -2572,24 +2584,11 @@ async function handleCheckout(request, env, ctx, origin) {
         yl_checkout_source: normalizeCheckoutSource(body && body.checkoutSource)
       }; // Stripe session-level metadata (gift recipient/sender/message)
 
-      // Market pickup, validated on EVERY checkout rather than only when tax
-      // is on. Claiming a pickup waives the shipping charge and (below) the
-      // shipping-address form, so an unchecked label was a free-shipping
-      // switch any client could flip by sending a string; and a made-up
-      // market on the packing list is a physical order nobody can hand over.
-      // The label is re-derived from events.json exactly as cart.js renders
-      // it -- anything that doesn't match a real upcoming market is ignored
-      // (ordinary shipped order) and flagged in metadata so a legitimate
-      // mismatch, e.g. a market pulled from the calendar mid-session, is
-      // visible in the Stripe dashboard instead of silent. A calendar that
-      // won't load is treated the same way: it can't be honoured, so it
-      // falls back to the shipped flow rather than trusting the client.
+      // Market pickup is validated after prepareCheckoutLineItems so digital-only
+      // orders (gift cards / workshop tickets) ignore stale pickup labels, while
+      // physical orders reject closed or unknown markets with HTTP 409 instead of
+      // silently adding $10 shipping.
       const rawPickup = body && (body.pickupMarket || body.pickup_market);
-      const pickupEvent =
-        rawPickup && typeof rawPickup === "string"
-          ? await resolvePickupEvent(env, ctx, rawPickup, metadata)
-          : null;
-      const isPickup = Boolean(pickupEvent);
 
       // The language the shopper was reading the shop in, sent by cart.js from
       // the same `yl-lang` preference assets/js/translator.js writes. Without
@@ -2627,6 +2626,15 @@ async function handleCheckout(request, env, ctx, origin) {
         availability,
         allocation
       } = await prepareCheckoutLineItems(env, catalog, items, body, metadata);
+
+      const hasPhysicalPrecheck = lineItems.some(
+        (li) => !li.isGiftCard && !li.isTicket && li.unitAmount * li.qty > 0
+      );
+      const pickupEvent =
+        hasPhysicalPrecheck && rawPickup && typeof rawPickup === "string" && rawPickup.trim()
+          ? await resolvePickupEvent(env, ctx, rawPickup, metadata)
+          : null;
+      const isPickup = Boolean(pickupEvent);
 
       const { totalCents, hasPhysicalItems, shippingCents } = computeCheckoutPricing(
         body,
