@@ -687,10 +687,6 @@
     module.exports = exportedHelpers;
   }
 
-  if (typeof window !== "undefined") {
-    window.YL_ADMIN_FULFILLMENT = exportedHelpers;
-  }
-
   if (typeof document === "undefined" || typeof window === "undefined") {
     return;
   }
