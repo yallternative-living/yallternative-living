@@ -124,6 +124,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.6,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.7,
+  "assets/js/allergen-profile.js": 2.8,
   "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.7,
   "assets/js/events-engine.js": 11.2,
