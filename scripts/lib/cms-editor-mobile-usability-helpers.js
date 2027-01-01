@@ -2505,12 +2505,15 @@ async function verifyFulfillmentMobileErgonomics(
           const confirmBtn = document.querySelector(".order-claim-confirm-btn");
           if (confirmBtn) confirmBtn.click();
         });
-        await page.waitForFunction(() => {
-          const pill = document.querySelector(
-            '.order-claim-item .order-claim-status-pill[data-claim-status="under_review"]'
-          );
-          return Boolean(pill);
-        });
+        await page.waitForFunction(
+          () => {
+            const pill = document.querySelector(
+              '.order-claim-item .order-claim-status-pill[data-claim-status="under_review"]'
+            );
+            return Boolean(pill);
+          },
+          { timeout: 10000 }
+        );
         const postConfirmAudit = await page.evaluate(() => {
           const item = document.querySelector(".order-claim-item");
           const active = document.activeElement;

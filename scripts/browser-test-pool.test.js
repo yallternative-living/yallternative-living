@@ -36,6 +36,7 @@ const {
   appendStepSummary
 } = require("./lib/parallel-test-runner.js");
 const { parseSuiteDurations } = require("./integration-shards.js");
+const { envFor } = require("./run-integration-tests.js");
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -593,6 +594,170 @@ async function run() {
     } finally {
       fs.rmSync(tmpSummary, { force: true });
     }
+  });
+
+  console.log("\n--- Integration runner CI concurrency & CMS waitForFunction timeouts ---");
+
+  await test("envFor skips CI concurrency=1 override for cms-editor-mobile-usability-editor.browser.test.js", () => {
+    const cmsEnv = envFor("cms-editor-mobile-usability-editor.browser.test.js", {
+      env: { CI: "true" },
+      isCi: true
+    });
+    assert.strictEqual(cmsEnv.INTEGRATION_POOL_CONCURRENCY, undefined);
+    assert.strictEqual(
+      resolvePoolConcurrency({ env: cmsEnv, ciDefault: 2, localDefault: 2, max: 2 }),
+      2
+    );
+
+    const overlaysEnv = envFor("cms-editor-mobile-usability-overlays.browser.test.js", {
+      env: { CI: "true" },
+      isCi: true
+    });
+    assert.strictEqual(overlaysEnv.INTEGRATION_POOL_CONCURRENCY, "1");
+    assert.strictEqual(
+      resolvePoolConcurrency({ env: overlaysEnv, ciDefault: 2, localDefault: 2, max: 2 }),
+      1
+    );
+
+    const otherEnv = envFor("shop-grid-ux.browser.test.js", {
+      env: { CI: "true" },
+      isCi: true
+    });
+    assert.strictEqual(otherEnv.INTEGRATION_POOL_CONCURRENCY, "1");
+
+    const localCmsEnv = envFor("cms-editor-mobile-usability-editor.browser.test.js", {
+      env: {},
+      isCi: false
+    });
+    assert.strictEqual(localCmsEnv.INTEGRATION_POOL_CONCURRENCY, "2");
+  });
+
+  await test("envFor preserves explicit INTEGRATION_POOL_CONCURRENCY overrides for all suites", () => {
+    const forcedSingle = envFor("cms-editor-mobile-usability-editor.browser.test.js", {
+      env: { CI: "true", INTEGRATION_POOL_CONCURRENCY: "1" },
+      isCi: true
+    });
+    assert.strictEqual(forcedSingle.INTEGRATION_POOL_CONCURRENCY, "1");
+    assert.strictEqual(
+      resolvePoolConcurrency({ env: forcedSingle, ciDefault: 2, localDefault: 2, max: 2 }),
+      1
+    );
+
+    const forcedDouble = envFor("shop-grid-ux.browser.test.js", {
+      env: { CI: "true", INTEGRATION_POOL_CONCURRENCY: "2" },
+      isCi: true
+    });
+    assert.strictEqual(forcedDouble.INTEGRATION_POOL_CONCURRENCY, "2");
+    assert.strictEqual(
+      resolvePoolConcurrency({ env: forcedDouble, ciDefault: 1, localDefault: 2, max: 2 }),
+      2
+    );
+  });
+
+  await test("every page.waitForFunction call in cms-editor-mobile-usability-helpers.js sets an explicit timeout", () => {
+    const helperPath = path.join(__dirname, "lib", "cms-editor-mobile-usability-helpers.js");
+    const src = fs.readFileSync(helperPath, "utf8");
+    const callToken = "page.waitForFunction(";
+    const missingTimeouts = [];
+    let callCount = 0;
+    let searchFrom = 0;
+
+    while (true) {
+      const idx = src.indexOf(callToken, searchFrom);
+      if (idx === -1) break;
+      callCount++;
+      const argsStart = idx + callToken.length;
+      let depth = 1;
+      let inSingle = false;
+      let inDouble = false;
+      let inTemplate = false;
+      let inLineComment = false;
+      let inBlockComment = false;
+      let escaped = false;
+      const topLevelArgs = [];
+      let currentArgStart = argsStart;
+      let i = argsStart;
+
+      for (; i < src.length && depth > 0; i++) {
+        const ch = src[i];
+        const next = src[i + 1];
+        if (inLineComment) {
+          if (ch === "\n") inLineComment = false;
+          continue;
+        }
+        if (inBlockComment) {
+          if (ch === "*" && next === "/") {
+            inBlockComment = false;
+            i++;
+          }
+          continue;
+        }
+        if (inSingle || inDouble || inTemplate) {
+          if (escaped) {
+            escaped = false;
+            continue;
+          }
+          if (ch === "\\") {
+            escaped = true;
+            continue;
+          }
+          if (inSingle && ch === "'") inSingle = false;
+          else if (inDouble && ch === '"') inDouble = false;
+          else if (inTemplate && ch === "`") inTemplate = false;
+          continue;
+        }
+        if (ch === "/" && next === "/") {
+          inLineComment = true;
+          i++;
+          continue;
+        }
+        if (ch === "/" && next === "*") {
+          inBlockComment = true;
+          i++;
+          continue;
+        }
+        if (ch === "'") {
+          inSingle = true;
+          continue;
+        }
+        if (ch === '"') {
+          inDouble = true;
+          continue;
+        }
+        if (ch === "`") {
+          inTemplate = true;
+          continue;
+        }
+        if (ch === "(" || ch === "{" || ch === "[") {
+          depth++;
+        } else if (ch === ")" || ch === "}" || ch === "]") {
+          depth--;
+          if (depth === 0) {
+            topLevelArgs.push(src.slice(currentArgStart, i).trim());
+            break;
+          }
+        } else if (ch === "," && depth === 1) {
+          topLevelArgs.push(src.slice(currentArgStart, i).trim());
+          currentArgStart = i + 1;
+        }
+      }
+
+      const lineNumber = src.slice(0, idx).split("\n").length;
+      const optionsArg = topLevelArgs[1] || "";
+      if (
+        !/^\{[^}]*\btimeout(?:\s*:\s*(?:[1-9]\d*|[A-Za-z_$][\w$]*))?\s*(?:,|\})/.test(optionsArg)
+      ) {
+        missingTimeouts.push(`line ${lineNumber}`);
+      }
+      searchFrom = i + 1;
+    }
+
+    assert.ok(callCount >= 19, `expected at least 19 waitForFunction calls, found ${callCount}`);
+    assert.deepStrictEqual(
+      missingTimeouts,
+      [],
+      `page.waitForFunction missing explicit timeout at: ${missingTimeouts.join(", ")}`
+    );
   });
 
   runner.finish();

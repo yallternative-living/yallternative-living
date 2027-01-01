@@ -102,7 +102,7 @@ const SUITE_SECONDS = {
   "thank-you-page.browser.test.js": 85,
   "pdp-buy-box-interactions.browser.test.js": 82,
   "cart-drawer-layout-flows.browser.test.js": 68,
-  "cms-editor-mobile-usability-editor.browser.test.js": 68,
+  "cms-editor-mobile-usability-editor.browser.test.js": 85,
   "gift-card-layout.browser.test.js": 65,
   "quiz-flow.browser.test.js": 65,
   "extended_qa_test.js": 64,
