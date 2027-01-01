@@ -1,7 +1,7 @@
 .pdp-qa {
   margin-top: 2.5rem;
   padding-top: 2rem;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hide);
 }
 .pdp-qa-head {
   display: flex;
@@ -20,9 +20,10 @@
 }
 .pdp-qa-item {
   padding: 1rem 1.1rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--paper-dim, var(--surface));
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
 }
 .pdp-qa-q {
   margin: 0 0 0.4rem;
@@ -34,16 +35,17 @@
 .pdp-qa-meta {
   margin: 0;
   font-size: 0.85rem;
-  color: var(--muted);
+  color: var(--paper-dim);
 }
 .pdp-qa-form {
   display: grid;
   gap: 0.75rem;
   max-width: 560px;
   padding: 1rem 1.1rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--paper-dim, var(--surface));
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
 }
 .pdp-qa-form .field {
   display: grid;

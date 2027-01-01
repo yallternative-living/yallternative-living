@@ -1,9 +1,10 @@
 .pdp-subscribe-box {
   margin: 0.9rem 0;
   padding: 0.85rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--paper-dim, var(--surface));
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
   display: grid;
   gap: 0.5rem;
 }
@@ -12,7 +13,7 @@
   align-items: center;
   gap: 0.5rem;
   cursor: pointer;
-  min-height: 36px;
+  min-height: 44px;
 }
 .pdp-subscribe-controls {
   display: grid;

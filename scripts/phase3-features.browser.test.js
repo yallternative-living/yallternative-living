@@ -164,8 +164,12 @@ async function main() {
     );
     check("PDP Q&A fetches and renders published questions", true);
     await page.click("#pdpQaToggleBtn");
+    await page.waitForSelector("#pdpQaForm:not([hidden])", { visible: true, timeout: 5000 });
     await page.type("#qa_name", "Jamie");
     await page.type("#qa_question", "How long does a 2 oz tin typically last?");
+    await page.$eval('#pdpQaForm button[type="submit"]', (el) =>
+      el.scrollIntoView({ block: "center" })
+    );
     await page.click('#pdpQaForm button[type="submit"]');
     await page.waitForFunction(
       () => (document.querySelector("#pdpQaStatus")?.textContent || "").includes("Savanna"),
