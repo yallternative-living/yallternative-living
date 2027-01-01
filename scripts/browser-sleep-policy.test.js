@@ -112,7 +112,7 @@ const LEGACY_SLEEP_RATCHET = Object.freeze({
   "service-worker-offline.browser.test.js": 1,
   "shop-audit-fixes.browser.test.js": 2,
   "shop-grid-ux.browser.test.js": 7,
-  "test-challenger-final-r3.browser.test.js": 9,
+  "test-challenger-final-r3.browser.test.js": 7,
   "test-challenger2-m3-m4-adversarial.browser.test.js": 14,
   "test-m2-ugc-strip.js": 4,
   "text-layout-check.js": 1,
