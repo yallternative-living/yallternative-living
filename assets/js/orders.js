@@ -997,6 +997,7 @@
    * @param {!Object} order Individual order record to render.
    * @return {!HTMLElement} The constructed order card DOM node.
    */
+  var fm = () => win()?.YL_ORDERS_FILTERS || cjsReq("./orders-filters.js");
   function renderOrder(order) {
     var card = el("article", "orders-card");
     var head = el("div", "orders-card-head");
@@ -1038,72 +1039,18 @@
     card.appendChild(badgesWrap);
     paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
 
-    var items = isArr(order.items) ? order.items : [];
-    if (items.length) {
-      var rowStates = [];
-      cartLinesFor(order, rowStates);
-      var list = el("ul", "orders-items");
-      for (var i = 0; i < items.length; i++) {
-        var line = items[i] || {};
-        var itemName = String(line.name == null ? "Item" : line.name);
-        var qty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
-        var res = rowStates[i] || {};
-        var li = el("li", "orders-item");
-        var main = el("div", "orders-item-main");
-        var titleRow = el("div", "orders-item-title-row");
-        var prodHref = line.reorderable && res.entry ? safeProductHref(res.entry.id) : "";
-        if (prodHref) {
-          var nameLink = el("a", "orders-item-name orders-item-link", itemName);
-          nameLink.setAttribute("href", prodHref);
-          titleRow.appendChild(nameLink);
-        } else {
-          titleRow.appendChild(el("span", "orders-item-name", itemName));
-        }
-        if (!res.ok && res.detail && res.detail.canNotify) {
-          titleRow.appendChild(
-            el(
-              "span",
-              "orders-item-stock-badge",
-              res.detail.reason === "coming_soon"
-                ? tr("orders.comingSoon", "Coming soon")
-                : tr("orders.soldOut", "Sold out")
-            )
-          );
-        }
-        main.appendChild(titleRow);
-        var unit = money(line.unitCents, order.currency);
-        var qtySpan = el("span", "orders-item-qty");
-        qtySpan.appendChild(el("span", "orders-item-qty-count", "× " + qty));
-        if (unit) {
-          qtySpan.appendChild(el("span", "orders-item-unit-price", " · " + unit + " each"));
-        }
-        main.appendChild(qtySpan);
-        li.appendChild(main);
-        if (res.ok && res.cartLine) {
-          var buyBtn = mkBtn(
-            "btn btn-outline btn-sm orders-buy-again-btn",
-            tr("orders.buyAgain", "Buy again"),
-            ((cl) => () => {
-              if (window.YLCart && isFn(window.YLCart.addItem)) window.YLCart.addItem(cl);
-            })(res.cartLine)
-          );
-          label(buyBtn, tr("orders.buyAgainAria", { item: itemName }, "Buy again: " + itemName));
-          li.appendChild(buyBtn);
-        } else if (res.detail && res.detail.canNotify && res.detail.productId) {
-          li.appendChild(makeNotifyBtn(res.detail, itemName));
-        }
-        list.appendChild(li);
-      }
-      card.appendChild(list);
-    } else {
-      card.appendChild(
-        el(
-          "p",
-          "muted",
-          tr("orders.noLines", "The line items for this order are on its status page.")
-        )
-      );
-    }
+    var itemsNode = fm()?.renderOrderItems?.(order, {
+      el,
+      money,
+      tr,
+      shortOrderRef,
+      cartLinesFor,
+      safeProductHref,
+      mkBtn,
+      label,
+      makeNotifyBtn
+    });
+    if (itemsNode) card.appendChild(itemsNode);
 
     var totalsCtl = isFn(win()?.YL_ORDER_TOTALS?.mountOrderTotals)
       ? win().YL_ORDER_TOTALS.mountOrderTotals(document, card, order, {
@@ -1819,58 +1766,54 @@
     lastRenderedOrdersContainer = container;
     lastRenderedOrdersData = data;
     container.textContent = "";
-    var orders = data && isArr(data.orders) ? data.orders : [];
-    var heading = el(
-      "h2",
-      "orders-list-heading",
-      orders.length
-        ? tr(
-            "orders.heading",
-            { count: orders.length },
-            orders.length === 1 ? "Your order" : "Your " + orders.length + " orders"
-          )
-        : tr("orders.none", "No orders yet")
+    var add = (n) => container.appendChild(n);
+    var orders = isArr(data?.orders) ? data.orders : [];
+    var totalAll = data?.totalAllCount ?? data?.totalCount ?? orders.length;
+    add(
+      el(
+        "h2",
+        "orders-list-heading",
+        totalAll
+          ? tr(
+              "orders.heading",
+              { count: totalAll },
+              totalAll === 1 ? "Your order" : "Your " + totalAll + " orders"
+            )
+          : tr("orders.none", "No orders yet")
+      )
     );
-    container.appendChild(heading);
-    if (data && data.loyalty) container.appendChild(renderLoyalty(data.loyalty));
-    var site = win()?.YL_CONTENT?.site || null;
-    if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
-      container.appendChild(renderReferral(data.referral));
+    if (data?.loyalty) add(renderLoyalty(data.loyalty));
+    if (data?.referral?.code && win()?.YL_CONTENT?.site?.enablePromoCodes !== false) {
+      add(renderReferral(data.referral));
     }
-    if (data && data.emailPreferences && typeof data.emailPreferences === "object") {
-      container.appendChild(mountEmailPreferences(data));
+    if (data?.emailPreferences && typeof data.emailPreferences === "object") {
+      add(mountEmailPreferences(data));
     }
-    if (data && isArr(data.restockSignups) && data.restockSignups.length) {
-      container.appendChild(mountRestockWaitlists(data));
-    }
-    if (!orders.length) {
-      container.appendChild(
+    if (data?.restockSignups?.length) add(mountRestockWaitlists(data));
+    if (!totalAll && !orders.length) {
+      return add(
         el(
           "p",
           "muted",
           tr("orders.noneText", "Nothing has been placed with this address on the site yet.")
         )
       );
-      return;
+    }
+    var f = fm();
+    if (f?.mountOrderBrowser) {
+      return f.mountOrderBrowser(container, data, {
+        el,
+        tr,
+        renderOrder,
+        fetchPage: (q) => {
+          var t = readSavedSessionToken();
+          return t ? loadOrders(t, true, q) : Promise.resolve({ status: 403, data: null });
+        }
+      });
     }
     var list = el("div", "orders-list");
-    var topClaims = data && isArr(data.claims) ? data.claims : [];
-    var topChanges = data && isArr(data.changeRequests) ? data.changeRequests : [];
-    for (var i = 0; i < orders.length; i++) {
-      var ord = orders[i] || {};
-      if (!isArr(ord.claims) && topClaims.length && ord.sessionId) {
-        ord.claims = topClaims.filter((c) => {
-          return c && c.sessionId === ord.sessionId;
-        });
-      }
-      if (!isArr(ord.changeRequests) && topChanges.length && ord.sessionId) {
-        ord.changeRequests = topChanges.filter((r) => {
-          return r && r.sessionId === ord.sessionId;
-        });
-      }
-      list.appendChild(renderOrder(ord));
-    }
-    container.appendChild(list);
+    orders.forEach((o) => list.appendChild(renderOrder(o || {})));
+    add(list);
   }
 
   /* ---------------------------------------------------------- order claims */
@@ -2612,11 +2555,18 @@
    * @param {boolean=} asSession True to send as Authorization Bearer header.
    * @return {!Promise<{status: number, data: ?Object}>} Network response promise.
    */
-  function loadOrders(token, asSession) {
-    var h = { Accept: "application/json" };
-    if (asSession) h.Authorization = "Bearer " + token;
+  function loadOrders(token, asSession, query) {
+    var h = asSession
+      ? { Accept: "application/json", Authorization: "Bearer " + token }
+      : { Accept: "application/json" };
+    var extra = fm()?.buildQueryString?.(query);
     return request(
-      asSession ? LIST_ENDPOINT : LIST_ENDPOINT + "?token=" + encodeURIComponent(token),
+      LIST_ENDPOINT +
+        (asSession
+          ? extra
+            ? "?" + extra
+            : ""
+          : "?token=" + encodeURIComponent(token) + (extra ? "&" + extra : "")),
       { method: "GET", headers: h, cache: "no-store" }
     );
   }
@@ -3047,14 +2997,20 @@
       if (res.status === 200 && res.data && isArr(res.data.orders)) {
         storeFlag("set");
         claimSessionToken = isStr(res.data.claimToken) ? res.data.claimToken : "";
-        if (isStr(res.data.sessionToken) && res.data.sessionToken) {
-          storeSession("set", res.data.sessionToken);
-        }
+        var sessTok = isStr(res.data.sessionToken) ? res.data.sessionToken : "";
+        if (sessTok) storeSession("set", sessTok);
         /* "Type the email you ordered with..." above "Your 4 orders" was
              an instruction for a step already done. */
         var lede = document.querySelector(".order-status-header .lede");
         if (lede) lede.hidden = true;
         renderOrders(listEl, res.data);
+        var subTok = sessTok || (usingSession ? token : "");
+        if (subTok && utils?.loadModule) {
+          utils
+            .loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS")
+            .then((m) => m?.mount?.(listEl, subTok))
+            .catch(() => {});
+        }
         var h = listEl.querySelector("h2");
         if (h) {
           h.setAttribute("tabindex", "-1");

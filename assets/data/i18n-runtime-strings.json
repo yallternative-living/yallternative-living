@@ -3113,7 +3113,7 @@
     {
       "key": "orders.noLines",
       "text": "The line items for this order are on its status page.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-filters.js",
       "verify": [
         "The line items for this order are on its status page."
       ],
@@ -7666,7 +7666,7 @@
     {
       "key": "orders.buyAgain",
       "text": "Buy again",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-filters.js",
       "verify": [
         "orders.buyAgain"
       ],
@@ -7675,7 +7675,7 @@
     {
       "key": "orders.buyAgainAria",
       "text": "Buy again: {item}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-filters.js",
       "verify": [
         "orders.buyAgainAria"
       ],
@@ -7770,6 +7770,42 @@
         "orders.viewProduct"
       ],
       "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "cart.maxInBag",
+      "text": "Max in bag",
+      "source": "assets/js/cart-saved.js",
+      "verify": [
+        "Max in bag"
+      ],
+      "note": "Batch 58 saved-for-later button disabled label"
+    },
+    {
+      "key": "cart.moveToBag",
+      "text": "Move to bag",
+      "source": "assets/js/cart-saved.js",
+      "verify": [
+        "Move to bag"
+      ],
+      "note": "Batch 58 saved-for-later move action"
+    },
+    {
+      "key": "cart.savedForLater",
+      "text": "Saved for later",
+      "source": "assets/js/cart-saved.js",
+      "verify": [
+        "Saved for later"
+      ],
+      "note": "Batch 58 saved-for-later toggle title"
+    },
+    {
+      "key": "orders.filterFailed",
+      "text": "We couldn't update your orders just now. Please try again.",
+      "source": "assets/js/orders-filters.js",
+      "verify": [
+        "We couldn't update your orders just now. Please try again."
+      ],
+      "note": "Batch 58 orders filter/pagination error notice"
     }
   ]
 }

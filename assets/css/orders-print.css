@@ -21,7 +21,11 @@
   .orders-buy-again-btn,
   .orders-notify-btn,
   .orders-item-stock-badge,
-  #restock-alert-modal {
+  #restock-alert-modal,
+  .orders-item-review-wrap,
+  .orders-item-review-link,
+  .orders-toolbar,
+  .orders-pagination {
     display: none !important;
   }
 

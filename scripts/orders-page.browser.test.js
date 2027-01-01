@@ -376,6 +376,9 @@ async function pageWith(browser, base, scenario) {
             };
       return respond(answer.status, answer.body);
     }
+    if (pathname === "/api/orders/subscriptions") {
+      return respond(200, { ok: true, subscriptions: [], canOpenBillingPortal: false });
+    }
     if (pathname && pathname.startsWith("/api/orders")) {
       const headers = req.headers();
       seen.list.push({
@@ -5698,9 +5701,9 @@ async function main() {
     );
     await lazyCssScenario.context.close();
 
-    /* ------------------------------------------------------------ 24 */
+    /* ------------------------------------------------------------ 25 */
     console.log(
-      "\nScenario 24: per-item Buy again, product links, Sold out + Notify me & skipped-items summary"
+      "\nScenario 25: per-item Buy again, product links, Sold out + Notify me & skipped-items summary"
     );
     const soldOutProduct = catalog.products.find(
       (p) => p.inStock === false && p.id !== "gift-card"
@@ -6068,6 +6071,246 @@ async function main() {
       })
     );
     await mobileBuyAgain.context.close();
+
+    // -----------------------------------------------------------------------
+    // Scenario 24: Per-item review links + server search, status filters, &
+    //              40-order Load more pagination (desktop + mobile 390x844)
+    // -----------------------------------------------------------------------
+    console.log("\nScenario 24: review links + search/status filters + 40-order pagination");
+    const s24BoxIds = catalog.products
+      .filter(
+        (p) => p.inStock !== false && p.id !== "yallternative-gift-card" && p.category !== "apparel"
+      )
+      .slice(0, 2)
+      .map((p) => p.id);
+    const allForty = Array.from({ length: 40 }, (_, idx) => {
+      const n = 39 - idx;
+      const status =
+        idx === 0
+          ? "delivered"
+          : idx === 1
+            ? "shipped"
+            : idx === 2
+              ? "processing"
+              : idx === 3
+                ? "refunded"
+                : ["processing", "shipped", "delivered", "cancelled", "refunded"][n % 5];
+      const delivery = idx === 1 ? "pickup" : "ship";
+      const suffix = idx === 39 ? "OLDREF99" : String(n).padStart(8, "0");
+      return {
+        sessionId: `cs_test_b58_${suffix}`,
+        placedAt: 1760000000 - idx * 86400,
+        amountTotalCents: 3600,
+        currency: "usd",
+        status,
+        delivery,
+        items:
+          idx === 0
+            ? [
+                {
+                  name: `${variantProduct.name} (${liveOption.label})`,
+                  quantity: 1,
+                  unitCents: 1800,
+                  productId: variantProduct.id,
+                  variant: liveOption.label,
+                  kind: "product",
+                  reorderable: true
+                },
+                {
+                  name: "Custom Box",
+                  quantity: 1,
+                  unitCents: 3600,
+                  productId: "custom-box",
+                  boxProductIds: [variantProduct.id, ...s24BoxIds],
+                  kind: "custom-box",
+                  reorderable: true
+                },
+                {
+                  name: "Digital Gift Card ($25.00)",
+                  quantity: 1,
+                  unitCents: 2500,
+                  productId: "gift-card",
+                  kind: "gift-card",
+                  reorderable: false
+                }
+              ]
+            : [
+                {
+                  name: idx === 39 ? "Vintage Balm Archive" : plainProduct.name,
+                  quantity: 1,
+                  unitCents: 1800,
+                  productId: plainProduct.id,
+                  variant: "",
+                  kind: "product",
+                  reorderable: true
+                }
+              ]
+      };
+    });
+    const buckets = {
+      processing: ["processing", "disputed"],
+      shipped: ["shipped", "fulfilled"],
+      delivered: ["delivered"],
+      cancelled: ["cancelled", "canceled", "refunded", "disputed_lost"]
+    };
+    const mockPaged = ({ url }) => {
+      const sp = new URL(url, base).searchParams;
+      const st = (sp.get("status") || "all").toLowerCase();
+      const q = (sp.get("q") || "").trim().toLowerCase();
+      const off = Math.max(0, Number(sp.get("offset")) || 0);
+      const lim = Math.min(25, Math.max(1, Number(sp.get("limit")) || 20));
+      let rows = allForty.slice();
+      if (st !== "all" && buckets[st]) rows = rows.filter((o) => buckets[st].includes(o.status));
+      if (q) {
+        const rq = q.replace(/^#/, "");
+        rows = rows.filter(
+          (o) =>
+            o.sessionId.toLowerCase().includes(rq) ||
+            JSON.stringify(o.items).toLowerCase().includes(q)
+        );
+      }
+      const slice = rows.slice(off, off + lim);
+      const counts = {
+        all: allForty.length,
+        processing: 0,
+        shipped: 0,
+        delivered: 0,
+        cancelled: 0
+      };
+      allForty.forEach((o) => {
+        Object.keys(buckets).forEach((k) => {
+          if (buckets[k].includes(o.status)) counts[k]++;
+        });
+      });
+      return {
+        status: 200,
+        body: {
+          orders: slice,
+          totalCount: rows.length,
+          totalAllCount: allForty.length,
+          hasMore: off + slice.length < rows.length,
+          nextOffset: off + slice.length < rows.length ? off + slice.length : null,
+          statusCounts: counts,
+          loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+          claims: [],
+          claimToken: "v1.mock-claim-session-token.sig",
+          sessionToken: "v1.mock-orders-session.sig"
+        }
+      };
+    };
+
+    const s24 = await pageWith(browser, base, { mobile: "iphone", list: mockPaged });
+    await s24.page.goto(`${base}/orders.html?token=v1.b58.sig`, { waitUntil: "domcontentloaded" });
+    await waitFor(s24.page, () => document.querySelectorAll(".orders-card").length === 20);
+    const s24Init = await s24.page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll(".orders-card"));
+      const deliveredLinks = Array.from(cards[0].querySelectorAll(".orders-item-review-link")).map(
+        (a) => a.getAttribute("href")
+      );
+      const pickupLinks = Array.from(cards[1].querySelectorAll(".orders-item-review-link")).map(
+        (a) => a.getAttribute("href")
+      );
+      const procLinks = cards[2].querySelectorAll(".orders-item-review-link").length;
+      const refLinks = cards[3].querySelectorAll(".orders-item-review-link").length;
+      return {
+        cardCount: cards.length,
+        hasLoadMore: Boolean(document.querySelector(".orders-load-more-btn")),
+        hasLoyalty: Boolean(document.querySelector(".orders-loyalty")),
+        summary: document.querySelector(".orders-result-summary")?.textContent.trim() || "",
+        deliveredLinks,
+        pickupLinks,
+        procLinks,
+        refLinks,
+        heading: document.querySelector(".orders-list-heading")?.textContent.trim() || ""
+      };
+    });
+    check(
+      "initial page shows 20 of 40 orders and Load more",
+      s24Init.cardCount === 20 &&
+        s24Init.hasLoadMore &&
+        s24Init.summary === "Showing 20 of 40 orders",
+      JSON.stringify(s24Init)
+    );
+    check(
+      "delivered order links include variant & order ref and deduplicate box items",
+      s24Init.deliveredLinks.length ===
+        s24BoxIds.filter((id) => id !== variantProduct.id).length + 1 &&
+        s24Init.deliveredLinks[0].includes("variant=") &&
+        s24Init.deliveredLinks[0].includes("order=") &&
+        s24Init.deliveredLinks[0].endsWith("#pdpReviews"),
+      JSON.stringify(s24Init.deliveredLinks)
+    );
+    check(
+      "picked-up order renders review links while processing/refunded render none",
+      s24Init.pickupLinks.length > 0 && s24Init.procLinks === 0 && s24Init.refLinks === 0,
+      JSON.stringify(s24Init)
+    );
+
+    const ov24 = await measureHorizontalOverflow(s24.page);
+    check(
+      "[mobile 390x844] orders toolbar & pills have zero horizontal overflow",
+      !ov24.hasOverflow,
+      JSON.stringify(ov24)
+    );
+    const tc24 = await inspectTouchControls(
+      s24.page,
+      ["#ordersSearchInput", ".orders-status-pill", ".orders-load-more-btn"],
+      { minHeight: 44, minWidth: 40 }
+    );
+    check(
+      "[mobile 390x844] search input, status pills, and Load more meet 44px touch targets",
+      tc24.ok,
+      JSON.stringify(tc24.results)
+    );
+
+    // Load more appends page 2 cleanly (20 -> 40) without re-requesting magic link
+    await s24.page.click(".orders-load-more-btn");
+    await waitFor(s24.page, () => document.querySelectorAll(".orders-card").length === 40);
+    const afterMore = await s24.page.evaluate(() => ({
+      count: document.querySelectorAll(".orders-card").length,
+      loadMoreHidden: document.querySelector(".orders-pagination")?.hidden === true
+    }));
+    check(
+      "Load more appends remaining 20 orders (total 40) and hides button",
+      afterMore.count === 40 && afterMore.loadMoreHidden,
+      JSON.stringify(afterMore)
+    );
+
+    // Search older-than-25 ref via Bearer session token while keeping loyalty visible
+    await s24.page.type("#ordersSearchInput", "#OLDREF99");
+    await s24.page.keyboard.press("Enter");
+    await waitFor(s24.page, () => document.querySelectorAll(".orders-card").length === 1);
+    const afterSearch = await s24.page.evaluate(() => ({
+      text: document.querySelector(".orders-card")?.textContent || "",
+      hasLoyalty: Boolean(document.querySelector(".orders-loyalty"))
+    }));
+    check(
+      "search finds order #OLDREF99 and keeps loyalty panel visible",
+      afterSearch.text.includes("Vintage Balm Archive") && afterSearch.hasLoyalty,
+      JSON.stringify(afterSearch)
+    );
+
+    // Zero-match search + Reset filters restores all orders via Bearer session
+    await s24.page.$eval("#ordersSearchInput", (el) => {
+      el.value = "zzznomatch999";
+    });
+    await s24.page.focus("#ordersSearchInput");
+    await s24.page.keyboard.press("Enter");
+    await waitFor(s24.page, () => !document.querySelector(".orders-filter-empty")?.hidden);
+    await s24.page.click(".orders-reset-filters-btn");
+    await waitFor(s24.page, () => document.querySelectorAll(".orders-card").length === 20);
+    const bearerCalls = s24.seen.list.filter((r) => r.authorization.startsWith("Bearer "));
+    check(
+      "filter/search/reset/load-more all use Bearer session token",
+      bearerCalls.length >= 3,
+      JSON.stringify(s24.seen.list)
+    );
+    check(
+      "Scenario 24 has zero uncaught page errors",
+      s24.pageErrors.length === 0,
+      s24.pageErrors.join(" | ")
+    );
+    await s24.context.close();
   } finally {
     await browser.close();
     server.close();

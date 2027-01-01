@@ -2583,10 +2583,40 @@
     return !exists;
   }
 
+  function removeWish(id, variantLabel) {
+    var cleanId = typeof id === "string" ? id.trim() : "";
+    if (!cleanId) return false;
+    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
+    var list = getWishlist();
+    var next = list.filter(function (entry) {
+      if (entry.id !== cleanId) return true;
+      if (entry.variantLabel === cleanVariant) return false;
+      if (
+        cleanVariant &&
+        entry.variantLabel === "" &&
+        isDefaultVariantOption(cleanId, cleanVariant)
+      )
+        return false;
+      if (
+        !cleanVariant &&
+        entry.variantLabel &&
+        isDefaultVariantOption(cleanId, entry.variantLabel)
+      )
+        return false;
+      return true;
+    });
+    if (next.length === list.length) return false;
+    if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
+    saveWishlist(next);
+    syncWishButtons(cleanId);
+    return true;
+  }
+
   window.YL_WISHLIST = {
     getWishlist: getWishlist,
     isWished: isWished,
-    add: addWish
+    add: addWish,
+    remove: removeWish
   };
 
   /**
@@ -3638,10 +3668,62 @@
         el.getAttribute("data-ingredients-for") || el.closest?.(".card")?.getAttribute("data-id")
       );
       if (!p?.ingredients?.length) return;
+      var label =
+        (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
+        (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
+      var isTopical =
+        p.category !== "apparel" &&
+        p.category !== "gift-cards" &&
+        p.category !== "potions" &&
+        label !== "Materials";
+      var g = window.YL_INGREDIENT_GLOSSARY;
+      var gItems = (g && g.items) || null;
+      var gLabels = (g && g.allergens) || {};
       el.insertAdjacentHTML(
         "beforeend",
         "<ul>" +
-          p.ingredients.map((i) => "<li>" + attrEsc(i) + "</li>").join("") +
+          p.ingredients
+            .map((i) => {
+              var entry =
+                gItems &&
+                gItems[
+                  String(i || "")
+                    .trim()
+                    .toLowerCase()
+                ];
+              if (!entry) return "<li>" + attrEsc(i) + "</li>";
+              var badges =
+                isTopical && Array.isArray(entry.a)
+                  ? entry.a
+                      .map(
+                        (k) =>
+                          '<span class="ing-badge ing-badge--allergen" data-allergen="' +
+                          attrEsc(k) +
+                          '">' +
+                          attrEsc(gLabels[k] || k) +
+                          "</span>"
+                      )
+                      .join("")
+                  : "";
+              var details = entry.n
+                ? '<details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: ' +
+                  attrEsc(i) +
+                  '">What it is</summary><p class="ing-glossary-note">' +
+                  attrEsc(entry.n) +
+                  "</p></details>"
+                : "";
+              if (!badges && !details) return "<li>" + attrEsc(i) + "</li>";
+              return (
+                '<li class="ing-item"><span class="ing-row"><span class="ing-name">' +
+                attrEsc(i) +
+                "</span>" +
+                badges +
+                "</span>" +
+                details +
+                "</li>"
+              );
+            })
+            .join("") +
           "</ul>" +
           (p.ingredientsNote
             ? '<p class="ingredients-note">' + attrEsc(p.ingredientsNote) + "</p>"
@@ -5870,6 +5952,8 @@
       eventInviteOrganizerHTML: eventsEngine.eventInviteOrganizerHTML,
       eventEmailCaptureHTML: eventsEngine.eventEmailCaptureHTML,
       initMarketAlertForm: eventsEngine.initMarketAlertForm,
+      extractEventState: eventsEngine.extractEventState,
+      renderEventsFilterBar: eventsEngine.renderEventsFilterBar,
       MARKET_ALERT_CONSENT: eventsEngine.MARKET_ALERT_CONSENT,
       parsePickupMarketParam: sfExport.parsePickupMarketParam,
       handlePickupMarketDeepLink: sfExport.handlePickupMarketDeepLink,
