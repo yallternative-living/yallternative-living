@@ -28,15 +28,10 @@ import {
   SUB_PAYMENT_FAILED,
   SUB_RENEWAL_NOTICE
 } from "../state/order-emails.js";
+import { SUBSCRIBE_INTERVALS } from "../checkout-internals.js";
 
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 const BASIC_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-
-const CADENCE_LABELS = {
-  "every-30-days": "Every 30 days",
-  "every-60-days": "Every 60 days",
-  "every-90-days": "Every 90 days"
-};
 
 function cleanKeyPart(value, maxLen = 120) {
   return String(value || "")
@@ -116,7 +111,9 @@ function extractInvoiceDetails(inv, subRow) {
 
   const intervalKey =
     String(md.yl_interval_key || "").trim() || String((subRow && subRow.intervalKey) || "").trim();
-  const cadenceLabel = CADENCE_LABELS[intervalKey] || "";
+  const cadenceLabel =
+    (Object.hasOwn(SUBSCRIBE_INTERVALS, intervalKey) && SUBSCRIBE_INTERVALS[intervalKey].label) ||
+    "";
 
   const renewalSec =
     Number(inv && inv.next_payment_attempt) ||

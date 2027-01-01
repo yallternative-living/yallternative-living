@@ -7339,6 +7339,7 @@ function checkDeveloperGuidesFontShippingCmsParity(root, { ok, fail }) {
   const stylesPath = "assets/css/styles.css";
   const swPath = "sw.js";
   const checkoutPath = "workers/checkout.js";
+  const checkoutInternalsPath = "workers/checkout-internals.js";
   const adminConfigPath = "admin/config.yml";
   const devDocPath = "docs/DEVELOPMENT.md";
   const fontsDocPath = "docs/SELF-HOSTING-FONTS.md";
@@ -7367,6 +7368,7 @@ function checkDeveloperGuidesFontShippingCmsParity(root, { ok, fail }) {
   const stylesSrc = readRel(root, stylesPath, { fail });
   const swSrc = readRel(root, swPath, { fail });
   const checkoutSrc = readRel(root, checkoutPath, { fail });
+  const checkoutInternalsSrc = readRel(root, checkoutInternalsPath, { fail });
   const adminConfigSrc = readRel(root, adminConfigPath, { fail });
   const devDoc = readRel(root, devDocPath, { fail });
   const fontsDoc = readRel(root, fontsDocPath, { fail });
@@ -7375,6 +7377,7 @@ function checkDeveloperGuidesFontShippingCmsParity(root, { ok, fail }) {
     stylesSrc === null ||
     swSrc === null ||
     checkoutSrc === null ||
+    checkoutInternalsSrc === null ||
     adminConfigSrc === null ||
     devDoc === null ||
     fontsDoc === null ||
@@ -7450,19 +7453,31 @@ function checkDeveloperGuidesFontShippingCmsParity(root, { ok, fail }) {
     return;
   }
 
-  // 3) Non-vacuous extraction of inline flat shipping rate assigned to shippingCents in workers/checkout.js
+  // 3) Non-vacuous extraction of flat shipping rate assigned to shippingCents in workers/checkout.js
   const checkoutCode = stripJsComments(checkoutSrc);
-  const shippingMatch = /\bconst\s+shippingCents\s*=\s*[^;]*\?\s*(\d+)\s*:\s*0\s*;/.exec(
-    checkoutCode
-  );
-  if (!shippingMatch || Number(shippingMatch[1]) <= 0) {
+  const checkoutInternalsCode = stripJsComments(checkoutInternalsSrc);
+  const shippingMatch =
+    /\bconst\s+shippingCents\s*=\s*[^;]*\?\s*(\d+|FLAT_SHIPPING_CENTS)\s*:\s*0\s*;/.exec(
+      checkoutCode
+    );
+  let flatShippingCents = "";
+  if (shippingMatch) {
+    if (shippingMatch[1] === "FLAT_SHIPPING_CENTS") {
+      const constMatch = /\bexport\s+const\s+FLAT_SHIPPING_CENTS\s*=\s*(\d+)\s*;/.exec(
+        checkoutInternalsCode
+      );
+      if (constMatch) flatShippingCents = constMatch[1];
+    } else {
+      flatShippingCents = shippingMatch[1];
+    }
+  }
+  if (!flatShippingCents || Number(flatShippingCents) <= 0) {
     fail(
       `Developer guides font, shipping, and CMS parity (${checkoutPath} -> ${devDocPath})`,
-      `could not extract inline shippingCents flat-rate literal in ${checkoutPath}`
+      `could not extract shippingCents flat-rate amount in ${checkoutPath} / ${checkoutInternalsPath}`
     );
     return;
   }
-  const flatShippingCents = shippingMatch[1];
   const hasFlatShippingRateCentsConst = /\bflatShippingRateCents\b/.test(checkoutCode);
 
   // 4) Non-vacuous extraction of events collection label from admin/config.yml

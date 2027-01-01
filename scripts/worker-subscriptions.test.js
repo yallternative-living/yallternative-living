@@ -619,9 +619,9 @@ async function run() {
 
       // D1 availableCounts override blocks checkout with 409 even when catalog says stock: 5
       await env.STATE_DB.prepare(
-        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
       )
-        .bind("sleep-salve", 0, 0, 0, Date.now())
+        .bind("sleep-salve::2-oz", 0, 0, 0, Date.now())
         .run();
       await assert.rejects(
         () =>
@@ -3753,6 +3753,339 @@ async function run() {
       assert.ok(
         deletedCoupons.includes("coup_ephem_2"),
         "checkout.session.expired deletes ephemeral coupon"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart volume pricing bills 1500c for two one-time 2 oz frankincense-salve tins and rejects unpurchasable items", async () => {
+    resetSchemaMemo();
+    const { FLAT_SHIPPING_CENTS } = await import("../workers/checkout-internals.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 230 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      volumePricing: [
+        {
+          id: "salves-2oz",
+          name: "2 oz Salve Multi-Buy",
+          category: "salves",
+          qualifyingVariant: "2 oz",
+          minQuantity: 2,
+          unitPrice: 15,
+          label: "2+ for $15 each",
+          enabled: true
+        }
+      ],
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Frankincense & Myrrh Salve",
+          category: "salves",
+          price: 20,
+          stock: 10,
+          variants: {
+            label: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "4 oz", priceDelta: 12 }
+            ]
+          }
+        },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 5 },
+        { id: "unpriced-item", name: "Unpriced Item", category: "merch", price: null, stock: 5 },
+        { id: "penny-item", name: "Penny Item", category: "merch", price: 0.25, stock: 5 }
+      ],
+      bundles: []
+    };
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            id: `cs_vol_${capturedParams.length}`,
+            url: `https://checkout.stripe.com/c/pay/cs_vol_${capturedParams.length}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "frankincense-salve", variant: "2 oz", qty: 2 },
+              { id: "epsom-soak", qty: 1, subscribe: true }
+            ],
+            subscribeInterval: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      const params = capturedParams[0];
+      assert.strictEqual(
+        params.get("line_items[0][price_data][unit_amount]"),
+        "1500",
+        "two one-time 2 oz salves in a mixed subscription cart must bill 1500 cents each"
+      );
+      assert.strictEqual(params.get("line_items[0][quantity]"), "2");
+      assert.strictEqual(params.get("line_items[0][price_data][recurring][interval]"), null);
+      assert.strictEqual(
+        params.get("line_items[1][price_data][unit_amount]"),
+        "2700",
+        "subscribed soak keeps 10% Subscribe & Save discount"
+      );
+      assert.strictEqual(params.get("line_items[1][price_data][recurring][interval]"), "month");
+      // Subtotal is $30 + $27 = $57 < $75 free shipping threshold => FLAT_SHIPPING_CENTS
+      assert.strictEqual(
+        params.get("line_items[2][price_data][unit_amount]"),
+        String(FLAT_SHIPPING_CENTS)
+      );
+
+      // Unpurchasable non-subscribed product (resolveUnitAmountCents === null or < STRIPE_MIN_CHARGE_CENTS) -> 400
+      for (const badId of ["unpriced-item", "penny-item"]) {
+        await assert.rejects(
+          () =>
+            handleSubscribeCheckout(
+              new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+                body: JSON.stringify({
+                  items: [
+                    { id: badId, qty: 1 },
+                    { id: "epsom-soak", qty: 1, subscribe: true }
+                  ],
+                  subscribeInterval: "every-30-days"
+                })
+              }),
+              env,
+              "https://yallternativeliving.com",
+              null
+            ),
+          (err) => err.status === 400 && err.details?.errorCode === "product_not_purchasable"
+        );
+      }
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("legacy single-item payload routes through unified checkout with D1 holds, expires_at, FLAT_SHIPPING_CENTS, and reclaimToken", async () => {
+    resetSchemaMemo();
+    const { FLAT_SHIPPING_CENTS } = await import("../workers/checkout-internals.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 240 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 }
+      ],
+      bundles: []
+    };
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            id: "cs_legacy_unified_1",
+            url: "https://checkout.stripe.com/c/pay/cs_legacy_unified_1"
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          STRIPE_WEBHOOK_SECRET: "whsec_test_legacy_reclaim",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("sleep-salve", 5, 0, 5, Date.now())
+        .run();
+
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            productId: "sleep-salve",
+            qty: 1,
+            intervalKey: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      const data = await res.json();
+      assert.strictEqual(data.sessionId, "cs_legacy_unified_1");
+      assert.ok(
+        typeof data.reclaimToken === "string" && data.reclaimToken.length > 0,
+        "legacy single-item payload must return reclaimToken"
+      );
+
+      const params = capturedParams[0];
+      assert.strictEqual(params.get("line_items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(
+        params.get("line_items[1][price_data][unit_amount]"),
+        String(FLAT_SHIPPING_CENTS),
+        "legacy single-item payload below free-shipping threshold must include FLAT_SHIPPING_CENTS"
+      );
+      assert.ok(
+        Number(params.get("expires_at")) > Math.floor(Date.now() / 1000),
+        "legacy single-item payload must set expires_at"
+      );
+
+      const invRow = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(invRow.reserved, 1, "legacy single-item payload must reserve D1 hold");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("subscription auth rejects malformed Authorization headers with internal whitespace and email cadence labels read SUBSCRIBE_INTERVALS", async () => {
+    resetSchemaMemo();
+    const fs = require("fs");
+    const path = require("path");
+    const secret = "test-magic-link-secret-0123456789";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    const email = "strictauth@example.com";
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, await hashEmail(email)),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    // Valid token with trailing whitespace token segment must be rejected (401)
+    const malformedRes = await handleOrdersSubscriptionsGet(
+      new Request("https://yallternativeliving.com/api/orders/subscriptions", {
+        headers: { Authorization: `Bearer ${tok} extra` }
+      }),
+      env,
+      "https://yallternativeliving.com"
+    );
+    assert.strictEqual(malformedRes.status, 401);
+
+    const portalMalformedRes = await handleOrdersBillingPortal(
+      new Request("https://yallternativeliving.com/api/orders/billing-portal", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${tok}\textra` }
+      }),
+      env,
+      "https://yallternativeliving.com"
+    );
+    assert.strictEqual(portalMalformedRes.status, 401);
+
+    // subscription-emails.js must resolve cadence labels from SUBSCRIBE_INTERVALS without local CADENCE_LABELS
+    const subEmailsSrc = fs.readFileSync(
+      path.join(__dirname, "..", "workers", "routes", "subscription-emails.js"),
+      "utf8"
+    );
+    assert.ok(
+      !subEmailsSrc.includes("CADENCE_LABELS"),
+      "subscription-emails.js must not define a local CADENCE_LABELS map"
+    );
+    assert.ok(
+      subEmailsSrc.includes("SUBSCRIBE_INTERVALS"),
+      "subscription-emails.js must read cadence labels from SUBSCRIBE_INTERVALS"
+    );
+
+    const { SUBSCRIBE_INTERVALS } = await import("../workers/checkout-internals.js");
+    const { sendSubscriptionRenewalNotice } =
+      await import("../workers/routes/subscription-emails.js");
+    const sentBodies = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        sentBodies.push(JSON.parse(String(init.body || "{}")));
+        return new Response(JSON.stringify({ id: "re_cadence_1" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const emailEnv = await makeWorkerEnv(
+        {},
+        {
+          RESEND_API_KEY: "re_test_123",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      await sendSubscriptionRenewalNotice(
+        {
+          id: "in_cadence_check_1",
+          subscription: "sub_cadence_check_1",
+          customer_email: "cadence@example.com",
+          amount_due: 1800,
+          next_payment_attempt: 1900000000,
+          subscription_details: {
+            metadata: {
+              yl_product_name: "Sleep Salve",
+              yl_interval_key: "every-60-days",
+              yl_quantity: "1"
+            }
+          }
+        },
+        "sub_cadence_check_1",
+        emailEnv
+      );
+      assert.strictEqual(sentBodies.length, 1);
+      assert.ok(
+        sentBodies[0].html.includes(SUBSCRIBE_INTERVALS["every-60-days"].label),
+        "renewal notice must include canonical SUBSCRIBE_INTERVALS label"
       );
     } finally {
       global.fetch = prev;

@@ -4229,6 +4229,7 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
     "assets/css/styles.css",
     "sw.js",
     "workers/checkout.js",
+    "workers/checkout-internals.js",
     "admin/config.yml",
     "docs/DEVELOPMENT.md",
     "docs/SELF-HOSTING-FONTS.md",
@@ -4304,7 +4305,7 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
       file: "docs/DEVELOPMENT.md",
       mutate: (s) =>
         s.replace(
-          "(inline `1000` cents assigned to `shippingCents`\n  in `workers/checkout.js`)",
+          "(`FLAT_SHIPPING_CENTS = 1000` assigned to `shippingCents`\n  in `workers/checkout.js`, exported from `workers/checkout-internals.js`)",
           "(`flatShippingRateCents = 1000` in\n  `workers/checkout.js`)"
         ),
       expectedTokens: ["workers/checkout.js", "flatShippingRateCents", "docs/DEVELOPMENT.md"]
@@ -4410,11 +4411,11 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
       expectedToken: "sw.js"
     },
     {
-      name: "missing inline shippingCents literal in workers/checkout.js",
+      name: "missing shippingCents flat-rate expression in workers/checkout.js",
       file: "workers/checkout.js",
       mutate: (s) =>
         s.replace(
-          /const shippingCents =\s+hasPhysicalItems && !isPickup && !qualifiesForFreeShipping \? 1000 : 0;/,
+          /const shippingCents =\s+hasPhysicalItems && !isPickup && !qualifiesForFreeShipping \? FLAT_SHIPPING_CENTS : 0;/,
           "const shippingCents = computeShipping();"
         ),
       expectedToken: "workers/checkout.js"

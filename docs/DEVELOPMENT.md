@@ -525,8 +525,8 @@ as a trust signal (reviews and sale count) but is no longer the only way to buy.
   redeemable code once payment actually completes, using
   **[Resend](https://resend.com)** to actually send that email (a separate
   free account/API key from Stripe, see Part B below). See section 18.
-- Shipping: a flat $10 charge (inline `1000` cents assigned to `shippingCents`
-  in `workers/checkout.js`) applies below the free-shipping threshold, and shipping
+- Shipping: a flat $10 charge (`FLAT_SHIPPING_CENTS = 1000` assigned to `shippingCents`
+  in `workers/checkout.js`, exported from `workers/checkout-internals.js`) applies below the free-shipping threshold, and shipping
   is free at or above it. The threshold is **not** hardcoded in the Worker:
   `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout-internals.js` reads
   `shop.freeShippingThreshold` dynamically from `assets/data/products.json`

@@ -379,6 +379,7 @@ import {
 import {
   CHECKOUT_RATE_LIMIT,
   CUSTOM_BOX_ID,
+  FLAT_SHIPPING_CENTS,
   GIFT_CARD_ID,
   SESSION_EXPIRES_SECONDS,
   STRIPE_MIN_CHARGE_CENTS,
@@ -1244,7 +1245,8 @@ function computeCheckoutPricing(
   const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
   const qualifiesForFreeShipping =
     freeShippingThresholdCents > 0 && physicalSubtotalCents >= freeShippingThresholdCents;
-  const shippingCents = hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? 1000 : 0;
+  const shippingCents =
+    hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? FLAT_SHIPPING_CENTS : 0;
 
   applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems, availability);
 

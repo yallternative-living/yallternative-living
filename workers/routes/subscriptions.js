@@ -3,7 +3,7 @@
  * and Stripe Billing Portal session routes.
  */
 
-import { ClientError, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
+import { ClientError, bearerToken, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import {
@@ -14,7 +14,6 @@ import {
   updateSubscriptionStatus
 } from "../state/subscriptions.js";
 import { hashEmail } from "../state/retention.js";
-import { availableCounts } from "../state/inventory.js";
 import { availabilityForCheckout, holdsFromAllocation } from "./inventory.js";
 import { deleteCoupon, stripeGet, stripePost } from "./stripe.js";
 import { resolveOrdersSessionEmail } from "./orders-session.js";
@@ -22,6 +21,7 @@ import { retentionConfig } from "./retention-emails.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import {
   CUSTOM_BOX_ID,
+  FLAT_SHIPPING_CENTS,
   GIFT_CARD_ID,
   SESSION_EXPIRES_SECONDS,
   STRIPE_MIN_CHARGE_CENTS,
@@ -34,13 +34,16 @@ import {
   computeSubscriptionUnitCents,
   findEntry,
   findVariantOption,
+  getVolumePricingRules,
   isSubscribableProduct,
+  itemMatchesVolumeRule,
   loadCatalog,
   productMapOf,
   resolveBundlePriceDollars,
   resolveBundleVariantChoices,
   resolveCustomBoxCents,
   resolveFreeShippingThresholdCents,
+  resolveUnitAmountCents,
   unavailableDetails
 } from "../checkout-internals.js";
 import {
@@ -62,16 +65,9 @@ import {
 
 export const SUBSCRIBE_CHECKOUT_RATE_LIMIT = { limit: 10, period: 60 };
 const MAX_SUB_QTY = 10;
-const FLAT_SHIPPING_CENTS = 1000;
-
-function readBearerToken(request) {
-  const h = String(request.headers.get("Authorization") || "").trim();
-  const m = /^Bearer\s+(.+)$/i.exec(h);
-  return m ? m[1].trim() : "";
-}
 
 async function requireOrdersSessionEmail(request, env) {
-  const token = readBearerToken(request);
+  const token = bearerToken(request);
   const cfg = retentionConfig(env);
   if (!token || !cfg || !cfg.signingSecret) return null;
   return resolveOrdersSessionEmail(env, cfg, token);
@@ -162,6 +158,7 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
     const productMap = productMapOf(catalog);
     const bundleMap = bundleMapOf(catalog);
     const allocationItems = [];
+    const validatedItems = [];
     const stripeLines = [];
     const subItems = [];
     const metaItems = [];
@@ -191,22 +188,7 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
           boxProductIds: boxIds,
           bundleVariants: raw.bundleVariants
         });
-        stripeLines.push({
-          name: `Build-Your-Own Box (${boxIds.length} items)`,
-          unitCents: boxCents,
-          qty,
-          productId: CUSTOM_BOX_ID,
-          kind: "custom-box"
-        });
-        metaItems.push({
-          id: CUSTOM_BOX_ID,
-          n: "Build-Your-Own Box",
-          q: qty,
-          a: boxCents,
-          v: "",
-          k: "custom-box"
-        });
-        physicalSubtotalCents += boxCents * qty;
+        validatedItems.push({ kind: "custom-box", qty, boxIds, boxCents });
         continue;
       }
 
@@ -258,9 +240,7 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
           ? Object.fromEntries(bundleChoices.map((c) => [c.productId, c.label]))
           : raw.bundleVariants;
         allocationItems.push({ id, qty, bundleVariants: canonicalBundleVariants });
-        stripeLines.push({ name: bName, unitCents, qty, productId: id, kind: "bundle" });
-        metaItems.push({ id, n: bName.slice(0, 80), q: qty, a: unitCents, v: "", k: "bundle" });
-        physicalSubtotalCents += unitCents * qty;
+        validatedItems.push({ kind: "bundle", id, name: bName, unitCents, qty });
         continue;
       }
 
@@ -294,12 +274,96 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
         qty,
         ...(chosenLabel ? { variant: chosenLabel } : {})
       });
+      validatedItems.push({ kind: "product", product, opt, chosenLabel, qty, isSub });
+    }
 
-      const basePrice = Number(product.price) || 0;
-      const delta = opt && typeof opt.priceDelta === "number" ? opt.priceDelta : 0;
-      const unitCents = isSub
-        ? computeSubscriptionUnitCents(basePrice, delta, SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT)
-        : Math.max(50, Math.round(Math.max(0, basePrice + delta) * 100));
+    const allocation = allocateStock(allocationItems, catalog, liveCounts);
+    for (let i = 0; i < allocationItems.length; i++) {
+      if (allocation[i].qty < allocationItems[i].qty) {
+        throw new ClientError(
+          "Not enough small-batch stock left to start that subscription.",
+          409,
+          {
+            errorCode: "sold_out"
+          }
+        );
+      }
+    }
+    const holds = holdsFromAllocation(allocationItems, allocation, CUSTOM_BOX_ID);
+
+    const volumeRules = getVolumePricingRules(catalog);
+    const ruleCounts = new Map();
+    for (const rule of volumeRules) {
+      const count = allocationItems.reduce((sum, item, idx) => {
+        if (itemMatchesVolumeRule(item, rule, catalog)) {
+          return sum + allocation[idx].qty;
+        }
+        return sum;
+      }, 0);
+      ruleCounts.set(rule.id || rule.name || rule.category, count);
+    }
+
+    for (const item of validatedItems) {
+      if (item.kind === "custom-box") {
+        stripeLines.push({
+          name: `Build-Your-Own Box (${item.boxIds.length} items)`,
+          unitCents: item.boxCents,
+          qty: item.qty,
+          productId: CUSTOM_BOX_ID,
+          kind: "custom-box"
+        });
+        metaItems.push({
+          id: CUSTOM_BOX_ID,
+          n: "Build-Your-Own Box",
+          q: item.qty,
+          a: item.boxCents,
+          v: "",
+          k: "custom-box"
+        });
+        physicalSubtotalCents += item.boxCents * item.qty;
+        continue;
+      }
+
+      if (item.kind === "bundle") {
+        stripeLines.push({
+          name: item.name,
+          unitCents: item.unitCents,
+          qty: item.qty,
+          productId: item.id,
+          kind: "bundle"
+        });
+        metaItems.push({
+          id: item.id,
+          n: item.name.slice(0, 80),
+          q: item.qty,
+          a: item.unitCents,
+          v: "",
+          k: "bundle"
+        });
+        physicalSubtotalCents += item.unitCents * item.qty;
+        continue;
+      }
+
+      const { product, opt, chosenLabel, qty, isSub } = item;
+      let unitCents;
+      if (isSub) {
+        const basePrice = Number(product.price) || 0;
+        const delta = opt && typeof opt.priceDelta === "number" ? opt.priceDelta : 0;
+        unitCents = computeSubscriptionUnitCents(
+          basePrice,
+          delta,
+          SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
+        );
+      } else {
+        unitCents = resolveUnitAmountCents(catalog, product, chosenLabel, false, ruleCounts);
+        if (unitCents === null || unitCents < STRIPE_MIN_CHARGE_CENTS) {
+          throw new ClientError(`Product not purchasable: ${product.id}`, 400, {
+            errorCode: "product_not_purchasable",
+            errorParams: { item: String(product.name || product.id) }
+          });
+        }
+      }
+
       const displayName = `${product.name || product.id}${chosenLabel ? ` (${chosenLabel})` : ""}${
         isSub ? ` — ${spec.label}` : ""
       }`;
@@ -332,20 +396,6 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
       }
       physicalSubtotalCents += unitCents * qty;
     }
-
-    const allocation = allocateStock(allocationItems, catalog, liveCounts);
-    for (let i = 0; i < allocationItems.length; i++) {
-      if (allocation[i].qty < allocationItems[i].qty) {
-        throw new ClientError(
-          "Not enough small-batch stock left to start that subscription.",
-          409,
-          {
-            errorCode: "sold_out"
-          }
-        );
-      }
-    }
-    const holds = holdsFromAllocation(allocationItems, allocation, CUSTOM_BOX_ID);
 
     const metadata = {};
     const hasPhysicalItems = physicalSubtotalCents > 0;
@@ -606,92 +656,19 @@ export async function handleSubscribeCheckout(request, env, origin, ctx) {
   }
   const productId = String((body && body.productId) || "").trim();
   const variantLabel = String((body && body.variantLabel) || "").trim();
-  const intervalKey = String((body && body.intervalKey) || "every-30-days").trim();
   const qty = Math.max(1, Math.min(MAX_SUB_QTY, parseInt(body && body.qty, 10) || 1));
-
-  const spec = SUBSCRIBE_INTERVALS[intervalKey];
-  if (!spec) throw new ClientError("Invalid delivery cadence.", 400);
-
-  const catalog = await loadCatalog(env, ctx);
-  const product = ((catalog && catalog.products) || []).find((p) => p && p.id === productId);
-  if (!product || !isSubscribableProduct(product)) {
-    throw new ClientError("This item is not eligible for Subscribe & Save.", 400);
-  }
-
-  let opt = null;
-  if (
-    Array.isArray(product.variants && product.variants.options) &&
-    product.variants.options.length
-  ) {
-    opt = variantLabel ? findVariantOption(product, variantLabel) : product.variants.options[0];
-    if (!opt || opt.soldOut || opt.inStock === false || opt.stock === 0) {
-      throw new ClientError("Selected option is out of stock.", 409, { errorCode: "sold_out" });
-    }
-  }
-
-  let liveStock = typeof product.stock === "number" ? product.stock : null;
-  if (env.STATE_DB) {
-    await ensureSchema(env.STATE_DB);
-    const counts = await availableCounts(env.STATE_DB, [productId]).catch(() => null);
-    if (counts && typeof counts.get === "function" && typeof counts.get(productId) === "number") {
-      liveStock = counts.get(productId);
-    }
-  }
-  if (typeof opt?.stock === "number") {
-    liveStock = liveStock === null ? opt.stock : Math.min(liveStock, opt.stock);
-  }
-  if (liveStock !== null && (liveStock <= 0 || qty > liveStock)) {
-    throw new ClientError("Not enough small-batch stock left to start that subscription.", 409, {
-      errorCode: "sold_out"
-    });
-  }
-
-  const basePrice = Number(product.price) || 0;
-  const delta = opt && typeof opt.priceDelta === "number" ? opt.priceDelta : 0;
-  const chosenLabel = opt ? String(opt.label || "") : "";
-  const unitCents = computeSubscriptionUnitCents(
-    basePrice,
-    delta,
-    SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
-  );
-  const siteOrigin = resolveSiteOrigin(env);
-  const params = new URLSearchParams();
-  params.append("mode", "subscription");
-  params.append("line_items[0][price_data][currency]", "usd");
-  params.append(
-    "line_items[0][price_data][product_data][name]",
-    `${product.name || productId}${chosenLabel ? ` (${chosenLabel})` : ""} — ${spec.label}`
-  );
-  params.append("line_items[0][price_data][unit_amount]", String(unitCents));
-  params.append("line_items[0][price_data][recurring][interval]", spec.interval);
-  params.append("line_items[0][price_data][recurring][interval_count]", String(spec.intervalCount));
-  params.append("line_items[0][quantity]", String(qty));
-  params.append("shipping_address_collection[allowed_countries][0]", "US");
-  const subMeta = {
-    yl_product_id: productId,
-    yl_product_name: String(product.name || productId),
-    yl_variant_label: chosenLabel,
-    yl_interval_key: intervalKey,
-    yl_quantity: String(qty),
-    yl_unit_amount_cents: String(unitCents),
-    yl_discount_percent: String(SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT)
+  const normalizedBody = {
+    ...(body && typeof body === "object" ? body : {}),
+    items: [
+      {
+        id: productId,
+        qty,
+        ...(variantLabel ? { variant: variantLabel } : {}),
+        subscribe: true
+      }
+    ]
   };
-  for (const [k, v] of Object.entries(subMeta)) {
-    params.append(`metadata[${k}]`, v);
-    params.append(`subscription_data[metadata][${k}]`, v);
-  }
-  params.append(
-    "success_url",
-    `${siteOrigin}/thank-you.html?session_id={CHECKOUT_SESSION_ID}&subscription=1`
-  );
-  params.append("cancel_url", `${siteOrigin}/products/${encodeURIComponent(productId)}.html`);
-  if (body && body.locale === "es") params.append("locale", "es-419");
-
-  const session = await stripePost(env, "/checkout/sessions", params);
-  if (!session || !session.url) {
-    return json({ error: "Could not start subscription checkout." }, 502, origin, env);
-  }
-  return json({ ok: true, url: session.url }, 200, origin, env);
+  return handleMixedCartSubscribeCheckout(normalizedBody, env, origin, ctx);
 }
 
 export async function handleOrdersSubscriptionsGet(request, env, origin) {

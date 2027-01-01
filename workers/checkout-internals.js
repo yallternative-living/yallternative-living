@@ -1051,6 +1051,7 @@ export function allocateStock(items, catalog, availability) {
 // card that covers everything); anything between is refused at session
 // creation.
 export const STRIPE_MIN_CHARGE_CENTS = 50;
+export const FLAT_SHIPPING_CENTS = 1000;
 
 const QUALIFYING_2OZ_SALVE_PRICE_CENTS = 1500;
 
