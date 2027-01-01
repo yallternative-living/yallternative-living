@@ -1958,6 +1958,26 @@ section {
       border-radius: 50%;
     }
   }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:not([data-gallery-pinned]):hover {
+      & .card-gallery-slide[data-idx="1"] {
+        opacity: 1;
+        visibility: visible;
+        z-index: 1;
+      }
+
+      & .card-gallery-dot.active::after {
+        background: rgba(255, 255, 255, 0.8);
+        transform: none;
+      }
+
+      & .card-gallery-dot[data-idx="1"]::after {
+        background: #fff;
+        transform: scale(1.25);
+      }
+    }
+  }
 }
 
 .card-body {
