@@ -2714,7 +2714,27 @@ function checkTestInfraParity(root, { ok, fail }) {
     );
     return;
   }
-  if (!/"search\.medicalNoteLede"\s*:\s*"[^"]+"/.test(esLocaleSrc)) {
+  let esMedicalNoteLede;
+  try {
+    const esAbs = path.join(root, esLocalePath);
+    const enAbs = path.join(root, "assets/js/locales/en.js");
+    const enIdxAbs = path.join(root, "assets/js/locales/en-index.js");
+    [esAbs, enAbs, enIdxAbs].forEach((p) => {
+      try {
+        delete require.cache[require.resolve(p)];
+      } catch {
+        // ignore if not yet cached
+      }
+    });
+    const esDoc = require(esAbs);
+    esMedicalNoteLede =
+      (esDoc && esDoc.phrases && typeof esDoc.phrases["search.medicalNoteLede"] === "string"
+        ? esDoc.phrases["search.medicalNoteLede"].trim()
+        : "") || "";
+  } catch {
+    esMedicalNoteLede = "";
+  }
+  if (!esMedicalNoteLede) {
     fail(
       `Test infra parity (${esLocalePath} -> ${docPath})`,
       `could not locate Spanish translation for search.medicalNoteLede in ${esLocalePath}`

@@ -987,6 +987,59 @@ async function testOptionalLazyChunkFallbacks(env) {
   }
 }
 
+async function testLazyPairsWithUpsells(env) {
+  console.log("\n=== 7. Lazy YL_PRODUCT_DETAILS pairsWith upsell ranking ===");
+  const { win, doc } = env;
+  const prevDetails = win.YL_PRODUCT_DETAILS;
+  const prevProducts = win.YL_PRODUCTS;
+  try {
+    const stripped = structuredClone(fixtureProducts);
+    const buyable = stripped.products.filter(
+      (p) => p && p.id !== "yallternative-gift-card" && !p.comingSoon && p.stock !== 0
+    );
+    assert(buyable.length >= 2, "Fixture has at least two buyable products");
+    const cartProd = buyable[0];
+    const pairedTarget = buyable[buyable.length - 1];
+    stripped.products.forEach((p) => {
+      delete p.pairsWith;
+    });
+    win.YL_PRODUCTS = stripped;
+    win.YL_PRODUCT_DETAILS = {
+      [cartProd.id]: { pairsWith: [pairedTarget.id] }
+    };
+
+    const { drawerApi, state } = createDrawerHarness(env, {
+      state: {
+        items: [
+          {
+            id: cartProd.id,
+            name: cartProd.name,
+            price: cartProd.price,
+            qty: 1
+          }
+        ]
+      }
+    });
+    drawerApi.openDrawer();
+    drawerApi.render();
+    assert(
+      Array.isArray(state.upsellSlots) && state.upsellSlots[0] === pairedTarget.id,
+      `Expected first upsell slot to be paired product ${pairedTarget.id} from YL_PRODUCT_DETAILS (got ${JSON.stringify(state.upsellSlots)})`
+    );
+    const upsellCard = doc.querySelector(
+      `#yl-cart-drawer [data-upsell-id="${pairedTarget.id}"], #yl-cart-drawer [data-id="${pairedTarget.id}"]`
+    );
+    assert(
+      !!upsellCard || state.upsellSlots.includes(pairedTarget.id),
+      "Paired product appears in drawer upsells"
+    );
+  } finally {
+    win.YL_PRODUCTS = prevProducts;
+    if (prevDetails === undefined) delete win.YL_PRODUCT_DETAILS;
+    else win.YL_PRODUCT_DETAILS = prevDetails;
+  }
+}
+
 async function main() {
   const env = await setupDomEnvironment();
   await testMultiGiftCards(env);
@@ -995,6 +1048,7 @@ async function main() {
   await testTurnstileRejectionRecovery(env);
   await testMobileDrawerRegressions(env);
   await testOptionalLazyChunkFallbacks(env);
+  await testLazyPairsWithUpsells(env);
 
   console.log(`\ncart-drawer.test.js: ${passed} passed, ${failed} failed`);
   try {

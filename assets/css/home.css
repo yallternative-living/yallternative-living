@@ -1,0 +1,113 @@
+/* Homepage-only hero grid, hero art, and value strip layout styles (index.html). */
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: 1.12fr 0.88fr;
+  gap: 56px;
+  align-items: center;
+
+  @container (max-width: 1050px) {
+    grid-template-columns: 1.1fr 0.9fr;
+    gap: 40px;
+  }
+
+  @container (max-width: 900px) {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+
+.hero-art {
+  position: relative;
+  justify-self: end;
+  width: 100%;
+
+  @container (max-width: 900px) {
+    margin: 0 0 16px;
+    justify-self: start;
+    max-width: none;
+  }
+
+  & picture {
+    display: block;
+    width: 100%;
+
+    @container (max-width: 900px) {
+      max-width: none;
+      width: 100%;
+    }
+  }
+  & img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+    border-radius: 10px;
+    box-shadow: 0 24px 52px -14px rgba(0, 0, 0, 0.6);
+
+    @container (max-width: 900px) {
+      width: 100%;
+      height: auto;
+    }
+  }
+}
+
+/* =============== VALUE STRIP =============== */
+.value-strip {
+  border-bottom: 1px solid var(--hide);
+  background: var(--ink-2);
+  container-type: inline-size;
+
+  & .container {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 32px;
+    padding: 36px 32px;
+
+    @container (max-width:820px) {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    @container (max-width:520px) {
+      grid-template-columns: 1fr;
+      gap: 22px;
+    }
+  }
+}
+
+.value-item {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+
+  & .glyph {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--whiskey);
+    margin-top: 2px;
+    flex-shrink: 0;
+
+    & svg {
+      width: 22px;
+      height: 22px;
+    }
+  }
+
+  /* h2, not h4 -- these sit directly under the page's single h1 with no
+     intervening section heading on index.html, so h4 skipped two levels
+     (a real heading-hierarchy issue for screen-reader users navigating by
+     heading). Kept visually identical; this rule just now targets h2. */
+  & h2 {
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 0.92rem;
+    margin: 0 0 4px;
+    letter-spacing: 0.02em;
+  }
+  & p {
+    font-size: 0.85rem;
+    line-height: 1.55;
+    margin: 0;
+  }
+}

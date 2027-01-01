@@ -1091,6 +1091,38 @@ test("Sort select orders products by price-asc, price-desc, name-asc, and rating
   }
 });
 
+test("Shop search matches products via lazy YL_SEARCH_INDEX keywords when p.keywords is omitted", () => {
+  const env = createShopEnv();
+  try {
+    const target = env.catalog.products.find(
+      (p) => p && !p.comingSoon && Array.isArray(p.keywords) && p.keywords.length > 0
+    );
+    assert.ok(target, "Fixture must have a product with keywords");
+    const uniqueKw = "xylophonebotanicaltoken";
+    env.catalog.products.forEach((p) => {
+      delete p.keywords;
+      delete p.autoKeywords;
+    });
+    env.win.YL_SEARCH_INDEX = {
+      products: [{ id: target.id, keywords: [uniqueKw], autoKeywords: [] }]
+    };
+
+    const searchInput = env.doc.getElementById("shopSearch");
+    searchInput.value = uniqueKw;
+    searchInput.dispatchEvent(new env.win.Event("search", { bubbles: true }));
+
+    const renderedIds = Array.from(env.doc.querySelectorAll("#shopGrid [data-id]")).map((el) =>
+      el.getAttribute("data-id")
+    );
+    assert.ok(
+      renderedIds.includes(target.id),
+      `Expected ${target.id} to match via lazy YL_SEARCH_INDEX keywords (got ${renderedIds.join(", ")})`
+    );
+  } finally {
+    env.close();
+  }
+});
+
 console.log(`\nshop-filters.test.js: ${passed} passed, ${failed} failed.`);
 if (failed > 0) {
   process.exit(1);

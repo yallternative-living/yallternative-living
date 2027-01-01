@@ -2,10 +2,10 @@
 "use strict";
 
 /**
- * @fileoverview Dedicated Node-only unit suite for assets/js/promo-banner.js,
- * promoCopy() in assets/js/cart-drawer.js, and promoCtx() subtotal parity in
- * assets/js/cart.js using static fixtures from scripts/fixtures/catalog/ and
- * a happy-dom harness.
+ * @fileoverview Dedicated Node-only unit suite for assets/js/promo-banner.js
+ * (including promoCopy(), promoGiftCardPurchaseNotice(), promoSectionHTML(),
+ * and bindPromoControls()) and promoCtx() subtotal parity in assets/js/cart.js
+ * using static fixtures from scripts/fixtures/catalog/ and a happy-dom harness.
  *
  * Covers:
  *   1. buildBannerModel() gift-wrap subtotal parity, pending minimum, gift card,
@@ -207,7 +207,6 @@ function makeMockCtx(cartDrawer, overrides = {}) {
       const wrap = hasPhysical && state.isGiftOrder && state.giftWrap ? giftWrapPrice : 0;
       return (Math.round(sub * 100) + Math.round(wrap * 100)) / 100;
     },
-    promoGiftCardPurchaseNotice: () => cartDrawer.promoGiftCardPurchaseNotice(),
     tr: defaultTr,
     save: () => {
       calls.save++;
@@ -261,7 +260,6 @@ function makeMockCtx(cartDrawer, overrides = {}) {
     promoDiscountFor,
     promoReasonClass: (r) => r || "unknown",
     isFatalPromoReason,
-    promoCopy: (reason, data) => cartDrawer.promoCopy(reason, data),
     clearSig: () => {
       calls.clearSig++;
     },
@@ -495,22 +493,18 @@ async function testLocalMinFastPathAndSync(env) {
 
   // Simulate locale switch to Spanish and call sync()
   const ctxSpanish = Object.assign({}, ctxStaged, {
-    promoCopy: (reason, verdict) => {
-      if (reason === "minimum_not_met" && verdict && Number(verdict.minimumAmountCents) > 0) {
-        return (
-          "Este código requiere un subtotal mínimo de $" +
-          (Number(verdict.minimumAmountCents) / 100).toFixed(2) +
-          "."
-        );
+    tr: (key, vars, fallback) => {
+      if (key === "tpl.promoMinimum" && vars && vars.amount) {
+        return "Este código requiere un subtotal mínimo de " + vars.amount + ".";
       }
-      return "Ese código no se pudo aplicar a este pedido.";
+      return defaultTr(key, vars, fallback);
     }
   });
   promoBanner.sync(ctxSpanish);
   eq(
     msgEl.textContent,
-    "Este código requiere un subtotal mínimo de $20.00.",
-    "sync() after locale switch preserves formatted $20.00 minimum in Spanish"
+    "Este código requiere un subtotal mínimo de $20.",
+    "sync() after locale switch preserves formatted $20 minimum in Spanish"
   );
   promoBanner.clearPdpConfirm(false);
   promoBanner.resetPending();
@@ -536,11 +530,31 @@ async function testLocalMinFastPathAndSync(env) {
 }
 
 async function testPromoCopyMinimumGuard(env) {
-  console.log("\n4. cart-drawer.js promoCopy() guard for missing/zero minimumAmountCents");
-  const { cartDrawer } = env;
+  console.log("\n4. promo-banner.js promoCopy() guard for missing/zero minimumAmountCents");
+  const { promoBanner, cartDrawer } = env;
 
   eq(
-    cartDrawer.promoCopy("minimum_not_met", { minimumAmountCents: 2000 }),
+    typeof cartDrawer.promoCopy,
+    "undefined",
+    "cart-drawer.js no longer exports promoCopy eagerly"
+  );
+  eq(
+    typeof cartDrawer.promoGiftCardPurchaseNotice,
+    "undefined",
+    "cart-drawer.js no longer exports promoGiftCardPurchaseNotice eagerly"
+  );
+  const promoBannerSrc = fs.readFileSync(
+    path.join(ROOT, "assets", "js", "promo-banner.js"),
+    "utf8"
+  );
+  assert(
+    !promoBannerSrc.includes("ctx.promoCopy") &&
+      !promoBannerSrc.includes("ctx.promoGiftCardPurchaseNotice"),
+    "promo-banner.js no longer calls ctx.promoCopy or ctx.promoGiftCardPurchaseNotice"
+  );
+
+  eq(
+    promoBanner.promoCopy("minimum_not_met", { minimumAmountCents: 2000 }),
     "This code needs a subtotal of at least $20.",
     "promoCopy formats positive minimumAmountCents"
   );
@@ -553,7 +567,7 @@ async function testPromoCopyMinimumGuard(env) {
     ["negative minimumAmountCents", { minimumAmountCents: -500 }],
     ["NaN minimumAmountCents", { minimumAmountCents: "not-a-number" }]
   ]) {
-    const out = cartDrawer.promoCopy("minimum_not_met", verdict);
+    const out = promoBanner.promoCopy("minimum_not_met", verdict);
     assert(
       !out.includes(" .") && !out.includes("at least ."),
       `promoCopy(${label}) never renders a trailing blank space before period`
@@ -566,7 +580,7 @@ async function testPromoCopyMinimumGuard(env) {
   }
 
   eq(
-    cartDrawer.promoCopy("minimum_not_met", { error: "Minimum order total not reached." }),
+    promoBanner.promoCopy("minimum_not_met", { error: "Minimum order total not reached." }),
     "Minimum order total not reached.",
     "promoCopy preserves explicit verdict.error fallback when minimumAmountCents is absent"
   );

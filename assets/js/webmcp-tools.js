@@ -302,14 +302,35 @@
             } else {
               var qLower = effectiveQuery.toLowerCase();
               var tokens = qLower.split(/\s+/).filter(Boolean);
+              var searchIdx = (win || root).YL_SEARCH_INDEX;
+              var overlays = searchIdx && searchIdx.productOverlays;
+              var indexedKwById = null;
+              if (!overlays && searchIdx && Array.isArray(searchIdx.products)) {
+                indexedKwById = {};
+                searchIdx.products.forEach(function (ip) {
+                  if (ip && ip.id && Array.isArray(ip.keywords)) {
+                    indexedKwById[ip.id] = ip.keywords;
+                  }
+                });
+              }
               products = all.filter(function (p) {
                 if (!p) return false;
+                var kw =
+                  overlays &&
+                  Object.prototype.hasOwnProperty.call(overlays, p.id) &&
+                  Array.isArray(overlays[p.id].keywords)
+                    ? overlays[p.id].keywords
+                    : indexedKwById && Object.prototype.hasOwnProperty.call(indexedKwById, p.id)
+                      ? indexedKwById[p.id]
+                      : Array.isArray(p.keywords)
+                        ? p.keywords
+                        : [];
                 var hay = [
                   p.name,
                   p.category,
                   p.scent,
                   p.blurb,
-                  Array.isArray(p.keywords) ? p.keywords.join(" ") : "",
+                  kw.join(" "),
                   Array.isArray(p.ingredients) ? p.ingredients.join(" ") : ""
                 ]
                   .filter(Boolean)

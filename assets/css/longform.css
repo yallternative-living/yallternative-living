@@ -1,0 +1,193 @@
+/* Long-form documentation and policy page navigation/layout styles
+   (faq.html, policies.html, privacy.html, terms.html, safety.html). */
+
+/* "On this page": the section index under the hero of faq.html and the four
+   legal pages, written by scripts/build-site-data.js (renderPageIndexHtml).
+   A plain list of in-page links; two columns once there is room. `nav.` in
+   the selectors is deliberate: each legal page's own <style> block styles
+   `.policy-prose ul` and `.policy-prose li` with the same specificity as a
+   bare class would have here. */
+nav.page-index {
+  margin: 0 0 var(--space-6);
+  padding: var(--space-4) var(--space-5);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+}
+nav.page-index .page-index-title {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+nav.page-index ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+
+  /* Two columns only for a list long enough to fill them (three links
+     split two and one), and never for the FAQ's questions, which are
+     sentences: in two 280px columns 15 of the 24 wrapped. */
+  @media (min-width: 720px) {
+    &:has(> li:nth-child(6)) {
+      columns: 2;
+      column-gap: var(--space-6);
+    }
+  }
+}
+nav.page-index details ul {
+  columns: auto;
+}
+nav.page-index li {
+  margin: 0;
+  break-inside: avoid;
+  color: var(--paper);
+}
+/* 44px rows: these are the page's main navigation on a phone. */
+nav.page-index a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 0;
+  font-size: 1rem;
+  line-height: 1.35;
+  color: var(--paper);
+  text-decoration: underline;
+  text-decoration-color: var(--hide);
+  text-underline-offset: 3px;
+
+  &:hover {
+    color: var(--whiskey);
+    text-decoration-color: currentColor;
+  }
+}
+/* faq.html's index is 24 long questions, so it ships closed. */
+nav.page-index summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+  /* The second value is the glyph's text alternative: none. Without it
+     the summary was announced as "On this page plus". */
+  &::after {
+    content: "+";
+    content: "+" / "";
+    font-size: 1.5rem;
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: 0;
+    transition: transform 0.2s ease;
+  }
+}
+nav.page-index details[open] > summary::after {
+  transform: rotate(45deg);
+}
+
+/* A section opened from the index lands below the sticky header, not under
+   it (html already carries scroll-padding-top; this is the same clearance
+   for browsers that apply it to the target instead). */
+.policy-prose h2[id],
+.safety-prose h2[id],
+.safety-form-wrap h2[id],
+.contact-faq > [id] {
+  scroll-margin-top: var(--space-4);
+}
+.contact-faq [data-faq-category] p + p,
+.contact-faq [data-faq-category] ul,
+.contact-faq [data-faq-category] ol {
+  margin-top: 0.75em;
+}
+.contact-faq [data-faq-category] ul,
+.contact-faq [data-faq-category] ol {
+  margin-bottom: 0.75em;
+  padding-left: 1.35em;
+}
+.contact-faq [data-faq-category] ul {
+  list-style: disc;
+}
+.contact-faq [data-faq-category] ol {
+  list-style: decimal;
+}
+.contact-faq [data-faq-category] li + li {
+  margin-top: 0.3em;
+}
+.contact-faq [data-faq-category] h3,
+.contact-faq [data-faq-category] h4 {
+  margin: 1em 0 0.35em;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.contact-faq [data-faq-category] > :last-child {
+  margin-bottom: 0;
+}
+
+.back-to-top {
+  margin: var(--space-6) 0 0;
+
+  & a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 1rem;
+    color: var(--paper);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  & a:hover {
+    color: var(--whiskey);
+  }
+}
+
+/* policies.html "At a glance": the five figures a shopper came for, above the
+   policy text that states them in full. `section.` so the heading rule
+   outranks the page's own `.policy-prose h2` (1.4rem), which loads later. */
+section.policy-glance {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-5);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+
+  & h2 {
+    margin: 0 0 var(--space-3);
+    font-family: var(--font-body);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--whiskey);
+  }
+  & dl {
+    margin: 0;
+    display: grid;
+    gap: var(--space-3);
+  }
+  & dl > div {
+    display: grid;
+    gap: 2px var(--space-4);
+
+    @media (min-width: 601px) {
+      grid-template-columns: 9.5rem minmax(0, 1fr);
+    }
+  }
+  & dt {
+    font-weight: 700;
+    color: var(--paper);
+  }
+  & dd {
+    margin: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--paper-dim);
+  }
+}

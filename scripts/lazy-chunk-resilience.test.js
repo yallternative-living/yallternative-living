@@ -681,6 +681,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          ctx.YL_CART_OPS = { create: () => ({}) };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("cart-milestones.js")) {
           scriptEl.dispatchEvent("error");
           return;
@@ -752,6 +757,11 @@ async function run() {
         }
         if (scriptEl.src.includes("modules/a11y-drawer.js")) {
           ctx.YL_A11yDrawer = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          ctx.YL_CART_OPS = { create: () => ({}) };
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -1049,6 +1059,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          ctx.YL_CART_OPS = { create: () => ({}) };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("cart-milestones.js")) {
           ctx.YL_CART_MILESTONES = {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
@@ -1265,6 +1280,11 @@ async function run() {
             return;
           }
           ctx.YL_EVENTS = { upcoming: [{ id: "ev1", name: "Landrum Market" }], past: [] };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-past-data.js")) {
+          ctx.YL_EVENTS_PAST = [];
           scriptEl.dispatchEvent("load");
           return;
         }

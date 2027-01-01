@@ -17,6 +17,56 @@
   var MIN_KEY = "yl_pending_promo_min";
   var GIFT_CARD_ID = utils.GIFT_CARD_ID || "yallternative-gift-card";
   var PDP_CACHE_TTL_MS = 60000;
+  var PROMO_UNAVAILABLE = "Codes can't be checked right now. Try again in a moment.";
+  var PROMO_COPY_MAP = {
+    unknown: ["cart.promoUnknown", "That code isn't valid."],
+    expired: ["cart.promoExpired", "That code has expired or has already been used."],
+    not_applicable: [
+      "cart.promoNotApplicable",
+      "That code doesn't apply to anything in this cart."
+    ],
+    malformed: ["cart.promoMalformed", "Codes are letters and numbers only, up to 40 characters."],
+    gift_card: [
+      "cart.promoLooksLikeGiftCard",
+      "That looks like a gift card. Enter it in the gift card box instead."
+    ],
+    disabled: ["cart.promoDisabled", "Promo codes aren't available right now."],
+    rate_limited: ["cart.promoThrottled", utils.GIFT_CARD_THROTTLED],
+    rejected: ["cart.promoRejected", "That code couldn't be applied to this order."]
+  };
+
+  function promoGiftCardPurchaseNotice(trFn) {
+    var t = typeof trFn === "function" ? trFn : utils.tr;
+    return t(
+      "cart.promoGiftCardPurchase",
+      "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
+    );
+  }
+
+  function promoCopy(reason, verdict, trFn) {
+    var t = typeof trFn === "function" ? trFn : utils.tr;
+    var fallback = verdict && typeof verdict.error === "string" ? verdict.error : "";
+    if (reason === "minimum_not_met") {
+      var minCents = verdict && Number(verdict.minimumAmountCents);
+      if (Number.isFinite(minCents) && minCents > 0) {
+        var amount = utils.money(minCents / 100);
+        return t(
+          "tpl.promoMinimum",
+          { amount: amount },
+          fallback || "This code needs a subtotal of at least " + amount + "."
+        );
+      }
+      return fallback || t("cart.promoRejected", "That code couldn't be applied to this order.");
+    }
+    if (reason === "gift_card_purchase") return promoGiftCardPurchaseNotice(t);
+    if (reason === "cart_invalid") {
+      return fallback || t("cart.promoUnavailable", PROMO_UNAVAILABLE);
+    }
+    var pair = PROMO_COPY_MAP[reason];
+    return pair
+      ? t(pair[0], fallback || pair[1])
+      : t("cart.promoUnavailable", fallback || PROMO_UNAVAILABLE);
+  }
   var dismissedMem = "";
   var minMem = 0;
   var pdpPreviewCache = {};
@@ -116,7 +166,7 @@
           code: applied.code,
           state: "gift-card",
           key: applied.code + ":gift-card",
-          text: ctx.promoGiftCardPurchaseNotice()
+          text: promoGiftCardPurchaseNotice(ctx.tr)
         };
       }
       if (minCents > 0 && !(discount > 0)) {
@@ -161,7 +211,7 @@
         code: pending,
         state: "gift-card",
         key: pending + ":gift-card",
-        text: ctx.promoGiftCardPurchaseNotice()
+        text: promoGiftCardPurchaseNotice(ctx.tr)
       };
     }
     var pendingMinCents = pendingMin();
@@ -509,12 +559,13 @@
       if (addBtnEl && typeof ctx.tr === "function") {
         addBtnEl.textContent = ctx.tr("shop.addToCart", null, "Add to Cart");
       }
-      if (pdpConfirmState.lastReason && typeof ctx.promoCopy === "function") {
+      if (pdpConfirmState.lastReason) {
         var msgElLive = pdpConfirmState.el.querySelector(".yl-buy-now-promo-msg");
         if (msgElLive) {
-          msgElLive.textContent = ctx.promoCopy(
+          msgElLive.textContent = promoCopy(
             pdpConfirmState.lastReason,
-            pdpConfirmState.lastData
+            pdpConfirmState.lastData,
+            ctx && ctx.tr
           );
         }
       }
@@ -551,7 +602,7 @@
     var s = ctx.state;
     s.promoOpen = true;
     if (code) s.promoDraft = code;
-    s.promoError = ctx.promoCopy(reason, data);
+    s.promoError = promoCopy(reason, data, ctx && ctx.tr);
     s.optionsOpen = null;
     ctx.track("Promo Code Rejected", { reason: reason });
     ctx.render();
@@ -600,7 +651,7 @@
     if (!s.items.length || buying) {
       ctx.pendingPromo(code);
       if (buying) {
-        ctx.showNotice(ctx.promoGiftCardPurchaseNotice());
+        ctx.showNotice(promoGiftCardPurchaseNotice(ctx.tr));
       } else {
         var savedSpec = [
           "tpl.promoSaved",
@@ -642,12 +693,12 @@
           pendingMin(Number(data && data.minimumAmountCents) || 0);
           ctx.track("Promo Code Rejected", { reason: reason });
           ctx.render();
-          ctx.announce(ctx.promoCopy(reason, data));
+          ctx.announce(promoCopy(reason, data, ctx.tr));
           return false;
         }
         if (reason === "gift_card_purchase") {
           ctx.pendingPromo(code);
-          ctx.showNotice(ctx.promoGiftCardPurchaseNotice());
+          ctx.showNotice(promoGiftCardPurchaseNotice(ctx.tr));
           return false;
         }
         if (isClearPending(reason, ctx.isFatalPromoReason)) ctx.pendingPromo("");
@@ -748,7 +799,7 @@
       var localMinData = { minimumAmountCents: localMinCents };
       return Promise.resolve({
         discountCode: null,
-        notice: ctx.promoCopy("minimum_not_met", localMinData),
+        notice: promoCopy("minimum_not_met", localMinData, ctx.tr),
         reason: "minimum_not_met",
         rawData: localMinData,
         code: code,
@@ -761,8 +812,10 @@
     var cached = readPdpCache(cacheKey);
     if (cached) {
       return Promise.resolve(
-        cached.reason && typeof ctx.promoCopy === "function"
-          ? Object.assign({}, cached, { notice: ctx.promoCopy(cached.reason, cached.rawData) })
+        cached.reason
+          ? Object.assign({}, cached, {
+              notice: promoCopy(cached.reason, cached.rawData, ctx.tr)
+            })
           : cached
       );
     }
@@ -790,7 +843,7 @@
             pendingMin(minCents);
             sync(ctx);
           }
-          var minNotice = ctx.promoCopy(reason, data);
+          var minNotice = promoCopy(reason, data, ctx.tr);
           writePdpCache(cacheKey, {
             discountCode: null,
             notice: minNotice,
@@ -820,7 +873,7 @@
               sync(ctx);
             }
             if (ctx.isFatalPromoReason(reason) || reason === "first_order_only") {
-              var appNotice = ctx.promoCopy(reason, data);
+              var appNotice = promoCopy(reason, data, ctx.tr);
               writePdpCache(cacheKey, {
                 discountCode: null,
                 notice: appNotice,
@@ -846,7 +899,7 @@
         if (isClearPending(reason, ctx.isFatalPromoReason)) {
           ctx.pendingPromo("");
           sync(ctx);
-          var pendingNotice = ctx.promoCopy(reason, data);
+          var pendingNotice = promoCopy(reason, data, ctx.tr);
           writePdpCache(cacheKey, {
             discountCode: null,
             notice: pendingNotice,
@@ -867,7 +920,7 @@
           };
         }
         if (reason === "gift_card_purchase") {
-          var gcNotice = ctx.promoCopy(reason, data);
+          var gcNotice = promoCopy(reason, data, ctx.tr);
           writePdpCache(cacheKey, {
             discountCode: null,
             notice: gcNotice,
@@ -1047,11 +1100,134 @@
     return wrap;
   }
 
+  function promoSectionHTML(d) {
+    var tr = utils.tr;
+    var escapeHtml = utils.escapeHtml;
+    var money = utils.money;
+    var state = d.state;
+    var promo = state.appliedPromo;
+    var staged = !promo ? d.pendingPromo() : "";
+    var buyingCard = d.buyingCard;
+    var html = '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap">';
+    if (promo || staged) {
+      var minCents = promo ? promo.minimumAmountCents : pendingMin();
+      var detail = buyingCard
+        ? promoGiftCardPurchaseNotice()
+        : !promo
+          ? stagedDetail(minCents, Math.round(d.subtotal(state.items) * 100), tr)
+          : minCents > 0 && !(d.promoDiscount > 0)
+            ? tr(
+                "tpl.promoMinimum",
+                { amount: money(minCents / 100) },
+                "This code needs a subtotal of at least " + money(minCents / 100) + "."
+              )
+            : (promo.kind === "percent"
+                ? tr(
+                    "tpl.promoPercentOff",
+                    { percent: promo.percentOff },
+                    promo.percentOff + "% off"
+                  )
+                : tr(
+                    "tpl.promoAmountOff",
+                    { amount: money(promo.amountOffCents / 100) },
+                    money(promo.amountOffCents / 100) + " off"
+                  )) +
+              (promo.firstTimeOnly ? " · " + tr("cart.promoFirstOrder", "first order only") : "");
+      html += d.appliedBannerHTML(
+        " yl-cart-promo-applied" + (buyingCard || !promo ? " yl-cart-promo-idle" : ""),
+        "tag",
+        promo ? promo.code : staged,
+        buyingCard || !promo ? " yl-cart-promo-notice" : " yl-cart-promo-terms",
+        escapeHtml(detail),
+        "",
+        " yl-cart-promo-remove",
+        "",
+        escapeHtml(tr("cart.promoRemove", "Remove promo code")),
+        escapeHtml(tr("cart.remove", "Remove"))
+      );
+    } else {
+      var ph = escapeHtml(tr("cart.promoPlaceholder", "Promo code"));
+      html +=
+        '<button type="button" class="yl-cart-giftcard-toggle yl-cart-promo-toggle" aria-expanded="' +
+        (state.promoOpen ? "true" : "false") +
+        '">' +
+        d.tagIcon +
+        " " +
+        escapeHtml(d.prompt) +
+        "</button>" +
+        d.codeFormHTML(
+          state.promoOpen,
+          true,
+          ph,
+          48,
+          ph,
+          state.promoDraft,
+          state.promoError,
+          state.promoLoading,
+          buyingCard
+            ? '<div class="yl-cart-promo-hint">' +
+                escapeHtml(promoGiftCardPurchaseNotice()) +
+                "</div>"
+            : ""
+        );
+    }
+    return html + "</div>";
+  }
+
+  function bindPromoControls(d) {
+    if (!d.footEl) return;
+    var state = d.state;
+    var ctx = d.ctx;
+    var tr = utils.tr;
+    d.onFoot(".yl-cart-promo-toggle", "click", function () {
+      state.promoOpen = !state.promoOpen;
+      state.promoError = "";
+      d.render();
+      d.restoreFooterFocus(state.promoOpen ? ".yl-cart-promo-input" : ".yl-cart-promo-toggle");
+    });
+    var applyBtn = d.footQuery(".yl-cart-promo-btn");
+    var input = d.footQuery(".yl-cart-promo-input");
+    var failPromo = function (msg) {
+      state.promoError = msg;
+      d.render();
+      d.restoreFooterFocus(".yl-cart-promo-input");
+    };
+    var doApplyPromo = function () {
+      if (!input || state.promoLoading) return;
+      state.promoDraft = String(input.value || "");
+      var code = state.promoDraft.trim() ? ctx.normalizePromoCode(state.promoDraft) : null;
+      if (!code) {
+        if (code === "") ctx.trackPromoRejected("malformed");
+        return failPromo(
+          code === ""
+            ? promoCopy("malformed")
+            : tr("cart.promoEnterCode", "Please enter a promo code.")
+        );
+      }
+      state.promoLoading = true;
+      ctx.pendingPromo("");
+      failPromo("");
+      ctx.runPromo(
+        function (pb, c) {
+          return pb.applyFromDrawer(code, c);
+        },
+        function () {
+          state.promoLoading = false;
+          failPromo(promoCopy("unavailable"));
+        }
+      );
+    };
+    d.bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
+    d.onFoot(".yl-cart-promo-remove", "click", function () {
+      d.removePromo(true);
+    });
+  }
+
   function applyFromDrawer(code, ctx) {
     var s = ctx.state;
     var fail = function (reason, data) {
       var hadFocus = ctx.focusIsIn(".yl-cart-promo-wrap");
-      s.promoError = ctx.promoCopy(reason, data);
+      s.promoError = promoCopy(reason, data, ctx && ctx.tr);
       ctx.track("Promo Code Rejected", { reason: reason });
       var elsewhere = hadFocus ? "" : ctx.focusedFooterId();
       ctx.render();
@@ -1077,6 +1253,10 @@
 
   var api = {
     BANNER_ID: BANNER_ID,
+    promoCopy: promoCopy,
+    promoGiftCardPurchaseNotice: promoGiftCardPurchaseNotice,
+    promoSectionHTML: promoSectionHTML,
+    bindPromoControls: bindPromoControls,
     buildBannerModel: buildBannerModel,
     pendingMin: pendingMin,
     resetPending: function () {

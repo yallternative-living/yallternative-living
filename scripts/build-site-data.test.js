@@ -5168,6 +5168,8 @@ assert(
         originalPrice: null,
         etsyUrl: "https://www.etsy.com/listing/123",
         ritualTitle: "Working Hands Ritual",
+        keywords: ["salve", "herbal balm"],
+        pairsWith: ["tee"],
         scentProfile: {
           top: "Lavender",
           heart: "Chamomile",
@@ -5235,6 +5237,14 @@ assert(
     !Object.hasOwn(salve, "scentProfile"),
     "projectClientCatalog omits scentProfile (moved to products-details-data.js)"
   );
+  assert(
+    !Object.hasOwn(salve, "keywords"),
+    "projectClientCatalog omits keywords (moved to search-data.js)"
+  );
+  assert(
+    !Object.hasOwn(salve, "pairsWith"),
+    "projectClientCatalog omits pairsWith (moved to products-details-data.js)"
+  );
 
   eq(
     giftCard.description,
@@ -5269,10 +5279,88 @@ assert(
           intensity: "Medium",
           intensityScore: 3
         },
-        storage: "Store in a cool, dry place."
+        storage: "Store in a cool, dry place.",
+        pairsWith: ["tee"]
       }
     },
-    "projectProductDetails maps non-empty scentProfile and storage by product id and omits empty entries"
+    "projectProductDetails maps non-empty scentProfile, storage, and pairsWith by product id and omits empty entries"
+  );
+})();
+
+/* splitEventsForClient: separates past workshops from archived non-workshop markets */
+(function testSplitEventsForClient() {
+  const input = {
+    upcoming: [
+      { id: "m-upcoming", name: "Upcoming Market", date: "2027-06-01", type: "Alt Market" }
+    ],
+    workshops: [],
+    past: [
+      { id: "m-past-1", name: "Holiday Market", date: "2026-12-19", type: "Holiday Market" },
+      { id: "w-past-type", name: "Potions Night", date: "2026-11-06", type: "Workshop" },
+      { id: "w-past-kind", name: "Salve Class", date: "2026-10-01", kind: "workshop" },
+      {
+        id: "w-past-ticket",
+        name: "Herb Blend",
+        date: "2026-09-01",
+        ticketId: "ticket-herb-blend"
+      },
+      { id: "m-past-2", name: "Flea Market", date: "2026-08-29", type: "Flea Market" }
+    ]
+  };
+  const snapshot = JSON.stringify(input);
+  const split = buildScript.splitEventsForClient(input);
+
+  eq(JSON.stringify(input), snapshot, "splitEventsForClient does not mutate input events object");
+  eq(split.coreEvents.upcoming, input.upcoming, "splitEventsForClient preserves upcoming events");
+  eq(split.coreEvents.workshops, input.workshops, "splitEventsForClient preserves workshops array");
+  eq(
+    split.coreEvents.past.map((e) => e.id),
+    ["w-past-type", "w-past-kind", "w-past-ticket"],
+    "splitEventsForClient retains only past workshops in coreEvents.past"
+  );
+  eq(
+    split.pastMarkets.map((e) => e.id),
+    ["m-past-1", "m-past-2"],
+    "splitEventsForClient moves archived non-workshop markets to pastMarkets"
+  );
+
+  // Verify generated events-data.js + events-past-data.js merge cleanly without duplicates
+  const sandbox = {};
+  const coreSrc = fs.readFileSync(
+    path.join(__dirname, "..", "assets", "js", "events-data.js"),
+    "utf8"
+  );
+  const pastSrc = fs.readFileSync(
+    path.join(__dirname, "..", "assets", "js", "events-past-data.js"),
+    "utf8"
+  );
+  new Function("window", coreSrc)(sandbox);
+  assert(
+    sandbox.YL_EVENTS && Array.isArray(sandbox.YL_EVENTS.past),
+    "generated events-data.js populates window.YL_EVENTS.past"
+  );
+  assert(
+    sandbox.YL_EVENTS.past.every((e) => buildScript.isPastWorkshopEvent(e)),
+    "generated events-data.js contains only past workshops in window.YL_EVENTS.past"
+  );
+  new Function("window", pastSrc)(sandbox);
+  const countAfterFirstMerge = sandbox.YL_EVENTS.past.length;
+  assert(
+    Array.isArray(sandbox.YL_EVENTS_PAST),
+    "generated events-past-data.js sets window.YL_EVENTS_PAST"
+  );
+  assert(
+    countAfterFirstMerge ===
+      sandbox.YL_EVENTS.past.filter((e) => buildScript.isPastWorkshopEvent(e)).length +
+        sandbox.YL_EVENTS_PAST.length,
+    "generated events-past-data.js merges archived markets into window.YL_EVENTS.past"
+  );
+  // Running events-past-data.js a second time must not duplicate entries
+  new Function("window", pastSrc)(sandbox);
+  eq(
+    sandbox.YL_EVENTS.past.length,
+    countAfterFirstMerge,
+    "re-executing events-past-data.js does not duplicate window.YL_EVENTS.past entries"
   );
 })();
 

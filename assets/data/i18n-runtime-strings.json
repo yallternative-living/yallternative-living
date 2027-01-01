@@ -957,7 +957,7 @@
     {
       "key": "cart.promoDisabled",
       "text": "Promo codes aren't available right now.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Promo codes aren't available right now."
       ]
@@ -965,7 +965,7 @@
     {
       "key": "cart.promoEnterCode",
       "text": "Please enter a promo code.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Please enter a promo code."
       ]
@@ -973,7 +973,7 @@
     {
       "key": "cart.promoExpired",
       "text": "That code has expired or has already been used.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code has expired or has already been used."
       ]
@@ -981,7 +981,7 @@
     {
       "key": "cart.promoFirstOrder",
       "text": "first order only",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "first order only"
       ]
@@ -989,7 +989,7 @@
     {
       "key": "cart.promoGiftCardPurchase",
       "text": "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
       ],
@@ -998,7 +998,7 @@
     {
       "key": "cart.promoLooksLikeGiftCard",
       "text": "That looks like a gift card. Enter it in the gift card box instead.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That looks like a gift card. Enter it in the gift card box instead."
       ]
@@ -1006,7 +1006,7 @@
     {
       "key": "cart.promoMalformed",
       "text": "Codes are letters and numbers only, up to 40 characters.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Codes are letters and numbers only, up to 40 characters."
       ]
@@ -1014,7 +1014,7 @@
     {
       "key": "cart.promoNotApplicable",
       "text": "That code doesn't apply to anything in this cart.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code doesn't apply to anything in this cart."
       ]
@@ -1030,7 +1030,7 @@
     {
       "key": "cart.promoRejected",
       "text": "That code couldn't be applied to this order.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code couldn't be applied to this order."
       ]
@@ -1038,7 +1038,7 @@
     {
       "key": "cart.promoRemove",
       "text": "Remove promo code",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "Remove promo code"
       ]
@@ -1079,7 +1079,7 @@
     {
       "key": "cart.promoUnknown",
       "text": "That code isn't valid.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "That code isn't valid."
       ]
@@ -1606,7 +1606,7 @@
     {
       "key": "footer.signupInvalidEmail",
       "text": "Please enter a valid email address.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Please enter a valid email address."
       ],
@@ -1615,7 +1615,7 @@
     {
       "key": "footer.signupNetworkError",
       "text": "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:"
       ],
@@ -1624,7 +1624,7 @@
     {
       "key": "footer.signupQueued",
       "text": "You're on the list, y'all! Your welcome code email is queued and on its way.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "You're on the list, y'all! Your welcome code email is queued and on its way."
       ],
@@ -1633,7 +1633,7 @@
     {
       "key": "footer.signupRateLimited",
       "text": "Too many tries in a row. Please wait a minute and try again.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Too many tries in a row. Please wait a minute and try again."
       ],
@@ -1642,7 +1642,7 @@
     {
       "key": "footer.signupUnavailable",
       "text": "Newsletter signup is temporarily unavailable. Email us and we'll add you:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
       ],
@@ -1651,7 +1651,7 @@
     {
       "key": "form.badEmail",
       "text": "Please enter a valid email address.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Please enter a valid email address."
       ],
@@ -2021,7 +2021,7 @@
     {
       "key": "nav.appearance",
       "text": "Appearance",
-      "source": "assets/js/main.js",
+      "source": "assets/js/mobile-nav.js",
       "verify": [
         "themeLabel.textContent = \"Appearance\""
       ],
@@ -2030,7 +2030,7 @@
     {
       "key": "nav.language",
       "text": "Language",
-      "source": "assets/js/main.js",
+      "source": "assets/js/mobile-nav.js",
       "verify": [
         "langLabel.textContent = \"Language\""
       ],
@@ -2039,7 +2039,7 @@
     {
       "key": "nav.preferences",
       "text": "Preferences",
-      "source": "assets/js/main.js",
+      "source": "assets/js/mobile-nav.js",
       "verify": [
         "prefHeading.textContent = \"Preferences\""
       ],
@@ -4979,7 +4979,7 @@
     {
       "key": "tpl.cartQtyAnnounce",
       "text": "Quantity {qty}, estimated total {total}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartQtyAnnounce"
       ],
@@ -4997,7 +4997,7 @@
     {
       "key": "tpl.cartRemoved",
       "text": "Removed {item}.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartRemoved"
       ],
@@ -5006,7 +5006,7 @@
     {
       "key": "tpl.cartRemovedAnnounce",
       "text": "Removed {item}. Undo available",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartRemovedAnnounce"
       ],
@@ -5048,7 +5048,7 @@
     {
       "key": "tpl.cartSaved",
       "text": "Saved {item} for later.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartSaved"
       ],
@@ -5057,7 +5057,7 @@
     {
       "key": "tpl.cartSavedAnnounce",
       "text": "Saved {item} for later. Undo available",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartSavedAnnounce"
       ],
@@ -5093,7 +5093,7 @@
     {
       "key": "tpl.cartVariant",
       "text": "Variant: {variant}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartVariant"
       ],
@@ -5102,7 +5102,7 @@
     {
       "key": "tpl.cartVariantAnnounce",
       "text": "{item} updated to {variant}, estimated total {total}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-ops.js",
       "verify": [
         "tpl.cartVariantAnnounce"
       ],
@@ -5759,7 +5759,7 @@
     {
       "key": "tpl.promoAmountOff",
       "text": "{amount} off",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoAmountOff"
       ],
@@ -5826,7 +5826,7 @@
     {
       "key": "tpl.promoMinimum",
       "text": "This code needs a subtotal of at least {amount}.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoMinimum"
       ],
@@ -5835,7 +5835,7 @@
     {
       "key": "tpl.promoPercentOff",
       "text": "{percent}% off",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/promo-banner.js",
       "verify": [
         "tpl.promoPercentOff"
       ],

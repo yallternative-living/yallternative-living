@@ -21,6 +21,16 @@ window.YL_SEARCH_INDEX = (function () {
         "frankinsence",
         "salv",
         "arnika"
+      ],
+      "keywords": [
+        "dry skin",
+        "chapped hands",
+        "wind-chapped",
+        "herbal balm",
+        "cuticles",
+        "frankincense",
+        "rosemary",
+        "woodsy"
       ]
     },
     "backroad-soak": {
@@ -37,6 +47,16 @@ window.YL_SEARCH_INDEX = (function () {
         "epsom soak",
         "backroads",
         "landrum"
+      ],
+      "keywords": [
+        "post-hike",
+        "tired legs",
+        "post workout",
+        "after the gym",
+        "epsom salts",
+        "rosemary",
+        "peppermint",
+        "tension bath"
       ]
     },
     "tank-top": {
@@ -53,7 +73,20 @@ window.YL_SEARCH_INDEX = (function () {
         "yallternative",
         "tanktop"
       ],
-      "ingredientsLabel": "Materials"
+      "ingredientsLabel": "Materials",
+      "keywords": [
+        "apparel",
+        "shirt",
+        "tank",
+        "racerback",
+        "cotton",
+        "clothing",
+        "queer",
+        "goth",
+        "rainbow",
+        "stag",
+        "summer"
+      ]
     },
     "unisex-tshirt": {
       "autoKeywords": [
@@ -70,7 +103,21 @@ window.YL_SEARCH_INDEX = (function () {
         "t shirt",
         "tee shirt"
       ],
-      "ingredientsLabel": "Materials"
+      "ingredientsLabel": "Materials",
+      "keywords": [
+        "apparel",
+        "shirt",
+        "tshirt",
+        "t-shirt",
+        "tee",
+        "cotton",
+        "clothing",
+        "queer",
+        "goth",
+        "rainbow",
+        "stag",
+        "wear"
+      ]
     },
     "miracle-balm": {
       "autoKeywords": [
@@ -86,6 +133,15 @@ window.YL_SEARCH_INDEX = (function () {
         "yallternative",
         "meracle",
         "calandula"
+      ],
+      "keywords": [
+        "unscented",
+        "sensitive skin",
+        "family safe",
+        "lips",
+        "cuticles",
+        "calendula",
+        "lanolin"
       ]
     },
     "sleep-salve": {
@@ -101,6 +157,17 @@ window.YL_SEARCH_INDEX = (function () {
         "magnesiam",
         "arnika",
         "magnesum"
+      ],
+      "keywords": [
+        "sleep",
+        "bedtime",
+        "magnesium",
+        "arnica",
+        "calm",
+        "relax",
+        "nighttime",
+        "lavender",
+        "cedarwood"
       ]
     },
     "beard-salve": {
@@ -116,6 +183,21 @@ window.YL_SEARCH_INDEX = (function () {
         "baerd",
         "borbon",
         "beerd"
+      ],
+      "keywords": [
+        "beard",
+        "mustache",
+        "facial hair",
+        "grooming",
+        "stubble",
+        "barber",
+        "woodsy",
+        "woods",
+        "cedarwood",
+        "bourbon",
+        "conditioning",
+        "coarse hair",
+        "softening"
       ]
     },
     "cream-deodorant": {
@@ -132,6 +214,17 @@ window.YL_SEARCH_INDEX = (function () {
         "sweet orange",
         "deoderant",
         "deoderent"
+      ],
+      "keywords": [
+        "deodorant",
+        "cream deodorant",
+        "aluminum free",
+        "natural deodorant",
+        "baking soda",
+        "underarm",
+        "feral but fresh",
+        "lavender cedarwood",
+        "fresh"
       ]
     },
     "shimmer-oil": {
@@ -148,6 +241,19 @@ window.YL_SEARCH_INDEX = (function () {
         "shimer",
         "squalan",
         "clitter"
+      ],
+      "keywords": [
+        "glow",
+        "shimmer",
+        "glitter",
+        "sparkle",
+        "radiance",
+        "body oil",
+        "bronze",
+        "festival",
+        "summer glow",
+        "highlighter",
+        "golden hour"
       ]
     },
     "shea-butter": {
@@ -163,6 +269,19 @@ window.YL_SEARCH_INDEX = (function () {
         "shea buter",
         "lavendar",
         "body buter"
+      ],
+      "keywords": [
+        "dry skin",
+        "flaky",
+        "dry patches",
+        "intense moisture",
+        "body butter",
+        "shea",
+        "lavender",
+        "rough heels",
+        "chapped",
+        "hydration",
+        "soothing"
       ]
     },
     "hand-scrub": {
@@ -179,6 +298,17 @@ window.YL_SEARCH_INDEX = (function () {
         "pumiss",
         "burban",
         "vanila"
+      ],
+      "keywords": [
+        "hand scrub",
+        "exfoliator",
+        "rough hands",
+        "bourbon vanilla",
+        "dead skin",
+        "soft hands",
+        "gardener hands",
+        "cane sugar",
+        "smoothing"
       ]
     },
     "lavender-soak": {
@@ -193,6 +323,16 @@ window.YL_SEARCH_INDEX = (function () {
         "bath crystals",
         "lavander",
         "epson salts"
+      ],
+      "keywords": [
+        "bath soak",
+        "epsom salts",
+        "relaxation",
+        "sleep",
+        "calming bath",
+        "lavender",
+        "mineral soak",
+        "evening unwind"
       ]
     },
     "protection-keychain": {
@@ -209,7 +349,19 @@ window.YL_SEARCH_INDEX = (function () {
         "taliman",
         "key chain"
       ],
-      "ingredientsLabel": "Materials"
+      "ingredientsLabel": "Materials",
+      "keywords": [
+        "protection",
+        "amulet",
+        "talisman",
+        "warding",
+        "energy clearing",
+        "alt gothic",
+        "witchy",
+        "potion bottle",
+        "keychain",
+        "good vibes"
+      ]
     },
     "bug-spray": {
       "autoKeywords": [
@@ -224,6 +376,20 @@ window.YL_SEARCH_INDEX = (function () {
         "hand-poured",
         "citronela",
         "lemongras"
+      ],
+      "keywords": [
+        "bug spray",
+        "mosquito repellent",
+        "ticks",
+        "gnats",
+        "flies",
+        "insect defense",
+        "plant based",
+        "camping",
+        "hiking",
+        "outdoors",
+        "trail",
+        "bites"
       ]
     },
     "sugar-scrub": {
@@ -238,6 +404,17 @@ window.YL_SEARCH_INDEX = (function () {
         "appalachian",
         "exfoliater",
         "shugar scrub"
+      ],
+      "keywords": [
+        "sugar scrub",
+        "body exfoliator",
+        "rainbow scrub",
+        "smooth skin",
+        "pride",
+        "cane sugar",
+        "dry skin",
+        "polishing",
+        "softening"
       ]
     },
     "whipped-body-butter": {
@@ -252,6 +429,16 @@ window.YL_SEARCH_INDEX = (function () {
         "non-greasy",
         "wiped butter",
         "body buter"
+      ],
+      "keywords": [
+        "body butter",
+        "whipped butter",
+        "rainbow",
+        "pride",
+        "dry skin",
+        "deep hydration",
+        "fluffy moisturizer",
+        "soft skin"
       ]
     },
     "cleansing-spray": {
@@ -268,6 +455,17 @@ window.YL_SEARCH_INDEX = (function () {
         "clensing spray",
         "apalachian",
         "sweet grass"
+      ],
+      "keywords": [
+        "cleansing spray",
+        "smudge spray",
+        "smoke-free",
+        "energy clearing",
+        "room mist",
+        "appalachian rain",
+        "aura cleanse",
+        "sacred space",
+        "negative energy"
       ]
     },
     "bath-tea": {
@@ -284,6 +482,17 @@ window.YL_SEARCH_INDEX = (function () {
         "bathtea",
         "chamomille",
         "oatstraw"
+      ],
+      "keywords": [
+        "bath tea",
+        "tub tea",
+        "botanical steep",
+        "herbal bath",
+        "moonlit meadow",
+        "flower petals",
+        "soothing soak",
+        "spa bath",
+        "relaxation"
       ]
     },
     "porch-sweep-spray": {
@@ -300,6 +509,16 @@ window.YL_SEARCH_INDEX = (function () {
         "crystal infused",
         "palo santoo",
         "tourmaline mist"
+      ],
+      "keywords": [
+        "porch sweep",
+        "banishing mist",
+        "home protection",
+        "clearing spray",
+        "negative vibes",
+        "room freshener",
+        "herbal mist",
+        "house blessing"
       ]
     },
     "not-today-satan-spell-bottle": {
@@ -317,7 +536,19 @@ window.YL_SEARCH_INDEX = (function () {
         "pendant",
         "spellbotle"
       ],
-      "ingredientsLabel": "Materials"
+      "ingredientsLabel": "Materials",
+      "keywords": [
+        "spell bottle",
+        "spell jar",
+        "intention bottle",
+        "keychain",
+        "necklace",
+        "spellwork",
+        "protection",
+        "banishing",
+        "boundaries",
+        "alt gothic"
+      ]
     },
     "hot-unbothered-spell-bottle": {
       "autoKeywords": [
@@ -334,7 +565,21 @@ window.YL_SEARCH_INDEX = (function () {
         "keyring",
         "daminia"
       ],
-      "ingredientsLabel": "Materials"
+      "ingredientsLabel": "Materials",
+      "keywords": [
+        "spell bottle",
+        "spell jar",
+        "intention bottle",
+        "keychain",
+        "necklace",
+        "spellwork",
+        "attraction",
+        "confidence",
+        "self love",
+        "sensuality",
+        "lust",
+        "alt gothic"
+      ]
     },
     "yallternative-gift-card": {
       "autoKeywords": [
@@ -350,6 +595,16 @@ window.YL_SEARCH_INDEX = (function () {
         "giftcard",
         "vowcher",
         "presant"
+      ],
+      "keywords": [
+        "gift card",
+        "voucher",
+        "present",
+        "digital gift",
+        "birthday gift",
+        "care package",
+        "gift certificate",
+        "discount voucher"
       ]
     }
   },

@@ -1478,18 +1478,21 @@ it("clicking an inline .search-chip opens closed #global-search-modal with the c
   }
 
   await itAsync(
-    "ensureSearchIndexLoaded loads events-data.js?v=2.0 before search-data.js?v=2.0 when YL_EVENTS is absent",
+    "ensureSearchIndexLoaded loads events-data.js?v=2.0 and events-past-data.js?v=2.0 before search-data.js?v=2.0 when YL_EVENTS is absent",
     async () => {
       await new Promise((r) => setTimeout(r, 0));
       const savedIndex = global.window.YL_SEARCH_INDEX;
       const savedEvents = global.window.YL_EVENTS;
+      const savedPastEvents = global.window.YL_EVENTS_PAST;
       const savedDoc = global.document;
       const savedWinDoc = global.window.document;
       const order = [];
       let eventsPresentWhenSearchLoaded = false;
+      let pastEventsPresentWhenSearchLoaded = false;
       try {
         delete global.window.YL_SEARCH_INDEX;
         delete global.window.YL_EVENTS;
+        delete global.window.YL_EVENTS_PAST;
         const testDoc = {
           head: {
             appendChild: (el) => {
@@ -1499,8 +1502,14 @@ it("clicking an inline .search-chip opens closed #global-search-modal with the c
                   global.window.YL_EVENTS = savedEvents;
                   if (typeof el.onload === "function") el.onload();
                 });
+              } else if (el.src === "/assets/js/events-past-data.js?v=2.0") {
+                queueMicrotask(() => {
+                  global.window.YL_EVENTS_PAST = savedPastEvents || [];
+                  if (typeof el.onload === "function") el.onload();
+                });
               } else if (el.src === "/assets/js/search-data.js?v=2.0") {
                 eventsPresentWhenSearchLoaded = !!global.window.YL_EVENTS;
+                pastEventsPresentWhenSearchLoaded = !!global.window.YL_EVENTS_PAST;
                 queueMicrotask(() => {
                   global.window.YL_SEARCH_INDEX = savedIndex;
                   if (el._listeners && el._listeners.load) el._listeners.load();
@@ -1525,17 +1534,98 @@ it("clicking an inline .search-chip opens closed #global-search-modal with the c
         await mainJs.ensureSearchIndexLoaded();
         assert.deepStrictEqual(
           order,
-          ["/assets/js/events-data.js?v=2.0", "/assets/js/search-data.js?v=2.0"],
-          "events-data.js must load before search-data.js when window.YL_EVENTS is absent"
+          [
+            "/assets/js/events-data.js?v=2.0",
+            "/assets/js/events-past-data.js?v=2.0",
+            "/assets/js/search-data.js?v=2.0"
+          ],
+          "events-data.js and events-past-data.js must load before search-data.js when window.YL_EVENTS is absent"
         );
         assert.strictEqual(
           eventsPresentWhenSearchLoaded,
           true,
           "window.YL_EVENTS must be populated before search-data.js runs"
         );
+        assert.strictEqual(
+          pastEventsPresentWhenSearchLoaded,
+          true,
+          "window.YL_EVENTS_PAST must be populated before search-data.js runs"
+        );
       } finally {
         global.window.YL_SEARCH_INDEX = savedIndex;
         global.window.YL_EVENTS = savedEvents;
+        global.window.YL_EVENTS_PAST = savedPastEvents;
+        global.document = savedDoc;
+        global.window.document = savedWinDoc;
+      }
+    }
+  );
+
+  await itAsync(
+    "ensureSearchIndexLoaded loads events-past-data.js?v=2.0 before search-data.js?v=2.0 when YL_EVENTS is present without YL_EVENTS_PAST",
+    async () => {
+      const savedIndex = global.window.YL_SEARCH_INDEX;
+      const savedEvents = global.window.YL_EVENTS;
+      const savedPastEvents = global.window.YL_EVENTS_PAST;
+      const savedDoc = global.document;
+      const savedWinDoc = global.window.document;
+      const order = [];
+      let pastMergedBeforeSearch = false;
+      try {
+        delete global.window.YL_SEARCH_INDEX;
+        delete global.window.YL_EVENTS_PAST;
+        global.window.YL_EVENTS = { upcoming: [], workshops: [], past: [] };
+        const testDoc = {
+          head: {
+            appendChild: (el) => {
+              order.push(el.src);
+              if (el.src === "/assets/js/events-past-data.js?v=2.0") {
+                queueMicrotask(() => {
+                  const archived = [{ id: "archived-market-1", name: "Archived Market" }];
+                  global.window.YL_EVENTS_PAST = archived;
+                  global.window.YL_EVENTS.past.push(archived[0]);
+                  if (typeof el.onload === "function") el.onload();
+                });
+              } else if (el.src === "/assets/js/search-data.js?v=2.0") {
+                pastMergedBeforeSearch = global.window.YL_EVENTS.past.some(
+                  (e) => e.id === "archived-market-1"
+                );
+                queueMicrotask(() => {
+                  global.window.YL_SEARCH_INDEX = savedIndex;
+                  if (el._listeners && el._listeners.load) el._listeners.load();
+                });
+              }
+            }
+          },
+          querySelector: () => null,
+          createElement: (tag) => ({
+            tagName: tag.toUpperCase(),
+            src: "",
+            async: false,
+            _listeners: {},
+            addEventListener: function (ev, fn) {
+              this._listeners[ev] = fn;
+            }
+          })
+        };
+        global.document = testDoc;
+        global.window.document = testDoc;
+
+        await mainJs.ensureSearchIndexLoaded();
+        assert.deepStrictEqual(
+          order,
+          ["/assets/js/events-past-data.js?v=2.0", "/assets/js/search-data.js?v=2.0"],
+          "events-past-data.js must load before search-data.js when YL_EVENTS is already present"
+        );
+        assert.strictEqual(
+          pastMergedBeforeSearch,
+          true,
+          "archived past markets must be merged into window.YL_EVENTS.past before search-data.js runs"
+        );
+      } finally {
+        global.window.YL_SEARCH_INDEX = savedIndex;
+        global.window.YL_EVENTS = savedEvents;
+        global.window.YL_EVENTS_PAST = savedPastEvents;
         global.document = savedDoc;
         global.window.document = savedWinDoc;
       }
@@ -1547,12 +1637,14 @@ it("clicking an inline .search-chip opens closed #global-search-modal with the c
     async () => {
       const savedIndex = global.window.YL_SEARCH_INDEX;
       const savedEvents = global.window.YL_EVENTS;
+      const savedPastEvents = global.window.YL_EVENTS_PAST;
       const savedDoc = global.document;
       const savedWinDoc = global.window.document;
       const order = [];
       try {
         delete global.window.YL_SEARCH_INDEX;
         delete global.window.YL_EVENTS;
+        delete global.window.YL_EVENTS_PAST;
         const testDoc = {
           head: {
             appendChild: (el) => {
@@ -1592,6 +1684,7 @@ it("clicking an inline .search-chip opens closed #global-search-modal with the c
       } finally {
         global.window.YL_SEARCH_INDEX = savedIndex;
         global.window.YL_EVENTS = savedEvents;
+        global.window.YL_EVENTS_PAST = savedPastEvents;
         global.document = savedDoc;
         global.window.document = savedWinDoc;
       }

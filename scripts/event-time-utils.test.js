@@ -243,7 +243,7 @@ test("no duplicate event time helpers remain in main.js, events-engine.js, previ
   }
 });
 
-test("all storefront HTML pages, admin/index.html, and sw.js include event-time-utils.js in required defer order", () => {
+test("event-bearing storefront HTML pages, admin/index.html, and sw.js include event-time-utils.js in required defer order; non-event pages omit it", () => {
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
   assert.ok(
     swSrc.includes("'/assets/js/event-time-utils.js'"),
@@ -262,6 +262,14 @@ test("all storefront HTML pages, admin/index.html, and sw.js include event-time-
     "admin/index.html must load event-time-utils.js before preview-templates.js"
   );
 
+  const EVENT_PAGES = new Set([
+    "events.html",
+    "index.html",
+    "orders.html",
+    "shop.html",
+    "thank-you.html"
+  ]);
+
   const journalDir = path.join(ROOT, "journal");
   const htmlFiles = [
     ...fs.readdirSync(ROOT).filter((f) => f.endsWith(".html")),
@@ -278,6 +286,8 @@ test("all storefront HTML pages, admin/index.html, and sw.js include event-time-
   ];
 
   let checked = 0;
+  let eventChecked = 0;
+  let nonEventChecked = 0;
   for (const rel of htmlFiles) {
     const html = fs.readFileSync(path.join(ROOT, rel), "utf8");
     const mainMatch = /<script\b[^>]*src="[^"]*assets\/js\/main\.js/.exec(html);
@@ -286,13 +296,46 @@ test("all storefront HTML pages, admin/index.html, and sw.js include event-time-
     const utilMatch = /<script\b[^>]*src="[^"]*assets\/js\/event-time-utils\.js[^"]*"\s+defer/.exec(
       html
     );
-    assert.ok(utilMatch, `${rel} must load event-time-utils.js with defer`);
-    assert.ok(
-      utilMatch.index < mainMatch.index,
-      `${rel} must load event-time-utils.js before main.js`
-    );
+    if (EVENT_PAGES.has(rel)) {
+      eventChecked++;
+      assert.ok(utilMatch, `${rel} must load event-time-utils.js with defer`);
+      assert.ok(
+        utilMatch.index < mainMatch.index,
+        `${rel} must load event-time-utils.js before main.js`
+      );
+    } else {
+      nonEventChecked++;
+      assert.strictEqual(
+        /<script\b[^>]*src="[^"]*assets\/js\/event-time-utils\.js/.test(html),
+        false,
+        `${rel} must not eagerly load event-time-utils.js`
+      );
+    }
   }
+  assert.strictEqual(eventChecked, EVENT_PAGES.size, "all 5 event-bearing pages must be checked");
+  assert.ok(
+    nonEventChecked >= 33,
+    `expected >= 33 non-event pages checked, got ${nonEventChecked}`
+  );
   assert.ok(checked >= 38, `expected >= 38 storefront HTML pages checked, got ${checked}`);
+});
+
+test("cart.js lazy-loads event-time-utils.js via ensureEventsLoaded and uses YL_EVENT_TIME_UTILS.eventIsOver", () => {
+  const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+  assert.ok(
+    /ensureEventsLoaded\s*=\s*\(\)\s*=>[\s\S]*?loadModule\(\s*"event-time-utils"\s*,\s*"YL_EVENT_TIME_UTILS"/.test(
+      cartSrc
+    ),
+    "ensureEventsLoaded() must lazy-load event-time-utils into YL_EVENT_TIME_UTILS"
+  );
+  assert.ok(
+    /root\.YL_EVENT_OVER\s*\|\|\s*root\.YL_EVENT_TIME_UTILS\?\.eventIsOver/.test(cartSrc),
+    "cart.js must resolve eventIsOver from root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver"
+  );
+  assert.ok(
+    /events-data\|event-time-utils/.test(cartSrc),
+    "cart.js loadModule must skip ensureCartCss() for event-time-utils"
+  );
 });
 
 console.log(`\nevent-time-utils.test.js: ${passed} passed, ${failed} failed`);

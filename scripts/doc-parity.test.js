@@ -1106,6 +1106,8 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
       "scripts/i18n-new-strings.js",
       "assets/js/main.js",
       "assets/js/medical-query-router.js",
+      "assets/js/locales/en.js",
+      "assets/js/locales/en-index.js",
       "assets/js/locales/es.js",
       "assets/js/translator.js",
       "scripts/translator.test.js",
@@ -1189,9 +1191,12 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
   withTempDir((dir) => {
     seedTestInfraFixture(dir);
     const esPath = path.join(dir, "assets/js/locales/es.js");
+    const esDoc = require(esPath);
+    const origVal = esDoc.phrases["search.medicalNoteLede"];
+    assert.ok(origVal, "fixture es.js must contain search.medicalNoteLede");
     const mutated = fs
       .readFileSync(esPath, "utf8")
-      .replace(/"search\.medicalNoteLede"\s*:\s*"[^"]+"/, '"search.removedKey": "x"');
+      .replace(JSON.stringify(origVal), JSON.stringify(""));
     fs.writeFileSync(esPath, mutated, "utf8");
 
     const c = makeCollector();

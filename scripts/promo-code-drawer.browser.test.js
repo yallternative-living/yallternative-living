@@ -278,9 +278,17 @@ async function run() {
         return Math.abs(ra.top - rb.top) < 2 && rb.left >= ra.right - 1;
       });
       check("1: at desktop width the two prompts sit side by side", sideBySide);
+      check(
+        "1: opening the drawer without a promo code skips downloading promo-banner.js",
+        await page.evaluate(() => typeof window.YL_PROMO_BANNER === "undefined")
+      );
       state.requests.length = 0;
       await applyCode(page, "nope");
       await page.waitForSelector("#yl-cart-foot .yl-cart-promo-msg", { visible: true });
+      check(
+        "1: clicking the promo toggle loads promo-banner.js on demand",
+        await page.evaluate(() => typeof window.YL_PROMO_BANNER === "object")
+      );
       const msg = await page.$eval("#yl-cart-foot .yl-cart-promo-msg", (el) => el.textContent);
       check(
         "1: an unknown code is refused with the curated sentence",
