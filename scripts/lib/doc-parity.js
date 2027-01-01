@@ -740,10 +740,75 @@ function extractActiveStripeWebhookEvents(src) {
   return { events: activeEvents };
 }
 
+const ENGLISH_COUNT_WORDS = Object.freeze({
+  zero: 0,
+  one: 1,
+  two: 2,
+  three: 3,
+  four: 4,
+  five: 5,
+  six: 6,
+  seven: 7,
+  eight: 8,
+  nine: 9,
+  ten: 10,
+  eleven: 11,
+  twelve: 12,
+  thirteen: 13,
+  fourteen: 14,
+  fifteen: 15,
+  sixteen: 16,
+  seventeen: 17,
+  eighteen: 18,
+  nineteen: 19,
+  twenty: 20
+});
+
+function parseCountToken(raw) {
+  const norm = String(raw || "")
+    .trim()
+    .toLowerCase();
+  if (/^\d+$/.test(norm)) return Number(norm);
+  return Object.hasOwn(ENGLISH_COUNT_WORDS, norm) ? ENGLISH_COUNT_WORDS[norm] : null;
+}
+
+const DORMANT_STRIPE_WEBHOOK_EVENTS = new Set(["payment_intent.updated"]);
+
+function getSubscribableStripeEvents(activeEvents) {
+  return [...activeEvents].filter((evt) => !DORMANT_STRIPE_WEBHOOK_EVENTS.has(evt));
+}
+
+function deriveStripeWebhookFamilies(subscribableEvents) {
+  const byPrefix = new Map();
+  for (const evt of subscribableEvents) {
+    const dotIdx = evt.lastIndexOf(".");
+    const prefix = dotIdx > 0 ? evt.slice(0, dotIdx) : evt;
+    if (!byPrefix.has(prefix)) byPrefix.set(prefix, []);
+    byPrefix.get(prefix).push(evt);
+  }
+  const families = [];
+  for (const [prefix, events] of byPrefix.entries()) {
+    if (events.length > 1) {
+      families.push({ token: `${prefix}.*`, altToken: null });
+    } else {
+      families.push({ token: events[0], altToken: `${prefix}.*` });
+    }
+  }
+  return families.sort((a, b) => a.token.localeCompare(b.token));
+}
+
 function checkStripeWebhookDocParity(
   root,
   { ok, fail },
-  { docPath, label, sectionStart, sectionEnd, sectionLabel, includePathsInSetupErrors = false }
+  {
+    docPath,
+    label,
+    sectionStart,
+    sectionEnd,
+    sectionLabel,
+    includePathsInSetupErrors = false,
+    countPattern = null
+  }
 ) {
   const srcPath = "workers/routes/stripe-webhook.js";
   const src = readRel(root, srcPath, { fail });
@@ -771,6 +836,8 @@ function checkStripeWebhookDocParity(
     return;
   }
 
+  let hadFailure = false;
+
   const missingInDoc = [...activeEvents]
     .filter((evt) => !webhookSection.includes("`" + evt + "`"))
     .sort();
@@ -780,10 +847,37 @@ function checkStripeWebhookDocParity(
       fullLabel,
       `undocumented active Stripe webhook event(s) in ${docPath}: ${missingInDoc.join(", ")}`
     );
-    return;
+    hadFailure = true;
   }
 
-  ok(`${label}: all ${activeEvents.size} active events in ${srcPath} are documented in ${docPath}`);
+  const subscribableEvents = getSubscribableStripeEvents(activeEvents);
+  const dormantCount = activeEvents.size - subscribableEvents.length;
+
+  if (countPattern) {
+    const countMatch = countPattern.exec(webhookSection);
+    if (!countMatch) {
+      fail(
+        fullLabel,
+        `could not locate stated subscribable Stripe webhook event count in ${docPath} (expected ${subscribableEvents.length})`
+      );
+      hadFailure = true;
+    } else {
+      const statedCount = parseCountToken(countMatch[1]);
+      if (statedCount !== subscribableEvents.length) {
+        fail(
+          fullLabel,
+          `stated subscribable Stripe webhook event count "${countMatch[1]}" (${statedCount}) in ${docPath} contradicts ${subscribableEvents.length} subscribable active events in ${srcPath} (${activeEvents.size} active minus ${dormantCount} dormant)`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  if (hadFailure) return;
+
+  ok(
+    `${label}: all ${activeEvents.size} active events (${subscribableEvents.length} subscribable, ${dormantCount} dormant) in ${srcPath} are documented in ${docPath}`
+  );
 }
 
 /**
@@ -796,7 +890,8 @@ function checkStripeWebhookEventParity(root, reporters) {
     label: "Stripe webhook event parity",
     sectionStart: /^### 4\. Register the Stripe webhook\b/m,
     sectionEnd: /^### /m,
-    sectionLabel: "### 4. Register the Stripe webhook"
+    sectionLabel: "### 4. Register the Stripe webhook",
+    countPattern: /Subscribe\s+to\s+all\s+\*\*([a-z0-9-]+)\s+active\s+events\*\*/i
   });
 }
 
@@ -1710,6 +1805,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const minifyAssetsPath = "scripts/minify-assets.js";
   const redirectsPath = "_redirects";
   const checkoutWorkerPath = "workers/checkout.js";
+  const siteMetadataPath = "scripts/lib/site-metadata.js";
 
   const doc = readRel(root, docPath, { fail });
   const buildSrc = readRel(root, buildPath, { fail });
@@ -1728,6 +1824,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const minifyAssetsSrc = readRel(root, minifyAssetsPath, { fail });
   const redirectsSrc = readRel(root, redirectsPath, { fail });
   const checkoutWorkerSrc = readRel(root, checkoutWorkerPath, { fail });
+  const siteMetadataSrc = readRel(root, siteMetadataPath, { fail });
   if (
     doc === null ||
     buildSrc === null ||
@@ -1745,7 +1842,8 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     cmsAuthWranglerSrc === null ||
     minifyAssetsSrc === null ||
     redirectsSrc === null ||
-    checkoutWorkerSrc === null
+    checkoutWorkerSrc === null ||
+    siteMetadataSrc === null
   ) {
     return;
   }
@@ -1966,7 +2064,22 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
 
+  const topPagesMatch = /\bconst\s+TOP_PAGES\s*=\s*Object\.freeze\(\s*\[([\s\S]*?)\]\s*\)/.exec(
+    siteMetadataSrc
+  );
+  const topPages = topPagesMatch
+    ? [...topPagesMatch[1].matchAll(/["']([^"']+\.html)["']/g)].map((m) => m[1])
+    : [];
+  if (topPages.length === 0) {
+    fail(
+      `Development guide parity (${siteMetadataPath} -> ${docPath})`,
+      `could not extract non-empty TOP_PAGES array from ${siteMetadataPath}`
+    );
+    return;
+  }
+
   const quickStartSection = extractMarkdownSection(doc, /^### 1\. How to Edit\b/m, /^### 2\./m);
+  const section2 = extractMarkdownSection(doc, /^## 2\./m, /^## 3\./m);
   const section5 = extractMarkdownSection(doc, /^## 5\./m, /^## 6\./m);
   const section6 = extractMarkdownSection(doc, /^## 6\./m, /^## 7\./m);
   const section12 = extractMarkdownSection(doc, /^## 12\./m, /^## 13\./m);
@@ -1978,6 +2091,13 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     fail(
       `Development guide parity (${cmsPublishPath} -> ${docPath})`,
       `could not locate "### 1. How to Edit" section in ${docPath}`
+    );
+    return;
+  }
+  if (!section2) {
+    fail(
+      `Development guide parity (${siteMetadataPath} -> ${docPath})`,
+      `could not locate Section 2 in ${docPath}`
     );
     return;
   }
@@ -2395,10 +2515,22 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     }
   }
 
+  // 17) Section 2 file tree covers all TOP_PAGES in scripts/lib/site-metadata.js
+  const missingTopPages = topPages.filter(
+    (page) => !new RegExp(`(^|\\s)${page.replace(/\./g, "\\.")}(\\s|$)`, "m").test(section2)
+  );
+  if (missingTopPages.length > 0) {
+    fail(
+      `Development guide parity (${siteMetadataPath} -> ${docPath})`,
+      `missing TOP_PAGES entry/entries in ${docPath} Section 2: ${missingTopPages.join(", ")}`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, debounce timing, canonical /, minifier scope, GiftCardLedger ephemeral Coupons, ALLOWED_DOMAINS, renderTawkChatHtml, gift card, and image optimizer contracts`
+    `Development guide parity: ${docPath} matches catalog, ${topPages.length} TOP_PAGES, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, debounce timing, canonical /, minifier scope, GiftCardLedger ephemeral Coupons, ALLOWED_DOMAINS, renderTawkChatHtml, gift card, and image optimizer contracts`
   );
 }
 
@@ -3329,10 +3461,52 @@ function checkStateLayerContractParity(root, { ok, fail }) {
     }
   }
 
+  // 5) Stripe webhook event family coverage in docs/STATE-LAYER.md
+  const parsedWebhookEvents = extractActiveStripeWebhookEvents(webhookSrc);
+  if (parsedWebhookEvents.error || parsedWebhookEvents.events.size === 0) {
+    fail(
+      `State layer contract parity (${webhookPath} -> ${docPath})`,
+      parsedWebhookEvents.error
+        ? `${parsedWebhookEvents.error} in ${webhookPath}`
+        : `extracted 0 active Stripe webhook events from ${webhookPath}`
+    );
+    foundFailure = true;
+  } else {
+    const subscribableEvents = getSubscribableStripeEvents(parsedWebhookEvents.events);
+    const requiredFamilies = deriveStripeWebhookFamilies(subscribableEvents);
+    const webhookBulletMatch =
+      /(?:^|\n)-\s+\*\*Stripe\s+→\s+Developers\s+→\s+Webhooks\.\*\*[\s\S]*?(?=\r?\n-\s+\*\*|\r?\n##\s|$)/.exec(
+        doc
+      );
+    if (!webhookBulletMatch) {
+      fail(
+        `State layer contract parity (${webhookPath} -> ${docPath})`,
+        `could not locate "Stripe → Developers → Webhooks." bullet in ${docPath}`
+      );
+      foundFailure = true;
+    } else {
+      const webhookBullet = webhookBulletMatch[0];
+      const missingFamilies = requiredFamilies
+        .filter(
+          ({ token, altToken }) =>
+            !webhookBullet.includes("`" + token + "`") &&
+            (!altToken || !webhookBullet.includes("`" + altToken + "`"))
+        )
+        .map(({ token }) => token);
+      if (missingFamilies.length > 0) {
+        fail(
+          `State layer contract parity (${webhookPath} -> ${docPath})`,
+          `missing Stripe webhook event family/families in ${docPath}: ${missingFamilies.join(", ")}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `State layer contract parity: ${docPath} matches refund, async-hold, cart-recovery, and ${recoveryConditions.length}-condition hosted-recovery (no allow_promotion_codes) contracts in ${webhookPath}, ${retentionEmailsPath}, and ${checkoutPath}`
+    `State layer contract parity: ${docPath} matches refund, async-hold, cart-recovery, Stripe webhook family, and ${recoveryConditions.length}-condition hosted-recovery (no allow_promotion_codes) contracts in ${webhookPath}, ${retentionEmailsPath}, and ${checkoutPath}`
   );
 }
 
@@ -3347,7 +3521,8 @@ function checkSetupGuideWebhookParity(root, reporters) {
     sectionStart: /^## Step 3:/m,
     sectionEnd: /^## Step 4:/m,
     sectionLabel: "## Step 3:",
-    includePathsInSetupErrors: true
+    includePathsInSetupErrors: true,
+    countPattern: /choose\s+\*\*([a-z0-9-]+)\*\*\s+events/i
   });
 }
 
@@ -3474,24 +3649,50 @@ function checkSetupGuideHiddenFieldsParity(root, { ok, fail }) {
 }
 
 /**
- * 19. Owner guide login label parity: `admin/cms-labels.js` vs
- *     `docs/SETUP-GUIDE.md`, `docs/EDITING-GUIDE.md`, and `README.md`.
- *     Fails if the stale label `"Sign in with Token"` reappears or if the live
- *     Sveltia CMS button label `"Sign In Using Access Token"` is missing.
+ * 19. Owner guide login label parity: `admin/cms-labels.js` & `docs/DEVELOPMENT.md`
+ *     vs `docs/SETUP-GUIDE.md`, `docs/EDITING-GUIDE.md`, `README.md`, and `workers/README.md`.
+ *     Fails if the stale label `"Sign in with Token"` reappears, if the live
+ *     Sveltia CMS button label `"Sign In Using Access Token"` is missing, or if
+ *     `workers/README.md` swaps Option A (OAuth) and Option B (Access Token)
+ *     relative to `docs/DEVELOPMENT.md` Section 20.
  */
 function checkOwnerGuideLoginLabelParity(root, { ok, fail }) {
   const srcPath = "admin/cms-labels.js";
+  const devDocPath = "docs/DEVELOPMENT.md";
   const expectedLabel = "Sign In Using Access Token";
+  const expectedOAuthLabel = "Sign In with GitHub";
   const staleLabel = "Sign in with Token";
-  const targetDocs = ["docs/SETUP-GUIDE.md", "docs/EDITING-GUIDE.md", "README.md"];
+  const targetDocs = [
+    "docs/SETUP-GUIDE.md",
+    "docs/EDITING-GUIDE.md",
+    "README.md",
+    "workers/README.md"
+  ];
 
   const src = readRel(root, srcPath, { fail });
-  if (src === null) return;
+  const devDoc = readRel(root, devDocPath, { fail });
+  if (src === null || devDoc === null) return;
 
   if (!src.includes(`"${expectedLabel}"`)) {
     fail(
       `Owner guide login label parity (${srcPath} -> ${targetDocs.join(", ")})`,
       `could not locate live login label "${expectedLabel}" in ${srcPath}`
+    );
+    return;
+  }
+
+  const devSection20 = extractMarkdownSection(devDoc, /^## 20\./m, /^## \d+\./m);
+  const devSection20Norm = devSection20 ? devSection20.replace(/\s+/g, " ") : "";
+  const devHasOptionAOAuth = new RegExp(`Option\\s+A\\s+[—-]\\s+"${expectedOAuthLabel}"`, "i").test(
+    devSection20Norm
+  );
+  const devHasOptionBToken = new RegExp(`Option\\s+B\\s+[—-]\\s+"${expectedLabel}"`, "i").test(
+    devSection20Norm
+  );
+  if (!devHasOptionAOAuth || !devHasOptionBToken) {
+    fail(
+      `Owner guide login label parity (${devDocPath} -> workers/README.md)`,
+      `could not verify Option A ("${expectedOAuthLabel}") and Option B ("${expectedLabel}") mapping in ${devDocPath} Section 20`
     );
     return;
   }
@@ -3517,11 +3718,44 @@ function checkOwnerGuideLoginLabelParity(root, { ok, fail }) {
       );
       hadFailure = true;
     }
+    if (docPath === "workers/README.md") {
+      const signInSection = extractMarkdownSection(doc, /^## Sign-in Worker\b/m, /^## /m);
+      if (!signInSection) {
+        fail(
+          `Owner guide login label parity (${devDocPath} -> ${docPath})`,
+          `could not locate "## Sign-in Worker" section in ${docPath}`
+        );
+        hadFailure = true;
+      } else {
+        const signInParagraphs = signInSection
+          .split(/\r?\n\s*\r?\n/)
+          .map((p) => p.replace(/\s+/g, " ").trim())
+          .filter(Boolean);
+        const oauthPara = signInParagraphs.find((p) => /Sign in with GitHub/i.test(p)) || "";
+        const tokenPara = signInParagraphs.find((p) => p.includes(expectedLabel)) || "";
+        if (/\bOption\s+B\b/i.test(oauthPara) || !/\bOption\s+A\b/i.test(oauthPara)) {
+          fail(
+            `Owner guide login label parity (${devDocPath} -> ${docPath})`,
+            `OAuth Sign-in Worker in ${docPath} must map to Option A (matching ${devDocPath} Section 20), not Option B`
+          );
+          hadFailure = true;
+        }
+        if (/\bOption\s+A\b/i.test(tokenPara) || !/\bOption\s+B\b/i.test(tokenPara)) {
+          fail(
+            `Owner guide login label parity (${devDocPath} -> ${docPath})`,
+            `"${expectedLabel}" alternative in ${docPath} must map to Option B (matching ${devDocPath} Section 20), not Option A`
+          );
+          hadFailure = true;
+        }
+      }
+    }
   }
 
   if (hadFailure) return;
 
-  ok(`Owner guide login label parity: "${expectedLabel}" matches across ${targetDocs.join(", ")}`);
+  ok(
+    `Owner guide login label parity: "${expectedLabel}" and Option A/B mapping match across ${targetDocs.join(", ")}`
+  );
 }
 
 /**
@@ -10375,6 +10609,15 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     );
     extractionFailed = true;
   }
+  const deployEnvMatch = /^\s*environment:\s*([a-zA-Z0-9_-]+)\s*$/m.exec(deployWorkflowSrc);
+  const deployEnvName = deployEnvMatch ? deployEnvMatch[1].trim() : "";
+  if (!deployEnvName) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract deployment environment name from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
 
   // 2) Non-vacuous extraction: .github/workflows/claims-review.yml
   const llmProviderMatch = /^\s*LLM_PROVIDER:\s*([a-zA-Z0-9_-]+)\s*$/m.exec(claimsWorkflowSrc);
@@ -10433,14 +10676,22 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const searchEnrichDispatchesDeploy = searchEnrichWorkflowSrc.includes(
     "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false"
   );
+  const searchEnrichHasNoWrangler =
+    !searchEnrichWorkflowSrc.includes("cloudflare/wrangler-action") &&
+    !searchEnrichWorkflowSrc.includes("CLOUDFLARE_API_TOKEN");
   const searchEnrichAction = wranglerAction;
   const deployHasBuildAndVerify =
     deployWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
     deployWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
-  if (!searchEnrichDispatchesDeploy || !searchEnrichAction || !deployHasBuildAndVerify) {
+  if (
+    !searchEnrichDispatchesDeploy ||
+    !searchEnrichHasNoWrangler ||
+    !searchEnrichAction ||
+    !deployHasBuildAndVerify
+  ) {
     fail(
       `Deploy and CI docs parity (${searchEnrichWorkflowPath})`,
-      `could not extract Cloudflare deploy dispatch contract (gh workflow run deploy.yml --ref main, scripts/deploy-site.js --build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployWorkflowPath}`
+      `could not extract Cloudflare deploy dispatch contract (gh workflow run deploy.yml --ref main without direct wrangler/Cloudflare secrets in ${searchEnrichWorkflowPath}, scripts/deploy-site.js --build-only/--verify-only, cloudflare/wrangler-action in ${deployWorkflowPath})`
     );
     extractionFailed = true;
   }
@@ -10448,10 +10699,11 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   // 4) Non-vacuous extraction: .github/workflows/daily-build-hook.yml
   const dailyHookNameMatch = /^name:\s*(.+?)\s*$/m.exec(dailyHookWorkflowSrc);
   const dailyHookName = dailyHookNameMatch ? dailyHookNameMatch[1].trim() : "";
-  if (!dailyHookName) {
+  const dailyHookDispatchesDeploy = dailyHookWorkflowSrc.includes("gh workflow run deploy.yml");
+  if (!dailyHookName || !dailyHookDispatchesDeploy) {
     fail(
       `Deploy and CI docs parity (${dailyHookWorkflowPath})`,
-      `could not extract workflow name from ${dailyHookWorkflowPath}`
+      `could not extract workflow name and gh workflow run deploy.yml dispatch from ${dailyHookWorkflowPath}`
     );
     extractionFailed = true;
   }
@@ -10563,7 +10815,7 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   }
   const requiredSearchEnrichTokens = [
     { token: searchEnrichWorkflowPath, source: searchEnrichWorkflowPath },
-    { token: searchEnrichAction, source: searchEnrichWorkflowPath },
+    { token: "gh workflow run deploy.yml", source: searchEnrichWorkflowPath },
     { token: deployWorkflowPath, source: deployWorkflowPath }
   ];
   for (const { token, source } of requiredSearchEnrichTokens) {
@@ -10571,6 +10823,29 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
       fail(
         `Deploy and CI docs parity (${source} -> ${testInfraPath})`,
         `missing required token "${token}" in search-enrich notes of ${testInfraPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+  const staleSearchEnrichClaims = [
+    {
+      re: /cloudflare\/wrangler-action/i,
+      label: "cloudflare/wrangler-action"
+    },
+    {
+      re: /deploy-site\.js\s+--build-only/i,
+      label: "deploy-site.js --build-only"
+    },
+    {
+      re: /checks\s+`?CLOUDFLARE_API_TOKEN`?/i,
+      label: "checks CLOUDFLARE_API_TOKEN"
+    }
+  ];
+  for (const { re, label } of staleSearchEnrichClaims) {
+    if (re.test(searchEnrichNotCovered)) {
+      fail(
+        `Deploy and CI docs parity (${searchEnrichWorkflowPath} -> ${testInfraPath})`,
+        `stale search-enrich.yml deploy claim "${label}" in ${testInfraPath} contradicts ${searchEnrichWorkflowPath} (which dispatches ${deployWorkflowPath} via gh workflow run deploy.yml)`
       );
       hadFailure = true;
     }
@@ -10663,7 +10938,7 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     }
   }
 
-  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) + deploy.yml) ---
+  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) + main-publish + deploy.yml) ---
   if (!todoDoc.includes(dailyHookName)) {
     fail(
       `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
@@ -10678,6 +10953,32 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
       `stale workflow name "${retiredDailyHookName}" in ${todoPath} contradicts "${dailyHookName}" in ${dailyHookWorkflowPath}`
     );
     hadFailure = true;
+  }
+  if (/deploy-storefront\.yml/i.test(todoDoc)) {
+    fail(
+      `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
+      `deleted workflow reference "deploy-storefront.yml" in ${todoPath} contradicts ${dailyHookWorkflowPath} dispatching ${deployWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+  if (/repository\s+secrets|Secrets\s+and\s+variables\s*→\s*Actions/i.test(todoDoc)) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath} -> ${todoPath})`,
+      `stale Repository secrets instruction in ${todoPath} contradicts "${deployEnvName}" environment scope in ${deployWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+  for (const { token, source } of [
+    { token: deployEnvName, source: deployWorkflowPath },
+    { token: deployWorkflowPath, source: dailyHookWorkflowPath }
+  ]) {
+    if (!todoDoc.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${todoPath})`,
+        `missing required token "${token}" in ${todoPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
   }
 
   if (!hadFailure) {
