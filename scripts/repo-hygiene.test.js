@@ -11,6 +11,8 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const { execFileSync, spawnSync } = require("child_process");
+const yaml = require("js-yaml");
+const { WRANGLER_VERSION } = require("./deploy-site.js");
 
 const ROOT = path.resolve(__dirname, "..");
 // Scrub repo-local Git env vars so direct invocations with a leaked GIT_DIR
@@ -841,8 +843,7 @@ console.log("\n3. .github/ workflow and action pins & routing");
       deployYml.includes("node scripts/deploy-site.js --verify-only") &&
       deployYml.includes(
         "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
-      ) &&
-      deployYml.includes('wranglerVersion: "4.177.0"'),
+      ),
     "deploy.yml uses pinned wrangler-action and deploy-site.js --migrate-d1-only / --build-only / --verify-only"
   );
 
@@ -940,7 +941,6 @@ console.log("\n3. .github/ workflow and action pins & routing");
       enrichPushBlock.includes(
         "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
       ) &&
-      enrichPushBlock.includes('wranglerVersion: "4.177.0"') &&
       enrichPushBlock.includes("apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}") &&
       enrichPushBlock.includes("accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}") &&
       enrichPushBlock.includes("command: deploy"),
@@ -1103,6 +1103,364 @@ git init -q --bare -b main "${bareProbeDir}"
     );
   } finally {
     cleanup(tmpRoot);
+  }
+}
+
+/* ---------- 5) Cross-file Wrangler version parity ---------- */
+console.log("\n5. Cross-file Wrangler version parity");
+
+const STRICT_SEMVER_RE = /^\d+\.\d+\.\d+$/;
+const EXPECTED_WRANGLER_WORKFLOWS = [
+  "cms-publish.yml",
+  "daily-build-hook.yml",
+  "deploy.yml",
+  "search-enrich.yml"
+];
+
+/**
+ * Verifies exact Wrangler version parity across `expectedVersion` (sourced from
+ * `scripts/deploy-site.js`), `package.json` (`scripts["preview:cf"]`), and every
+ * `cloudflare/wrangler-action` step in `.github/workflows/*.yml`.
+ *
+ * @param {string} root
+ * @param {string} expectedVersion
+ * @param {{ minWorkflowSteps?: number, requiredWorkflows?: string[] }} [options]
+ * @returns {{
+ *   ok: boolean,
+ *   errors: string[],
+ *   checkedSteps: Array<{ file: string, job: string, step: string, version: (string|undefined) }>,
+ *   workflowFiles: string[]
+ * }}
+ */
+function checkWranglerVersionParity(root, expectedVersion, options) {
+  const opts = options || {};
+  const minWorkflowSteps = typeof opts.minWorkflowSteps === "number" ? opts.minWorkflowSteps : 6;
+  const requiredWorkflows = Array.isArray(opts.requiredWorkflows) ? opts.requiredWorkflows : [];
+  const errors = [];
+  const checkedSteps = [];
+  const workflowFiles = [];
+
+  if (typeof expectedVersion !== "string" || !STRICT_SEMVER_RE.test(expectedVersion)) {
+    errors.push(
+      `scripts/deploy-site.js WRANGLER_VERSION must be a strict semver (X.Y.Z) with no range prefix; got ${JSON.stringify(expectedVersion)}`
+    );
+    return { ok: false, errors, checkedSteps, workflowFiles };
+  }
+
+  // 1. Check package.json scripts["preview:cf"]
+  const pkgPath = path.join(root, "package.json");
+  if (!fs.existsSync(pkgPath)) {
+    errors.push("package.json is missing");
+  } else {
+    let pkg;
+    try {
+      pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+    } catch (err) {
+      errors.push(`package.json is not valid JSON: ${err.message}`);
+    }
+    if (pkg) {
+      const previewScript = pkg.scripts && pkg.scripts["preview:cf"];
+      if (typeof previewScript !== "string" || !previewScript.trim()) {
+        errors.push(
+          `package.json scripts["preview:cf"] is missing (expected wrangler@${expectedVersion})`
+        );
+      } else {
+        const matches = [...previewScript.matchAll(/(?:^|\s)wrangler@([^\s"']+)(?=\s|$)/g)];
+        if (matches.length === 0) {
+          errors.push(
+            `package.json scripts["preview:cf"] does not invoke wrangler@${expectedVersion} (got ${JSON.stringify(previewScript)})`
+          );
+        } else {
+          for (const m of matches) {
+            if (m[1] !== expectedVersion) {
+              errors.push(
+                `package.json scripts["preview:cf"] pins wrangler@${m[1]} (expected wrangler@${expectedVersion})`
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Parse all .github/workflows/*.yml (and *.yaml) files with js-yaml
+  const workflowsDir = path.join(root, ".github", "workflows");
+  if (!fs.existsSync(workflowsDir)) {
+    errors.push(".github/workflows directory is missing");
+  } else {
+    const files = fs
+      .readdirSync(workflowsDir)
+      .filter((f) => /\.ya?ml$/i.test(f))
+      .sort();
+
+    for (const file of files) {
+      const relPath = `.github/workflows/${file}`;
+      let doc;
+      try {
+        doc = yaml.load(fs.readFileSync(path.join(workflowsDir, file), "utf8"));
+      } catch (err) {
+        errors.push(`${relPath}: failed to parse YAML: ${err.message}`);
+        continue;
+      }
+
+      const jobs =
+        doc && typeof doc === "object" && doc.jobs && typeof doc.jobs === "object" ? doc.jobs : {};
+      let fileHasWranglerStep = false;
+
+      for (const [jobId, job] of Object.entries(jobs)) {
+        const steps = job && Array.isArray(job.steps) ? job.steps : [];
+        steps.forEach((step, idx) => {
+          if (!step || typeof step !== "object" || typeof step.uses !== "string") return;
+          if (!/^cloudflare\/wrangler-action(?:@|$)/.test(step.uses.trim())) return;
+
+          fileHasWranglerStep = true;
+          const stepName =
+            typeof step.name === "string" && step.name.trim()
+              ? step.name.trim()
+              : `step #${idx + 1}`;
+          const withBlock = step.with && typeof step.with === "object" ? step.with : null;
+          const actual = withBlock ? withBlock.wranglerVersion : undefined;
+
+          checkedSteps.push({
+            file,
+            job: jobId,
+            step: stepName,
+            version: typeof actual === "string" ? actual : undefined
+          });
+
+          if (actual === undefined || actual === null || actual === "") {
+            errors.push(
+              `${relPath} (job "${jobId}", step "${stepName}"): missing with.wranglerVersion (expected "${expectedVersion}")`
+            );
+          } else if (typeof actual !== "string" || actual !== expectedVersion) {
+            errors.push(
+              `${relPath} (job "${jobId}", step "${stepName}"): with.wranglerVersion is ${JSON.stringify(actual)} (expected "${expectedVersion}")`
+            );
+          }
+        });
+      }
+
+      if (fileHasWranglerStep) workflowFiles.push(file);
+    }
+  }
+
+  if (checkedSteps.length < minWorkflowSteps) {
+    errors.push(
+      `Expected at least ${minWorkflowSteps} cloudflare/wrangler-action steps across .github/workflows/, found ${checkedSteps.length}`
+    );
+  }
+
+  for (const reqFile of requiredWorkflows) {
+    if (!workflowFiles.includes(reqFile)) {
+      errors.push(
+        `Expected .github/workflows/${reqFile} to contain at least one cloudflare/wrangler-action step`
+      );
+    }
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    checkedSteps,
+    workflowFiles
+  };
+}
+
+function bumpPatchSemver(version) {
+  const parts = String(version).split(".").map(Number);
+  return `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
+}
+
+{
+  // Live repository parity check against WRANGLER_VERSION from scripts/deploy-site.js
+  assert(
+    typeof WRANGLER_VERSION === "string" && STRICT_SEMVER_RE.test(WRANGLER_VERSION),
+    `scripts/deploy-site.js WRANGLER_VERSION (${WRANGLER_VERSION}) matches strict semver (X.Y.Z)`
+  );
+
+  const liveResult = checkWranglerVersionParity(ROOT, WRANGLER_VERSION, {
+    minWorkflowSteps: 6,
+    requiredWorkflows: EXPECTED_WRANGLER_WORKFLOWS
+  });
+  assert(
+    liveResult.ok,
+    `package.json preview:cf and all ${liveResult.checkedSteps.length} cloudflare/wrangler-action workflow steps match WRANGLER_VERSION (${WRANGLER_VERSION})`,
+    liveResult.errors.join("; ")
+  );
+  assert(
+    liveResult.checkedSteps.length >= 6,
+    `workflow scan found at least 6 cloudflare/wrangler-action steps (found ${liveResult.checkedSteps.length})`
+  );
+  assert(
+    EXPECTED_WRANGLER_WORKFLOWS.every((f) => liveResult.workflowFiles.includes(f)),
+    `workflow scan covers all four deploy workflows (${EXPECTED_WRANGLER_WORKFLOWS.join(", ")})`,
+    `found: ${liveResult.workflowFiles.join(", ")}`
+  );
+
+  // Negative unit test 1: invalid WRANGLER_VERSION formats fail strict semver validation
+  for (const badVersion of [
+    `^${WRANGLER_VERSION}`,
+    `~${WRANGLER_VERSION}`,
+    `v${WRANGLER_VERSION}`,
+    "latest",
+    ""
+  ]) {
+    const res = checkWranglerVersionParity(ROOT, badVersion);
+    assert(
+      !res.ok && res.errors.some((e) => e.includes("WRANGLER_VERSION")),
+      `parity helper rejects non-strict WRANGLER_VERSION (${JSON.stringify(badVersion)})`,
+      res.errors.join("; ")
+    );
+  }
+
+  // Negative unit test 2: drifting WRANGLER_VERSION (site #1: scripts/deploy-site.js) reports package.json + all 6 workflow steps
+  const bumpedVersion = bumpPatchSemver(WRANGLER_VERSION);
+  const bumpedRes = checkWranglerVersionParity(ROOT, bumpedVersion, {
+    minWorkflowSteps: 6,
+    requiredWorkflows: EXPECTED_WRANGLER_WORKFLOWS
+  });
+  assert(
+    !bumpedRes.ok &&
+      bumpedRes.errors.some((e) => e.includes("package.json") && e.includes("preview:cf")) &&
+      EXPECTED_WRANGLER_WORKFLOWS.every((f) => bumpedRes.errors.some((e) => e.includes(f))) &&
+      bumpedRes.errors.length === 7,
+    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 6 workflow steps",
+    `got ${bumpedRes.errors.length} error(s): ${bumpedRes.errors.join("; ")}`
+  );
+
+  // Helper to copy real package.json + .github/workflows/*.yml into an isolated temp dir
+  function makeWranglerParityFixture() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-wrangler-parity-"));
+    writeFile(dir, "package.json", fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    const srcWorkflowsDir = path.join(ROOT, ".github", "workflows");
+    for (const file of fs.readdirSync(srcWorkflowsDir)) {
+      if (!/\.ya?ml$/i.test(file)) continue;
+      writeFile(
+        dir,
+        path.join(".github", "workflows", file),
+        fs.readFileSync(path.join(srcWorkflowsDir, file), "utf8")
+      );
+    }
+    return dir;
+  }
+
+  // Negative unit test 3: drifted package.json preview:cf (site #2)
+  {
+    const dir = makeWranglerParityFixture();
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+      pkg.scripts["preview:cf"] = `npx --yes wrangler@${bumpedVersion} dev`;
+      writeFile(dir, "package.json", JSON.stringify(pkg, null, 2) + "\n");
+      const res = checkWranglerVersionParity(dir, WRANGLER_VERSION);
+      assert(
+        !res.ok &&
+          res.errors.length === 1 &&
+          res.errors[0].includes("package.json") &&
+          res.errors[0].includes("preview:cf"),
+        "drifted package.json preview:cf fails naming package.json and preview:cf",
+        res.errors.join("; ")
+      );
+    } finally {
+      cleanup(dir);
+    }
+  }
+
+  // Negative unit test 4: missing wranglerVersion input on a cloudflare/wrangler-action step
+  {
+    const dir = makeWranglerParityFixture();
+    try {
+      writeFile(
+        dir,
+        ".github/workflows/future-deploy.yml",
+        [
+          "name: Future Deploy",
+          "on: workflow_dispatch",
+          "jobs:",
+          "  deploy:",
+          "    runs-on: ubuntu-24.04",
+          "    steps:",
+          "      - name: Deploy Future Worker",
+          "        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0",
+          "        with:",
+          "          command: deploy",
+          ""
+        ].join("\n")
+      );
+      const res = checkWranglerVersionParity(dir, WRANGLER_VERSION);
+      assert(
+        !res.ok &&
+          res.errors.some(
+            (e) =>
+              e.includes("future-deploy.yml") &&
+              e.includes("Deploy Future Worker") &&
+              e.includes("missing with.wranglerVersion")
+          ),
+        "new workflow omitting with.wranglerVersion fails naming workflow file and step name",
+        res.errors.join("; ")
+      );
+    } finally {
+      cleanup(dir);
+    }
+  }
+
+  // Negative unit test 5: drifting any single workflow step (sites #3-#8, including each of the 3 steps in deploy.yml)
+  for (const target of liveResult.checkedSteps) {
+    const dir = makeWranglerParityFixture();
+    try {
+      const wfRel = path.join(".github", "workflows", target.file);
+      const wfFull = path.join(dir, wfRel);
+      const doc = yaml.load(fs.readFileSync(wfFull, "utf8"));
+      const steps = doc.jobs[target.job].steps;
+      const stepObj = steps.find((s) => s && s.name === target.step);
+      stepObj.with.wranglerVersion = bumpedVersion;
+      writeFile(dir, wfRel, yaml.dump(doc));
+
+      const res = checkWranglerVersionParity(dir, WRANGLER_VERSION);
+      assert(
+        !res.ok &&
+          res.errors.length === 1 &&
+          res.errors[0].includes(target.file) &&
+          res.errors[0].includes(target.step),
+        `drifting ${target.file} step "${target.step}" fails naming the offending file and step`,
+        res.errors.join("; ")
+      );
+    } finally {
+      cleanup(dir);
+    }
+  }
+
+  // Negative unit test 6: minimum workflow step floor catches vacuous passes when steps disappear
+  {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-wrangler-floor-"));
+    try {
+      writeFile(dir, "package.json", fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+      writeFile(
+        dir,
+        ".github/workflows/only-one.yml",
+        [
+          "name: Single Deploy",
+          "on: workflow_dispatch",
+          "jobs:",
+          "  deploy:",
+          "    runs-on: ubuntu-24.04",
+          "    steps:",
+          "      - name: Deploy Only One",
+          "        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0",
+          "        with:",
+          `          wranglerVersion: "${WRANGLER_VERSION}"`,
+          "          command: deploy",
+          ""
+        ].join("\n")
+      );
+      const res = checkWranglerVersionParity(dir, WRANGLER_VERSION, { minWorkflowSteps: 6 });
+      assert(
+        !res.ok && res.errors.some((e) => e.includes("at least 6")),
+        "parity helper fails when fewer than 6 cloudflare/wrangler-action steps are discovered",
+        res.errors.join("; ")
+      );
+    } finally {
+      cleanup(dir);
+    }
   }
 }
 
