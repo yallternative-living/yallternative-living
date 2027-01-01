@@ -2214,3 +2214,20 @@ a.pdp-ritual-item-name:focus-visible {
 #pdpQaToggleBtn::after {
   display: none;
 }
+
+/* Reserve subscribe-box geometry before lazy pdp-subscribe.css arrives (prevents CLS on 375x812). */
+.pdp-subscribe-box {
+  margin: 0.9rem 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--hide);
+  display: grid;
+  gap: 0.5rem;
+}
+
+.pdp-subscribe-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+

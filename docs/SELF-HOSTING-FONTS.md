@@ -64,22 +64,32 @@ stacks:
 }
 @font-face {
   font-family: "Gloock Fallback";
-  src: local("Georgia"), local("Times New Roman"), local("Liberation Serif");
+  src: local("Georgia");
   size-adjust: 101.5%;
   ascent-override: 98%;
   descent-override: 23%;
   line-gap-override: 0%;
 }
+@font-face {
+  font-family: "Gloock Serif Fallback";
+  src: local("Times New Roman"), local("Liberation Serif");
+  size-adjust: 110.5%;
+  ascent-override: 90%;
+  descent-override: 21%;
+  line-gap-override: 0%;
+}
 
 :root {
-  --font-display: "Gloock", "Gloock Fallback", "Georgia", serif;
+  --font-display: "Gloock", "Gloock Fallback", "Gloock Serif Fallback", "Georgia", serif;
   --font-body: "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 ```
 
 > The `DM Sans Fallback` (`size-adjust: 103.8%`, `ascent-override: 99%`,
-> `descent-override: 31%`) and `Gloock Fallback` (`size-adjust: 101.5%`,
-> `ascent-override: 98%`, `descent-override: 23%`) overrides above are
+> `descent-override: 31%`), `Gloock Fallback` (`size-adjust: 101.5%`,
+> `ascent-override: 98%`, `descent-override: 23%` for Georgia), and
+> `Gloock Serif Fallback` (`size-adjust: 110.5%`, `ascent-override: 90%`,
+> `descent-override: 21%` for Times New Roman / Liberation Serif) overrides above are
 > calibrated against real rendered copy across the site so the swap from
 > fallback to webfont does not reflow paragraphs or headings. Re-measure
 > against real copy (or run `@capsizecss/core` / Fontaine as a starting point)
