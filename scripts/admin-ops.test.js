@@ -1258,6 +1258,19 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
         else children.splice(idx, 0, child);
         return child;
       },
+      replaceChild(next, old) {
+        const idx = children.indexOf(old);
+        if (idx !== -1) {
+          if (next) {
+            next.parentNode = el;
+            children.splice(idx, 1, next);
+          } else {
+            children.splice(idx, 1);
+          }
+          if (old) old.parentNode = null;
+        }
+        return old;
+      },
       replaceWith(next) {
         if (this.parentNode && Array.isArray(this.parentNode.children)) {
           const idx = this.parentNode.children.indexOf(this);
@@ -1429,6 +1442,17 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
           }
           if (sel === '[data-hold-action="rejected"]') {
             return node.getAttribute("data-hold-action") === "rejected";
+          }
+          if (sel === ".order-claim-btn:not([disabled])") {
+            return (
+              node.className.split(/\s+/).includes("order-claim-btn") &&
+              !node.disabled &&
+              !node.hasAttribute("disabled")
+            );
+          }
+          if (sel.startsWith('[data-claim-action="') && sel.endsWith('"]')) {
+            const expected = sel.slice('[data-claim-action="'.length, -2);
+            return node.getAttribute("data-claim-action") === expected;
           }
           if (sel.startsWith(".") && !sel.includes(" ")) {
             return node.className.split(/\s+/).includes(sel.slice(1));
@@ -2998,6 +3022,308 @@ async function runSessionRecoveryTests() {
         h.els["fulfillment-workspace-summary"].textContent.startsWith("No product questions yet"),
         "Empty Product Q&A list updates #fulfillment-workspace-summary"
       );
+    }
+
+    // Order claims accessibility: CSS contracts (focus-visible, theme tokens, note wrapping) & focus restoration
+    {
+      assert(
+        /\.fulfillment-workspace\s+\.fulfillment-form\s+input:focus-visible,\s*\.fulfillment-workspace\s+\.fulfillment-form\s+select:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--fw-focus-ring\)/.test(
+          adminCss
+        ),
+        "admin/admin.css defines :focus-visible outline using --fw-focus-ring on .fulfillment-form input and select"
+      );
+      assert(
+        /\.fulfillment-workspace\s+\.order-claim-note-input:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--fw-focus-ring\)/.test(
+          adminCss
+        ),
+        "admin/admin.css defines :focus-visible outline using --fw-focus-ring on .order-claim-note-input"
+      );
+      assert(
+        /\.fulfillment-workspace\s+\.order-claim-status-pill\[data-claim-status="resolved"\],\s*\.fulfillment-workspace\s+\.order-claim-status-pill\[data-claim-status="closed"\]\s*\{[^}]*background:\s*var\(--fw-success-bg\);[^}]*border-color:\s*var\(--fw-success-ink\);[^}]*color:\s*var\(--fw-success-ink\);/.test(
+          adminCss
+        ) && !adminCss.includes("rgba(47, 79, 57, 0.22)"),
+        "admin/admin.css uses --fw-success-bg and --fw-success-ink tokens for resolved and closed claim pills"
+      );
+      assert(
+        /\.fulfillment-workspace\s+\.order-claim-customer-note,\s*\.fulfillment-workspace\s+\.order-claim-resolution-note\s*\{[^}]*overflow-wrap:\s*anywhere;[^}]*word-break:\s*break-word;/.test(
+          adminCss
+        ),
+        "admin/admin.css wraps long claim customer and resolution notes with overflow-wrap: anywhere and word-break: break-word"
+      );
+
+      // 1) Non-closing update (submitted -> under_review): restores focus to first enabled .order-claim-btn even if disabling confirmBtn dropped activeElement to document.body
+      {
+        const h = createFulfillmentHarness({
+          initialToken: "gho_claim_focus_1",
+          fetchImpl: async (url, init) => {
+            if (String(url).includes("/api/unfulfilled-orders")) {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  orders: [
+                    {
+                      session_id: "cs_claim_1",
+                      status: "processing",
+                      email: "buyer@example.com",
+                      line_items_json: "[]",
+                      claims: [
+                        {
+                          id: "clm_focus_1",
+                          claim_type: "damaged",
+                          resolution: "replacement",
+                          status: "submitted",
+                          notes: "Box arrived crushed."
+                        }
+                      ]
+                    }
+                  ]
+                })
+              };
+            }
+            if (String(url).includes("/api/fulfillment/claim")) {
+              const body = JSON.parse(init.body || "{}");
+              // Simulate browser dropping focus to document.body when confirmBtn was disabled
+              h.mockDoc.activeElement = h.mockDoc.body;
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  claim: {
+                    id: body.id,
+                    claim_type: "damaged",
+                    resolution: "replacement",
+                    status: body.status,
+                    resolution_note: body.resolution_note || ""
+                  }
+                })
+              };
+            }
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+        });
+        h.els["fulfillment-toggle"].click();
+        await flushMicrotasks();
+
+        const reviewBtn = h.els.app.querySelector('[data-claim-action="under_review"]');
+        assert(Boolean(reviewBtn), "claim focus test renders Under Review action button");
+        reviewBtn.click();
+        const confirmBtn = h.els.app.querySelector(".order-claim-confirm-btn");
+        eq(
+          h.mockDoc.activeElement,
+          confirmBtn,
+          "clicking claim action focuses confirm button before save"
+        );
+        confirmBtn.click();
+        await flushMicrotasks();
+
+        const updatedItem = h.els.app.querySelector(".order-claim-item");
+        const firstEnabledBtn = updatedItem.querySelector(".order-claim-btn:not([disabled])");
+        assert(
+          Boolean(firstEnabledBtn) && h.mockDoc.activeElement === firstEnabledBtn,
+          "non-closing claim update restores focus to first enabled .order-claim-btn inside replacement row"
+        );
+      }
+
+      // 2) Closing update (200 resolved): sets tabindex="-1" and focuses .order-claim-status-pill
+      {
+        const h = createFulfillmentHarness({
+          initialToken: "gho_claim_focus_2",
+          fetchImpl: async (url, init) => {
+            if (String(url).includes("/api/unfulfilled-orders")) {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  orders: [
+                    {
+                      session_id: "cs_claim_2",
+                      status: "processing",
+                      email: "buyer@example.com",
+                      line_items_json: "[]",
+                      claims: [
+                        {
+                          id: "clm_focus_2",
+                          claim_type: "damaged",
+                          resolution: "replacement",
+                          status: "submitted",
+                          notes: "Broken seal."
+                        }
+                      ]
+                    }
+                  ]
+                })
+              };
+            }
+            if (String(url).includes("/api/fulfillment/claim")) {
+              const body = JSON.parse(init.body || "{}");
+              h.mockDoc.activeElement = h.mockDoc.body;
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  claim: {
+                    id: body.id,
+                    claim_type: "damaged",
+                    resolution: "replacement",
+                    status: "resolved",
+                    resolution_note: "Replacement shipped."
+                  }
+                })
+              };
+            }
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+        });
+        h.els["fulfillment-toggle"].click();
+        await flushMicrotasks();
+
+        const resolveBtn = h.els.app.querySelector('[data-claim-action="resolved"]');
+        resolveBtn.click();
+        h.els.app.querySelector(".order-claim-confirm-btn").click();
+        await flushMicrotasks();
+
+        const updatedItem = h.els.app.querySelector(".order-claim-item");
+        const pill = updatedItem.querySelector(".order-claim-status-pill");
+        assert(
+          Boolean(pill) &&
+            pill.getAttribute("tabindex") === "-1" &&
+            h.mockDoc.activeElement === pill,
+          "closing claim update sets tabindex='-1' and focuses .order-claim-status-pill"
+        );
+      }
+
+      // 3) 409 already-closed response: sets tabindex="-1" and focuses .order-claim-status-pill
+      {
+        const h = createFulfillmentHarness({
+          initialToken: "gho_claim_focus_3",
+          fetchImpl: async (url) => {
+            if (String(url).includes("/api/unfulfilled-orders")) {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  orders: [
+                    {
+                      session_id: "cs_claim_3",
+                      status: "processing",
+                      email: "buyer@example.com",
+                      line_items_json: "[]",
+                      claims: [
+                        {
+                          id: "clm_focus_3",
+                          claim_type: "damaged",
+                          resolution: "refund",
+                          status: "submitted",
+                          notes: "Leaked."
+                        }
+                      ]
+                    }
+                  ]
+                })
+              };
+            }
+            if (String(url).includes("/api/fulfillment/claim")) {
+              h.mockDoc.activeElement = h.mockDoc.body;
+              return {
+                ok: false,
+                status: 409,
+                json: async () => ({
+                  error: "Claim already closed",
+                  claim: {
+                    id: "clm_focus_3",
+                    claim_type: "damaged",
+                    resolution: "refund",
+                    status: "closed",
+                    resolution_note: "Closed in another tab."
+                  }
+                })
+              };
+            }
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+        });
+        h.els["fulfillment-toggle"].click();
+        await flushMicrotasks();
+
+        h.els.app.querySelector('[data-claim-action="resolved"]').click();
+        h.els.app.querySelector(".order-claim-confirm-btn").click();
+        await flushMicrotasks();
+
+        const updatedItem = h.els.app.querySelector(".order-claim-item");
+        const pill = updatedItem.querySelector(".order-claim-status-pill");
+        assert(
+          Boolean(pill) &&
+            pill.getAttribute("tabindex") === "-1" &&
+            h.mockDoc.activeElement === pill,
+          "409 already-closed claim response sets tabindex='-1' and focuses .order-claim-status-pill"
+        );
+      }
+
+      // 4) Does not steal focus if user moved focus to another control while request was in flight
+      {
+        const h = createFulfillmentHarness({
+          initialToken: "gho_claim_focus_4",
+          fetchImpl: async (url, init) => {
+            if (String(url).includes("/api/unfulfilled-orders")) {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  orders: [
+                    {
+                      session_id: "cs_claim_4",
+                      status: "processing",
+                      email: "buyer@example.com",
+                      line_items_json: "[]",
+                      claims: [
+                        {
+                          id: "clm_focus_4",
+                          claim_type: "damaged",
+                          resolution: "replacement",
+                          status: "submitted",
+                          notes: "Cracked lid."
+                        }
+                      ]
+                    }
+                  ]
+                })
+              };
+            }
+            if (String(url).includes("/api/fulfillment/claim")) {
+              const body = JSON.parse(init.body || "{}");
+              // User moved focus to the search filter input while request was in flight
+              h.els["fulfillment-filter"].focus();
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  claim: {
+                    id: body.id,
+                    claim_type: "damaged",
+                    resolution: "replacement",
+                    status: "resolved",
+                    resolution_note: "Done."
+                  }
+                })
+              };
+            }
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+        });
+        h.els["fulfillment-toggle"].click();
+        await flushMicrotasks();
+
+        h.els.app.querySelector('[data-claim-action="resolved"]').click();
+        h.els.app.querySelector(".order-claim-confirm-btn").click();
+        await flushMicrotasks();
+
+        eq(
+          h.mockDoc.activeElement,
+          h.els["fulfillment-filter"],
+          "replaceWithUpdatedClaim does not steal focus when user focused another control during save"
+        );
+      }
     }
   }
 

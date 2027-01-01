@@ -158,8 +158,19 @@ const MOCK_FULFILLMENT_ORDERS = [
         claim_type: "damaged",
         resolution: "replacement",
         status: "submitted",
-        notes: "Lid cracked in transit.",
+        notes:
+          "Lid cracked in transit. Photo: https://example.com/claims/2026/very-long-unbroken-evidence-identifier-for-mobile-wrap-verification",
         photo_count: 1
+      },
+      {
+        id: "clm_test_1002_resolved",
+        claim_type: "missing_item",
+        resolution: "replacement",
+        status: "resolved",
+        notes: "Travel salve tin missing from parcel.",
+        resolution_note:
+          "Replacement shipped via https://tools.usps.com/go/TrackConfirmAction?tLabels=940011189922345678901234567890",
+        photo_count: 0
       }
     ],
     shipping_address: "45 Mountain View Ave, Greenville, SC 29601",
@@ -256,6 +267,29 @@ function handleFulfillmentApiRequest({ req, url, safeRespond }) {
       headers: CORS_HEADERS,
       contentType: "application/json",
       body: JSON.stringify({ orders: MOCK_FULFILLMENT_ORDERS })
+    });
+  }
+  if (url.includes("/api/fulfillment/claim")) {
+    let payload = {};
+    try {
+      payload = JSON.parse(req.postData() || "{}");
+    } catch {
+      payload = {};
+    }
+    const existingClaim =
+      MOCK_FULFILLMENT_ORDERS.flatMap((o) => o.claims || []).find((c) => c.id === payload.id) || {};
+    return safeRespond(req, {
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: "application/json",
+      body: JSON.stringify({
+        claim: {
+          ...existingClaim,
+          id: payload.id || existingClaim.id || "clm_test_1002",
+          status: payload.status || "under_review",
+          resolution_note: payload.resolution_note || existingClaim.resolution_note || ""
+        }
+      })
     });
   }
   if (url.includes("/api/fulfillment/inventory")) {
@@ -2458,6 +2492,43 @@ async function verifyFulfillmentMobileErgonomics(
         ) {
           throw new Error(
             `[${label} / ${tab.name}] Claim confirm/cancel ergonomics failed: ${JSON.stringify(confirmAudit)}`
+          );
+        }
+
+        // Confirm an order claim action and verify focus stays inside the updated .order-claim-item (never BODY)
+        await page.evaluate(() => {
+          const btn = document.querySelector(".order-claim-btn:not([disabled])");
+          if (btn) btn.click();
+        });
+        await waitForAnimationsSettled(page, ".order-claim-confirm");
+        await page.evaluate(() => {
+          const confirmBtn = document.querySelector(".order-claim-confirm-btn");
+          if (confirmBtn) confirmBtn.click();
+        });
+        await page.waitForFunction(() => {
+          const pill = document.querySelector(
+            '.order-claim-item .order-claim-status-pill[data-claim-status="under_review"]'
+          );
+          return Boolean(pill);
+        });
+        const postConfirmAudit = await page.evaluate(() => {
+          const item = document.querySelector(".order-claim-item");
+          const active = document.activeElement;
+          return {
+            activeTag: active ? active.tagName : "",
+            activeClass: active ? active.className || "" : "",
+            focusInsideClaim: Boolean(item && active && item.contains(active)),
+            itemScrollW: item ? item.scrollWidth : 0,
+            itemClientW: item ? item.clientWidth : 0
+          };
+        });
+        if (
+          !postConfirmAudit.focusInsideClaim ||
+          postConfirmAudit.activeTag === "BODY" ||
+          postConfirmAudit.itemScrollW > postConfirmAudit.itemClientW + 1
+        ) {
+          throw new Error(
+            `[${label} / ${tab.name}] Post-confirm claim focus/overflow failed: ${JSON.stringify(postConfirmAudit)}`
           );
         }
       }
