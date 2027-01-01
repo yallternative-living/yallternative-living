@@ -500,6 +500,10 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     crossBrowserBlock.includes("npm run test:cross-browser"),
     "the cross-browser gate runs npm run test:cross-browser"
   );
+  ok(
+    /HOME:\s*\/root\b[\s\S]*npm run test:cross-browser/.test(crossBrowserBlock),
+    "the cross-browser test step sets HOME: /root so Firefox can launch as root in the container"
+  );
 }
 
 console.log("\n--- A bad shard stops the run before any browser opens ---");

@@ -314,7 +314,13 @@ jobs:
               exit 1
             fi
           done
-      - run: npm run test:cross-browser
+      - name: Run cross-browser tests
+        env:
+          # GitHub Actions mounts /github/home owned by the host runner user
+          # (UID 1001) into container jobs that execute as root (UID 0).
+          # Firefox refuses to launch when $HOME is owned by a different user.
+          HOME: /root
+        run: npm run test:cross-browser
 
   # One check for the whole browser gate. It runs even when a job above
   # failed or was skipped, because a job that is skipped for a failed
