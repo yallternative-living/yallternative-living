@@ -116,7 +116,7 @@
   padding-top: 2cqi;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
-.theme-swatch-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.theme-swatch-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(92px, 100%), 1fr)); gap: 8px; }
 
 /* Controls */
 .gift-card-controls {
@@ -192,12 +192,6 @@
 .pdp-layout-gc .theme-swatch.active {
   color: var(--paper);
 }
-.preset-btn.active {
-  background: var(--whiskey);
-  border-color: var(--whiskey);
-  color: var(--ink);
-  box-shadow: 0 2px 10px oklch(from var(--whiskey) l c h / 0.35);
-}
 .pdp-layout-gc .theme-swatch,
 .pdp-layout-gc .preset-btn {
   background: var(--ink);
@@ -205,14 +199,12 @@
 .pdp-layout-gc .preset-btn {
   border-radius: 999px;
 }
+.preset-btn.active,
 .pdp-layout-gc .preset-btn.active {
   background: var(--whiskey);
   border-color: var(--whiskey);
   color: var(--ink);
   box-shadow: 0 2px 10px oklch(from var(--whiskey) l c h / 0.35);
-}
-.pdp-layout-gc .theme-swatch.active {
-  border-color: var(--rose-dim);
 }
 
 .custom-input-wrap {
@@ -275,6 +267,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
+  align-items: end;
 }
 .gift-card-controls .field {
   gap: 6px;
@@ -366,10 +359,10 @@
 }
 
 @media (max-width: 600px) {
-  .theme-swatch-grid,
   .preset-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+  .theme-swatch,
   .preset-btn {
     overflow-wrap: anywhere;
   }

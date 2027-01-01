@@ -642,6 +642,19 @@ dialog.shop-filter-sheet[open]::backdrop {
     gap: 10px 8px;
   }
 }
+@media (pointer: coarse), (max-width: 1024px) and (any-pointer: coarse) {
+  .shop-controls #filterRow .filter-pill {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+    font-size: 0.85rem;
+  }
+  .shop-controls #filterRow {
+    gap: 10px 8px;
+  }
+}
 .shop-sheet-group-sort .shop-sort {
   gap: 12px;
   min-width: 0;

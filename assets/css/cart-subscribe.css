@@ -23,7 +23,7 @@
 @media (max-height: 650px) {
   .yl-cart-secondary-row {
     flex-wrap: nowrap;
-    gap: 6px;
+    gap: 8px;
   }
   .yl-cart-secondary-row .yl-cart-sub-slot {
     flex: 1 1 auto;
@@ -33,9 +33,11 @@
   .yl-cart-secondary-row .yl-cart-sub-upgrade {
     padding: 4px 8px;
     font-size: var(--font-size-micro);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.25;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
   }
 }
 .yl-cart-sub-upgrade {

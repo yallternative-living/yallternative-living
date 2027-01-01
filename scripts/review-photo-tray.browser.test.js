@@ -576,6 +576,76 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
   await page.close();
 }
 
+async function testDesktopFormGridLayout(browser, baseUrl, routePath, label, expectPairedVariant) {
+  console.log(`\nChecking desktop 1024x900 review form grid on ${label} (${routePath})...`);
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1024, height: 900, deviceScaleFactor: 1 });
+  await page.goto(`${baseUrl}${routePath}`, { waitUntil: "networkidle2" });
+
+  const layout = await page.evaluate(() => {
+    const form = document.querySelector("#reviewForm");
+    const rating = form?.querySelector("#review_rating");
+    const variant = form?.querySelector("#review_variant");
+    const reviewText = form?.querySelector("#review_text");
+    const rectOf = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        left: Math.round(r.left),
+        right: Math.round(r.right),
+        top: Math.round(r.top),
+        width: Math.round(r.width)
+      };
+    };
+    return {
+      overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      rating: rectOf(rating),
+      variant: rectOf(variant),
+      reviewText: rectOf(reviewText)
+    };
+  });
+
+  check(`${label} (1024x900): zero horizontal overflow`, !layout.overflowX, JSON.stringify(layout));
+
+  if (expectPairedVariant) {
+    const sameRow =
+      layout.rating && layout.variant && Math.abs(layout.rating.top - layout.variant.top) <= 2;
+    const variantToRight =
+      layout.rating && layout.variant && layout.variant.left > layout.rating.right;
+    const equalWidths =
+      layout.rating && layout.variant && Math.abs(layout.rating.width - layout.variant.width) <= 2;
+    const matchesTextRowWidth =
+      layout.rating &&
+      layout.variant &&
+      layout.reviewText &&
+      Math.abs(layout.variant.right - layout.rating.left - layout.reviewText.width) <= 2;
+
+    check(
+      `${label} (1024x900): #review_rating and #review_variant share the same row side by side`,
+      Boolean(sameRow && variantToRight),
+      JSON.stringify(layout)
+    );
+    check(
+      `${label} (1024x900): #review_rating and #review_variant have equal widths spanning #review_text`,
+      Boolean(equalWidths && matchesTextRowWidth),
+      JSON.stringify(layout)
+    );
+  } else {
+    const fullWidth =
+      layout.rating &&
+      layout.reviewText &&
+      Math.abs(layout.rating.width - layout.reviewText.width) <= 2;
+
+    check(
+      `${label} (1024x900): #review_variant is absent and #review_rating stays full width`,
+      layout.variant === null && Boolean(fullWidth),
+      JSON.stringify(layout)
+    );
+  }
+
+  await page.close();
+}
+
 (async () => {
   console.log("Starting review photo tray & unified form rules browser test...");
   const server = await listenLoopback(createSiteServer(ROOT), 0);
@@ -585,16 +655,43 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
 
   try {
     const pdpDir = path.join(ROOT, "products");
-    const pdpFile = fs
+    const pdpFiles = fs
       .readdirSync(pdpDir)
       .filter((f) => f.endsWith(".html"))
-      .sort()
-      .find((f) => fs.readFileSync(path.join(pdpDir, f), "utf8").includes("reviewForm"));
-    if (!pdpFile) {
-      throw new Error("No built PDP in products/ contains a reviewForm element");
+      .sort();
+    const pdpHtmlByFile = new Map(
+      pdpFiles.map((f) => [f, fs.readFileSync(path.join(pdpDir, f), "utf8")])
+    );
+    const pdpFile = pdpFiles.find((f) => pdpHtmlByFile.get(f).includes("reviewForm"));
+    const multiVariantPdp = pdpFiles.find((f) => {
+      const html = pdpHtmlByFile.get(f);
+      return html.includes("reviewForm") && html.includes('id="review_variant"');
+    });
+    const singleVariantPdp = pdpFiles.find((f) => {
+      const html = pdpHtmlByFile.get(f);
+      return html.includes("reviewForm") && !html.includes('id="review_variant"');
+    });
+    if (!pdpFile || !multiVariantPdp || !singleVariantPdp) {
+      throw new Error(
+        "Expected built multi-variant and single-variant PDPs in products/ with a reviewForm element"
+      );
     }
     await testReviewPage(browser, baseUrl, "/reviews.html", "reviews.html");
     await testReviewPage(browser, baseUrl, `/products/${pdpFile}`, `products/${pdpFile}`);
+    await testDesktopFormGridLayout(
+      browser,
+      baseUrl,
+      `/products/${multiVariantPdp}`,
+      `products/${multiVariantPdp}`,
+      true
+    );
+    await testDesktopFormGridLayout(
+      browser,
+      baseUrl,
+      `/products/${singleVariantPdp}`,
+      `products/${singleVariantPdp}`,
+      false
+    );
   } finally {
     await browser.close();
     server.close();

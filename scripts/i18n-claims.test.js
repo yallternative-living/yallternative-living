@@ -657,6 +657,30 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
     {
       english: "{product} is unavailable, so the {set} can't be made up right now.",
       banned: /\bpodemos\b/i
+    },
+    {
+      english:
+        "Share a few details about the shop below. Y'allternative Living replies with the current wholesale line sheet, case-pack pricing, and seasonal availability.",
+      banned: /\b(nosotros|nuestr[oa]s?|respondemos|enviamos)\b/i
+    },
+    {
+      english:
+        "Thank you. Your stockist inquiry has been received—Y'allternative Living will send the current wholesale line sheet within two business days.",
+      banned: /\b(nosotros|nuestr[oa]s?|recibimos|enviaremos)\b/i
+    },
+    {
+      english:
+        "Prefer to reach out directly? The Landrum studio handles all stockist accounts in-house.",
+      banned: /\b(nosotros|nuestr[oa]s?|atendemos|manejamos)\b/i
+    },
+    {
+      english: "Y'allternative Living replies to stockist inquiries within two business days.",
+      banned: /\b(nosotros|nuestr[oa]s?|respondemos)\b/i
+    },
+    {
+      english:
+        "Orders ship from Landrum, SC via UPS Ground or USPS Priority. Flat-rate and calculated carrier rates are confirmed on the wholesale invoice.",
+      banned: /\b(nosotros|nuestr[oa]s?|enviamos|confirmamos)\b/i
     }
   ];
   esVoiceChecks.forEach(({ english, banned }) => {
@@ -670,6 +694,13 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
       JSON.stringify(value)
     );
   });
+
+  // Batch 66-68: auto.link.d05170 must be translated to Spanish ("Enlace"), not left as "Link".
+  assert(
+    esPhrases["auto.link.d05170"] === "Enlace",
+    'auto.link.d05170 [es] is translated as "Enlace"',
+    JSON.stringify(esPhrases["auto.link.d05170"])
+  );
 }
 
 // ---------------------------------------------------------------------------
