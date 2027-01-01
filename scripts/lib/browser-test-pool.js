@@ -4,6 +4,39 @@
  */
 
 const { AsyncLocalStorage } = require("async_hooks");
+const { formatCollectedError } = require("./browser-error-collector.js");
+
+function resolveErrorCollector(source) {
+  if (!source || typeof source !== "object") return null;
+  if (source.errorCollector && typeof source.errorCollector.consume === "function") {
+    return source.errorCollector;
+  }
+  if (typeof source.consume === "function") {
+    return source;
+  }
+  return null;
+}
+
+function drainCollectorErrors(source, recordFailure) {
+  const collector = resolveErrorCollector(source);
+  if (!collector) return [];
+  const drained = collector.consume();
+  if (!Array.isArray(drained) || drained.length === 0) {
+    return [];
+  }
+  for (const entry of drained) {
+    const label =
+      entry && entry.type === "requestfailed"
+        ? "no failed same-origin static asset request"
+        : "no uncaught pageerror";
+    const detail =
+      typeof collector.formatError === "function"
+        ? collector.formatError(entry)
+        : formatCollectedError(entry);
+    recordFailure(label, detail);
+  }
+  return drained;
+}
 
 function isCiEnvironment(env = process.env) {
   const ci = env && env.CI;
@@ -80,6 +113,7 @@ function createCheckRunner(suiteName, options = {}) {
     onFail
   } = options;
 
+  let attachedCollector = resolveErrorCollector(options.errorCollector || options.browser);
   let passed = 0;
   let failed = 0;
   const errors = [];
@@ -96,6 +130,15 @@ function createCheckRunner(suiteName, options = {}) {
     }
   }
 
+  function attachCollector(source) {
+    attachedCollector = resolveErrorCollector(source);
+    return attachedCollector;
+  }
+
+  function recordBrowserErrors(source = attachedCollector) {
+    return drainCollectorErrors(source, (label, detail) => check(label, false, detail));
+  }
+
   function getSummary() {
     return { passed, failed, errors: errors.slice() };
   }
@@ -104,11 +147,16 @@ function createCheckRunner(suiteName, options = {}) {
     const effectiveFailOnZero =
       finishOptions.failOnZero !== undefined ? finishOptions.failOnZero : failOnZero;
     const effectiveOnFail = finishOptions.onFail !== undefined ? finishOptions.onFail : onFail;
+    const collectorTarget =
+      finishOptions.errorCollector || finishOptions.browser || attachedCollector;
+    if (collectorTarget) {
+      recordBrowserErrors(collectorTarget);
+    }
 
     stdout("\n================================================================");
     stdout(`${suiteName}: ${passed} passed, ${failed} failed`);
     stdout("================================================================");
-    if (effectiveFailOnZero && passed === 0) {
+    if (effectiveFailOnZero && passed === 0 && failed === 0) {
       stderr("No assertions ran -- refusing to report a pass.");
       exit(1);
       return false;
@@ -128,6 +176,8 @@ function createCheckRunner(suiteName, options = {}) {
   return {
     check,
     finish,
+    attachCollector,
+    recordBrowserErrors,
     getSummary,
     get passed() {
       return passed;
@@ -143,6 +193,7 @@ function createBufferedSuiteReporter(options = {}) {
   const { stdout = console.log, stderr = console.error } = options;
   const reporterStore = new AsyncLocalStorage();
 
+  let attachedCollector = resolveErrorCollector(options.errorCollector || options.browser);
   let passed = 0;
   let failed = 0;
   const errors = [];
@@ -233,6 +284,15 @@ function createBufferedSuiteReporter(options = {}) {
     }
   }
 
+  function attachCollector(source) {
+    attachedCollector = resolveErrorCollector(source);
+    return attachedCollector;
+  }
+
+  function recordBrowserErrors(source = attachedCollector) {
+    return drainCollectorErrors(source, (label, detail) => check(label, false, detail));
+  }
+
   function reset() {
     passed = 0;
     failed = 0;
@@ -249,6 +309,8 @@ function createBufferedSuiteReporter(options = {}) {
     runSlottedPool,
     log,
     check,
+    attachCollector,
+    recordBrowserErrors,
     reset,
     getSummary,
     get passed() {

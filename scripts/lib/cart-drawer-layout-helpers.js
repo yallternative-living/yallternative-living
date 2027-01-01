@@ -2996,13 +2996,17 @@ async function runCartDrawerSuite(suiteName, runnerFn) {
     if (!browser) return;
     const b = browser;
     browser = null;
+    reporter.recordBrowserErrors(b);
     await b.close();
   };
   try {
     browser = await launchBrowser();
     await runnerFn({ browser, base, closeBrowser });
   } finally {
-    if (browser) await browser.close();
+    if (browser) {
+      reporter.recordBrowserErrors(browser);
+      await browser.close();
+    }
     await new Promise((resolve) => server.close(resolve));
   }
 

@@ -2770,6 +2770,25 @@ singletons:
               - { name: badge3Text, label: "Badge 3 — text", widget: text }
               - { name: badge4Title, label: "Badge 4 — title", widget: string }
               - { name: badge4Text, label: "Badge 4 — text", widget: text }
+          - name: discovery
+            label: "“Shop by Category” discovery section"
+            widget: object
+            collapsed: true
+            fields:
+              - {
+                  name: eyebrow,
+                  label: "Small line above the heading",
+                  widget: string,
+                  required: false
+                }
+              - { name: title, label: "Heading", widget: string }
+              - { name: text, label: "Text under the heading", widget: text, required: false }
+              - {
+                  name: vibeScentLabel,
+                  label: "Vibe & scent row label",
+                  widget: string,
+                  required: false
+                }
           - name: featured
             label: "“Small Batch, Big Feels” section"
             widget: object
@@ -2783,6 +2802,20 @@ singletons:
                 }
               - { name: title, label: "Heading", widget: string }
               - { name: text, label: "Text under the heading", widget: text, required: false }
+          - name: quizBanner
+            label: "“Apothecary Matchmaker” quiz banner"
+            widget: object
+            collapsed: true
+            fields:
+              - {
+                  name: eyebrow,
+                  label: "Small line above the heading",
+                  widget: string,
+                  required: false
+                }
+              - { name: title, label: "Heading", widget: string }
+              - { name: text, label: "Text under the heading", widget: text, required: false }
+              - { name: buttonText, label: "Button label", widget: string }
           - name: story
             label: "“Made By Hand” story section"
             widget: object

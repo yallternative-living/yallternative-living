@@ -30,7 +30,11 @@ const { startStaticServer } = require("./serve.js");
     url = `http://127.0.0.1:${localServer.address().port}`;
     console.log(`Started local static server on ${url}`);
 
-    browser = await launchBrowser();
+    browser = await launchBrowser({
+      errorGuard: {
+        ignoreFailedRequests: [/\/assets\/js\/locales\/es\.js(?:$|\?)/]
+      }
+    });
     const page = await browser.newPage();
 
     // 1. Check for Broken Links (Internal)
@@ -2147,6 +2151,6 @@ const { startStaticServer } = require("./serve.js");
       await new Promise((resolve) => localServer.close(resolve));
       console.log("Closed local static server.");
     }
-    process.exit(exitCode);
+    process.exit(exitCode || process.exitCode || 0);
   }
 })();

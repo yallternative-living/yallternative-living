@@ -13,6 +13,14 @@
  *      #yl-lazy-load-alert and retrying loads and opens the drawer.
  *   4. Product Details retry: aborting products-details-data.js removes the failed
  *      <script> tag so retrying loads window.YL_PRODUCT_DETAILS instead of hanging.
+ *   5. Cart Ops abort & retry: aborting cart-ops.js while cart-drawer.js succeeds
+ *      renders visible #yl-lazy-load-alert and retrying loads and opens the drawer.
+ *   6. Mobile Nav abort & retry: aborting mobile-nav.js on .nav-toggle click
+ *      renders visible #yl-lazy-load-alert and retrying loads and opens the menu.
+ *   7. Newsletter Signup abort & retry: aborting newsletter-signup.js on form
+ *      submit renders visible #yl-lazy-load-alert and retrying completes signup.
+ *   8. Promo Banner abort & retry: aborting promo-banner.js on .yl-cart-promo-toggle
+ *      click renders visible #yl-lazy-load-alert and retrying opens the promo input.
  *
  * Run: node scripts/lazy-chunk-resilience.browser.test.js
  */
@@ -75,7 +83,20 @@ async function run() {
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
 
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [
+        /\/assets\/js\/cart-checkout\.js(?:$|\?)/,
+        /\/assets\/js\/cart-milestones\.js(?:$|\?)/,
+        /\/assets\/js\/cart-drawer\.js(?:$|\?)/,
+        /\/assets\/js\/products-details-data\.js(?:$|\?)/,
+        /\/assets\/js\/cart-ops\.js(?:$|\?)/,
+        /\/assets\/js\/mobile-nav\.js(?:$|\?)/,
+        /\/assets\/js\/newsletter-signup\.js(?:$|\?)/,
+        /\/assets\/js\/promo-banner\.js(?:$|\?)/
+      ]
+    }
+  });
   try {
     // Dynamically discover an in-stock PDP href from /shop.html (zero live catalog disk reads)
     let pdpPath = null;
@@ -378,6 +399,343 @@ async function run() {
           retryRecovered === true && detailsReqs.length === 2 && pageErrors.length === 0,
           JSON.stringify({ retryRecovered, detailsReqs, pageErrors })
         );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 5. Cart Ops abort & retry: abort cart-ops.js once while cart-drawer.js succeeds
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failCartOpsOnce = true;
+        const cartOpsReqs = [];
+        const cartDrawerReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/cart-drawer.js")) {
+            cartDrawerReqs.push(new URL(u).pathname);
+          }
+          if (u.includes("/assets/js/cart-ops.js")) {
+            cartOpsReqs.push(new URL(u).pathname);
+            if (failCartOpsOnce) {
+              failCartOpsOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        await page.click(".cart-toggle");
+
+        const alertInfo = await waitFor(page, () => {
+          const el = document.getElementById("yl-lazy-load-alert");
+          if (!el || el.hidden || !el.textContent.trim()) return null;
+          const rect = el.getBoundingClientRect();
+          return {
+            role: el.getAttribute("role"),
+            text: el.textContent.trim(),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height)
+          };
+        });
+        const openAfterFail = await page.evaluate(isDrawerOpenInDom);
+        check(
+          "failed cart-ops.js (with cart-drawer.js loaded) shows visible #yl-lazy-load-alert (role=alert)",
+          !!alertInfo &&
+            alertInfo.role === "alert" &&
+            alertInfo.width > 0 &&
+            alertInfo.height > 0 &&
+            openAfterFail === false &&
+            cartDrawerReqs.length >= 1,
+          JSON.stringify({ alertInfo, openAfterFail, cartDrawerReqs, cartOpsReqs })
+        );
+
+        await page.click(".cart-toggle");
+        const drawerRecovered = await waitFor(page, isDrawerOpenInDom, 8000);
+        const hasCartOpsGlobal = await page.evaluate(() => !!window.YL_CART_OPS);
+        check(
+          "retrying cart toggle loads cart-ops.js and opens drawer with zero pageerrors",
+          drawerRecovered === true &&
+            hasCartOpsGlobal === true &&
+            cartOpsReqs.length === 2 &&
+            pageErrors.length === 0,
+          JSON.stringify({ drawerRecovered, hasCartOpsGlobal, cartOpsReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 6. Mobile Nav abort & retry: abort mobile-nav.js once on .nav-toggle click
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failMobileNavOnce = true;
+        const mobileNavReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/mobile-nav.js")) {
+            mobileNavReqs.push(new URL(u).pathname);
+            if (failMobileNavOnce) {
+              failMobileNavOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        await page.click(".nav-toggle");
+
+        const alertInfo = await waitFor(page, () => {
+          const el = document.getElementById("yl-lazy-load-alert");
+          if (!el || el.hidden || !el.textContent.trim()) return null;
+          const rect = el.getBoundingClientRect();
+          return {
+            role: el.getAttribute("role"),
+            text: el.textContent.trim(),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height)
+          };
+        });
+        const navOpenAfterFail = await page.evaluate(
+          () => !!document.querySelector(".nav-links.open")
+        );
+        check(
+          "failed mobile-nav.js load shows visible #yl-lazy-load-alert (role=alert)",
+          !!alertInfo &&
+            alertInfo.role === "alert" &&
+            alertInfo.width > 0 &&
+            alertInfo.height > 0 &&
+            navOpenAfterFail === false,
+          JSON.stringify({ alertInfo, navOpenAfterFail, mobileNavReqs })
+        );
+
+        await page.click(".nav-toggle");
+        const navRecovered = await waitFor(
+          page,
+          () => !!document.querySelector(".nav-links.open") && !!window.YL_MOBILE_NAV,
+          8000
+        );
+        check(
+          "retrying .nav-toggle loads mobile-nav.js and opens menu with zero pageerrors",
+          navRecovered === true && mobileNavReqs.length === 2 && pageErrors.length === 0,
+          JSON.stringify({ navRecovered, mobileNavReqs, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 7. Newsletter Signup abort & retry: abort newsletter-signup.js once on form submit
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failNewsletterOnce = true;
+        const newsletterReqs = [];
+        let newsletterApiCalls = 0;
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/newsletter-signup.js")) {
+            newsletterReqs.push(new URL(u).pathname);
+            if (failNewsletterOnce) {
+              failNewsletterOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/newsletter-signup")) {
+            newsletterApiCalls++;
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ ok: true })
+            });
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        const hasNewsletterForm = await waitFor(
+          page,
+          () => !!document.querySelector('.footer-signup-form input[type="email"]')
+        );
+        check("shop page renders footer newsletter form on mobile", hasNewsletterForm === true);
+
+        await page.type('.footer-signup-form input[type="email"]', "resilience@example.com");
+        await page.click('.footer-signup-form button[type="submit"]');
+
+        const alertInfo = await waitFor(page, () => {
+          const el = document.getElementById("yl-lazy-load-alert");
+          if (!el || el.hidden || !el.textContent.trim()) return null;
+          const rect = el.getBoundingClientRect();
+          return {
+            role: el.getAttribute("role"),
+            text: el.textContent.trim(),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height)
+          };
+        });
+        check(
+          "failed newsletter-signup.js load shows visible #yl-lazy-load-alert (role=alert)",
+          !!alertInfo && alertInfo.role === "alert" && alertInfo.width > 0 && alertInfo.height > 0,
+          JSON.stringify({ alertInfo, newsletterReqs })
+        );
+
+        await page.click('.footer-signup-form button[type="submit"]');
+        const newsletterRecovered = await waitFor(
+          page,
+          () =>
+            !!window.YL_NEWSLETTER_SIGNUP &&
+            !!document.querySelector(".footer-signup.is-subscribed"),
+          8000
+        );
+        check(
+          "retrying newsletter submit loads newsletter-signup.js and subscribes with zero pageerrors",
+          newsletterRecovered === true &&
+            newsletterReqs.length === 2 &&
+            newsletterApiCalls >= 1 &&
+            pageErrors.length === 0,
+          JSON.stringify({ newsletterRecovered, newsletterReqs, newsletterApiCalls, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    // 8. Promo Banner abort & retry: abort promo-banner.js once on .yl-cart-promo-toggle click
+    {
+      const { context, page, pageErrors } = await createMobilePage(browser);
+      try {
+        await page.setRequestInterception(true);
+        let failPromoOnce = true;
+        const promoReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.includes("/assets/js/promo-banner.js")) {
+            promoReqs.push(new URL(u).pathname);
+            if (failPromoOnce) {
+              failPromoOnce = false;
+              return req.abort("failed");
+            }
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+        const hasAddBtn = await waitFor(page, () => !!document.querySelector(".yl-add-item"));
+        check("shop page renders add-to-cart button for promo drawer test", hasAddBtn === true);
+
+        await page.click(".yl-add-item");
+        let drawerOpen = await waitFor(page, isDrawerOpenInDom, 4000);
+        if (!drawerOpen) {
+          await page.click(".cart-toggle");
+          drawerOpen = await waitFor(page, isDrawerOpenInDom, 8000);
+        }
+        const hasPromoToggle = await waitFor(
+          page,
+          () => !!document.querySelector(".yl-cart-promo-toggle"),
+          8000
+        );
+        check(
+          "cart drawer opens and renders .yl-cart-promo-toggle on mobile",
+          drawerOpen === true && hasPromoToggle === true,
+          JSON.stringify({ drawerOpen, hasPromoToggle })
+        );
+
+        if (hasPromoToggle) {
+          const optionsCollapsed = await page.evaluate(() => {
+            const opt = document.querySelector(".yl-cart-options-toggle");
+            return !!(opt && opt.getAttribute("aria-expanded") === "false");
+          });
+          if (optionsCollapsed) {
+            await page.evaluate(() => {
+              document
+                .querySelector(".yl-cart-options-toggle")
+                ?.scrollIntoView?.({ block: "center" });
+            });
+            await page.click(".yl-cart-options-toggle");
+          }
+          await page.evaluate(() => {
+            const btn = document.querySelector(".yl-cart-promo-toggle");
+            btn?.scrollIntoView?.({ block: "center" });
+            btn?.click?.();
+          });
+          const alertInfo = await waitFor(page, () => {
+            const el = document.getElementById("yl-lazy-load-alert");
+            if (!el || el.hidden || !el.textContent.trim()) return null;
+            const rect = el.getBoundingClientRect();
+            return {
+              role: el.getAttribute("role"),
+              text: el.textContent.trim(),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height)
+            };
+          });
+          const promoInputAfterFail = await page.evaluate(
+            () => !!document.querySelector(".yl-cart-promo-input")
+          );
+          if (process.env.CAPTURE_PROMO_ALERT_SCREENSHOT) {
+            await page.screenshot({ path: process.env.CAPTURE_PROMO_ALERT_SCREENSHOT });
+          }
+          check(
+            "failed promo-banner.js load on .yl-cart-promo-toggle shows visible #yl-lazy-load-alert (role=alert)",
+            !!alertInfo &&
+              alertInfo.role === "alert" &&
+              alertInfo.width > 0 &&
+              alertInfo.height > 0 &&
+              promoInputAfterFail === false,
+            JSON.stringify({ alertInfo, promoInputAfterFail, promoReqs })
+          );
+
+          await page.evaluate(() => {
+            const btn = document.querySelector(".yl-cart-promo-toggle");
+            btn?.scrollIntoView?.({ block: "center" });
+            btn?.click?.();
+          });
+          const promoRecovered = await waitFor(
+            page,
+            () => !!window.YL_PROMO_BANNER && !!document.querySelector(".yl-cart-promo-input"),
+            8000
+          );
+          check(
+            "retrying .yl-cart-promo-toggle loads promo-banner.js and opens promo input with zero pageerrors",
+            promoRecovered === true && promoReqs.length === 2 && pageErrors.length === 0,
+            JSON.stringify({ promoRecovered, promoReqs, pageErrors })
+          );
+        }
       } finally {
         await context.close();
       }

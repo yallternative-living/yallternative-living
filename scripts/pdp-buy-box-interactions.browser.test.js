@@ -46,7 +46,9 @@ const {
 
 const PHONE = { width: 375, height: 667, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
 
-const { check, finish } = createCheckRunner("pdp-buy-box-interactions.browser.test.js");
+const { check, finish, recordBrowserErrors } = createCheckRunner(
+  "pdp-buy-box-interactions.browser.test.js"
+);
 
 async function run() {
   const pages = fs
@@ -85,7 +87,11 @@ async function run() {
   const posDeltaRoute = productRoute(posDeltaProduct);
   let browser;
   try {
-    browser = await launchBrowser();
+    browser = await launchBrowser({
+      errorGuard: {
+        ignoreFailedRequests: [/\/sw\.js(?:$|\?)/]
+      }
+    });
 
     /* ---- 4-11: independent sections run concurrently, emitted in exact order ---- */
     const mobile390 = {
@@ -1453,7 +1459,10 @@ async function run() {
     });
     for (const rec of sectionRecs) rec.flush();
   } finally {
-    if (browser) await browser.close();
+    if (browser) {
+      recordBrowserErrors(browser);
+      await browser.close();
+    }
     await fixtureServer.close();
   }
 

@@ -687,10 +687,6 @@
     module.exports = exportedHelpers;
   }
 
-  if (typeof window !== "undefined") {
-    window.YL_ADMIN_FULFILLMENT = exportedHelpers;
-  }
-
   if (typeof document === "undefined" || typeof window === "undefined") {
     return;
   }
@@ -1244,7 +1240,12 @@
   }
 
   function switchTab(nextTab, shouldFocus) {
-    if (nextTab !== "unfulfilled" && nextTab !== "all" && nextTab !== "inventory") {
+    if (
+      nextTab !== "unfulfilled" &&
+      nextTab !== "all" &&
+      nextTab !== "inventory" &&
+      nextTab !== "questions"
+    ) {
       return;
     }
     if (nextTab === activeTab && !shouldFocus) return;
@@ -2713,6 +2714,81 @@
     });
   }
 
+  function renderQuestions(questions) {
+    if (!container) return;
+    if (!questions || !questions.length) {
+      container.innerHTML = '<div class="empty-state">No product questions yet.</div>';
+      return;
+    }
+    var html = questions
+      .map(function (q) {
+        return (
+          '<article class="order-card" data-qa-id="' +
+          escapeHtml(q.id) +
+          '">' +
+          "<p><strong>" +
+          escapeHtml(q.productId) +
+          "</strong> &middot; " +
+          escapeHtml(q.askerName) +
+          ' <span class="muted">(' +
+          escapeHtml(q.status) +
+          ")</span></p>" +
+          "<p>" +
+          escapeHtml(q.question) +
+          "</p>" +
+          '<textarea rows="2" class="fulfillment-qa-answer" data-qa-answer="' +
+          escapeHtml(q.id) +
+          '" placeholder="Write answer to publish...">' +
+          escapeHtml(q.answer || "") +
+          "</textarea>" +
+          '<div class="fulfillment-card-actions">' +
+          '<button type="button" class="fulfillment-btn fulfillment-btn--primary" data-qa-moderate="published" data-qa-target="' +
+          escapeHtml(q.id) +
+          '">Publish</button>' +
+          '<button type="button" class="fulfillment-btn fulfillment-btn--ghost" data-qa-moderate="rejected" data-qa-target="' +
+          escapeHtml(q.id) +
+          '">Reject</button>' +
+          "</div></article>"
+        );
+      })
+      .join("");
+    container.innerHTML = html;
+    container.querySelectorAll("[data-qa-moderate]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-qa-target");
+        var status = btn.getAttribute("data-qa-moderate");
+        var ansEl = container.querySelector('[data-qa-answer="' + id + '"]');
+        var answer = ansEl ? ansEl.value.trim() : "";
+        var tok = readGitHubToken();
+        if (!tok) return;
+        btn.disabled = true;
+        fetch("/api/fulfillment/questions/moderate", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + tok
+          },
+          body: JSON.stringify({ id: id, status: status, answer: answer })
+        })
+          .then(function (r) {
+            if (!r.ok) throw new Error("HTTP " + r.status);
+            setLiveMessage("Question updated (" + status + ").");
+            fetchQuestions();
+          })
+          .catch(function () {
+            setLiveMessage("Could not update question.");
+            btn.disabled = false;
+          });
+      });
+    });
+  }
+
+  function fetchQuestions() {
+    runScopedFetch("/api/fulfillment/questions", "questions", function (data) {
+      renderQuestions((data && data.questions) || []);
+    });
+  }
+
   function syncToggleVisibility(hasToken) {
     if (!toggleBtn) return;
     toggleBtn.hidden = !hasToken;
@@ -2734,6 +2810,9 @@
     if (activeTab === "inventory") {
       container.innerHTML = '<div class="empty-state">Loading live inventory...</div>';
       fetchInventory();
+    } else if (activeTab === "questions") {
+      container.innerHTML = '<div class="empty-state">Loading product questions...</div>';
+      fetchQuestions();
     } else if (activeTab === "all") {
       container.innerHTML = '<div class="empty-state">Loading orders...</div>';
       fetchOrdersForScope("all", { silent: false });
