@@ -14,10 +14,15 @@
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
-
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
+const {
+  enableLocalOnlyRequestInterception,
+  waitForCondition,
+  waitForDialogOpen,
+  waitForDialogClose,
+  waitForAnimations,
+  waitForFontsReady,
+  waitForAnimationFrames
+} = require("./lib/browser-readiness.js");
 
 let passedChecks = 0;
 let failedChecks = 0;
@@ -51,6 +56,7 @@ function recordFail(msg) {
     browser = await launchBrowser();
 
     const page = await browser.newPage();
+    await enableLocalOnlyRequestInterception(page);
     const appJsErrors = [];
     page.on("pageerror", (err) => {
       appJsErrors.push(err.message);
@@ -99,9 +105,10 @@ function recordFail(msg) {
       await page.keyboard.down(modKey);
       await page.keyboard.press("KeyK");
       await page.keyboard.up(modKey);
-      if (i % 25 === 0) await sleep(10);
+      if (i % 25 === 0) await waitForAnimationFrames(page, 1);
     }
-    await sleep(200);
+    await waitForDialogClose(page, "#global-search-modal");
+    await waitForAnimationFrames(page, 2);
 
     // After 100 toggles (even number), modal must be closed
     const modalClosedAfter100 = await page.evaluate(() => {
@@ -137,7 +144,12 @@ function recordFail(msg) {
     await page.keyboard.down(modKey);
     await page.keyboard.press("KeyK");
     await page.keyboard.up(modKey);
-    await sleep(200);
+    await waitForDialogOpen(page, "#global-search-modal");
+    await waitForCondition(
+      page,
+      () => Boolean(document.activeElement && document.activeElement.id === "globalSearchInput"),
+      { timeout: 3000 }
+    ).catch(() => {});
 
     const modalOpenAfter101 = await page.evaluate(() => {
       const modal = document.getElementById("global-search-modal");
@@ -160,7 +172,8 @@ function recordFail(msg) {
 
     // Close with Escape key
     await page.keyboard.press("Escape");
-    await sleep(150);
+    await waitForDialogClose(page, "#global-search-modal");
+    await waitForAnimationFrames(page, 2);
 
     const modalClosedAfterEscape = await page.evaluate(() => {
       const modal = document.getElementById("global-search-modal");
@@ -265,7 +278,7 @@ function recordFail(msg) {
         if (typeof om.showModal === "function") om.showModal();
         else om.setAttribute("open", "");
       });
-      await sleep(100);
+      await waitForDialogOpen(page, "#order-status-modal");
       await page.keyboard.press("Slash");
       const isSearchOpenFromOtherDialog = await page.evaluate(() => {
         const m = document.getElementById("global-search-modal");
@@ -279,7 +292,7 @@ function recordFail(msg) {
         if (typeof om.close === "function") om.close();
         else om.removeAttribute("open");
       });
-      await sleep(100);
+      await waitForDialogClose(page, "#order-status-modal");
     }
 
     // Context 2.5: Bare page / non-input element focused
@@ -287,9 +300,9 @@ function recordFail(msg) {
       if (document.activeElement) document.activeElement.blur();
       document.body.focus();
     });
-    await sleep(50);
+    await waitForAnimationFrames(page, 2);
     await page.keyboard.press("Slash");
-    await sleep(150);
+    await waitForAnimationFrames(page, 2);
 
     const isSearchOpenFromBarePage = await page.evaluate(() => {
       const m = document.getElementById("global-search-modal");
@@ -312,7 +325,7 @@ function recordFail(msg) {
       },
       { timeout: 5000 }
     );
-    await sleep(100);
+    await waitForAnimationFrames(page, 2);
 
     // =========================================================================
     // SUITE 3: Rapid 1-Click Add to Cart & State Concurrency
@@ -402,7 +415,7 @@ function recordFail(msg) {
     } catch (e) {
       /* fall through: the assertion below reports the real count */
     }
-    await sleep(150);
+    await waitForAnimationFrames(page, 2);
 
     // The field must hold every character that was typed. This is where the
     // suite's intermittent failure surfaced (2 of 13 local runs; 16 of 20 in a
@@ -461,7 +474,15 @@ function recordFail(msg) {
         btns[1].click();
       }
     });
-    await sleep(300);
+    await waitForCondition(
+      page,
+      () => {
+        const badge = document.querySelector(".cart-count");
+        return Boolean(badge && badge.textContent.trim() === "5");
+      },
+      { timeout: 5000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     // Verify cart state
     const cartItems = await page.evaluate(() => {
@@ -531,7 +552,7 @@ function recordFail(msg) {
       const drawer = document.getElementById("yl-cart-drawer");
       if (drawer) drawer.removeAttribute("data-open");
     });
-    await sleep(100);
+    await waitForAnimationFrames(page, 2);
 
     // =========================================================================
     // SUITE 4: Focus Trapping Integrity with Tab / Shift+Tab under DOM Mutation
@@ -621,14 +642,15 @@ function recordFail(msg) {
         `VECTOR 4 never got the search modal open, so its focus trap went untested: ${state}`
       );
     }
-    await sleep(200);
+    await waitForAnimations(page, "#global-search-modal");
+    await waitForAnimationFrames(page, 2);
 
     // Empty state focus trap:
     await page.focus("#globalSearchInput");
     await page.keyboard.down("Shift");
     await page.keyboard.press("Tab");
     await page.keyboard.up("Shift");
-    await sleep(100);
+    await waitForAnimationFrames(page, 2);
 
     const activeAfterEmptyShiftTab = await page.evaluate(() => {
       const modal = document.getElementById("global-search-modal");
@@ -646,7 +668,12 @@ function recordFail(msg) {
     console.log("  Testing live Tab / Shift+Tab cycling when chipsSection is hidden...");
     await page.focus("#globalSearchInput");
     await page.type("#globalSearchInput", "salve", { delay: 20 });
-    await sleep(350);
+    await waitForCondition(
+      page,
+      () => document.querySelectorAll(".search-result-item").length > 0,
+      { timeout: 5000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     let escapedLiveTab = false;
     for (let i = 0; i < 25; i++) {
@@ -688,11 +715,21 @@ function recordFail(msg) {
 
     // Reopen modal and search for "salve" to get clean list of items
     await page.keyboard.press("Escape");
-    await sleep(150);
+    await waitForDialogClose(page, "#global-search-modal");
     await page.click("#globalSearchTrigger");
-    await sleep(150);
+    await waitForDialogOpen(page, "#global-search-modal");
+    await waitForCondition(
+      page,
+      () => Boolean(document.activeElement && document.activeElement.id === "globalSearchInput"),
+      { timeout: 5000 }
+    );
     await page.type("#globalSearchInput", "salve", { delay: 20 });
-    await sleep(350);
+    await waitForCondition(
+      page,
+      () => document.querySelectorAll(".search-result-item").length >= 3,
+      { timeout: 5000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     const itemCount = await page.evaluate(() => {
       return document.querySelectorAll(".search-result-item").length;
@@ -708,7 +745,13 @@ function recordFail(msg) {
 
     // ArrowDown should select index 0
     await page.keyboard.press("ArrowDown");
-    await sleep(50);
+    await waitForCondition(
+      page,
+      () =>
+        document.getElementById("globalSearchInput")?.getAttribute("aria-activedescendant") ===
+        "search-opt-0",
+      { timeout: 3000 }
+    ).catch(() => {});
     const active0 = await page.evaluate(() => {
       return document.getElementById("globalSearchInput").getAttribute("aria-activedescendant");
     });
@@ -720,11 +763,17 @@ function recordFail(msg) {
 
     // ArrowUp from index 0: should wrap to last item (search-opt-(N-1))
     await page.keyboard.press("ArrowUp");
-    await sleep(50);
+    const expectedLastOpt = `search-opt-${itemCount - 1}`;
+    await waitForCondition(
+      page,
+      (expected) =>
+        document.getElementById("globalSearchInput")?.getAttribute("aria-activedescendant") ===
+        expected,
+      { arg: expectedLastOpt, timeout: 3000 }
+    ).catch(() => {});
     const activeWrappedLast = await page.evaluate(() => {
       return document.getElementById("globalSearchInput").getAttribute("aria-activedescendant");
     });
-    const expectedLastOpt = `search-opt-${itemCount - 1}`;
     if (activeWrappedLast === expectedLastOpt) {
       recordPass(`ArrowUp from start wraps to last item '${expectedLastOpt}'`);
     } else {
@@ -735,7 +784,13 @@ function recordFail(msg) {
 
     // ArrowDown past end: Test if ArrowDown from last item wraps to index 0
     await page.keyboard.press("ArrowDown");
-    await sleep(50);
+    await waitForCondition(
+      page,
+      () =>
+        document.getElementById("globalSearchInput")?.getAttribute("aria-activedescendant") ===
+        "search-opt-0",
+      { timeout: 3000 }
+    ).catch(() => {});
     const activeWrappedFirst = await page.evaluate(() => {
       return document.getElementById("globalSearchInput").getAttribute("aria-activedescendant");
     });
@@ -766,7 +821,7 @@ function recordFail(msg) {
     for (const vp of viewports) {
       console.log(`  Testing viewport: ${vp.name}...`);
       await page.setViewport({ width: vp.width, height: vp.height });
-      await sleep(100);
+      await waitForFontsReady(page);
 
       // 6.1: Empty state with chips
       await page.evaluate(() => {
@@ -774,7 +829,12 @@ function recordFail(msg) {
         inp.value = "";
         inp.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await sleep(250);
+      await waitForCondition(
+        page,
+        () => document.querySelectorAll(".search-result-item").length === 0,
+        { timeout: 5000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 2);
 
       const emptyOverflow = await page.evaluate((vpWidth) => {
         const docScroll = document.documentElement.scrollWidth;
@@ -810,7 +870,12 @@ function recordFail(msg) {
         inp.value = "botanical";
         inp.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await sleep(350);
+      await waitForCondition(
+        page,
+        () => document.querySelectorAll(".search-result-item").length > 0,
+        { timeout: 5000 }
+      ).catch(() => {});
+      await waitForFontsReady(page);
 
       const populatedOverflow = await page.evaluate((vpWidth) => {
         const docScroll = document.documentElement.scrollWidth;
@@ -856,7 +921,17 @@ function recordFail(msg) {
         inp.value = "Supercalifragilisticexpialidocious botanical ointment non-existent query";
         inp.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await sleep(350);
+      await waitForCondition(
+        page,
+        () =>
+          Boolean(
+            document.querySelector(
+              ".search-empty-links, .search-empty-state, .search-empty-suggestions"
+            )
+          ) || document.querySelectorAll(".search-result-item").length === 0,
+        { timeout: 5000 }
+      ).catch(() => {});
+      await waitForFontsReady(page);
 
       const longQueryOverflow = await page.evaluate((vpWidth) => {
         const docScroll = document.documentElement.scrollWidth;
@@ -897,14 +972,8 @@ function recordFail(msg) {
           if (trigger) trigger.click();
         }
       });
-      await page.evaluate(() => {
-        const modal = document.getElementById("global-search-modal");
-        if (!modal || typeof modal.getAnimations !== "function") return;
-        return Promise.race([
-          Promise.all(modal.getAnimations().map((a) => a.finished.catch(() => {}))),
-          new Promise((r) => setTimeout(r, 1000))
-        ]);
-      });
+      await waitForAnimations(page, "#global-search-modal", { timeout: 1000 });
+      await waitForFontsReady(page);
       await page.evaluate(() => {
         const inp = document.getElementById("globalSearchInput");
         if (inp) {
@@ -1049,14 +1118,8 @@ function recordFail(msg) {
             }
           });
           await page.waitForSelector(".search-empty-links .search-empty-link", { timeout: 5000 });
-          await page.evaluate(() => {
-            const modal = document.getElementById("global-search-modal");
-            if (!modal || typeof modal.getAnimations !== "function") return;
-            return Promise.race([
-              Promise.all(modal.getAnimations().map((a) => a.finished.catch(() => {}))),
-              new Promise((r) => setTimeout(r, 1000))
-            ]);
-          });
+          await waitForAnimations(page, "#global-search-modal", { timeout: 1000 });
+          await waitForFontsReady(page);
 
           const linkAudit = await page.evaluate((vpWidth) => {
             const links = Array.from(
@@ -1135,7 +1198,7 @@ function recordFail(msg) {
 
     // Close modal cleanly and restore desktop viewport before Suite 7
     await page.keyboard.press("Escape");
-    await sleep(150);
+    await waitForDialogClose(page, "#global-search-modal");
     await page.setViewport({ width: 1280, height: 800 });
     await page.evaluate(() => {
       try {
@@ -1168,7 +1231,7 @@ function recordFail(msg) {
 
       // Open via click
       await page.click("#globalSearchTrigger");
-      await sleep(100);
+      await waitForDialogOpen(page, "#global-search-modal");
 
       const isOpen = await page.evaluate(() => {
         const m = document.getElementById("global-search-modal");
@@ -1179,7 +1242,7 @@ function recordFail(msg) {
 
       // Close via Escape
       await page.keyboard.press("Escape");
-      await sleep(100);
+      await waitForDialogClose(page, "#global-search-modal");
 
       const isClosed = await page.evaluate(() => {
         const m = document.getElementById("global-search-modal");
@@ -1210,9 +1273,21 @@ function recordFail(msg) {
 
     // Open search modal and search for "frankincense"
     await page.click("#globalSearchTrigger");
-    await sleep(150);
+    await waitForDialogOpen(page, "#global-search-modal");
+    await waitForCondition(
+      page,
+      () => Boolean(document.activeElement && document.activeElement.id === "globalSearchInput"),
+      { timeout: 5000 }
+    );
     await page.type("#globalSearchInput", "frankincense", { delay: 20 });
-    await sleep(350);
+    await waitForCondition(
+      page,
+      () =>
+        Boolean(
+          document.querySelector(".search-variant-trigger[data-item-id='frankincense-salve']")
+        ),
+      { timeout: 5000 }
+    ).catch(() => {});
 
     // Verify Frankincense Salve card has variant trigger
     const variantTriggerExists = await page.evaluate(() => {
@@ -1229,7 +1304,14 @@ function recordFail(msg) {
 
     // Click + Add on Frankincense Salve
     await page.click(".search-variant-trigger[data-item-id='frankincense-salve']");
-    await sleep(150);
+    await waitForCondition(
+      page,
+      () => {
+        const picker = document.querySelector("#search-variant-picker-frankincense-salve");
+        return Boolean(picker && !picker.hidden && picker.contains(document.activeElement));
+      },
+      { timeout: 5000 }
+    ).catch(() => {});
 
     const pickerExpanded = await page.evaluate(() => {
       const action = document.querySelector(
@@ -1285,9 +1367,17 @@ function recordFail(msg) {
 
     // Test Arrow navigation to 1oz chip and Spacebar select
     await page.keyboard.press("ArrowRight");
-    await sleep(50);
+    await waitForAnimationFrames(page, 2);
     await page.keyboard.press("Space");
-    await sleep(300);
+    await waitForCondition(
+      page,
+      () => {
+        const badge = document.querySelector(".cart-count");
+        return Boolean(badge && parseInt(badge.textContent.trim(), 10) >= 1);
+      },
+      { timeout: 5000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     // Verify cart state updated with 1oz Frankincense Salve at $14
     const cartStateAfter1oz = await page.evaluate(() => {
@@ -1348,7 +1438,11 @@ function recordFail(msg) {
       inp.value = "tank";
       inp.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await sleep(350);
+    await waitForCondition(
+      page,
+      () => Boolean(document.querySelector(".search-variant-trigger[data-item-id='tank-top']")),
+      { timeout: 5000 }
+    ).catch(() => {});
 
     const tankSoldOutChip = await page.evaluate(() => {
       const trigger = document.querySelector(".search-variant-trigger[data-item-id='tank-top']");
@@ -1375,7 +1469,7 @@ function recordFail(msg) {
 
     // Close modal for next suite
     await page.keyboard.press("Escape");
-    await sleep(150);
+    await waitForDialogClose(page, "#global-search-modal");
 
     // =========================================================================
     // SUITE 9: Speculative Hover Prefetching (R3 Live Browser Validation)
@@ -1394,7 +1488,14 @@ function recordFail(msg) {
     const aboutLink = await page.$("a[href*='about.html']");
     if (aboutLink) {
       await aboutLink.hover();
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () =>
+          document.head.innerHTML.includes("about.html") ||
+          Boolean(document.head.querySelector("link[rel='prefetch'][href*='about.html']")) ||
+          Boolean(document.head.querySelector("script[type='speculationrules']")),
+        { timeout: 2000 }
+      ).catch(() => {});
 
       const isPrefetched = await page.evaluate(() => {
         const headHtml = document.head.innerHTML;

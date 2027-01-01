@@ -20,6 +20,15 @@
 const path = require("path");
 const { chromium } = require("playwright");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  enableLocalOnlyRequestInterception,
+  playwrightLocalOnlyContextOptions,
+  waitForAnimationFrames,
+  waitForCondition,
+  waitForDialogClose,
+  waitForDialogOpen,
+  waitForFontsReady
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -47,8 +56,11 @@ async function run() {
   const browser = await chromium.launch(launchOpts);
 
   try {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const context = await browser.newContext(
+      playwrightLocalOnlyContextOptions({ viewport: { width: 1280, height: 800 } })
+    );
     const page = await context.newPage();
+    await enableLocalOnlyRequestInterception(page);
 
     /* 1. Bare `/` does not open search; Ctrl+K toggles search (WCAG 2.1.4) */
     console.log("\n[1] Search shortcut (WCAG 2.1.4)");
@@ -65,7 +77,7 @@ async function run() {
         : "";
     });
     await page.keyboard.press("/");
-    await page.waitForTimeout(150);
+    await waitForAnimationFrames(page, 2);
     const afterSlash = await page.evaluate(() => ({
       active: document.activeElement
         ? document.activeElement.tagName +
@@ -85,7 +97,7 @@ async function run() {
 
     const modifier = process.platform === "darwin" ? "Meta" : "Control";
     await page.keyboard.press(`${modifier}+k`);
-    await page.waitForTimeout(150);
+    await waitForDialogOpen(page, "#global-search-modal", { timeout: 3000 });
     const afterCmdKOpen = await page.evaluate(() => ({
       modalOpen: !!document.querySelector("#global-search-modal[open]"),
       activeId: document.activeElement ? document.activeElement.id : ""
@@ -96,7 +108,7 @@ async function run() {
       JSON.stringify(afterCmdKOpen)
     );
     await page.keyboard.press(`${modifier}+k`);
-    await page.waitForTimeout(150);
+    await waitForDialogClose(page, "#global-search-modal", { timeout: 3000 });
     const afterCmdKClose = await page.evaluate(
       () => !!document.querySelector("#global-search-modal[open]")
     );
@@ -131,7 +143,12 @@ async function run() {
 
     await page.focus(".yl-cart-share-btn");
     await page.click(".yl-cart-share-btn");
-    await page.waitForTimeout(100);
+    await waitForCondition(
+      page,
+      () =>
+        Boolean(document.querySelector(".yl-cart-share-btn")?.textContent?.includes("Link Copied")),
+      { timeout: 3000, message: "Share Cart button did not transition to Link Copied" }
+    );
     const immediateShareState = await page.evaluate(() => ({
       activeClass: document.activeElement ? document.activeElement.className : "",
       text: document.activeElement ? document.activeElement.textContent.trim() : ""
@@ -143,7 +160,12 @@ async function run() {
       JSON.stringify(immediateShareState)
     );
 
-    await page.waitForTimeout(3150);
+    await waitForCondition(
+      page,
+      () =>
+        Boolean(document.querySelector(".yl-cart-share-btn")?.textContent?.includes("Share Cart")),
+      { timeout: 6000, message: "Share Cart button did not reset after 3000ms" }
+    );
     const resetShareState = await page.evaluate(() => ({
       activeClass: document.activeElement ? document.activeElement.className : "",
       text: document.activeElement ? document.activeElement.textContent.trim() : ""
@@ -203,7 +225,7 @@ async function run() {
     );
 
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(100);
+    await waitForDialogClose(page, "#ylEmbeddedCheckoutDialog", { timeout: 3000 });
     const afterEscEmbedded = await page.evaluate(() => ({
       dialogOpen: !!document.querySelector("#ylEmbeddedCheckoutDialog[open]"),
       activeId: document.activeElement ? document.activeElement.id : ""
@@ -294,7 +316,7 @@ async function run() {
     );
 
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(100);
+    await waitForDialogClose(page, "#ylCompareModal", { timeout: 3000 });
     const afterCompareEsc = await page.evaluate(() => ({
       modalOpen: !!document.querySelector("#ylCompareModal[open]"),
       activeClass: document.activeElement ? document.activeElement.className : ""
@@ -309,7 +331,7 @@ async function run() {
     await page.click(".yl-compare-open-btn");
     await page.waitForSelector("#ylCompareModal[open]");
     await page.click("#ylCompareModal [data-compare-remove]");
-    await page.waitForTimeout(100);
+    await waitForDialogClose(page, "#ylCompareModal", { timeout: 3000 });
     const afterAutoClose = await page.evaluate(() => ({
       modalOpen: !!document.querySelector("#ylCompareModal[open]"),
       activeClass: document.activeElement ? document.activeElement.className : "",
@@ -616,7 +638,17 @@ async function run() {
     const filterPill = page.locator('#shopFilterSheet [data-exclude-allergen="tree-nuts"]');
     await filterPill.focus();
     await filterPill.click();
-    await page.waitForTimeout(80);
+    await waitForCondition(
+      page,
+      () => {
+        const status = document.querySelector(
+          '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
+        );
+        return Boolean(status && status.textContent.trim().length > 0);
+      },
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
 
     const afterSheetFilter = await page.evaluate(() => {
       const sheet = document.getElementById("shopFilterSheet");
@@ -658,7 +690,7 @@ async function run() {
       return status ? status.textContent : "";
     });
     await page.click('#filterRow [data-filter="salves"]');
-    await page.waitForTimeout(80);
+    await waitForAnimationFrames(page, 3);
     const afterClosedFilter = await page.evaluate(() => {
       const status = document.querySelector(
         '#shopFilterSheet [data-yl-live-announcer="polite"][role="status"]'
@@ -722,7 +754,17 @@ async function run() {
     // 7e. Activating #wishShareBtn announces copy confirmation on first and consecutive clicks without moving focus
     await page.focus("#wishShareBtn");
     await page.click("#wishShareBtn");
-    await page.waitForTimeout(80);
+    await waitForCondition(
+      page,
+      () => {
+        const status = document.querySelector(
+          '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
+        );
+        return Boolean(status && status.textContent.trim().length > 0);
+      },
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
     const firstCopy = await page.evaluate(() => {
       const status = document.querySelector(
         '#wishDrawer [data-yl-live-announcer="polite"][role="status"]'
@@ -756,7 +798,18 @@ async function run() {
       });
       observer.observe(status, { childList: true, characterData: true, subtree: true });
       document.getElementById("wishShareBtn").click();
-      await new Promise((r) => setTimeout(r, 120));
+      await new Promise((resolve) => {
+        let frames = 0;
+        function checkDone() {
+          frames += 1;
+          if ((transitions.length >= 2 && status.textContent.trim().length > 0) || frames >= 12) {
+            resolve();
+            return;
+          }
+          requestAnimationFrame(checkDone);
+        }
+        requestAnimationFrame(checkDone);
+      });
       observer.disconnect();
       return {
         transitions,
@@ -773,7 +826,14 @@ async function run() {
     );
 
     // Visual label still resets after 3 seconds
-    await page.waitForTimeout(3150);
+    await waitForCondition(
+      page,
+      () => {
+        const btn = document.getElementById("wishShareBtn");
+        return Boolean(btn && !/copied/i.test(btn.textContent));
+      },
+      { timeout: 6000, message: "#wishShareBtn label did not reset after 3000ms" }
+    );
     const wishReset = await page.evaluate(() => {
       const btn = document.getElementById("wishShareBtn");
       return {
@@ -875,13 +935,15 @@ async function run() {
     }
 
     for (const vp of pdpViewports) {
-      const vpContext = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height }
-      });
+      const vpContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions({ viewport: { width: vp.width, height: vp.height } })
+      );
       const vpPage = await vpContext.newPage();
+      await enableLocalOnlyRequestInterception(vpPage);
       try {
         for (const target of pdpTargets) {
           await vpPage.goto(`${baseUrl}${target.path}`, { waitUntil: "networkidle" });
+          await waitForFontsReady(vpPage);
           for (const ctrl of target.controls) {
             const exists = (await vpPage.locator(ctrl.selector).count()) > 0;
             check(
@@ -950,10 +1012,14 @@ async function run() {
 
     /* 11. Mobile navigation drawer semantics, ancestor-aware inert, Tab trap & Spanish label (WCAG 2.4.3 / 2.5.3 / 4.1.2) */
     console.log("\n[11] Mobile nav drawer a11y @390x844 (WCAG 2.4.3 / 2.5.3 / 4.1.2)");
-    const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const mobileCtx = await browser.newContext(
+      playwrightLocalOnlyContextOptions({ viewport: { width: 390, height: 844 } })
+    );
     const mobilePage = await mobileCtx.newPage();
+    await enableLocalOnlyRequestInterception(mobilePage);
     try {
       await mobilePage.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+      await waitForFontsReady(mobilePage);
       await mobilePage.waitForFunction(() => !!window.YL_A11y);
 
       await mobilePage.click(".nav-toggle");
@@ -998,7 +1064,8 @@ async function run() {
       );
 
       if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
-        await mobilePage.waitForTimeout(450);
+        await waitForFontsReady(mobilePage);
+        await waitForAnimationFrames(mobilePage, 3);
         await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-en.png" });
       }
 
@@ -1059,7 +1126,12 @@ async function run() {
       await mobilePage.click(".nav-toggle");
       await mobilePage.waitForSelector(".nav-links.open");
       await mobilePage.setViewportSize({ width: 1200, height: 800 });
-      await mobilePage.waitForTimeout(100);
+      await waitForCondition(
+        mobilePage,
+        () => !document.querySelector("ul.nav-links")?.classList.contains("open"),
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(mobilePage, 2);
       const afterDesktopResize = await mobilePage.evaluate(() => {
         const nav = document.querySelector("ul.nav-links");
         return {
@@ -1128,7 +1200,8 @@ async function run() {
       );
 
       if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
-        await mobilePage.waitForTimeout(450);
+        await waitForFontsReady(mobilePage);
+        await waitForAnimationFrames(mobilePage, 3);
         await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-es.png" });
       }
     } finally {

@@ -13,10 +13,14 @@
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
-
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
+const {
+  enableLocalOnlyRequestInterception,
+  waitForAnimationFrames,
+  waitForCondition,
+  waitForDialogClose,
+  waitForDialogOpen,
+  waitForFontsReady
+} = require("./lib/browser-readiness.js");
 
 let passedChecks = 0;
 let failedChecks = 0;
@@ -55,8 +59,10 @@ function assert(condition, message) {
     console.log("--- 1. Multi-Facet Filtering on shop.html ---");
     {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       await page.setViewport({ width: 1200, height: 800 });
       await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle2" });
+      await waitForFontsReady(page);
 
       // Verify Initial Load State
       const totalCards = await page.$$eval("#shopGrid .card", (cards) => cards.length);
@@ -82,7 +88,16 @@ function assert(condition, message) {
 
       // Test Category Pill Click (e.g. 'salves')
       await page.click('.filter-pill[data-filter="salves"]');
-      await sleep(200);
+      await waitForCondition(
+        page,
+        (prev) =>
+          Boolean(
+            document
+              .querySelector('.filter-pill[data-filter="salves"]')
+              ?.classList.contains("active")
+          ) && document.querySelectorAll("#shopGrid .card").length < prev,
+        { arg: totalCards, message: "Category salves filter did not update grid" }
+      );
       const salvesCards = await page.$$eval("#shopGrid .card", (cards) => cards.length);
       assert(
         salvesCards > 0 && salvesCards < totalCards,
@@ -91,16 +106,24 @@ function assert(condition, message) {
 
       // Open Filters drawer on desktop (concern pills & scent selector live in #shopFilterSheet)
       await page.click("#shopFilterOpenBtn");
-      await page.waitForFunction(() => document.getElementById("shopFilterSheet")?.open, {
-        timeout: 3000
-      });
-      await sleep(150);
+      await waitForDialogOpen(page, "#shopFilterSheet", { timeout: 3000 });
+      await waitForAnimationFrames(page, 2);
 
       // Test Concern Pill Click Intersection (e.g. 'dry-skin')
       const drySkinPill = await page.$('.concern-pill[data-concern="dry-skin"]');
       if (drySkinPill) {
         await drySkinPill.click();
-        await sleep(200);
+        await waitForCondition(
+          page,
+          () =>
+            Boolean(
+              document
+                .querySelector('.concern-pill[data-concern="dry-skin"]')
+                ?.classList.contains("active")
+            ),
+          { message: "Concern dry-skin pill did not become active" }
+        );
+        await waitForAnimationFrames(page, 2);
         const intersectCards = await page.$$eval("#shopGrid .card", (cards) => cards.length);
         assert(
           intersectCards > 0 && intersectCards <= salvesCards,
@@ -117,7 +140,12 @@ function assert(condition, message) {
         if (scentOptions.length > 0) {
           const testScent = scentOptions[0];
           await page.select("#scentSelect", testScent);
-          await sleep(200);
+          await waitForCondition(
+            page,
+            (val) => document.getElementById("scentSelect")?.value === val,
+            { arg: testScent, message: "Scent select did not update" }
+          );
+          await waitForAnimationFrames(page, 2);
           const scentFilteredCount = await page.$$eval("#shopGrid .card", (cards) => cards.length);
           assert(
             scentFilteredCount >= 0,
@@ -128,17 +156,22 @@ function assert(condition, message) {
 
       // Close Filters drawer before testing live search and sort in the main toolbar
       await page.click("#shopSheetApplyBtn");
-      await page.waitForFunction(() => !document.getElementById("shopFilterSheet")?.open, {
-        timeout: 3000
-      });
-      await sleep(150);
+      await waitForDialogClose(page, "#shopFilterSheet", { timeout: 3000 });
+      await waitForAnimationFrames(page, 2);
 
       // Test Live Search Input
       const searchInput = await page.$("#shopSearch");
       assert(!!searchInput, "Shop search input #shopSearch exists in DOM");
       await searchInput.click({ clickCount: 3 });
       await searchInput.type("Miracle");
-      await sleep(300); // debounce
+      await waitForCondition(
+        page,
+        () => document.getElementById("shopSearch")?.value === "Miracle",
+        {
+          message: "Search input did not receive 'Miracle'"
+        }
+      );
+      await waitForAnimationFrames(page, 2);
       const searchCards = await page.$$eval("#shopGrid .card", (cards) => cards.length);
       assert(searchCards >= 0, `Search query 'Miracle' evaluated (yielded ${searchCards} items)`);
 
@@ -146,12 +179,30 @@ function assert(condition, message) {
       const sortSelect = await page.$("#sortSelect");
       assert(!!sortSelect, "Sort select #sortSelect exists in DOM");
       await page.select("#sortSelect", "price-asc");
-      await sleep(200);
+      await waitForCondition(
+        page,
+        () => document.getElementById("sortSelect")?.value === "price-asc",
+        {
+          message: "Sort select did not update to price-asc"
+        }
+      );
+      await waitForAnimationFrames(page, 2);
 
       // Test Zero-Result State with Nonsense Query
       await searchInput.click({ clickCount: 3 });
       await searchInput.type("xyzq_nonexistent_product_12345");
-      await sleep(300);
+      await waitForCondition(
+        page,
+        () => {
+          const text = document.getElementById("shopCount")?.textContent || "";
+          return (
+            document.querySelectorAll("#shopGrid .card").length === 0 &&
+            text.includes("xyzq_nonexistent_product_12345") &&
+            /No goods match|try resetting/.test(text)
+          );
+        },
+        { message: "Zero-result search state did not render" }
+      );
       const zeroCards = await page.$$eval("#shopGrid .card", (cards) => cards.length);
       const countText = await page.$eval("#shopCount", (el) => el.textContent);
       assert(zeroCards === 0, "Nonsense search query results in 0 rendered cards");
@@ -164,7 +215,13 @@ function assert(condition, message) {
       const resetBtn = await page.$("#resetFiltersBtn");
       assert(!!resetBtn, "Reset Filters & Search button #resetFiltersBtn exists");
       await resetBtn.click();
-      await sleep(300);
+      await waitForCondition(
+        page,
+        (expected) =>
+          document.querySelectorAll("#shopGrid .card").length === expected &&
+          document.getElementById("shopSearch")?.value === "",
+        { arg: totalCards, message: "Reset filters did not restore full catalog" }
+      );
 
       const restoredCards = await page.$$eval("#shopGrid .card", (cards) => cards.length);
       const restoredSearchVal = await page.$eval("#shopSearch", (el) => el.value);
@@ -227,6 +284,7 @@ function assert(condition, message) {
       for (const vp of viewports) {
         await page.setViewport({ width: vp.width, height: vp.height });
         await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle2" });
+        await waitForFontsReady(page);
         const hasOverflow = await page.evaluate(() => {
           return document.documentElement.scrollWidth > window.innerWidth;
         });
@@ -252,6 +310,7 @@ function assert(condition, message) {
     console.log("\n--- 2. URL-parameter gift certificate stays deleted ---");
     {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       await page.goto(
         `${baseUrl}/thank-you.html?gift_code=YALL-TEST-9988&amount=50000&sender=Attacker&recipient=Victim`,
         { waitUntil: "networkidle2" }
@@ -300,8 +359,10 @@ function assert(condition, message) {
     console.log("\n--- 3. Order Status Lookup on orders.html (real lookup, H-6) ---");
     {
       const page = await browser.newPage();
+      await enableLocalOnlyRequestInterception(page);
       await page.setViewport({ width: 1200, height: 800 });
       await page.goto(`${baseUrl}/orders.html`, { waitUntil: "networkidle2" });
+      await waitForFontsReady(page);
 
       async function clickOrderSubmit() {
         /* Cancel any in-flight smooth scroll (e.g. land() scrolling the result
@@ -322,7 +383,14 @@ function assert(condition, message) {
         el.scrollIntoView({ behavior: "instant", block: "center" })
       );
       await page.click("#ordersReceiptLookup summary");
-      await sleep(200);
+      await waitForCondition(
+        page,
+        () => {
+          const el = document.getElementById("ordersReceiptLookup");
+          return Boolean(el && (el.open || el.hasAttribute("open")));
+        },
+        { message: "#ordersReceiptLookup did not open" }
+      );
       const isPanelOpen = await page.$eval(
         "#ordersReceiptLookup",
         (el) => el.open || el.hasAttribute("open")
@@ -348,7 +416,14 @@ function assert(condition, message) {
 
       // Test Empty Input Validation
       await clickOrderSubmit();
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => {
+          const el = document.getElementById("orderStatusError");
+          return Boolean(el && !el.hidden && el.textContent.length > 0);
+        },
+        { message: "Empty order status lookup validation error did not appear" }
+      );
       const errorVisible = await page.$eval(
         "#orderStatusError",
         (el) => !el.hidden && el.textContent.length > 0
@@ -360,7 +435,15 @@ function assert(condition, message) {
       await refInput.click({ clickCount: 3 });
       await refInput.type("cs_test_9876543210");
       await clickOrderSubmit();
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => {
+          const el = document.getElementById("orderStatusError");
+          return Boolean(el && !el.hidden && el.textContent.length > 0);
+        },
+        { message: "Ref-only validation error did not appear" }
+      );
+      await waitForAnimationFrames(page, 2);
       const refOnlyRejected = await page.evaluate(() => {
         const err = document.getElementById("orderStatusError");
         const results = document.getElementById("orderTimelineContainer");
@@ -437,7 +520,16 @@ function assert(condition, message) {
       const refInput2 = await page.$("#orderQueryInput");
       await refInput2.type("southern_customer@domain.com");
       await clickOrderSubmit();
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => {
+          const el = document.getElementById("orderStatusError");
+          return Boolean(
+            el && !el.hidden && /receipt code/i.test(el.textContent) && !/cs_/i.test(el.textContent)
+          );
+        },
+        { message: "Email-as-ref error did not appear" }
+      );
       const emailAsRefRejected = await page.$eval(
         "#orderStatusError",
         (el) => !el.hidden && /receipt code/i.test(el.textContent) && !/cs_/i.test(el.textContent)
@@ -455,7 +547,16 @@ function assert(condition, message) {
       const refInput3 = await page.$("#orderQueryInput");
       await refInput3.type("INVALID-UNKNOWN-REF-12345");
       await clickOrderSubmit();
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => {
+          const el = document.getElementById("orderStatusError");
+          return Boolean(
+            el && !el.hidden && el.textContent.length > 0 && /receipt code/i.test(el.textContent)
+          );
+        },
+        { message: "Unrecognized order reference error did not appear" }
+      );
       const unrecognizedText = await page.$eval("#orderStatusError", (el) => el.textContent);
       assert(
         unrecognizedText.length > 0 && /receipt code/i.test(unrecognizedText),

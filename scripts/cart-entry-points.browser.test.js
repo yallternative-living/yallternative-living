@@ -26,6 +26,14 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const {
+  enableLocalOnlyRequestInterception,
+  waitForAnimationFrames,
+  waitForCondition,
+  waitForDialogClose,
+  waitForFontsReady,
+  waitUntil
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const PHONE = { width: 390, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true };
@@ -54,7 +62,25 @@ function check(desc, ok, extra = "") {
   }
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+async function waitForCartDrawerOpen(page, timeout = 5000) {
+  await waitForCondition(
+    page,
+    () => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      if (!drawer) return false;
+      let open;
+      try {
+        open = drawer.matches(":popover-open");
+      } catch {
+        open = false;
+      }
+      if (drawer.getAttribute("data-open") === "true") open = true;
+      return open && Boolean(drawer.querySelector(".yl-cart-checkout"));
+    },
+    { timeout, message: "Cart drawer did not open" }
+  );
+  await waitForAnimationFrames(page, 2);
+}
 
 const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
 const GIFT_CARD_ID = "yallternative-gift-card";
@@ -132,48 +158,45 @@ async function openPage(browser, base, urlPath, viewport, opts = {}) {
     opts.market || null
   );
   const posts = [];
-  await page.setRequestInterception(true);
-  page.on("request", (req) => {
-    const url = req.url();
-    if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
-    if (url.startsWith(base + "/api/checkout") && req.method() === "POST") {
-      let body;
-      try {
-        body = JSON.parse(req.postData() || "null");
-      } catch {
-        body = null;
+  await enableLocalOnlyRequestInterception(page, {
+    onRequest: (req, url) => {
+      if (url.startsWith(base + "/api/checkout") && req.method() === "POST") {
+        let body;
+        try {
+          body = JSON.parse(req.postData() || "null");
+        } catch {
+          body = null;
+        }
+        posts.push(body);
+        /* `checkoutOk`: answer the way the Worker does for a hosted checkout,
+           { url } and nothing else, with the session id in the URL as Stripe
+           puts it. The "Stripe" page is this site's own shop page. */
+        const answer = opts.checkoutOk
+          ? { status: 200, json: { url: base + "/shop.html?stripe=1&pay=" + opts.checkoutOk } }
+          : { status: 500, json: { error: "Refused by the test." } };
+        req
+          .respond({
+            status: answer.status,
+            contentType: "application/json",
+            body: JSON.stringify(answer.json)
+          })
+          .catch(() => {});
+        return true;
       }
-      posts.push(body);
-      /* `checkoutOk`: answer the way the Worker does for a hosted checkout,
-         { url } and nothing else, with the session id in the URL as Stripe
-         puts it. The "Stripe" page is this site's own shop page. */
-      const answer = opts.checkoutOk
-        ? { status: 200, json: { url: base + "/shop.html?stripe=1&pay=" + opts.checkoutOk } }
-        : { status: 500, json: { error: "Refused by the test." } };
-      return void req
-        .respond({
-          status: answer.status,
-          contentType: "application/json",
-          body: JSON.stringify(answer.json)
-        })
-        .catch(() => {});
+      if (url.startsWith(base + "/api/")) {
+        req.respond({ status: 200, contentType: "application/json", body: "{}" }).catch(() => {});
+        return true;
+      }
+      return false;
     }
-    if (url.startsWith(base + "/api/")) {
-      return void req
-        .respond({ status: 200, contentType: "application/json", body: "{}" })
-        .catch(() => {});
-    }
-    const local = url.startsWith(base) || url.startsWith("data:");
-    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
   await page.goto(base + urlPath, { waitUntil: "networkidle2", timeout: 45000 });
-  await sleep(250);
+  await waitForFontsReady(page);
   return { page, posts, close: () => context.close() };
 }
 
 async function waitForPosts(posts, n, ms = 6000) {
-  const until = Date.now() + ms;
-  while (posts.length < n && Date.now() < until) await sleep(50);
+  await waitUntil(() => posts.length >= n, { timeout: ms, interval: 25 }).catch(() => {});
   return posts.length;
 }
 
@@ -259,7 +282,15 @@ async function run() {
       if (button) {
         await page.click("#pdpBuyNow");
         await waitForPosts(posts, 1);
-        await sleep(300);
+        await waitForCondition(
+          page,
+          () => {
+            const b = document.getElementById("pdpBuyNow");
+            const err = document.querySelector(".yl-buy-now-error");
+            return Boolean(b && !b.disabled && err && err.textContent.trim().length > 0);
+          },
+          { message: "Buy Now refusal message did not settle" }
+        );
         const sent = posts[0] && Array.isArray(posts[0].items) ? posts[0].items : [];
         check(
           `${name}: one checkout request, for ${plain.id} x1 -- not for the button`,
@@ -304,7 +335,13 @@ async function run() {
       check(`${name}: search offers a one-tap add for "${plain.name}"`, found);
       if (found) {
         await page.click(addSel);
-        await sleep(500);
+        await waitForCondition(
+          page,
+          () =>
+            parseInt(document.querySelector(".cart-count")?.textContent?.trim() || "0", 10) === 1,
+          { message: "Cart badge did not increment to 1 after search add" }
+        );
+        await waitForAnimationFrames(page, 2);
         const s = await drawerState(page);
         const searchOpen = await page.evaluate(() =>
           document.getElementById("global-search-modal").hasAttribute("open")
@@ -320,12 +357,9 @@ async function run() {
           JSON.stringify(s)
         );
         await page.keyboard.press("Escape");
-        await page.waitForFunction(
-          () => !document.getElementById("global-search-modal").hasAttribute("open"),
-          { timeout: 5000 }
-        );
+        await waitForDialogClose(page, "#global-search-modal", { timeout: 5000 });
         await page.click(".cart-toggle");
-        await sleep(400);
+        await waitForCartDrawerOpen(page);
         const opened = await drawerState(page);
         check(
           `${name}: with search closed, the cart button opens a drawer that owns the page`,
@@ -334,7 +368,7 @@ async function run() {
         );
         await page.click("#yl-cart-drawer .yl-cart-checkout");
         await waitForPosts(posts, 1);
-        await sleep(300);
+        await waitForAnimationFrames(page, 2);
         const end = await drawerState(page);
         check(
           `${name}: Checkout there sends the cart and the page stays on the shop`,
@@ -364,7 +398,8 @@ async function run() {
       await page.type("#giftRecipientEmail", "friend@example.com");
       await page.type("#giftSenderName", "A Friend");
       await page.click("#addGiftCardBtn");
-      await sleep(600);
+      await waitForDialogClose(page, "#giftCardModal", { timeout: 5000 });
+      await waitForCartDrawerOpen(page);
       const s = await drawerState(page);
       const dialogOpen = await page.evaluate(() =>
         document.getElementById("giftCardModal").hasAttribute("open")
@@ -406,7 +441,7 @@ async function run() {
         }
       });
       await page.click(".cart-toggle");
-      await sleep(400);
+      await waitForCartDrawerOpen(page);
       await page.click("#yl-cart-drawer .yl-cart-checkout");
       await waitForPosts(posts, 1);
       const body = posts[0] || {};
@@ -427,7 +462,7 @@ async function run() {
         storage: { "yl-cart-v1": cartOf(scarce, scarce.stock) }
       });
       await page.click(".cart-toggle");
-      await sleep(400);
+      await waitForCartDrawerOpen(page);
       const before = await page.evaluate(() => {
         const inc = document.querySelector('#yl-cart-drawer [data-cart-action="inc"]');
         const qty = document.querySelector("#yl-cart-drawer .yl-cart-qty-val");
@@ -451,7 +486,7 @@ async function run() {
       );
       for (let i = 0; i < 3; i++) {
         await page.keyboard.press("Enter");
-        await sleep(120);
+        await waitForAnimationFrames(page, 2);
       }
       const after = await page.evaluate(() => {
         const qty = document.querySelector("#yl-cart-drawer .yl-cart-qty-val");
@@ -477,7 +512,27 @@ async function run() {
         storage: { "yl-cart-v1": cartOf(plain, 1), "yl-lang": "es" }
       });
       await page.click(".cart-toggle");
-      await sleep(900);
+      await waitForCartDrawerOpen(page);
+      await waitForCondition(
+        page,
+        () => {
+          const drawer = document.getElementById("yl-cart-drawer");
+          const el = drawer ? drawer.querySelector(".yl-cart-foot-dock") : null;
+          const checkout = drawer ? drawer.querySelector(".yl-cart-checkout") : null;
+          const real = el ? el.offsetHeight : 0;
+          const measured = drawer
+            ? parseFloat(getComputedStyle(drawer).getPropertyValue("--yl-cart-dock-h")) || 0
+            : 0;
+          return (
+            document.documentElement.getAttribute("data-yl-lang") === "es" &&
+            Boolean(checkout && !/^Checkout/i.test(checkout.textContent.trim())) &&
+            real > 0 &&
+            Math.abs(real - measured) <= 1
+          );
+        },
+        { message: "Spanish cart drawer dock height did not settle" }
+      );
+      await waitForFontsReady(page);
       const dock = await page.evaluate(() => {
         const drawer = document.getElementById("yl-cart-drawer");
         const el = drawer ? drawer.querySelector(".yl-cart-foot-dock") : null;
@@ -514,7 +569,7 @@ async function run() {
         storage: { "yl-cart-v1": cartOf(plain, 1), yl_applied_gift_card: CARD }
       });
       await page.click(".cart-toggle");
-      await sleep(400);
+      await waitForCartDrawerOpen(page);
       await page.click("#yl-cart-drawer .yl-cart-checkout");
       await waitForPosts(posts, 1);
       const first = posts[0] || {};
@@ -524,10 +579,16 @@ async function run() {
         JSON.stringify(posts)
       );
       /* The shopper is sent to "Stripe" and comes back. */
-      await page
-        .waitForFunction(() => location.search.indexOf("stripe=1") !== -1, { timeout: 8000 })
-        .catch(() => {});
-      await sleep(600);
+      await waitForCondition(
+        page,
+        () =>
+          location.search.indexOf("stripe=1") !== -1 &&
+          document.readyState === "complete" &&
+          Boolean(document.querySelector(".cart-toggle")) &&
+          Boolean(localStorage.getItem("yl-checkout-sessions")),
+        { timeout: 8000 }
+      ).catch(() => {});
+      await waitForFontsReady(page);
       const stored = await page.evaluate(() => {
         try {
           return JSON.parse(localStorage.getItem("yl-checkout-sessions") || "null");
@@ -544,7 +605,7 @@ async function run() {
         JSON.stringify(stored)
       );
       await page.click(".cart-toggle");
-      await sleep(400);
+      await waitForCartDrawerOpen(page);
       await page.click("#yl-cart-drawer .yl-cart-checkout");
       await waitForPosts(posts, 2);
       const second = posts[1] || {};
@@ -569,7 +630,7 @@ async function run() {
         }
       });
       await page.click(".cart-toggle");
-      await sleep(400);
+      await waitForCartDrawerOpen(page);
       await page.click("#yl-cart-drawer .yl-cart-checkout");
       await waitForPosts(posts, 1);
       check(
@@ -608,7 +669,7 @@ async function run() {
         }
       });
       await page.click(".cart-toggle");
-      await sleep(400);
+      await waitForCartDrawerOpen(page);
       await page.click("#yl-cart-drawer .yl-cart-checkout");
       await waitForPosts(posts, 1);
       check(
@@ -635,7 +696,7 @@ async function run() {
         }
       });
       await page.click(".cart-toggle");
-      await sleep(400);
+      await waitForCartDrawerOpen(page);
       await page.click("#yl-cart-drawer .yl-cart-checkout");
       await waitForPosts(posts, 1);
       check(
