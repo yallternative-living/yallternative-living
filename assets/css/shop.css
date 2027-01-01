@@ -249,6 +249,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
   }
 
   & #scentFieldWrap[hidden] {
@@ -548,9 +549,13 @@ dialog.shop-filter-sheet[open]::backdrop {
 .shop-sheet-group-scent,
 .shop-sheet-group-scent #scentFieldWrap {
   width: 100%;
+  min-width: 0;
 }
 .shop-sheet-group-scent select {
   flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
 }
 .shop-sheet-group-quiz {
   padding-top: 12px;
@@ -615,12 +620,17 @@ dialog.shop-filter-sheet[open]::backdrop {
 }
 .shop-sheet-group-sort .shop-sort {
   gap: 12px;
+  min-width: 0;
   & #scentFieldWrap,
   & .sort-field-wrap {
     width: 100%;
+    min-width: 0;
   }
   & select {
     flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
   }
 }
 .shop-sheet-footer {
