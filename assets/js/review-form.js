@@ -21,6 +21,11 @@
 
   const toFileList = (files) => (typeof files?.length === "number" ? Array.from(files) : []);
   const fileSize = (f) => Number(f?.size) || 0;
+  const lc = (v) =>
+    String(v || "")
+      .trim()
+      .toLowerCase();
+  const q = (el, s) => el?.querySelector(s);
   const photoSpec = (key, fallback, vars = null) => ({ key, vars, fallback });
 
   const toggleAttr = (el, name, val) => {
@@ -75,7 +80,7 @@
   };
 
   const setReviewPhotoError = (form, photoInput, msg) => {
-    const errEl = form.querySelector(".review-photo-error");
+    const errEl = q(form, ".review-photo-error");
     if (errEl) {
       errEl.textContent = msg || "";
       errEl.hidden = !msg;
@@ -116,9 +121,7 @@
     const formatPhotoError = (spec) => (spec ? tr(spec.key, spec.vars, spec.fallback) : "");
 
     const checkPhoto = (f, count, total) => {
-      const mime = String(f?.type || "")
-        .trim()
-        .toLowerCase();
+      const mime = lc(f?.type);
       if (!ALLOWED_REVIEW_PHOTO_TYPES.includes(mime)) return PHOTO_ERRORS.type;
       const size = fileSize(f);
       if (size <= 0) return PHOTO_ERRORS.empty;
@@ -166,6 +169,28 @@
       };
     };
 
+    function prefillFromQuery(form) {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        for (const n of ["product", "variant"]) {
+          const w = lc(sp.get(n)),
+            sel = w && q(form, `select[name="${n}"]`),
+            o =
+              sel &&
+              [...(sel.options || [])].find((x) => lc(x.value) === w || lc(x.textContent) === w);
+          if (o) sel.value = o.value;
+        }
+        const m = /^#?([A-Za-z0-9]{8})$/.exec((sp.get("order") || "").trim());
+        if (m)
+          (
+            q(form, 'input[name="orderRef"]') ||
+            form.appendChild(mk("input", "", { type: "hidden", name: "orderRef" }))
+          ).value = m[1].toUpperCase();
+      } catch {
+        /* ignore */
+      }
+    }
+
     function initReviewForms() {
       const reviewForms = shared.qsa(".review-form");
       if (!reviewForms.length) return;
@@ -186,7 +211,8 @@
       }
 
       reviewForms.forEach((form) => {
-        const textarea = form.querySelector('textarea[name="review"]');
+        prefillFromQuery(form);
+        const textarea = q(form, 'textarea[name="review"]');
         let charCounter = null;
         const maxLen = textarea ? Number(textarea.getAttribute("maxlength")) || 0 : 0;
         const updateCharCount = () => {
@@ -201,7 +227,7 @@
           textarea.addEventListener("input", updateCharCount);
         }
 
-        const photoInput = form.querySelector('input[type="file"][name="photos"]');
+        const photoInput = q(form, 'input[type="file"][name="photos"]');
         const selectedPhotos = [];
         let activePhotoError = null;
         activeReviewPhotoPools.push(selectedPhotos);
@@ -268,7 +294,7 @@
               setPhotoError(null);
               renderPhotoTray();
               const btns = trayEl.querySelectorAll(".review-photo-remove");
-              (btns[idx] || btns[idx - 1] || trayEl.querySelector(".review-photo-add"))?.focus?.();
+              (btns[idx] || btns[idx - 1] || q(trayEl, ".review-photo-add"))?.focus?.();
             });
 
             trayEl.appendChild(
@@ -381,8 +407,8 @@
             if (photoErrSpec) {
               e.preventDefault();
               (
-                trayEl?.querySelector(".review-photo-add") ||
-                trayEl?.querySelector(".review-photo-remove") ||
+                q(trayEl, ".review-photo-add") ||
+                q(trayEl, ".review-photo-remove") ||
                 photoInput
               )?.focus?.();
               return;
@@ -393,7 +419,7 @@
           e.preventDefault();
           isSubmitting = true;
           const wrap = form.closest(".review-form-wrap");
-          const submitBtn = form.querySelector('button[type="submit"]');
+          const submitBtn = q(form, 'button[type="submit"]');
           const submitLabel = submitBtn ? submitBtn.textContent : "";
           if (submitBtn) {
             submitBtn.disabled = true;
@@ -439,12 +465,12 @@
             .then((result) => {
               const body = result.isJson ? result.data : null;
               if (result.ok && body?.sent === true) {
-                form.querySelector(".form-fallback-note")?.remove();
+                q(form, ".form-fallback-note")?.remove();
                 setPhotoError(null);
                 if (wrap) {
                   wrap.classList.add("is-submitted");
                   wrap.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
-                  shared.focusConfirmation(wrap.querySelector(".review-form-confirm"));
+                  shared.focusConfirmation(q(wrap, ".review-form-confirm"));
                 }
                 clearSelectedPhotos();
                 form.reset();

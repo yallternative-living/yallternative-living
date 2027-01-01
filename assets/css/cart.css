@@ -1618,6 +1618,47 @@
   display: none;
 }
 
+/* Saved for later (reuses .yl-cart-options-*) */
+.yl-cart-saved-wrap {
+  margin-top: 8px;
+}
+.yl-cart-saved-item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--hide);
+}
+.yl-cart-saved-item:first-child {
+  border-top: 0;
+}
+.yl-cart-saved-img {
+  border-radius: 6px;
+  object-fit: cover;
+  flex: none;
+}
+.yl-cart-saved-info {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.yl-cart-saved-name {
+  font-weight: 600;
+  font-size: 0.85rem;
+}
+.yl-cart-saved-meta {
+  font-size: var(--font-size-micro);
+  color: var(--paper-dim);
+}
+.yl-cart-saved-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 4px;
+}
+
 /* Multi-Tier Shipping & Reward Milestones Progress Meter */
 .yl-cart-milestones-slot {
   flex: 0 0 auto;

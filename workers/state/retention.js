@@ -641,6 +641,136 @@ export async function isSuppressed(db, email, topic) {
   return EMAIL_TOPICS.every((t) => !prefs.topics[t]);
 }
 
+const BATCH_LOOKUP_CHUNK = 80;
+
+/**
+ * Batched lookup of existing `email_queue.id` rows matching `ids`, chunked at
+ * 80 parameters to stay well under SQLite's bind-parameter limit.
+ *
+ * @returns {Promise<Set<string>>}
+ */
+export async function existingQueuedEmailIds(db, ids) {
+  const unique = Array.from(
+    new Set((Array.isArray(ids) ? ids : []).map((id) => String(id || "")).filter(Boolean))
+  );
+  const found = new Set();
+  for (let i = 0; i < unique.length; i += BATCH_LOOKUP_CHUNK) {
+    const chunk = unique.slice(i, i + BATCH_LOOKUP_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const res = await db
+      .prepare(`SELECT id FROM email_queue WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .all();
+    for (const row of (res && res.results) || []) {
+      if (row && typeof row.id === "string") found.add(row.id);
+    }
+  }
+  return found;
+}
+
+/**
+ * Batched equivalent of `isSuppressed(db, email, topic)` for cron loops.
+ * Preserves exact `getEmailPreferences` + `isSuppressed` semantics (canonical
+ * Gmail dot/tag lookup keys, `bounce` / `manual` / `unsubscribe` precedence,
+ * AND-ing per-topic preference rows across lookup keys, and treating
+ * unnormalizable emails as suppressed).
+ *
+ * @returns {Promise<Set<string>>} suppressed normalized emails (plus raw invalid strings)
+ */
+export async function suppressedEmails(db, emails, topic) {
+  if (topic !== undefined && !isValidEmailTopic(topic)) {
+    throw new TypeError(`retention: unknown email topic "${topic}".`);
+  }
+  const suppressed = new Set();
+  const normalizedKeys = new Set();
+  const lookupKeysByEmail = new Map();
+  const allLookupKeys = new Set();
+
+  for (const raw of Array.isArray(emails) ? emails : []) {
+    let key;
+    try {
+      key = normalizeEmail(raw);
+    } catch {
+      suppressed.add(String(raw ?? ""));
+      continue;
+    }
+    if (normalizedKeys.has(key)) continue;
+    normalizedKeys.add(key);
+    const keys = emailLookupKeys(key);
+    lookupKeysByEmail.set(key, keys);
+    for (const k of keys) allLookupKeys.add(k);
+  }
+
+  if (!normalizedKeys.size) return suppressed;
+
+  const lookupList = Array.from(allLookupKeys);
+  const reasonsByKey = new Map();
+  const prefsByKey = new Map();
+
+  for (let i = 0; i < lookupList.length; i += BATCH_LOOKUP_CHUNK) {
+    const chunk = lookupList.slice(i, i + BATCH_LOOKUP_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    const [suppRes, prefRes] = await Promise.all([
+      db
+        .prepare(`SELECT email, reason FROM email_suppression WHERE email IN (${placeholders})`)
+        .bind(...chunk)
+        .all(),
+      db
+        .prepare(
+          `SELECT email, topic, subscribed FROM email_topic_preferences WHERE email IN (${placeholders})`
+        )
+        .bind(...chunk)
+        .all()
+    ]);
+    for (const row of (suppRes && suppRes.results) || []) {
+      if (row && typeof row.email === "string") {
+        reasonsByKey.set(row.email, row.reason || "unsubscribe");
+      }
+    }
+    for (const row of (prefRes && prefRes.results) || []) {
+      if (row && typeof row.email === "string" && isValidEmailTopic(row.topic)) {
+        let arr = prefsByKey.get(row.email);
+        if (!arr) {
+          arr = [];
+          prefsByKey.set(row.email, arr);
+        }
+        arr.push({ topic: row.topic, subscribed: Number(row.subscribed) === 1 });
+      }
+    }
+  }
+
+  for (const [key, keys] of lookupKeysByEmail.entries()) {
+    let reason = null;
+    const reasons = keys.map((k) => reasonsByKey.get(k) || null).filter(Boolean);
+    if (reasons.includes("bounce")) reason = "bounce";
+    else if (reasons.includes("manual")) reason = "manual";
+    else if (reasons.length) reason = reasons[0];
+
+    if (reason === "bounce" || reason === "manual") {
+      suppressed.add(key);
+      continue;
+    }
+
+    const topics = allTopicsMap(!reason);
+    const seen = new Set();
+    for (const k of keys) {
+      for (const row of prefsByKey.get(k) || []) {
+        if (!seen.has(row.topic)) {
+          topics[row.topic] = row.subscribed;
+          seen.add(row.topic);
+        } else {
+          topics[row.topic] = topics[row.topic] && row.subscribed;
+        }
+      }
+    }
+
+    const blocked = topic !== undefined ? !topics[topic] : EMAIL_TOPICS.every((t) => !topics[t]);
+    if (blocked) suppressed.add(key);
+  }
+
+  return suppressed;
+}
+
 /* ------------------------------------------------------------- unsub contacts */
 
 /** Remembers the address behind an unsubscribe id. Idempotent. */

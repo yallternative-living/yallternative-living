@@ -1,0 +1,58 @@
+.pdp-qa {
+  margin-top: 2.5rem;
+  padding-top: 2rem;
+  border-top: 1px solid var(--hide);
+}
+.pdp-qa-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+.pdp-qa-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+.pdp-qa-item {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
+}
+.pdp-qa-q {
+  margin: 0 0 0.4rem;
+  font-weight: 600;
+}
+.pdp-qa-a {
+  margin: 0 0 0.35rem;
+}
+.pdp-qa-meta {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+.pdp-qa-form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 560px;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
+}
+.pdp-qa-form .field {
+  display: grid;
+  gap: 0.3rem;
+}
+.pdp-qa-form input,
+.pdp-qa-form textarea {
+  width: 100%;
+  font-size: 16px;
+}

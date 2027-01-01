@@ -30,6 +30,16 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  enableLocalOnlyRequestInterception,
+  waitForCondition,
+  waitForDialogClose,
+  waitForScrollSettled,
+  waitForAnimations,
+  waitForFontsReady,
+  waitForAnimationFrames,
+  waitForIntentionalCooldown
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const PHONE = { width: 375, height: 667, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
@@ -51,8 +61,6 @@ function check(desc, ok, extra = "") {
   }
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
 async function openShop(browser, base, viewport) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -68,22 +76,20 @@ async function openShop(browser, base, viewport) {
   });
   const pageErrors = [];
   page.on("pageerror", (e) => pageErrors.push(String(e)));
-  await page.setRequestInterception(true);
-  page.on("request", (req) => {
-    const url = req.url();
-    if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
-    if (url.startsWith(base + "/api/")) {
-      return void req
-        .respond({ status: 200, contentType: "application/json", body: "{}" })
-        .catch(() => {});
+  await enableLocalOnlyRequestInterception(page, {
+    onRequest: (req, url) => {
+      if (url.startsWith(base + "/api/")) {
+        req.respond({ status: 200, contentType: "application/json", body: "{}" }).catch(() => {});
+        return true;
+      }
+      return false;
     }
-    const local = url.startsWith(base) || url.startsWith("data:");
-    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
   await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
   await page.waitForFunction(() => window.YLCart && window.YL_CONTENT && window.YL_CONTENT.quiz, {
     timeout: 10000
   });
+  await waitForFontsReady(page);
   page.__errors = pageErrors;
   return page;
 }
@@ -96,14 +102,23 @@ const READ_MS = 450;
 
 /** A finger on the middle of an element, scrolled into view first. */
 async function tap(page, selector) {
-  const point = await page.evaluate(async (sel) => {
+  const scrolled = await page.evaluate((sel) => {
     const el = document.querySelector(sel);
     if (!el) return null;
     const first = el.getBoundingClientRect();
     if (first.top < 0 || first.bottom > window.innerHeight) {
       el.scrollIntoView({ block: "center", behavior: "instant" });
-      await new Promise((r) => setTimeout(r, 250));
+      return true;
     }
+    return false;
+  }, selector);
+  if (scrolled === null) throw new Error("nothing to tap at " + selector);
+  if (scrolled) {
+    await waitForScrollSettled(page);
+  }
+  const point = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }, selector);
@@ -281,7 +296,8 @@ async function run() {
     await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
       timeout: 4000
     });
-    await sleep(200);
+    await waitForAnimations(page, "#shopFilterSheet");
+    await waitForFontsReady(page);
     const entry = await page.evaluate(() => {
       const link = document.getElementById("shop-quiz-entry-link");
       const grid = document.getElementById("shopGrid");
@@ -328,7 +344,8 @@ async function run() {
     await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
       timeout: 4000
     });
-    await sleep(300);
+    await waitForAnimations(page, "#apothecary-quiz-modal");
+    await waitForFontsReady(page);
 
     console.log(`\n2. the questions by touch, ${PHONE.width}x${PHONE.height}`);
     let s = await readQuiz(page);
@@ -359,7 +376,8 @@ async function run() {
 
     await tap(page, answerLabel(0, 1));
     await waitForStep(page, "quiz-step-2");
-    await sleep(150);
+    await waitForAnimations(page, "#apothecary-quiz-modal");
+    await waitForFontsReady(page);
     s = await readQuiz(page);
     check("tapping an answer moves to question 2", s.step === "quiz-step-2");
     check("question 2 starts with no answer of its own", s.checked === null);
@@ -381,7 +399,8 @@ async function run() {
 
     await tap(page, "#quiz-step-2 .quiz-prev-step");
     await waitForStep(page, "quiz-step-1");
-    await sleep(150);
+    await waitForAnimations(page, "#apothecary-quiz-modal");
+    await waitForFontsReady(page);
     s = await readQuiz(page);
     check(
       "Back returns to question 1 with the answer still chosen",
@@ -400,10 +419,11 @@ async function run() {
 
     // Through the middle questions to the last one.
     for (let i = 1; i < lastStep - 1; i++) {
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await tap(page, answerLabel(i, 0));
       await waitForStep(page, "quiz-step-" + (i + 2));
-      await sleep(150);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
     }
     s = await readQuiz(page);
     const lastIsMulti = questions[lastStep - 1].type === "multi";
@@ -418,9 +438,18 @@ async function run() {
       JSON.stringify(s)
     );
     if (lastIsMulti) {
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await tap(page, answerLabel(lastStep - 1, 1));
-      await sleep(400);
+      await waitForCondition(
+        page,
+        ({ stepId, val }) =>
+          Boolean(document.querySelector(`#${stepId} input[value="${val}"]:checked`)),
+        {
+          arg: { stepId: "quiz-step-" + lastStep, val: questions[lastStep - 1].options[1].value },
+          timeout: 4000
+        }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 2);
       const afterMultiTap = await readQuiz(page);
       check(
         "tapping a Step 4 allergen checkbox selects it without auto-advancing",
@@ -430,7 +459,16 @@ async function run() {
         JSON.stringify(afterMultiTap)
       );
       await tap(page, answerLabel(lastStep - 1, 0));
-      await sleep(250);
+      await waitForCondition(
+        page,
+        (name) => {
+          const checked = [...document.querySelectorAll(`input[name="${name}"]:checked`)].map(
+            (c) => c.value
+          );
+          return checked.length === 1 && checked[0] === "none";
+        },
+        { arg: groupName(lastStep - 1), timeout: 4000 }
+      ).catch(() => {});
       const afterNone = await page.evaluate(
         (name) =>
           [...document.querySelectorAll(`input[name="${name}"]:checked`)].map((c) => c.value),
@@ -443,7 +481,7 @@ async function run() {
       );
     } else {
       await page.evaluate(() => document.getElementById("quiz-submit-btn").click());
-      await sleep(200);
+      await waitForAnimationFrames(page, 3);
       s = await readQuiz(page);
       check(
         "a scripted press of the hidden Find My Match does nothing: no answer, no match",
@@ -454,7 +492,8 @@ async function run() {
     // Reset: answers gone, back to question 1.
     await tap(page, "#start-apothecary-quiz-btn");
     await waitForStep(page, "quiz-step-1");
-    await sleep(150);
+    await waitForAnimations(page, "#apothecary-quiz-modal");
+    await waitForAnimationFrames(page, 2);
     s = await readQuiz(page);
     check(
       "Reset returns to question 1, clears every answer, and hides itself again",
@@ -564,22 +603,33 @@ async function run() {
       await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
         timeout: 4000
       });
-      await sleep(200);
+      await waitForAnimations(page, "#shopFilterSheet");
       await tap(page, "#shop-quiz-entry-link");
       await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
         timeout: 4000
       });
       for (let i = 0; i < answers.length; i++) {
-        await sleep(READ_MS);
+        await waitForIntentionalCooldown(
+          READ_MS,
+          "apothecary quiz 350ms double-tap guard cooldown"
+        );
         await tap(page, `label[for="${groupName(i)}-${answers[i]}"]`);
         if (i < lastStep - 1) await waitForStep(page, "quiz-step-" + (i + 2));
       }
       if (lastIsMulti) {
-        await sleep(250);
+        await waitForIntentionalCooldown(
+          READ_MS,
+          "apothecary quiz 350ms double-tap guard cooldown"
+        );
         await tap(page, "#quiz-submit-btn");
       }
       await waitForResult(page);
-      await sleep(400);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard cooldown before tapping Add to Cart on result"
+      );
       let r = await readResult(page);
       check(
         "tapping the last answer shows the result; the questions are gone",
@@ -621,7 +671,15 @@ async function run() {
       check("nothing in the result runs off the side of the screen", r.overflowing === 0);
 
       await tap(page, ".quiz-rec-add");
-      await sleep(300);
+      await waitForCondition(
+        page,
+        () =>
+          Boolean(
+            document.querySelector("#quiz-results-container .quiz-rec-hint")?.textContent?.trim()
+          ),
+        { timeout: 4000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 2);
       r = await readResult(page);
       const cartAfterEarly = await page.evaluate(() => localStorage.getItem("yl-cart-v1"));
       check(
@@ -637,7 +695,12 @@ async function run() {
       const choice = r.pills.findIndex((p, i) => i > 0 && !p.disabled);
       check("there is a second open option to pick (absent = failure)", choice > 0);
       await tap(page, `label[for="quizRecVariant${choice}"]`);
-      await sleep(250);
+      await waitForCondition(
+        page,
+        () => Boolean(document.querySelector(".quiz-rec-add")?.classList.contains("yl-add-item")),
+        { timeout: 4000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 2);
       r = await readResult(page);
       const chosen = r.pills[choice].value;
       check(
@@ -656,7 +719,19 @@ async function run() {
       );
 
       await tap(page, ".quiz-rec-add");
-      await sleep(900);
+      await waitForDialogClose(page, "#apothecary-quiz-modal");
+      await waitForCondition(
+        page,
+        () => {
+          const drawer = document.getElementById("yl-cart-drawer");
+          return Boolean(
+            drawer &&
+            (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true") &&
+            drawer.contains(document.activeElement)
+          );
+        },
+        { timeout: 5000 }
+      ).catch(() => {});
       const after = await page.evaluate(() => {
         const drawer = document.getElementById("yl-cart-drawer");
         let items = null;
@@ -709,7 +784,7 @@ async function run() {
       await kb.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
         timeout: 4000
       });
-      await sleep(200);
+      await waitForAnimations(kb, "#shopFilterSheet");
       await kb.focus("#shop-quiz-entry-link");
       await kb.keyboard.press("Enter");
       await kb.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
@@ -730,7 +805,12 @@ async function run() {
       }
       check("Tab reaches the first answer", reached);
       await kb.keyboard.press("ArrowDown");
-      await sleep(450);
+      await waitForCondition(
+        kb,
+        () => Boolean(document.querySelector("#quiz-step-1 input:checked")),
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(kb, 2);
       k = await readQuiz(kb);
       check(
         "an arrow key chooses an answer and stays on the question",
@@ -738,7 +818,15 @@ async function run() {
         JSON.stringify({ step: k.step, checked: k.checked })
       );
       await kb.keyboard.press("ArrowDown");
-      await sleep(450);
+      await waitForCondition(
+        kb,
+        (prev) => {
+          const cur = (document.querySelector("#quiz-step-1 input:checked") || {}).value || null;
+          return Boolean(cur && cur !== prev);
+        },
+        { arg: k.checked, timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(kb, 2);
       const second = await readQuiz(kb);
       check(
         "a second arrow key changes the answer, still without moving on",
@@ -761,7 +849,12 @@ async function run() {
       for (let stepNo = 2; stepNo <= lastStep; stepNo++) {
         await kb.keyboard.press("Tab");
         await kb.keyboard.press("Space");
-        await sleep(350);
+        await waitForCondition(
+          kb,
+          (sid) => Boolean(document.querySelector(`#${sid} input:checked`)),
+          { arg: "quiz-step-" + stepNo, timeout: 3000 }
+        ).catch(() => {});
+        await waitForAnimationFrames(kb, 2);
         const here = await readQuiz(kb);
         if (stepNo === 2) {
           check(
@@ -785,7 +878,8 @@ async function run() {
         if (stepNo < lastStep) await waitForStep(kb, "quiz-step-" + (stepNo + 1));
       }
       await waitForResult(kb);
-      await sleep(300);
+      await waitForAnimations(kb, "#apothecary-quiz-modal");
+      await waitForFontsReady(kb);
       const kr = await readResult(kb);
       check(
         "the keyboard path ends on a result, with focus on the match's name",
@@ -811,12 +905,16 @@ async function run() {
       await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
         timeout: 4000
       });
-      await sleep(200);
+      await waitForAnimations(page, "#shopFilterSheet");
       await tap(page, "#shop-quiz-entry-link");
       await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
         timeout: 4000
       });
-      await sleep(600);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard cooldown before double-tap test"
+      );
       const centre = (sel) =>
         page.evaluate((selector) => {
           const el = document.querySelector(selector);
@@ -887,7 +985,10 @@ async function run() {
         () => document.querySelectorAll("#apothecary-quiz-modal .quiz-step").length
       );
       await doubleTap("#quiz-step-1 .quiz-option-card", "quiz-step-2");
-      await sleep(500);
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard cooldown after double-tap on step 1"
+      );
       const q2 = await readQuiz(page);
       check(
         "the second tap of a double tap on question 1 does not answer question 2",
@@ -898,7 +999,10 @@ async function run() {
       for (let n = 2; n < lastSingleStep; n++) {
         await tap(page, `#quiz-step-${n} .quiz-option-card`);
         await waitForStep(page, "quiz-step-" + (n + 1));
-        await sleep(500);
+        await waitForIntentionalCooldown(
+          READ_MS,
+          "apothecary quiz 350ms double-tap guard cooldown between steps"
+        );
       }
       const lastCards = await page.evaluate(
         (n) => document.querySelectorAll(`#quiz-step-${n} .quiz-option-card`).length,
@@ -906,7 +1010,10 @@ async function run() {
       );
       const lastSel = `#quiz-step-${lastSingleStep} .quiz-option-card:nth-of-type(${Math.min(3, lastCards)})`;
       await doubleTap(lastSel, lastIsMulti ? "quiz-step-" + (lastSingleStep + 1) : null);
-      await sleep(500);
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard cooldown after double-tap on final single step"
+      );
       if (lastIsMulti) {
         const q4 = await readQuiz(page);
         check(
@@ -926,23 +1033,25 @@ async function run() {
       await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
         timeout: 4000
       });
-      await sleep(400);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
 
       // Select Southern Gothic Calm / Long-Day Soaks / Ritual Bath & Unwind + exclude Tree Nuts & Beeswax
       await page.click('label[for="quiz-vibe-gothic-calm"]');
       await waitForStep(page, "quiz-step-2");
-      await sleep(400);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await page.click('label[for="quiz-need-muscle-soak"]');
       await waitForStep(page, "quiz-step-3");
-      await sleep(400);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await page.click('label[for="quiz-intent-ritual-bath"]');
       await waitForStep(page, "quiz-step-4");
-      await sleep(400);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await page.click('label[for="quiz-allergens-tree-nuts"]');
       await page.click('label[for="quiz-allergens-beeswax"]');
       await page.click("#quiz-submit-btn");
       await waitForResult(page);
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
 
       const safeRes = await page.evaluate(() => {
         const root = document.getElementById("quiz-results-container");
@@ -990,9 +1099,13 @@ async function run() {
       );
 
       // Edit sensitivities returns to Step 4 with exclusions preserved; over-filtering triggers empty state.
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard before clicking #quizEditAllergensBtn"
+      );
       await page.click("#quizEditAllergensBtn");
       await waitForStep(page, "quiz-step-4");
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await page.click('label[for="quiz-allergens-baking-soda"]');
       await page.click('label[for="quiz-allergens-essential-oils"]');
       await page.click("#quiz-submit-btn");
@@ -1000,7 +1113,8 @@ async function run() {
         () => !!document.querySelector("#quiz-results-container .quiz-empty-state"),
         { timeout: 4000 }
       );
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForAnimationFrames(page, 2);
       const emptyInfo = await page.evaluate(() => ({
         heading: document.querySelector("#quiz-results-container h3")?.textContent.trim() || "",
         hasEdit: !!document.getElementById("quizEditAllergensCta"),
@@ -1012,6 +1126,10 @@ async function run() {
         JSON.stringify(emptyInfo)
       );
 
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard before clicking #quizClearAllergensBtn"
+      );
       await page.click("#quizClearAllergensBtn");
       await page.waitForFunction(
         () =>
@@ -1029,7 +1147,12 @@ async function run() {
         timeout: 45000
       });
       await waitForResult(page);
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard cooldown before clicking runner-up Add to Cart"
+      );
 
       const restored = await page.evaluate(() => {
         const root = document.getElementById("quiz-results-container");
@@ -1058,7 +1181,21 @@ async function run() {
 
       // Test clicking a runner-up Add to Cart button
       await page.click(".quiz-runner-add.yl-add-item");
-      await sleep(700);
+      await waitForCondition(
+        page,
+        () => {
+          const drawer = document.getElementById("yl-cart-drawer");
+          const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
+          return (
+            items.length === 1 &&
+            Boolean(
+              drawer &&
+              (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true")
+            )
+          );
+        },
+        { timeout: 5000 }
+      ).catch(() => {});
       const afterRunnerAdd = await page.evaluate(() => {
         const drawer = document.getElementById("yl-cart-drawer");
         const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
@@ -1082,9 +1219,25 @@ async function run() {
         timeout: 45000
       });
       await waitForResult(page);
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await page.click("#quizAddRoutineBtn");
-      await sleep(700);
+      await waitForDialogClose(page, "#apothecary-quiz-modal");
+      await waitForCondition(
+        page,
+        () => {
+          const drawer = document.getElementById("yl-cart-drawer");
+          const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
+          return (
+            items.length >= 2 &&
+            Boolean(
+              drawer &&
+              (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true")
+            )
+          );
+        },
+        { timeout: 5000 }
+      ).catch(() => {});
       const afterRoutine = await page.evaluate(() => {
         const drawer = document.getElementById("yl-cart-drawer");
         const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
@@ -1112,7 +1265,12 @@ async function run() {
         waitUntil: "networkidle2",
         timeout: 45000
       });
-      await sleep(300);
+      await waitForCondition(
+        page,
+        () => Boolean(window.YLCart && window.YL_CONTENT && window.YL_CONTENT.quiz),
+        { timeout: 5000 }
+      );
+      await waitForAnimationFrames(page, 3);
       const invalidOpen = await page.evaluate(
         () => document.getElementById("apothecary-quiz-modal").open
       );
@@ -1135,32 +1293,45 @@ async function run() {
       await page.waitForFunction(() => document.getElementById("shopFilterSheet").open, {
         timeout: 4000
       });
-      await sleep(200);
+      await waitForAnimations(page, "#shopFilterSheet");
       await tap(page, "#shop-quiz-entry-link");
       await page.waitForFunction(() => document.getElementById("apothecary-quiz-modal").open, {
         timeout: 4000
       });
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
 
       // Step 1 -> Step 2 -> Step 3 -> Step 4 by touch
       await tap(page, 'label[for="quiz-vibe-gothic-calm"]');
       await waitForStep(page, "quiz-step-2");
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await tap(page, 'label[for="quiz-need-muscle-soak"]');
       await waitForStep(page, "quiz-step-3");
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       await tap(page, 'label[for="quiz-intent-ritual-bath"]');
       await waitForStep(page, "quiz-step-4");
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
 
       // Select Tree Nuts & Beeswax on Step 4 and submit
       await tap(page, 'label[for="quiz-allergens-tree-nuts"]');
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => Boolean(document.querySelector("#quiz-allergens-tree-nuts:checked")),
+        { timeout: 3000 }
+      ).catch(() => {});
       await tap(page, 'label[for="quiz-allergens-beeswax"]');
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => Boolean(document.querySelector("#quiz-allergens-beeswax:checked")),
+        { timeout: 3000 }
+      ).catch(() => {});
       await tap(page, "#quiz-submit-btn");
       await waitForResult(page);
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard cooldown before tapping Share on mobile result"
+      );
 
       const mobileSafe = await page.evaluate(() => {
         const root = document.getElementById("quiz-results-container");
@@ -1224,7 +1395,11 @@ async function run() {
       // Share button feedback on mobile
       check("mobile result card renders #quizShareBtn", mobileSafe.hasShareBtn);
       await tap(page, "#quizShareBtn");
-      await sleep(300);
+      await waitForCondition(
+        page,
+        () => Boolean(document.getElementById("quizShareStatus")?.textContent?.trim()),
+        { timeout: 4000 }
+      ).catch(() => {});
       const shareFeedback = await page.evaluate(() => ({
         status: document.getElementById("quizShareStatus")?.textContent.trim() || "",
         href: window.location.href
@@ -1244,7 +1419,7 @@ async function run() {
         document.getElementById("quizEditAllergensBtn")?.click();
       });
       await waitForStep(page, "quiz-step-4");
-      await sleep(READ_MS);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
       const preservedExcl = await page.evaluate(() =>
         [...document.querySelectorAll('input[name="quiz-allergens"]:checked')]
           .map((c) => c.value)
@@ -1257,15 +1432,28 @@ async function run() {
       );
 
       await tap(page, 'label[for="quiz-allergens-baking-soda"]');
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => Boolean(document.querySelector("#quiz-allergens-baking-soda:checked")),
+        { timeout: 3000 }
+      ).catch(() => {});
       await tap(page, 'label[for="quiz-allergens-essential-oils"]');
-      await sleep(150);
+      await waitForCondition(
+        page,
+        () => Boolean(document.querySelector("#quiz-allergens-essential-oils:checked")),
+        { timeout: 3000 }
+      ).catch(() => {});
       await tap(page, "#quiz-submit-btn");
       await page.waitForFunction(
         () => !!document.querySelector("#quiz-results-container .quiz-empty-state"),
         { timeout: 4000 }
       );
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
+      await waitForIntentionalCooldown(
+        READ_MS,
+        "apothecary quiz 350ms double-tap guard cooldown before tapping Clear Filters on empty state"
+      );
       const mobileEmpty = await page.evaluate(() => {
         const root = document.getElementById("quiz-results-container");
         return {
@@ -1293,7 +1481,8 @@ async function run() {
           ),
         { timeout: 4000 }
       );
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
       const afterMobileClear = await page.evaluate(() => ({
         hasBar: !!document.querySelector("#quiz-results-container .quiz-safety-bar"),
         hasMatch: !!document.querySelector("#quiz-results-container .quiz-rec-name")
@@ -1311,7 +1500,9 @@ async function run() {
         { waitUntil: "networkidle2", timeout: 45000 }
       );
       await waitForResult(page);
-      await sleep(READ_MS);
+      await waitForAnimations(page, "#apothecary-quiz-modal");
+      await waitForFontsReady(page);
+      await waitForIntentionalCooldown(READ_MS, "apothecary quiz 350ms double-tap guard cooldown");
 
       const mobileRestore = await page.evaluate(() => {
         const root = document.getElementById("quiz-results-container");
@@ -1335,7 +1526,22 @@ async function run() {
       );
 
       await tap(page, "#quizAddRoutineBtn");
-      await sleep(700);
+      await waitForDialogClose(page, "#apothecary-quiz-modal");
+      await waitForCondition(
+        page,
+        () => {
+          const drawer = document.getElementById("yl-cart-drawer");
+          const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
+          return (
+            items.length >= 2 &&
+            Boolean(
+              drawer &&
+              (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true")
+            )
+          );
+        },
+        { timeout: 5000 }
+      ).catch(() => {});
       const afterMobileRoutine = await page.evaluate(() => {
         const drawer = document.getElementById("yl-cart-drawer");
         const items = (JSON.parse(localStorage.getItem("yl-cart-v1") || "{}") || {}).items || [];
@@ -1374,7 +1580,12 @@ async function run() {
           waitUntil: "networkidle2",
           timeout: 45000
         });
-        await sleep(250);
+        await waitForCondition(
+          page,
+          () => Boolean(window.YLCart && window.YL_CONTENT && window.YL_CONTENT.quiz),
+          { timeout: 5000 }
+        );
+        await waitForAnimationFrames(page, 3);
         const modalOpen = await page.evaluate(
           () => document.getElementById("apothecary-quiz-modal").open
         );
@@ -1438,7 +1649,8 @@ async function run() {
           timeout: 45000
         });
         await waitForResult(page);
-        await sleep(READ_MS);
+        await waitForAnimations(page, "#apothecary-quiz-modal");
+        await waitForFontsReady(page);
 
         const metrics = await page.evaluate(() => {
           const modal = document.getElementById("apothecary-quiz-modal");
@@ -1599,7 +1811,8 @@ async function run() {
         if (vp.name === "390x844") {
           await page.click("#quizRetakeBtn");
           await waitForStep(page, "quiz-step-1");
-          await sleep(150);
+          await waitForAnimations(page, "#apothecary-quiz-modal");
+          await waitForAnimationFrames(page, 2);
           const resetScrollTop = await page.evaluate(() => {
             const c = document.querySelector("#apothecary-quiz-modal .quiz-modal-content");
             return c ? c.scrollTop : -1;
@@ -1632,7 +1845,7 @@ async function run() {
             JSON.stringify(multiPortrait)
           );
           await page.click("#close-apothecary-quiz-modal");
-          await sleep(100);
+          await waitForDialogClose(page, "#apothecary-quiz-modal");
           const closed = await page.evaluate(
             () => !document.getElementById("apothecary-quiz-modal").open
           );
@@ -1641,9 +1854,14 @@ async function run() {
 
         if (vp.name === "640x360") {
           // Landscape Steps 1-4 stay 2-column (no unnecessary 1fr collapse on short landscape phones)
+          await waitForIntentionalCooldown(
+            READ_MS,
+            "apothecary quiz 350ms double-tap guard before clicking #quizRetakeBtn"
+          );
           await page.click("#quizRetakeBtn");
           await waitForStep(page, "quiz-step-1");
-          await sleep(150);
+          await waitForAnimations(page, "#apothecary-quiz-modal");
+          await waitForFontsReady(page);
           const landscapeStep1Cols = await page.evaluate(() => {
             const grid = document.querySelector("#quiz-step-1 .quiz-options-grid");
             if (!grid) return 0;
@@ -1688,12 +1906,14 @@ async function run() {
             { timeout: 10000 }
           );
         }
-        await sleep(READ_MS);
+        await waitForAnimations(s4Page, "#apothecary-quiz-modal");
+        await waitForFontsReady(s4Page);
         await s4Page.evaluate(() => {
           document.getElementById("quizEditAllergensBtn")?.click();
         });
         await waitForStep(s4Page, "quiz-step-4");
-        await sleep(200);
+        await waitForAnimations(s4Page, "#apothecary-quiz-modal");
+        await waitForFontsReady(s4Page);
 
         const s4Metrics = await s4Page.evaluate(() => {
           const step4 = document.getElementById("quiz-step-4");
@@ -1770,7 +1990,8 @@ async function run() {
           document.documentElement.getAttribute("data-yl-lang") === "es",
         { timeout: 10000 }
       );
-      await sleep(READ_MS);
+      await waitForAnimations(esPage, "#apothecary-quiz-modal");
+      await waitForFontsReady(esPage);
       const esMetrics = await esPage.evaluate(() => {
         const content = document.querySelector("#apothecary-quiz-modal .quiz-modal-content");
         if (!content) return null;

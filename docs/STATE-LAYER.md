@@ -141,7 +141,7 @@ works either way (§6.1).
 
 ### 4.2 The route contract and envelope
 
-For the complete 46-route inventory (methods, request shapes, and status codes),
+For the complete 53-route inventory (methods, request shapes, and status codes),
 see the route table in [`workers/README.md`](../workers/README.md). Every route
 shares these architectural guarantees:
 

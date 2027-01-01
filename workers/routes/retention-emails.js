@@ -79,8 +79,9 @@ import {
 } from "../state/loyalty.js";
 import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
 import { signToken } from "../state/magic-link.js";
-import { getOrderLineItems, hasOrders } from "../state/orders.js";
+import { getOrderLineItems, hasOrders, shortOrderRef } from "../state/orders.js";
 import { checkRateLimit } from "../state/rate-limit.js";
+import { getJobState, nyClock, setJobState } from "../state/job-state.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { isOptionCounted, optionStock, optionsOf } from "../state/stock-units.js";
 import { isVariantInStock, stockLevel } from "./restock.js";
@@ -89,8 +90,8 @@ import {
   canonicalEmailForDedupe,
   dueEmails,
   enqueueEmail,
+  existingQueuedEmailIds,
   getOrderSignal,
-  getQueuedEmail,
   getWelcomeCode,
   hashEmail,
   hasOrderAfter,
@@ -104,6 +105,7 @@ import {
   reorderedProductIdsAfter,
   rescheduleQueuedEmail,
   saveWelcomeCode,
+  suppressedEmails,
   topicForEmailKind,
   unsubscribeId,
   unsubscribeToken
@@ -452,39 +454,94 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl, intro, loyaltyC
  * No incentive, conditional or otherwise -- see the file header. The link goes
  * straight to the product's own review block so nobody has to hunt for it.
  */
-export function reviewRequestEmail(product, siteOrigin, intro) {
-  const name = (product && product.name) || "your order";
+export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "") {
   const customIntro = typeof intro === "string" ? intro.trim() : "";
-  const url =
-    product && product.id
-      ? `${siteOrigin}/products/${product.id}.html#pdpReviews`
-      : `${siteOrigin}/reviews.html#write-a-review`;
-  const bodyHtml =
-    (customIntro
-      ? emailP(escapeHtml(customIntro))
-      : emailP(
-          "You&#39;ve had it a little while now, so: tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
-        )) +
-    renderEmailButton(url, "Leave a review") +
-    emailP(
-      "No code, no bribe, no strings — we just want the honest version. If something went wrong instead, hit reply and we&#39;ll make it right.",
-      { muted: true, margin: "0" }
-    );
+  const ref = orderId ? shortOrderRef(orderId) : "";
+  const rawList = Array.isArray(productOrList)
+    ? productOrList
+    : productOrList
+      ? [productOrList]
+      : [];
+  const seen = new Set();
+  const items = [];
+  for (const p of rawList) {
+    if (!p || typeof p !== "object") continue;
+    const id = String(p.id || "").trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    items.push({
+      id,
+      name: p.name || id,
+      variant: typeof p.variant === "string" ? p.variant.trim() : ""
+    });
+  }
+  const urlFor = (item) => {
+    if (!item || !item.id) return `${siteOrigin}/reviews.html#write-a-review`;
+    const qs = [];
+    if (item.variant) qs.push(`variant=${encodeURIComponent(item.variant)}`);
+    if (ref) qs.push(`order=${encodeURIComponent(ref)}`);
+    return `${siteOrigin}/products/${item.id}.html${qs.length ? `?${qs.join("&")}` : ""}#pdpReviews`;
+  };
+  const closingText =
+    "No code, no bribe, no strings. If something went wrong instead, hit reply and we'll make it right.";
+  const closingHtml = emailP(
+    "No code, no bribe, no strings — we just want the honest version. If something went wrong instead, hit reply and we&#39;ll make it right.",
+    { muted: true, margin: "0" }
+  );
+
+  if (items.length <= 1) {
+    const product = items[0] || (Array.isArray(productOrList) ? null : productOrList);
+    const name = (product && product.name) || "your order";
+    const url = urlFor(product);
+    const bodyHtml =
+      (customIntro
+        ? emailP(escapeHtml(customIntro))
+        : emailP(
+            "You&#39;ve had it a little while now, so: tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
+          )) +
+      renderEmailButton(url, "Leave a review") +
+      closingHtml;
+    const html = renderEmailShell({
+      preheader: `Tell us honestly how ${name} has been treating you.`,
+      heading: `How's the ${name} treating you?`,
+      bodyHtml
+    });
+    const text =
+      `How's the ${name} treating you?\n\n` +
+      `${
+        customIntro ||
+        'Tell us the truth — good, bad, or "it\'s fine, I guess." We can take it, and the next ' +
+          "person reading the page needs to know."
+      }\n\n` +
+      `${url}\n\n` +
+      closingText;
+    return { subject: `Quick one — how's the ${name} treating you?`, html, text };
+  }
+
+  const introCopy =
+    customIntro ||
+    "You've had your order a little while now — tell us the truth on any item you've tried. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.";
+  const listHtml =
+    '<ul style="margin:0 0 20px;padding-left:20px;">' +
+    items
+      .map(
+        (it) =>
+          `<li style="margin:0 0 8px;">${emailLink(urlFor(it), `Review ${escapeHtml(it.name)}`)}</li>`
+      )
+      .join("") +
+    "</ul>";
+  const bodyHtml = emailP(escapeHtml(introCopy)) + listHtml + closingHtml;
   const html = renderEmailShell({
-    preheader: `Tell us honestly how ${name} has been treating you.`,
-    heading: `How's the ${name} treating you?`,
+    preheader: "Tell us honestly how your recent order has been treating you.",
+    heading: "How's your order treating you?",
     bodyHtml
   });
   const text =
-    `How's the ${name} treating you?\n\n` +
-    `${
-      customIntro ||
-      'Tell us the truth — good, bad, or "it\'s fine, I guess." We can take it, and the next ' +
-        "person reading the page needs to know."
-    }\n\n` +
-    `${url}\n\n` +
-    "No code, no bribe, no strings. If something went wrong instead, hit reply and we'll make it right.";
-  return { subject: `Quick one — how's the ${name} treating you?`, html, text };
+    "How's your order treating you?\n\n" +
+    `${introCopy}\n\n` +
+    items.map((it) => `- ${it.name}: ${urlFor(it)}`).join("\n") +
+    `\n\n${closingText}`;
+  return { subject: "Quick one — how's your recent order treating you?", html, text };
 }
 
 /**
@@ -1278,11 +1335,36 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
     );
   }
   if (row.kind === "review-request") {
-    // One ask, about one thing. Asking about five products in one email gets
-    // an opinion about none of them.
-    const subject = products.find((p) => p && p.id) || null;
-    if (!subject) return null;
-    return reviewRequestEmail(subject, config.siteOrigin, automations.reviewRequestIntro);
+    const db = env && env.STATE_DB;
+    const orderId = String(payload.orderId || "").trim();
+    const seen = new Set();
+    const reviewItems = [];
+    const pushReviewable = (id, variant = "") => {
+      if (!id || id === "gift-card" || id === "yallternative-gift-card" || seen.has(id)) return;
+      const p = productIndex.get(id);
+      if (!p || !p.id || p.category === "gift-cards" || p.category === "workshops") return;
+      seen.add(p.id);
+      reviewItems.push({ id: p.id, name: p.name || p.id, variant: String(variant || "").trim() });
+    };
+    const orderLines = db && orderId ? await getOrderLineItems(db, orderId).catch(() => []) : [];
+    for (const line of orderLines) {
+      if (!line || line.kind === "gift-card" || line.kind === "workshop") continue;
+      if (Array.isArray(line.boxProductIds) && line.boxProductIds.length) {
+        for (const bid of line.boxProductIds) pushReviewable(bid, "");
+      } else {
+        pushReviewable(line.productId, line.variant);
+      }
+    }
+    for (const p of products) {
+      if (p && p.id) pushReviewable(p.id, "");
+    }
+    if (!reviewItems.length) return null;
+    return reviewRequestEmail(
+      reviewItems,
+      config.siteOrigin,
+      automations.reviewRequestIntro,
+      orderId
+    );
   }
   if (row.kind === "replenishment") {
     if (!replenishmentEnabled(site)) return null;
@@ -1693,10 +1775,16 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
   // are what stop a second send, so a missed 9am tick is picked up at 10.
   if (hour < BIRTHDAY_SEND_HOUR) return result;
 
+  const todayNy = nyClock(now).day;
+  if ((await getJobState(db, "birthday-club")) === todayNy) return result;
+
   const config = retentionConfig(env);
   const members = await birthdaysOn(db, monthDay, 500, now);
   result.matched = members.length;
-  if (!members.length) return result;
+  if (!members.length) {
+    await setJobState(db, "birthday-club", todayNy, now);
+    return result;
+  }
   if (!config.birthdayCouponId) {
     console.error(
       "retention: STRIPE_BIRTHDAY_COUPON_ID is not set -- birthday codes cannot be minted"
@@ -1704,11 +1792,34 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
     return result;
   }
 
-  for (const member of members) {
-    const hash = await hashEmail(member.email);
-    const queueId = `birthday:${hash}:${year}`;
-    if (await getQueuedEmail(db, queueId)) continue; // already handled this year
-    if (await isSuppressed(db, member.email, "birthday")) continue;
+  const prepared = await Promise.all(
+    members.map(async (member) => {
+      const hash = await hashEmail(member.email);
+      return { member, hash, queueId: `birthday:${hash}:${year}` };
+    })
+  );
+  const [existingIds, suppressedSet] = await Promise.all([
+    existingQueuedEmailIds(
+      db,
+      prepared.map((p) => p.queueId)
+    ),
+    suppressedEmails(
+      db,
+      prepared.map((p) => p.member.email),
+      "birthday"
+    )
+  ]);
+
+  let promoFailures = 0;
+  for (const { member, hash, queueId } of prepared) {
+    if (existingIds.has(queueId)) continue; // already handled this year
+    let normKey;
+    try {
+      normKey = normalizeEmail(member.email);
+    } catch {
+      continue;
+    }
+    if (suppressedSet.has(normKey)) continue;
 
     const promo = await createPromotionCode(
       env,
@@ -1722,6 +1833,7 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
       `birthday-${hash}-${year}`
     );
     if (!promo) {
+      promoFailures++;
       console.error(`retention: Stripe refused the birthday code for ${hash}`);
       continue;
     }
@@ -1738,6 +1850,9 @@ export async function runBirthdayClub(env, ctx, now = Date.now()) {
       now
     );
     if (queued.queued) result.queued++;
+  }
+  if (promoFailures === 0 && members.length < 500) {
+    await setJobState(db, "birthday-club", todayNy, now);
   }
   return result;
 }
