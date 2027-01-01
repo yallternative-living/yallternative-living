@@ -1555,6 +1555,159 @@ async function run() {
       );
       await page.close();
     }
+
+    // ---- WCAG 2.2 SC 1.4.11 & 1.4.3 contrast on PDP active preset pill (dark & light) ----
+    for (const theme of ["dark", "light"]) {
+      const page = await browser.newPage();
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+      await page.evaluateOnNewDocument((t) => {
+        try {
+          localStorage.removeItem("yl-lang");
+          localStorage.setItem("yl-theme", t);
+        } catch {
+          /* ignore */
+        }
+      }, theme);
+      await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });
+      await page.goto(base + giftCardRoute, {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.evaluate((t) => {
+        document.documentElement.setAttribute("data-theme", t);
+      }, theme);
+      await page.waitForSelector(".pdp-layout-gc .preset-btn.active", { timeout: 5000 });
+
+      const metrics = await page.evaluate(() => {
+        function parseRgba(str) {
+          if (!str) return null;
+          const m = str.match(
+            /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i
+          );
+          if (!m) return null;
+          return {
+            r: Number(m[1]),
+            g: Number(m[2]),
+            b: Number(m[3]),
+            a: m[4] === undefined ? 1 : Number(m[4])
+          };
+        }
+        function compositeOver(fg, bg) {
+          const a = fg.a;
+          return {
+            r: fg.r * a + bg.r * (1 - a),
+            g: fg.g * a + bg.g * (1 - a),
+            b: fg.b * a + bg.b * (1 - a),
+            a: 1
+          };
+        }
+        function luminance(c) {
+          const ch = [c.r, c.g, c.b].map((v) => {
+            const s = v / 255;
+            return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          });
+          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        }
+        function contrastRatio(c1, c2) {
+          const l1 = luminance(c1);
+          const l2 = luminance(c2);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        }
+        function findSurfaceBg(node) {
+          let cur = node.parentElement;
+          while (cur) {
+            const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+            if (bg && bg.a >= 0.95) return bg;
+            cur = cur.parentElement;
+          }
+          return parseRgba(getComputedStyle(document.body).backgroundColor);
+        }
+
+        const activeBtn = document.querySelector(".pdp-layout-gc .preset-btn.active");
+        if (!activeBtn) return { found: false };
+        const cs = getComputedStyle(activeBtn);
+        const rect = activeBtn.getBoundingClientRect();
+        const surfaceBg = findSurfaceBg(activeBtn);
+        const bgRaw = parseRgba(cs.backgroundColor);
+        const bg = bgRaw && surfaceBg ? compositeOver(bgRaw, surfaceBg) : null;
+        const borderRaw = parseRgba(cs.borderTopColor);
+        const border = borderRaw && surfaceBg ? compositeOver(borderRaw, surfaceBg) : null;
+        const fgRaw = parseRgba(cs.color);
+        const fg = fgRaw && bg ? compositeOver(fgRaw, bg) : null;
+
+        return {
+          found: true,
+          height: Math.round(rect.height * 10) / 10,
+          backgroundColor: cs.backgroundColor,
+          borderColor: cs.borderTopColor,
+          color: cs.color,
+          fillContrast: bg && surfaceBg ? Number(contrastRatio(bg, surfaceBg).toFixed(2)) : 0,
+          borderContrast:
+            border && surfaceBg ? Number(contrastRatio(border, surfaceBg).toFixed(2)) : 0,
+          textContrast: fg && bg ? Number(contrastRatio(fg, bg).toFixed(2)) : 0
+        };
+      });
+
+      check(
+        `PDP contrast (${theme}): .pdp-layout-gc .preset-btn.active clears >= 3.0:1 non-text and >= 4.5:1 text contrast`,
+        metrics.found &&
+          metrics.height >= 44 &&
+          metrics.fillContrast >= 3.0 &&
+          metrics.borderContrast >= 3.0 &&
+          metrics.textContrast >= 4.5,
+        JSON.stringify(metrics)
+      );
+      check(
+        `PDP contrast (${theme}): zero uncaught page errors`,
+        pageErrors.length === 0,
+        pageErrors.join("; ")
+      );
+      await page.close();
+    }
+
+    // ---- Visual audit regression: #closeGiftModalBtn stays pinned inside #giftCardModal at 400x909 ----
+    {
+      const page = await openGiftModal(browser, base, 400);
+      await page.setViewport({ width: 400, height: 909, deviceScaleFactor: 1 });
+      const stickyCheck = await page.evaluate(() => {
+        const modal = document.getElementById("giftCardModal");
+        const closeBtn = document.getElementById("closeGiftModalBtn");
+        const addBtn = document.getElementById("addGiftCardBtn");
+        if (!modal || !closeBtn || !addBtn) return { found: false };
+        modal.scrollTop = modal.scrollHeight;
+        const mr = modal.getBoundingClientRect();
+        const cr = closeBtn.getBoundingClientRect();
+        return {
+          found: true,
+          scrolledTop: modal.scrollTop,
+          closeTop: Math.round(cr.top),
+          closeBottom: Math.round(cr.bottom),
+          modalTop: Math.round(mr.top),
+          modalBottom: Math.round(mr.bottom),
+          w: Math.round(cr.width),
+          h: Math.round(cr.height),
+          position: getComputedStyle(closeBtn).position
+        };
+      });
+      check(
+        "400x909: #closeGiftModalBtn stays sticky and visible inside #giftCardModal when scrolled to bottom",
+        stickyCheck.found &&
+          stickyCheck.position === "sticky" &&
+          stickyCheck.closeTop >= stickyCheck.modalTop - 1 &&
+          stickyCheck.closeBottom <= stickyCheck.modalBottom + 1 &&
+          stickyCheck.w >= 44 &&
+          stickyCheck.h >= 44,
+        JSON.stringify(stickyCheck)
+      );
+      await page.keyboard.press("Escape");
+      await page
+        .waitForFunction(() => !document.querySelector("#giftCardModal[open]"), { timeout: 3000 })
+        .catch(() => {});
+      const escClosed = await page.evaluate(() => !document.querySelector("#giftCardModal[open]"));
+      check("400x909: Escape closes #giftCardModal", escClosed);
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await fixtureServer.close();

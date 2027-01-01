@@ -99,6 +99,84 @@
       return active;
     }
 
+    var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+    function fieldErrorMessage(el) {
+      var val = String(el.value || "").trim();
+      var id = (el.id || el.name || "").toLowerCase();
+      if (!val) {
+        if (el.tagName === "SELECT") return "Please select an option.";
+        if (id.includes("name")) return "Please enter your name.";
+        if (el.type === "email" || id.includes("email"))
+          return "Please enter a valid email address.";
+        if (id.includes("message")) return "Please enter a message.";
+        return "Please fill out this field.";
+      }
+      if (el.type === "email" && !EMAIL_RE.test(val)) {
+        return "Please enter a valid email address.";
+      }
+      return "";
+    }
+
+    function clearFieldError(el) {
+      if (!el || typeof el.removeAttribute !== "function") return;
+      el.removeAttribute("aria-invalid");
+      var errId = el.id ? el.id + "-error" : "";
+      var wrap = typeof el.closest === "function" ? el.closest(".field") : null;
+      var errEl = wrap && errId ? wrap.querySelector("#" + errId) : null;
+      if (errEl && errEl.parentNode) errEl.parentNode.removeChild(errEl);
+      var desc = el.getAttribute("aria-describedby") || "";
+      if (desc && errId) {
+        var next = desc
+          .split(/\s+/)
+          .filter((t) => t && t !== errId)
+          .join(" ");
+        if (next) el.setAttribute("aria-describedby", next);
+        else el.removeAttribute("aria-describedby");
+      }
+    }
+
+    function setFieldError(el, msg) {
+      if (!el || typeof el.setAttribute !== "function") return;
+      el.setAttribute("aria-invalid", "true");
+      var wrap = typeof el.closest === "function" ? el.closest(".field") : null;
+      if (!wrap || typeof wrap.ownerDocument?.createElement !== "function") return;
+      var errId = (el.id || el.name || "field") + "-error";
+      var errEl = wrap.querySelector("#" + errId);
+      if (!errEl) {
+        errEl = wrap.ownerDocument.createElement("p");
+        errEl.id = errId;
+        errEl.className = "field-error";
+        errEl.setAttribute("role", "alert");
+        wrap.appendChild(errEl);
+      }
+      errEl.textContent = msg;
+      var desc = el.getAttribute("aria-describedby") || "";
+      var tokens = desc.split(/\s+/).filter(Boolean);
+      if (!tokens.includes(errId)) {
+        tokens.push(errId);
+        el.setAttribute("aria-describedby", tokens.join(" "));
+      }
+    }
+
+    function validateContactForm(form) {
+      if (!form || typeof form.querySelectorAll !== "function")
+        return { valid: true, firstInvalid: null };
+      var controls = [...form.querySelectorAll("[required]")];
+      var firstInvalid = null;
+      controls.forEach((el) => {
+        if (el.disabled) return;
+        var msg = fieldErrorMessage(el);
+        if (msg) {
+          setFieldError(el, msg);
+          if (!firstInvalid) firstInvalid = el;
+        } else {
+          clearFieldError(el);
+        }
+      });
+      return { valid: !firstInvalid, firstInvalid: firstInvalid };
+    }
+
     function initContactForms() {
       var contactForms = qsa(".contact-form");
       if (!contactForms.length) return;
@@ -120,7 +198,22 @@
             syncContactTopic(form);
           });
         }
+        var onFieldEdit = (ev) => {
+          var el = ev && ev.target;
+          if (!el || el.getAttribute?.("aria-invalid") !== "true") return;
+          if (!fieldErrorMessage(el)) clearFieldError(el);
+        };
+        form.addEventListener("input", onFieldEdit);
+        form.addEventListener("change", onFieldEdit);
         form.addEventListener("submit", function (e) {
+          var check = validateContactForm(form);
+          if (!check.valid) {
+            e.preventDefault();
+            if (check.firstInvalid && typeof check.firstInvalid.focus === "function") {
+              check.firstInvalid.focus();
+            }
+            return;
+          }
           var col = form.closest(".contact-form-col");
           var fallbackEmail = getContactFallbackEmail(form);
           if (form.action.includes("YOUR_FORM_ID")) {
@@ -170,6 +263,7 @@
                   focusConfirmation(col.querySelector(".contact-form-confirm"));
                 }
                 form.reset();
+                form.querySelectorAll?.("[aria-invalid='true']").forEach(clearFieldError);
                 syncContactTopic(form);
                 resetFormTurnstile(form);
                 restoreBtn();
@@ -203,6 +297,7 @@
       normalizeContactTopic: normalizeContactTopic,
       syncContactTopic: syncContactTopic,
       getContactFallbackEmail: getContactFallbackEmail,
+      validateContactForm: validateContactForm,
       initContactForms: initContactForms
     };
   }

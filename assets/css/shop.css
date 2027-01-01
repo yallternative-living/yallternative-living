@@ -437,6 +437,7 @@
    .click() on one still filters the grid. */
 dialog.shop-filter-sheet {
   display: none;
+  flex-direction: column;
   position: fixed;
   inset: auto 0 0 0;
   margin: 0;
@@ -453,21 +454,24 @@ dialog.shop-filter-sheet {
   box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.5);
   box-sizing: border-box;
   overscroll-behavior: contain;
-  transform: translateY(0);
-  opacity: 1;
+  transform: translateY(100%);
+  opacity: 0;
   transition:
-    transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.26s cubic-bezier(0.16, 1, 0.3, 1),
     opacity 0.2s ease,
-    display 0.28s allow-discrete;
+    display 0.26s allow-discrete,
+    overlay 0.26s allow-discrete;
 }
 dialog.shop-filter-sheet[open] {
   display: flex;
   flex-direction: column;
+  transform: translateY(0);
+  opacity: 1;
 }
 @starting-style {
   dialog.shop-filter-sheet[open] {
     transform: translateY(100%);
-    opacity: 0.6;
+    opacity: 0;
   }
 }
 dialog.shop-filter-sheet::backdrop {
@@ -476,8 +480,9 @@ dialog.shop-filter-sheet::backdrop {
   -webkit-backdrop-filter: blur(6px);
   opacity: 0;
   transition:
-    opacity 0.28s ease,
-    display 0.28s allow-discrete;
+    opacity 0.26s ease,
+    display 0.26s allow-discrete,
+    overlay 0.26s allow-discrete;
 }
 dialog.shop-filter-sheet[open]::backdrop {
   opacity: 1;
@@ -574,11 +579,17 @@ dialog.shop-filter-sheet[open]::backdrop {
     max-height: none;
     border-width: 1px 0 1px 1px;
     border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  dialog.shop-filter-sheet[open] {
     transform: translateX(0);
+    opacity: 1;
   }
   @starting-style {
     dialog.shop-filter-sheet[open] {
       transform: translateX(100%);
+      opacity: 0;
     }
   }
   .shop-sheet-group-category,
@@ -616,16 +627,19 @@ dialog.shop-filter-sheet[open]::backdrop {
 @media (max-width: 1024px), (pointer: coarse) {
   .shop-sheet-group .filter-pill,
   .shop-sheet-group .concern-pill,
+  .shop-sheet-group .intensity-pill,
   .intensity-pill {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;
     align-items: center;
     padding: 8px 14px;
+    font-size: 0.85rem;
   }
   .shop-sheet-group .filter-row,
-  .shop-sheet-group .concern-filter-row {
-    gap: 8px;
+  .shop-sheet-group .concern-filter-row,
+  .shop-sheet-group .attr-filter-group {
+    gap: 10px 8px;
   }
 }
 .shop-sheet-group-sort .shop-sort {

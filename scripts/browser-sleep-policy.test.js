@@ -59,7 +59,7 @@ const LEGACY_SLEEP_RATCHET = Object.freeze({
   "gift-card-eastern-cart.browser.test.js": 6,
   "gift-card-layout.browser.test.js": 7,
   "gift-receipt.browser.test.js": 5,
-  "gift-set-variants.browser.test.js": 12,
+  "gift-set-variants.browser.test.js": 10,
   "landscape-button-wrap.browser.test.js": 6,
   "lazy-chunk-resilience.browser.test.js": 2,
   "live-stock.browser.test.js": 2,

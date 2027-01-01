@@ -262,35 +262,36 @@
           Couldn't send your stockist application through the form right now. Please try again or email <a href="mailto:wholesale@yallternativeliving.com">wholesale@yallternativeliving.com</a> directly.
         </p>
 
-        <form action="/api/contact" method="POST" class="contact-form wholesale-form" id="wholesaleInquiryForm" toolname="apply-wholesale-stockist" tooldescription="Submit a wholesale stockist account inquiry to Y'allternative Living.">
+        <form action="/api/contact" method="POST" class="contact-form wholesale-form" id="wholesaleInquiryForm" novalidate toolname="apply-wholesale-stockist" tooldescription="Submit a wholesale stockist account inquiry to Y'allternative Living.">
           <input type="hidden" id="topic" name="topic" value="wholesale">
+          <p class="form-required-note"><span class="required-star" aria-hidden="true">*</span> Required fields</p>
 
           <div class="wholesale-form-row">
             <div class="field">
-              <label for="wholesaleName">Your Name</label>
-              <input type="text" id="wholesaleName" name="name" placeholder="Clara Vance" autocomplete="name" required>
+              <label for="wholesaleName">Your Name <span class="required-star" aria-hidden="true">*</span></label>
+              <input type="text" id="wholesaleName" name="name" placeholder="Clara Vance" autocomplete="name" required aria-required="true">
             </div>
             <div class="field">
-              <label for="wholesaleEmail">Email</label>
-              <input type="email" id="wholesaleEmail" name="email" placeholder="buyer@yourshop.com" autocomplete="email" required>
+              <label for="wholesaleEmail">Email <span class="required-star" aria-hidden="true">*</span></label>
+              <input type="email" id="wholesaleEmail" name="email" placeholder="buyer@yourshop.com" autocomplete="email" required aria-required="true">
             </div>
           </div>
 
           <div class="wholesale-form-row">
             <div class="field">
-              <label for="wholesaleOrganization">Store or Business Name</label>
-              <input type="text" id="wholesaleOrganization" name="organization" placeholder="Blue Ridge Mercantile" autocomplete="organization" required>
+              <label for="wholesaleOrganization">Store or Business Name <span class="required-star" aria-hidden="true">*</span></label>
+              <input type="text" id="wholesaleOrganization" name="organization" placeholder="Blue Ridge Mercantile" autocomplete="organization" required aria-required="true">
             </div>
             <div class="field">
-              <label for="wholesaleStorefrontUrl">Storefront URL or Social Handle</label>
+              <label for="wholesaleStorefrontUrl">Storefront URL or Social Handle <span class="optional-tag">(Optional)</span></label>
               <input type="text" id="wholesaleStorefrontUrl" name="storefront_url" placeholder="https://blueridgemercantile.com or @blueridgemercantile" autocomplete="url">
             </div>
           </div>
 
           <div class="wholesale-form-row">
             <div class="field">
-              <label for="wholesaleRetailChannel">Retail Channel</label>
-              <select id="wholesaleRetailChannel" name="retail_channel" required>
+              <label for="wholesaleRetailChannel">Retail Channel <span class="required-star" aria-hidden="true">*</span></label>
+              <select id="wholesaleRetailChannel" name="retail_channel" required aria-required="true">
                 <option value="" disabled selected>Select channel</option>
                 <option value="Brick-and-Mortar Boutique">Brick-and-Mortar Boutique</option>
                 <option value="Online Store">Online Store</option>
@@ -299,15 +300,15 @@
               </select>
             </div>
             <div class="field">
-              <label for="wholesaleCityState">City &amp; State</label>
-              <input type="text" id="wholesaleCityState" name="city_state" placeholder="Asheville, NC" autocomplete="address-level2" required>
+              <label for="wholesaleCityState">City &amp; State <span class="required-star" aria-hidden="true">*</span></label>
+              <input type="text" id="wholesaleCityState" name="city_state" placeholder="Asheville, NC" autocomplete="address-level2" required aria-required="true">
             </div>
           </div>
 
           <div class="wholesale-form-row wholesale-form-row--three">
             <div class="field">
-              <label for="wholesaleResaleCert">Resale Certificate Status</label>
-              <select id="wholesaleResaleCert" name="resale_cert_status" required>
+              <label for="wholesaleResaleCert">Resale Certificate Status <span class="required-star" aria-hidden="true">*</span></label>
+              <select id="wholesaleResaleCert" name="resale_cert_status" required aria-required="true">
                 <option value="" disabled selected>Select status</option>
                 <option value="Active / On File">Active / On File</option>
                 <option value="Pending / In Progress">Pending / In Progress</option>
@@ -315,8 +316,8 @@
               </select>
             </div>
             <div class="field">
-              <label for="wholesaleOrderTier">Estimated Order Tier</label>
-              <select id="wholesaleOrderTier" name="estimated_order_tier" required>
+              <label for="wholesaleOrderTier">Estimated Order Tier <span class="required-star" aria-hidden="true">*</span></label>
+              <select id="wholesaleOrderTier" name="estimated_order_tier" required aria-required="true">
                 <option value="" disabled selected>Select tier</option>
                 <option value="$200–$400">$200–$400</option>
                 <option value="$400–$750">$400–$750</option>
@@ -335,8 +336,8 @@
           </div>
 
           <div class="field">
-            <label for="wholesaleMessage">Message</label>
-            <textarea id="wholesaleMessage" name="message" rows="4" placeholder="Share details about the shop, your customers, and which salves or soaks fit the shelves best." required></textarea>
+            <label for="wholesaleMessage">Message <span class="required-star" aria-hidden="true">*</span></label>
+            <textarea id="wholesaleMessage" name="message" rows="4" placeholder="Share details about the shop, your customers, and which salves or soaks fit the shelves best." required aria-required="true"></textarea>
           </div>
 
           <button type="submit" class="btn btn-primary btn-block">Request Wholesale Line Sheet</button>

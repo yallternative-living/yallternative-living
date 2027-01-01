@@ -585,6 +585,75 @@ async function run() {
       "en",
       "light"
     );
+
+    // Visual audit regression: 400x909 2-product compare fits side-by-side without horizontal clipping;
+    // 320x909 2-product compare displays #ylCompareScrollHint and clears .has-scroll-right on scroll.
+    for (const audit of [
+      { width: 400, height: 909, expectOverflow: false },
+      { width: 320, height: 909, expectOverflow: true }
+    ]) {
+      const { context, page } = await createOfflineContext(browser, baseUrl, {
+        width: audit.width,
+        height: audit.height,
+        mobile: true,
+        lang: "en"
+      });
+      try {
+        await page.goto(baseUrl + "/shop.html", { waitUntil: "networkidle", timeout: 45000 });
+        await page.waitForFunction(
+          () => document.querySelectorAll("#shopGrid .card-compare-btn").length >= 2,
+          null,
+          { timeout: 15000 }
+        );
+        await page.evaluate(() => {
+          const btns = [...document.querySelectorAll("#shopGrid .card-compare-btn")].slice(0, 2);
+          btns.forEach((b) => b.click());
+        });
+        await page.waitForSelector(".yl-compare-open-btn", { state: "visible", timeout: 10000 });
+        await page.click(".yl-compare-open-btn");
+        await page.waitForSelector("#ylCompareModal[open] .yl-compare-table thead th", {
+          state: "visible",
+          timeout: 10000
+        });
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        );
+        const state = await page.evaluate(() => {
+          const modal = document.getElementById("ylCompareModal");
+          const body = document.getElementById("ylCompareModalBody");
+          const hint = document.getElementById("ylCompareScrollHint");
+          const over = body.scrollWidth > body.clientWidth + 4;
+          const initialHintVisible = !!hint && !hint.hidden;
+          const initialRightCue = modal.classList.contains("has-scroll-right");
+          body.scrollLeft = body.scrollWidth;
+          body.dispatchEvent(new Event("scroll"));
+          const endRightCue = modal.classList.contains("has-scroll-right");
+          return {
+            over,
+            scrollWidth: body.scrollWidth,
+            clientWidth: body.clientWidth,
+            initialHintVisible,
+            initialRightCue,
+            endRightCue
+          };
+        });
+        if (!audit.expectOverflow) {
+          check(
+            `mobile-${audit.width}x${audit.height}: 2-product compare fits side-by-side without horizontal overflow`,
+            !state.over && !state.initialHintVisible,
+            state
+          );
+        } else {
+          check(
+            `mobile-${audit.width}x${audit.height}: overflowing compare shows #ylCompareScrollHint and clears .has-scroll-right at end`,
+            state.over && state.initialHintVisible && state.initialRightCue && !state.endRightCue,
+            state
+          );
+        }
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
