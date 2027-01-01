@@ -2921,7 +2921,11 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       "workers/routes/checkout-discounts.js",
       "assets/js/apothecary-quiz.js",
       "admin/index.html",
-      "admin/fulfillment.js"
+      "admin/fulfillment.js",
+      "workers/checkout-internals.js",
+      "workers/routes/fulfillment.js",
+      "workers/routes/claims.js",
+      "assets/js/allergen-profile.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -3306,6 +3310,82 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
           "#### E. Site Settings (Site Settings)\nEdit welcomeOffer here."
         ),
       expectedToken: "welcomeOffer"
+    },
+    {
+      name: "omitted HOLD SHIPMENT label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>HOLD SHIPMENT</b>", "<b>PAUSE ORDER</b>"),
+      expectedToken: "HOLD SHIPMENT"
+    },
+    {
+      name: "omitted WORKSHOP SEAT TRANSFER label in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/WORKSHOP SEAT TRANSFER/g, "CLASS MOVE"),
+      expectedToken: "WORKSHOP SEAT TRANSFER"
+    },
+    {
+      name: "omitted buyer status email for order holds in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/buyer status email/g, "notification"),
+      expectedToken: "buyer status email"
+    },
+    {
+      name: "omitted exchange claim replacement-variant guidance in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/replacement-variant/g, "swap"),
+      expectedToken: "replacement-variant"
+    },
+    {
+      name: "omitted exchange claim replacement-variant guidance in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/replacement-variant/g, "swap"),
+      expectedToken: "replacement-variant"
+    },
+    {
+      name: "omitted Subscribe & Save 10% in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/Subscribe &amp; Save 10%/g, "Auto-Delivery"),
+      expectedToken: "Subscribe & Save 10%"
+    },
+    {
+      name: "omitted Subscribe & Save 10% in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Subscribe & Save 10%/g, "Auto-Delivery"),
+      expectedToken: "Subscribe & Save 10%"
+    },
+    {
+      name: "omitted Allergens & exclusions label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(/<b>Allergens &amp; exclusions<\/b>/g, "<b>Sensitivity tags</b>"),
+      expectedToken: "Allergens & exclusions"
+    },
+    {
+      name: "omitted persistent allergen exclusions in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(/allergen exclusions persist/g, "sensitivity filters apply once"),
+      expectedToken: "persistent shopper allergen exclusions"
+    },
+    {
+      name: "leaked internal identifier requestedVariant in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Ship an order</h2>",
+          "<h2>Ship an order</h2><p>Stores requestedVariant on claims.</p>"
+        ),
+      expectedToken: "requestedVariant"
+    },
+    {
+      name: "leaked internal identifier yl_allergen_profile_v1 in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### G. Interactive Apothecary Product Quiz",
+          "#### G. Interactive Apothecary Product Quiz\nSaved in yl_allergen_profile_v1."
+        ),
+      expectedToken: "yl_allergen_profile_v1"
     }
   ];
 
@@ -3396,6 +3476,18 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/index.html",
       mutate: (src) => src.replace('id="fulfillment-export-csv"', 'id="fulfillment-other-csv"'),
       expectedToken: "#fulfillment-export-csv"
+    },
+    {
+      name: "removed SUBSCRIBE_ELIGIBLE_CATEGORIES from workers/checkout-internals.js",
+      file: "workers/checkout-internals.js",
+      mutate: (src) => src.replace("SUBSCRIBE_ELIGIBLE_CATEGORIES", "OTHER_SUBSCRIBE_CATEGORIES"),
+      expectedToken: "SUBSCRIBE_ELIGIBLE_CATEGORIES"
+    },
+    {
+      name: "removed syncPdpConflicts from assets/js/allergen-profile.js",
+      file: "assets/js/allergen-profile.js",
+      mutate: (src) => src.replace(/syncPdpConflicts/g, "syncRemovedConflicts"),
+      expectedToken: "syncPdpConflicts"
     },
     {
       name: "removed .fulfillment-tabs from admin/index.html",

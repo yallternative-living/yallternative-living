@@ -5145,6 +5145,10 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const apothecaryQuizPath = "assets/js/apothecary-quiz.js";
   const adminIndexPath = "admin/index.html";
   const fulfillmentPath = "admin/fulfillment.js";
+  const checkoutInternalsPath = "workers/checkout-internals.js";
+  const fulfillmentRoutePath = "workers/routes/fulfillment.js";
+  const claimsRoutePath = "workers/routes/claims.js";
+  const allergenProfilePath = "assets/js/allergen-profile.js";
 
   const adminConfigSrc = readRel(root, adminConfigPath, { fail });
   const editingGuideSrc = readRel(root, editingGuidePath, { fail });
@@ -5153,6 +5157,10 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const apothecaryQuizSrc = readRel(root, apothecaryQuizPath, { fail });
   const adminIndexSrc = readRel(root, adminIndexPath, { fail });
   const fulfillmentSrc = readRel(root, fulfillmentPath, { fail });
+  const checkoutInternalsSrc = readRel(root, checkoutInternalsPath, { fail });
+  const fulfillmentRouteSrc = readRel(root, fulfillmentRoutePath, { fail });
+  const claimsRouteSrc = readRel(root, claimsRoutePath, { fail });
+  const allergenProfileSrc = readRel(root, allergenProfilePath, { fail });
 
   if (
     adminConfigSrc === null ||
@@ -5161,7 +5169,11 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     checkoutSrc === null ||
     apothecaryQuizSrc === null ||
     adminIndexSrc === null ||
-    fulfillmentSrc === null
+    fulfillmentSrc === null ||
+    checkoutInternalsSrc === null ||
+    fulfillmentRouteSrc === null ||
+    claimsRouteSrc === null ||
+    allergenProfileSrc === null
   ) {
     return;
   }
@@ -5674,6 +5686,219 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
         );
         foundFailure = true;
       }
+    }
+
+    // Order Holds parity: HOLD SHIPMENT, WORKSHOP SEAT TRANSFER, Mark Resolved, Decline Request,
+    // and automated buyer status email from admin/fulfillment.js + workers/routes/fulfillment.js.
+    const holdRequiredLabels = [
+      "HOLD SHIPMENT",
+      "WORKSHOP SEAT TRANSFER",
+      "Mark Resolved",
+      "Decline Request"
+    ];
+    const hasHoldUiContract = holdRequiredLabels.every((lbl) => fulfillmentSrc.includes(lbl));
+    const hasHoldRouteContract =
+      fulfillmentRouteSrc.includes("handleResolveChangeRequest") &&
+      fulfillmentRouteSrc.includes("changeRequestStatusUpdateEmail") &&
+      fulfillmentRouteSrc.includes("cancelScheduledGiftCardDeliveries");
+    if (!hasHoldUiContract || !hasHoldRouteContract) {
+      fail(
+        `Editor docs hidden-key & drift guard (${fulfillmentPath})`,
+        `could not verify Order Holds contract (HOLD SHIPMENT, WORKSHOP SEAT TRANSFER, Mark Resolved, Decline Request, handleResolveChangeRequest) in ${fulfillmentPath} and ${fulfillmentRoutePath}`
+      );
+      foundFailure = true;
+    } else {
+      for (const holdLabel of holdRequiredLabels) {
+        if (!helpBoldLabels.has(holdLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${helpHtmlPath})`,
+            `${helpHtmlPath} must document Order Holds label <b>${holdLabel}</b>`
+          );
+          foundFailure = true;
+        }
+        if (!editingGuideSrc.includes(holdLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${editingGuidePath})`,
+            `${editingGuidePath} must document Order Holds label "${holdLabel}"`
+          );
+          foundFailure = true;
+        }
+      }
+      const buyerStatusEmailRe = /buyer\s+status\s+email/i;
+      if (!buyerStatusEmailRe.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentRoutePath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must document that closing a hold sends an automated buyer status email`
+        );
+        foundFailure = true;
+      }
+      if (!buyerStatusEmailRe.test(editingGuideSrc)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentRoutePath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must document that closing a hold sends an automated buyer status email`
+        );
+        foundFailure = true;
+      }
+    }
+
+    // Exchange claim replacement variants parity (workers/routes/claims.js).
+    const hasExchangeVariantContract =
+      /\brequestedVariant\b/.test(claimsRouteSrc) &&
+      /claimType\s*===\s*["']exchange["']/.test(claimsRouteSrc);
+    if (!hasExchangeVariantContract) {
+      fail(
+        `Editor docs hidden-key & drift guard (${claimsRoutePath})`,
+        `could not verify exchange claim replacement-variant contract (requestedVariant) in ${claimsRoutePath}`
+      );
+      foundFailure = true;
+    } else {
+      const claimedItemsRe = /claimed\s+line\s+items/i;
+      const replacementVariantRe = /replacement-variant/i;
+      for (const [docPath, text] of [
+        [helpHtmlPath, helpVisibleText],
+        [editingGuidePath, editingGuideSrc]
+      ]) {
+        if (!claimedItemsRe.test(text) || !replacementVariantRe.test(text)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${claimsRoutePath} -> ${docPath})`,
+            `${docPath} must document claimed line items and replacement-variant choices on exchange claims`
+          );
+          foundFailure = true;
+        }
+      }
+    }
+
+    // Subscribe & Save 10% parity (workers/checkout-internals.js): four eligible categories,
+    // 10% discount, 30/60/90-day cadences, and /orders.html customer self-service.
+    const subCatsMatch = /SUBSCRIBE_ELIGIBLE_CATEGORIES\s*=\s*new\s+Set\(\[([^\]]+)\]\)/.exec(
+      checkoutInternalsSrc
+    );
+    const subCats = subCatsMatch
+      ? [...subCatsMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+      : [];
+    const subDiscountMatch = /SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT\s*=\s*(\d+)/.exec(
+      checkoutInternalsSrc
+    );
+    const hasSubIntervals =
+      checkoutInternalsSrc.includes('"every-30-days"') &&
+      checkoutInternalsSrc.includes('"every-60-days"') &&
+      checkoutInternalsSrc.includes('"every-90-days"');
+    if (subCats.length < 4 || !subDiscountMatch || !hasSubIntervals) {
+      fail(
+        `Editor docs hidden-key & drift guard (${checkoutInternalsPath})`,
+        `could not verify SUBSCRIBE_ELIGIBLE_CATEGORIES, SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT, and 30/60/90-day SUBSCRIBE_INTERVALS in ${checkoutInternalsPath}`
+      );
+      foundFailure = true;
+    } else {
+      const subDiscountPct = subDiscountMatch[1];
+      const subTitleRe = new RegExp(`Subscribe\\s*(?:&|&amp;)\\s*Save\\s*${subDiscountPct}%`, "i");
+      const subCadenceRe = /\b30\b[\s\S]{0,20}\b60\b[\s\S]{0,20}\b90\b[\s\S]{0,20}day/i;
+      for (const [docPath, text] of [
+        [helpHtmlPath, helpVisibleText],
+        [editingGuidePath, editingGuideSrc]
+      ]) {
+        const missingCats = subCats.filter(
+          (cat) => !new RegExp(`\\b${escapeRe(cat)}\\b`, "i").test(text)
+        );
+        if (
+          !subTitleRe.test(text) ||
+          missingCats.length > 0 ||
+          !subCadenceRe.test(text) ||
+          !text.includes("/orders.html")
+        ) {
+          fail(
+            `Editor docs hidden-key & drift guard (${checkoutInternalsPath} -> ${docPath})`,
+            `${docPath} must document Subscribe & Save ${subDiscountPct}% (${subCats.join(", ")}), 30/60/90-day cadences, and /orders.html self-service`
+          );
+          foundFailure = true;
+        }
+      }
+    }
+
+    // Persistent shopper allergen profile & PDP warning banner parity
+    // (assets/js/allergen-profile.js + admin/config.yml Allergens & exclusions).
+    const hasAllergenProfileContract =
+      allergenProfileSrc.includes("syncPdpConflicts") &&
+      allergenProfileSrc.includes("pdpAllergenBanner");
+    const allergensFieldMatch = /\bname:\s*allergens\b[\s\S]{0,120}\blabel:\s*"([^"]+)"/.exec(
+      adminConfigSrc
+    );
+    const allergensLabel = allergensFieldMatch ? allergensFieldMatch[1] : "";
+    if (!hasAllergenProfileContract || !allergensLabel) {
+      fail(
+        `Editor docs hidden-key & drift guard (${allergenProfilePath})`,
+        `could not verify syncPdpConflicts/pdpAllergenBanner in ${allergenProfilePath} and Allergens & exclusions label in ${adminConfigPath}`
+      );
+      foundFailure = true;
+    } else {
+      if (!helpBoldLabels.has(allergensLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must document <b>${allergensLabel}</b>`
+        );
+        foundFailure = true;
+      }
+      if (!editingGuideSrc.includes(allergensLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must document "${allergensLabel}"`
+        );
+        foundFailure = true;
+      }
+      const persistAllergenRe = /allergen\s+exclusions\s+persist/i;
+      const pdpBannerRe = /warning\s+banner/i;
+      for (const [docPath, text] of [
+        [helpHtmlPath, helpVisibleText],
+        [editingGuidePath, editingGuideSrc]
+      ]) {
+        if (!persistAllergenRe.test(text) || !pdpBannerRe.test(text)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${allergenProfilePath} -> ${docPath})`,
+            `${docPath} must document persistent shopper allergen exclusions and PDP warning banners`
+          );
+          foundFailure = true;
+        }
+      }
+    }
+
+    // Internal code/storage identifiers for holds, claims, subscriptions, and allergen profiles
+    // must not leak into editor-facing prose.
+    const forbiddenInternalIds = [
+      "requestedVariant",
+      "resolution_note",
+      "yallternative-gift-card",
+      "yl_allergen_profile_v1"
+    ];
+    for (const internalId of forbiddenInternalIds) {
+      const idRe = new RegExp(`\\b${escapeRe(internalId)}\\b`);
+      if (idRe.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${helpHtmlPath})`,
+          `internal identifier "${internalId}" must not be exposed in ${helpHtmlPath}`
+        );
+        foundFailure = true;
+      }
+      if (idRe.test(editorFacingGuide)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${editingGuidePath})`,
+          `internal identifier "${internalId}" must not be exposed in editor-facing prose in ${editingGuidePath}`
+        );
+        foundFailure = true;
+      }
+    }
+    if (/`allergens`/.test(editorFacingGuide)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${editingGuidePath})`,
+        `raw YAML key "\`allergens\`" must not be exposed in editor-facing prose in ${editingGuidePath}`
+      );
+      foundFailure = true;
+    }
+    if (/<code>\s*allergens\s*<\/code>|`allergens`/.test(helpWithoutComments)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${helpHtmlPath})`,
+        `raw YAML key "allergens" must not be exposed in code markup in ${helpHtmlPath}`
+      );
+      foundFailure = true;
     }
 
     // Pickup cutoff parity: pickupCutoffHours in admin/config.yml (Upcoming pop-ups &
