@@ -26,7 +26,12 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { runSuite, runSuitePool, formatFailure } = require("./lib/parallel-test-runner.js");
+const {
+  runSuite,
+  runSuitePool,
+  formatFailure,
+  parseTimeoutMs
+} = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
@@ -120,6 +125,15 @@ if (runFixed) {
   }
 }
 
+const DEFAULT_UNIT_TIMEOUT_MS = 120_000;
+let suiteTimeoutMs = DEFAULT_UNIT_TIMEOUT_MS;
+try {
+  suiteTimeoutMs = parseTimeoutMs(process.env, "UNIT_SUITE_TIMEOUT_MS") ?? DEFAULT_UNIT_TIMEOUT_MS;
+} catch (err) {
+  console.error(`Unit test runner: ${err.message}`);
+  process.exit(1);
+}
+
 const cpus = typeof os.cpus === "function" ? os.cpus() : [];
 const cpuCount = Array.isArray(cpus) && cpus.length > 0 ? cpus.length : 4;
 const maxWorkers = Math.max(1, Math.min(cpuCount, Math.max(1, suites.length)));
@@ -148,6 +162,7 @@ if (runPool && runFixed) {
       scriptsDir: SCRIPTS_DIR,
       cwd: ROOT_DIR,
       env: process.env,
+      timeoutMs: suiteTimeoutMs,
       formatHeader: (res) => `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`
     });
     results.push(...poolOutcome.results);
@@ -161,12 +176,17 @@ if (runPool && runFixed) {
       const res = await runSuite(file, {
         scriptsDir: SCRIPTS_DIR,
         cwd: ROOT_DIR,
-        env: process.env
+        env: process.env,
+        timeoutMs: suiteTimeoutMs
       });
       results.push(res);
       console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
       if (res.stdout) process.stdout.write(res.stdout);
       if (res.stderr) process.stderr.write(res.stderr);
+      if (res.timedOut) {
+        const prefix = res.stderr && !res.stderr.endsWith("\n") ? "\n" : "";
+        process.stderr.write(`${prefix}[watchdog] ${formatFailure(res)}\n`);
+      }
       if (!res.ok) {
         failures.push(formatFailure(res));
       }

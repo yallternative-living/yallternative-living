@@ -326,12 +326,14 @@ Secret.
    Homepage URL `https://yallternativeliving.com`. Copy the **Client ID**,
    generate + copy a **Client Secret**. Set the **Authorization callback URL**
    after step 2 to `<this-Worker-URL>/callback`.
-2. **Deploy `cms-auth/`**, same two paths as checkout above:
-   - Workers Builds (dashboard): Workers & Pages → Create → Import a
-     repository → this repo, project root **`cms-auth`** (checkout's root
-     is `workers`; each Worker is its own Workers Builds project). Redeploys on
-     every push, no `wrangler deploy` by hand.
-   - Wrangler CLI: `cd cms-auth && wrangler deploy`.
+2. **Deploy `cms-auth/`**, same paths as checkout above:
+   - GitHub Actions (production path): `.github/workflows/deploy.yml`
+     automatically deploys `cms-auth/` via `cloudflare/wrangler-action` after
+     `QA checks` passes on `main` whenever `cms-auth/` changes.
+   - Wrangler CLI (one-time initial deploy or manual): `cd cms-auth && wrangler deploy`.
+   - Workers Builds (dashboard-only optional alternative): Workers & Pages →
+     Create → Import a repository → this repo, project root **`cms-auth`**
+     (keeping it outside `workers/` isolates its `wrangler.toml` from checkout).
 
    Either way, `wrangler deploy --dry-run` builds it clean first if you want to
    check. Cloudflare then shows the Worker URL, e.g.
@@ -380,8 +382,9 @@ npx wrangler d1 create yallternative-state
 ```
 
 Update `database_id` under `[[d1_databases]]` in `workers/wrangler.toml` in the
-same commit (Workers Builds runs `wrangler deploy` on every push to `main`, and
-a non-existent `database_id` fails deployment), then optionally pre-load the
+same commit (`.github/workflows/deploy.yml` runs `cloudflare/wrangler-action`
+when `workers/` changes on `main` after `QA checks`, and a non-existent
+`database_id` fails deployment), then optionally pre-load the
 schema:
 
 ```bash
@@ -791,13 +794,15 @@ Nothing low means no email. Goes to `ORDER_NOTIFY_EMAIL`, then
 **Market reminders** (`routes/market-alerts.js`, once a day at
 `site.automations.marketReminderHour`, default 9, America/New_York, job
 `market-reminders`). The events page's "Email me the next market date" form
-posts to `POST /api/market-alerts`: JSON from the fetch upgrade in `main.js`,
+posts to `POST /api/market-alerts`: JSON from the fetch upgrade in
+`assets/js/events-engine.js`,
 or a plain form post with JavaScript off, which is answered with a 303 back to
 `events.html?market-alerts=saved` (or `=error`), never with the address in
 the URL. The row in `market_alert_subscribers` holds the lower-cased address,
 when it arrived, and `consent_text`: the exact sentence the form showed, so
 every subscriber's record says what they were told (the route's `CONSENT_TEXT`
-and `main.js`'s `MARKET_ALERT_CONSENT` are asserted equal by the test). The
+and `assets/js/events-engine.js`'s `MARKET_ALERT_CONSENT`, re-exported on
+`main.js`'s test hooks, are asserted equal by the test). The
 job reads `assets/data/events.json`, the file the page renders from, and
 for every market starting TOMORROW sends each subscriber one reminder opening
 with `site.automations.marketReminderIntro`, keyed `market-<event id>-<hash>`.
@@ -1375,6 +1380,8 @@ What is still true and worth knowing:
 
 If you deploy either Worker on your own domain path (e.g. `/api/*`), no CSP
 change is needed (same origin). If you host Stripe Checkout redirects, Stripe
-handles its own page. If you embed the Turnstile widget, add
-`https://challenges.cloudflare.com` to `script-src` and `frame-src` in
-`scripts/build-security-headers.js`, then run `npm run build-security-headers`.
+handles its own page. If you embed the Turnstile widget, set
+`site.turnstileSiteKey` in `assets/data/content.json` and run
+`npm run build-security-headers` — `scripts/build-security-headers.js`
+automatically adds `https://challenges.cloudflare.com` to `script-src`,
+`frame-src`, and `connect-src` without manual CSP edits.

@@ -18,7 +18,7 @@ name: QA checks
 # stopped defaulting to on 2026-06-16 and removes entirely on 2026-09-23 --
 # after that a v4 action does not run at all, opt-out flag or no. Everything
 # from v5 onward runs on Node24 and needs runner >= 2.327.1, which
-# GitHub-hosted ubuntu-latest satisfies.
+# GitHub-hosted ubuntu-24.04 satisfies.
 #
 # Every `uses:` below is pinned to the full commit SHA of the tag named in
 # its trailing comment (resolved with `git ls-remote https://github.com/<owner>/<action>
@@ -96,7 +96,8 @@ permissions:
 jobs:
   # Job 1: Evaluate changed files to determine downstream execution paths
   changes:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       core: ${{ steps.filter.outputs.core }}
@@ -145,13 +146,14 @@ jobs:
               - 'site.webmanifest'
               - '.well-known/**'
               - 'llms*.txt'
+              - '.nvmrc'
               - 'package.json'
               - 'package-lock.json'
               - '.github/workflows/**'
 
   # Job 1b: Lightweight Repository & Documentation Hygiene Gate (Runs on ALL PRs and pushes, zero npm ci)
   doc-hygiene:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -166,8 +168,8 @@ jobs:
   # Job 2: Fast Quality & Smoke Gate (Runs on non-doc PRs and pushes to main)
   qa:
     needs: [changes]
-    if: github.ref == 'refs/heads/main' || needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || (needs.changes.result == 'success' && needs.changes.outputs.code == 'true')) }}
+    runs-on: ubuntu-24.04
     # Normally ~30s. A cap costs nothing when green and stops a hung run from
     # burning the 360-minute default on a workflow built to save minutes.
     timeout-minutes: 10
@@ -229,8 +231,8 @@ jobs:
   # run that is never listed.
   integration:
     needs: [changes]
-    if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || (needs.changes.result == 'success' && needs.changes.outputs.core == 'true')) }}
+    runs-on: ubuntu-24.04
     # About two minutes. Browser jobs are the ones that hang -- a wedged
     # page load has no deadline of its own.
     timeout-minutes: 20
@@ -257,12 +259,12 @@ jobs:
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           # Without restore-keys, any lockfile change is a total cache miss and
           # browsers are re-downloaded. Prefix matches reuse the last run's
           # binaries and let `playwright install` fetch only what moved.
           restore-keys: |
-            playwright-chromium-${{ runner.os }}-${{ runner.arch }}-
+            playwright-chromium-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-
       # All 8 shards skip `playwright install chromium` on an exact cache hit
       # when the cached Chromium binary is already executable, and run
       # `install-deps` only when `ldd` fails or reports missing shared libraries.
@@ -282,8 +284,8 @@ jobs:
 
   cross-browser:
     needs: [changes]
-    if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
-    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || (needs.changes.result == 'success' && needs.changes.outputs.core == 'true')) }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -299,9 +301,9 @@ jobs:
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-${{ runner.arch }}-
+            playwright-ubuntu-24.04-${{ runner.os }}-${{ runner.arch }}-
       # Skip `playwright install` on an exact cache hit when all three browser
       # executables are present, and run `install-deps` only for engines whose
       # `ldd` check fails or reports missing shared libraries.
@@ -368,11 +370,13 @@ jobs:
   browser:
     needs: [changes, qa, integration, cross-browser]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Every browser gate passed
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
           DUE: ${{ github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true' }}
           QA_DUE: ${{ github.ref == 'refs/heads/main' || needs.changes.outputs.code == 'true' }}
           CHANGES: ${{ needs.changes.result }}
@@ -380,9 +384,17 @@ jobs:
           INTEGRATION: ${{ needs.integration.result }}
           CROSS_BROWSER: ${{ needs.cross-browser.result }}
         run: |
-          echo "changes=$CHANGES qa=$QA qa_due=$QA_DUE integration=$INTEGRATION cross-browser=$CROSS_BROWSER due=$DUE"
-          if [ "$CHANGES" != "success" ]; then
-            echo "The browser gates did not run because changes did not pass."
+          echo "event=$EVENT_NAME ref=$REF changes=$CHANGES qa=$QA qa_due=$QA_DUE integration=$INTEGRATION cross-browser=$CROSS_BROWSER due=$DUE"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            want_changes=success
+          elif [ "$EVENT_NAME" = "push" ] && [ "$REF" = "refs/heads/main" ]; then
+            want_changes=skipped
+          else
+            echo "Unexpected event/ref combination: event='$EVENT_NAME' ref='$REF'."
+            exit 1
+          fi
+          if [ "$CHANGES" != "$want_changes" ]; then
+            echo "Expected changes to be '$want_changes' on $EVENT_NAME ($REF), got '$CHANGES'."
             exit 1
           fi
           if [ "$QA_DUE" = "true" ]; then want_qa=success; else want_qa=skipped; fi

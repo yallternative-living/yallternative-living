@@ -16,7 +16,7 @@ permissions:
 jobs:
   probe:
     name: Probe Storefront & Checkout Worker
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Check storefront and /api/health

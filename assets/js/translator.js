@@ -2034,6 +2034,10 @@
     getInitialLanguageSource: getInitialLanguageSource,
     detectBrowserLanguage: detectBrowserLanguage,
     ensureLocale: ensureLocale,
+    hasEnglishIndex: hasEnglishIndex,
+    isLocaleRegistered: isLocaleRegistered,
+    hydrateLocale: hydrateLocale,
+    ensureLocalesFor: ensureLocalesFor,
     _setEnsureLocaleForTest: function (fn) {
       ensureLocaleOverride = typeof fn === "function" ? fn : null;
     },

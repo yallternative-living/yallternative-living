@@ -927,6 +927,305 @@ async function run() {
     eq(payload.items[1].giftDeliverOn, "2026-08-15", "Payload[1] delivery date intact");
   }
 
+  // =========================================================================
+  // 6. openGiftModal CSS delegation, fallback loader, and window global hygiene
+  // =========================================================================
+  {
+    function createModalCssHarness(opts = {}) {
+      const appendedLinks = [];
+      const existingLinks = (opts.existingLinks || []).slice();
+      const head = {
+        children: appendedLinks,
+        appendChild(node) {
+          node.parentNode = head;
+          appendedLinks.push(node);
+          if (opts.onAppendLink) opts.onAppendLink(node);
+          return node;
+        },
+        removeChild(node) {
+          const idx = appendedLinks.indexOf(node);
+          if (idx !== -1) appendedLinks.splice(idx, 1);
+          node.parentNode = null;
+          return node;
+        }
+      };
+
+      const modal = makeEl("giftCardModal");
+      modal.open = false;
+      modal._showModalCalls = 0;
+      modal.showModal = function () {
+        this._showModalCalls += 1;
+        this.open = true;
+      };
+      modal.querySelector = () => null;
+
+      const docListeners = {};
+      const document = {
+        head,
+        body: makeEl("body"),
+        documentElement: makeEl("html"),
+        activeElement: null,
+        querySelectorAll() {
+          return [];
+        },
+        querySelector(sel) {
+          const allLinks = existingLinks.concat(appendedLinks);
+          const exactMatch = sel.match(/^link\[rel="stylesheet"\]\[href="([^"]+)"\]$/);
+          if (exactMatch) {
+            return allLinks.find((l) => l.rel === "stylesheet" && l.href === exactMatch[1]) || null;
+          }
+          const containsMatch = sel.match(/^link\[rel="stylesheet"\]\[href\*="([^"]+)"\]$/);
+          if (containsMatch) {
+            return (
+              allLinks.find(
+                (l) =>
+                  l.rel === "stylesheet" &&
+                  typeof l.href === "string" &&
+                  l.href.includes(containsMatch[1])
+              ) || null
+            );
+          }
+          return null;
+        },
+        getElementById(id) {
+          if (id === "giftCardModal") return modal;
+          return null;
+        },
+        createElement(tag) {
+          return {
+            tagName: String(tag).toUpperCase(),
+            rel: "",
+            href: "",
+            parentNode: null,
+            onload: null,
+            onerror: null
+          };
+        },
+        addEventListener(type, fn) {
+          (docListeners[type] = docListeners[type] || []).push(fn);
+        },
+        dispatchEvent(evt) {
+          (docListeners[evt.type] || []).forEach((fn) => fn(evt));
+        }
+      };
+
+      let hydrateCalls = 0;
+      const win = {
+        document,
+        location: { hash: opts.hash || "" },
+        YL_UTILS: {
+          hydrateDialog(el) {
+            hydrateCalls += 1;
+            el._hydrated = true;
+          }
+        }
+      };
+      if (opts.loadLazyStylesheet) {
+        win.YL_LOAD_LAZY_STYLESHEET = opts.loadLazyStylesheet;
+      }
+
+      const mod = { exports: {} };
+      const sandbox = {
+        window: win,
+        document,
+        module: mod,
+        exports: mod.exports,
+        setTimeout: (fn) => {
+          fn();
+          return 1;
+        },
+        clearTimeout() {},
+        Promise,
+        Error,
+        console
+      };
+      sandbox.globalThis = sandbox;
+      sandbox.self = win;
+
+      vm.createContext(sandbox);
+      vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
+
+      return {
+        window: win,
+        document,
+        modal,
+        appendedLinks,
+        exports: mod.exports,
+        getHydrateCalls: () => hydrateCalls
+      };
+    }
+
+    // 6a. Window global hygiene: YL_OPEN_GIFT_MODAL omitted; YL_INIT_GIFT_CARD & module.exports kept
+    {
+      const h = createGiftCardHarness();
+      eq(
+        Object.hasOwn(h.window, "YL_OPEN_GIFT_MODAL"),
+        false,
+        "gift-card.js does not attach unused window.YL_OPEN_GIFT_MODAL"
+      );
+      eq(
+        typeof h.window.YL_INIT_GIFT_CARD,
+        "function",
+        "gift-card.js retains window.YL_INIT_GIFT_CARD"
+      );
+
+      const m = createModalCssHarness();
+      eq(
+        Object.hasOwn(m.window, "YL_OPEN_GIFT_MODAL"),
+        false,
+        "modal harness confirms window.YL_OPEN_GIFT_MODAL is omitted"
+      );
+      eq(
+        typeof m.exports.openGiftModal,
+        "function",
+        "gift-card.js retains module.exports.openGiftModal"
+      );
+    }
+
+    // 6b. openGiftModal delegates to window.YL_LOAD_LAZY_STYLESHEET when loadCssFn is omitted
+    {
+      const lazyCalls = [];
+      const m = createModalCssHarness({
+        loadLazyStylesheet(href) {
+          lazyCalls.push(href);
+          return Promise.resolve();
+        }
+      });
+      const opener = makeEl("giftLink");
+      await m.exports.openGiftModal(opener, m.modal);
+      eq(
+        lazyCalls,
+        ["/assets/css/gift-card.css"],
+        "openGiftModal delegates stylesheet loading to window.YL_LOAD_LAZY_STYLESHEET"
+      );
+      eq(
+        m.appendedLinks.length,
+        0,
+        "delegating to window.YL_LOAD_LAZY_STYLESHEET skips loadGiftCardCssFallback link injection"
+      );
+      eq(m.modal.open, true, "openGiftModal opens modal after YL_LOAD_LAZY_STYLESHEET resolves");
+      eq(m.modal._showModalCalls, 1, "openGiftModal calls modal.showModal once");
+      eq(m.getHydrateCalls(), 1, "openGiftModal hydrates modal before opening");
+
+      // Explicit loadCssFn takes precedence over window.YL_LOAD_LAZY_STYLESHEET
+      const explicitCalls = [];
+      m.modal.open = false;
+      await m.exports.openGiftModal(opener, m.modal, (href) => {
+        explicitCalls.push(href);
+        return Promise.resolve();
+      });
+      eq(
+        explicitCalls,
+        ["/assets/css/gift-card.css"],
+        "explicit loadCssFn takes precedence over window.YL_LOAD_LAZY_STYLESHEET"
+      );
+      eq(
+        lazyCalls.length,
+        1,
+        "window.YL_LOAD_LAZY_STYLESHEET is not called when explicit loadCssFn is passed"
+      );
+    }
+
+    // 6c. Browser click listener delegates to window.YL_LOAD_LAZY_STYLESHEET even on rejection
+    {
+      const lazyCalls = [];
+      const m = createModalCssHarness({
+        loadLazyStylesheet(href) {
+          lazyCalls.push(href);
+          return Promise.reject(new Error("lazy css failure"));
+        }
+      });
+      const trigger = makeEl("giftTrigger");
+      trigger.closest = (sel) => (sel === 'a[href="#gift-cards"]' ? trigger : null);
+      let prevented = false;
+      m.document.dispatchEvent({
+        type: "click",
+        target: trigger,
+        preventDefault() {
+          prevented = true;
+        }
+      });
+      await flushMicrotasks();
+      eq(prevented, true, "click on a[href='#gift-cards'] calls preventDefault");
+      eq(
+        lazyCalls,
+        ["/assets/css/gift-card.css"],
+        "browser click flow delegates CSS loading to window.YL_LOAD_LAZY_STYLESHEET"
+      );
+      eq(
+        m.modal.open,
+        true,
+        "openGiftModal still opens functional dialog when YL_LOAD_LAZY_STYLESHEET rejects"
+      );
+    }
+
+    // 6d. Fallback loader (early load order before main.js): loads link on onload
+    {
+      let createdLink = null;
+      const m = createModalCssHarness({
+        onAppendLink(link) {
+          createdLink = link;
+        }
+      });
+      const openPromise = m.exports.openGiftModal(null, m.modal);
+      check("fallback appends <link> when YL_LOAD_LAZY_STYLESHEET is absent", createdLink !== null);
+      eq(createdLink.rel, "stylesheet", "fallback link sets rel='stylesheet'");
+      eq(
+        createdLink.href,
+        "/assets/css/gift-card.css",
+        "fallback link sets href='/assets/css/gift-card.css'"
+      );
+      eq(m.modal.open, false, "modal waits for fallback stylesheet onload before opening");
+      createdLink.onload();
+      await openPromise;
+      eq(m.modal.open, true, "modal opens after fallback stylesheet onload");
+      eq(m.appendedLinks.length, 1, "one fallback stylesheet link remains in head");
+    }
+
+    // 6e. Fallback loader deduplication when stylesheet link already exists in DOM
+    {
+      const m = createModalCssHarness({
+        existingLinks: [{ rel: "stylesheet", href: "/assets/css/gift-card.css?v=2.0" }]
+      });
+      await m.exports.openGiftModal(null, m.modal);
+      eq(
+        m.appendedLinks.length,
+        0,
+        "fallback deduplicates when matching gift-card.css link already exists"
+      );
+      eq(m.modal.open, true, "modal opens immediately when stylesheet is already present");
+    }
+
+    // 6f. Fallback loader onerror removes failed link, opens modal cleanly, and allows retry
+    {
+      const appended = [];
+      const m = createModalCssHarness({
+        onAppendLink(link) {
+          appended.push(link);
+        }
+      });
+      const firstOpen = m.exports.openGiftModal(null, m.modal);
+      eq(appended.length, 1, "first fallback open appends a <link>");
+      appended[0].onerror(new Error("404"));
+      await firstOpen;
+      eq(m.appendedLinks.length, 0, "fallback onerror removes failed <link> from head");
+      eq(
+        m.modal.open,
+        true,
+        "openGiftModal catches fallback onerror rejection and still opens modal"
+      );
+
+      // Retry after error appends a fresh <link> and resolves on onload
+      m.modal.open = false;
+      const retryOpen = m.exports.openGiftModal(null, m.modal);
+      eq(appended.length, 2, "subsequent open after fallback error retries with a new <link>");
+      appended[1].onload();
+      await retryOpen;
+      eq(m.modal.open, true, "retry after fallback error opens modal on onload");
+      eq(m.appendedLinks.length, 1, "successful retry leaves <link> attached in head");
+    }
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }
