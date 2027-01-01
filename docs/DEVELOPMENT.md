@@ -150,28 +150,36 @@ runs.
   workers/state/        Cloudflare D1 and Durable Object state layer (see docs/STATE-LAYER.md)
   cms-auth/             Standalone Cloudflare Worker for Sveltia CMS GitHub OAuth (section 20)
   assets/
-    css/styles.css      Single shared stylesheet (design tokens + components,
-                         self-hosted @font-face rules)
+    css/styles.css      Shared base stylesheet (design tokens + shared components,
+                         self-hosted @font-face rules); page/print styles live in
+                         dedicated sheets (print.css, longform.css, home.css,
+                         restock-modal.css, orders-panels.css, orders-print.css, etc.)
     css/cart.css        On-site cart drawer styling (section 8)
     fonts/*.woff2       Self-hosted Gloock + DM Sans (gloock-400, dm-sans-400/500/600/700; section 15)
-    js/main.js          Shared behavior: theme toggle, mobile nav, scroll
-                         reveal, product card + <picture> rendering,
-                         wishlist, Add to Cart button builder
+    js/main.js          Shared behavior: theme toggle, scroll reveal, product
+                         card + <picture> rendering, wishlist, Add to Cart
+                         button builder; lazy-loads js/mobile-nav.js and
+                         js/newsletter-signup.js on demand
     js/shop-filters.js  Shop-page catalog filters, sorting, buildFilters(),
                          and query-time search synonyms (shop.html)
     js/cart.js          Core on-site cart state, pricing & checkout (section 8) --
                          talks to workers/checkout.js, hands off to Stripe,
-                         and lazy-loads js/cart-drawer.js
+                         and lazy-loads js/cart-drawer.js, js/cart-ops.js, and
+                         js/promo-banner.js (promo copy & apply flow)
     js/cart-drawer.js   Lazy-loaded cart drawer DOM renderer, line-item controls,
-                         and seasonalNotice rendering (loaded on demand by js/cart.js)
+                         and seasonalNotice rendering (loaded on demand by
+                         js/cart.js alongside js/cart-ops.js)
     js/telemetry.js     Core Web Vitals (reported to Umami), PII-scrubbed JS error
                          reporting (/api/client-report), and lazy Turnstile loader
     js/thank-you.js     Order-confirmation page logic (thank-you.html only)
     js/products-data.js AUTO-GENERATED from compiled assets/data/products.json -- product
-                         catalog as a JS global (window.YL_PRODUCTS).
-                         Don't hand-edit (section 20).
-    js/events-data.js   AUTO-GENERATED from assets/data/events.json -- upcoming/past
-                         events as a JS global (window.YL_EVENTS). Don't hand-edit (section 9).
+                         catalog as a JS global (window.YL_PRODUCTS), paired with
+                         js/products-details-data.js (pairsWith) and js/search-data.js
+                         (product keywords). Don't hand-edit (section 20).
+    js/events-data.js   AUTO-GENERATED from assets/data/events.json -- upcoming
+                         markets & workshops as a JS global (window.YL_EVENTS),
+                         paired with js/events-past-data.js (past non-workshop
+                         markets). Don't hand-edit (section 9).
     js/site-reviews-data.js  AUTO-GENERATED from assets/data/site-reviews.json --
                               hand-curated, site-submitted reviews (section 16). Don't hand-edit.
     js/image-manifest.js  Auto-generated -- maps each photo to its AVIF/WebP
@@ -738,8 +746,9 @@ build overwrites it. To add a real, confirmed date by hand:
 3. Fill in `date` (`YYYY-MM-DD`, used for sorting and automatic rollover),
    `dateLabel` (however you want it displayed), `name`, `type`, `location`
    (plus `zip` for market-pickup tax rating), and optionally a `url`.
-4. Save and run `npm run build-data` (`node scripts/build-site-data.js && npx prettier --write sw.js`) to
-   regenerate `assets/js/events-data.js`, `events.html`, and search data.
+4. Save and run `npm run build-data` (`node scripts/build-site-data.js && prettier --write sw.js`) to
+   regenerate `assets/js/events-data.js`, `assets/js/events-past-data.js`,
+   `events.html`, and search data.
 
 Only put confirmed dates in `upcoming`, real customers may plan to
 show up in person. When a market or fair has passed, `main.js` automatically
@@ -847,7 +856,7 @@ full Umami setup, event catalog, and UTM rules.
   `assets/js/products-data.js` — `loadCatalog()` in `scripts/build-site-data.js`
   overwrites both on every build. Drop a new photo in `assets/img/`. After
   editing canonical JSON files by hand, run `npm run build-data`
-  (`node scripts/build-site-data.js && npx prettier --write sw.js`) from the repository
+  (`node scripts/build-site-data.js && prettier --write sw.js`) from the repository
   root to compile `assets/data/products.json` and regenerate
   `products-data.js`, `products/*.html`, `shop.html`'s Product JSON-LD,
   `sitemap.xml`, and `llms.txt` all in one step (see section 10). (If you
@@ -920,10 +929,13 @@ the site:
   `yallternative-checkout` before `yallternative-site` when `workers/` changed
   since live `_version.txt`, plus `yallternative-cms-auth` when `cms-auth/`
   changed); Savanna's `/admin` saves auto-deploy via
-  `.github/workflows/cms-publish.yml` and search enrichment commits auto-deploy
-  via `.github/workflows/search-enrich.yml` (all using
-  `cloudflare/wrangler-action`, `wranglerVersion: "4.177.0"` when
-  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured). Deploy
+  `.github/workflows/cms-publish.yml`, search enrichment commits auto-deploy
+  via `.github/workflows/search-enrich.yml`, and event rollover rebuilds run via
+  `.github/workflows/daily-build-hook.yml` — all three dispatch
+  `.github/workflows/deploy.yml` with `storefront_only=true` (serialized under
+  one `deploy-production` concurrency group, using `cloudflare/wrangler-action`,
+  `wranglerVersion: "4.177.0"` when `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID` are configured). Deploy
   locally with `npm run deploy` (or `npm run deploy:dry-run` /
   `npm run preview:cf`).
 - **Netlify**, Retired. `netlify.toml` has been removed from the repository
@@ -974,16 +986,18 @@ v4 API (falling back to the public Kit form endpoint when `KIT_API_KEY` is not
 set) and emails a single-use welcome code + signed `welcome.html?t=...` claim
 link via Resend. The markup is a plain `<form action="/api/newsletter-signup"
 method="post">` so it still submits with JavaScript off; with JavaScript on,
-`main.js` intercepts and posts JSON (`email_address` + honeypot) via `fetch` so
-the visitor stays on the page.
+`main.js` intercepts the submit event and lazy-loads
+`assets/js/newsletter-signup.js`, which posts JSON (`email_address` + honeypot)
+via `fetch` so the visitor stays on the page.
 
 **What's already wired in:**
 
 - A honeypot field (`footer_website`) that is invisible and untabbable for real
-  visitors. `main.js` silently drops the submission client-side if filled in,
+  visitors. `assets/js/newsletter-signup.js` (wired from `main.js`) silently
+  drops the submission client-side if filled in,
   and the Worker enforces honeypot validation and per-IP rate limiting
   server-side as well.
-- `main.js` posts JSON to `/api/newsletter-signup` with
+- `assets/js/newsletter-signup.js` posts JSON to `/api/newsletter-signup` with
   `Accept: application/json` and checks both `res.ok` and the JSON response
   body. It shows the subscribed confirmation only when the Worker accepts the
   submission; a rejection or network failure restores the button and tells the
@@ -1412,17 +1426,16 @@ Sveltia's editorial workflow (configured in object form in `admin/config.yml` as
 `publish_mode:` with `type: editorial_workflow` and
 `allow_incomplete_drafts: false` so required fields and inline
 `CMS.registerValidator()` checks stay enforced on Save): **Save** commits to a `cms/...` branch and opens a
-pull request, and the two-job **CMS Auto-Publisher** workflow
+pull request, and the three-job **CMS Auto-Publisher** workflow
 (`.github/workflows/cms-publish.yml`) handles publishing automatically without
 manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 1-minute
 quiet window to batch consecutive saves (or is bypassed immediately via
-**Publish Now**), and `batch-and-publish` (`cancel-in-progress: false`) enforces
+**Publish Now**), `batch-and-publish` (`cancel-in-progress: false`) enforces
 a content-only allow-list, runs content QA (`smoke`, `npm test`, and parallel
-`a11y-check.js` and `text-layout-check.js` on cached Playwright Chromium), merges all valid branches
-into `main` in one push, and deploys `yallternative-site` via
-`cloudflare/wrangler-action` (`wranglerVersion: "4.177.0"`) when
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured (graceful
-warning if absent).
+`a11y-check.js` and `text-layout-check.js` on cached Playwright Chromium), and
+merges all valid branches into `main` in one push, and `notify-downstream`
+dispatches `.github/workflows/deploy.yml` (`storefront_only=true`) plus
+`claims-review.yml` / `search-enrich.yml` when copy or catalog data changed.
 
 **Why Sveltia over Decap CMS** (the older, much more widely-known
 option this space defaults to): Decap is still functional but is now in
@@ -1554,10 +1567,12 @@ and `_headers` (plus `scripts/lib/sveltia-pins.json`).
    - **Shop & Catalog Settings** (bundles, multi-buy deals, category sales, FAQ, shop details)
    - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Site Settings**, and **Quiz** (plus **Social Feed Backup** under **Administration → Site Settings**; on mobile, **Menu → Administration → Site Settings**).
    Editing any product writes directly to `assets/data/products/<slug>.json`, and
-   saving commits to a `cms/...` editorial workflow branch so the two-job
+   saving commits to a `cms/...` editorial workflow branch so the three-job
    **CMS Auto-Publisher** (`.github/workflows/cms-publish.yml`: `debounce` →
-   `batch-and-publish`) validates and merges batched edits into `main`
-   automatically. On deploy, `node scripts/build-site-data.js` compiles the
+   `batch-and-publish` → `notify-downstream`) validates, merges, dispatches
+   `.github/workflows/deploy.yml` (`storefront_only=true`), and triggers
+   downstream workflows automatically. On deploy,
+   `node scripts/build-site-data.js` compiles the
    catalog into `assets/data/products.json` and regenerates the static site.
 4. **Test with something low-stakes first**, e.g. edit one product's
    `blurb` by a word, save, confirm the live site updates after the
@@ -1681,7 +1696,7 @@ token scrubbing, and a Reorder into the real cart.
 
 **The design:**
 1. `scripts/check-events-rollover.js` evaluates whether any compiled upcoming event in `assets/js/events-data.js` has expired against today's date in Eastern Time.
-2. `.github/workflows/daily-build-hook.yml` runs this check in GitHub Actions and only builds `dist/` (`node scripts/deploy-site.js --build-only`) and deploys via `cloudflare/wrangler-action` when an event has expired and `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` are set.
+2. `.github/workflows/daily-build-hook.yml` runs this check in GitHub Actions and dispatches `.github/workflows/deploy.yml` with `storefront_only=true` (`allow_same_sha=true`, `notify_indexnow=false`) when an event has expired and `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` are set.
 3. The workflow is **DORMANT** by default (`schedule:` commented out, `workflow_dispatch` only) until Steven is ready to activate it.
 
 See [`docs/TODO.md`](TODO.md) for the step-by-step activation checklist.

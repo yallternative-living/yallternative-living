@@ -728,6 +728,93 @@ function seedPublishDir(outDir) {
     assert.strictEqual(calls.length, 1);
   });
 
+  await test("runD1SchemaMigration applies explicit migrations/v29.sql and v30.sql for 28 -> 30", () => {
+    const calls = [];
+    const runStep = (cmd, args, cwd, capture, env) => {
+      calls.push({ cmd, args, cwd, capture, env });
+      if (calls.length === 1) {
+        return {
+          ok: true,
+          status: 0,
+          stdout: '[{"results":[{"version":28}],"success":true}]',
+          stderr: ""
+        };
+      }
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+    const customEnv = { CLOUDFLARE_API_TOKEN: "test-token" };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    const res = runD1SchemaMigration(
+      workersDir,
+      { staging: false, dryRun: false },
+      runStep,
+      30,
+      customEnv
+    );
+    assert.deepStrictEqual(res, {
+      skipped: false,
+      upgraded: true,
+      fromVersion: 28,
+      appliedVersions: [29, 30],
+      dbName: "yallternative-state",
+      version: 30
+    });
+    assert.strictEqual(calls.length, 5);
+    assert.ok(calls[1].args.includes("--file=migrations/v29.sql"));
+    assert.strictEqual(calls[1].env, customEnv);
+    assert.ok(calls[2].args.some((a) => /INSERT INTO schema_version.*VALUES \(1, 29,/.test(a)));
+    assert.strictEqual(calls[2].env, customEnv);
+    assert.ok(calls[3].args.includes("--file=migrations/v30.sql"));
+    assert.strictEqual(calls[3].env, customEnv);
+    assert.ok(calls[4].args.some((a) => /INSERT INTO schema_version.*VALUES \(1, 30,/.test(a)));
+    assert.strictEqual(calls[4].env, customEnv);
+  });
+
+  await test("workers/migrations/v29.sql and v30.sql upgrade a v28-shaped SQLite database cleanly", () => {
+    const { DatabaseSync } = require("node:sqlite");
+    const db = new DatabaseSync(":memory:");
+    db.exec(`
+      CREATE TABLE order_signals (
+        order_id TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        email_hash TEXT NOT NULL,
+        product_ids TEXT,
+        categories TEXT,
+        placed_at INTEGER NOT NULL
+      );
+      CREATE TABLE email_queue (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        email TEXT NOT NULL,
+        payload TEXT,
+        send_after INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        sent_at INTEGER
+      );
+    `);
+    const migDir = path.resolve(__dirname, "..", "workers", "migrations");
+    db.exec(fs.readFileSync(path.join(migDir, "v29.sql"), "utf8"));
+    db.exec(fs.readFileSync(path.join(migDir, "v30.sql"), "utf8"));
+    const objects = db
+      .prepare("SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')")
+      .all()
+      .map((r) => `${r.type}:${r.name}`);
+    assert.ok(objects.includes("index:order_signals_email_hash_placed"));
+    assert.ok(objects.includes("index:email_queue_kind_email_created"));
+    assert.ok(objects.includes("table:product_questions"));
+    assert.ok(objects.includes("index:product_questions_pub"));
+    assert.ok(objects.includes("index:product_questions_status"));
+    assert.ok(objects.includes("table:subscriptions"));
+    assert.ok(objects.includes("index:subscriptions_email"));
+    assert.ok(objects.includes("index:subscriptions_customer"));
+    // Re-applying must remain idempotent.
+    db.exec(fs.readFileSync(path.join(migDir, "v29.sql"), "utf8"));
+    db.exec(fs.readFileSync(path.join(migDir, "v30.sql"), "utf8"));
+    db.close();
+  });
+
   await test("runD1SchemaMigration throws on non-missing-table probe failure", () => {
     const calls = [];
     const workersDir = path.resolve(__dirname, "..", "workers");

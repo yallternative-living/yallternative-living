@@ -542,19 +542,29 @@ function parseD1SchemaVersionJson(stdout) {
   return version;
 }
 
+function stampVersionSql(v) {
+  return (
+    `INSERT INTO schema_version (id, version, applied_at) VALUES (1, ${v}, CAST(strftime('%s','now') AS INTEGER) * 1000) ` +
+    `ON CONFLICT(id) DO UPDATE SET version = excluded.version, applied_at = excluded.applied_at;`
+  );
+}
+
 /**
- * Probes remote `schema_version` before applying `workers/schema.sql`.
- * Skips when already current (`current >= target`), refuses automatic apply on
- * older existing databases (`0 < current < target`) because `schema.sql` is
- * fresh-bootstrap only, and applies `schema.sql` + upserts `schema_version`
- * only on fresh empty databases (`no such table` or empty `schema_version`).
+ * Probes remote `schema_version` before applying `workers/schema.sql` or
+ * explicit versioned upgrade files under `workers/migrations/v<N>.sql`.
+ * Skips when already current (`current >= target`). When
+ * `0 < current < target`, applies every consecutive `migrations/v<N>.sql` and
+ * stamps `schema_version` after each step if the entire range is present;
+ * otherwise refuses automatic apply because `schema.sql` is fresh-bootstrap
+ * only. Applies `schema.sql` + upserts `schema_version` only on fresh empty
+ * databases (`no such table` or empty `schema_version`).
  *
  * @param {string} workersDir
  * @param {{ staging?: boolean, dryRun?: boolean }} opts
  * @param {function} runStep
  * @param {number} [schemaVersion]
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {{ skipped: boolean, dryRun?: boolean, alreadyCurrent?: boolean, currentVersion?: number, dbName?: string, version?: number }}
+ * @returns {{ skipped: boolean, dryRun?: boolean, alreadyCurrent?: boolean, upgraded?: boolean, fromVersion?: number, appliedVersions?: number[], currentVersion?: number, dbName?: string, version?: number }}
  */
 function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion, env) {
   const dbName = opts.staging ? "yallternative-state-staging" : "yallternative-state";
@@ -586,10 +596,7 @@ function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion, env) {
     "SELECT version FROM schema_version WHERE id = 1;"
   ];
   const schemaArgs = [...baseArgs, "--file=schema.sql"];
-  const versionSql =
-    `INSERT INTO schema_version (id, version, applied_at) VALUES (1, ${version}, CAST(strftime('%s','now') AS INTEGER) * 1000) ` +
-    `ON CONFLICT(id) DO UPDATE SET version = excluded.version, applied_at = excluded.applied_at;`;
-  const versionArgs = [...baseArgs, "--command", versionSql];
+  const versionArgs = [...baseArgs, "--command", stampVersionSql(version)];
 
   if (opts.dryRun) {
     console.log(`[dry-run] Would probe D1 schema_version: npx ${probeArgs.join(" ")}`);
@@ -610,11 +617,42 @@ function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion, env) {
       return { skipped: true, alreadyCurrent: true, dbName, currentVersion, version };
     }
     if (currentVersion > 0 && currentVersion < version) {
-      throw new Error(
-        `Refusing automatic schema.sql apply on ${dbName}: remote D1 is at v${currentVersion}, target is v${version}. ` +
-          `workers/schema.sql is fresh-bootstrap only (no ALTER/rebuild steps); run an explicit upgrade SQL migration ` +
-          `for v${currentVersion}->v${version} before deploying.`
-      );
+      const migrationsDir = path.join(workersDir, "migrations");
+      const steps = [];
+      for (let v = currentVersion + 1; v <= version; v += 1) {
+        if (!fs.existsSync(path.join(migrationsDir, `v${v}.sql`))) {
+          throw new Error(
+            `Refusing automatic schema.sql apply on ${dbName}: remote D1 is at v${currentVersion}, target is v${version}. ` +
+              `workers/schema.sql is fresh-bootstrap only (no ALTER/rebuild steps); run an explicit upgrade SQL migration ` +
+              `for v${currentVersion}->v${version} before deploying.`
+          );
+        }
+        steps.push(v);
+      }
+      for (const v of steps) {
+        const migArgs = [...baseArgs, `--file=migrations/v${v}.sql`];
+        const migRes = runStep("npx", migArgs, workersDir, false, env);
+        if (!migRes.ok) {
+          throw new Error(
+            `wrangler d1 execute (migrations/v${v}.sql) failed for ${dbName} (exit ${migRes.status}).`
+          );
+        }
+        const stepVersionArgs = [...baseArgs, "--command", stampVersionSql(v)];
+        const stepVersionRes = runStep("npx", stepVersionArgs, workersDir, false, env);
+        if (!stepVersionRes.ok) {
+          throw new Error(
+            `wrangler d1 execute (schema_version=${v}) failed for ${dbName} (exit ${stepVersionRes.status}).`
+          );
+        }
+      }
+      return {
+        skipped: false,
+        upgraded: true,
+        fromVersion: currentVersion,
+        appliedVersions: steps,
+        dbName,
+        version
+      };
     }
   } else if (!/no such table/i.test(`${probeRes.stderr || ""}\n${probeRes.stdout || ""}`)) {
     throw new Error(

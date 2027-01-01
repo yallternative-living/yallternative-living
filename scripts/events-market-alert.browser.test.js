@@ -462,6 +462,221 @@ async function run() {
         }
       }
     );
+
+    const fixtureEvents = require("./fixtures/catalog/events.json");
+    const narrowDesktopUpcoming = Array.from({ length: 9 }, (_, i) => {
+      const base = fixtureEvents.upcoming[i % fixtureEvents.upcoming.length];
+      return {
+        ...base,
+        id: `${base.id}-slot-${i + 1}`,
+        name: i % 2 === 0 ? `${base.name} — Extended Pickup Label ${i + 1}` : base.name,
+        url: "https://example.com/rsvp"
+      };
+    });
+
+    await checkAsync(
+      "populated schedule: #eventsMarketAlertForm mounts once alongside upcoming cards and state/type filters work",
+      async () => {
+        const context = await browser.newContext(
+          playwrightMobileContextOptions("iphone", { serviceWorkers: "block" })
+        );
+        const page = await context.newPage();
+        try {
+          const fixtureEvents = {
+            upcoming: [
+              {
+                id: "fx-sc-alt",
+                name: "Fixture SC Alt Market",
+                date: "2028-02-10",
+                location: "Rock Hill, SC",
+                type: "Alt Market",
+                description: "Fixture description."
+              },
+              {
+                id: "fx-nc-expo",
+                name: "Fixture NC Expo",
+                date: "2028-03-10",
+                location: "Charlotte, NC",
+                type: "Expo",
+                description: "Fixture expo."
+              }
+            ],
+            workshops: [],
+            past: []
+          };
+          await page.route("**/assets/js/events-data.js*", (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "application/javascript; charset=utf-8",
+              body: `window.YL_EVENTS = ${JSON.stringify(fixtureEvents)};`
+            })
+          );
+          await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
+          await page.goto(`${baseUrl}/events.html`, { waitUntil: "domcontentloaded" });
+          await page.waitForSelector("#eventsFilterBar:not([hidden])", {
+            state: "visible",
+            timeout: 10000
+          });
+          await page.waitForSelector("#eventsMarketAlertForm", {
+            state: "visible",
+            timeout: 10000
+          });
+
+          const initial = await page.evaluate(() => ({
+            formCount: document.querySelectorAll("#eventsMarketAlertForm").length,
+            cardCount: document.querySelectorAll("#upcomingEvents .event-card").length,
+            status: document.querySelector(".events-filter-status")?.textContent.trim() || ""
+          }));
+          assert.strictEqual(initial.formCount, 1, "Expected exactly one #eventsMarketAlertForm");
+          assert.strictEqual(initial.cardCount, 2, "Expected 2 upcoming fixture cards");
+          assert.strictEqual(initial.status, "Showing 2 of 2 upcoming markets");
+
+          const overflow = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflow.hasOverflow,
+            false,
+            `Expected zero horizontal overflow with filter bar, got ${JSON.stringify(overflow)}`
+          );
+
+          const pillControls = await inspectTouchControls(
+            page,
+            [
+              '[data-event-filter="state"][data-value="SC"]',
+              '[data-event-filter="type"][data-value="Expo"]'
+            ],
+            { minHeight: 44, minWidth: 40 }
+          );
+          assert.strictEqual(
+            pillControls.ok,
+            true,
+            `Filter pill touch targets failed: ${JSON.stringify(pillControls.results)}`
+          );
+
+          // Filter to SC -> 1 card
+          await page.click('[data-event-filter="state"][data-value="SC"]');
+          const afterSc = await page.evaluate(() => ({
+            cardCount: document.querySelectorAll("#upcomingEvents .event-card").length,
+            status: document.querySelector(".events-filter-status")?.textContent.trim() || "",
+            pressed: document
+              .querySelector('[data-event-filter="state"][data-value="SC"]')
+              ?.getAttribute("aria-pressed")
+          }));
+          assert.strictEqual(afterSc.cardCount, 1);
+          assert.strictEqual(afterSc.status, "Showing 1 of 2 upcoming markets");
+          assert.strictEqual(afterSc.pressed, "true");
+
+          // Combine SC + Expo -> 0 matches + Reset restores both
+          await page.click('[data-event-filter="type"][data-value="Expo"]');
+          await page.waitForSelector(".events-filter-reset", { state: "visible", timeout: 5000 });
+          await page.click(".events-filter-reset");
+          const afterReset = await page.evaluate(() => ({
+            cardCount: document.querySelectorAll("#upcomingEvents .event-card").length,
+            status: document.querySelector(".events-filter-status")?.textContent.trim() || ""
+          }));
+          assert.strictEqual(afterReset.cardCount, 2);
+          assert.strictEqual(afterReset.status, "Showing 2 of 2 upcoming markets");
+        } finally {
+          await context.close();
+        }
+      }
+    );
+
+    for (const width of [981, 1024, 1080]) {
+      for (const lang of ["en", "es"]) {
+        for (const theme of ["light", "dark"]) {
+          await checkAsync(
+            `narrow desktop ${width}x900 (${lang}, ${theme}): pickup buttons never clip and icons keep width`,
+            async () => {
+              const context = await browser.newContext({
+                viewport: { width, height: 900 },
+                serviceWorkers: "block"
+              });
+              const page = await context.newPage();
+              try {
+                await page.addInitScript(
+                  ({ initLang, initTheme }) => {
+                    localStorage.setItem("yl-lang", initLang);
+                    localStorage.setItem("yl-theme", initTheme);
+                    document.documentElement.setAttribute("data-theme", initTheme);
+                  },
+                  { initLang: lang, initTheme: theme }
+                );
+                await page.route("**/assets/js/events-data.js*", (route) =>
+                  route.fulfill({
+                    status: 200,
+                    contentType: "application/javascript; charset=utf-8",
+                    body: `window.YL_EVENTS = ${JSON.stringify({
+                      upcoming: narrowDesktopUpcoming,
+                      workshops: [],
+                      past: []
+                    })};`
+                  })
+                );
+                await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
+                await page.goto(`${baseUrl}/events.html`, { waitUntil: "domcontentloaded" });
+                await page.waitForSelector(".event-cta-main a.btn.btn-primary.btn-sm", {
+                  state: "visible",
+                  timeout: 10000
+                });
+                await page.evaluate(async () => {
+                  if (document.fonts && document.fonts.ready) {
+                    await document.fonts.ready;
+                  }
+                  if (window.YL_TRANSLATOR && window.YL_TRANSLATOR.setLanguage) {
+                    const langVal = localStorage.getItem("yl-lang");
+                    if (langVal === "es") {
+                      window.YL_TRANSLATOR.setLanguage("es");
+                    }
+                  }
+                });
+                if (lang === "es") {
+                  await page
+                    .waitForFunction(
+                      () => document.documentElement.lang.toLowerCase().startsWith("es"),
+                      { timeout: 5000 }
+                    )
+                    .catch(() => {});
+                }
+                const results = await page.evaluate(() => {
+                  const btns = Array.from(
+                    document.querySelectorAll(".event-cta-main a.btn.btn-primary.btn-sm")
+                  );
+                  return btns.map((btn, idx) => {
+                    const icon = btn.querySelector(".yl-icon");
+                    const iconRect = icon ? icon.getBoundingClientRect() : null;
+                    return {
+                      idx,
+                      text: btn.textContent.trim().slice(0, 60),
+                      scrollWidth: btn.scrollWidth,
+                      clientWidth: btn.clientWidth,
+                      iconWidth: iconRect ? Math.round(iconRect.width) : null
+                    };
+                  });
+                });
+                assert.ok(
+                  results.length >= 9,
+                  `Expected >= 9 pickup buttons, got ${results.length}`
+                );
+                for (const r of results) {
+                  assert.ok(
+                    r.scrollWidth <= r.clientWidth,
+                    `Clipped pickup button #${r.idx} (${r.text}): scrollWidth=${r.scrollWidth} > clientWidth=${r.clientWidth}`
+                  );
+                  if (r.iconWidth !== null) {
+                    assert.ok(
+                      r.iconWidth >= 12,
+                      `Squished .yl-icon in button #${r.idx}: width=${r.iconWidth}`
+                    );
+                  }
+                }
+              } finally {
+                await context.close();
+              }
+            }
+          );
+        }
+      }
+    }
   } finally {
     await browser.close();
     server.close();

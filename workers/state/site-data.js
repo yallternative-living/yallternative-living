@@ -63,18 +63,18 @@ async function loadSiteJsonWithAge(env, ctx, pathname) {
  */
 export async function loadProductIndex(env, ctx) {
   const index = new Map();
-  let catalog;
-  let fetchedAt;
-  try {
-    ({ data: catalog, fetchedAt } = await loadSiteJsonWithAge(
-      env,
-      ctx,
-      "/assets/data/products.json"
-    ));
-  } catch (err) {
-    console.warn("site-data: products.json is unreachable:", err && err.message);
+  const [productsRes, eventsRes] = await Promise.allSettled([
+    loadSiteJsonWithAge(env, ctx, "/assets/data/products.json"),
+    loadSiteJsonWithAge(env, ctx, "/assets/data/events.json")
+  ]);
+  if (productsRes.status !== "fulfilled") {
+    console.warn(
+      "site-data: products.json is unreachable:",
+      productsRes.reason && productsRes.reason.message
+    );
     return index;
   }
+  const { data: catalog, fetchedAt } = productsRes.value;
   if (!catalog) return index;
   Object.defineProperty(index, "fetchedAt", {
     value: fetchedAt,
@@ -138,14 +138,13 @@ export async function loadProductIndex(env, ctx) {
      routes/inventory.js so (see the note in tickets.js). */
   let events = null;
   let eventsFetchedAt = null;
-  try {
-    ({ data: events, fetchedAt: eventsFetchedAt } = await loadSiteJsonWithAge(
-      env,
-      ctx,
-      "/assets/data/events.json"
-    ));
-  } catch (err) {
-    console.warn("site-data: events.json is unreachable:", err && err.message);
+  if (eventsRes.status === "fulfilled") {
+    ({ data: events, fetchedAt: eventsFetchedAt } = eventsRes.value);
+  } else {
+    console.warn(
+      "site-data: events.json is unreachable:",
+      eventsRes.reason && eventsRes.reason.message
+    );
   }
   if (!events || typeof events !== "object") {
     Object.defineProperty(index, "ticketsUnavailable", {

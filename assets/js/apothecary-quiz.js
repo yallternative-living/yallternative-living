@@ -720,6 +720,38 @@
               goToAllergenStep
             }) || null;
 
+          var quizFooter = results && qs(results, ".quiz-result-footer");
+          if (
+            quizFooter &&
+            typeof document !== "undefined" &&
+            typeof document.createElement === "function" &&
+            typeof quizFooter.insertAdjacentElement === "function"
+          ) {
+            var quizEmailHost = document.createElement("div");
+            quizEmailHost.className = "quiz-email-host";
+            var quizEmailBtn = document.createElement("button");
+            quizEmailBtn.type = "button";
+            quizEmailBtn.id = "quizEmailRoutineBtn";
+            quizEmailBtn.className = "btn btn-outline btn-sm";
+            quizEmailBtn.setAttribute("data-i18n", "quiz.emailMyRoutine");
+            quizEmailBtn.textContent = tr("quiz.emailMyRoutine", null, "Email My Routine");
+            quizEmailHost.appendChild(quizEmailBtn);
+            quizFooter.insertAdjacentElement("afterend", quizEmailHost);
+            quizEmailBtn.addEventListener("click", () => {
+              var u = root.YL_UTILS;
+              if (!u?.loadModule) return;
+              u.loadModule("quiz-email", "YL_QUIZ_EMAIL")
+                .then((m) =>
+                  m?.toggle?.(quizEmailHost, () => ({
+                    productIds: [match.id].concat(runnerItems.map((r) => r.id)).slice(0, 6),
+                    excludedAllergens: exclLabelList,
+                    routinePath: quizParam ? "/shop.html?quiz=" + quizParam : "/shop.html"
+                  }))
+                )
+                .catch(() => {});
+            });
+          }
+
           results.style.display = "block";
           var resLang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
           if (resLang && resLang !== "en") root.YL_TRANSLATOR.translateTree?.(results, resLang);

@@ -438,7 +438,7 @@ function cacheVerdict(key, result, now) {
  * @returns {Promise<{ok: boolean, status: number, login: string}>} status 429
  *   when the bucket is full; otherwise as verifyGitHubPush().
  */
-async function verifyAdminAuth(request, env, now = Date.now()) {
+export async function verifyAdminAuth(request, env, now = Date.now()) {
   const token = bearerToken(request);
   if (!token || !GITHUB_TOKEN_RE.test(token)) return { ok: false, status: 401, login: "" };
 
