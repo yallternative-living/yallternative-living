@@ -19,6 +19,25 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+async function ensureSearchModalOpen(page, timeout = 10000) {
+  await page.evaluate(() => {
+    const modal = document.getElementById("global-search-modal");
+    if (modal && !modal.open) {
+      const trigger = document.getElementById("globalSearchTrigger");
+      if (trigger) trigger.click();
+    }
+  });
+  await page.waitForSelector("#global-search-modal[open]", { visible: true, timeout });
+  await page.evaluate(() => {
+    const modal = document.getElementById("global-search-modal");
+    if (!modal || typeof modal.getAnimations !== "function") return;
+    return Promise.race([
+      Promise.all(modal.getAnimations().map((a) => a.finished.catch(() => {}))),
+      new Promise((r) => setTimeout(r, 1000))
+    ]);
+  });
+}
+
 let passedChecks = 0;
 let failedChecks = 0;
 const failures = [];
@@ -890,21 +909,7 @@ function recordFail(msg) {
       );
 
       // Open modal if not already open and ensure empty query so popular chips are visible
-      await page.evaluate(() => {
-        const modal = document.getElementById("global-search-modal");
-        if (modal && !modal.open) {
-          const trigger = document.getElementById("globalSearchTrigger");
-          if (trigger) trigger.click();
-        }
-      });
-      await page.evaluate(() => {
-        const modal = document.getElementById("global-search-modal");
-        if (!modal || typeof modal.getAnimations !== "function") return;
-        return Promise.race([
-          Promise.all(modal.getAnimations().map((a) => a.finished.catch(() => {}))),
-          new Promise((r) => setTimeout(r, 1000))
-        ]);
-      });
+      await ensureSearchModalOpen(page);
       await page.evaluate(() => {
         const inp = document.getElementById("globalSearchInput");
         if (inp) {
@@ -912,7 +917,10 @@ function recordFail(msg) {
           inp.dispatchEvent(new Event("input", { bubbles: true }));
         }
       });
-      await page.waitForSelector(".global-search-chips-list .search-chip", { timeout: 5000 });
+      await page.waitForSelector(".global-search-chips-list .search-chip", {
+        visible: true,
+        timeout: 5000
+      });
 
       const chipAudit = await page.evaluate(() => {
         const chips = Array.from(
@@ -981,7 +989,10 @@ function recordFail(msg) {
         inp.dispatchEvent(new Event("input", { bubbles: true }));
       }
     });
-    await page.waitForSelector(".search-empty-suggestions .search-chip", { timeout: 5000 });
+    await page.waitForSelector(".search-empty-suggestions .search-chip", {
+      visible: true,
+      timeout: 5000
+    });
 
     const emptySuggestionAudit = await page.evaluate(() => {
       const chips = Array.from(document.querySelectorAll(".search-empty-suggestions .search-chip"));
@@ -1036,26 +1047,17 @@ function recordFail(msg) {
 
         for (const vp of fallbackLinkViewports) {
           await page.setViewport({ width: vp.width, height: vp.height });
+          await ensureSearchModalOpen(page);
           await page.evaluate(() => {
-            const modal = document.getElementById("global-search-modal");
-            if (modal && !modal.open) {
-              const trigger = document.getElementById("globalSearchTrigger");
-              if (trigger) trigger.click();
-            }
             const inp = document.getElementById("globalSearchInput");
             if (inp) {
               inp.value = "zzznomatchbotanicalquery999";
               inp.dispatchEvent(new Event("input", { bubbles: true }));
             }
           });
-          await page.waitForSelector(".search-empty-links .search-empty-link", { timeout: 5000 });
-          await page.evaluate(() => {
-            const modal = document.getElementById("global-search-modal");
-            if (!modal || typeof modal.getAnimations !== "function") return;
-            return Promise.race([
-              Promise.all(modal.getAnimations().map((a) => a.finished.catch(() => {}))),
-              new Promise((r) => setTimeout(r, 1000))
-            ]);
+          await page.waitForSelector(".search-empty-links .search-empty-link", {
+            visible: true,
+            timeout: 5000
           });
 
           const linkAudit = await page.evaluate((vpWidth) => {
@@ -1168,22 +1170,36 @@ function recordFail(msg) {
 
       // Open via click
       await page.click("#globalSearchTrigger");
-      await sleep(100);
+      try {
+        await page.waitForSelector("#global-search-modal[open]", { visible: true, timeout: 10000 });
+      } catch {
+        /* fall through so recordFail reports the page and remaining pages still run */
+      }
 
       const isOpen = await page.evaluate(() => {
         const m = document.getElementById("global-search-modal");
-        return m.hasAttribute("open") || m.open;
+        return !!(m && (m.hasAttribute("open") || m.open));
       });
       if (isOpen) recordPass(`[${p}] Clicking search trigger opens modal`);
       else recordFail(`[${p}] Clicking search trigger failed to open modal`);
 
       // Close via Escape
       await page.keyboard.press("Escape");
-      await sleep(100);
+      try {
+        await page.waitForFunction(
+          () => {
+            const m = document.getElementById("global-search-modal");
+            return !!(m && !m.hasAttribute("open") && !m.open);
+          },
+          { timeout: 5000 }
+        );
+      } catch {
+        /* fall through so recordFail reports the page and remaining pages still run */
+      }
 
       const isClosed = await page.evaluate(() => {
         const m = document.getElementById("global-search-modal");
-        return !m.hasAttribute("open") && !m.open;
+        return !!(m && !m.hasAttribute("open") && !m.open);
       });
       if (isClosed) recordPass(`[${p}] Escape key closes modal`);
       else recordFail(`[${p}] Escape key failed to close modal`);
@@ -1209,10 +1225,23 @@ function recordFail(msg) {
     });
 
     // Open search modal and search for "frankincense"
-    await page.click("#globalSearchTrigger");
-    await sleep(150);
+    await ensureSearchModalOpen(page);
+    await page.waitForFunction(
+      () => document.activeElement && document.activeElement.id === "globalSearchInput",
+      { timeout: 10000 }
+    );
+    await page.$eval("#globalSearchInput", (el) => {
+      el.value = "";
+    });
     await page.type("#globalSearchInput", "frankincense", { delay: 20 });
-    await sleep(350);
+    try {
+      await page.waitForSelector(".search-variant-trigger[data-item-id='frankincense-salve']", {
+        visible: true,
+        timeout: 5000
+      });
+    } catch {
+      /* fall through: the assertion below reports missing trigger */
+    }
 
     // Verify Frankincense Salve card has variant trigger
     const variantTriggerExists = await page.evaluate(() => {

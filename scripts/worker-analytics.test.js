@@ -308,6 +308,34 @@ function fetchSpy(response) {
     await assert.rejects(() => sends.claimAnalyticsSend(db, sends.ORDER_PAID, null), TypeError);
   });
 
+  await it("releaseAnalyticsSend deletes an existing claim and returns false when absent", async () => {
+    const db = await freshDb(migrations);
+    assert.strictEqual(
+      await sends.releaseAnalyticsSend(db, sends.ORDER_PAID, SESSION_ID),
+      false,
+      "releasing a non-existent claim returns false"
+    );
+    assert.strictEqual(await sends.claimAnalyticsSend(db, sends.ORDER_PAID, SESSION_ID), true);
+    assert.ok(await sends.getAnalyticsSend(db, sends.ORDER_PAID, SESSION_ID));
+    assert.strictEqual(
+      await sends.releaseAnalyticsSend(db, sends.ORDER_PAID, SESSION_ID),
+      true,
+      "releasing an existing claim returns true"
+    );
+    assert.strictEqual(
+      await sends.getAnalyticsSend(db, sends.ORDER_PAID, SESSION_ID),
+      null,
+      "released claim is removed from analytics_sends"
+    );
+    assert.strictEqual(
+      await sends.claimAnalyticsSend(db, sends.ORDER_PAID, SESSION_ID),
+      true,
+      "session can be claimed again after release"
+    );
+    await assert.rejects(() => sends.releaseAnalyticsSend(db, "BAD KIND", SESSION_ID), TypeError);
+    await assert.rejects(() => sends.releaseAnalyticsSend(db, sends.ORDER_PAID, "x"), TypeError);
+  });
+
   await it("sweeps rows older than the retention window and keeps newer ones", async () => {
     const db = await freshDb(migrations);
     const now = Date.UTC(2026, 8, 2);
@@ -451,6 +479,66 @@ function fetchSpy(response) {
       await ctx.settle();
       assert.strictEqual(out.type, "checkout.session.completed");
       assert.strictEqual(out.revenue.sent, true, "queued -- the failure happens off the response");
+      assert.ok(
+        await sends.getAnalyticsSend(db, sends.ORDER_PAID, SESSION_ID),
+        "network failure retains the analytics claim so retries do not double-count"
+      );
+
+      // Redelivery after a network failure must see already-sent, not resend
+      const ctxRetry = collectingCtx();
+      const retryOut = await webhook.processStripeEvent(
+        { id: "evt_3", type: "checkout.session.completed", data: { object: bareSession() } },
+        env,
+        ctxRetry
+      );
+      await ctxRetry.settle();
+      assert.deepStrictEqual(retryOut.revenue, { sent: false, reason: "already-sent" });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  await it("retains the analytics claim on HTTP 503 failure from Umami", async () => {
+    const db = await freshDb(migrations);
+    const env = baseEnv(db);
+    const spy = fetchSpy({ ok: false, status: 503, text: async () => "Service Unavailable" });
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = spy;
+    try {
+      const ctx1 = collectingCtx();
+      const out1 = await webhook.processStripeEvent(
+        {
+          id: "evt_http503",
+          type: "checkout.session.completed",
+          data: { object: bareSession({ id: "cs_test_http503" }) }
+        },
+        env,
+        ctx1
+      );
+      await ctx1.settle();
+      assert.strictEqual(out1.revenue.sent, true);
+      assert.ok(
+        await sends.getAnalyticsSend(db, sends.ORDER_PAID, "cs_test_http503"),
+        "HTTP 503 retains the analytics claim"
+      );
+
+      const ctx2 = collectingCtx();
+      const out2 = await webhook.processStripeEvent(
+        {
+          id: "evt_http503",
+          type: "checkout.session.completed",
+          data: { object: bareSession({ id: "cs_test_http503" }) }
+        },
+        env,
+        ctx2
+      );
+      await ctx2.settle();
+      assert.deepStrictEqual(out2.revenue, { sent: false, reason: "already-sent" });
+      assert.strictEqual(
+        spy.calls.filter((c) => String(c.url).includes("umami")).length,
+        1,
+        "Umami is not called a second time after HTTP 503"
+      );
     } finally {
       globalThis.fetch = realFetch;
     }
