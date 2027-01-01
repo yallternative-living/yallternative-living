@@ -948,6 +948,67 @@ async function run() {
     } finally {
       globalThis.fetch = prevFetch;
     }
+
+    // Committed D1 redemption (e.g. stacked with a gift card where Stripe times_redeemed is 0)
+    // is detected via hasCommittedPromoRedemption and transitions the attribution to revoked_redeemed.
+    const { commitPromoRedemption } = await import("../workers/state/promo-redemptions.js");
+    const committedPromoId = "promo_reward_committed_d1";
+    await saveReferralAttribution(db, {
+      referredSessionId: "cs_test_ref_committed_d1",
+      referrerCanonical: "committed@example.com",
+      referrerEmailHash: await hashEmail("committed@example.com"),
+      referredCanonicalHash: await hashEmail("friendcommitted@example.com"),
+      friendCode: "FRIENDCOMM",
+      friendPromoId: "promo_friend_comm",
+      rewardPromoId: committedPromoId,
+      rewardCode: "REF-COMM-5",
+      rewardEmailId: null,
+      rewardExpiresAt: Math.floor(Date.now() / 1000) + 86400,
+      status: "rewarded"
+    });
+    await commitPromoRedemption(db, "cs_spent_committed_checkout", {
+      promoId: committedPromoId,
+      couponId: "coup_ref_5",
+      code: "REF-COMM-5"
+    });
+
+    const prevFetchCommitted = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.includes(`/promotion_codes/${committedPromoId}`)) {
+        if (init && init.method === "POST") {
+          return new Response(JSON.stringify({ id: committedPromoId, active: false }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        return new Response(
+          JSON.stringify({ id: committedPromoId, active: true, times_redeemed: 0 }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          }
+        );
+      }
+      return prevFetchCommitted(url, init);
+    };
+    try {
+      const rev = await revokeReferralForOrder(env, "cs_test_ref_committed_d1", "order_refunded");
+      eq(rev.revoked, true, "committed D1 redemption still revokes attribution");
+      eq(
+        rev.alreadyRedeemed,
+        true,
+        "committed D1 redemption is treated as already redeemed even with Stripe times_redeemed=0"
+      );
+      const lookup = await getReferralAttributionByRewardPromoId(db, committedPromoId);
+      eq(
+        lookup && lookup.status,
+        "revoked_redeemed",
+        "committed D1 redemption transitions attribution to revoked_redeemed"
+      );
+    } finally {
+      globalThis.fetch = prevFetchCommitted;
+    }
   }
 
   console.log(
