@@ -5472,7 +5472,7 @@ runTest(
 );
 
 runTest(
-  "ProductPreview places .tag-pills after <h3>, .card-rating, and .card-blurb in dark and light themes",
+  "ProductPreview places .tag-pills after <h3>, .card-rating-row (containing .card-rating), and .card-blurb in dark and light themes",
   () => {
     resetCatalogData();
     const inst = new ProductPreview({
@@ -5495,8 +5495,8 @@ runTest(
       const body = findNodesByClass(vdom, "card-body")[0];
       const children = body.children.filter(Boolean);
       const h3Idx = children.findIndex((c) => c.type === "h3");
-      const ratingIdx = children.findIndex((c) =>
-        ((c.props && c.props.className) || "").split(" ").includes("card-rating")
+      const ratingRowIdx = children.findIndex((c) =>
+        ((c.props && c.props.className) || "").split(" ").includes("card-rating-row")
       );
       const blurbIdx = children.findIndex((c) =>
         ((c.props && c.props.className) || "").split(" ").includes("card-blurb")
@@ -5505,8 +5505,13 @@ runTest(
         ((c.props && c.props.className) || "").split(" ").includes("tag-pills")
       );
       assert(h3Idx >= 0, `h3 present in ${theme} theme`);
-      assert(ratingIdx > h3Idx, `.card-rating follows h3 in ${theme} theme`);
-      assert(blurbIdx > ratingIdx, `.card-blurb follows .card-rating in ${theme} theme`);
+      assert(ratingRowIdx > h3Idx, `.card-rating-row follows h3 in ${theme} theme`);
+      assert.strictEqual(
+        findNodesByClass(children[ratingRowIdx], "card-rating").length,
+        1,
+        `.card-rating-row contains .card-rating in ${theme} theme`
+      );
+      assert(blurbIdx > ratingRowIdx, `.card-blurb follows .card-rating-row in ${theme} theme`);
       assert(tagsIdx > blurbIdx, `.tag-pills follows .card-blurb in ${theme} theme`);
     });
   }
@@ -9018,6 +9023,584 @@ runTest(
       "WholesalePreview must render empty featured SKUs note"
     );
     resetCatalogData();
+  }
+);
+
+runTest(
+  "ReviewsPreview renders .review-card-attrs and .review-attr-badge for skinType and scentFeel with plain-text escaping",
+  () => {
+    resetCatalogData();
+    const xssSkin = '<img src=x onerror="alert(1)">';
+    const xssScent = "<script>alert(2)</script>";
+    const reviews = [
+      {
+        name: "BothAttrs",
+        rating: 5,
+        text: "Great salve.",
+        skinType: "Dry & Sensitive",
+        scentFeel: "Earthy & Subtle"
+      },
+      {
+        name: "SkinOnly",
+        rating: 5,
+        text: "Super soothing.",
+        skinType: "Eczema-Prone",
+        scentFeel: "   "
+      },
+      {
+        name: "ScentOnly",
+        rating: 4,
+        text: "Smells amazing.",
+        skinType: "",
+        scentFeel: "Warm & Woodsy"
+      },
+      {
+        name: "OmittedAttrs",
+        rating: 5,
+        text: "No attributes here.",
+        skinType: "   ",
+        scentFeel: ""
+      },
+      {
+        name: "EscapedAttrs",
+        rating: 5,
+        text: "XSS attempt.",
+        skinType: xssSkin,
+        scentFeel: xssScent
+      }
+    ];
+
+    const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+    const cards = findNodesByClass(vdom, "cms-review-card");
+    assert.strictEqual(cards.length, 5, "All 5 review cards must render");
+
+    // Card 0: both badges between .cms-review-head and .cms-review-quote
+    const card0Children = cards[0].children.filter(Boolean);
+    const headIdx = card0Children.findIndex((c) =>
+      ((c.props && c.props.className) || "").split(" ").includes("cms-review-head")
+    );
+    const attrsIdx = card0Children.findIndex((c) =>
+      ((c.props && c.props.className) || "").split(" ").includes("review-card-attrs")
+    );
+    const quoteIdx = card0Children.findIndex((c) =>
+      ((c.props && c.props.className) || "").split(" ").includes("cms-review-quote")
+    );
+    assert(
+      headIdx >= 0 && attrsIdx === headIdx + 1 && quoteIdx === attrsIdx + 1,
+      ".review-card-attrs must sit directly below .cms-review-head and above .cms-review-quote"
+    );
+    const card0Badges = findNodesByClass(cards[0], "review-attr-badge");
+    assert.strictEqual(card0Badges.length, 2, "Card 0 must render 2 attribute badges");
+    assert.strictEqual(extractText(card0Badges[0]), "Skin: Dry & Sensitive");
+    assert.strictEqual(extractText(card0Badges[1]), "Scent: Earthy & Subtle");
+
+    // Card 1: skin-only
+    assert.strictEqual(findNodesByClass(cards[1], "review-card-attrs").length, 1);
+    const card1Badges = findNodesByClass(cards[1], "review-attr-badge");
+    assert.strictEqual(card1Badges.length, 1, "Card 1 must render only Skin badge");
+    assert.strictEqual(extractText(card1Badges[0]), "Skin: Eczema-Prone");
+
+    // Card 2: scent-only
+    assert.strictEqual(findNodesByClass(cards[2], "review-card-attrs").length, 1);
+    const card2Badges = findNodesByClass(cards[2], "review-attr-badge");
+    assert.strictEqual(card2Badges.length, 1, "Card 2 must render only Scent badge");
+    assert.strictEqual(extractText(card2Badges[0]), "Scent: Warm & Woodsy");
+
+    // Card 3: omitted / whitespace-only
+    assert.strictEqual(
+      findNodesByClass(cards[3], "review-card-attrs").length,
+      0,
+      "Card 3 must omit .review-card-attrs when both values are empty/whitespace"
+    );
+    assert.strictEqual(findNodesByClass(cards[3], "review-attr-badge").length, 0);
+
+    // Card 4: plain-text escaping (no dangerouslySetInnerHTML)
+    const card4Badges = findNodesByClass(cards[4], "review-attr-badge");
+    assert.strictEqual(card4Badges.length, 2);
+    card4Badges.forEach((badge) => {
+      assert.strictEqual(badge.type, "span");
+      assert.strictEqual(
+        badge.props && badge.props.dangerouslySetInnerHTML,
+        undefined,
+        "Attribute badge must render via plain React text children"
+      );
+    });
+    assert.strictEqual(extractText(card4Badges[0]), "Skin: " + xssSkin);
+    assert.strictEqual(extractText(card4Badges[1]), "Scent: " + xssScent);
+  }
+);
+
+runTest(
+  "ProductPreview renders .card-rating-row and .card-intensity-badge across rating/intensity combinations and fallback",
+  () => {
+    resetCatalogData();
+
+    // 1. Rating + scentProfile.intensity
+    const vdomBoth = new ProductPreview({
+      entry: {
+        data: {
+          id: "both-salve",
+          name: "Both Salve",
+          category: "salves",
+          price: 18,
+          rating: { value: 4.8, count: 9 },
+          scentProfile: { intensity: "Medium" }
+        }
+      }
+    }).render();
+    const bothRows = findNodesByClass(vdomBoth, "card-rating-row");
+    assert.strictEqual(bothRows.length, 1, "Rating + intensity must render .card-rating-row");
+    assert.strictEqual(findNodesByClass(bothRows[0], "card-rating").length, 1);
+    const bothBadges = findNodesByClass(bothRows[0], "card-intensity-badge");
+    assert.strictEqual(bothBadges.length, 1);
+    assert.strictEqual(bothBadges[0].props["data-intensity"], "Medium");
+    assert.strictEqual(extractText(bothBadges[0]), "Scent: Medium");
+
+    // 2. Intensity-only (e.g. Unscented without rating)
+    const vdomIntensityOnly = new ProductPreview({
+      entry: {
+        data: {
+          id: "unscented-balm",
+          name: "Unscented Balm",
+          category: "salves",
+          price: 16,
+          scentProfile: { intensity: "Unscented" }
+        }
+      }
+    }).render();
+    const intensityOnlyRows = findNodesByClass(vdomIntensityOnly, "card-rating-row");
+    assert.strictEqual(
+      intensityOnlyRows.length,
+      1,
+      "Intensity-only product must still render .card-rating-row"
+    );
+    assert.strictEqual(findNodesByClass(intensityOnlyRows[0], "card-rating").length, 0);
+    const unscentedBadges = findNodesByClass(intensityOnlyRows[0], "card-intensity-badge");
+    assert.strictEqual(unscentedBadges.length, 1);
+    assert.strictEqual(unscentedBadges[0].props["data-intensity"], "Unscented");
+    assert.strictEqual(extractText(unscentedBadges[0]), "Scent: Unscented");
+
+    // 3. Rating-only
+    const vdomRatingOnly = new ProductPreview({
+      entry: {
+        data: {
+          id: "rated-only",
+          name: "Rated Only",
+          category: "salves",
+          price: 15,
+          rating: { value: 5, count: 3 }
+        }
+      }
+    }).render();
+    const ratingOnlyRows = findNodesByClass(vdomRatingOnly, "card-rating-row");
+    assert.strictEqual(ratingOnlyRows.length, 1);
+    assert.strictEqual(findNodesByClass(ratingOnlyRows[0], "card-rating").length, 1);
+    assert.strictEqual(findNodesByClass(ratingOnlyRows[0], "card-intensity-badge").length, 0);
+
+    // 4. Neither rating nor intensity (including whitespace-only intensity)
+    const vdomNeither = new ProductPreview({
+      entry: {
+        data: {
+          id: "plain-item",
+          name: "Plain Item",
+          category: "apparel",
+          price: 25,
+          scentProfile: { intensity: "   " },
+          intensity: " "
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(vdomNeither, "card-rating-row").length,
+      0,
+      "Product with neither rating nor non-empty intensity must omit .card-rating-row"
+    );
+
+    // 5. Top-level data.intensity fallback
+    const vdomFallback = new ProductPreview({
+      entry: {
+        data: {
+          id: "fallback-oil",
+          name: "Fallback Oil",
+          category: "body",
+          price: 22,
+          intensity: "Bold"
+        }
+      }
+    }).render();
+    const fallbackRows = findNodesByClass(vdomFallback, "card-rating-row");
+    assert.strictEqual(
+      fallbackRows.length,
+      1,
+      "Top-level intensity fallback must render .card-rating-row"
+    );
+    const fallbackBadges = findNodesByClass(fallbackRows[0], "card-intensity-badge");
+    assert.strictEqual(fallbackBadges.length, 1);
+    assert.strictEqual(fallbackBadges[0].props["data-intensity"], "Bold");
+    assert.strictEqual(extractText(fallbackBadges[0]), "Scent: Bold");
+  }
+);
+
+runTest(
+  "WholesalePreview subscribes to async catalog updates, replaces raw slugs with product names/MSRP, and renders sanitized product photos",
+  () => {
+    resetCatalogData();
+    const sample = {
+      bestsellersEyebrow: "Shelf Staples",
+      bestsellersTitle: "Wholesale-Ready Bestsellers",
+      featuredProducts: [
+        { id: "frankincense-salve", casePack: "6-pack" },
+        { id: "backroad-soak", casePack: "12-pack" },
+        { id: "unknown-sku", casePack: "6-pack" }
+      ]
+    };
+
+    const inst = new WholesalePreview({ entry: { data: sample } });
+    let setStateCalls = 0;
+    const origSetState = inst.setState.bind(inst);
+    inst.setState = function (patch) {
+      setStateCalls++;
+      return origSetState(patch);
+    };
+
+    // Initial render before async catalog load: raw IDs and placeholder images
+    const initialVdom = inst.render();
+    const initialText = extractText(initialVdom);
+    assert(
+      initialText.includes("frankincense-salve") && initialText.includes("backroad-soak"),
+      "Initial render before catalog load should fall back to raw product IDs"
+    );
+    const initialImgs = findNodesByType(initialVdom, "img");
+    assert.strictEqual(initialImgs.length, 3, "Initial render must include 3 SKU img elements");
+    for (const img of initialImgs) {
+      assert.strictEqual(
+        img.props.src,
+        "/assets/img/placeholder-coming-soon-1200.png",
+        "Unloaded catalog SKUs must use the sanitized placeholder image"
+      );
+    }
+
+    assert.strictEqual(
+      typeof inst.componentDidMount,
+      "function",
+      "WholesalePreview must attach componentDidMount via subscribeCatalog: true"
+    );
+    assert.strictEqual(
+      typeof inst.componentWillUnmount,
+      "function",
+      "WholesalePreview must attach componentWillUnmount via subscribeCatalog: true"
+    );
+
+    inst.componentDidMount();
+    setCatalogData({
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Y'all Heal Now Salve",
+          price: 20,
+          image: "assets/img/frankincense-salve.jpg"
+        },
+        {
+          id: "backroad-soak",
+          name: "Backroad Recovery Soak",
+          price: 16,
+          image: "javascript:alert(1)"
+        }
+      ]
+    });
+
+    assert(
+      setStateCalls >= 1,
+      "Async setCatalogData after componentDidMount must trigger setState on WholesalePreview"
+    );
+
+    const updatedVdom = inst.render();
+    const updatedText = extractText(updatedVdom);
+    assert(
+      !updatedText.includes("frankincense-salve"),
+      "Known SKU raw slug frankincense-salve must disappear after catalog sync"
+    );
+    assert(
+      !updatedText.includes("backroad-soak"),
+      "Known SKU raw slug backroad-soak must disappear after catalog sync"
+    );
+    assert(updatedText.includes("Y'all Heal Now Salve"), "Synced product name must appear");
+    assert(updatedText.includes("MSRP $20"), "Synced product MSRP must appear");
+    assert(
+      updatedText.includes("Backroad Recovery Soak"),
+      "Second synced product name must appear"
+    );
+    assert(updatedText.includes("MSRP $16"), "Second synced product MSRP must appear");
+    assert(updatedText.includes("unknown-sku"), "Unknown SKU must keep raw ID fallback");
+
+    const cards = findNodesByClass(updatedVdom, "cms-wholesale-sku-card");
+    assert.strictEqual(cards.length, 3, "Must render 3 .cms-wholesale-sku-card elements");
+
+    const updatedImgs = findNodesByType(updatedVdom, "img");
+    assert.strictEqual(updatedImgs.length, 3, "Must render 3 product <img> elements");
+    assert.strictEqual(
+      updatedImgs[0].props.src,
+      "/assets/img/frankincense-salve.jpg",
+      "Known product image must resolve with leading slash"
+    );
+    assert.strictEqual(
+      updatedImgs[0].props.alt,
+      "Y'all Heal Now Salve",
+      "Known product image alt must match product name"
+    );
+    assert.strictEqual(
+      updatedImgs[1].props.src,
+      "/assets/img/placeholder-coming-soon-1200.png",
+      "Unsafe javascript: image URL must be sanitized to placeholder"
+    );
+    assert.strictEqual(
+      updatedImgs[1].props.alt,
+      "Backroad Recovery Soak",
+      "Second product image alt must match product name"
+    );
+    assert.strictEqual(
+      updatedImgs[2].props.src,
+      "/assets/img/placeholder-coming-soon-1200.png",
+      "Unknown SKU must fall back to placeholder image"
+    );
+    assert.strictEqual(
+      updatedImgs[2].props.alt,
+      "unknown-sku",
+      "Unknown SKU image alt must match fallback ID"
+    );
+
+    const callsBeforeUnmount = setStateCalls;
+    inst.componentWillUnmount();
+    setCatalogData({ products: [] });
+    assert.strictEqual(
+      setStateCalls,
+      callsBeforeUnmount,
+      "componentWillUnmount must unsubscribe WholesalePreview from future catalog updates"
+    );
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "ContentPreview renders site.welcomeOffer triggers, label fallbacks, blank announcement omission, and hidden state",
+  () => {
+    // 1. Enabled with custom whitespace-padded labels
+    const customVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: true, text: "Free shipping over $40" },
+            welcomeOffer: {
+              enabled: true,
+              announcementLabel: "  Claim 10% Off  ",
+              pillLabel: "  Save 10%  "
+            }
+          }
+        }
+      }
+    }).render();
+    const banner = findNodesByClass(customVdom, "cms-banner-announcement")[0];
+    assert(banner, "Announcement banner must render when announcement.enabled is true");
+    const bannerBtns = findNodesByClass(banner, "announcement-welcome-btn");
+    assert.strictEqual(
+      bannerBtns.length,
+      1,
+      "Enabled welcomeOffer must append .announcement-welcome-btn inside .cms-banner-announcement"
+    );
+    assert.strictEqual(
+      extractText(bannerBtns[0]).trim(),
+      "Claim 10% Off",
+      "announcementLabel must be trimmed"
+    );
+    const pills = findNodesByClass(customVdom, "yl-welcome-pill");
+    assert.strictEqual(pills.length, 1, "Enabled welcomeOffer must render inline .yl-welcome-pill");
+    const triggers = findNodesByClass(pills[0], "yl-welcome-pill-trigger");
+    const dismisses = findNodesByClass(pills[0], "yl-welcome-pill-dismiss");
+    assert.strictEqual(triggers.length, 1, "Pill must render .yl-welcome-pill-trigger");
+    assert.strictEqual(dismisses.length, 1, "Pill must render .yl-welcome-pill-dismiss");
+    assert.strictEqual(extractText(triggers[0]).trim(), "Save 10%", "pillLabel must be trimmed");
+
+    // 2. Enabled with omitted labels -> both fall back to "Get 10% Off"
+    const defaultLabelsVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: true, text: "Shop news" },
+            welcomeOffer: { enabled: true }
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      extractText(findNodesByClass(defaultLabelsVdom, "announcement-welcome-btn")[0]).trim(),
+      "Get 10% Off",
+      "Omitted announcementLabel must fall back to 'Get 10% Off'"
+    );
+    assert.strictEqual(
+      extractText(findNodesByClass(defaultLabelsVdom, "yl-welcome-pill-trigger")[0]).trim(),
+      "Get 10% Off",
+      "Omitted pillLabel must fall back to 'Get 10% Off'"
+    );
+
+    // 3. Blank announcementLabel omits banner button; blank pillLabel falls back to "Get 10% Off"
+    for (const blankVal of ["", "   "]) {
+      const blankVdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Shop news" },
+              welcomeOffer: {
+                enabled: true,
+                announcementLabel: blankVal,
+                pillLabel: blankVal
+              }
+            }
+          }
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(blankVdom, "announcement-welcome-btn").length,
+        0,
+        `Blank announcementLabel (${JSON.stringify(blankVal)}) must omit .announcement-welcome-btn`
+      );
+      assert.strictEqual(
+        extractText(findNodesByClass(blankVdom, "yl-welcome-pill-trigger")[0]).trim(),
+        "Get 10% Off",
+        `Blank pillLabel (${JSON.stringify(blankVal)}) must fall back to 'Get 10% Off'`
+      );
+    }
+
+    // 4. announcement.enabled === false + welcomeOffer.enabled === true -> hide banner, show pill
+    const noBannerVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: false, text: "Hidden banner" },
+            welcomeOffer: { enabled: true, pillLabel: "First Order 10%" }
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(noBannerVdom, "cms-banner-announcement").length,
+      0,
+      "Disabled announcement must hide .cms-banner-announcement"
+    );
+    assert.strictEqual(
+      findNodesByClass(noBannerVdom, "announcement-welcome-btn").length,
+      0,
+      "Disabled announcement must not render .announcement-welcome-btn"
+    );
+    assert.strictEqual(
+      extractText(findNodesByClass(noBannerVdom, "yl-welcome-pill-trigger")[0]).trim(),
+      "First Order 10%",
+      "Enabled welcomeOffer must still render inline .yl-welcome-pill when announcement is off"
+    );
+
+    // 5. welcomeOffer.enabled === false -> hide both triggers and show muted note
+    const disabledVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: true, text: "Shop news" },
+            welcomeOffer: {
+              enabled: false,
+              announcementLabel: "Hidden Btn",
+              pillLabel: "Hidden Pill"
+            }
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(disabledVdom, "announcement-welcome-btn").length,
+      0,
+      "Disabled welcomeOffer must hide .announcement-welcome-btn"
+    );
+    assert.strictEqual(
+      findNodesByClass(disabledVdom, "yl-welcome-pill").length,
+      0,
+      "Disabled welcomeOffer must hide .yl-welcome-pill"
+    );
+    const hiddenNotes = findNodesByProp(disabledVdom, "data-welcome-offer-state", "hidden");
+    assert.strictEqual(hiddenNotes.length, 1, "Disabled welcomeOffer must render muted note");
+    assert(
+      String(hiddenNotes[0].props.className || "").includes("cms-muted-note"),
+      "Hidden welcomeOffer note must use .cms-muted-note"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview site.welcomeOffer resists omitted, malformed, and non-string fuzz inputs",
+  () => {
+    const malformedOffers = [
+      undefined,
+      null,
+      "true",
+      123,
+      ["enabled"],
+      {},
+      { enabled: "true", announcementLabel: "Sneaky", pillLabel: "Sneaky" },
+      { enabled: 1, announcementLabel: "Sneaky", pillLabel: "Sneaky" }
+    ];
+    for (const badOffer of malformedOffers) {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Fuzz banner" },
+              welcomeOffer: badOffer
+            }
+          }
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(vdom, "announcement-welcome-btn").length,
+        0,
+        `Non-true welcomeOffer (${JSON.stringify(badOffer)}) must hide .announcement-welcome-btn`
+      );
+      assert.strictEqual(
+        findNodesByClass(vdom, "yl-welcome-pill").length,
+        0,
+        `Non-true welcomeOffer (${JSON.stringify(badOffer)}) must hide .yl-welcome-pill`
+      );
+      assert.strictEqual(
+        findNodesByProp(vdom, "data-welcome-offer-state", "hidden").length,
+        1,
+        `Non-true welcomeOffer (${JSON.stringify(badOffer)}) must show muted hidden note`
+      );
+    }
+
+    const nonStringLabels = [null, 42, true, { evil: "obj" }, ["arr"]];
+    for (const badLabel of nonStringLabels) {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Fuzz labels" },
+              welcomeOffer: {
+                enabled: true,
+                announcementLabel: badLabel,
+                pillLabel: badLabel
+              }
+            }
+          }
+        }
+      }).render();
+      const text = extractText(vdom);
+      assert(!text.includes("[object Object]"), "Non-string fuzz labels must not render objects");
+      assert.strictEqual(
+        extractText(findNodesByClass(vdom, "announcement-welcome-btn")[0]).trim(),
+        "Get 10% Off",
+        `Non-string announcementLabel (${JSON.stringify(badLabel)}) must fall back to 'Get 10% Off'`
+      );
+      assert.strictEqual(
+        extractText(findNodesByClass(vdom, "yl-welcome-pill-trigger")[0]).trim(),
+        "Get 10% Off",
+        `Non-string pillLabel (${JSON.stringify(badLabel)}) must fall back to 'Get 10% Off'`
+      );
+    }
   }
 );
 

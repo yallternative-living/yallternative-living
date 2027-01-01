@@ -551,6 +551,7 @@
   var getMilestonesMod = modOf("YL_CART_MILESTONES", "cart-milestones");
   var getAttendeesMod = modOf("YL_CART_ATTENDEES", "cart-attendees");
   var getSubMod = modOf("YL_CART_SUBSCRIBE", "cart-subscribe");
+  var getSavedMod = modOf("YL_CART_SAVED", "cart-saved");
   var SUB_INTERVALS = { "every-30-days": 1, "every-60-days": 1, "every-90-days": 1 };
   var normSubInterval = (v) => (isStr(v) && SUB_INTERVALS[v.trim()] ? v.trim() : "every-30-days");
   var getShippingMilestones = () =>
@@ -1330,6 +1331,9 @@
           .catch(() => null);
   var ensureMilestonesLoaded = () =>
     ensureLazy(1, getMilestonesMod(), "cart-milestones", "YL_CART_MILESTONES");
+  var ensureSavedLoaded = () => ensureLazy(1, getSavedMod(), "cart-saved", "YL_CART_SAVED");
+  var ensureSubscribeLoaded = () =>
+    ensureLazy(1, getSubMod(), "cart-subscribe", "YL_CART_SUBSCRIBE");
   var ensureCompositeLoaded = () =>
     ensureLazy(
       state.items.some(
@@ -1357,6 +1361,8 @@
     ensureMilestonesLoaded();
     ensureCompositeLoaded();
     ensureAttendeesLoaded();
+    ensureSavedLoaded();
+    ensureSubscribeLoaded();
     ensureProductDetailsLoaded();
   };
   var loadCartDrawer = () => {
@@ -1386,8 +1392,8 @@
       state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
     if (!hasComp) bgLoad("cart-composite", "YL_CART_COMPOSITE", () => true);
-    bgLoad("cart-saved", "YL_CART_SAVED");
-    bgLoad("cart-subscribe", "YL_CART_SUBSCRIBE");
+    ensureSavedLoaded();
+    ensureSubscribeLoaded();
     ensureProductDetailsLoaded();
     return ready;
   };

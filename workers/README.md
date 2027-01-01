@@ -107,7 +107,7 @@ with GitHub" button for the Sveltia CMS product editor at `/admin`. It replaces
 Netlify's deprecated "Git Gateway / OAuth" login, so `/admin` depends on nothing
 from Netlify. It's its own separate Worker in the top-level `cms-auth/` folder
 (see the section below). Optional to deploy: Savanna can also log in immediately
-with a token ("Sign in with Token") and set this up later.
+with a token ("Sign In Using Access Token") and set this up later.
 
 `checkout.js` enforces strict origin allowlists, HTML escaping, quantity caps,
 and server-side price validation (see its header comment).
@@ -302,7 +302,7 @@ searched.
 ## Sign-in Worker (CMS login), `../cms-auth/sveltia-auth.js`
 
 This is the **permanent "Sign in with GitHub" button** for the Sveltia CMS
-product editor at `/admin` (DEVELOPMENT.md section 20, Option B). It's the
+product editor at `/admin` (DEVELOPMENT.md section 20, Option A). It's the
 modern replacement for Netlify's deprecated "Git Gateway / OAuth" login , 
 `/admin` no longer depends on Netlify for anything.
 
@@ -316,9 +316,9 @@ committed here either, the GitHub client secret only ever lives as a Cloudflare
 Secret.
 
 > **Alternative that needs none of this:** Savanna can log in _today_ with
-> **"Sign in with Token"** on the `/admin` screen (a GitHub fine-grained token,
+> **"Sign In Using Access Token"** on the `/admin` screen (a GitHub fine-grained token,
 > zero infrastructure, SETUP-GUIDE.md Step 9 / DEVELOPMENT.md section 20
-> Option A). This Worker is the nicer, permanent login you graduate to.
+> Option B). This Worker is the nicer, permanent login you graduate to.
 
 **Setup (once):**
 
@@ -576,6 +576,7 @@ and the codes are what customers actually type.
 | `UMAMI_WEBSITE_ID`                | set in `workers/wrangler.toml` (same value as `assets/data/content.json` `site.umamiWebsiteId`)                             | The Umami website the webhook books each paid order's revenue against ("Order Paid", `routes/analytics.js`). Unset -> the webhook logs once and books nothing; the site's own page views are unaffected.        |
 | `STRIPE_TAX_ENABLED`              | unset (auto-detected hourly from Stripe Tax Settings); staging sets `"false"`                                               | Optional override for Stripe automatic sales tax (`"true"` forces on without checking, `"false"` acts as a kill switch; `workers/checkout-internals.js`).                                                       |
 | `STRIPE_WELCOME_COUPON_ID`        | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                            |
+| `STRIPE_WINBACK_COUPON_ID`        | unset; falls back to `STRIPE_WELCOME_COUPON_ID`                                                                             | Optional dedicated Stripe Coupon ID for 75-day lapsed-buyer single-use winback promotion codes (`workers/routes/winback.js`).                                                                                   |
 | `STRIPE_BIRTHDAY_COUPON_ID`       | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                      |
 | `STRIPE_LOYALTY_COUPON_ID`        | unset; falls back to `STRIPE_BIRTHDAY_COUPON_ID`                                                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                               |
 | `STRIPE_REFERRAL_COUPON_ID`       | unset; falls back to `STRIPE_LOYALTY_COUPON_ID` / `STRIPE_BIRTHDAY_COUPON_ID`                                               | Optional dedicated $5 Stripe Coupon ID for Give-$5/Get-$5 referral friend & referrer promotion codes (`workers/routes/referrals.js`).                                                                           |
@@ -642,8 +643,8 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (21
-steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (22
+steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
@@ -651,13 +652,14 @@ steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 - `analytics-send sweep` — daily-gated 90-day sweep of `analytics_sends`
 - `known-token sweep` — daily-gated 90-day sweep of remembered admin GitHub tokens
 - `order-email sweep` — daily-gated 90-day sweep of `order_emails`
-- `email-queue sweep` — daily-gated 90-day sweep of `email_queue`
+- `email-queue sweep` — daily-gated 90-day sweep of `email_queue` (180-day retention for `winback` rows)
 - `square-sales sweep` — daily-gated 90-day sweep of `square_sales`
 - `workshop-attendees sweep` — daily-gated 30-day post-workshop PII purge of `workshop_attendees`
 - `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async; cancels stale unpaid `pi_*` intents and sweeps expired pending `workshop_attendees`)
 - `square sync` — hourly Square POS catalogue and inventory reconciliation
 - `ship-notice sweep` — hourly check for newly shipped PaymentIntents
 - `birthday club` — daily (9am `America/New_York`) birthday code minting
+- `winback` — daily (9am `America/New_York`) 75-day lapsed-buyer winback code minting (`workers/routes/winback.js`)
 - `restock alerts` — hourly back-in-stock notifications for `restock_signups`
 - `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
 - `order digest` — daily owner pick-list digest
@@ -1098,7 +1100,7 @@ Stripe Dashboard -> Developers -> Webhooks -> Add endpoint:
 https://yallternativeliving.com/api/stripe-webhook
 ```
 
-Subscribe to all **10 active events** handled by `processStripeEvent` in
+Subscribe to all **16 active events** handled by `processStripeEvent` in
 `workers/routes/stripe-webhook.js`:
 
 - `checkout.session.completed`, runs order fulfillment — issuing (or scheduling)
@@ -1155,8 +1157,18 @@ Subscribe to all **10 active events** handled by `processStripeEvent` in
 - `invoice.paid`, updates `current_period_end` on `subscription_cycle` renewals
   and sends `subscription:renewal` (plus `subscription:low-stock` if live D1
   stock is below renewal quantity),
-- `invoice.payment_failed`, marks the subscription `past_due` and sends
-  `subscription:payment-failed`.
+- `invoice.upcoming`, emails active Subscribe-and-Save subscribers an advance
+  transactional renewal notice (product details, renewal date, estimated total,
+  and a clean `/orders.html` link), skipping canceled, paused,
+  `cancel_at_period_end`, and bounced/invalid addresses and deduping via
+  `order_emails` (`sub-renewal-notice`). Configure how many days before billing
+  Stripe fires `invoice.upcoming` in Stripe Dashboard -> **Settings -> Billing
+  -> Subscriptions and emails** (upcoming renewal event lead time, e.g. 3–7 days
+  before billing),
+- `invoice.payment_failed`, marks the subscription `past_due`, sends owner alert
+  `subscription:payment-failed`, and emails the subscriber a transactional
+  payment recovery notice linking to `/orders.html` (deduped via `order_emails`
+  as `sub-payment-failed`).
 
 Note on `payment_intent.updated`: the "your order is on its way" email is NOT
 webhook-driven. Stripe has no `payment_intent.updated` event and fires nothing

@@ -308,7 +308,8 @@
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
-  .wholesale-email-link {
+  .wholesale-email-link,
+  .wholesale-sku-title a {
     display: inline-flex;
     align-items: center;
     min-height: var(--touch-target-min, 44px);
