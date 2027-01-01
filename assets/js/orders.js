@@ -3061,14 +3061,20 @@
       if (res.status === 200 && res.data && isArr(res.data.orders)) {
         storeFlag("set");
         claimSessionToken = isStr(res.data.claimToken) ? res.data.claimToken : "";
-        if (isStr(res.data.sessionToken) && res.data.sessionToken) {
-          storeSession("set", res.data.sessionToken);
-        }
+        var sessTok = isStr(res.data.sessionToken) ? res.data.sessionToken : "";
+        if (sessTok) storeSession("set", sessTok);
         /* "Type the email you ordered with..." above "Your 4 orders" was
              an instruction for a step already done. */
         var lede = document.querySelector(".order-status-header .lede");
         if (lede) lede.hidden = true;
         renderOrders(listEl, res.data);
+        var subTok = sessTok || (usingSession ? token : "");
+        if (subTok && utils?.loadModule) {
+          utils
+            .loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS")
+            .then((m) => m?.mount?.(listEl, subTok))
+            .catch(() => {});
+        }
         var h = listEl.querySelector("h2");
         if (h) {
           h.setAttribute("tabindex", "-1");

@@ -38,7 +38,7 @@ const BUDGETS_GZ_KB = {
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
-const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
+const WORKER_BUNDLE_GZ_BUDGET_KB = 180;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
   "site-worker/index.js": 3,
@@ -62,6 +62,8 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/orders-panels.css": 2.8,
   "assets/css/orders-print.css": 0.8,
   "assets/css/pdp.css": 6.6,
+  "assets/css/pdp-qa.css": 1.2,
+  "assets/css/pdp-subscribe.css": 1.0,
   "assets/css/policy.css": 0.5,
   "assets/css/print.css": 0.7,
   "assets/css/quiz.css": 2.8,
@@ -92,6 +94,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.9,
   "assets/js/apothecary-quiz.js": 5.8,
+  "assets/js/quiz-email.js": 2.0,
   "assets/js/quiz-helpers.js": 3.6,
   "assets/js/shared-cart.js": 2.4,
   "assets/js/order-status.js": 5.3,
@@ -99,6 +102,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/order-fulfillment.js": 5,
   "assets/js/orders.js": 16.8,
   "assets/js/orders-filters.js": 4.5,
+  "assets/js/orders-subscriptions.js": 2.4,
   "assets/js/orders-waitlists.js": 2.5,
   "assets/js/orders-gift-cards.js": 4.9,
   "assets/js/orders-gift-receipt.js": 4.3,
@@ -118,6 +122,8 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/events-engine.js": 11.2,
   "assets/js/shop-filters.js": 12.2,
   "assets/js/pdp-engine.js": 9.1,
+  "assets/js/pdp-qa.js": 2.6,
+  "assets/js/pdp-subscribe.js": 2.2,
   "assets/js/global-search.js": 11.5,
   "assets/js/medical-query-router.js": 2.0,
   "assets/js/restock-modal.js": 2.3,

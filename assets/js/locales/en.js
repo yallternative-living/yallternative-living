@@ -128,6 +128,7 @@
     "footer.signupQueued": "You're on the list, y'all! Your welcome code email is queued and on its way.",
     "footer.signupRateLimited": "Too many tries in a row. Please wait a minute and try again.",
     "footer.signupUnavailable": "Newsletter signup is temporarily unavailable. Email us and we'll add you:",
+    "form.badEmail": "Please enter a valid email address.",
     "gift.amountMax": "The maximum is $500, so we've set it to $500.",
     "gift.amountMin": "The minimum is $10, so we've set it to $10.",
     "gift.applyFailed": "We couldn't apply this card automatically. Enter the code in the cart at checkout.",
@@ -851,7 +852,24 @@
     "wish.sharedWithYou": "Shared With You",
     "wish.storageNote": "Saved items live in this browser only. Tap \"Add to Cart\" on anything above, then check out securely right here.",
     "wish.title": "Saved For Later",
-    "wish.viewCartCheckout": "View Cart & Checkout"
+    "wish.viewCartCheckout": "View Cart & Checkout",
+    "quiz.emailMyRoutine": "Email My Routine",
+    "quiz.emailLabel": "Email address for your saved routine",
+    "quiz.emailSend": "Send routine",
+    "quiz.emailSending": "Sending your routine…",
+    "quiz.emailSent": "Routine sent! Check your inbox shortly.",
+    "quiz.emailError": "Could not email your routine right now. Try again shortly.",
+    "qa.empty": "No questions yet — ask about scent, texture, or ingredients.",
+    "qa.validation": "Please enter your name and a question (10+ characters).",
+    "qa.sending": "Sending your question…",
+    "qa.sent": "Thanks! Savanna will review and post an answer soon.",
+    "qa.error": "Could not submit your question right now.",
+    "sub.starting": "Starting subscription checkout…",
+    "sub.error": "Could not start subscription checkout right now.",
+    "orders.activeSubscriptions": "Active Subscriptions",
+    "orders.manageSubscriptions": "Manage Subscription",
+    "orders.openingPortal": "Opening billing portal…",
+    "orders.portalError": "Could not open billing portal right now."
   }
 };
 

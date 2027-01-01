@@ -376,6 +376,9 @@ async function pageWith(browser, base, scenario) {
             };
       return respond(answer.status, answer.body);
     }
+    if (pathname === "/api/orders/subscriptions") {
+      return respond(200, { ok: true, subscriptions: [], canOpenBillingPortal: false });
+    }
     if (pathname && pathname.startsWith("/api/orders")) {
       const headers = req.headers();
       seen.list.push({

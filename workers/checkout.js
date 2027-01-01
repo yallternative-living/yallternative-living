@@ -295,6 +295,18 @@ import {
   sweepKnownTokens
 } from "./routes/fulfillment.js";
 import { handleHealth } from "./routes/health.js";
+import { handleQuizRoutineEmail } from "./routes/quiz-routine.js";
+import {
+  handleAdminQuestionModerate,
+  handleAdminQuestionsGet,
+  handleProductQuestionPost,
+  handleProductQuestionsGet
+} from "./routes/product-questions.js";
+import {
+  handleOrdersBillingPortal,
+  handleOrdersSubscriptionsGet,
+  handleSubscribeCheckout
+} from "./routes/subscriptions.js";
 import { handleClientReport } from "./routes/client-report.js";
 import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
 import {
@@ -1433,6 +1445,13 @@ const ROUTES = {
   "/fulfillment/inventory": handleFulfillmentInventorySet,
   "/fulfillment/change-request": handleResolveChangeRequest,
   "/fulfill-order": handleFulfillOrder,
+  "/quiz-routine-email": handleQuizRoutineEmail,
+  "/product-questions": handleProductQuestionPost,
+  "/fulfillment/questions": handleAdminQuestionsGet,
+  "/fulfillment/questions/moderate": handleAdminQuestionModerate,
+  "/subscribe-checkout": handleSubscribeCheckout,
+  "/orders/subscriptions": handleOrdersSubscriptionsGet,
+  "/orders/billing-portal": handleOrdersBillingPortal,
   // Observability & live edge feeds
   "/health": handleHealth,
   "/client-report": handleClientReport,
@@ -3844,6 +3863,36 @@ export default {
     }
     // Review helpfulness counts & voter state (routes/review-helpfulness.js):
     // public GET, no-store; POST toggles a vote via ROUTES below.
+    if (route === "/product-questions" && request.method === "GET") {
+      try {
+        return await handleProductQuestionsGet(request, env, origin);
+      } catch (err) {
+        if (err instanceof ClientError) {
+          return json(clientErrorBody(err), err.status || 400, origin, env);
+        }
+        console.error("product questions GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Product Q&A is temporarily unavailable." }, 500, origin, env);
+      }
+    }
+    if (route === "/fulfillment/questions" && request.method === "GET") {
+      if (origin && !isAllowedOrigin(origin, env)) {
+        return json({ error: "Forbidden origin" }, 403, origin, env);
+      }
+      try {
+        return await handleAdminQuestionsGet(request, env, origin);
+      } catch (err) {
+        console.error("fulfillment questions GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Failed to load questions." }, 500, origin, env);
+      }
+    }
+    if (route === "/orders/subscriptions" && request.method === "GET") {
+      try {
+        return await handleOrdersSubscriptionsGet(request, env, origin);
+      } catch (err) {
+        console.error("orders subscriptions GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Failed to load subscriptions." }, 500, origin, env);
+      }
+    }
     if (route === "/reviews/helpfulness" && request.method === "GET") {
       try {
         return await handleReviewHelpfulnessGet(request, env, origin);
@@ -3916,9 +3965,11 @@ export default {
     // worker-inventory.test.js) and /gift-note stays unchanged.
     const GET_ONLY_ROUTES = new Set([
       "/orders",
+      "/orders/subscriptions",
       "/gift-receipt",
       "/unfulfilled-orders",
       "/fulfillment/orders",
+      "/fulfillment/questions",
       "/health",
       "/catalog.json",
       "/merchant-feed.xml"

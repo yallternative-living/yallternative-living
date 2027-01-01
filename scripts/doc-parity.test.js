@@ -269,15 +269,15 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
     // Now add an active undocumented event branch
     const withActive = src.replace(
       "  } else {\n    outcome.ignored = true;",
-      '  } else if (event.type === "invoice.paid") {\n    outcome.invoice = true;\n  } else {\n    outcome.ignored = true;'
+      '  } else if (event.type === "invoice.finalized") {\n    outcome.invoice = true;\n  } else {\n    outcome.ignored = true;'
     );
     fs.writeFileSync(whPath, withActive, "utf8");
     const cActive = makeCollector();
     docParity.checkStripeWebhookEventParity(dir, cActive);
     assert.ok(cActive.fails.length > 0, "expected active webhook event failure");
     assert.ok(
-      cActive.fails.some((f) => f.includes("invoice.paid") && f.includes("workers/README.md")),
-      "failure must name invoice.paid and workers/README.md: " + cActive.fails.join("; ")
+      cActive.fails.some((f) => f.includes("invoice.finalized") && f.includes("workers/README.md")),
+      "failure must name invoice.finalized and workers/README.md: " + cActive.fails.join("; ")
     );
   });
 });
@@ -3236,22 +3236,22 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "**46 active backend endpoints** (`/checkout` plus the 45 entries in `ROUTES`",
+          "**53 active backend endpoints** (`/checkout` plus the 52 entries in `ROUTES`",
           "**39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "46 active backend endpoints"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "53 active backend endpoints"]
     },
     {
       name: "stale 35 /api/* paths in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) => s.replace("all 46 `/api/*` paths", "all 35 `/api/*` paths"),
+      mutate: (s) => s.replace("all 53 `/api/*` paths", "all 35 `/api/*` paths"),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "/api/*"]
     },
     {
       name: "stale 35-route inventory in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
-      mutate: (s) => s.replace("46-route inventory", "35-route inventory"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "46-route inventory"]
+      mutate: (s) => s.replace("53-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "53-route inventory"]
     },
     {
       name: "stale loyalty/redeem {email, token} claim in workers/README.md",

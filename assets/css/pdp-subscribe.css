@@ -1,0 +1,29 @@
+.pdp-subscribe-box {
+  margin: 0.9rem 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--paper-dim, var(--surface));
+  display: grid;
+  gap: 0.5rem;
+}
+.pdp-subscribe-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  min-height: 36px;
+}
+.pdp-subscribe-controls {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.35rem;
+}
+.pdp-subscribe-controls select {
+  min-height: 44px;
+  font-size: 16px;
+}
+.pdp-subscribe-price {
+  font-weight: 600;
+  margin-left: auto;
+}
