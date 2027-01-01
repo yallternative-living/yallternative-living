@@ -4417,6 +4417,10 @@ async function runFullQa() {
       }
     ];
     var checkoutWorkerSrc = fs.readFileSync(path.join(ROOT, "workers/checkout.js"), "utf8");
+    var storefrontApiSrc = fs.readFileSync(
+      path.join(ROOT, "workers/storefront-api/index.js"),
+      "utf8"
+    );
     if (/"\/newsletter-signup": handleNewsletterSignup/.test(checkoutWorkerSrc)) {
       ok("workers/checkout.js routes /newsletter-signup");
     } else {
@@ -4425,15 +4429,15 @@ async function runFullQa() {
         "the footer newsletter form would 404"
       );
     }
-    if (/"\/contact": handleContact/.test(checkoutWorkerSrc)) {
-      ok("workers/checkout.js routes /contact");
+    if (/"\/contact": handleContact/.test(storefrontApiSrc)) {
+      ok("workers/storefront-api/index.js routes /contact");
     } else {
-      fail("workers/checkout.js does not route /contact", "the contact form would 404");
+      fail("workers/storefront-api/index.js does not route /contact", "the contact form would 404");
     }
-    if (/"\/review": handleReview/.test(checkoutWorkerSrc)) {
-      ok("workers/checkout.js routes /review");
+    if (/"\/review": handleReview/.test(storefrontApiSrc)) {
+      ok("workers/storefront-api/index.js routes /review");
     } else {
-      fail("workers/checkout.js does not route /review", "the review forms would 404");
+      fail("workers/storefront-api/index.js does not route /review", "the review forms would 404");
     }
     expectations.forEach(function (spec) {
       var full = path.join(ROOT, spec.page);
@@ -4795,7 +4799,12 @@ async function runFullQa() {
     }
 
     var expectedCfAccount = "82a609d5472582e7e8da06e7396002d0";
-    ["wrangler.toml", "workers/wrangler.toml", "cms-auth/wrangler.toml"].forEach(function (cfg) {
+    [
+      "wrangler.toml",
+      "workers/wrangler.toml",
+      "workers/storefront-api/wrangler.toml",
+      "cms-auth/wrangler.toml"
+    ].forEach(function (cfg) {
       var tomlText = fs.readFileSync(path.join(ROOT, cfg), "utf8");
       if (new RegExp('^\\s*account_id\\s*=\\s*"' + expectedCfAccount + '"', "m").test(tomlText)) {
         ok(cfg + " pins Cloudflare account_id = " + expectedCfAccount);
@@ -7668,16 +7677,19 @@ async function runFullQa() {
     });
 
     /* --- the Worker end --- */
-    var checkoutSrc = fs.readFileSync(path.join(ROOT, "workers/checkout.js"), "utf8");
-    if (/"\/safety-report": handleSafetyReport/.test(checkoutSrc)) {
-      ok("workers/checkout.js routes /safety-report");
+    var storefrontApiSrc = fs.readFileSync(
+      path.join(ROOT, "workers/storefront-api/index.js"),
+      "utf8"
+    );
+    if (/"\/safety-report": handleSafetyReport/.test(storefrontApiSrc)) {
+      ok("workers/storefront-api/index.js routes /safety-report");
     } else {
-      fail("workers/checkout.js does not route /safety-report", "the form would 404");
+      fail("workers/storefront-api/index.js does not route /safety-report", "the form would 404");
     }
-    if (/POST \/api\/safety-report/.test(checkoutSrc)) {
-      ok("workers/checkout.js documents the route in its header comment");
+    if (/POST \/api\/safety-report/.test(storefrontApiSrc)) {
+      ok("workers/storefront-api/index.js documents the route in its header comment");
     } else {
-      fail("workers/checkout.js header comment does not list /api/safety-report");
+      fail("workers/storefront-api/index.js header comment does not list /api/safety-report");
     }
 
     var migrations = fs.readFileSync(path.join(ROOT, "workers/migrations-runner.js"), "utf8");

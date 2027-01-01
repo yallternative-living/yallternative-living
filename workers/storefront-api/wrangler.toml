@@ -1,0 +1,108 @@
+# Cloudflare Worker config for the public storefront API backend.
+#
+# Serves the 13 unauthenticated public storefront form, community, telemetry,
+# live inventory, and feed endpoints on `yallternativeliving.com/api/*` in
+# isolation from `yallternative-checkout` (which holds payment and gift-card
+# credentials).
+#
+# Deployed automatically after `QA checks` passes on `main` via
+# `.github/workflows/deploy.yml` (right after `yallternative-checkout` whenever
+# `workers/` changed), and locally via `npm run deploy:worker` (or
+# `npx wrangler deploy` from `workers/storefront-api/`).
+#
+# Secrets (set via Cloudflare dashboard or `npx wrangler secret put NAME`,
+# NEVER in `[vars]`):
+#   - RESEND_API_KEY       (contact, review, restock, safety-report, quiz, Q&A emails)
+#   - TURNSTILE_SECRET_KEY (Cloudflare Turnstile bot check for public forms)
+#   - MAGIC_LINK_SECRET    (or REVIEW_VOTE_SALT: voter-hash and safety-report salt)
+
+name = "yallternative-storefront-api"
+account_id = "82a609d5472582e7e8da06e7396002d0"
+main = "index.js"
+compatibility_date = "2026-01-01"
+# Required so same-zone fetches to https://yallternativeliving.com/assets/data/*.json
+# go out through the public edge and hit `yallternative-site` instead of failing
+# with Cloudflare Error 1042.
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+
+# Explicit Cloudflare zone routes take precedence over `yallternative-checkout`'s
+# wildcard `yallternativeliving.com/api/*` route.
+routes = [
+  { pattern = "yallternativeliving.com/api/contact", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/review", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/reviews/helpfulness", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/safety-report", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/product-questions", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/restock", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/market-alerts", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/quiz-routine-email", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/client-report", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/inventory", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/catalog.json", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/merchant-feed.xml", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/health", zone_name = "yallternativeliving.com" }
+]
+
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.2
+
+[vars]
+RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+CONTACT_NOTIFY_EMAIL = "hello@yallternativeliving.com"
+REVIEW_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"
+SITE_ORIGIN = "https://yallternativeliving.com"
+TURNSTILE_HOSTNAMES = "yallternativeliving.com,www.yallternativeliving.com"
+
+# Cross-worker binding to the exact fixed-window rate-limit Durable Object
+# hosted by `yallternative-checkout`.
+[[durable_objects.bindings]]
+name = "RATE_LIMIT_COUNTER"
+class_name = "RateLimitCounter"
+script_name = "yallternative-checkout"
+
+# Shared D1 state database (inventory reads, restock/market signups, Q&A,
+# review helpfulness votes, and MoCRA adverse-event intake).
+[[d1_databases]]
+binding = "STATE_DB"
+database_name = "yallternative-state"
+database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"
+
+# ===========================================================================
+# STAGING -- `npx wrangler deploy --env staging`
+# ===========================================================================
+[env.staging]
+name = "yallternative-storefront-api-staging"
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+workers_dev = true
+preview_urls = false
+
+[env.staging.observability]
+enabled = true
+
+[env.staging.vars]
+RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+CONTACT_NOTIFY_EMAIL = "hello@yallternativeliving.com"
+REVIEW_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"
+SITE_ORIGIN = "https://yallternative-site-staging.y-allternative-living.workers.dev"
+TURNSTILE_HOSTNAMES = "yallternative-site-staging.y-allternative-living.workers.dev"
+
+[[env.staging.durable_objects.bindings]]
+name = "RATE_LIMIT_COUNTER"
+class_name = "RateLimitCounter"
+script_name = "yallternative-checkout-staging"

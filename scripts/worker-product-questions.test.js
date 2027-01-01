@@ -19,7 +19,18 @@ async function test(name, fn) {
 
 async function run() {
   console.log("\n=== worker-product-questions.test.js ===");
-  const { default: worker } = await import("../workers/checkout.js");
+  const { default: checkoutWorker } = await import("../workers/checkout.js");
+  const { default: storefrontApiWorker } = await import("../workers/storefront-api/index.js");
+  const worker = {
+    fetch(request, env, ctx) {
+      const p = new URL(request.url).pathname;
+      const target =
+        p === "/api/product-questions" || p === "/product-questions"
+          ? storefrontApiWorker
+          : checkoutWorker;
+      return target.fetch(request, env, ctx);
+    }
+  };
   const {
     PRODUCT_QUESTION_IP_LIMIT,
     handleProductQuestionsGet,

@@ -1440,8 +1440,8 @@ function bumpPatchSemver(version) {
     !bumpedRes.ok &&
       bumpedRes.errors.some((e) => e.includes("package.json") && e.includes("preview:cf")) &&
       EXPECTED_WRANGLER_WORKFLOWS.every((f) => bumpedRes.errors.some((e) => e.includes(f))) &&
-      bumpedRes.errors.length === 4,
-    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 3 workflow steps",
+      bumpedRes.errors.length === 5,
+    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 4 workflow steps",
     `got ${bumpedRes.errors.length} error(s): ${bumpedRes.errors.join("; ")}`
   );
 

@@ -777,10 +777,15 @@ function runDeployTargets(root, opts, runStep, env) {
 
   if (opts.deployWorker) {
     const workersDir = path.join(root, "workers");
+    const storefrontApiDir = path.join(workersDir, "storefront-api");
     console.log(`Applying D1 schema migrations via wrangler@${WRANGLER_VERSION}...`);
     runD1SchemaMigration(workersDir, opts, step, undefined, env);
     console.log(`Deploying checkout Worker (workers/) via wrangler@${WRANGLER_VERSION}...`);
     runWranglerDeploy(workersDir, opts, step, env);
+    console.log(
+      `Deploying storefront API Worker (workers/storefront-api/) via wrangler@${WRANGLER_VERSION}...`
+    );
+    runWranglerDeploy(storefrontApiDir, opts, step, env);
   }
 
   console.log(`Deploying storefront via wrangler@${WRANGLER_VERSION}...`);

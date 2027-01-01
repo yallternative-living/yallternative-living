@@ -663,12 +663,13 @@ async function run() {
 
   console.log("\n4. GET /api/inventory");
   {
+    const storefrontWorker = (await import("../workers/storefront-api/index.js")).default;
     const env = await makeEnv();
     const restore = stubSite();
     try {
       await inv.syncFromCatalog(env.STATE_DB, catalog);
       await inv.reserveInventory(env.STATE_DB, "cs_api", [{ productId: "sized-tee::l", qty: 2 }]);
-      const res = await worker.fetch(
+      const res = await storefrontWorker.fetch(
         new Request("https://yallternativeliving.com/api/inventory", {
           method: "GET",
           headers: { "CF-Connecting-IP": "9.9.9.9" }

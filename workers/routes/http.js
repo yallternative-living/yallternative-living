@@ -399,3 +399,15 @@ export function bearerToken(request) {
   const match = /^Bearer\s+(\S+)$/i.exec(auth);
   return match ? match[1] : "";
 }
+
+/**
+ * Normalizes a Worker request pathname by stripping trailing slashes and any
+ * leading `/api` prefix so both `/api/<route>` (Cloudflare zone route) and
+ * `/<route>` (direct/test calls) resolve identically.
+ */
+export function routeOf(pathname) {
+  let path = String(pathname || "").replace(/\/+$/, "");
+  if (path === "/api" || path.startsWith("/api/")) path = path.slice(4);
+  if (path === "") path = "/checkout"; // the bare proxy target, historically
+  return path;
+}

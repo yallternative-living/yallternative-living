@@ -8,11 +8,21 @@
 > design trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md).
 
-`checkout.js` is the live backend for **the entire money path**. The on-site
-cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
+`checkout.js` (`yallternative-checkout`, `workers/wrangler.toml`) is the live
+backend for **the money path, retention, order history, fulfillment, and cron
+jobs**, while `workers/storefront-api/index.js` (`yallternative-storefront-api`,
+`workers/storefront-api/wrangler.toml`) isolates the **13 unauthenticated public
+storefront form, community, telemetry, live inventory, and feed routes**
+(`/api/contact`, `/api/review`, `/api/reviews/helpfulness`,
+`/api/safety-report`, `/api/product-questions`, `/api/restock`,
+`/api/market-alerts`, `/api/quiz-routine-email`, `/api/client-report`,
+`/api/inventory`, `/api/catalog.json`, `/api/merchant-feed.xml`, `/api/health`)
+with explicit Cloudflare zone routes, `STATE_DB`, cross-worker
+`RATE_LIMIT_COUNTER` (`script_name = "yallternative-checkout"`), and zero
+Stripe, Square, or `GIFT_CARD_LEDGER` bindings. Together they serve
 all **54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`
-in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
-live behind the same router:
+across `workers/checkout.js` and `workers/storefront-api/index.js`, including
+the handlers migrated from Netlify Functions):
 
 | Route                                 | What it does                                                                        |
 | ------------------------------------- | ----------------------------------------------------------------------------------- |

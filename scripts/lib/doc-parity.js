@@ -433,35 +433,59 @@ function extractYamlChildKeys(yaml, rootKey) {
 }
 
 /**
- * 1. Worker HTTP route parity: `workers/checkout.js` (`ROUTES` + `/checkout`) vs `workers/README.md`.
+ * 1. Worker HTTP route parity: `workers/checkout.js` + `workers/storefront-api/index.js` (`ROUTES` + `/checkout`) vs `workers/README.md`.
  */
 function checkWorkerRouteParity(root, { ok, fail }) {
   const srcPath = "workers/checkout.js";
+  const storefrontApiPath = "workers/storefront-api/index.js";
   const docPath = "workers/README.md";
   const src = readRel(root, srcPath, { fail });
+  const storefrontApiSrc = readRel(root, storefrontApiPath, { fail });
   const doc = readRel(root, docPath, { fail });
-  if (src === null || doc === null) return;
+  if (src === null || storefrontApiSrc === null || doc === null) return;
 
-  const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(src);
-  if (!routesMatch) {
-    fail("Worker route parity", `could not locate \`const ROUTES = { ... }\` in ${srcPath}`);
+  const extractRoutes = (source, filePath) => {
+    const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(source);
+    if (!routesMatch) {
+      fail("Worker route parity", `could not locate \`const ROUTES = { ... }\` in ${filePath}`);
+      return null;
+    }
+    const block = extractBalancedBlock(
+      source,
+      routesMatch.index + routesMatch[0].length - 1,
+      "{",
+      "}"
+    );
+    if (!block) {
+      fail("Worker route parity", `could not parse balanced ROUTES object in ${filePath}`);
+      return null;
+    }
+    const cleanBlock = stripJsComments(block);
+    const routes = new Set();
+    const keyRe = /["'](\/[^"']+)["']\s*:/g;
+    let m;
+    while ((m = keyRe.exec(cleanBlock)) !== null) {
+      routes.add(m[1]);
+    }
+    return routes;
+  };
+
+  const checkoutRoutes = extractRoutes(src, srcPath);
+  const storefrontApiRoutes = extractRoutes(storefrontApiSrc, storefrontApiPath);
+  if (!checkoutRoutes || !storefrontApiRoutes) return;
+
+  const overlap = [...checkoutRoutes].filter((r) => storefrontApiRoutes.has(r)).sort();
+  if (overlap.length) {
+    fail(
+      `Worker route parity (${srcPath} vs ${storefrontApiPath})`,
+      `duplicate route(s) registered in both Workers: ${overlap.map((r) => "/api" + r).join(", ")}`
+    );
     return;
   }
-  const block = extractBalancedBlock(src, routesMatch.index + routesMatch[0].length - 1, "{", "}");
-  if (!block) {
-    fail("Worker route parity", `could not parse balanced ROUTES object in ${srcPath}`);
-    return;
-  }
 
-  const cleanBlock = stripJsComments(block);
-  const liveRoutes = new Set();
+  const liveRoutes = new Set([...checkoutRoutes, ...storefrontApiRoutes]);
   if (/["']\/checkout["']/.test(src)) {
     liveRoutes.add("/checkout");
-  }
-  const keyRe = /["'](\/[^"']+)["']\s*:/g;
-  let m;
-  while ((m = keyRe.exec(cleanBlock)) !== null) {
-    liveRoutes.add(m[1]);
   }
 
   if (liveRoutes.size === 0) {
@@ -5776,7 +5800,10 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
 
   // --- Non-vacuous source extraction guards ---
 
-  // 1) Endpoint count & cron steps from workers/checkout.js
+  // 1) Endpoint count & cron steps from workers/checkout.js + workers/storefront-api/index.js
+  const storefrontApiPath = "workers/storefront-api/index.js";
+  const storefrontApiSrc = readRel(root, storefrontApiPath, { fail });
+  if (storefrontApiSrc === null) return;
   const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(checkoutSrc);
   const routesBlock = routesMatch
     ? extractBalancedBlock(checkoutSrc, routesMatch.index + routesMatch[0].length - 1, "{", "}")
@@ -5788,11 +5815,31 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     );
     return;
   }
+  const sfRoutesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(storefrontApiSrc);
+  const sfRoutesBlock = sfRoutesMatch
+    ? extractBalancedBlock(
+        storefrontApiSrc,
+        sfRoutesMatch.index + sfRoutesMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (!sfRoutesBlock) {
+    fail(
+      `Worker runtime contract parity (${storefrontApiPath} -> ${workersDocPath})`,
+      `could not extract ROUTES object from ${storefrontApiPath}`
+    );
+    return;
+  }
   const cleanRoutes = stripJsComments(routesBlock);
+  const cleanSfRoutes = stripJsComments(sfRoutesBlock);
   const routeKeys = [];
   const routeKeyRe = /["'](\/[^"']+)["']\s*:/g;
   let m;
   while ((m = routeKeyRe.exec(cleanRoutes)) !== null) {
+    routeKeys.push(m[1]);
+  }
+  while ((m = routeKeyRe.exec(cleanSfRoutes)) !== null) {
     routeKeys.push(m[1]);
   }
   const hasCheckoutEndpoint = /["']\/checkout["']/.test(checkoutSrc);
@@ -8776,7 +8823,7 @@ function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
       source: internalsPath,
       code: internalsCode,
       symbol: "routeOf",
-      pattern: /\bexport\s+function\s+routeOf\s*\(/
+      pattern: /(?:\bexport\s+function\s+routeOf\s*\(|\bexport\s*\{[^}]*\brouteOf\b[^}]*\})/
     },
     {
       source: internalsPath,
@@ -8794,7 +8841,7 @@ function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
       source: internalsPath,
       code: internalsCode,
       symbol: "applySales",
-      pattern: /\bfunction\s+applySales\s*\(/
+      pattern: /(?:\bfunction\s+applySales\s*\(|\bexport\s*\{[^}]*\bapplySales\b[^}]*\})/
     },
     {
       source: internalsPath,

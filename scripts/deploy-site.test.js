@@ -1024,9 +1024,10 @@ function seedPublishDir(outDir) {
     );
   });
 
-  await test("runDeployTargets runs D1 migration and checkout Worker before storefront when --deploy-worker is set", () => {
+  await test("runDeployTargets runs D1 migration, checkout Worker, and storefront API Worker before storefront when --deploy-worker is set", () => {
     const repoRoot = path.resolve(__dirname, "..");
     const workersDir = path.join(repoRoot, "workers");
+    const storefrontApiDir = path.join(workersDir, "storefront-api");
     const cmsAuthDir = path.join(repoRoot, "cms-auth");
     const customEnv = {
       CLOUDFLARE_API_TOKEN: "tok_order",
@@ -1053,7 +1054,7 @@ function seedPublishDir(outDir) {
       customEnv
     );
 
-    assert.strictEqual(calls.length, 4);
+    assert.strictEqual(calls.length, 5);
     assert.strictEqual(calls[0].cwd, workersDir);
     assert.ok(calls[0].args.includes("d1"));
     assert.strictEqual(calls[0].env, customEnv);
@@ -1062,13 +1063,17 @@ function seedPublishDir(outDir) {
     assert.ok(calls[1].args.includes("deploy"));
     assert.strictEqual(calls[1].env, customEnv);
 
-    assert.strictEqual(calls[2].cwd, repoRoot);
+    assert.strictEqual(calls[2].cwd, storefrontApiDir);
     assert.ok(calls[2].args.includes("deploy"));
     assert.strictEqual(calls[2].env, customEnv);
 
-    assert.strictEqual(calls[3].cwd, cmsAuthDir);
+    assert.strictEqual(calls[3].cwd, repoRoot);
     assert.ok(calls[3].args.includes("deploy"));
     assert.strictEqual(calls[3].env, customEnv);
+
+    assert.strictEqual(calls[4].cwd, cmsAuthDir);
+    assert.ok(calls[4].args.includes("deploy"));
+    assert.strictEqual(calls[4].env, customEnv);
   });
 
   await test("runDeployTargets aborts before storefront deploy when D1 migration fails", () => {
@@ -1165,6 +1170,7 @@ function seedPublishDir(outDir) {
   await test("runDeployTargets preserves --dry-run and --staging backend-first ordering", () => {
     const repoRoot = path.resolve(__dirname, "..");
     const workersDir = path.join(repoRoot, "workers");
+    const storefrontApiDir = path.join(workersDir, "storefront-api");
     const cmsAuthDir = path.join(repoRoot, "cms-auth");
 
     const dryCalls = [];
@@ -1176,11 +1182,13 @@ function seedPublishDir(outDir) {
         return { ok: true, status: 0, stdout: "", stderr: "" };
       }
     );
-    assert.strictEqual(dryCalls.length, 2);
+    assert.strictEqual(dryCalls.length, 3);
     assert.strictEqual(dryCalls[0].cwd, workersDir);
     assert.ok(dryCalls[0].args.includes("--dry-run"));
-    assert.strictEqual(dryCalls[1].cwd, repoRoot);
+    assert.strictEqual(dryCalls[1].cwd, storefrontApiDir);
     assert.ok(dryCalls[1].args.includes("--dry-run"));
+    assert.strictEqual(dryCalls[2].cwd, repoRoot);
+    assert.ok(dryCalls[2].args.includes("--dry-run"));
 
     const stagingCalls = [];
     runDeployTargets(
@@ -1191,15 +1199,18 @@ function seedPublishDir(outDir) {
         return { ok: true, status: 0, stdout: "", stderr: "" };
       }
     );
-    assert.strictEqual(stagingCalls.length, 3);
+    assert.strictEqual(stagingCalls.length, 4);
     assert.strictEqual(stagingCalls[0].cwd, workersDir);
     assert.ok(stagingCalls[0].args.includes("--env"));
     assert.ok(stagingCalls[0].args.includes("staging"));
-    assert.strictEqual(stagingCalls[1].cwd, repoRoot);
+    assert.strictEqual(stagingCalls[1].cwd, storefrontApiDir);
     assert.ok(stagingCalls[1].args.includes("--env"));
     assert.ok(stagingCalls[1].args.includes("staging"));
-    assert.strictEqual(stagingCalls[2].cwd, cmsAuthDir);
-    assert.ok(!stagingCalls[2].args.includes("--env"));
+    assert.strictEqual(stagingCalls[2].cwd, repoRoot);
+    assert.ok(stagingCalls[2].args.includes("--env"));
+    assert.ok(stagingCalls[2].args.includes("staging"));
+    assert.strictEqual(stagingCalls[3].cwd, cmsAuthDir);
+    assert.ok(!stagingCalls[3].args.includes("--env"));
   });
 
   console.log(`\ndeploy-site.test.js: ${passed} passed, ${failed} failed`);

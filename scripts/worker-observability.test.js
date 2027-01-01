@@ -186,7 +186,7 @@ function testWranglerObservability() {
    ========================================================================== */
 async function testHealthRoute() {
   console.log("\n2. GET /api/health and /health");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
   const ctx = collectingCtx();
 
   // Healthy D1 + DOs
@@ -360,7 +360,7 @@ async function testHealthRoute() {
    ========================================================================== */
 async function testClientReportRoute() {
   console.log("\n3. POST /api/client-report");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
   const env = await makeEnv();
 
   const logs = [];
@@ -969,7 +969,7 @@ async function testClientReportRoute() {
    ========================================================================== */
 async function testLiveFeeds() {
   console.log("\n4. GET /api/catalog.json and GET /api/merchant-feed.xml");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
   const { reserveInventory, resetInventoryMemo, syncInventory, trackedProductsOf } =
     await import("../workers/state/inventory.js");
   const env = await makeEnv();
@@ -1716,6 +1716,87 @@ async function testAdminOpsExpansion() {
   }
 }
 
+async function testStorefrontApiSplitIsolation() {
+  console.log("\n7. Storefront API split isolation & wrangler.toml contract");
+  const tomlPath = path.join(ROOT, "workers", "storefront-api", "wrangler.toml");
+  const toml = fs.readFileSync(tomlPath, "utf8");
+
+  assert(toml.includes('name = "yallternative-storefront-api"'), "storefront-api Worker name set");
+  assert(/\bminify\s*=\s*true\b/.test(toml), "storefront-api sets minify = true");
+  assert(/\bworkers_dev\s*=\s*false\b/.test(toml), "storefront-api sets workers_dev = false");
+  assert(/\bpreview_urls\s*=\s*false\b/.test(toml), "storefront-api sets preview_urls = false");
+  assert(
+    /compatibility_flags\s*=\s*\[\s*"global_fetch_strictly_public"\s*\]/.test(toml),
+    "storefront-api enables global_fetch_strictly_public"
+  );
+  assert(
+    /class_name\s*=\s*"RateLimitCounter"/.test(toml) &&
+      /script_name\s*=\s*"yallternative-checkout"/.test(toml),
+    "storefront-api binds cross-worker RateLimitCounter on yallternative-checkout"
+  );
+  assert(/binding\s*=\s*"STATE_DB"/.test(toml), "storefront-api binds STATE_DB D1 database");
+  assert(
+    !/stripe|square|gift_card_ledger/i.test(toml),
+    "storefront-api wrangler.toml has zero Stripe, Square, or GIFT_CARD_LEDGER references"
+  );
+
+  for (const route of [
+    "yallternativeliving.com/api/contact",
+    "yallternativeliving.com/api/review",
+    "yallternativeliving.com/api/reviews/helpfulness",
+    "yallternativeliving.com/api/safety-report",
+    "yallternativeliving.com/api/product-questions",
+    "yallternativeliving.com/api/restock",
+    "yallternativeliving.com/api/market-alerts",
+    "yallternativeliving.com/api/quiz-routine-email",
+    "yallternativeliving.com/api/client-report",
+    "yallternativeliving.com/api/inventory",
+    "yallternativeliving.com/api/catalog.json",
+    "yallternativeliving.com/api/merchant-feed.xml",
+    "yallternativeliving.com/api/health"
+  ]) {
+    assert(toml.includes(`pattern = "${route}"`), `storefront-api wrangler.toml routes ${route}`);
+  }
+
+  const storefrontWorker = (await import("../workers/storefront-api/index.js")).default;
+  const checkoutWorker = (await import("../workers/checkout.js")).default;
+
+  // Health check on storefront-api passes without GIFT_CARD_LEDGER bound
+  const env = await makeEnv();
+  delete env.GIFT_CARD_LEDGER;
+  const healthRes = await storefrontWorker.fetch(
+    new Request(`${SITE}/api/health`, { method: "GET" }),
+    env,
+    collectingCtx()
+  );
+  eq(healthRes.status, 200, "storefront-api /api/health returns 200 without GIFT_CARD_LEDGER");
+  const healthBody = await healthRes.json();
+  eq(healthBody.ok, true, "storefront-api /api/health reports ok=true");
+  eq(
+    healthBody.checks.durableObjects,
+    true,
+    "storefront-api /api/health reports durableObjects=true with RATE_LIMIT_COUNTER alone"
+  );
+
+  // Cross-worker 404 isolation
+  for (const movedPath of ["/api/contact", "/api/health", "/api/inventory"]) {
+    const res = await checkoutWorker.fetch(
+      new Request(`${SITE}${movedPath}`, { method: "GET" }),
+      env,
+      collectingCtx()
+    );
+    eq(res.status, 404, `checkout Worker returns 404 for moved route ${movedPath}`);
+  }
+  for (const checkoutPath of ["/api/checkout", "/api/fulfillment/orders", "/api/stripe-webhook"]) {
+    const res = await storefrontWorker.fetch(
+      new Request(`${SITE}${checkoutPath}`, { method: "POST", headers: { Origin: SITE } }),
+      env,
+      collectingCtx()
+    );
+    eq(res.status, 404, `storefront-api Worker returns 404 for checkout route ${checkoutPath}`);
+  }
+}
+
 async function run() {
   testWranglerObservability();
   await testHealthRoute();
@@ -1723,6 +1804,7 @@ async function run() {
   await testLiveFeeds();
   await testEmbeddedCheckout();
   await testAdminOpsExpansion();
+  await testStorefrontApiSplitIsolation();
 
   assert(passed > 0, "suite ran non-zero assertions");
   console.log(`\nworker-observability.test.js: ${passed} passed, ${failed} failed`);

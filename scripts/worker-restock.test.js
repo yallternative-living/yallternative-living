@@ -290,7 +290,7 @@ async function testSignupStore() {
 
 async function testRoute() {
   console.log("\n2. POST /api/restock (router, honeypot, validation, storage)");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
 
   await withMocks(async (calls) => {
     const env = await makeEnv();
@@ -668,7 +668,7 @@ async function testRestockAlerts() {
     const env = await makeEnv();
     const { isSuppressed, setEmailPreferences, suppressEmail, suppressionReason } =
       await import("../workers/state/retention.js");
-    const worker = (await import("../workers/checkout.js")).default;
+    const worker = (await import("../workers/storefront-api/index.js")).default;
     await suppressEmail(env.STATE_DB, "unsub-restock@example.com", "unsubscribe");
     await suppressEmail(env.STATE_DB, "bounce-restock@example.com", "bounce");
     await setEmailPreferences(env.STATE_DB, "topic-optout-restock@example.com", {
@@ -1150,7 +1150,7 @@ async function testLowStockUsesLiveInventory() {
 
 async function testVariantRestockFlow() {
   console.log("\n8. Per-variant restock signups, validation, and targeted alerts");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
   const mod = await import("../workers/routes/restock.js");
   const { pendingRestockCounts } = await import("../workers/state/restock-signups.js");
   const { hashEmail } = await import("../workers/state/retention.js");
@@ -1405,7 +1405,7 @@ async function testVariantRestockFlow() {
 
 async function testWorkshopWaitlistFlow() {
   console.log("\n8. Workshop waitlist flow (POST /api/restock, live D1 seats, /events.html links)");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
   const mod = await import("../workers/routes/restock.js");
   const { hashEmail } = await import("../workers/state/retention.js");
 

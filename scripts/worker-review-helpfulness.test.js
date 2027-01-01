@@ -68,7 +68,7 @@ function makeReq(path, { method = "GET", body = null, ip = "198.51.100.21" } = {
 }
 
 async function run() {
-  const { default: worker } = await import("../workers/checkout.js");
+  const { default: worker } = await import("../workers/storefront-api/index.js");
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   const { applyMigrations } = await import("../workers/migrations-runner.js");
   const { hashVoter } = await import("../workers/routes/review-helpfulness.js");

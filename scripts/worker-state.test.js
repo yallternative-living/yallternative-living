@@ -2757,7 +2757,7 @@ async function testRouter() {
   }
 
   const wrongMethod = await worker.fetch(
-    new Request("https://yallternativeliving.com/api/restock", { method: "GET" }),
+    new Request("https://yallternativeliving.com/api/order-status", { method: "GET" }),
     env,
     noCtx
   );
@@ -4060,7 +4060,7 @@ async function testOrderStatusRoute() {
 
 async function testRestockRoute() {
   console.log("\n13. POST /api/restock");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
   const env = await makeRouteEnv();
 
   let sent = null;

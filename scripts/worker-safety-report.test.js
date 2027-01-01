@@ -152,8 +152,8 @@ async function rowFor(env, reference) {
    ========================================================================== */
 
 async function testWiring() {
-  console.log("\n1. Registration in workers/checkout.js");
-  const workerModule = await import("../workers/checkout.js");
+  console.log("\n1. Registration in workers/storefront-api/index.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const { routeOf } = await import("../workers/checkout-internals.js");
 
@@ -178,14 +178,21 @@ async function testWiring() {
   );
   eq(foreign.status, 403, "a cross-site Origin is refused before the report is read");
 
-  const source = fs.readFileSync(path.join(ROOT, "workers", "checkout.js"), "utf8");
-  assert(
-    /POST \/api\/safety-report/.test(source),
-    "the route is documented in the checkout.js header comment like every other one"
+  const storefrontSource = fs.readFileSync(
+    path.join(ROOT, "workers", "storefront-api", "index.js"),
+    "utf8"
   );
   assert(
-    /SAFETY_REPORT_EMAIL/.test(source),
-    "SAFETY_REPORT_EMAIL is documented in the checkout.js vars list"
+    /POST \/api\/safety-report/.test(storefrontSource),
+    "the route is documented in the storefront-api/index.js header comment like every other one"
+  );
+  const storefrontToml = fs.readFileSync(
+    path.join(ROOT, "workers", "storefront-api", "wrangler.toml"),
+    "utf8"
+  );
+  assert(
+    /SAFETY_REPORT_EMAIL/.test(storefrontToml),
+    "SAFETY_REPORT_EMAIL is documented in the storefront-api/wrangler.toml vars list"
   );
 }
 
@@ -222,7 +229,7 @@ async function testSafetyReference() {
 
 async function testValidation() {
   console.log("\n3. Validation and field bounds");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const env = await makeEnv();
 
@@ -348,7 +355,7 @@ async function testValidation() {
 
 async function testHoneypot() {
   console.log("\n3. Honeypot");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const env = await makeEnv();
 
@@ -417,7 +424,7 @@ async function testHoneypot() {
 
 async function testRateLimit() {
   console.log("\n4. Rate limit");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const { SAFETY_REPORT_RATE_LIMIT } = await import("../workers/routes/safety-report.js");
   const env = await makeEnv();
@@ -451,7 +458,7 @@ async function testRateLimit() {
 
 async function testSeriousFlag() {
   console.log("\n5. The serious flag");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const mod = await import("../workers/routes/safety-report.js");
 
@@ -538,7 +545,7 @@ async function testSeriousFlag() {
 
 async function testStorage() {
   console.log("\n6. The adverse_events row");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const env = await makeEnv();
 
@@ -608,7 +615,7 @@ async function testStorage() {
 
 async function testNoDatabase() {
   console.log("\n7. Without STATE_DB");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const env = await makeEnv({ STATE_DB: undefined });
 
@@ -631,7 +638,7 @@ async function testNoDatabase() {
 
 async function testEmails() {
   console.log("\n8. Resend");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
 
   // Default recipient chain.
@@ -757,7 +764,7 @@ async function testEmails() {
 
 async function testLogsCarryNoPii() {
   console.log("\n9. Logging");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
 
   const SECRETS = [
@@ -814,7 +821,7 @@ async function testLogsCarryNoPii() {
 
 async function testFormPost() {
   console.log("\n10. The no-JavaScript form post");
-  const workerModule = await import("../workers/checkout.js");
+  const workerModule = await import("../workers/storefront-api/index.js");
   const worker = workerModule.default || workerModule;
   const env = await makeEnv();
 

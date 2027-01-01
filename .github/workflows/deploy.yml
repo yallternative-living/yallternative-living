@@ -22,8 +22,9 @@ name: Deploy Production
 #   rebuilds), and detects whether `workers/` or `cms-auth/` changed since the
 #   last live commit (skipped when `storefront_only=true` unless forced).
 # - Deploys in dependency order: D1 schema check + `yallternative-checkout`
-#   (`workers/`) first when `workers/` changed, then `yallternative-site` (root),
-#   then `yallternative-cms-auth` (`cms-auth/`) when `cms-auth/` changed, followed
+#   (`workers/`) and `yallternative-storefront-api` (`workers/storefront-api/`)
+#   first when `workers/` changed, then `yallternative-site` (root), then
+#   `yallternative-cms-auth` (`cms-auth/`) when `cms-auth/` changed, followed
 #   by live verification (`node scripts/deploy-site.js --verify-only`) and
 #   non-blocking IndexNow notification (unless `notify_indexnow=false`).
 # - Cloudflare secrets are read directly from `main-publish`, scoped to the
@@ -248,6 +249,16 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.177.0"
           workingDirectory: workers
+          command: ${{ inputs.dry_run == true && 'deploy --dry-run' || 'deploy' }}
+
+      - name: Deploy Storefront API Worker to Cloudflare Workers
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && steps.targets.outputs.deploy_worker == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          workingDirectory: workers/storefront-api
           command: ${{ inputs.dry_run == true && 'deploy --dry-run' || 'deploy' }}
 
       - name: Build dist/ for Cloudflare Workers

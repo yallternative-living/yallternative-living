@@ -45,7 +45,7 @@ export async function handleHealth(request, env, origin) {
     }
   }
 
-  const durableObjects = Boolean(env && env.GIFT_CARD_LEDGER && env.RATE_LIMIT_COUNTER);
+  const durableObjects = Boolean(env && env.RATE_LIMIT_COUNTER);
   // routes/turnstile.js lets every form through when its secret is unset
   // (so a fresh environment works before Turnstile is wired). A secret lost
   // in a redeploy or a rotated account therefore took the bot check off the

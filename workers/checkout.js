@@ -13,14 +13,7 @@
  *   POST /api/square-webhook         Square POS events           (routes/square-webhook.js)
  *   POST /api/order-status           look up a real order        (routes/order-status.js)
  *   POST /api/order-summary          thank-you page summary      (routes/order-summary.js)
- *   POST /api/restock                "tell me when it's back"    (routes/restock.js)
- *   POST /api/contact                contact page inquiry        (routes/contact.js)
- *   POST /api/review                 customer review submission  (routes/contact.js)
- *   GET/POST /api/reviews/helpfulness review helpfulness votes   (routes/review-helpfulness.js)
- *   POST /api/safety-report          report a reaction (MoCRA)     (routes/safety-report.js)
  *   GET  /api/gift-note              printable gift note (owner, signed link) (routes/gift-note.js)
- *   GET  /api/inventory              live stock counts           (routes/inventory.js)
- *   POST /api/market-alerts          "email me the next market date" (routes/market-alerts.js)
  *   GET/POST /api/unsubscribe        opt out of marketing email  (routes/retention.js)
  *   POST /api/newsletter-signup      subscribe in Kit + email welcome code
  *   POST /api/kit-webhook            Kit subscriber.subscriber_activate webhook
@@ -41,10 +34,14 @@
  *   POST /api/fulfillment/change-request  resolve or decline an order hold (routes/fulfillment.js)
  *   POST /api/fulfillment/claim           update an order claim status + notify buyer (routes/fulfillment.js)
  *   POST /api/fulfill-order          mark an order fulfilled     (routes/fulfillment.js)
- *   GET  /api/health                 service health check        (routes/health.js)
- *   POST /api/client-report          client error reports        (routes/client-report.js)
- *   GET  /api/catalog.json           live catalog JSON feed      (routes/live-feeds.js)
- *   GET  /api/merchant-feed.xml      live Merchant Center feed   (routes/live-feeds.js)
+ *
+ * The 13 public storefront form, community, inventory, feed, and telemetry
+ * routes (`/api/contact`, `/api/review`, `/api/reviews/helpfulness`,
+ * `/api/safety-report`, `/api/product-questions`, `/api/restock`,
+ * `/api/market-alerts`, `/api/quiz-routine-email`, `/api/client-report`,
+ * `/api/inventory`, `/api/catalog.json`, `/api/merchant-feed.xml`,
+ * `/api/health`) are served by the sibling `yallternative-storefront-api`
+ * Worker (`workers/storefront-api/index.js`).
  *
  * WHY ONE WORKER. The state those endpoints need -- the gift-card ledger, the
  * exactly-once webhook claim, the rate-limit counters -- lives in Cloudflare
@@ -251,16 +248,10 @@ import {
 import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
 import { handleOrderStatus } from "./routes/order-status.js";
 import { handleOrderSummary } from "./routes/order-summary.js";
-import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
-import { handleContact, handleReview } from "./routes/contact.js";
-import {
-  handleReviewHelpfulnessGet,
-  handleReviewHelpfulnessPost
-} from "./routes/review-helpfulness.js";
-import { handleSafetyReport } from "./routes/safety-report.js";
+import { runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
 import { handleGiftNote } from "./routes/gift-note.js";
 import { handleGiftReceipt } from "./routes/gift-receipt.js";
-import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
+import { runMarketReminders } from "./routes/market-alerts.js";
 import {
   MAX_WORKSHOP_SEATS_PER_ORDER,
   purgePastWorkshopAttendeePii,
@@ -300,13 +291,9 @@ import {
   handleUpdateClaimStatus,
   sweepKnownTokens
 } from "./routes/fulfillment.js";
-import { handleHealth } from "./routes/health.js";
-import { handleQuizRoutineEmail } from "./routes/quiz-routine.js";
 import {
   handleAdminQuestionModerate,
-  handleAdminQuestionsGet,
-  handleProductQuestionPost,
-  handleProductQuestionsGet
+  handleAdminQuestionsGet
 } from "./routes/product-questions.js";
 import {
   handleOrdersBillingPortal,
@@ -315,8 +302,6 @@ import {
   handleOrdersSubscriptionsGet,
   handleSubscribeCheckout
 } from "./routes/subscriptions.js";
-import { handleClientReport } from "./routes/client-report.js";
-import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
 import {
   handleBirthdayClub,
   handleBirthdayConfirm,
@@ -353,7 +338,6 @@ import {
 import { loadSiteSettings } from "./state/site-data.js";
 import {
   availabilityForCheckout,
-  handleInventory,
   holdsFromAllocation,
   releaseInventoryForSession,
   reserveForCheckout,
@@ -383,6 +367,7 @@ import { runShipNoticeSweep } from "./routes/ship-notice.js";
 import { runOrderDigest } from "./routes/order-digest.js";
 import { runWorkshopReminders } from "./routes/workshop-reminders.js";
 import { runReactionExport } from "./routes/reaction-export.js";
+import { loadCatalog, loadEvents } from "./catalog.js";
 import {
   CHECKOUT_RATE_LIMIT,
   CUSTOM_BOX_ID,
@@ -398,8 +383,6 @@ import {
   hasVariantOptions,
   isTaxEnabled,
   itemMatchesVolumeRule,
-  loadCatalog,
-  loadEvents,
   lookupPickupEvent,
   productMapOf,
   resolveBoxVariantChoices,
@@ -1412,22 +1395,8 @@ const ROUTES = {
   "/square-webhook": handleSquareWebhook,
   "/order-status": handleOrderStatus,
   "/order-summary": handleOrderSummary,
-  "/restock": handleRestock,
-  "/contact": handleContact,
-  "/review": handleReview,
-  "/reviews/helpfulness": handleReviewHelpfulnessPost,
-  // MoCRA adverse-event intake -- the endpoint behind the /safety URL printed
-  // on the packaging (routes/safety-report.js). Needs STATE_DB and answers 503
-  // without it: a reaction report received into nowhere is the one outcome
-  // that page must never produce.
-  "/safety-report": handleSafetyReport,
   "/gift-note": handleGiftNote,
   "/gift-receipt": handleGiftReceipt,
-  // Live stock for tracked products (routes/inventory.js). GET, like the
-  // gift note; the shop reads it once per page load and falls back to the
-  // static catalog when it does not answer.
-  "/inventory": handleInventory,
-  "/market-alerts": handleMarketAlerts,
   // Retention (workers/routes/retention.js). Every one of these needs STATE_DB
   // and answers 503 without it rather than pretending to have stored anything.
   "/unsubscribe": handleUnsubscribe,
@@ -1469,20 +1438,11 @@ const ROUTES = {
   "/fulfillment/change-request": handleResolveChangeRequest,
   "/fulfillment/claim": handleUpdateClaimStatus,
   "/fulfill-order": handleFulfillOrder,
-  "/quiz-routine-email": handleQuizRoutineEmail,
-  "/product-questions": handleProductQuestionPost,
   "/fulfillment/questions": handleAdminQuestionsGet,
   "/fulfillment/questions/moderate": handleAdminQuestionModerate,
   "/subscribe-checkout": handleSubscribeCheckout,
   "/orders/subscriptions": handleOrdersSubscriptionsGet,
-  "/orders/billing-portal": handleOrdersBillingPortal,
-  // Observability & live edge feeds
-  "/health": handleHealth,
-  "/client-report": handleClientReport,
-  "/catalog.json": (request, env, origin, ctx) =>
-    handleCatalogJson(request, env, origin, ctx, { loadCatalog }),
-  "/merchant-feed.xml": (request, env, origin, ctx) =>
-    handleMerchantFeed(request, env, origin, ctx, { loadCatalog })
+  "/orders/billing-portal": handleOrdersBillingPortal
 };
 
 /* How many earlier sessions one checkout will expire to get a card's money
@@ -3841,16 +3801,6 @@ export default {
         return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
       }
     }
-    // GET /inventory: live stock counts (routes/inventory.js). Public and
-    // read-only, so the origin check below is not needed for it either.
-    if (route === "/inventory" && request.method === "GET") {
-      try {
-        return await handleInventory(request, env, origin, ctx);
-      } catch (err) {
-        console.error("inventory failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Live stock is unavailable." }, 503, origin, env);
-      }
-    }
     // GET /orders: the order history behind a one-time link
     // (routes/orders.js). The token is the credential; the origin check
     // below is for POSTs from a browser, which this is not.
@@ -3893,19 +3843,6 @@ export default {
         return json({ error: "Failed to load inventory." }, 500, origin, env);
       }
     }
-    // Review helpfulness counts & voter state (routes/review-helpfulness.js):
-    // public GET, no-store; POST toggles a vote via ROUTES below.
-    if (route === "/product-questions" && request.method === "GET") {
-      try {
-        return await handleProductQuestionsGet(request, env, origin);
-      } catch (err) {
-        if (err instanceof ClientError) {
-          return json(clientErrorBody(err), err.status || 400, origin, env);
-        }
-        console.error("product questions GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Product Q&A is temporarily unavailable." }, 500, origin, env);
-      }
-    }
     if (route === "/fulfillment/questions" && request.method === "GET") {
       if (origin && !isAllowedOrigin(origin, env)) {
         return json({ error: "Forbidden origin" }, 403, origin, env);
@@ -3923,52 +3860,6 @@ export default {
       } catch (err) {
         console.error("orders subscriptions GET failed:", err && err.stack ? err.stack : err);
         return json({ error: "Failed to load subscriptions." }, 500, origin, env);
-      }
-    }
-    if (route === "/reviews/helpfulness" && request.method === "GET") {
-      try {
-        return await handleReviewHelpfulnessGet(request, env, origin);
-      } catch (err) {
-        if (err instanceof ClientError) {
-          return json(clientErrorBody(err), err.status || 400, origin, env);
-        }
-        console.error("reviews helpfulness GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Review helpfulness is temporarily unavailable." }, 500, origin, env);
-      }
-    }
-    // Lightweight readiness check (routes/health.js): public GET/HEAD, no-store.
-    if (route === "/health" && (request.method === "GET" || request.method === "HEAD")) {
-      try {
-        const res = await handleHealth(request, env, origin);
-        return request.method === "HEAD"
-          ? new Response(null, { status: res.status, headers: res.headers })
-          : res;
-      } catch (err) {
-        console.error("health failed:", err && err.stack ? err.stack : err);
-        const failRes = json({ ok: false, service: "yallternative-checkout" }, 503, origin, env);
-        return request.method === "HEAD"
-          ? new Response(null, { status: failRes.status, headers: failRes.headers })
-          : failRes;
-      }
-    }
-    // Live edge catalog JSON & Google Merchant Center RSS feed (routes/live-feeds.js).
-    if (route === "/catalog.json" && request.method === "GET") {
-      try {
-        return await handleCatalogJson(request, env, origin, ctx, { loadCatalog });
-      } catch (err) {
-        console.error("catalog.json failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Catalog is temporarily unavailable." }, 503, origin, env);
-      }
-    }
-    if (route === "/merchant-feed.xml" && request.method === "GET") {
-      try {
-        return await handleMerchantFeed(request, env, origin, ctx, { loadCatalog });
-      } catch (err) {
-        console.error("merchant-feed.xml failed:", err && err.stack ? err.stack : err);
-        return new Response("Merchant feed is temporarily unavailable.", {
-          status: 503,
-          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-        });
       }
     }
     // Human-clickable unsubscribe confirmation page (GET renders a form that
@@ -3993,18 +3884,14 @@ export default {
       }
     }
     // GET-only routes must reject POST with 405 rather than falling through.
-    // Note: /inventory intentionally allows POST via ROUTES (see
-    // worker-inventory.test.js) and /gift-note stays unchanged.
+    // Note: /gift-note stays unchanged.
     const GET_ONLY_ROUTES = new Set([
       "/orders",
       "/orders/subscriptions",
       "/gift-receipt",
       "/unfulfilled-orders",
       "/fulfillment/orders",
-      "/fulfillment/questions",
-      "/health",
-      "/catalog.json",
-      "/merchant-feed.xml"
+      "/fulfillment/questions"
     ]);
     if (request.method !== "POST" || GET_ONLY_ROUTES.has(route)) {
       return json({ error: "Method Not Allowed" }, 405, origin, env);

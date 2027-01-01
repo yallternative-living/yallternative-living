@@ -19,7 +19,7 @@ async function test(name, fn) {
 
 async function run() {
   console.log("\n=== worker-quiz-routine.test.js ===");
-  const { default: worker } = await import("../workers/checkout.js");
+  const { default: worker } = await import("../workers/storefront-api/index.js");
   const { QUIZ_ROUTINE_IP_LIMIT, QUIZ_ROUTINE_EMAIL_LIMIT, handleQuizRoutineEmail } =
     await import("../workers/routes/quiz-routine.js");
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

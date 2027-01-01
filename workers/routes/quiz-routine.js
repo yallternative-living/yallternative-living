@@ -25,7 +25,7 @@ import {
   renderEmailList,
   renderEmailShell
 } from "./email-shell.js";
-import { loadCatalog } from "../checkout-internals.js";
+import { loadCatalog } from "../catalog.js";
 
 export const QUIZ_ROUTINE_IP_LIMIT = { limit: 5, period: 600 };
 export const QUIZ_ROUTINE_EMAIL_LIMIT = { limit: 3, period: 3600 };

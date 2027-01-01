@@ -76,7 +76,7 @@ function makeFormRequest(path, fields, opts = {}) {
 }
 
 async function run() {
-  const { default: worker } = await import("../workers/checkout.js");
+  const { default: worker } = await import("../workers/storefront-api/index.js");
   const { CONFIRMATIONS, DEFAULT_CONTACT_EMAIL, DEFAULT_REVIEW_EMAIL, parseSubmission } =
     await import("../workers/routes/contact.js");
   const { ClientError } = await import("../workers/routes/http.js");

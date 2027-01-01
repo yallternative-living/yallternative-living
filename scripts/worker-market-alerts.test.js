@@ -190,7 +190,7 @@ function subscribe(env, email, createdAt, consentText) {
   const mod = await import("../workers/routes/market-alerts.js");
   const state = await import("../workers/state/job-state.js");
   const retention = await import("../workers/state/retention.js");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/storefront-api/index.js")).default;
   const { CONSENT_TEXT, MARKET_REMINDER_JOB, MARKET_REMINDER_BATCH } = mod;
 
   /* ================================================ the consent sentence */

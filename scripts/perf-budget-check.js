@@ -5,10 +5,11 @@
  * @fileoverview Performance, bundle-size, and Worker-bundling budget gate.
  *
  * Enforces explicit ceilings on minified + gzipped frontend JS/CSS payloads
- * (matching scripts/minify-assets.js's transform), verifies that all three
- * Cloudflare Worker entrypoints (`workers/checkout.js`, `site-worker/index.js`,
- * and `cms-auth/sveltia-auth.js`) bundle cleanly with esbuild within budget,
- * and enforces `minify = true` across all three `wrangler.toml` configs so
+ * (matching scripts/minify-assets.js's transform), verifies that all four
+ * Cloudflare Worker entrypoints (`workers/checkout.js`,
+ * `workers/storefront-api/index.js`, `site-worker/index.js`, and
+ * `cms-auth/sveltia-auth.js`) bundle cleanly with esbuild within budget,
+ * and enforces `minify = true` across all four `wrangler.toml` configs so
  * syntax, bloat, or broken-import regressions fail CI before merging.
  */
 
@@ -39,8 +40,10 @@ const BUDGETS_GZ_KB = {
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
 const WORKER_BUNDLE_GZ_BUDGET_KB = 190;
+const STOREFRONT_API_WORKER_GZ_BUDGET_KB = 45;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
+  "workers/storefront-api/index.js": STOREFRONT_API_WORKER_GZ_BUDGET_KB,
   "site-worker/index.js": 3,
   "cms-auth/sveltia-auth.js": 8
 };
@@ -222,6 +225,7 @@ function verifyWranglerMinification(root = ROOT) {
   const checks = [
     { rel: "wrangler.toml", requiredSections: ["", "env.staging"] },
     { rel: "workers/wrangler.toml", requiredSections: ["", "env.staging"] },
+    { rel: "workers/storefront-api/wrangler.toml", requiredSections: ["", "env.staging"] },
     { rel: "cms-auth/wrangler.toml", requiredSections: [""] }
   ];
   const results = [];

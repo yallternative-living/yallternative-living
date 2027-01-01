@@ -144,11 +144,12 @@ console.log("\n2. Negative drift detection across all 9 contracts");
 test("detects undocumented route added to ROUTES in workers/checkout.js", () => {
   withTempDir((dir) => {
     const checkoutPath = copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/storefront-api/index.js");
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
-      '  "/health": handleHealth,',
-      '  "/health": handleHealth,\n  "/undocumented-test-route": handleHealth,'
+      '  "/gift-card-balance": handleGiftCardBalance,',
+      '  "/gift-card-balance": handleGiftCardBalance,\n  "/undocumented-test-route": handleGiftCardBalance,'
     );
     assert.notStrictEqual(mutated, src, "mutation must apply");
     fs.writeFileSync(checkoutPath, mutated, "utf8");
@@ -3273,6 +3274,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
 test("Worker runtime contract parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
   const fixtureFiles = [
     "workers/checkout.js",
+    "workers/storefront-api/index.js",
     "workers/routes/retention.js",
     "workers/routes/retention-emails.js",
     "workers/routes/orders.js",
@@ -5155,7 +5157,7 @@ test("checkCheckoutModuleAttributionParity passes on clean fixture and catches d
     {
       file: "workers/checkout-internals.js",
       symbol: "routeOf",
-      mutate: (s) => s.replace("export function routeOf(", "export function normalizedPath(")
+      mutate: (s) => s.replace(/\brouteOf\b/g, "normalizedPath")
     },
     {
       file: "workers/checkout-internals.js",
@@ -5175,7 +5177,7 @@ test("checkCheckoutModuleAttributionParity passes on clean fixture and catches d
     {
       file: "workers/checkout-internals.js",
       symbol: "applySales",
-      mutate: (s) => s.replace("function applySales(", "function applyDiscounts(")
+      mutate: (s) => s.replace(/\bapplySales\b/g, "applyDiscounts")
     },
     {
       file: "workers/checkout-internals.js",
@@ -6284,6 +6286,7 @@ test("checkWorkerRuntimeContractParity dynamically detects an 8th exported handl
   withTempDir((dir) => {
     [
       "workers/checkout.js",
+      "workers/storefront-api/index.js",
       "workers/routes/http.js",
       "workers/routes/retention.js",
       "workers/routes/retention-emails.js",

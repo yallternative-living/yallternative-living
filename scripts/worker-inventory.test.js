@@ -25,7 +25,20 @@ const {
 } = require("./lib/worker-test-env.js");
 
 const workerModule = require("../workers/checkout.js");
-const worker = workerModule.default || workerModule;
+const checkoutWorker = workerModule.default || workerModule;
+const storefrontApiModule = require("../workers/storefront-api/index.js");
+const storefrontApiWorker = storefrontApiModule.default || storefrontApiModule;
+const worker = {
+  fetch(request, env, ctx) {
+    const p = new URL(request.url).pathname;
+    const target =
+      p === "/api/inventory" || p === "/inventory" ? storefrontApiWorker : checkoutWorker;
+    return target.fetch(request, env, ctx);
+  },
+  scheduled(controller, env, ctx) {
+    return checkoutWorker.scheduled(controller, env, ctx);
+  }
+};
 
 let passed = 0;
 let failed = 0;

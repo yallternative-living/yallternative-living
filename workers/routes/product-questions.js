@@ -32,7 +32,7 @@ import {
   renderEmailButton,
   renderEmailShell
 } from "./email-shell.js";
-import { loadCatalog } from "../checkout-internals.js";
+import { loadCatalog } from "../catalog.js";
 
 export const PRODUCT_QUESTION_IP_LIMIT = { limit: 5, period: 600 };
 const PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;

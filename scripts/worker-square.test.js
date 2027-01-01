@@ -1680,10 +1680,11 @@ async function run() {
       "a stale T0 copy seen by the Square push does NOT reseed back to 3"
     );
     inv.resetInventoryMemo();
-    const getReq = new Request("https://yallternative-checkout.workers.dev/inventory", {
+    const storefrontWorker = (await import("../workers/storefront-api/index.js")).default;
+    const getReq = new Request("https://yallternative-storefront-api.workers.dev/inventory", {
       method: "GET"
     });
-    const snap = await (await worker.fetch(getReq, fresh, ctx)).json();
+    const snap = await (await storefrontWorker.fetch(getReq, fresh, ctx)).json();
     eq(
       snap.products["last-three-balm"].available,
       5,
@@ -1717,8 +1718,9 @@ async function run() {
       (await inv.inventoryRows(env.STATE_DB)).find((r) => r.product_id === TICKET_ID) || null;
     const synced = async (id) =>
       ((await inv.inventoryRows(env.STATE_DB)).find((r) => r.product_id === id) || {}).synced_at;
+    const storefrontWorker = (await import("../workers/storefront-api/index.js")).default;
     const getInventory = async (ip) =>
-      worker.fetch(
+      storefrontWorker.fetch(
         new Request(`${SITE}/api/inventory`, { headers: { "CF-Connecting-IP": ip } }),
         env,
         ctx
