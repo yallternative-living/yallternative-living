@@ -9906,8 +9906,8 @@ assert(
       .map((s) => s.name);
     assert.deepStrictEqual(
       everydaySingletons,
-      ["storeConfig", "events", "reviews", "content", "quiz"],
-      "Store Operations, Site Settings, and Quiz remain directly visible in the primary sidebar"
+      ["storeConfig", "events", "reviews", "content", "quiz", "wholesale"],
+      "Store Operations, Site Settings, Quiz, and Wholesale remain directly visible in the primary sidebar"
     );
     const storeConfigSingleton = freshConfig.singletons.find((s) => s && s.name === "storeConfig");
     const salesField = storeConfigSingleton.fields.find((f) => f && f.name === "sales");

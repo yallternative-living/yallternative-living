@@ -31,7 +31,8 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 ### Global Configuration (Sections)
 4. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
 5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
-6. **Social Feed Backup** *(under **Administration → Site Settings**; on mobile open **Menu → Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
+6. **Wholesale & Stockists** — Update opening order minimums, reorder minimums, wholesale margins, small-batch lead times, tester policy, shipping terms, and featured wholesale-ready products on `wholesale.html`.
+7. **Social Feed Backup** *(under **Administration → Site Settings**; on mobile open **Menu → Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 > **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits wait 1 minute to batch together and go live in about 3–5 minutes total — or tap **Publish Now** in the bottom-right corner (it shows a badge with your pending edits) to skip the 1-minute wait and go live in about 2–4 minutes. Only quick restocks in **Orders & Fulfillment → Live Inventory** update immediately.
 

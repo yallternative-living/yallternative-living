@@ -683,7 +683,9 @@ const INCOMPLETE_BASELINE = {
   "thank-you.html [dark]": 16,
   "thank-you.html [light]": 16,
   "welcome.html [dark]": 7,
-  "welcome.html [light]": 7
+  "welcome.html [light]": 7,
+  "wholesale.html [dark]": 9,
+  "wholesale.html [light]": 9
 };
 
 /* ---------------------------------------------------------------------------

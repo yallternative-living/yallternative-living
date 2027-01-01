@@ -225,6 +225,7 @@ var PAGES = [
   // inline scripts are never checked, which is exactly the gap this list was
   // widened to close for faq/journal/reviews/order-status.
   "safety.html",
+  "wholesale.html",
   "offline.html"
 ];
 

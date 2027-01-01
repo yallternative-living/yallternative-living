@@ -83,7 +83,8 @@ const TOP_PAGES = Object.freeze([
   "journal.html",
   "reviews.html",
   "orders.html",
-  "safety.html"
+  "safety.html",
+  "wholesale.html"
 ]);
 
 module.exports = {

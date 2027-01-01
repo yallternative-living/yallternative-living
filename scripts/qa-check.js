@@ -9509,7 +9509,8 @@ async function runFullQa() {
       "reviews.html",
       "safety.html",
       "shop.html",
-      "terms.html"
+      "terms.html",
+      "wholesale.html"
     ];
     secondaryPages.forEach(function (file) {
       var html = fs.readFileSync(path.join(ROOT, file), "utf8");

@@ -75,6 +75,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/shop.css": 6.5,
   "assets/css/thank-you.css": 2.8,
   "assets/css/ugc.css": 1.3,
+  "assets/css/wholesale.css": 2.5,
   "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-checkout.js": 4.8,

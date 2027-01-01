@@ -1,0 +1,344 @@
+/* =========================================================
+   Y'ALLTERNATIVE LIVING — wholesale.html page-scoped styles
+   Keeps core assets/css/styles.css below its gzip budget.
+   ========================================================= */
+
+.wholesale-hero {
+  border-bottom: 1px solid var(--hide);
+}
+
+.wholesale-hero h1 {
+  text-wrap: balance;
+  max-width: 24ch;
+}
+
+.wholesale-hero .lede {
+  max-width: var(--prose-measure, 68ch);
+}
+
+/* ---------- Terms + Bestsellers band ---------- */
+.wholesale-overview {
+  padding: 56px 0;
+  border-bottom: 1px solid var(--hide);
+}
+
+.wholesale-overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 40px 36px;
+  align-items: start;
+}
+
+.wholesale-eyebrow {
+  margin: 0 0 6px;
+  font-family: var(--font-body);
+  font-size: var(--font-size-micro, 0.75rem);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+
+.wholesale-section-title {
+  margin: 0 0 24px;
+  text-wrap: balance;
+}
+
+.wholesale-terms-list {
+  margin: 0;
+  border-top: 1px solid var(--hide);
+  border-bottom: 1px solid var(--hide);
+}
+
+.wholesale-terms-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--hide);
+}
+
+.wholesale-terms-row:last-child {
+  border-bottom: 0;
+}
+
+.wholesale-terms-row dt {
+  font-size: 0.92rem;
+  color: var(--paper-dim);
+}
+
+.wholesale-terms-row dd {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--paper);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.wholesale-tiers-note {
+  margin: 16px 0 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--paper-dim);
+}
+
+/* ---------- Bestseller cards ---------- */
+.wholesale-bestsellers-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.wholesale-sku-card {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.wholesale-sku-card:hover {
+  border-color: var(--whiskey-dim);
+  transform: translateY(-2px);
+}
+
+.wholesale-sku-media {
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  overflow: hidden;
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--ink-3);
+  margin-bottom: 14px;
+}
+
+.wholesale-sku-media picture,
+.wholesale-sku-media img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.wholesale-sku-title {
+  margin: 0 0 12px;
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  line-height: 1.28;
+  color: var(--paper);
+  text-wrap: balance;
+}
+
+.wholesale-sku-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.wholesale-sku-title a:hover,
+.wholesale-sku-title a:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+
+.wholesale-sku-meta {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Application form + Support aside ---------- */
+.wholesale-intake {
+  padding: 56px 0 72px;
+}
+
+.wholesale-intake-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.wholesale-panel {
+  padding: 28px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+}
+
+.wholesale-form-col {
+  scroll-margin-top: 120px;
+}
+
+.wholesale-form-col h2 {
+  margin: 0 0 10px;
+  text-wrap: balance;
+}
+
+.wholesale-form-col .contact-form-desc {
+  margin: 0 0 24px;
+  color: var(--paper-dim);
+  max-width: var(--prose-measure, 68ch);
+}
+
+.wholesale-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.wholesale-form-row--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.wholesale-form .field input,
+.wholesale-form .field select,
+.wholesale-form .field textarea {
+  min-height: var(--touch-target-min, 44px);
+}
+
+.wholesale-form button[type="submit"] {
+  margin-top: 6px;
+  min-height: var(--touch-target-min, 44px);
+}
+
+.contact-form-confirm {
+  display: none;
+  margin: 0 0 18px;
+  padding: 18px 20px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-3);
+  color: var(--paper);
+  font-size: 0.95rem;
+  line-height: 1.6;
+  align-items: flex-start;
+  gap: 12px;
+  scroll-margin-top: 120px;
+}
+
+.contact-form-confirm .glyph {
+  flex-shrink: 0;
+  color: var(--whiskey);
+  margin-top: 3px;
+  display: inline-flex;
+}
+
+.contact-form-col.is-submitted .contact-form,
+.contact-form-col.is-submitted .contact-form-desc {
+  display: none;
+}
+
+.contact-form-col.is-submitted .contact-form-confirm {
+  display: flex;
+}
+
+#contactFormConfirm:target {
+  display: flex;
+}
+
+#contactFormError:target {
+  display: block;
+}
+
+/* ---------- Direct Wholesale Support aside ---------- */
+.wholesale-support h2 {
+  margin: 0 0 10px;
+  font-size: 1.55rem;
+  text-wrap: balance;
+}
+
+.wholesale-support-intro {
+  margin: 0 0 22px;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--paper-dim);
+}
+
+.wholesale-support-list {
+  margin: 0;
+  border-top: 1px solid var(--hide);
+}
+
+.wholesale-support-item {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--hide);
+}
+
+.wholesale-support-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.wholesale-support-item dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+
+.wholesale-support-item dt svg {
+  flex-shrink: 0;
+  color: var(--whiskey);
+}
+
+.wholesale-support-item dd {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--paper);
+}
+
+.wholesale-email-link {
+  color: var(--whiskey);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .wholesale-email-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
+/* ---------- Responsive breakpoints ---------- */
+@media (max-width: 980px) {
+  .wholesale-overview-grid,
+  .wholesale-intake-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .wholesale-bestsellers-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .wholesale-form-row,
+  .wholesale-form-row--three {
+    grid-template-columns: 1fr;
+  }
+
+  .wholesale-panel {
+    padding: 20px;
+  }
+
+  .wholesale-overview,
+  .wholesale-intake {
+    padding: 40px 0;
+  }
+}

@@ -5668,6 +5668,89 @@
   });
 
   // =========================================================================
+  // 7b. WholesalePreview (assets/data/wholesale.json)
+  // =========================================================================
+
+  var WholesalePreview = createPreviewClass({
+    render: function () {
+      var data = resolveEntryData(this.props);
+      var tiers = Array.isArray(data.marginTiers) ? data.marginTiers : [];
+      var featured = Array.isArray(data.featuredProducts) ? data.featuredProducts : [];
+      var terms = [
+        ["Opening Order Minimum", safeString(data.openingMinimum, "")],
+        ["Reorder Minimum", safeString(data.reorderMinimum, "")],
+        ["Wholesale Margin", safeString(data.wholesaleMargin, "")],
+        ["Small-Batch Lead Time", safeString(data.leadTime, "")],
+        ["Testers & Display", safeString(data.testerPolicy, "")]
+      ].filter(function (row) {
+        return row[1];
+      });
+      return renderPreviewShell(
+        this,
+        "Wholesale & Stockists Preview",
+        hDiv(
+          "cms-singleton-preview",
+          renderSectionCard(
+            {
+              eyebrow: safeString(data.eyebrow, "Stockist Partnership"),
+              title: safeString(data.heroTitle, "Stock Y'allternative Living in Your Shop")
+            },
+            safeString(data.heroIntro, "")
+              ? hP("cms-section-copy", safeString(data.heroIntro, ""))
+              : null,
+            h(
+              "h3",
+              { className: "cms-sub-heading" },
+              safeString(data.termsTitle, "Wholesale Program Terms")
+            ),
+            terms.length
+              ? hDiv(
+                  "cms-kv-list",
+                  terms.map(function (row, idx) {
+                    return hDiv(
+                      { className: "cms-kv-row", key: "term-" + idx },
+                      hSpan("cms-kv-label", row[0]),
+                      hSpan("cms-kv-value", row[1])
+                    );
+                  })
+                )
+              : hP("cms-muted-note", "No wholesale terms configured yet."),
+            tiers.length
+              ? hP(
+                  "cms-muted-note",
+                  "Volume tiers: " +
+                    tiers
+                      .map(function (t) {
+                        return (
+                          safeString(t && t.tier, "") + " (" + safeString(t && t.margin, "") + ")"
+                        );
+                      })
+                      .join(" · ")
+                )
+              : null,
+            featured.length
+              ? hP(
+                  "cms-muted-note",
+                  "Featured SKUs: " +
+                    featured
+                      .map(function (f) {
+                        return (
+                          safeString(f && f.id, "") +
+                          " (" +
+                          safeString(f && f.casePack, "6-pack") +
+                          ")"
+                        );
+                      })
+                      .join(", ")
+                )
+              : null
+          )
+        )
+      );
+    }
+  });
+
+  // =========================================================================
   // Registration & Exports
   // =========================================================================
 
@@ -5679,6 +5762,7 @@
     reviews: ReviewsPreview,
     content: ContentPreview,
     quiz: QuizPreview,
+    wholesale: WholesalePreview,
     socialFeed: SocialFeedPreview
   };
 
@@ -5704,6 +5788,7 @@
       ReviewsPreview: ReviewsPreview,
       ContentPreview: ContentPreview,
       QuizPreview: QuizPreview,
+      WholesalePreview: WholesalePreview,
       SocialFeedPreview: SocialFeedPreview,
       ALL_PREVIEWS: ALL_PREVIEWS,
       CATEGORY_MAP: CATEGORY_MAP,

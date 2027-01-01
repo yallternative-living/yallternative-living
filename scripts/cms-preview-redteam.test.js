@@ -1237,7 +1237,7 @@ runTest(
 console.log("\n9. CMS Config Coverage & Security Invariants:");
 
 runTest(
-  "All 8 CMS sections in admin/config.yml enable live preview and have registered templates",
+  "All 9 CMS sections in admin/config.yml enable live preview and have registered templates",
   () => {
     const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
     const sections = []
@@ -1245,8 +1245,8 @@ runTest(
       .concat((cfg.singletons || []).filter((s) => s && s.name));
     assert.strictEqual(
       sections.length,
-      8,
-      "Expected 8 CMS sections (2 collections + 6 singletons)"
+      9,
+      "Expected 9 CMS sections (2 collections + 7 singletons)"
     );
     sections.forEach((sec) => {
       const previewEnabled = !(sec.editor && sec.editor.preview === false);

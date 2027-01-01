@@ -2414,10 +2414,7 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       name: "stale Social Feed Backup placed under Store Operations",
       mutate: (doc) =>
         doc
-          .replace(
-            "6. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.\n",
-            ""
-          )
+          .replace(/\d+\.\s+\*\*Social Feed Backup\*\*[^\n]*\n/, "")
           .replace(
             "3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.",
             "3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.\n4. **Social Feed Backup** — Backup Instagram posts."

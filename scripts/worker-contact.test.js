@@ -666,6 +666,11 @@ async function run() {
             name: "Morgan",
             _replyto: "buyer@blue-ridge-shop.example",
             organization: "Blue Ridge Goods <b>Co</b>",
+            storefront_url: "https://blueridgegoods.example/<tag>",
+            retail_channel: "Brick-and-Mortar Boutique",
+            city_state: "Asheville, NC",
+            resale_cert_status: "Active / On File",
+            estimated_order_tier: "$400–$750",
             quantity: "48 jars",
             target_date: "October 2026",
             product_interest: "Sleep Salve, Lavender Soak",
@@ -691,13 +696,25 @@ async function run() {
       ok(
         resendCalls[0].body.text.includes("Topic: Wholesale / Retail Stockist") &&
           resendCalls[0].body.text.includes("Business / Event: Blue Ridge Goods <b>Co</b>") &&
+          resendCalls[0].body.text.includes(
+            "Storefront URL: https://blueridgegoods.example/<tag>"
+          ) &&
+          resendCalls[0].body.text.includes("Retail Channel: Brick-and-Mortar Boutique") &&
+          resendCalls[0].body.text.includes("City & State: Asheville, NC") &&
+          resendCalls[0].body.text.includes("Resale Certificate: Active / On File") &&
+          resendCalls[0].body.text.includes("Est. Order Tier: $400–$750") &&
           resendCalls[0].body.text.includes("Est. Quantity: 48 jars") &&
           resendCalls[0].body.text.includes("Target Date: October 2026") &&
           resendCalls[0].body.text.includes("Products of Interest: Sleep Salve, Lavender Soak"),
-        "wholesale plain-text notification includes all labeled scope rows"
+        "wholesale plain-text notification includes all labeled scope and B2B stockist rows"
       );
       ok(
         resendCalls[0].body.html.includes("Blue Ridge Goods &lt;b&gt;Co&lt;/b&gt;") &&
+          resendCalls[0].body.html.includes("https://blueridgegoods.example/&lt;tag&gt;") &&
+          resendCalls[0].body.html.includes("Brick-and-Mortar Boutique") &&
+          resendCalls[0].body.html.includes("Asheville, NC") &&
+          resendCalls[0].body.html.includes("Active / On File") &&
+          resendCalls[0].body.html.includes("$400–$750") &&
           resendCalls[0].body.html.includes("48 jars") &&
           resendCalls[0].body.html.includes("October 2026") &&
           resendCalls[0].body.html.includes("Sleep Salve, Lavender Soak"),
@@ -715,8 +732,10 @@ async function run() {
       );
       ok(
         !resendCalls[1].body.html.includes("Blue Ridge") &&
+          !resendCalls[1].body.html.includes("blueridgegoods") &&
+          !resendCalls[1].body.html.includes("Asheville") &&
           !resendCalls[1].body.html.includes("48 jars"),
-        "wholesale confirmation HTML never echoes organization or quantity"
+        "wholesale confirmation HTML never echoes organization, B2B fields, or quantity"
       );
 
       // 11b. Custom/event bulk inquiry falls back to CONTACT_NOTIFY_EMAIL when WHOLESALE_NOTIFY_EMAIL unset

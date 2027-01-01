@@ -117,7 +117,8 @@ async function openContactPage(browser, base, opts = {}) {
   });
 
   const query = opts.query || "";
-  await page.goto(`${base}/contact.html${query}`, { waitUntil: "networkidle2" });
+  const routePath = opts.path || "/contact.html";
+  await page.goto(`${base}${routePath}${query}`, { waitUntil: "networkidle2" });
   await page.evaluate(
     (turnstileDelayMs) => {
       window.__turnstileLog = { waits: 0, resets: 0 };
@@ -580,6 +581,181 @@ async function run() {
             pageErrors.length,
             0,
             `unexpected page errors: ${pageErrors.join("; ")}`
+          );
+        } finally {
+          await session.context.close();
+        }
+      }
+    );
+
+    await checkAsync(
+      "[desktop 1280x800] wholesale.html renders terms + bestsellers, posts B2B fields with topic=wholesale, and shows wholesale@ fallback on error",
+      async () => {
+        let attempt = 0;
+        const session = await openContactPage(browser, base, {
+          path: "/wholesale.html",
+          onContact: () => {
+            attempt++;
+            if (attempt === 1) {
+              return {
+                status: 503,
+                body: { ok: false, sent: false, error: "Temporary error. Please email " }
+              };
+            }
+            return { status: 200, body: { ok: true, sent: true } };
+          }
+        });
+        const { page, pageErrors, contactRequests } = session;
+        try {
+          const initial = await page.evaluate(() => {
+            const rows = Array.from(document.querySelectorAll(".wholesale-terms-row")).map(
+              (row) => ({
+                label: row.querySelector("dt")?.textContent?.trim() || "",
+                value: row.querySelector("dd")?.textContent?.trim() || ""
+              })
+            );
+            return {
+              rows,
+              skuCount: document.querySelectorAll(".wholesale-sku-card").length,
+              topicVal: document.querySelector('input[name="topic"]')?.value || ""
+            };
+          });
+          assert.strictEqual(initial.rows.length, 5, "renders all 5 wholesale term rows");
+          assert(
+            initial.rows.every((r) => r.label.length > 0 && r.value.length > 0),
+            "every wholesale term row renders a non-empty label and value"
+          );
+          assert(
+            initial.rows.some((r) => /Opening Order Minimum/i.test(r.label)) &&
+              initial.rows.some((r) => /Reorder Minimum/i.test(r.label)) &&
+              initial.rows.some((r) => /Wholesale Margin/i.test(r.label)) &&
+              initial.rows.some((r) => /Lead Time/i.test(r.label)) &&
+              initial.rows.some((r) => /Testers/i.test(r.label)),
+            "renders all required wholesale program term labels"
+          );
+          assert(
+            initial.skuCount >= 1,
+            `expected featured wholesale SKUs, got ${initial.skuCount}`
+          );
+          assert.strictEqual(initial.topicVal, "wholesale", "hidden topic is wholesale");
+
+          await typeCentered(page, "#wholesaleName", "Clara Vance");
+          await typeCentered(page, "#wholesaleEmail", "buyer@blueridgemercantile.example");
+          await typeCentered(page, "#wholesaleOrganization", "Blue Ridge Mercantile");
+          await typeCentered(
+            page,
+            "#wholesaleStorefrontUrl",
+            "https://blueridgemercantile.example"
+          );
+          await page.select("#wholesaleRetailChannel", "Brick-and-Mortar Boutique");
+          await typeCentered(page, "#wholesaleCityState", "Asheville, NC");
+          await page.select("#wholesaleResaleCert", "Active / On File");
+          await page.select("#wholesaleOrderTier", "$400–$750");
+          await typeCentered(page, "#wholesaleProductInterest", "Frankincense Salve, Sleep Salve");
+          await typeCentered(
+            page,
+            "#wholesaleMessage",
+            "Interested in an opening stockist assortment."
+          );
+
+          // First submit -> 503 -> wholesale@ fallback link
+          await clickCentered(page, '.contact-form button[type="submit"]');
+          await page.waitForSelector(".form-fallback-note", { timeout: 5000 });
+          const fallbackHref = await page.$eval(".form-fallback-note a", (el) =>
+            el.getAttribute("href")
+          );
+          assert.strictEqual(
+            fallbackHref,
+            "mailto:wholesale@yallternativeliving.com",
+            "wholesale.html fallback links to wholesale@yallternativeliving.com"
+          );
+
+          // Second submit -> 200 -> confirmation state + structured B2B FormData
+          await clickCentered(page, '.contact-form button[type="submit"]');
+          await page.waitForFunction(
+            () => !!document.querySelector(".contact-form-col.is-submitted"),
+            { timeout: 5000 }
+          );
+
+          const body = contactRequests[1].body;
+          assert(
+            body.includes('name="topic"') && body.includes("wholesale"),
+            "sends topic=wholesale"
+          );
+          assert(
+            body.includes('name="storefront_url"') &&
+              body.includes("https://blueridgemercantile.example"),
+            "sends storefront_url"
+          );
+          assert(
+            body.includes('name="retail_channel"') && body.includes("Brick-and-Mortar Boutique"),
+            "sends retail_channel"
+          );
+          assert(
+            body.includes('name="city_state"') && body.includes("Asheville, NC"),
+            "sends city_state"
+          );
+          assert(
+            body.includes('name="resale_cert_status"') && body.includes("Active / On File"),
+            "sends resale_cert_status"
+          );
+          assert(
+            body.includes('name="estimated_order_tier"') && body.includes("$400–$750"),
+            "sends estimated_order_tier"
+          );
+          assert.strictEqual(
+            pageErrors.length,
+            0,
+            `unexpected desktop wholesale page errors: ${pageErrors.join("; ")}`
+          );
+        } finally {
+          await session.context.close();
+        }
+      }
+    );
+
+    await checkAsync(
+      "[mobile 390x844] wholesale.html has zero horizontal overflow and >=44px form touch targets",
+      async () => {
+        const session = await openContactPage(browser, base, {
+          path: "/wholesale.html",
+          mobile: true
+        });
+        const { page, pageErrors } = session;
+        try {
+          const overflow = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflow.hasOverflow,
+            false,
+            `mobile wholesale overflow: ${JSON.stringify(overflow)}`
+          );
+          const touch = await inspectTouchControls(
+            page,
+            [
+              "#wholesaleName",
+              "#wholesaleEmail",
+              "#wholesaleOrganization",
+              "#wholesaleStorefrontUrl",
+              "#wholesaleRetailChannel",
+              "#wholesaleCityState",
+              "#wholesaleResaleCert",
+              "#wholesaleOrderTier",
+              "#wholesaleTargetDate",
+              "#wholesaleProductInterest",
+              "#wholesaleMessage",
+              ".wholesale-form button[type='submit']"
+            ],
+            { minHeight: 44, minWidth: 44 }
+          );
+          assert.strictEqual(
+            touch.ok,
+            true,
+            `undersized or clipped wholesale form controls: ${JSON.stringify(touch.results.filter((r) => !r.ok))}`
+          );
+          assert.strictEqual(
+            pageErrors.length,
+            0,
+            `unexpected mobile wholesale page errors: ${pageErrors.join("; ")}`
           );
         } finally {
           await session.context.close();

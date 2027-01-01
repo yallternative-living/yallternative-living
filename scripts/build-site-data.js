@@ -7364,6 +7364,184 @@ function buildSiteData() {
     if (after !== before) writeFile("policies.html", after);
   })();
 
+  /* wholesale.html: inject terms, margin tiers, featured wholesale-ready SKUs
+     (pulling live MSRP prices and optimized <picture> markup from products.json),
+     and direct support details from assets/data/wholesale.json. */
+  (function injectWholesalePage() {
+    const wholesalePath = path.join(ROOT, "wholesale.html");
+    const wholesaleDataPath = path.join(ROOT, "assets/data/wholesale.json");
+    if (!fs.existsSync(wholesalePath) || !fs.existsSync(wholesaleDataPath)) return;
+    const w = readJson("assets/data/wholesale.json");
+    const before = readText("wholesale.html", "wholesale.html page");
+    let after = before;
+
+    function replaceWholesaleSlot(key, rawHtml) {
+      const re = new RegExp(
+        "(<!--YL:wholesale\\." + key + "-->)[\\s\\S]*?(<!--/YL:wholesale\\." + key + "-->)"
+      );
+      if (re.test(after)) {
+        after = after.replace(re, function (m, open, close) {
+          return open + rawHtml + close;
+        });
+      }
+    }
+
+    [
+      "eyebrow",
+      "heroTitle",
+      "heroIntro",
+      "termsTitle",
+      "bestsellersEyebrow",
+      "bestsellersTitle",
+      "formEyebrow",
+      "formTitle",
+      "formIntro",
+      "supportEyebrow",
+      "supportTitle",
+      "supportIntro"
+    ].forEach(function (field) {
+      if (typeof w[field] === "string") {
+        replaceWholesaleSlot(field, escapeHtml(w[field]));
+      }
+    });
+
+    const termRows = [
+      ["Opening Order Minimum", w.openingMinimum || "$200"],
+      ["Reorder Minimum", w.reorderMinimum || "$100"],
+      ["Wholesale Margin", w.wholesaleMargin || "50% off MSRP"],
+      ["Small-Batch Lead Time", w.leadTime || "5 to 7 business days"],
+      ["Testers & Display", w.testerPolicy || "1 free tester per 6-unit case"]
+    ];
+    const termsHtml =
+      '\n        <dl class="wholesale-terms-list">\n' +
+      termRows
+        .map(function (row) {
+          return (
+            '          <div class="wholesale-terms-row">\n' +
+            "            <dt>" +
+            escapeHtml(row[0]) +
+            "</dt>\n" +
+            "            <dd>" +
+            escapeHtml(row[1]) +
+            "</dd>\n" +
+            "          </div>"
+          );
+        })
+        .join("\n") +
+      "\n        </dl>\n        ";
+    replaceWholesaleSlot("termsList", termsHtml);
+
+    const tiers = Array.isArray(w.marginTiers) ? w.marginTiers : [];
+    const tiersHtml = tiers.length
+      ? '\n        <p class="wholesale-tiers-note">Volume tiers: ' +
+        tiers
+          .map(function (t) {
+            return (
+              escapeHtml(String(t.tier || "")) + " (" + escapeHtml(String(t.margin || "")) + ")"
+            );
+          })
+          .join(" &middot; ") +
+        ".</p>\n        "
+      : "";
+    replaceWholesaleSlot("marginTiersNote", tiersHtml);
+
+    const productById = {};
+    PRODUCTS.forEach(function (p) {
+      if (p && p.id) productById[p.id] = p;
+    });
+    const featured = Array.isArray(w.featuredProducts) ? w.featuredProducts : [];
+    const cardsHtml = featured
+      .map(function (entry) {
+        const id = typeof entry === "string" ? entry : entry && entry.id;
+        const casePack =
+          typeof entry === "object" && entry && entry.casePack ? entry.casePack : "6-pack";
+        const p = id ? productById[id] : null;
+        if (!p) return "";
+        const priceNum = Number(p.price);
+        const msrpLabel = Number.isFinite(priceNum)
+          ? "$" + (Number.isInteger(priceNum) ? String(priceNum) : priceNum.toFixed(2)) + " MSRP"
+          : "";
+        const imgPath =
+          (typeof p.image === "string" && p.image.trim()) ||
+          (Array.isArray(p.images) && p.images[0] ? productImageSrc(p.images[0]) : "");
+        const picHtml = imgPath
+          ? pictureFromManifest(imgPath, MANIFEST, {
+              alt: p.name || "",
+              loading: "lazy",
+              sizes: "(max-width: 720px) 92vw, 240px"
+            })
+          : "";
+        return (
+          '          <article class="wholesale-sku-card">\n' +
+          '            <div class="wholesale-sku-media">' +
+          picHtml +
+          "</div>\n" +
+          '            <h3 class="wholesale-sku-title"><a href="products/' +
+          escapeHtml(p.id) +
+          '.html">' +
+          escapeHtml(p.name || "") +
+          "</a></h3>\n" +
+          '            <div class="wholesale-sku-meta">\n' +
+          "              <span>" +
+          escapeHtml(msrpLabel) +
+          "</span>\n" +
+          "              <span>" +
+          escapeHtml(casePack) +
+          "</span>\n" +
+          "            </div>\n" +
+          "          </article>"
+        );
+      })
+      .filter(Boolean)
+      .join("\n");
+    replaceWholesaleSlot(
+      "featuredProducts",
+      '\n        <div class="wholesale-bestsellers-grid">\n' +
+        cardsHtml +
+        "\n        </div>\n        "
+    );
+
+    const wEmail = w.wholesaleEmail || "wholesale@yallternativeliving.com";
+    const supportHtml =
+      '\n        <dl class="wholesale-support-list">\n' +
+      '          <div class="wholesale-support-item">\n' +
+      "            <dt>\n" +
+      '              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>\n' +
+      "              <span>Wholesale Email</span>\n" +
+      "            </dt>\n" +
+      '            <dd><a class="wholesale-email-link" href="mailto:' +
+      escapeHtml(wEmail) +
+      '">' +
+      escapeHtml(wEmail) +
+      "</a></dd>\n" +
+      "          </div>\n" +
+      '          <div class="wholesale-support-item">\n' +
+      "            <dt>\n" +
+      '              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>\n' +
+      "              <span>Response Time</span>\n" +
+      "            </dt>\n" +
+      "            <dd>" +
+      escapeHtml(
+        w.responseTime ||
+          "Y'allternative Living replies to stockist inquiries within two business days."
+      ) +
+      "</dd>\n" +
+      "          </div>\n" +
+      '          <div class="wholesale-support-item">\n' +
+      "            <dt>\n" +
+      '              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>\n' +
+      "              <span>US Shipping Details</span>\n" +
+      "            </dt>\n" +
+      "            <dd>" +
+      escapeHtml(w.shippingTerms || "") +
+      "</dd>\n" +
+      "          </div>\n" +
+      "        </dl>\n        ";
+    replaceWholesaleSlot("supportList", supportHtml);
+
+    if (after !== before) writeFile("wholesale.html", after);
+  })();
+
   /* about.html: the two story photos link to the product they show, and the
      platform names in the "follow us" line link to the accounts. Both are
      derived, because the photos and the line are CMS fields: a photo is
@@ -7820,6 +7998,7 @@ function buildSiteData() {
     { loc: "events.html", priority: "0.7" },
     { loc: "about.html", priority: "0.7" },
     { loc: "reviews.html", priority: "0.8" },
+    { loc: "wholesale.html", priority: "0.7" },
     { loc: "contact.html", priority: "0.6" },
     { loc: "faq.html", priority: "0.6" },
     // The MoCRA adverse-event page. Low priority for search, but it MUST be in
@@ -7933,6 +8112,7 @@ function buildSiteData() {
     "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
     "events.html": ["assets/data/events.json"],
     "reviews.html": ["assets/data/site-reviews.json"],
+    "wholesale.html": ["assets/data/wholesale.json", "assets/data/products.json"],
     "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
       return JOURNAL_DIR + "/" + post.id + ".json";
     })
@@ -8256,6 +8436,9 @@ function buildSiteData() {
     "- [FAQ](" +
     DOMAIN +
     "/faq.html): answers on shipping, free-shipping thresholds, local market pickup, returns, gift cards, promo codes, ingredients, sizing, and custom orders.\n" +
+    "- [Wholesale & Stockists](" +
+    DOMAIN +
+    "/wholesale.html): opening order minimums, wholesale margins, small-batch lead times, featured wholesale-ready products, and the stockist account inquiry form.\n" +
     "- [Contact](" +
     DOMAIN +
     "/contact.html): contact form, direct email addresses, social links, and where to find the shop in person.\n" +

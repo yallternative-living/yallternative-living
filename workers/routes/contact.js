@@ -148,6 +148,11 @@ export function buildNotificationEmail(
     photoCount = 0,
     topic = "",
     organization = "",
+    storefrontUrl = "",
+    retailChannel = "",
+    cityState = "",
+    resaleCertStatus = "",
+    estimatedOrderTier = "",
     quantity = "",
     targetDate = "",
     productInterest = ""
@@ -169,6 +174,11 @@ export function buildNotificationEmail(
           ["Topic", topicLabel, false],
           ["Order Reference", orderRef, false],
           ["Business / Event", organization, false],
+          ["Storefront URL", storefrontUrl, false],
+          ["Retail Channel", retailChannel, false],
+          ["City & State", cityState, false],
+          ["Resale Certificate", resaleCertStatus, false],
+          ["Est. Order Tier", estimatedOrderTier, false],
           ["Est. Quantity", quantity, false],
           ["Target Date", targetDate, false],
           ["Products of Interest", productInterest, false]
@@ -416,6 +426,15 @@ async function handleSubmission(kind, request, env, origin) {
   const rating = pickField(data, ["rating"], 20);
   const topic = kind === "contact" ? normalizeContactTopic(pickField(data, ["topic"], 40)) : "";
   const organization = kind === "contact" ? pickField(data, ["organization"], 200) : "";
+  const storefrontUrl =
+    kind === "contact" ? pickField(data, ["storefront_url", "storefrontUrl"], 300) : "";
+  const retailChannel =
+    kind === "contact" ? pickField(data, ["retail_channel", "retailChannel"], 100) : "";
+  const cityState = kind === "contact" ? pickField(data, ["city_state", "cityState"], 120) : "";
+  const resaleCertStatus =
+    kind === "contact" ? pickField(data, ["resale_cert_status", "resaleCertStatus"], 100) : "";
+  const estimatedOrderTier =
+    kind === "contact" ? pickField(data, ["estimated_order_tier", "estimatedOrderTier"], 100) : "";
   const quantity = kind === "contact" ? pickField(data, ["quantity"], 100) : "";
   const targetDate = kind === "contact" ? pickField(data, ["target_date", "targetDate"], 100) : "";
   const productInterest =
@@ -544,6 +563,11 @@ async function handleSubmission(kind, request, env, origin) {
     photoCount: attachments.length,
     topic,
     organization,
+    storefrontUrl,
+    retailChannel,
+    cityState,
+    resaleCertStatus,
+    estimatedOrderTier,
     quantity,
     targetDate,
     productInterest

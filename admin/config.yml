@@ -3532,7 +3532,64 @@ singletons:
           - { name: name, widget: hidden }
 
   # ==================================================================
-  # 8. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)
+  # 8. WHOLESALE & STOCKISTS
+  # ==================================================================
+  - name: wholesale
+    label: "Wholesale & Stockists"
+    preview_path: "wholesale.html"
+    icon: storefront
+    file: assets/data/wholesale.json
+    format: json
+    editor:
+      preview: true
+    fields:
+      - { name: eyebrow, label: "Program eyebrow", widget: string }
+      - { name: heroTitle, label: "Page title", widget: string }
+      - { name: heroIntro, label: "Page intro", widget: text }
+      - { name: termsTitle, label: "Terms section title", widget: string }
+      - { name: openingMinimum, label: "Opening order minimum", widget: string, hint: "Example: $200" }
+      - { name: reorderMinimum, label: "Reorder minimum", widget: string, hint: "Example: $100" }
+      - { name: wholesaleMargin, label: "Wholesale margin", widget: string, hint: "Example: 50% off MSRP" }
+      - name: marginTiers
+        label: "Volume margin tiers"
+        widget: list
+        label_singular: "Margin tier"
+        collapsed: true
+        summary: "{{fields.tier}} — {{fields.margin}}"
+        fields:
+          - { name: tier, label: "Order tier", widget: string }
+          - { name: margin, label: "Margin / perk", widget: string }
+      - { name: leadTime, label: "Small-batch lead time", widget: string, hint: "Example: 5 to 7 business days" }
+      - { name: testerPolicy, label: "Tester & display policy", widget: string }
+      - { name: shippingTerms, label: "US shipping terms", widget: text }
+      - { name: responseTime, label: "Inquiry response time", widget: string }
+      - { name: wholesaleEmail, label: "Wholesale email", widget: string }
+      - { name: bestsellersEyebrow, label: "Bestsellers eyebrow", widget: string }
+      - { name: bestsellersTitle, label: "Bestsellers heading", widget: string }
+      - name: featuredProducts
+        label: "Featured wholesale-ready products"
+        widget: list
+        label_singular: "Featured SKU"
+        collapsed: true
+        summary: "{{fields.id}} ({{fields.casePack}})"
+        fields:
+          - name: id
+            label: "Product"
+            widget: relation
+            collection: products
+            search_fields: [name, id]
+            value_field: id
+            display_fields: [name]
+          - { name: casePack, label: "Case pack", widget: string, default: "6-pack" }
+      - { name: formEyebrow, label: "Form eyebrow", widget: string }
+      - { name: formTitle, label: "Form heading", widget: string }
+      - { name: formIntro, label: "Form intro", widget: text }
+      - { name: supportEyebrow, label: "Support panel eyebrow", widget: string }
+      - { name: supportTitle, label: "Support panel heading", widget: string }
+      - { name: supportIntro, label: "Support panel intro", widget: text }
+
+  # ==================================================================
+  # 9. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)
   # ==================================================================
   - name: socialFeed
     label: "Social Feed Backup"
