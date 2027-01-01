@@ -810,12 +810,26 @@
         return window.innerWidth < 768 && (typeof h !== "number" || h === 0 || h > 500);
       }
 
+      var stickyCssHref = "/assets/css/pdp-sticky-bar.css";
+      var stickyWantVisible = false;
+
+      function applyStickyVisible() {
+        if (!stickyWantVisible || !isStickyViewport()) return;
+        stickyBar.classList.add("is-visible");
+        syncStickyReserve();
+        stickyBar.setAttribute("aria-hidden", "false");
+      }
+
       function setStickyVisible(show) {
         if (show && isStickyViewport()) {
-          stickyBar.classList.add("is-visible");
-          syncStickyReserve();
-          stickyBar.setAttribute("aria-hidden", "false");
+          stickyWantVisible = true;
+          if (typeof window !== "undefined" && typeof window.YL_ENSURE_CSS === "function") {
+            window.YL_ENSURE_CSS(stickyCssHref, applyStickyVisible);
+          } else {
+            applyStickyVisible();
+          }
         } else {
+          stickyWantVisible = false;
           setStickySheetOpen(false, false);
           stickyBar.classList.remove("is-visible");
           stickyBar.setAttribute("aria-hidden", "true");
@@ -1597,6 +1611,7 @@
         dispatch.innerHTML = getDispatchBadgeHTML(pdpProduct);
       }
       initPdpBundleCards();
+      root.YL_ALLERGEN_PROFILE?.initPdp?.(document);
     }
 
     function initPdpLiveStock() {

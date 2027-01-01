@@ -290,34 +290,7 @@ console.log("🔍 TESTING SHOP-GRID QUICK-FILTER SYNONYM TABLE (buildFilters)");
 console.log("===============================================================\n");
 
 function loadShopGridSearchEngine() {
-  const src = require("fs").readFileSync(
-    path.join(ROOT, "assets", "js", "shop-filters.js"),
-    "utf8"
-  );
-  const startMarker = "var STOPWORDS = new Set([";
-  const fnMarker = "function matchesQuery(p, qContext) {";
-  const startIdx = src.indexOf(startMarker);
-  assert.ok(startIdx !== -1, "STOPWORDS block must still exist in main.js");
-  const fnIdx = src.indexOf(fnMarker, startIdx);
-  assert.ok(fnIdx !== -1, "matchesQuery() must still exist after STOPWORDS in main.js");
-
-  // Brace-count from matchesQuery()'s opening brace to find where the real
-  // function (and therefore the snippet we need) actually ends.
-  let i = src.indexOf("{", fnIdx);
-  let depth = 0;
-  let endIdx = -1;
-  for (; i < src.length; i++) {
-    if (src[i] === "{") depth++;
-    else if (src[i] === "}") {
-      depth--;
-      if (depth === 0) {
-        endIdx = i + 1;
-        break;
-      }
-    }
-  }
-  assert.ok(endIdx !== -1, "could not find the end of matchesQuery() in main.js");
-  const snippet = src.slice(startIdx, endIdx);
+  const makeShopSearchEngine = require(path.join(ROOT, "assets", "js", "shop-search-engine.js"));
 
   const productData = require("./fixtures/catalog/products.json");
   const catLabel = {};
@@ -329,35 +302,15 @@ function loadShopGridSearchEngine() {
     concernLabel[c.id] = c.name;
   });
 
-  /* The sliced snippet now calls medicalQueryRoute(), which is declared far
-     above STOPWORDS and is therefore not in the slice. It is injected as a
-     parameter rather than sliced in a second time, and the one that goes in is
-     main.js's OWN export -- so this harness exercises the shipped router
-     against the shipped index, not a copy of either. That is the point of the
-     change it is testing: the stripping is a property of the engine now, so a
-     test that reached the engine without it would be testing something that no
-     longer exists. */
-  const factory = new Function(
-    "catLabel",
-    "concernLabel",
-    "medicalQueryRoute",
-    /* Shared with the search modal, so declared outside the slice too. */
-    "normalizeSearchDiacritics",
-    "damerauLevenshtein",
-    "SPANISH_SEARCH_ALIASES",
-    "replaceSpanishSearchPhrases",
-    snippet +
-      "\nreturn { expandQuery: expandQuery, matchesQuery: matchesQuery, SYNONYM_GROUPS: SYNONYM_GROUPS, CATEGORY_TERMS: CATEGORY_TERMS };"
-  );
-  const engine = factory(
+  const engine = makeShopSearchEngine({
     catLabel,
     concernLabel,
-    mainJs.medicalQueryRoute,
-    mainJs.normalizeSearchDiacritics,
-    mainJs.damerauLevenshtein,
-    mainJs.SPANISH_SEARCH_ALIASES,
-    mainJs.replaceSpanishSearchPhrases
-  );
+    medicalQueryRoute: mainJs.medicalQueryRoute,
+    normalizeSearchDiacritics: mainJs.normalizeSearchDiacritics,
+    damerauLevenshtein: mainJs.damerauLevenshtein,
+    SPANISH_SEARCH_ALIASES: mainJs.SPANISH_SEARCH_ALIASES,
+    replaceSpanishSearchPhrases: mainJs.replaceSpanishSearchPhrases
+  });
 
   function rank(query) {
     const qCtx = engine.expandQuery(query);

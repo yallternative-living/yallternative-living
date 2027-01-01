@@ -2959,6 +2959,7 @@
     var gallery = dot.closest(".card-gallery");
     if (!gallery) return;
     var idx = dot.getAttribute("data-idx");
+    gallery.setAttribute("data-gallery-pinned", "true");
     var targetSlide = gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]');
     hydrateGallerySlide(gallery, targetSlide);
     gallery.querySelectorAll(".card-gallery-slide").forEach((slide) => {
@@ -3108,12 +3109,29 @@
       gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]')
     );
   }
+  function supportsFineHover() {
+    return (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    );
+  }
   document.addEventListener("mouseover", (e) => {
-    var dot = e.target.closest(".card-gallery-dot");
+    var dot = e.target?.closest?.(".card-gallery-dot");
     if (dot) prefetchGallerySlide(dot);
+    if (!supportsFineHover()) return;
+    var gallery = e.target?.closest?.(".card-gallery");
+    if (gallery) {
+      hydrateGallerySlide(gallery, gallery.querySelector('.card-gallery-slide[data-idx="1"]'));
+    }
+  });
+  document.addEventListener("mouseout", (e) => {
+    var gallery = e.target?.closest?.(".card-gallery");
+    if (!gallery || !gallery.hasAttribute("data-gallery-pinned")) return;
+    if (e.relatedTarget && gallery.contains(e.relatedTarget)) return;
+    gallery.removeAttribute("data-gallery-pinned");
   });
   document.addEventListener("focusin", (e) => {
-    var dot = e.target.closest(".card-gallery-dot");
+    var dot = e.target?.closest?.(".card-gallery-dot");
     if (dot) prefetchGallerySlide(dot);
   });
 
@@ -4320,6 +4338,13 @@
       directStaticCards: directStaticCards,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
+      ensureShopSearchEngineLoaded: ensureShopSearchEngineLoaded,
+      getShopSearchEngine: function () {
+        if (!shopSearchEngine && typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
+          ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
+        }
+        return shopSearchEngine;
+      },
       ensureShopSearchUiLoaded: ensureShopSearchUiLoaded,
       getShopSearchUi: function () {
         return shopSearchUi;
@@ -5568,6 +5593,31 @@
         shopSearchUi = res[1]({ gs: res[0], _S: _S, byId: byId, attrEsc: attrEsc });
       }
       return shopSearchUi;
+    });
+  }
+
+  var shopSearchEngine = null;
+  function ensureShopSearchEngineInstance(fn) {
+    if (!shopSearchEngine && typeof fn === "function") {
+      shopSearchEngine = fn({
+        SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
+        damerauLevenshtein: damerauLevenshtein,
+        medicalQueryRoute: medicalQueryRoute,
+        normalizeSearchDiacritics: normalizeSearchDiacritics,
+        replaceSpanishSearchPhrases: replaceSpanishSearchPhrases
+      });
+    }
+    return shopSearchEngine;
+  }
+  if (typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
+    ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
+  } else if (cjsReq) {
+    ensureShopSearchEngineInstance(cjsReq("./shop-search-engine.js"));
+  }
+  function ensureShopSearchEngineLoaded() {
+    if (shopSearchEngine) return Promise.resolve(shopSearchEngine);
+    return loadLazyModule("shop-search-engine", "YL_SHOP_SEARCH_ENGINE").then(function (fn) {
+      return ensureShopSearchEngineInstance(fn);
     });
   }
 

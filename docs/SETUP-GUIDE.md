@@ -155,7 +155,7 @@ per-transaction fee.
    the restricted one later.
 4. **Developers → Webhooks → Add endpoint** → paste
    `https://yallternativeliving.com/api/stripe-webhook`
-   → choose **fifteen** events, not one:
+   → choose **sixteen** events, not one:
    - `checkout.session.completed` (delivers the gift card, commits stock,
      records the order, and sends notifications once the payment has actually
      gone through)
@@ -184,7 +184,11 @@ per-transaction fee.
    - `customer.subscription.updated` (updates plan status and renewal date)
    - `customer.subscription.deleted` (marks canceled Subscribe-and-Save plans)
    - `invoice.paid` (advances renewal dates and sends stock heads-up alerts)
-   - `invoice.payment_failed` (marks plans `past_due` and alerts you)
+   - `invoice.upcoming` (sends subscribers an advance renewal reminder before
+     billing; set the lead time under **Settings → Billing → Subscriptions and
+     emails**)
+   - `invoice.payment_failed` (marks plans `past_due`, alerts you, and emails
+     the subscriber to update their payment method)
 
    Also enable **Customer Portal** in Stripe Dashboard (**Settings → Billing → Customer portal**) so subscribers can pause, update payment methods, or cancel from `orders.html`.
 
