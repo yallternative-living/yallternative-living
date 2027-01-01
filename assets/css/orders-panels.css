@@ -87,6 +87,7 @@
 .orders-claim-body {
   padding: 18px 22px 22px;
   overflow-y: auto;
+  scroll-padding-block: 8px;
 }
 
 .orders-claim-field {

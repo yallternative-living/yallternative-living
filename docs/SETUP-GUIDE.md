@@ -95,7 +95,10 @@ Records**), confirming zero missing mail or verification records:
 **E. Enable automatic production deploys in GitHub Actions (`main`, `/admin` & search enrichment)**
 
 1. In the **Y'allternative Living** Cloudflare account, create an API token
-   with **Workers Scripts: Edit** permission and copy the Account ID.
+   with **Workers Scripts: Edit**, **D1: Edit**, and **Workers Routes: Edit**
+   permissions (required for D1 schema verification in `deploy.yml` and the
+   `yallternativeliving.com/api/*` route on `yallternative-checkout`) and copy
+   the Account ID.
 2. In GitHub: **Settings → Secrets and variables → Actions** (and/or the
    `main-publish` environment), add:
    - `CLOUDFLARE_API_TOKEN`

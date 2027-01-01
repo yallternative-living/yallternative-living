@@ -299,11 +299,12 @@
 .gift-card-controls .field input {
   min-height: var(--touch-target-min, 44px);
 }
-.gift-card-controls .field input:focus,
-.gift-card-controls .field textarea:focus {
-  outline: none;
+.gift-card-controls .field input:focus-visible,
+.gift-card-controls .field textarea:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--whiskey);
-  box-shadow: 0 0 0 3px oklch(from var(--whiskey) l c h / 0.15);
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .gift-card-actions {

@@ -3853,10 +3853,10 @@ export default {
     // human clicks in any mail client work cleanly).
     if (route === "/unsubscribe" && request.method === "GET") {
       try {
-        return await handleUnsubscribeGet(request, env, origin);
+        return await handleUnsubscribeGet(request, env, origin, ctx);
       } catch (err) {
         console.error("unsubscribe GET failed:", err && err.stack ? err.stack : err);
-        return renderUnsubscribeErrorResponse(request, env, 500);
+        return await renderUnsubscribeErrorResponse(request, env, 500, { ctx });
       }
     }
     // Same shape for the birthday-change link (routes/retention.js): the GET
@@ -3901,13 +3901,13 @@ export default {
     } catch (err) {
       if (err instanceof ClientError) {
         if (route === "/unsubscribe" && wantsUnsubscribeHtml(request)) {
-          return renderUnsubscribeErrorResponse(request, env, err.status || 400);
+          return await renderUnsubscribeErrorResponse(request, env, err.status || 400, { ctx });
         }
         return json(clientErrorBody(err), err.status || 400, origin, env);
       }
       console.error(`Route ${route} failed:`, err && err.stack ? err.stack : err);
       if (route === "/unsubscribe" && wantsUnsubscribeHtml(request)) {
-        return renderUnsubscribeErrorResponse(request, env, 500);
+        return await renderUnsubscribeErrorResponse(request, env, 500, { ctx });
       }
       return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
     }

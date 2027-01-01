@@ -54,9 +54,11 @@ run-name: >-
 #    All of it runs WITHOUT ambient git credentials (`persist-credentials: false`); the
 #    token is only handed to the fetch (unset before any merge) and to the push step,
 #    which also disables git hooks.
-# 7. After pushing to `main`, if `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`
-#    are configured, this job builds `dist/` and deploys `yallternative-site` to
-#    Cloudflare Workers Static Assets once for the entire batch via Wrangler.
+# 7. After pushing to `main`, a downstream `deploy-storefront` job calls the
+#    reusable `.github/workflows/deploy-storefront.yml` workflow under the
+#    shared `deploy-production` lock, verifies `_version.txt` ancestry, builds
+#    `dist/`, deploys `yallternative-site` to Cloudflare Workers Static Assets,
+#    verifies live health, and notifies IndexNow.
 # 8. Merged CMS branches are deleted (only if they still point at the commit that was
 #    checked -- a save made mid-run is kept) and their PRs closed, marking entries
 #    published in Sveltia. A rejected branch is not contained in main, so it and its PR
@@ -1005,45 +1007,6 @@ jobs:
 
           echo "Publication complete. All valid CMS edits landed on main in one push."
 
-      - name: Check Cloudflare Secrets
-        id: check-cf-secrets
-        if: steps.push-main.outputs.pushed == 'true'
-        env:
-          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          RAW_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          token=$(printf '%s' "$RAW_TOKEN" | tr -d '[:space:]')
-          account=$(printf '%s' "$RAW_ACCOUNT" | tr -d '[:space:]')
-          if [ -z "$token" ] || [ -z "$account" ]; then
-            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured; skipping automatic Cloudflare deploy for CMS batch."
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "configured=true" >> "$GITHUB_OUTPUT"
-
-      - name: Build dist/ for Cloudflare Workers
-        if: steps.push-main.outputs.pushed == 'true' && steps.check-cf-secrets.outputs.configured == 'true'
-        run: |
-          set -euo pipefail
-          node scripts/deploy-site.js --build-only
-
-      - name: Deploy Storefront to Cloudflare Workers
-        if: steps.push-main.outputs.pushed == 'true' && steps.check-cf-secrets.outputs.configured == 'true'
-        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          wranglerVersion: "4.177.0"
-          command: deploy
-
-      - name: Notify IndexNow of Updated Sitemap URLs
-        if: steps.browser-gates.outputs.has_changes == 'true'
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          node scripts/submit-indexnow.js
-
       - name: Fail On Rejected CMS Branches
         # Runs after publishing so the good branches went live first and the
         # run is still red for any branch that did not pass the gate.
@@ -1070,6 +1033,19 @@ jobs:
             echo "::error title=CMS branch(es) rejected::One or more CMS drafts could not be published after a post-merge quality gate failed (see the step logs)."
           fi
           exit 1
+
+  deploy-storefront:
+    name: Deploy Storefront to Cloudflare Workers
+    needs: batch-and-publish
+    if: always() && needs.batch-and-publish.outputs.pushed == 'true'
+    uses: ./.github/workflows/deploy-storefront.yml
+    with:
+      target_ref: ${{ needs.batch-and-publish.outputs.published_head || 'main' }}
+      allow_same_sha: false
+      notify_indexnow: true
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   notify-downstream:
     name: Dispatch Downstream Workflows

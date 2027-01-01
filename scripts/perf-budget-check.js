@@ -27,12 +27,12 @@ const ROOT = path.resolve(__dirname, "..");
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 18.5,
-  "assets/js/storefront-utils.js": 3.9,
+  "assets/js/storefront-utils.js": 4.1,
   "assets/js/modules/a11y-focus-live.js": 3.6,
   "assets/js/event-time-utils.js": 2.1,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 37,
-  "assets/js/cart.js": 16.8,
+  "assets/js/cart.js": 16.5,
   "assets/js/telemetry.js": 4.2,
   "assets/js/products-data.js": 20
 };
@@ -70,7 +70,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/ugc.css": 1.3,
   "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
-  "assets/js/cart-checkout.js": 5.0,
+  "assets/js/cart-checkout.js": 4.8,
   "assets/js/checkout-utils.js": 1,
   "assets/js/cart-drawer.js": 17.0,
   "assets/js/modules/a11y-drawer.js": 2.3,

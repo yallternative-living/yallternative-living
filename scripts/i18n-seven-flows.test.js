@@ -410,6 +410,104 @@ function makeFakeElement(id) {
     "apothecary-quiz.js passes selectedLabels into tpl.quizPicked data-i18n-vars"
   );
 
+  // ---------------------------------------------------------------------------
+  // 6. Audited 17-group Spanish phrase coverage & EN round-trip lookup
+  // ---------------------------------------------------------------------------
+  const auditedKeys = [
+    "nav.brandHome",
+    "ugc.viewLavenderShea",
+    "ugc.viewBackroadSoak",
+    "ugc.viewSleepSalve",
+    "ugc.shopLavenderShea",
+    "ugc.shopBackroadSoak",
+    "ugc.shopSleepSalve",
+    "shop.backroadSoakBlurb",
+    "shop.altPointsRewardsLabel",
+    "shop.altPointsRewardsBody",
+    "gift.cardMode",
+    "events.countdownDay",
+    "events.countdownDays",
+    "events.countdownHour",
+    "events.countdownHours",
+    "events.countdownMin",
+    "events.countdownMins",
+    "events.untilPopUp",
+    "events.untilWorkshop",
+    "events.slide1of3",
+    "events.slide2of3",
+    "events.slide3of3",
+    "events.catOdditiesMarket",
+    "events.descIndoorFreeParking",
+    "events.descIndoorHoursTba",
+    "reviews.sortHelpful",
+    "reviews.helpfulPrefix",
+    "reviews.searchProductLabel",
+    "reviews.searchProductPlaceholder",
+    "reviews.withPhotosZeroAria",
+    "pdp.showPhoto1of3",
+    "pdp.showPhoto2of3",
+    "pdp.showPhoto3of3",
+    "gift.enterCodeViewBalance",
+    "gift.selectAmountOptional",
+    "gift.preset10",
+    "gift.preset25",
+    "gift.preset50",
+    "gift.preset100",
+    "gift.preset200",
+    "gift.preset500",
+    "thankYou.referralProgramAria",
+    "thankYou.referralLinkAria",
+    "cart.editBox"
+  ];
+
+  const protectedTermPins = [
+    ["nav.brandHome", "Y'allternative Living"],
+    ["ugc.viewLavenderShea", "Lavender Shea Body Butter"],
+    ["ugc.viewBackroadSoak", "Backroad Recovery Epsom Salt Soak"],
+    ["ugc.viewSleepSalve", "Hush Y'all Magnesium Arnica Sleep Salve"],
+    ["ugc.shopLavenderShea", "Lavender Shea Body Butter"],
+    ["ugc.shopBackroadSoak", "Backroad Recovery Epsom Salt Soak"],
+    ["ugc.shopSleepSalve", "Hush Y'all Magnesium Arnica Sleep Salve"],
+    ["shop.altPointsRewardsLabel", "Alt-Points"],
+    ["shop.altPointsRewardsBody", "Alt-Point"],
+    ["shop.altPointsRewardsBody", "Alt-Points"]
+  ];
+
+  translator._resetInternalState();
+  await translator.setLanguage("es");
+  auditedKeys.forEach((key) => {
+    const enVal = enPhrases[key];
+    const esVal = esPhrases[key];
+    assert(typeof enVal === "string" && enVal.length > 0, "audited key defined in en.json: " + key);
+    assert(
+      typeof esVal === "string" && esVal.length > 0 && esVal !== enVal,
+      "audited key translated in es.json: " + key
+    );
+    eq(
+      translator.lookupPhrase(enVal, "es"),
+      esVal,
+      "translator.lookupPhrase translates " + key + " to Spanish"
+    );
+  });
+
+  protectedTermPins.forEach(([key, term]) => {
+    assert(
+      esPhrases[key].includes(term),
+      "es.json preserves protected term " + JSON.stringify(term) + " in " + key,
+      esPhrases[key]
+    );
+  });
+
+  await translator.setLanguage("en");
+  auditedKeys.forEach((key) => {
+    const enVal = enPhrases[key];
+    eq(
+      translator.lookupPhrase(enVal, "en"),
+      enVal,
+      "translator.lookupPhrase restores English for " + key
+    );
+  });
+
   console.log(`\nResults: ${passed} passed, ${failed} failed.`);
   if (failed > 0) process.exit(1);
 })();

@@ -33,6 +33,7 @@
   ];
 
   var DEFAULT_TIMEOUT_MS = 15000,
+    DEFAULT_FREE_SHIP = 40,
     MAX_GIFT_CARDS = 5,
     MAX_QTY = 99,
     GIFT_CARD_ID = "yallternative-gift-card",
@@ -50,6 +51,7 @@
   var api = {
     DEFAULT_VOLUME_PRICING,
     DEFAULT_TIMEOUT_MS,
+    DEFAULT_FREE_SHIP,
     MAX_GIFT_CARDS,
     MAX_QTY,
     GIFT_CARD_ID,
@@ -361,15 +363,14 @@
 
     observeNear(el, fn, margin) {
       if (!el) return null;
-      if (typeof IntersectionObserver !== "function") {
-        if (typeof document !== "undefined" && document.readyState === "loading") {
-          document.addEventListener("DOMContentLoaded", fn, { once: true });
-        } else {
-          fn();
-        }
+      var doc = G.document,
+        IO = G.IntersectionObserver;
+      if (!isFn(IO)) {
+        if (doc?.readyState === "loading") once(doc, "DOMContentLoaded", fn);
+        else fn();
         return null;
       }
-      var io = new IntersectionObserver(
+      var io = new IO(
         (es) => {
           if (es.some((e) => e.isIntersecting)) {
             io.disconnect();
@@ -399,32 +400,83 @@
         return null;
       return {
         enabled: true,
-        label: str(gw.label || "").trim() || "Add gift wrapping",
-        description: str(gw.description || "").trim(),
+        label: str(gw.label).trim() || "Add gift wrapping",
+        description: str(gw.description).trim(),
         price: c / 100,
         priceCents: c
       };
     },
 
     isValidGiftEmail(raw) {
-      var v = String(raw || "").trim();
+      var v = str(raw).trim();
       return !v || (v.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(v));
     },
+
+    postJson(url, body, timeoutMs) {
+      return (resolveGlobal("YL_FETCH_JSON") || api.YL_FETCH_JSON).fetchWithTimeoutJson(
+        url,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify(body)
+        },
+        timeoutMs
+      );
+    },
+
+    serverErrorCopy: (code, params, fb) =>
+      code && /^[a-z0-9_]+$/.test(code)
+        ? api.tr((params ? "tpl.err_" : "cart.err_") + code, params || null, fb)
+        : fb,
+
+    getStripePublishableKey(content = resolveGlobal("YL_CONTENT")) {
+      var k = strTrim(content?.site?.stripePublishableKey);
+      return k.startsWith("pk_") && k.length >= 10 ? k : "";
+    },
+
+    freeShipThreshold(shop = resolveGlobal("YL_PRODUCTS")?.shop) {
+      var r = shop?.freeShippingThreshold;
+      if (r == null || r === "") return DEFAULT_FREE_SHIP;
+      var n = +r;
+      return isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_SHIP;
+    },
+
+    loadCheckoutUtils: () =>
+      api.loadModule("checkout-utils", "YL_CHECKOUT_UTILS").catch((e) => {
+        throw e instanceof Error && e.message !== "Unavailable"
+          ? e
+          : err("Checkout utilities unavailable");
+      }),
 
     hydrateDialog(dialog) {
       if (!dialog || dialog._ylHydrated) return false;
       var tpl = dialog.querySelector?.("template");
-      if (!tpl || !tpl.content) {
-        dialog._ylHydrated = true;
-        return false;
-      }
+      dialog._ylHydrated = true;
+      if (!tpl?.content) return false;
       dialog.appendChild(tpl.content.cloneNode(true));
       tpl.remove();
-      dialog._ylHydrated = true;
       var tx = resolveGlobal("YL_TRANSLATOR"),
         lang = tx?.getCurrentLanguage?.();
       if (lang && lang !== "en") tx.translateTree?.(dialog, lang);
       return true;
+    },
+
+    showLazyLoadAlert(msg) {
+      var doc = G.document;
+      if (!doc?.body) return null;
+      var id = "yl-lazy-load-alert",
+        el =
+          doc.getElementById?.(id) ||
+          doc.body.appendChild(assign(doc.createElement("div"), { id }));
+      el.setAttribute("role", "alert");
+      el.textContent = msg;
+      el.hidden = false;
+      G.clearTimeout?.(el._ylHideT);
+      el._ylHideT = G.setTimeout?.(() => {
+        el.hidden = true;
+      }, 5000);
+      el._ylHideT?.unref?.();
+      return el;
     }
   };
 

@@ -20,6 +20,8 @@
  * Usage:
  *   node scripts/deploy-site.js [options]
  *     --build-only       Build and verify dist/ without deploying
+ *     --check-version    Compare HEAD against live _version.txt ancestry (skips downgrades)
+ *     --allow-same-sha   With --check-version, permit redeploying when live _version.txt equals HEAD
  *     --verify-only      Verify live production matches HEAD, sw.js CACHE_NAME, minified CSS & /api/health
  *     --migrate-d1-only  Run the D1 schema_version probe/fresh-bootstrap check without deploying
  *     --dry-run          Build dist/ and run `wrangler deploy --dry-run`
@@ -61,6 +63,8 @@ const BUILD_STEPS = [
  * @param {!Array<string>} argv
  * @returns {{
  *   buildOnly: boolean,
+ *   checkVersion: boolean,
+ *   allowSameSha: boolean,
  *   verifyOnly: boolean,
  *   migrateD1Only: boolean,
  *   dryRun: boolean,
@@ -77,6 +81,8 @@ const BUILD_STEPS = [
 function parseArgs(argv) {
   const opts = {
     buildOnly: false,
+    checkVersion: false,
+    allowSameSha: false,
     verifyOnly: false,
     migrateD1Only: false,
     dryRun: false,
@@ -92,6 +98,8 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--build-only") opts.buildOnly = true;
+    else if (arg === "--check-version") opts.checkVersion = true;
+    else if (arg === "--allow-same-sha") opts.allowSameSha = true;
     else if (arg === "--verify-only") opts.verifyOnly = true;
     else if (arg === "--migrate-d1-only") opts.migrateD1Only = true;
     else if (arg === "--dry-run") opts.dryRun = true;
@@ -313,6 +321,115 @@ async function fetchText(url, fetchImpl) {
   });
   const text = await res.text();
   return { ok: res.ok, status: res.status, text };
+}
+
+/**
+ * Compares local `HEAD` against live `https://yallternativeliving.com/_version.txt`
+ * using `git merge-base --is-ancestor` so out-of-order runs never downgrade
+ * production.
+ *
+ * - Unreachable / invalid `_version.txt`: logs a warning and proceeds so an
+ *   outage never blocks recovery.
+ * - `liveSha === headSha`: skips unless `allowSameSha` is true (e.g. event
+ *   rollover rebuilds).
+ * - `headSha` strictly behind `liveSha` (`merge-base --is-ancestor HEAD LIVE`):
+ *   always skips, even when `allowSameSha` is true.
+ * - `headSha` ahead of `liveSha` (or `liveSha` not in local git history):
+ *   proceeds with deploy.
+ *
+ * @param {object} [options]
+ * @param {string} [options.root]
+ * @param {string} [options.sha]
+ * @param {boolean} [options.allowSameSha]
+ * @param {string} [options.origin]
+ * @param {string} [options.githubRepository]
+ * @param {typeof fetch} [options.fetchImpl]
+ * @param {function} [options.runStep]
+ * @param {function(string): void} [options.log]
+ * @param {function(string): void} [options.warn]
+ * @returns {Promise<{
+ *   shouldDeploy: boolean,
+ *   status: ("ahead"|"equal"|"behind"|"unreachable"|"unknown-live"),
+ *   headSha: string,
+ *   liveSha: (string|null)
+ * }>}
+ */
+async function checkLiveVersion(options) {
+  const opts = options || {};
+  const root = path.resolve(opts.root || DEFAULT_ROOT);
+  const runStep = opts.runStep || defaultRunStep;
+  const fetchImpl = opts.fetchImpl || fetch;
+  const origin = (opts.origin || SITE_ORIGIN).replace(/\/+$/, "");
+  const allowSameSha = Boolean(opts.allowSameSha);
+  const githubRepository =
+    opts.githubRepository !== undefined
+      ? opts.githubRepository
+      : process.env.GITHUB_REPOSITORY || "";
+  const log = opts.log || console.log;
+  const warn = opts.warn || console.warn;
+
+  const headSha = (opts.sha || readGitSha(root, runStep)).trim().toLowerCase();
+  const url = `${origin}/${VERSION_FILE_NAME}?ci=${encodeURIComponent(headSha)}`;
+
+  let liveSha;
+  try {
+    const res = await fetchText(url, fetchImpl);
+    if (!res.ok) {
+      warn(
+        `Warning: live ${VERSION_FILE_NAME} returned HTTP ${res.status}; proceeding with deploy.`
+      );
+      return { shouldDeploy: true, status: "unreachable", headSha, liveSha: null };
+    }
+    liveSha = res.text.trim().toLowerCase();
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    warn(`Warning: could not fetch live ${VERSION_FILE_NAME} (${msg}); proceeding with deploy.`);
+    return { shouldDeploy: true, status: "unreachable", headSha, liveSha: null };
+  }
+
+  if (!/^[0-9a-f]{40}$/.test(liveSha)) {
+    warn(
+      `Warning: live ${VERSION_FILE_NAME} did not contain a 40-char commit SHA (got "${liveSha.slice(0, 60)}"); proceeding with deploy.`
+    );
+    return { shouldDeploy: true, status: "unreachable", headSha, liveSha: null };
+  }
+
+  log(`HEAD_SHA=${headSha}`);
+  log(`LIVE_SHA=${liveSha}`);
+
+  if (liveSha === headSha) {
+    if (allowSameSha) {
+      log(
+        `Production is already at HEAD (${liveSha}), and --allow-same-sha is set; proceeding with deploy.`
+      );
+      return { shouldDeploy: true, status: "equal", headSha, liveSha };
+    }
+    log(`Production is already at HEAD (${liveSha}); skipping deploy.`);
+    return { shouldDeploy: false, status: "equal", headSha, liveSha };
+  }
+
+  let liveCommitKnown = runStep("git", ["cat-file", "-e", `${liveSha}^{commit}`], root, true).ok;
+  if (!liveCommitKnown) {
+    const remote = githubRepository ? `https://github.com/${githubRepository}.git` : "origin";
+    runStep("git", ["fetch", "--no-tags", remote, "main"], root, true);
+    liveCommitKnown = runStep("git", ["cat-file", "-e", `${liveSha}^{commit}`], root, true).ok;
+  }
+
+  if (!liveCommitKnown) {
+    warn(
+      `Warning: live commit ${liveSha} is not present in local git history; proceeding with deploy.`
+    );
+    return { shouldDeploy: true, status: "unknown-live", headSha, liveSha };
+  }
+
+  const ancestorRes = runStep("git", ["merge-base", "--is-ancestor", headSha, liveSha], root, true);
+  if (ancestorRes.ok) {
+    log(`Production (${liveSha}) is already ahead of HEAD (${headSha}); skipping deploy.`);
+    return { shouldDeploy: false, status: "behind", headSha, liveSha };
+  }
+
+  log(`HEAD (${headSha}) is ahead of live (${liveSha}); proceeding with deploy.`);
+  return { shouldDeploy: true, status: "ahead", headSha, liveSha };
 }
 
 /**
@@ -570,6 +687,24 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const root = DEFAULT_ROOT;
 
+  if (opts.checkVersion) {
+    const result = await checkLiveVersion({
+      root,
+      allowSameSha: opts.allowSameSha,
+      runStep: defaultRunStep
+    });
+    if (process.env.GITHUB_OUTPUT) {
+      const lines = [
+        `should_deploy=${result.shouldDeploy ? "true" : "false"}`,
+        `status=${result.status}`,
+        `head_sha=${result.headSha}`,
+        `live_sha=${result.liveSha || ""}`
+      ];
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, lines.join("\n") + "\n", "utf8");
+    }
+    return;
+  }
+
   if (opts.verifyOnly) {
     const sha = readGitSha(root, defaultRunStep);
     const cacheName = readLocalCacheName(root);
@@ -645,6 +780,7 @@ module.exports = {
   checkCleanTree,
   loadProjectEnv,
   verifyCloudflareAccount,
+  checkLiveVersion,
   buildDist,
   runD1SchemaMigration,
   runDeployTargets,
