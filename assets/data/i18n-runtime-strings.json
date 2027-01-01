@@ -1448,7 +1448,7 @@
     {
       "key": "tpl.savePct",
       "text": "Save {pct}%",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.savePct"
       ]
@@ -3417,7 +3417,7 @@
     {
       "key": "pdp.allergyNote",
       "text": "Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "Have a sensitivity or allergy? Double-check this list before use, and message us with any questions."
       ]
@@ -3986,7 +3986,7 @@
     {
       "key": "shop.addShort",
       "text": "+ Add",
-      "source": "assets/js/main.js",
+      "source": "assets/js/global-search.js",
       "verify": [
         "+ Add"
       ]
@@ -4020,7 +4020,7 @@
     {
       "key": "shop.eoFree",
       "text": "EO-Free",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "EO-Free"
       ]
@@ -4045,7 +4045,7 @@
     {
       "key": "shop.noItemsBody",
       "text": "We couldn't find any salves, soaks, or goods matching your search or active filter.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "matching your search or active filter."
       ],
@@ -4054,7 +4054,7 @@
     {
       "key": "shop.noItemsTitle",
       "text": "No Apothecary Items Found",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "No Apothecary Items Found"
       ],
@@ -4063,7 +4063,7 @@
     {
       "key": "shop.resetFilters",
       "text": "Reset Filters & Search",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "Reset Filters & Search"
       ],
@@ -4072,7 +4072,7 @@
     {
       "key": "shop.sensitiveSafe",
       "text": "Sensitive Safe",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "Sensitive Safe"
       ]
@@ -4858,7 +4858,7 @@
     {
       "key": "tpl.cardRatingSrOne",
       "text": "Rated {value} out of 5 stars, {count} review",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.cardRatingSr"
       ],
@@ -4867,7 +4867,7 @@
     {
       "key": "tpl.cardRatingSrOther",
       "text": "Rated {value} out of 5 stars, {count} reviews",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.cardRatingSr"
       ],
@@ -4876,7 +4876,7 @@
     {
       "key": "tpl.cardRatingVisibleOne",
       "text": "{value} · {count} review",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.cardRatingVisible"
       ],
@@ -4885,7 +4885,7 @@
     {
       "key": "tpl.cardRatingVisibleOther",
       "text": "{value} · {count} reviews",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.cardRatingVisible"
       ],
@@ -5255,7 +5255,7 @@
     {
       "key": "tpl.earnPoints",
       "text": "{emoji} Earn {points} {unit}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.earnPoints"
       ]
@@ -6303,7 +6303,7 @@
     {
       "key": "tpl.viewPhotoOf",
       "text": "View photo {n} of {total} for {product}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.viewPhotoOf"
       ],
@@ -6312,7 +6312,7 @@
     {
       "key": "tpl.volumeNote",
       "text": "{base} each · {min}+ for {price} each (Mix & Match)",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-grid.js",
       "verify": [
         "tpl.volumeNote"
       ],

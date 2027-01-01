@@ -3699,6 +3699,7 @@ test("Project quiz and ritual parity passes on clean fixture and rejects stale c
       "PROJECT.md",
       "scripts/build-site-data.js",
       "assets/js/main.js",
+      "assets/js/shop-quiz-bootstrap.js",
       "assets/css/quiz.css",
       "assets/css/styles.css",
       "shop.html"
@@ -3860,11 +3861,11 @@ test("Project quiz and ritual parity passes on clean fixture and rejects stale c
       expectedToken: ".quiz-leaked"
     },
     {
-      name: "assets/css/quiz.css lazy loader removed from assets/js/main.js",
-      file: "assets/js/main.js",
+      name: "assets/css/quiz.css lazy loader removed from assets/js/shop-quiz-bootstrap.js",
+      file: "assets/js/shop-quiz-bootstrap.js",
       mutate: (s) =>
         s.replace(/["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/g, '"/assets/css/other.css"'),
-      expectedSource: "assets/js/main.js",
+      expectedSource: "assets/js/shop-quiz-bootstrap.js",
       expectedToken: "assets/css/quiz.css"
     },
     {
@@ -5753,6 +5754,7 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
     "package.json",
     "index.html",
     "assets/js/main.js",
+    "assets/js/product-card-grid.js",
     "workers/state/orders.js",
     "assets/js/orders.js",
     "_redirects"

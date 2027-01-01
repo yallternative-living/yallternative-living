@@ -30,7 +30,7 @@ const BUDGETS_GZ_KB = {
   "assets/js/storefront-utils.js": 4.1,
   "assets/js/modules/a11y-focus-live.js": 3.6,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 37,
+  "assets/js/main.js": 23,
   "assets/js/cart.js": 16.5,
   "assets/js/telemetry.js": 4.2,
   "assets/js/products-data.js": 20,
@@ -99,6 +99,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.9,
+  "assets/js/shop-quiz-bootstrap.js": 1.6,
   "assets/js/apothecary-quiz.js": 5.8,
   "assets/js/quiz-email.js": 2.0,
   "assets/js/quiz-helpers.js": 3.6,
@@ -124,6 +125,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.6,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.7,
+  "assets/js/product-card-grid.js": 8.5,
   "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.7,
   "assets/js/events-engine.js": 11.2,
@@ -134,6 +136,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/pdp-qa.js": 2.6,
   "assets/js/pdp-subscribe.js": 2.2,
   "assets/js/global-search.js": 11.5,
+  "assets/js/global-search-bootstrap.js": 2.3,
   "assets/js/medical-query-router.js": 2.0,
   "assets/js/restock-modal.js": 2.3,
   "assets/js/wishlist-drawer.js": 6.4,
@@ -145,6 +148,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/mobile-nav.js": 3.0,
   "assets/js/newsletter-signup.js": 1.5,
   "assets/js/welcome-modal.js": 2.5,
+  "assets/js/welcome-pill.js": 1.5,
   "assets/js/turnstile-loader.js": 2.2
 };
 

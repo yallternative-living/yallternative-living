@@ -5268,16 +5268,20 @@ async function runFullQa() {
     }
 
     var mainJsForLazyLoad = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+    var searchBootstrapForLazyLoad = fs.readFileSync(
+      path.join(ROOT, "assets/js/global-search-bootstrap.js"),
+      "utf8"
+    );
     if (
-      mainJsForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
-      mainJsForLazyLoad.indexOf("/assets/js/search-data.js?v=2.0") !== -1
+      searchBootstrapForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
+      searchBootstrapForLazyLoad.indexOf("/assets/js/search-data.js?v=2.0") !== -1
     ) {
       ok(
-        "assets/js/main.js lazy-loads /assets/js/search-data.js?v=2.0 via ensureSearchIndexLoaded()"
+        "assets/js/global-search-bootstrap.js lazy-loads /assets/js/search-data.js?v=2.0 via ensureSearchIndexLoaded()"
       );
     } else {
       fail(
-        "assets/js/main.js search lazy-loader",
+        "assets/js/global-search-bootstrap.js search lazy-loader",
         "missing ensureSearchIndexLoaded() for /assets/js/search-data.js?v=2.0"
       );
     }

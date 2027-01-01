@@ -1093,6 +1093,7 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/buy-now.js",
     "assets/js/events-engine.js",
     "assets/js/shop-filters.js",
+    "assets/js/product-card-grid.js",
     "assets/js/pdp-engine.js",
     "assets/js/shop-tools.js",
     "assets/js/apothecary-quiz.js",
@@ -6654,6 +6655,7 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
   const docPath = "PROJECT.md";
   const buildPath = "scripts/build-site-data.js";
   const mainPath = "assets/js/main.js";
+  const quizBootstrapPath = "assets/js/shop-quiz-bootstrap.js";
   const quizCssPath = "assets/css/quiz.css";
   const stylesCssPath = "assets/css/styles.css";
   const shopHtmlPath = "shop.html";
@@ -6661,6 +6663,7 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
   const doc = readRel(root, docPath, { fail });
   const buildSrc = readRel(root, buildPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
+  const quizBootstrapSrc = readRel(root, quizBootstrapPath, { fail });
   const quizCssSrc = readRel(root, quizCssPath, { fail });
   const stylesCssSrc = readRel(root, stylesCssPath, { fail });
   const shopHtmlSrc = readRel(root, shopHtmlPath, { fail });
@@ -6668,6 +6671,7 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
     doc === null ||
     buildSrc === null ||
     mainSrc === null ||
+    quizBootstrapSrc === null ||
     quizCssSrc === null ||
     stylesCssSrc === null ||
     shopHtmlSrc === null
@@ -6753,18 +6757,19 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
     return;
   }
 
-  // 5) Non-vacuous shop.html / main.js asset loading check
+  // 5) Non-vacuous shop.html / shop-quiz-bootstrap.js asset loading check
+  const quizBootstrapCodeOnly = stripJsComments(quizBootstrapSrc);
   if (/<link\b[^>]*href=["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
     fail(
       `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
-      `unexpected eager assets/css/quiz.css stylesheet link in ${shopHtmlPath} (expected lazy load via ${mainPath})`
+      `unexpected eager assets/css/quiz.css stylesheet link in ${shopHtmlPath} (expected lazy load via ${quizBootstrapPath})`
     );
     return;
   }
-  if (!/["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/.test(mainCodeOnly)) {
+  if (!/["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/.test(quizBootstrapCodeOnly)) {
     fail(
-      `Project quiz and ritual parity (${mainPath} -> ${docPath})`,
-      `could not locate lazy assets/css/quiz.css stylesheet loader in ${mainPath}`
+      `Project quiz and ritual parity (${quizBootstrapPath} -> ${docPath})`,
+      `could not locate lazy assets/css/quiz.css stylesheet loader in ${quizBootstrapPath}`
     );
     return;
   }
@@ -9833,6 +9838,7 @@ function checkGuidesContractParity(root, { ok, fail }) {
   const pkgPath = "package.json";
   const indexHtmlPath = "index.html";
   const mainJsPath = "assets/js/main.js";
+  const productCardGridJsPath = "assets/js/product-card-grid.js";
   const ordersStatePath = "workers/state/orders.js";
   const ordersJsPath = "assets/js/orders.js";
   const redirectsPath = "_redirects";
@@ -9847,6 +9853,7 @@ function checkGuidesContractParity(root, { ok, fail }) {
   const pkgRaw = readRel(root, pkgPath, { fail });
   const indexHtmlSrc = readRel(root, indexHtmlPath, { fail });
   const mainJsSrc = readRel(root, mainJsPath, { fail });
+  const productCardGridJsSrc = readRel(root, productCardGridJsPath, { fail });
   const ordersStateSrc = readRel(root, ordersStatePath, { fail });
   const ordersJsSrc = readRel(root, ordersJsPath, { fail });
   const redirectsSrc = readRel(root, redirectsPath, { fail });
@@ -9862,6 +9869,7 @@ function checkGuidesContractParity(root, { ok, fail }) {
     pkgRaw === null ||
     indexHtmlSrc === null ||
     mainJsSrc === null ||
+    productCardGridJsSrc === null ||
     ordersStateSrc === null ||
     ordersJsSrc === null ||
     redirectsSrc === null
@@ -9980,8 +9988,9 @@ function checkGuidesContractParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
-  // 6) Non-vacuous extraction: addToCartHTML and cardHTML in assets/js/main.js render no Etsy listing link
+  // 6) Non-vacuous extraction: addToCartHTML in assets/js/main.js and cardHTML in assets/js/product-card-grid.js render no Etsy listing link
   const mainJsCode = stripJsComments(mainJsSrc);
+  const productCardGridJsCode = stripJsComments(productCardGridJsSrc);
   const addToCartMatch = /\bfunction\s+addToCartHTML\s*\([^)]*\)\s*\{/.exec(mainJsCode);
   const addToCartBody = addToCartMatch
     ? extractBalancedBlock(
@@ -9991,14 +10000,19 @@ function checkGuidesContractParity(root, { ok, fail }) {
         "}"
       )
     : null;
-  const cardHtmlMatch = /\bfunction\s+cardHTML\s*\([^)]*\)\s*\{/.exec(mainJsCode);
+  const cardHtmlMatch = /\bfunction\s+cardHTML\s*\([^)]*\)\s*\{/.exec(productCardGridJsCode);
   const cardHtmlBody = cardHtmlMatch
-    ? extractBalancedBlock(mainJsCode, cardHtmlMatch.index + cardHtmlMatch[0].length - 1, "{", "}")
+    ? extractBalancedBlock(
+        productCardGridJsCode,
+        cardHtmlMatch.index + cardHtmlMatch[0].length - 1,
+        "{",
+        "}"
+      )
     : null;
   if (!addToCartBody || !cardHtmlBody) {
     fail(
-      `Guides contract parity (${mainJsPath} -> ${devDocPath})`,
-      `could not extract addToCartHTML() and cardHTML() from ${mainJsPath}`
+      `Guides contract parity (${mainJsPath}, ${productCardGridJsPath} -> ${devDocPath})`,
+      `could not extract addToCartHTML() from ${mainJsPath} and cardHTML() from ${productCardGridJsPath}`
     );
     extractionFailed = true;
   }
