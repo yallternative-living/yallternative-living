@@ -153,13 +153,19 @@
    * @param {?string} status Raw order status string from backend metadata.
    * @return {string} Localized status label.
    */
+  function add(p) {
+    for (var i = 1; i < arguments.length; i++) p.appendChild(arguments[i]);
+    return p;
+  }
+  function norm(v, fb) {
+    return String(v || fb || "")
+      .trim()
+      .toLowerCase();
+  }
+
   function statusWords(status, delivery) {
-    var s = String(status || "")
-      .trim()
-      .toLowerCase();
-    var d = String(delivery || "")
-      .trim()
-      .toLowerCase();
+    var s = norm(status);
+    var d = norm(delivery);
     if (s === "shipped" || s === "fulfilled") {
       if (d === "pickup") return tr("orders.pickedUp", "Picked up");
       if (d === "workshop") return tr("orders.attended", "Attended");
@@ -660,26 +666,25 @@
     var head = card.querySelector(".orders-card-head, .order-status-result-head");
     if (head && !head.querySelector(".orders-gift-badge")) {
       var badge = el("span", "orders-gift-badge");
-      badge.appendChild(el("span", "gift-status-dot", ""));
-      badge.appendChild(txt("Gift Order"));
+      add(badge, el("span", "gift-status-dot", ""), txt("Gift Order"));
       head.appendChild(badge);
     }
 
     var ref = shortOrderRef(order.sessionId);
-    var printGiftBtn = mkBtn("btn btn-outline btn-sm orders-print-gift-btn", "Print Gift Receipt");
-    label(printGiftBtn, ref ? "Print Gift Receipt for order " + ref : "Print Gift Receipt");
-    printGiftBtn.addEventListener("click", () => {
+    var printGiftLabel = "Print Gift Receipt";
+    var printGiftBtn = mkBtn("btn btn-outline btn-sm orders-print-gift-btn", printGiftLabel, () => {
       printOrderCard(card, { hidePrices: true });
     });
+    label(printGiftBtn, ref ? printGiftLabel + " for order " + ref : printGiftLabel);
     actions.appendChild(printGiftBtn);
 
     var giftUrl = safeLinkUrl(order.giftReceiptUrl);
     if (giftUrl) {
-      var copyBtn = mkBtn("btn btn-outline btn-sm orders-copy-gift-btn", "Copy Gift Receipt Link");
-      label(copyBtn, ref ? "Copy Gift Receipt Link for order " + ref : "Copy Gift Receipt Link");
-      copyBtn.addEventListener("click", () => {
+      var copyGiftLabel = "Copy Gift Receipt Link";
+      var copyBtn = mkBtn("btn btn-outline btn-sm orders-copy-gift-btn", copyGiftLabel, () => {
         copyGiftReceiptLink(giftUrl, copyBtn);
       });
+      label(copyBtn, ref ? copyGiftLabel + " for order " + ref : copyGiftLabel);
       actions.appendChild(copyBtn);
     }
   }
@@ -837,30 +842,31 @@
     var head = el("div", "orders-card-head");
     var when = placedOn(order.placedAt);
     var ref = shortOrderRef(order.sessionId);
-    head.appendChild(
+    add(
+      head,
       el(
         "h3",
         "orders-card-title",
         when ? tr("orders.placedOn", { date: when }, "Placed " + when) : "Order"
-      )
+      ),
+      el("span", "orders-status", statusWords(order.status, order.delivery))
     );
-    head.appendChild(el("span", "orders-status", statusWords(order.status, order.delivery)));
     card.appendChild(head);
     /* The number the confirmation email calls this order, so a shopper with
        three cards and one email can tell which is which. */
     if (ref) {
       card.appendChild(
-        el("p", "orders-card-ref", tr("orders.orderNumber", { ref: ref }, "Order #" + ref))
+        el("p", "orders-card-ref", tr("orders.orderNumber", { ref }, "Order #" + ref))
       );
     }
 
     var fulfillmentMod = win()?.YL_ORDER_FULFILLMENT || cjsReq("./order-fulfillment.js");
     var renderedCarrierCard = false;
-    if (fulfillmentMod && isFn(fulfillmentMod.renderFulfillment)) {
+    if (isFn(fulfillmentMod?.renderFulfillment)) {
       card.appendChild(
         fulfillmentMod.renderFulfillment(document, order, {
-          safeLinkUrl: safeLinkUrl,
-          tr: tr,
+          safeLinkUrl,
+          tr,
           isSpanish: inSpanish()
         })
       );
@@ -880,16 +886,17 @@
         var line = items[i] || {};
         var qty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
         var li = el("li", "orders-item");
-        li.appendChild(
-          el("span", "orders-item-name", String(line.name == null ? "Item" : line.name))
-        );
         var unit = money(line.unitCents, order.currency);
         var qtySpan = el("span", "orders-item-qty");
         qtySpan.appendChild(el("span", "orders-item-qty-count", "× " + qty));
         if (unit) {
           qtySpan.appendChild(el("span", "orders-item-unit-price", " · " + unit + " each"));
         }
-        li.appendChild(qtySpan);
+        add(
+          li,
+          el("span", "orders-item-name", String(line.name == null ? "Item" : line.name)),
+          qtySpan
+        );
         list.appendChild(li);
       }
       card.appendChild(list);
@@ -905,17 +912,15 @@
 
     var totalsCtl = isFn(win()?.YL_ORDER_TOTALS?.mountOrderTotals)
       ? win().YL_ORDER_TOTALS.mountOrderTotals(document, card, order, {
-          tr: tr,
-          request: request,
+          tr,
+          request,
           getSessionToken: readSavedSessionToken
         })
       : null;
     if (!totalsCtl) {
       var total = money(order.amountTotalCents, order.currency);
       if (total)
-        card.appendChild(
-          el("p", "orders-total", tr("orders.total", { total: total }, "Total: " + total))
-        );
+        card.appendChild(el("p", "orders-total", tr("orders.total", { total }, "Total: " + total)));
     }
 
     if (isArr(order.giftCardDeliveries) && order.giftCardDeliveries.length > 0) {
@@ -1129,8 +1134,9 @@
    * @return {!HTMLElement} The rendered loyalty balance container DOM node.
    */
   function renderLoyalty(loyalty) {
-    var box = el("section", "orders-loyalty");
-    box.setAttribute("aria-labelledby", "orders-loyalty-heading");
+    var lc = "orders-loyalty";
+    var box = el("section", lc);
+    box.setAttribute("aria-labelledby", lc + "-heading");
     var points = Math.max(0, Number(loyalty.balance) || 0);
     var threshold = Number(loyalty.threshold) || 100;
     var rewardCents = Number(loyalty.rewardCents) || 500;
@@ -1142,66 +1148,57 @@
     var rewards = isArr(loyalty.rewards) ? loyalty.rewards : [];
     var entries = isArr(loyalty.entries) ? loyalty.entries : [];
 
-    var balText = tr("orders.points", { name: name, points: points }, name + " balance: " + points);
-    var balP = el("p", "orders-loyalty-balance", balText);
-    balP.id = "orders-loyalty-heading";
+    var balP = el(
+      "p",
+      lc + "-balance",
+      tr("orders.points", { name, points }, name + " balance: " + points)
+    );
+    balP.id = lc + "-heading";
     box.appendChild(balP);
 
-    var head = el("div", "orders-loyalty-head");
-    var summary = el("div", "orders-loyalty-summary");
+    var head = el("div", lc + "-head");
+    var summary = el("div", lc + "-summary");
 
+    var subText = "";
     if (canRedeem) {
       var remaining = Math.max(0, points - threshold);
-      summary.appendChild(
-        el(
-          "p",
-          "muted orders-loyalty-sub",
-          remaining > 0
-            ? tr(
-                "orders.pointsRemainAfterRedeem",
-                { remaining: remaining, reward: reward },
-                remaining + " points remain after redeeming one " + reward + " reward."
-              )
-            : tr(
-                "orders.pointsReadyToRedeem",
-                { reward: reward },
-                "Ready to redeem for one " + reward + " reward."
-              )
-        )
-      );
+      subText =
+        remaining > 0
+          ? tr(
+              "orders.pointsRemainAfterRedeem",
+              { remaining, reward },
+              remaining + " points remain after redeeming one " + reward + " reward."
+            )
+          : tr(
+              "orders.pointsReadyToRedeem",
+              { reward },
+              "Ready to redeem for one " + reward + " reward."
+            );
     } else if (isFinite(toGo) && toGo > 0 && reward) {
-      summary.appendChild(
-        el(
-          "p",
-          "muted orders-loyalty-sub",
-          tr(
-            "orders.pointsToGo",
-            { points: toGo, reward: reward },
-            toGo + " more points until your next " + reward + " reward."
-          )
-        )
+      subText = tr(
+        "orders.pointsToGo",
+        { points: toGo, reward },
+        toGo + " more points until your next " + reward + " reward."
       );
     } else if (reward) {
-      summary.appendChild(
-        el(
-          "p",
-          "muted orders-loyalty-sub",
-          tr("orders.pointsReady", "Your next reward code is on its way, or already in your inbox.")
-        )
+      subText = tr(
+        "orders.pointsReady",
+        "Your next reward code is on its way, or already in your inbox."
       );
     }
+    if (subText) summary.appendChild(el("p", "muted " + lc + "-sub", subText));
     head.appendChild(summary);
 
-    var statusEl = el("p", "orders-loyalty-status");
+    var statusEl = el("p", lc + "-status");
     statusEl.setAttribute("role", "status");
     statusEl.setAttribute("aria-live", "polite");
 
     if (canRedeem) {
       var redeemBtn = mkBtn(
-        "btn btn-primary orders-loyalty-redeem-btn",
+        "btn btn-primary " + lc + "-redeem-btn",
         tr(
           "orders.redeemPointsBtn",
-          { threshold: threshold, reward: reward },
+          { threshold, reward },
           "Redeem " + threshold + " points for " + reward
         )
       );
@@ -1344,18 +1341,16 @@
    * @return {!HTMLElement}
    */
   function renderReferral(referral) {
-    var box = el("section", "orders-referral");
+    var rf = "orders-referral";
+    var box = el("section", rf);
     box.setAttribute("aria-label", tr("orders.referralAria", "Refer a Friend"));
 
-    var head = el("div", "orders-referral-head");
-    var titleWrap = el("div", "orders-referral-copy");
-    titleWrap.appendChild(
-      el("span", "orders-referral-eyebrow", tr("orders.referralEyebrow", "Refer a Friend"))
-    );
-    titleWrap.appendChild(
-      el("p", "orders-referral-title", tr("orders.referralTitle", "Give $5, Get $5"))
-    );
-    titleWrap.appendChild(
+    var head = el("div", rf + "-head");
+    var titleWrap = el("div", rf + "-copy");
+    add(
+      titleWrap,
+      el("span", rf + "-eyebrow", tr("orders.referralEyebrow", "Refer a Friend")),
+      el("p", rf + "-title", tr("orders.referralTitle", "Give $5, Get $5")),
       el(
         "p",
         "muted",
@@ -1365,42 +1360,41 @@
         )
       )
     );
-    head.appendChild(titleWrap);
 
     var completed = Math.max(0, Math.round(Number(referral.completedReferrals) || 0));
     var earned = Math.max(0, Math.round(Number(referral.earnedRewards) || 0));
-    var stats = el("div", "orders-referral-stats");
-    var statCompleted = el("div", "orders-referral-stat");
-    statCompleted.appendChild(el("span", "orders-referral-stat-val", String(completed)));
-    statCompleted.appendChild(
+    var stats = el("div", rf + "-stats");
+    var statCompleted = el("div", rf + "-stat");
+    add(
+      statCompleted,
+      el("span", rf + "-stat-val", String(completed)),
       el(
         "span",
-        "orders-referral-stat-label",
+        rf + "-stat-label",
         tr("orders.referralCompletedLabel", completed === 1 ? "Referral" : "Referrals")
       )
     );
-    var statEarned = el("div", "orders-referral-stat");
-    statEarned.appendChild(el("span", "orders-referral-stat-val", String(earned)));
-    statEarned.appendChild(
+    var statEarned = el("div", rf + "-stat");
+    add(
+      statEarned,
+      el("span", rf + "-stat-val", String(earned)),
       el(
         "span",
-        "orders-referral-stat-label",
+        rf + "-stat-label",
         tr("orders.referralRewardsLabel", earned === 1 ? "$5 reward" : "$5 rewards")
       )
     );
-    stats.appendChild(statCompleted);
-    stats.appendChild(statEarned);
-    head.appendChild(stats);
+    add(stats, statCompleted, statEarned);
+    add(head, titleWrap, stats);
     box.appendChild(head);
 
     var shareUrl = String(referral.shareUrl || "").trim();
     var code = String(referral.code || "").trim();
     if (shareUrl) {
-      var row = el("div", "orders-referral-input-row");
-      var input = el("input");
+      var row = el("div", rf + "-input-row");
+      var input = el("input", rf + "-input");
       input.type = "text";
       input.readOnly = true;
-      input.className = "orders-referral-input";
       input.value = shareUrl;
       input.setAttribute("aria-label", tr("orders.referralLinkAria", "Your referral link"));
       row.appendChild(input);
@@ -1410,29 +1404,24 @@
       statusNote.setAttribute("aria-live", "polite");
 
       var copyBtn = mkBtn(
-        "btn btn-primary btn-sm orders-referral-copy-btn",
-        tr("orders.referralCopy", "Copy Link")
-      );
-      var doCopy = () => {
-        var finish = () => {
-          copyBtn.textContent = tr("orders.referralCopied", "Copied!");
-          statusNote.textContent = tr("orders.referralCopiedStatus", "Referral link copied.");
-          win()?.setTimeout?.(() => {
-            copyBtn.textContent = tr("orders.referralCopy", "Copy Link");
-          }, 1800);
-        };
-        if (
-          typeof navigator !== "undefined" &&
-          navigator.clipboard &&
-          isFn(navigator.clipboard.writeText)
-        ) {
-          navigator.clipboard.writeText(shareUrl).then(finish, finish);
-        } else {
-          if (isFn(input.select)) input.select();
-          finish();
+        "btn btn-primary btn-sm " + rf + "-copy-btn",
+        tr("orders.referralCopy", "Copy Link"),
+        () => {
+          var finish = () => {
+            copyBtn.textContent = tr("orders.referralCopied", "Copied!");
+            statusNote.textContent = tr("orders.referralCopiedStatus", "Referral link copied.");
+            win()?.setTimeout?.(() => {
+              copyBtn.textContent = tr("orders.referralCopy", "Copy Link");
+            }, 1800);
+          };
+          if (typeof navigator !== "undefined" && isFn(navigator.clipboard?.writeText)) {
+            navigator.clipboard.writeText(shareUrl).then(finish, finish);
+          } else {
+            if (isFn(input.select)) input.select();
+            finish();
+          }
         }
-      };
-      copyBtn.addEventListener("click", doCopy);
+      );
       row.appendChild(copyBtn);
 
       var shareBtn = mkBtn(
@@ -1451,7 +1440,7 @@
               })
               .catch(() => {});
           } else {
-            doCopy();
+            copyBtn.click();
           }
         }
       );
@@ -1594,31 +1583,25 @@
    * @return {!HTMLElement}
    */
   function renderEmailPreferences(emailPreferences) {
-    var box = el("section", "orders-email-prefs");
+    var ep = "orders-email-prefs";
+    var box = el("section", ep);
     box.setAttribute("aria-label", tr("orders.emailPrefsAria", "Email preferences"));
 
-    var isBounced = Boolean(emailPreferences && emailPreferences.bounced);
-    var isManual = Boolean(emailPreferences && emailPreferences.manualSuppressed);
+    var isBounced = Boolean(emailPreferences?.bounced);
+    var isManual = Boolean(emailPreferences?.manualSuppressed);
     var isReadOnly = isBounced || isManual;
     var topicsState =
-      emailPreferences && emailPreferences.topics && typeof emailPreferences.topics === "object"
+      emailPreferences?.topics && typeof emailPreferences.topics === "object"
         ? emailPreferences.topics
         : {};
 
-    box.appendChild(
-      el("span", "orders-email-prefs-eyebrow", tr("orders.emailPrefsEyebrow", "Email preferences"))
-    );
-    box.appendChild(
-      el(
-        "h3",
-        "orders-email-prefs-title",
-        tr("orders.emailPrefsHeading", "Manage your automated emails")
-      )
-    );
-    box.appendChild(
+    add(
+      box,
+      el("span", ep + "-eyebrow", tr("orders.emailPrefsEyebrow", "Email preferences")),
+      el("h3", ep + "-title", tr("orders.emailPrefsHeading", "Manage your automated emails")),
       el(
         "p",
-        "orders-email-prefs-intro",
+        ep + "-intro",
         tr(
           "orders.emailPrefsIntro",
           "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through."
@@ -1627,16 +1610,24 @@
     );
 
     if (isReadOnly) {
-      var notice = el("div", "orders-email-prefs-notice");
+      var notice = el("div", ep + "-notice");
       notice.setAttribute("role", "status");
-      notice.appendChild(
+      var supportLine = el("p", "", "");
+      var mailLink = el("a", ep + "-support-link", CONTACT_EMAIL);
+      mailLink.href = "mailto:" + CONTACT_EMAIL;
+      add(
+        supportLine,
+        txt(tr("orders.emailPrefsSupportPrefix", "To restore delivery, email us at ")),
+        mailLink,
+        txt(tr("orders.emailPrefsSupportSuffix", " and we'll get you sorted out."))
+      );
+      add(
+        notice,
         el(
           "strong",
-          "orders-email-prefs-notice-title",
+          ep + "-notice-title",
           tr("orders.emailPrefsPausedHeading", "Email delivery is paused")
-        )
-      );
-      notice.appendChild(
+        ),
         el(
           "p",
           "",
@@ -1649,19 +1640,9 @@
                 "orders.emailPrefsManualBody",
                 "Automated emails to this address are currently paused and topic settings cannot be changed here."
               )
-        )
+        ),
+        supportLine
       );
-      var supportLine = el("p", "", "");
-      supportLine.appendChild(
-        txt(tr("orders.emailPrefsSupportPrefix", "To restore delivery, email us at "))
-      );
-      var mailLink = el("a", "orders-email-prefs-support-link", CONTACT_EMAIL);
-      mailLink.href = "mailto:" + CONTACT_EMAIL;
-      supportLine.appendChild(mailLink);
-      supportLine.appendChild(
-        txt(tr("orders.emailPrefsSupportSuffix", " and we'll get you sorted out."))
-      );
-      notice.appendChild(supportLine);
       box.appendChild(notice);
     }
 
@@ -1700,31 +1681,26 @@
       }
     ];
 
-    var fieldset = el("fieldset");
-    fieldset.className = "orders-email-prefs-fieldset";
+    var fieldset = el("fieldset", ep + "-fieldset");
     if (isReadOnly) fieldset.disabled = true;
-    var legend = el("legend", "sr-only", tr("orders.emailPrefsLegend", "Email topics"));
-    fieldset.appendChild(legend);
+    fieldset.appendChild(el("legend", "sr-only", tr("orders.emailPrefsLegend", "Email topics")));
 
-    var list = el("div", "orders-email-prefs-list" + (isReadOnly ? " is-readonly" : ""));
+    var list = el("div", ep + "-list" + (isReadOnly ? " is-readonly" : ""));
     var checkboxes = {};
     for (var ti = 0; ti < topicDefs.length; ti++) {
       var def = topicDefs[ti];
-      var rowLabel = el("label", "orders-email-prefs-row");
-      var cb = el("input");
+      var rowLabel = el("label", ep + "-row");
+      var cb = el("input", ep + "-check");
       cb.type = "checkbox";
-      cb.className = "orders-email-prefs-check";
       cb.name = "email_topic_" + def.id;
       cb.setAttribute("data-topic", def.id);
       cb.checked = !isReadOnly && Boolean(topicsState[def.id]);
       if (isReadOnly) cb.disabled = true;
       checkboxes[def.id] = cb;
-      rowLabel.appendChild(cb);
 
-      var textWrap = el("span", "orders-email-prefs-text");
-      textWrap.appendChild(el("span", "orders-email-prefs-label", def.label));
-      textWrap.appendChild(el("span", "orders-email-prefs-desc", def.desc));
-      rowLabel.appendChild(textWrap);
+      var textWrap = el("span", ep + "-text");
+      add(textWrap, el("span", ep + "-label", def.label), el("span", ep + "-desc", def.desc));
+      add(rowLabel, cb, textWrap);
       list.appendChild(rowLabel);
     }
     fieldset.appendChild(list);
@@ -1732,24 +1708,22 @@
 
     if (isReadOnly) return box;
 
-    var footer = el("div", "orders-email-prefs-footer");
-    var actions = el("div", "orders-email-prefs-actions");
+    var footer = el("div", ep + "-footer");
+    var actions = el("div", ep + "-actions");
     var saveBtn = mkBtn(
-      "btn btn-primary btn-sm orders-email-prefs-save",
+      "btn btn-primary btn-sm " + ep + "-save",
       tr("orders.emailPrefsSaveBtn", "Save preferences")
     );
     var unsubBtn = mkBtn(
-      "btn btn-outline btn-sm orders-email-prefs-unsub",
+      "btn btn-outline btn-sm " + ep + "-unsub",
       tr("orders.emailPrefsUnsubBtn", "Unsubscribe from all emails")
     );
-    actions.appendChild(saveBtn);
-    actions.appendChild(unsubBtn);
-    footer.appendChild(actions);
+    add(actions, saveBtn, unsubBtn);
 
-    var statusEl = el("p", "orders-email-prefs-status", "");
+    var statusEl = el("p", ep + "-status", "");
     statusEl.setAttribute("role", "status");
     statusEl.setAttribute("aria-live", "polite");
-    footer.appendChild(statusEl);
+    add(footer, actions, statusEl);
     box.appendChild(footer);
 
     function submitPrefs(payload) {
@@ -1787,15 +1761,15 @@
         body: JSON.stringify(payload)
       })
         .then((res) => {
-          if (!res || res.status !== 200 || !res.data || !res.data.emailPreferences) {
-            throw new Error((res && res.data && res.data.error) || saveErr);
+          if (res?.status !== 200 || !res.data?.emailPreferences) {
+            throw new Error(res?.data?.error || saveErr);
           }
           var nextPrefs = res.data.emailPreferences;
           if (lastRenderedOrdersData) lastRenderedOrdersData.emailPreferences = nextPrefs;
           if (nextPrefs.bounced || nextPrefs.manualSuppressed) {
             var readOnlyCard = renderEmailPreferences(nextPrefs);
             if (box.parentNode) box.parentNode.replaceChild(readOnlyCard, box);
-            var noticeEl = readOnlyCard.querySelector(".orders-email-prefs-notice");
+            var noticeEl = readOnlyCard.querySelector("." + ep + "-notice");
             if (noticeEl) {
               noticeEl.setAttribute("tabindex", "-1");
               if (isFn(noticeEl.focus)) noticeEl.focus();
@@ -1803,7 +1777,7 @@
             return;
           }
           if (res.data.ok !== true) {
-            throw new Error((res.data && res.data.error) || saveErr);
+            throw new Error(res?.data?.error || saveErr);
           }
           var nextTopics = nextPrefs.topics || {};
           var anyOn = false;
@@ -1919,61 +1893,55 @@
     return String(type || "Claim");
   }
 
+  var CLAIM_STATUS_KEYS = {
+    under_review: ["orders.claimStatusReview", "Under review"],
+    approved: ["orders.claimStatusApproved", "Approved"],
+    resolved: ["orders.claimStatusResolved", "Resolved"],
+    closed: ["orders.claimStatusResolved", "Resolved"],
+    rejected: ["orders.claimStatusRejected", "Declined"]
+  };
+
   function claimStatusLabel(status) {
-    var s = String(status || "submitted")
-      .trim()
-      .toLowerCase();
-    if (s === "under_review") return tr("orders.claimStatusReview", "Under review");
-    if (s === "approved") return tr("orders.claimStatusApproved", "Approved");
-    if (s === "resolved" || s === "closed") return tr("orders.claimStatusResolved", "Resolved");
-    return tr("orders.claimStatusSubmitted", "Submitted");
+    var pair = CLAIM_STATUS_KEYS[norm(status, "submitted")] || [
+      "orders.claimStatusSubmitted",
+      "Submitted"
+    ];
+    return tr(pair[0], pair[1]);
   }
 
   var CLOSED_CHANGE_REQUEST_STATUSES = {
-    resolved: true,
-    closed: true,
-    rejected: true,
-    completed: true
+    resolved: 1,
+    closed: 1,
+    rejected: 1,
+    completed: 1
   };
 
   function findActiveChangeRequest(order) {
-    if (!order || !isArr(order.changeRequests)) return null;
-    for (var req of order.changeRequests) {
-      if (!req || typeof req !== "object") continue;
-      var s = String(req.status || "pending")
-        .trim()
-        .toLowerCase();
-      if (!CLOSED_CHANGE_REQUEST_STATUSES[s]) return req;
-    }
-    return null;
+    return (
+      (isArr(order?.changeRequests) &&
+        order.changeRequests.find(
+          (req) =>
+            req &&
+            typeof req === "object" &&
+            !CLOSED_CHANGE_REQUEST_STATUSES[norm(req.status, "pending")]
+        )) ||
+      null
+    );
   }
 
   function hasSentGiftCardDelivery(order) {
-    if (!order || !isArr(order.giftCardDeliveries)) return false;
-    for (var card of order.giftCardDeliveries) {
-      if (
-        card &&
-        typeof card === "object" &&
-        String(card.status || "")
-          .trim()
-          .toLowerCase() === "sent"
-      ) {
-        return true;
-      }
-    }
-    return false;
+    return (
+      isArr(order?.giftCardDeliveries) &&
+      order.giftCardDeliveries.some(
+        (card) => card && typeof card === "object" && norm(card.status) === "sent"
+      )
+    );
   }
 
   function isProcessingWithoutTracking(order) {
     if (!order || !order.sessionId) return false;
-    var track = String(
-      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
-    ).trim();
-    if (track) return false;
-    var delivery = String(order.delivery || "")
-      .trim()
-      .toLowerCase();
-    if (delivery === "digital" && hasSentGiftCardDelivery(order)) return false;
+    if (String(order.trackingUrl || order.fulfillment?.trackingUrl || "").trim()) return false;
+    if (norm(order.delivery) === "digital" && hasSentGiftCardDelivery(order)) return false;
     if (isArr(order.allowedChangeActions)) {
       if (order.allowedChangeActions.length > 0) return true;
       if (!findActiveChangeRequest(order)) return false;
@@ -1981,24 +1949,19 @@
       if (order.changeRequestEligible) return true;
       if (!findActiveChangeRequest(order)) return false;
     }
-    var rawStatus =
-      (isStr(order.fulfillment?.status) && order.fulfillment.status) ||
-      order.status ||
-      "processing";
-    var s = String(rawStatus).trim().toLowerCase();
-    return s === "processing";
+    return (
+      norm(
+        (isStr(order.fulfillment?.status) && order.fulfillment.status) || order.status,
+        "processing"
+      ) === "processing"
+    );
   }
 
   function getAllowedChangeActions(order) {
     if (!order || !order.sessionId) return [];
-    var track = String(
-      order.trackingUrl || (order.fulfillment && order.fulfillment.trackingUrl) || ""
-    ).trim();
-    if (track) return [];
+    if (String(order.trackingUrl || order.fulfillment?.trackingUrl || "").trim()) return [];
     if (findActiveChangeRequest(order)) return [];
-    var delivery = String(order.delivery || "")
-      .trim()
-      .toLowerCase();
+    var delivery = norm(order.delivery);
     var sentGc = hasSentGiftCardDelivery(order);
 
     if (isArr(order.allowedChangeActions)) {
@@ -2032,22 +1995,13 @@
   function getChangeActionMeta(order, orderRef) {
     var actions = getAllowedChangeActions(order);
     var eligible = actions.length > 0;
-    var ref = orderRef != null ? String(orderRef).trim() : shortOrderRef(order && order.sessionId);
-    var delivery = String((order && order.delivery) || "")
-      .trim()
-      .toLowerCase();
-    var hasTransfer = actions.indexOf("transfer_seat") !== -1;
+    var ref = orderRef != null ? String(orderRef).trim() : shortOrderRef(order?.sessionId);
+    var delivery = norm(order?.delivery);
+    var has = (x) => actions.includes(x);
+    var hasTransfer = has("transfer_seat");
     var isWorkshop = delivery === "workshop" || hasTransfer;
-    var transferOnly =
-      eligible &&
-      hasTransfer &&
-      actions.indexOf("cancel_order") === -1 &&
-      actions.indexOf("edit_address") === -1;
-    var editAddressOnly =
-      eligible &&
-      actions.indexOf("edit_address") !== -1 &&
-      actions.indexOf("cancel_order") === -1 &&
-      !hasTransfer;
+    var transferOnly = eligible && hasTransfer && !has("cancel_order") && !has("edit_address");
+    var editAddressOnly = eligible && has("edit_address") && !has("cancel_order") && !hasTransfer;
     var cancelOnly = eligible
       ? actions.length === 1 && actions[0] === "cancel_order"
       : delivery === "pickup" || delivery === "digital";
@@ -2061,25 +2015,16 @@
         : cancelOnly
           ? tr("orders.changeCancelBtn", "Cancel order")
           : tr("orders.changeBtn", "Cancel or edit address");
-    var ariaLabel = isWorkshop
-      ? transferOnly
+    var ariaLabel =
+      (isWorkshop && transferOnly) || (!isWorkshop && editAddressOnly)
         ? btnLabel + (ref ? " (" + ref + ")" : "")
-        : ref
-          ? tr(
-              "orders.changeBtnWorkshopAria",
-              { ref: ref },
-              "Manage seat or cancel for order " + ref
-            )
-          : btnLabel
-      : editAddressOnly
-        ? btnLabel + (ref ? " (" + ref + ")" : "")
-        : cancelOnly
-          ? ref
-            ? tr("orders.changeCancelBtnAria", { ref: ref }, "Cancel order " + ref)
-            : btnLabel
-          : ref
-            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-            : btnLabel;
+        : !ref
+          ? btnLabel
+          : isWorkshop
+            ? tr("orders.changeBtnWorkshopAria", { ref }, "Manage seat or cancel for order " + ref)
+            : cancelOnly
+              ? tr("orders.changeCancelBtnAria", { ref }, "Cancel order " + ref)
+              : tr("orders.changeBtnAria", { ref }, "Cancel or edit address for order " + ref);
     var dialogTitle = isWorkshop
       ? tr("orders.changeDialogTitleWorkshop", "Manage workshop seat")
       : editAddressOnly
@@ -2089,16 +2034,16 @@
           : tr("orders.changeDialogTitle", "Cancel order or update shipping address");
 
     return {
-      actions: actions,
-      eligible: eligible,
-      isWorkshop: isWorkshop,
-      hasTransfer: hasTransfer,
-      transferOnly: transferOnly,
-      cancelOnly: cancelOnly,
-      editAddressOnly: editAddressOnly,
+      actions,
+      eligible,
+      isWorkshop,
+      hasTransfer,
+      transferOnly,
+      cancelOnly,
+      editAddressOnly,
       label: btnLabel,
-      ariaLabel: ariaLabel,
-      dialogTitle: dialogTitle
+      ariaLabel,
+      dialogTitle
     };
   }
 
@@ -2149,18 +2094,40 @@
       if (!req.id) continue;
       var changeBadge = el("span", "orders-claim-badge orders-change-badge");
       changeBadge.setAttribute("data-change-type", String(req.requestType || ""));
-      changeBadge.appendChild(el("span", "orders-claim-badge-ref", String(req.id)));
-      changeBadge.appendChild(txt(" · " + changeRequestBadgeLabel(req.requestType)));
+      add(
+        changeBadge,
+        el("span", "orders-claim-badge-ref", String(req.id)),
+        txt(" · " + changeRequestBadgeLabel(req.requestType))
+      );
       container.appendChild(changeBadge);
     }
     for (var i = 0; i < list.length; i++) {
       var c = list[i] || {};
       if (!c.id) continue;
-      var badge = el("span", "orders-claim-badge");
-      badge.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
-      badge.appendChild(
-        txt(" · " + claimTypeLabel(c.claimType) + " · " + claimStatusLabel(c.status))
+      var st = norm(c.status, "submitted");
+      var badge = el("div", "orders-claim-badge");
+      badge.setAttribute("data-claim-status", st);
+      var row = el("div", "orders-claim-badge-row");
+      var head = el("span", "orders-claim-badge-head");
+      add(
+        head,
+        el("span", "orders-claim-badge-ref", String(c.id)),
+        txt(" · " + claimTypeLabel(c.claimType))
       );
+      var upd = placedOn(c.updatedAt);
+      add(
+        row,
+        head,
+        el(
+          "span",
+          "orders-claim-status-pill",
+          claimStatusLabel(st) +
+            (upd ? " · " + tr("orders.claimUpdatedOn", { date: upd }, "Updated " + upd) : "")
+        )
+      );
+      badge.appendChild(row);
+      var note = isStr(c.resolutionNote) ? c.resolutionNote.trim() : "";
+      if (note) badge.appendChild(el("p", "orders-claim-note", note));
       container.appendChild(badge);
     }
   }
@@ -2285,18 +2252,18 @@
         d.setAttribute("aria-modal", "true");
         h2.id = p + "Title";
         sb.id = p + "Subtitle";
-        tw.append(h2, sb);
+        add(tw, h2, sb);
         cb.id = p + "CloseBtn";
         cb.setAttribute("aria-label", cl);
-        hd.append(tw, cb);
-        d.append(hd);
+        add(hd, tw, cb);
+        add(d, hd);
         fm.id = p + "Form";
         fm.setAttribute("novalidate", "");
         er.id = p + "Error";
         er.setAttribute("role", "alert");
         er.hidden = true;
         su.id = p + "SubmitBtn";
-        ac.append(su, cn);
+        add(ac, su, cn);
         ok.id = p + "Success";
         ok.setAttribute("role", "status");
         ok.hidden = true;
@@ -2307,10 +2274,10 @@
           submitBtn: su,
           successBox: ok,
           mount: () => {
-            fm.append(er, ac);
-            bd.append(fm, ok);
-            d.append(bd);
-            document.body.append(d);
+            add(fm, er, ac);
+            add(bd, fm, ok);
+            add(d, bd);
+            add(document.body, d);
             if (ox) d.addEventListener("cancel", ox);
             return d;
           }
@@ -2320,8 +2287,9 @@
         f.hidden = true;
         b.textContent = "";
         var a = el("div", "orders-claim-actions");
-        a.append(mkBtn("btn btn-primary", tr("orders.claimDone", "Done"), o));
-        b.append(
+        add(a, mkBtn("btn btn-primary", tr("orders.claimDone", "Done"), o));
+        add(
+          b,
           el("p", "", h),
           el("p", "orders-claim-success-ref", String(r)),
           el("p", "muted", d),
@@ -2357,23 +2325,19 @@
     return (
       modCtx ||
       (modCtx = {
-        el: el,
-        label: label,
-        tr: tr,
-        inSpanish: inSpanish,
-        request: request,
-        utils: utils,
-        placedOn: placedOn,
+        el,
+        label,
+        tr,
+        inSpanish,
+        request,
+        utils,
+        placedOn,
         readSession: readSavedSessionToken,
-        token: () => {
-          return claimSessionToken;
-        },
+        token: () => claimSessionToken,
         refreshGC: refreshGiftCardDeliveriesInCard,
         markHold: markChangeBtnActiveHold,
         copyGiftLink: copyGiftReceiptLink,
-        getClaimMod: () => {
-          return getMod("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER");
-        },
+        getClaimMod: () => getMod("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER"),
         showErr: showClaimError,
         clearErr: clearClaimError,
         clearFieldErr: clearFieldErrorState,
@@ -2422,26 +2386,30 @@
 
   function showModuleLoadNotice(host, onRetry) {
     if (!host) return;
-    var prev = host.querySelector && host.querySelector(".orders-module-error");
-    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    var prev = host.querySelector?.(".orders-module-error");
+    prev?.parentNode?.removeChild(prev);
     var box = el("div", "orders-notice orders-module-error");
     box.setAttribute("role", "alert");
-    box.appendChild(
+    var btn = mkBtn(
+      "btn btn-outline btn-sm",
+      inSpanish() ? "Intentar de nuevo" : "Try again",
+      () => {
+        box.parentNode?.removeChild(box);
+        onRetry();
+      }
+    );
+    add(
+      box,
       el(
         "span",
         "",
         inSpanish()
           ? "No pudimos cargar esta sección en este momento."
           : "We couldn\u2019t load this section right now."
-      )
+      ),
+      txt(" "),
+      btn
     );
-    box.appendChild(txt(" "));
-    var btn = mkBtn("btn btn-outline btn-sm", inSpanish() ? "Intentar de nuevo" : "Try again");
-    btn.addEventListener("click", () => {
-      if (box.parentNode) box.parentNode.removeChild(box);
-      onRetry();
-    });
-    box.appendChild(btn);
     host.appendChild(box);
   }
 
@@ -2996,6 +2964,7 @@
       }
       if (containerSm && containerSm.classList) containerSm.classList.add("container-gift-receipt");
       resultFirst();
+      var giftOpenErr = "We couldn't open this gift receipt.";
       var openGiftReceiptFlow = () => {
         renderNotice(listEl, "Opening your gift receipt…", false);
         Promise.all([
@@ -3006,7 +2975,7 @@
             var giftMod = mods[0];
             giftMod.loadGiftReceipt(giftToken).then(
               (res) => {
-                if (res.status === 200 && res.data && res.data.ok && res.data.order) {
+                if (res.status === 200 && res.data?.ok && res.data.order) {
                   var gOrder = res.data.order;
                   var gRef = gOrder.orderNumber || shortOrderRef(gOrder.sessionId);
                   if (headerLede) {
@@ -3018,20 +2987,22 @@
                   giftMod.renderGiftReceiptView(listEl, gOrder, giftToken, window.location.href);
                   return;
                 }
-                if (headerLede) {
-                  headerLede.textContent = "We couldn't open this gift receipt.";
-                }
+                if (headerLede) headerLede.textContent = giftOpenErr;
                 var errMsg =
-                  (res.data && res.data.error) ||
-                  "This gift receipt link is invalid or has expired. Ask the gift giver for a fresh link or email orders@yallternativeliving.com.";
+                  res.data?.error ||
+                  "This gift receipt link is invalid or has expired. Ask the gift giver for a fresh link or email " +
+                    CONTACT_EMAIL +
+                    ".";
                 renderNotice(listEl, String(errMsg), true);
                 focusNotice();
               },
               () => {
-                if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
+                if (headerLede) headerLede.textContent = giftOpenErr;
                 renderNotice(
                   listEl,
-                  "We couldn't load this gift receipt right now. Please try again in a minute or email orders@yallternativeliving.com.",
+                  "We couldn't load this gift receipt right now. Please try again in a minute or email " +
+                    CONTACT_EMAIL +
+                    ".",
                   true
                 );
                 focusNotice();
@@ -3039,7 +3010,7 @@
             );
           },
           () => {
-            if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
+            if (headerLede) headerLede.textContent = giftOpenErr;
             listEl.textContent = "";
             showModuleLoadNotice(listEl, openGiftReceiptFlow);
             focusNotice();
@@ -3141,28 +3112,28 @@
 
   /* Exposed for single-order lookup (assets/js/order-status.js) and test harnesses. */
   window.YL_ORDERS_PAGE = {
-    cartLinesFor: cartLinesFor,
-    renderLoyalty: renderLoyalty,
-    renderOrder: renderOrder,
-    renderOrders: renderOrders,
-    shortOrderRef: shortOrderRef,
-    statusWords: statusWords,
-    renderWorkshopCard: renderWorkshopCard,
-    money: money,
-    safeLinkUrl: safeLinkUrl,
-    validateClaimPhotos: validateClaimPhotos,
-    setClaimToken: setClaimToken,
-    openClaimDrawer: openClaimDrawer,
-    openChangeRequestDrawer: openChangeRequestDrawer,
-    paintClaimBadges: paintClaimBadges,
-    reorder: reorder,
-    printOrderCard: printOrderCard,
-    enhanceGiftOrderCard: enhanceGiftOrderCard,
-    renderGiftReceiptView: renderGiftReceiptView,
-    isEligibleForChangeRequest: isEligibleForChangeRequest,
-    getAllowedChangeActions: getAllowedChangeActions,
-    getChangeActionMeta: getChangeActionMeta,
-    validateUsShippingAddress: validateUsShippingAddress
+    cartLinesFor,
+    renderLoyalty,
+    renderOrder,
+    renderOrders,
+    shortOrderRef,
+    statusWords,
+    renderWorkshopCard,
+    money,
+    safeLinkUrl,
+    validateClaimPhotos,
+    setClaimToken,
+    openClaimDrawer,
+    openChangeRequestDrawer,
+    paintClaimBadges,
+    reorder,
+    printOrderCard,
+    enhanceGiftOrderCard,
+    renderGiftReceiptView,
+    isEligibleForChangeRequest,
+    getAllowedChangeActions,
+    getChangeActionMeta,
+    validateUsShippingAddress
   };
 
   if (typeof document !== "undefined" && isFn(document.addEventListener)) {

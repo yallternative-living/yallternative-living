@@ -77,8 +77,8 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS square_sales_sold_at ON square_sales (sold_at)`,
   `CREATE TABLE IF NOT EXISTS square_catalog (variation_id TEXT PRIMARY KEY, sku TEXT, item_name TEXT, variation_name TEXT, product_id TEXT, resolved_at INTEGER NOT NULL, last_pushed_count INTEGER, last_pushed_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS square_catalog_product ON square_catalog (product_id)`,
-  // v12: self-serve order claims (see workers/schema.sql and workers/state/claims.js)
-  `CREATE TABLE IF NOT EXISTS order_claims (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, claim_type TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')), resolution TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')), items_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', photo_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'submitted', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  // v12 / v29: self-serve order claims (see workers/schema.sql and workers/state/claims.js)
+  `CREATE TABLE IF NOT EXISTS order_claims (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, claim_type TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')), resolution TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')), items_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', photo_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'submitted', resolution_note TEXT NOT NULL DEFAULT '', is_gift_recipient INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected')`,
@@ -144,7 +144,9 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE orders ADD COLUMN amount_tax INTEGER`,
   `ALTER TABLE orders ADD COLUMN order_note TEXT`,
   `ALTER TABLE gift_card_deliveries ADD COLUMN sending_at INTEGER`,
-  `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`
+  `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE order_claims ADD COLUMN resolution_note TEXT NOT NULL DEFAULT ''`,
+  `ALTER TABLE order_claims ADD COLUMN is_gift_recipient INTEGER NOT NULL DEFAULT 0`
 ];
 
 function isDuplicateColumn(err) {

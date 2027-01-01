@@ -621,6 +621,92 @@ async function main() {
     eq(queued.status, "pending", "exchange claim leaves pending review-request email untouched");
   });
 
+  console.log("\n8. Claim status updates, batched reads, and reopening claims after closure");
+  await withMocks(async () => {
+    const { updateClaimStatus, listClaimsBySessions, listClaimsForSession, findActiveClaim } =
+      await import("../workers/state/claims.js");
+
+    // Batched lookup returns Alice's and Bob's claims in one helper call
+    const bySession = await listClaimsBySessions(env.STATE_DB, [
+      "cs_test_claim_alice_1",
+      "cs_test_claim_bob_1"
+    ]);
+    eq(
+      (bySession.get("cs_test_claim_alice_1") || []).length,
+      1,
+      "listClaimsBySessions returns Alice's claim"
+    );
+    eq(
+      (bySession.get("cs_test_claim_bob_1") || []).length,
+      1,
+      "listClaimsBySessions returns Bob's claim"
+    );
+
+    // Move Alice's claim submitted -> under_review -> resolved with resolutionNote
+    const step1 = await updateClaimStatus(env.STATE_DB, {
+      id: damageRef,
+      status: "under_review",
+      resolutionNote: "Inspecting the photos now."
+    });
+    eq(step1.ok, true, "submitted -> under_review succeeds");
+    eq(step1.claim.status, "under_review", "status updated to under_review");
+    eq(step1.claim.resolutionNote, "Inspecting the photos now.", "resolutionNote stored");
+
+    const step2 = await updateClaimStatus(env.STATE_DB, {
+      id: damageRef,
+      status: "resolved",
+      resolutionNote: "Replacement shipped via USPS."
+    });
+    eq(step2.ok, true, "under_review -> resolved succeeds");
+    eq(step2.claim.status, "resolved", "status updated to resolved");
+    eq(step2.claim.resolutionNote, "Replacement shipped via USPS.", "resolutionNote updated");
+
+    // Editing a closed claim fails with already_closed
+    const blocked = await updateClaimStatus(env.STATE_DB, {
+      id: damageRef,
+      status: "under_review"
+    });
+    eq(blocked.ok, false, "closed claim cannot be updated");
+    eq(blocked.reason, "already_closed", "closed claim returns already_closed");
+
+    // listClaimsForSession exposes updatedAt and resolutionNote
+    const aliceClaims = await listClaimsForSession(env.STATE_DB, "cs_test_claim_alice_1");
+    eq(aliceClaims[0].status, "resolved", "listClaimsForSession returns resolved status");
+    eq(
+      aliceClaims[0].resolutionNote,
+      "Replacement shipped via USPS.",
+      "listClaimsForSession returns resolutionNote"
+    );
+    assert(aliceClaims[0].updatedAt >= aliceClaims[0].createdAt, "updatedAt is populated");
+
+    // Active claim lock is released once resolved, so a follow-up claim is allowed
+    const activeAfterClose = await findActiveClaim(
+      env.STATE_DB,
+      "cs_test_claim_alice_1",
+      "damaged"
+    );
+    eq(activeAfterClose, null, "findActiveClaim ignores resolved claim");
+
+    const claimToken = (
+      await mintOrdersLinkToken(aliceHash, { purpose: "order_claim", ttlSeconds: 3600 })
+    ).token;
+    const followUp = await worker.fetch(
+      claimPost(
+        makeClaimFormData({
+          sessionId: "cs_test_claim_alice_1",
+          claimType: "damaged",
+          resolution: "refund",
+          items: [{ index: 0, quantity: 1 }],
+          photos: [{ bytes: PNG_BYTES, type: "image/png", name: "followup.png" }]
+        }),
+        claimToken
+      ),
+      env,
+      noCtx
+    );
+    eq(followUp.status, 200, "follow-up claim succeeds after prior claim is resolved");
+  });
+
   console.log(`\nworker-claims.test.js: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }

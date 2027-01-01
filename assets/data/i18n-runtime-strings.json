@@ -2801,6 +2801,15 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.claimStatusRejected",
+      "text": "Declined",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Declined"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.claimStatusResolved",
       "text": "Resolved",
       "source": "assets/js/orders.js",
@@ -2824,6 +2833,15 @@
       "source": "assets/js/orders.js",
       "verify": [
         "Submitted"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimUpdatedOn",
+      "text": "Updated {date}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Updated "
       ],
       "note": "orders self-service localization"
     },

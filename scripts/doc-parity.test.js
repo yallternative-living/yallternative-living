@@ -3236,10 +3236,10 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "**46 active backend endpoints** (`/checkout` plus the 45 entries in `ROUTES`",
+          "**47 active backend endpoints** (`/checkout` plus the 46 entries in `ROUTES`",
           "**39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "46 active backend endpoints"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "47 active backend endpoints"]
     },
     {
       name: "stale 35 /api/* paths in workers/README.md",
@@ -3250,8 +3250,8 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     {
       name: "stale 35-route inventory in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
-      mutate: (s) => s.replace("46-route inventory", "35-route inventory"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "46-route inventory"]
+      mutate: (s) => s.replace("47-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "47-route inventory"]
     },
     {
       name: "stale loyalty/redeem {email, token} claim in workers/README.md",

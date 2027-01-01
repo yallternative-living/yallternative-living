@@ -200,6 +200,7 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
       emailHash,
       validated,
       prepared,
+      isGiftRecipient,
       now
     });
   } catch (err) {

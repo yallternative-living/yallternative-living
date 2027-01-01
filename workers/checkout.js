@@ -39,6 +39,7 @@
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
  *   POST /api/fulfillment/change-request  resolve or decline an order hold (routes/fulfillment.js)
+ *   POST /api/fulfillment/claim           update an order claim status + notify buyer (routes/fulfillment.js)
  *   POST /api/fulfill-order          mark an order fulfilled     (routes/fulfillment.js)
  *   GET  /api/health                 service health check        (routes/health.js)
  *   POST /api/client-report          client error reports        (routes/client-report.js)
@@ -292,6 +293,7 @@ import {
   handleFulfillmentInventoryGet,
   handleFulfillmentInventorySet,
   handleResolveChangeRequest,
+  handleUpdateClaimStatus,
   sweepKnownTokens
 } from "./routes/fulfillment.js";
 import { handleHealth } from "./routes/health.js";
@@ -1432,6 +1434,7 @@ const ROUTES = {
   "/fulfillment/orders": handleUnfulfilledOrders,
   "/fulfillment/inventory": handleFulfillmentInventorySet,
   "/fulfillment/change-request": handleResolveChangeRequest,
+  "/fulfillment/claim": handleUpdateClaimStatus,
   "/fulfill-order": handleFulfillOrder,
   // Observability & live edge feeds
   "/health": handleHealth,

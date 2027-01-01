@@ -1594,6 +1594,310 @@
     });
   }
 
+  var CLOSED_CLAIM_STATUSES_MAP = { resolved: true, closed: true, rejected: true };
+  var CLAIM_TYPE_LABELS_MAP = {
+    damaged: "Damaged item",
+    wrong_item: "Wrong item",
+    exchange: "Exchange"
+  };
+  var CLAIM_RES_LABELS_MAP = {
+    replacement: "Replacement",
+    refund: "Refund",
+    exchange: "Exchange"
+  };
+  var CLAIM_STATUS_LABELS_MAP = {
+    submitted: "Submitted",
+    under_review: "Under review",
+    approved: "Approved",
+    resolved: "Resolved",
+    closed: "Closed",
+    rejected: "Declined"
+  };
+  var CLAIM_ACTION_BUTTONS = [
+    { status: "under_review", label: "Under Review", cls: "fulfillment-btn--ghost" },
+    { status: "approved", label: "Approve", cls: "fulfillment-btn--ghost" },
+    { status: "resolved", label: "Resolve", cls: "fulfillment-btn--primary" },
+    { status: "rejected", label: "Decline", cls: "fulfillment-btn--ghost" }
+  ];
+
+  function syncCachedOrderClaim(sessionId, updatedClaim) {
+    if (!sessionId || !updatedClaim || !updatedClaim.id) return;
+    ["unfulfilled", "all"].forEach(function (bucket) {
+      var list = cachedOrders[bucket];
+      if (!Array.isArray(list)) return;
+      for (var i = 0; i < list.length; i++) {
+        var row = list[i];
+        if (!row || String(row.session_id || "") !== sessionId || !Array.isArray(row.claims)) {
+          continue;
+        }
+        for (var j = 0; j < row.claims.length; j++) {
+          if (row.claims[j] && row.claims[j].id === updatedClaim.id) {
+            row.claims[j] = updatedClaim;
+          }
+        }
+      }
+    });
+  }
+
+  function buildClaimRowElement(order, claim, sessionId, cardError) {
+    var claimId = String(claim && claim.id ? claim.id : "");
+    var currentStatus = String((claim && claim.status) || "submitted")
+      .trim()
+      .toLowerCase();
+    var isClosed = Boolean(CLOSED_CLAIM_STATUSES_MAP[currentStatus]);
+    var typeLabel = CLAIM_TYPE_LABELS_MAP[claim.claim_type] || String(claim.claim_type || "Claim");
+    var resLabel = CLAIM_RES_LABELS_MAP[claim.resolution] || String(claim.resolution || "");
+    var statusLabel = CLAIM_STATUS_LABELS_MAP[currentStatus] || currentStatus;
+    var isGiftRecipient = Boolean(claim.is_gift_recipient);
+    var customerNote = claim.notes ? String(claim.notes).trim() : "";
+    var photoCount = Number(claim.photo_count) || 0;
+    var resNote = claim.resolution_note ? String(claim.resolution_note).trim() : "";
+    var noteInputId =
+      "claim-note-" +
+      claimId.replace(/[^A-Za-z0-9_-]/g, "") +
+      "-" +
+      Math.floor(Math.random() * 1e5);
+
+    var item = document.createElement("div");
+    item.className = "order-claim-item";
+    item.setAttribute("data-claim-id", claimId);
+    item.setAttribute("data-claim-status", currentStatus);
+
+    var metaParts = [escapeHtml(typeLabel)];
+    if (resLabel) metaParts.push("Requested: " + escapeHtml(resLabel));
+    if (photoCount > 0) {
+      metaParts.push(photoCount + (photoCount === 1 ? " photo" : " photos"));
+    }
+    if (isGiftRecipient) {
+      metaParts.push("Gift recipient (no buyer email)");
+    }
+
+    var actionsHtml = "";
+    if (!isClosed && claimId) {
+      var btnsHtml = CLAIM_ACTION_BUTTONS.map(function (btn) {
+        var disabledAttr = btn.status === currentStatus ? " disabled" : "";
+        return (
+          '<button type="button" class="fulfillment-btn ' +
+          btn.cls +
+          ' order-claim-btn" data-claim-action="' +
+          btn.status +
+          '"' +
+          disabledAttr +
+          ">" +
+          escapeHtml(btn.label) +
+          "</button>"
+        );
+      }).join("");
+      actionsHtml =
+        '<div class="order-claim-note-field">' +
+        '<label class="order-claim-note-label" for="' +
+        escapeHtml(noteInputId) +
+        '">Resolution note (optional, max 500 chars)</label>' +
+        '<input type="text" id="' +
+        escapeHtml(noteInputId) +
+        '" class="order-claim-note-input" maxlength="500" value="' +
+        escapeHtml(resNote) +
+        '" placeholder="Short note shown to shopper (e.g. replacement shipped)">' +
+        "</div>" +
+        '<div class="order-claim-actions">' +
+        btnsHtml +
+        "</div>" +
+        '<div class="order-claim-confirm" hidden>' +
+        '<span class="order-claim-confirm-text"></span>' +
+        '<div class="order-claim-confirm-buttons">' +
+        '<button type="button" class="fulfillment-btn fulfillment-btn--primary order-claim-confirm-btn">Confirm</button>' +
+        '<button type="button" class="fulfillment-btn fulfillment-btn--ghost order-claim-cancel-btn">Cancel</button>' +
+        "</div>" +
+        "</div>";
+    }
+
+    item.innerHTML =
+      '<div class="order-claim-head">' +
+      '<div class="order-claim-title">' +
+      '<strong class="order-claim-ref">' +
+      escapeHtml(claimId) +
+      "</strong>" +
+      '<span class="order-claim-meta">' +
+      metaParts.join(" &bull; ") +
+      "</span>" +
+      "</div>" +
+      '<span class="order-claim-status-pill" data-claim-status="' +
+      escapeHtml(currentStatus) +
+      '">' +
+      escapeHtml(statusLabel) +
+      "</span>" +
+      "</div>" +
+      (customerNote
+        ? '<p class="order-claim-customer-note"><strong>Shopper note:</strong> ' +
+          escapeHtml(customerNote) +
+          "</p>"
+        : "") +
+      (isClosed && resNote
+        ? '<p class="order-claim-resolution-note"><strong>Resolution note:</strong> ' +
+          escapeHtml(resNote) +
+          "</p>"
+        : "") +
+      actionsHtml;
+
+    if (isClosed || !claimId) return item;
+
+    var noteInput = item.querySelector(".order-claim-note-input");
+    var actionsWrap = item.querySelector(".order-claim-actions");
+    var confirmWrap = item.querySelector(".order-claim-confirm");
+    var confirmText = item.querySelector(".order-claim-confirm-text");
+    var confirmBtn = item.querySelector(".order-claim-confirm-btn");
+    var cancelBtn = item.querySelector(".order-claim-cancel-btn");
+    var actionBtns = item.querySelectorAll(".order-claim-btn");
+    var pendingStatus = "";
+    var lastTriggerBtn = null;
+
+    function replaceWithUpdatedClaim(nextClaim, alreadyClosed) {
+      if (Array.isArray(order.claims)) {
+        for (var k = 0; k < order.claims.length; k++) {
+          if (order.claims[k] && order.claims[k].id === nextClaim.id) {
+            order.claims[k] = nextClaim;
+          }
+        }
+      }
+      syncCachedOrderClaim(sessionId, nextClaim);
+      if (cardError) {
+        cardError.textContent = "";
+        cardError.hidden = true;
+      }
+      var nextEl = buildClaimRowElement(order, nextClaim, sessionId, cardError);
+      if (item.parentNode) {
+        item.parentNode.replaceChild(nextEl, item);
+      }
+      var nextLabel = CLAIM_STATUS_LABELS_MAP[nextClaim.status] || nextClaim.status;
+      setLiveMessage(
+        alreadyClosed
+          ? "Claim " + claimId + " was already " + nextLabel.toLowerCase() + "."
+          : "Claim " + claimId + " updated to " + nextLabel + "."
+      );
+    }
+
+    Array.from(actionBtns).forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        pendingStatus = btn.getAttribute("data-claim-action") || "";
+        lastTriggerBtn = btn;
+        if (!pendingStatus) return;
+        var nextLabel = CLAIM_STATUS_LABELS_MAP[pendingStatus] || pendingStatus;
+        if (confirmText) {
+          confirmText.textContent = isGiftRecipient
+            ? "Mark " +
+              claimId +
+              " as " +
+              nextLabel +
+              "? (Gift recipient claim — no buyer email will be sent.)"
+            : "Mark " + claimId + " as " + nextLabel + " and email the shopper?";
+        }
+        if (actionsWrap) actionsWrap.hidden = true;
+        if (confirmWrap) confirmWrap.hidden = false;
+        if (confirmBtn && typeof confirmBtn.focus === "function") {
+          confirmBtn.focus();
+        }
+      });
+    });
+
+    if (cancelBtn) {
+      cancelBtn.addEventListener("click", function () {
+        pendingStatus = "";
+        if (confirmWrap) confirmWrap.hidden = true;
+        if (actionsWrap) actionsWrap.hidden = false;
+        if (lastTriggerBtn && typeof lastTriggerBtn.focus === "function") {
+          lastTriggerBtn.focus();
+        }
+      });
+    }
+
+    if (confirmBtn) {
+      confirmBtn.addEventListener("click", function () {
+        if (!pendingStatus) return;
+        var chosenStatus = pendingStatus;
+        var renderSeq = fetchSeq;
+        if (cardError) {
+          cardError.textContent = "";
+          cardError.hidden = true;
+        }
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = "Saving...";
+        if (cancelBtn) cancelBtn.disabled = true;
+        if (noteInput) noteInput.disabled = true;
+
+        var payload = {
+          id: claimId,
+          status: chosenStatus,
+          resolution_note: noteInput ? noteInput.value.trim() : ""
+        };
+        if (sessionId) payload.session_id = sessionId;
+
+        fetch("/api/fulfillment/claim", {
+          method: "POST",
+          headers: getAuthHeaders({ "Content-Type": "application/json" }),
+          body: JSON.stringify(payload)
+        })
+          .then(function (res) {
+            if (!res.ok) {
+              return errorFrom(res).then(function (err) {
+                throw err;
+              });
+            }
+            return res.json().catch(function () {
+              return {};
+            });
+          })
+          .then(function (data) {
+            if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+            var updatedClaim =
+              data && data.claim && typeof data.claim === "object"
+                ? data.claim
+                : Object.assign({}, claim, {
+                    status: chosenStatus,
+                    resolution_note: payload.resolution_note
+                  });
+            replaceWithUpdatedClaim(updatedClaim, false);
+          })
+          .catch(function (err) {
+            if (renderSeq !== fetchSeq || !readGitHubToken()) return;
+            if (err && err.status === 409 && err.payload && err.payload.claim) {
+              replaceWithUpdatedClaim(err.payload.claim, true);
+              return;
+            }
+            if (confirmWrap) confirmWrap.hidden = true;
+            if (actionsWrap) actionsWrap.hidden = false;
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = "Confirm";
+            if (cancelBtn) cancelBtn.disabled = false;
+            if (noteInput) noteInput.disabled = false;
+            pendingStatus = "";
+            if (cardError) {
+              cardError.textContent = (err && err.message) || "Failed to update claim.";
+              cardError.hidden = false;
+            }
+          });
+      });
+    }
+
+    return item;
+  }
+
+  function buildClaimsSectionElement(order, sessionId, cardError) {
+    var claims = Array.isArray(order && order.claims) ? order.claims : [];
+    if (!claims.length) return null;
+    var section = document.createElement("div");
+    section.className = "order-claims-section";
+    section.setAttribute("aria-label", "Order claims");
+    var heading = document.createElement("div");
+    heading.className = "order-claims-heading";
+    heading.textContent =
+      claims.length === 1 ? "Order Claim" : "Order Claims (" + claims.length + ")";
+    section.appendChild(heading);
+    for (var i = 0; i < claims.length; i++) {
+      section.appendChild(buildClaimRowElement(order, claims[i], sessionId, cardError));
+    }
+    return section;
+  }
+
   function setFormHoldLocked(form, locked) {
     if (!form) return;
     var isLocked = Boolean(locked);
@@ -1964,13 +2268,18 @@
     var submitBtn = card.querySelector('button[type="submit"]');
     var cardError = card.querySelector(".card-error");
 
-    if (isHeld) {
-      var cardBody = card.querySelector(".card-body");
-      if (cardBody) {
-        cardBody.insertBefore(
-          buildHoldBannerElement(order, sessionId, card, form, cardError),
-          cardBody.firstChild
-        );
+    var cardBody = card.querySelector(".card-body");
+    if (isHeld && cardBody) {
+      cardBody.insertBefore(
+        buildHoldBannerElement(order, sessionId, card, form, cardError),
+        cardBody.firstChild
+      );
+    }
+
+    if (cardBody && Array.isArray(order.claims) && order.claims.length > 0) {
+      var claimsSection = buildClaimsSectionElement(order, sessionId, cardError);
+      if (claimsSection) {
+        cardBody.insertBefore(claimsSection, cardError || null);
       }
     }
 

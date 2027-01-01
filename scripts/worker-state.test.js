@@ -2055,15 +2055,23 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v28Upgraded = await applyMigrations(v26Db);
-  eq(v28Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v28");
-  eq(SCHEMA_VERSION, 28, "SCHEMA_VERSION is 28");
+  const v29Upgraded = await applyMigrations(v26Db);
+  eq(v29Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v29");
+  eq(SCHEMA_VERSION, 29, "SCHEMA_VERSION is 29");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v28 migration is idempotent on re-run"
+    "v29 migration is idempotent on re-run"
   );
+
+  // Verify v29 order_claims columns exist
+  const claimCols = (
+    (await v26Db.prepare("PRAGMA table_info(order_claims)").all()).results || []
+  ).map((c) => c.name);
+  for (const col of ["resolution_note", "is_gift_recipient"]) {
+    assert(claimCols.includes(col), `v29 order_claims table includes ${col}`);
+  }
 
   // Verify all 7 new orders columns exist
   const ordersCols = ((await v26Db.prepare("PRAGMA table_info(orders)").all()).results || []).map(

@@ -77,7 +77,7 @@
  * token ever used.
  */
 
-import { bearerToken, json, ClientError, readJson } from "./http.js";
+import { bearerToken, cleanText, ClientError, escapeHtml, json, readJson } from "./http.js";
 import { sha256Hex } from "../state/crypto.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { stripePost } from "./stripe.js";
@@ -85,7 +85,8 @@ import {
   emailsForHashes,
   findOrderByPaymentIntent,
   mergeShipment,
-  mergeShipmentBySession
+  mergeShipmentBySession,
+  shortOrderRef
 } from "../state/orders.js";
 import { SHIPPED_STATUSES } from "./ship-notice.js";
 import { safeUrl } from "../state/stripe-orders.js";
@@ -99,9 +100,25 @@ import {
   RESOLVABLE_CHANGE_REQUEST_STATUSES,
   resolveChangeRequest
 } from "../state/change-requests.js";
+import {
+  listClaimsBySessions,
+  MAX_RESOLUTION_NOTE_LENGTH,
+  UPDATABLE_CLAIM_STATUSES,
+  updateClaimStatus
+} from "../state/claims.js";
+import { suppressionReason } from "../state/retention.js";
 import { cancelScheduledGiftCardDeliveries } from "../state/gift-card-deliveries.js";
 import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
 import { tellRegister } from "./inventory.js";
+import { fromAddress, sendEmail } from "./gift-cards.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailP,
+  renderEmailButton,
+  renderEmailShell,
+  renderKeyValueTable
+} from "./email-shell.js";
+import { retentionConfig } from "./retention-emails.js";
 
 /**
  * GitHub verifications per minute across all admin fulfilment routes together, all
@@ -674,11 +691,13 @@ export async function handleUnfulfilledOrders(request, env, origin) {
   const truncated = rows.length > MAX_FULFILLMENT_ORDERS;
   const orders = truncated ? rows.slice(0, MAX_FULFILLMENT_ORDERS) : rows;
 
-  // Resolve all distinct email hashes and any open pre-fulfillment hold
-  // requests in batched D1 queries instead of N+1 loops.
-  const [emailMap, holdMap] = await Promise.all([
+  // Resolve all distinct email hashes, open pre-fulfillment hold requests,
+  // and open/recent order claims in batched D1 queries instead of N+1 loops.
+  const sessionIds = orders.map((o) => o.session_id).filter(Boolean);
+  const [emailMap, holdMap, claimsMap] = await Promise.all([
     emailsForHashes(env.STATE_DB, orders.map((o) => o.email_hash).filter(Boolean)),
-    listOpenChangeRequestsBySessions(env.STATE_DB, orders.map((o) => o.session_id).filter(Boolean))
+    listOpenChangeRequestsBySessions(env.STATE_DB, sessionIds),
+    listClaimsBySessions(env.STATE_DB, sessionIds)
   ]);
   for (const order of orders) {
     if (order.email_hash) {
@@ -694,6 +713,8 @@ export async function handleUnfulfilledOrders(request, env, origin) {
           created_at: openReq.createdAt
         }
       : null;
+    const orderClaims = order.session_id ? claimsMap.get(order.session_id) : null;
+    order.claims = Array.isArray(orderClaims) ? orderClaims.map(serializeFulfillmentClaim) : [];
   }
 
   // Customer emails just left the building: say to whom, in the Worker log.
@@ -1025,6 +1046,256 @@ export async function handleResolveChangeRequest(request, env, origin) {
         created_at: updated.createdAt,
         updated_at: updated.updatedAt
       }
+    },
+    200,
+    origin,
+    env
+  );
+}
+
+const CLAIM_ID_RE = /^YL-RC-[A-Za-z0-9-]{4,24}$/;
+
+const CLAIM_STATUS_EMAIL_LABELS = {
+  under_review: "Under review",
+  approved: "Approved",
+  resolved: "Resolved",
+  closed: "Closed",
+  rejected: "Declined"
+};
+
+const CLAIM_TYPE_EMAIL_LABELS = {
+  damaged: "Damaged item",
+  wrong_item: "Wrong item",
+  exchange: "Exchange"
+};
+
+function serializeFulfillmentClaim(claim) {
+  return {
+    id: claim.id,
+    session_id: claim.sessionId,
+    claim_type: claim.claimType,
+    resolution: claim.resolution,
+    items: Array.isArray(claim.items) ? claim.items : [],
+    notes: claim.notes || "",
+    photo_count: claim.photoCount || 0,
+    status: claim.status,
+    resolution_note: claim.resolutionNote || "",
+    is_gift_recipient: Boolean(claim.isGiftRecipient),
+    created_at: claim.createdAt,
+    updated_at: claim.updatedAt
+  };
+}
+
+function claimStatusUpdateEmail(claim, siteOrigin) {
+  const statusLabel = CLAIM_STATUS_EMAIL_LABELS[claim.status] || claim.status;
+  const typeLabel = CLAIM_TYPE_EMAIL_LABELS[claim.claimType] || "Order claim";
+  const orderRef = shortOrderRef(claim.sessionId);
+  const ordersUrl = `${siteOrigin || "https://yallternativeliving.com"}/orders.html`;
+  const note = claim.resolutionNote || "";
+
+  let summaryLine = `The shop updated claim ${claim.id} to ${statusLabel}.`;
+  if (claim.status === "under_review") {
+    summaryLine = `Y'allternative Living is now reviewing claim ${claim.id}.`;
+  } else if (claim.status === "approved") {
+    summaryLine = `Y'allternative Living approved claim ${claim.id}.`;
+  } else if (claim.status === "resolved" || claim.status === "closed") {
+    summaryLine = `Y'allternative Living marked claim ${claim.id} as ${statusLabel.toLowerCase()}.`;
+  } else if (claim.status === "rejected") {
+    summaryLine = `Y'allternative Living reviewed claim ${claim.id} and marked it as declined.`;
+  }
+
+  const rows = [
+    ["Claim reference", claim.id],
+    ...(orderRef ? [["Order", `#${orderRef}`]] : []),
+    ["Claim type", typeLabel],
+    ["Status", statusLabel]
+  ];
+
+  const noteHtml = note
+    ? '<div class="yl-well" style="margin:18px 0;padding:14px 16px;background-color:#f4ecdc;border:1px solid #d8cbb4;border-radius:4px;">' +
+      '<div class="yl-subheading" style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#7f4a13;margin-bottom:6px;">Note from the shop</div>' +
+      `<p class="yl-body" style="margin:0;font-size:14px;line-height:1.55;color:#221a14;">${escapeHtml(note)}</p>` +
+      "</div>"
+    : "";
+
+  const bodyHtml =
+    emailP(summaryLine) +
+    renderKeyValueTable(rows) +
+    noteHtml +
+    renderEmailButton(ordersUrl, "View your orders") +
+    emailP(
+      `Questions about this update? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${claim.id}.`
+    ) +
+    '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
+
+  const html = renderEmailShell({
+    preheader: `Claim ${claim.id}: ${statusLabel}`,
+    heading: `Claim update: ${statusLabel}`,
+    bodyHtml
+  });
+
+  const text =
+    `${summaryLine}\n\n` +
+    `Claim reference: ${claim.id}\n` +
+    (orderRef ? `Order: #${orderRef}\n` : "") +
+    `Claim type: ${typeLabel}\n` +
+    `Status: ${statusLabel}\n` +
+    (note ? `\nNote from the shop:\n${note}\n` : "") +
+    `\nView your orders: ${ordersUrl}\n\n` +
+    `Questions? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${claim.id}.\n\n` +
+    "— Y'allternative Living, Landrum, SC\n";
+
+  return {
+    subject: `Claim update (${claim.id}): ${statusLabel}`,
+    html,
+    text
+  };
+}
+
+/**
+ * POST /api/fulfillment/claim
+ * Admin claim-status endpoint: transitions an open claim in `order_claims` to
+ * `under_review`, `approved`, `resolved`, `closed`, or `rejected`, records an
+ * optional plain-text `resolution_note` (max 500 chars), and sends a status
+ * email via Resend (suppressing hard-bounced addresses and gift-recipient
+ * buyer notifications). Protected with the same GitHub push-permission gate
+ * and audit log as all other fulfillment routes.
+ */
+export async function handleUpdateClaimStatus(request, env, origin) {
+  const { refused, login } = await gate(request, env, origin);
+  if (refused) return refused;
+  if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
+
+  await ensureSchema(env.STATE_DB);
+
+  const body = await readJson(request, "Invalid JSON");
+  const rawId =
+    typeof body.id === "string"
+      ? body.id.trim()
+      : typeof body.claim_id === "string"
+        ? body.claim_id.trim()
+        : "";
+  if (!rawId || !CLAIM_ID_RE.test(rawId)) {
+    throw new ClientError("Valid claim id is required.");
+  }
+
+  const rawStatus = typeof body.status === "string" ? body.status.trim().toLowerCase() : "";
+  if (!UPDATABLE_CLAIM_STATUSES.includes(rawStatus)) {
+    throw new ClientError(`status must be one of: ${UPDATABLE_CLAIM_STATUSES.join(", ")}.`);
+  }
+
+  const rawSessionId = typeof body.session_id === "string" ? body.session_id.trim() : "";
+  if (rawSessionId && !ORDER_SESSION_ID_RE.test(rawSessionId)) {
+    throw new ClientError("session_id is not a valid Stripe order id.");
+  }
+
+  let resolutionNote;
+  const rawNoteInput =
+    body.resolution_note !== undefined ? body.resolution_note : body.resolutionNote;
+  if (rawNoteInput !== undefined && rawNoteInput !== null) {
+    if (typeof rawNoteInput !== "string") {
+      throw new ClientError("resolution_note must be a string.");
+    }
+    const cleanedNote = cleanText(rawNoteInput, MAX_RESOLUTION_NOTE_LENGTH + 1);
+    if (cleanedNote.length > MAX_RESOLUTION_NOTE_LENGTH) {
+      throw new ClientError(
+        `resolution_note must be ${MAX_RESOLUTION_NOTE_LENGTH} characters or fewer.`
+      );
+    }
+    resolutionNote = cleanedNote;
+  }
+
+  const result = await updateClaimStatus(env.STATE_DB, {
+    id: rawId,
+    status: rawStatus,
+    resolutionNote,
+    sessionId: rawSessionId || undefined
+  });
+
+  if (!result.ok) {
+    if (result.reason === "not_found") {
+      return json({ error: "Claim not found." }, 404, origin, env);
+    }
+    if (
+      (result.reason === "already_closed" || result.reason === "invalid_transition") &&
+      result.claim
+    ) {
+      return json(
+        {
+          error: `Claim ${result.claim.id} is already ${result.claim.status}.`,
+          code: result.reason,
+          claim: serializeFulfillmentClaim(result.claim)
+        },
+        409,
+        origin,
+        env
+      );
+    }
+    throw new ClientError("Unable to update claim.");
+  }
+
+  const updated = result.claim;
+  let emailSent = false;
+  let emailSkippedReason = null;
+
+  if (updated.isGiftRecipient) {
+    emailSkippedReason = "gift_recipient";
+  } else if (!env.RESEND_API_KEY) {
+    emailSkippedReason = "resend_unconfigured";
+  } else if (!updated.emailHash) {
+    emailSkippedReason = "no_email";
+  } else {
+    const emailMap = await emailsForHashes(env.STATE_DB, [updated.emailHash]);
+    const buyerEmail = emailMap.get(updated.emailHash) || "";
+    if (!buyerEmail) {
+      emailSkippedReason = "no_email";
+    } else {
+      const suppressed = await suppressionReason(env.STATE_DB, buyerEmail);
+      if (suppressed === "bounce" || suppressed === "invalid") {
+        emailSkippedReason = "suppressed";
+      } else {
+        const { siteOrigin } = retentionConfig(env);
+        const mail = claimStatusUpdateEmail(updated, siteOrigin);
+        const idempotencyKey = `claim-status-${updated.id}-${updated.status}`;
+        try {
+          const delivery = await sendEmail(
+            env,
+            {
+              from: fromAddress(env),
+              to: buyerEmail,
+              reply_to: CANONICAL_ORDERS_EMAIL,
+              ...mail
+            },
+            idempotencyKey
+          );
+          if (delivery && delivery.ok) {
+            emailSent = true;
+          } else {
+            emailSkippedReason = "resend_refused";
+            console.error(
+              `fulfillment: claim status email refused for ${updated.id} (${delivery ? delivery.status : "unknown"})`
+            );
+          }
+        } catch (err) {
+          emailSkippedReason = "resend_error";
+          console.error(
+            `fulfillment: claim status email failed for ${updated.id}:`,
+            err && err.message
+          );
+        }
+      }
+    }
+  }
+
+  console.log(
+    `fulfillment: ${login || "(unknown login)"} set claim ${updated.id} (${updated.sessionId}) to ${updated.status}`
+  );
+  return json(
+    {
+      ok: true,
+      claim: serializeFulfillmentClaim(updated),
+      email_sent: emailSent,
+      ...(emailSkippedReason ? { email_skipped_reason: emailSkippedReason } : {})
     },
     200,
     origin,
