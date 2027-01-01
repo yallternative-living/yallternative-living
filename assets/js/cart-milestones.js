@@ -17,19 +17,12 @@
   var money = (v) => getUtils().money(v);
   var getCartProductMap = (cat) => getUtils().getProductMap(cat);
 
-  var DEFAULT_FREE_SHIP = 40;
   var DEFAULT_FREE_GIFT_THRESHOLD = 60;
   var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
 
   var catalogObj = () => env().YL_PRODUCTS || root.YL_PRODUCTS || {};
   var shopConfig = () => catalogObj().shop || {};
-
-  var freeShipThreshold = () => {
-    var raw = shopConfig().freeShippingThreshold;
-    if (raw == null || raw === "") return DEFAULT_FREE_SHIP;
-    var n = Number(raw);
-    return isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_SHIP;
-  };
+  var freeShipThreshold = () => getUtils().freeShipThreshold(shopConfig());
 
   var getShippingMilestones = () => {
     var raw = shopConfig().shippingMilestones;

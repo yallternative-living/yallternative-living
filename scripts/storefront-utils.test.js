@@ -65,6 +65,11 @@ const EXPECTED_HELPERS = [
   "siteFlagEnabled",
   "deltaForLabel",
   "loadModule",
+  "postJson",
+  "serverErrorCopy",
+  "getStripePublishableKey",
+  "freeShipThreshold",
+  "loadCheckoutUtils",
   "isOptionSoldOut",
   "isSoldOutProduct",
   "getCardFlag",
@@ -1078,7 +1083,7 @@ Promise.all([
     }
   }),
   testLoadStripeJs().then(testLoadModule)
-]).then(([r1, r2, r3, r4, r5]) => {
+]).then(async ([r1, r2, r3, r4, r5]) => {
   eq(r1, null, "readJsonSafely(null) resolves null");
   eq(r2, null, "readJsonSafely({}) resolves null");
   eq(r3, null, "readJsonSafely sync throw resolves null");
@@ -1272,6 +1277,171 @@ Promise.all([
     if (prevWinTr === undefined) delete global.window;
     else global.window = prevWinTr;
   }
+
+  // Consolidated checkout, network, Stripe key, and free-shipping helpers
+  eq(utils.DEFAULT_FREE_SHIP, 40, "DEFAULT_FREE_SHIP is exported as 40");
+  eq(
+    utils.freeShipThreshold({ freeShippingThreshold: 75 }),
+    75,
+    "freeShipThreshold reads positive threshold"
+  );
+  eq(
+    utils.freeShipThreshold({ freeShippingThreshold: 0 }),
+    0,
+    "freeShipThreshold preserves 0 (disabled)"
+  );
+  eq(
+    utils.freeShipThreshold({ freeShippingThreshold: -5 }),
+    0,
+    "freeShipThreshold clamps negative to 0"
+  );
+  eq(
+    utils.freeShipThreshold({ freeShippingThreshold: "" }),
+    40,
+    "freeShipThreshold defaults on empty string"
+  );
+  eq(
+    utils.freeShipThreshold({ freeShippingThreshold: "nope" }),
+    40,
+    "freeShipThreshold defaults on NaN"
+  );
+  eq(utils.freeShipThreshold({}), 40, "freeShipThreshold defaults when field missing");
+
+  eq(
+    utils.getStripePublishableKey({ site: { stripePublishableKey: "  pk_test_1234567890  " } }),
+    "pk_test_1234567890",
+    "getStripePublishableKey trims and accepts valid pk_ keys"
+  );
+  eq(
+    utils.getStripePublishableKey({ site: { stripePublishableKey: "pk_short" } }),
+    "",
+    "getStripePublishableKey rejects keys shorter than 10 chars"
+  );
+  eq(
+    utils.getStripePublishableKey({ site: { stripePublishableKey: "sk_test_1234567890" } }),
+    "",
+    "getStripePublishableKey rejects non-pk_ keys"
+  );
+  eq(
+    utils.getStripePublishableKey(null),
+    "",
+    "getStripePublishableKey returns empty string for null"
+  );
+
+  const prevWinConsolidated = global.window;
+  try {
+    let capturedPost = null;
+    global.window = {
+      YL_T: (key, vars) =>
+        key === "cart.err_sold_out"
+          ? "Sold out!"
+          : key === "tpl.err_min_order"
+            ? `Min $${vars.min}`
+            : key,
+      YL_FETCH_JSON: {
+        fetchWithTimeoutJson: (url, opts, timeoutMs) => {
+          capturedPost = { url, opts, timeoutMs };
+          return Promise.resolve({ ok: true, isJson: true, data: { ok: 1 } });
+        }
+      },
+      YL_CHECKOUT_UTILS: { loadStripeJs: () => Promise.resolve("stub") }
+    };
+
+    eq(
+      utils.serverErrorCopy("sold_out", null, "Fallback"),
+      "Sold out!",
+      "serverErrorCopy maps cart.err_<code> without params"
+    );
+    eq(
+      utils.serverErrorCopy("min_order", { min: 20 }, "Fallback"),
+      "Min $20",
+      "serverErrorCopy maps tpl.err_<code> with params"
+    );
+    eq(
+      utils.serverErrorCopy("INVALID-CODE", null, "Fallback"),
+      "Fallback",
+      "serverErrorCopy falls back on invalid errorCode characters"
+    );
+    eq(
+      utils.serverErrorCopy("", null, "Fallback"),
+      "Fallback",
+      "serverErrorCopy falls back on empty code"
+    );
+
+    await utils.postJson("/api/test", { a: 1 }, 9000);
+    eq(capturedPost.url, "/api/test", "postJson forwards URL to YL_FETCH_JSON");
+    eq(capturedPost.opts.method, "POST", "postJson uses POST method");
+    eq(capturedPost.opts.body, '{"a":1}', "postJson serializes JSON body");
+    eq(capturedPost.timeoutMs, 9000, "postJson forwards timeoutMs");
+
+    const loadedCu = await utils.loadCheckoutUtils();
+    assert(
+      typeof loadedCu.loadStripeJs === "function",
+      "loadCheckoutUtils resolves window.YL_CHECKOUT_UTILS first"
+    );
+
+    // In a browser VM without DOM or YL_CHECKOUT_UTILS, loadCheckoutUtils rejects with canonical message
+    const utilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+    const bareCtx = vm.createContext({ globalThis: {} });
+    bareCtx.globalThis = bareCtx;
+    bareCtx.window = bareCtx;
+    vm.runInContext(utilsSrc, bareCtx, { filename: "storefront-utils.js" });
+    let rejectedMsg = "";
+    try {
+      await bareCtx.YL_UTILS.loadCheckoutUtils();
+    } catch (e) {
+      rejectedMsg = e && e.message;
+    }
+    eq(
+      rejectedMsg,
+      "Checkout utilities unavailable",
+      "loadCheckoutUtils rejects with canonical error when loader is unavailable"
+    );
+  } finally {
+    if (prevWinConsolidated === undefined) delete global.window;
+    else global.window = prevWinConsolidated;
+  }
+
+  // Zero duplicate helper definitions across consolidated cart/checkout modules
+  const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+  const cartCheckoutSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
+  const cartMilestonesSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/cart-milestones.js"),
+    "utf8"
+  );
+  const promoBannerSrc = fs.readFileSync(path.join(ROOT, "assets/js/promo-banner.js"), "utf8");
+  const cartAttendeesSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart-attendees.js"), "utf8");
+  const webmcpSrc = fs.readFileSync(path.join(ROOT, "assets/js/webmcp-tools.js"), "utf8");
+
+  assert(!/var DEFAULT_FREE_SHIP\s*=/.test(cartSrc), "cart.js has no duplicate DEFAULT_FREE_SHIP");
+  assert(
+    !/var DEFAULT_FREE_SHIP\s*=/.test(cartMilestonesSrc),
+    "cart-milestones.js has no duplicate DEFAULT_FREE_SHIP"
+  );
+  assert(
+    !/fetchWithTimeoutJson/.test(cartCheckoutSrc),
+    "cart-checkout.js delegates postJson instead of duplicating fetchWithTimeoutJson"
+  );
+  assert(
+    !/stripePublishableKey/.test(cartCheckoutSrc),
+    "cart-checkout.js delegates getStripePublishableKey instead of duplicating it"
+  );
+  assert(
+    !/Promise\.resolve\(null\)/.test(cartCheckoutSrc),
+    "cart-checkout.js loadCheckoutUtils no longer resolves null when unavailable"
+  );
+  assert(
+    promoBannerSrc.includes("utils.GIFT_CARD_ID"),
+    "promo-banner.js reads GIFT_CARD_ID from storefront-utils"
+  );
+  assert(
+    cartAttendeesSrc.includes("TICKET_ID_PREFIX") && cartAttendeesSrc.includes("YL_UTILS"),
+    "cart-attendees.js reads TICKET_ID_PREFIX from storefront-utils"
+  );
+  assert(
+    webmcpSrc.includes("u.freeShipThreshold") && webmcpSrc.includes("u.shipsNothing"),
+    "webmcp-tools.js delegates freeShipThreshold and shipsNothing to storefront-utils"
+  );
 
   console.log(`\nstorefront-utils.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

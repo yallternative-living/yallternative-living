@@ -1077,6 +1077,82 @@ async function run() {
     }
   });
 
+  await test("loadCheckoutUtils rejects uniformly when YL_UTILS loader is absent across checkout modules", async () => {
+    const embeddedSrc = fs.readFileSync(path.join(ROOT, "assets/js/embedded-checkout.js"), "utf8");
+    const expressSrc = fs.readFileSync(path.join(ROOT, "assets/js/express-checkout.js"), "utf8");
+
+    // 1. cart-checkout.js: checkout() must reject/settle rather than resolving null
+    let settled = false;
+    let shownError = "";
+    const env = createBrowserSandbox();
+    try {
+      env.window.YL_UTILS = {
+        tr: (_k, _v, fb) => fb || _v,
+        normalizeGiftCardCode: (c) => c,
+        shipsNothing: () => false,
+        clampQty: (q) => q,
+        normalizeBundleVariants: () => null,
+        normalizePromoCode: () => "",
+        getStripePublishableKey: () => "",
+        postJson: () => Promise.reject(new Error("should not post")),
+        serverErrorCopy: (_c, _p, fb) => fb
+      };
+      delete env.window.YL_CHECKOUT_UTILS;
+      vm.runInContext(CART_CHECKOUT_SRC, env.ctx, { filename: "cart-checkout.js" });
+      env.window.YL_CART_CHECKOUT.checkout({
+        state: { items: [{ id: item.id, qty: 1 }], isPickup: false },
+        isCheckoutBusy: () => false,
+        invalidGiftDeliver: () => null,
+        invalidGiftRecipient: () => null,
+        setCheckoutStarting: () => {},
+        clearRedirectGuard: () => {},
+        syncCheckoutButton: () => {},
+        clearCheckoutError: () => {},
+        settleCheckout: () => {
+          settled = true;
+        },
+        render: () => {},
+        showCheckoutError: (msg) => {
+          shownError = msg;
+        },
+        genericCheckoutError: () => "Checkout unavailable"
+      });
+      await flushMicrotasks();
+      assert.strictEqual(settled, true, "cart-checkout settles when YL_UTILS has no loader");
+      assert.strictEqual(shownError, "Checkout unavailable");
+
+      // 2. embedded-checkout.js: rejects with canonical error
+      vm.runInContext(embeddedSrc, env.ctx, { filename: "embedded-checkout.js" });
+      let embeddedErr = "";
+      try {
+        await env.window.YL_EMBEDDED_CHECKOUT.open("pk_test_1234567890", "cs_secret_123");
+      } catch (e) {
+        embeddedErr = e && e.message;
+      }
+      assert.strictEqual(
+        embeddedErr,
+        "Checkout utilities unavailable",
+        "embedded-checkout rejects with canonical error when loader is unavailable"
+      );
+
+      // 3. express-checkout.js: rejects with canonical error
+      vm.runInContext(expressSrc, env.ctx, { filename: "express-checkout.js" });
+      let expressErr = "";
+      try {
+        await env.window.YL_EXPRESS_CHECKOUT.loadStripeJs();
+      } catch (e) {
+        expressErr = e && e.message;
+      }
+      assert.strictEqual(
+        expressErr,
+        "Checkout utilities unavailable",
+        "express-checkout rejects with canonical error when loader is unavailable"
+      );
+    } finally {
+      env.cleanup();
+    }
+  });
+
   await test("openLightbox shows #yl-lazy-load-alert when lightbox.js fails, retries cleanly, and does not reopen after close", async () => {
     let lbAttempts = 0;
     let openCalls = 0;

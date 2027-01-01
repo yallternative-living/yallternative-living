@@ -3,11 +3,17 @@
  * normalizer, inline validator, and checkout payload sanitizer.
  * Loaded on demand by assets/js/cart.js alongside cart-drawer.js.
  */
-/* global module */
+/* global module, require */
 ((root) => {
   "use strict";
 
-  var TICKET_ID_PREFIX = "ticket-";
+  var TICKET_ID_PREFIX =
+    (
+      (root && root.YL_UTILS) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./storefront-utils.js")
+        : {})
+    ).TICKET_ID_PREFIX || "ticket-";
   var MAX_NAME_LEN = 160;
   var MAX_EMAIL_LEN = 160;
   var MAX_ALLERGY_LEN = 300;

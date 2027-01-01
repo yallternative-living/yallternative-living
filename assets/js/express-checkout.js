@@ -42,8 +42,14 @@
     var cu = getCheckoutUtils();
     if (cu) return Promise.resolve(cu);
     var u = (typeof window !== "undefined" && window.YL_UTILS) || (root && root.YL_UTILS) || utils;
-    if (u && fn(u.loadModule)) {
-      return u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS").then(function (m) {
+    var p =
+      u && fn(u.loadCheckoutUtils)
+        ? u.loadCheckoutUtils()
+        : u && fn(u.loadModule)
+          ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
+          : null;
+    if (p) {
+      return p.then(function (m) {
         loadedCheckoutUtils = m;
         return m;
       });
