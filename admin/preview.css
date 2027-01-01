@@ -1008,7 +1008,15 @@ body {
   margin-bottom: 8px;
 }
 
-.cms-review-card .review-variant-tag {
+.cms-review-card .review-card-attrs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+}
+
+.cms-review-card .review-variant-tag,
+.cms-review-card .review-attr-badge {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
@@ -2598,5 +2606,14 @@ body {
 
   .cms-journal-featured-details {
     width: 100%;
+  }
+}
+
+@media (forced-colors: active) {
+  .cms-review-card .review-variant-tag,
+  .cms-review-card .review-attr-badge {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
   }
 }

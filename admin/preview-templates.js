@@ -1195,7 +1195,7 @@
         }
       }
 
-      // 4. Star Rating (Safe number parsing & bounds clamping)
+      // 4. Star Rating & Scent Intensity Badge (Safe number parsing & bounds clamping)
       var ratingEl = null;
       if (data.rating && typeof data.rating === "object") {
         var ratingVal = Number(data.rating.value);
@@ -1215,6 +1215,17 @@
           );
         }
       }
+      var intensity =
+        safeString(data.scentProfile && data.scentProfile.intensity) || safeString(data.intensity);
+      var intensityBadgeEl = intensity
+        ? h(
+            "span",
+            { className: "card-intensity-badge", "data-intensity": intensity },
+            "Scent: " + intensity
+          )
+        : null;
+      var ratingRowEl =
+        ratingEl || intensityBadgeEl ? hDiv("card-rating-row", ratingEl, intensityBadgeEl) : null;
 
       // 5. Draft Banner
       var isDraft = data.draft === true;
@@ -1563,7 +1574,7 @@
                   nameText
                 )
               ),
-              ratingEl,
+              ratingRowEl,
               hP("card-blurb", blurbText),
               tagPills,
               concernChipsEl,
@@ -3729,6 +3740,16 @@
                       ? Math.max(0, Math.round(rawHelpful))
                       : 0;
                     var isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
+                    var skinType = safeString(r.skinType);
+                    var scentFeel = safeString(r.scentFeel);
+                    var attrBadgesEl =
+                      skinType || scentFeel
+                        ? hDiv(
+                            "review-card-attrs",
+                            skinType ? hSpan("review-attr-badge", "Skin: " + skinType) : null,
+                            scentFeel ? hSpan("review-attr-badge", "Scent: " + scentFeel) : null
+                          )
+                        : null;
 
                     return h(
                       "article",
@@ -3740,6 +3761,7 @@
                         isVerified ? hSpan("cms-journal-tag", "Verified Buyer") : null,
                         r.featured ? hSpan("cms-badge-sale-chip", "Featured") : null
                       ),
+                      attrBadgesEl,
                       hP("cms-review-quote", "“" + text + "”"),
                       Array.isArray(r.photos) && r.photos.length > 0
                         ? hDiv(

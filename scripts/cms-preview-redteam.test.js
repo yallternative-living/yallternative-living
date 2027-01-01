@@ -5472,7 +5472,7 @@ runTest(
 );
 
 runTest(
-  "ProductPreview places .tag-pills after <h3>, .card-rating, and .card-blurb in dark and light themes",
+  "ProductPreview places .tag-pills after <h3>, .card-rating-row (containing .card-rating), and .card-blurb in dark and light themes",
   () => {
     resetCatalogData();
     const inst = new ProductPreview({
@@ -5495,8 +5495,8 @@ runTest(
       const body = findNodesByClass(vdom, "card-body")[0];
       const children = body.children.filter(Boolean);
       const h3Idx = children.findIndex((c) => c.type === "h3");
-      const ratingIdx = children.findIndex((c) =>
-        ((c.props && c.props.className) || "").split(" ").includes("card-rating")
+      const ratingRowIdx = children.findIndex((c) =>
+        ((c.props && c.props.className) || "").split(" ").includes("card-rating-row")
       );
       const blurbIdx = children.findIndex((c) =>
         ((c.props && c.props.className) || "").split(" ").includes("card-blurb")
@@ -5505,8 +5505,13 @@ runTest(
         ((c.props && c.props.className) || "").split(" ").includes("tag-pills")
       );
       assert(h3Idx >= 0, `h3 present in ${theme} theme`);
-      assert(ratingIdx > h3Idx, `.card-rating follows h3 in ${theme} theme`);
-      assert(blurbIdx > ratingIdx, `.card-blurb follows .card-rating in ${theme} theme`);
+      assert(ratingRowIdx > h3Idx, `.card-rating-row follows h3 in ${theme} theme`);
+      assert.strictEqual(
+        findNodesByClass(children[ratingRowIdx], "card-rating").length,
+        1,
+        `.card-rating-row contains .card-rating in ${theme} theme`
+      );
+      assert(blurbIdx > ratingRowIdx, `.card-blurb follows .card-rating-row in ${theme} theme`);
       assert(tagsIdx > blurbIdx, `.tag-pills follows .card-blurb in ${theme} theme`);
     });
   }
@@ -9018,6 +9023,221 @@ runTest(
       "WholesalePreview must render empty featured SKUs note"
     );
     resetCatalogData();
+  }
+);
+
+runTest(
+  "ReviewsPreview renders .review-card-attrs and .review-attr-badge for skinType and scentFeel with plain-text escaping",
+  () => {
+    resetCatalogData();
+    const xssSkin = '<img src=x onerror="alert(1)">';
+    const xssScent = "<script>alert(2)</script>";
+    const reviews = [
+      {
+        name: "BothAttrs",
+        rating: 5,
+        text: "Great salve.",
+        skinType: "Dry & Sensitive",
+        scentFeel: "Earthy & Subtle"
+      },
+      {
+        name: "SkinOnly",
+        rating: 5,
+        text: "Super soothing.",
+        skinType: "Eczema-Prone",
+        scentFeel: "   "
+      },
+      {
+        name: "ScentOnly",
+        rating: 4,
+        text: "Smells amazing.",
+        skinType: "",
+        scentFeel: "Warm & Woodsy"
+      },
+      {
+        name: "OmittedAttrs",
+        rating: 5,
+        text: "No attributes here.",
+        skinType: "   ",
+        scentFeel: ""
+      },
+      {
+        name: "EscapedAttrs",
+        rating: 5,
+        text: "XSS attempt.",
+        skinType: xssSkin,
+        scentFeel: xssScent
+      }
+    ];
+
+    const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+    const cards = findNodesByClass(vdom, "cms-review-card");
+    assert.strictEqual(cards.length, 5, "All 5 review cards must render");
+
+    // Card 0: both badges between .cms-review-head and .cms-review-quote
+    const card0Children = cards[0].children.filter(Boolean);
+    const headIdx = card0Children.findIndex((c) =>
+      ((c.props && c.props.className) || "").split(" ").includes("cms-review-head")
+    );
+    const attrsIdx = card0Children.findIndex((c) =>
+      ((c.props && c.props.className) || "").split(" ").includes("review-card-attrs")
+    );
+    const quoteIdx = card0Children.findIndex((c) =>
+      ((c.props && c.props.className) || "").split(" ").includes("cms-review-quote")
+    );
+    assert(
+      headIdx >= 0 && attrsIdx === headIdx + 1 && quoteIdx === attrsIdx + 1,
+      ".review-card-attrs must sit directly below .cms-review-head and above .cms-review-quote"
+    );
+    const card0Badges = findNodesByClass(cards[0], "review-attr-badge");
+    assert.strictEqual(card0Badges.length, 2, "Card 0 must render 2 attribute badges");
+    assert.strictEqual(extractText(card0Badges[0]), "Skin: Dry & Sensitive");
+    assert.strictEqual(extractText(card0Badges[1]), "Scent: Earthy & Subtle");
+
+    // Card 1: skin-only
+    assert.strictEqual(findNodesByClass(cards[1], "review-card-attrs").length, 1);
+    const card1Badges = findNodesByClass(cards[1], "review-attr-badge");
+    assert.strictEqual(card1Badges.length, 1, "Card 1 must render only Skin badge");
+    assert.strictEqual(extractText(card1Badges[0]), "Skin: Eczema-Prone");
+
+    // Card 2: scent-only
+    assert.strictEqual(findNodesByClass(cards[2], "review-card-attrs").length, 1);
+    const card2Badges = findNodesByClass(cards[2], "review-attr-badge");
+    assert.strictEqual(card2Badges.length, 1, "Card 2 must render only Scent badge");
+    assert.strictEqual(extractText(card2Badges[0]), "Scent: Warm & Woodsy");
+
+    // Card 3: omitted / whitespace-only
+    assert.strictEqual(
+      findNodesByClass(cards[3], "review-card-attrs").length,
+      0,
+      "Card 3 must omit .review-card-attrs when both values are empty/whitespace"
+    );
+    assert.strictEqual(findNodesByClass(cards[3], "review-attr-badge").length, 0);
+
+    // Card 4: plain-text escaping (no dangerouslySetInnerHTML)
+    const card4Badges = findNodesByClass(cards[4], "review-attr-badge");
+    assert.strictEqual(card4Badges.length, 2);
+    card4Badges.forEach((badge) => {
+      assert.strictEqual(badge.type, "span");
+      assert.strictEqual(
+        badge.props && badge.props.dangerouslySetInnerHTML,
+        undefined,
+        "Attribute badge must render via plain React text children"
+      );
+    });
+    assert.strictEqual(extractText(card4Badges[0]), "Skin: " + xssSkin);
+    assert.strictEqual(extractText(card4Badges[1]), "Scent: " + xssScent);
+  }
+);
+
+runTest(
+  "ProductPreview renders .card-rating-row and .card-intensity-badge across rating/intensity combinations and fallback",
+  () => {
+    resetCatalogData();
+
+    // 1. Rating + scentProfile.intensity
+    const vdomBoth = new ProductPreview({
+      entry: {
+        data: {
+          id: "both-salve",
+          name: "Both Salve",
+          category: "salves",
+          price: 18,
+          rating: { value: 4.8, count: 9 },
+          scentProfile: { intensity: "Medium" }
+        }
+      }
+    }).render();
+    const bothRows = findNodesByClass(vdomBoth, "card-rating-row");
+    assert.strictEqual(bothRows.length, 1, "Rating + intensity must render .card-rating-row");
+    assert.strictEqual(findNodesByClass(bothRows[0], "card-rating").length, 1);
+    const bothBadges = findNodesByClass(bothRows[0], "card-intensity-badge");
+    assert.strictEqual(bothBadges.length, 1);
+    assert.strictEqual(bothBadges[0].props["data-intensity"], "Medium");
+    assert.strictEqual(extractText(bothBadges[0]), "Scent: Medium");
+
+    // 2. Intensity-only (e.g. Unscented without rating)
+    const vdomIntensityOnly = new ProductPreview({
+      entry: {
+        data: {
+          id: "unscented-balm",
+          name: "Unscented Balm",
+          category: "salves",
+          price: 16,
+          scentProfile: { intensity: "Unscented" }
+        }
+      }
+    }).render();
+    const intensityOnlyRows = findNodesByClass(vdomIntensityOnly, "card-rating-row");
+    assert.strictEqual(
+      intensityOnlyRows.length,
+      1,
+      "Intensity-only product must still render .card-rating-row"
+    );
+    assert.strictEqual(findNodesByClass(intensityOnlyRows[0], "card-rating").length, 0);
+    const unscentedBadges = findNodesByClass(intensityOnlyRows[0], "card-intensity-badge");
+    assert.strictEqual(unscentedBadges.length, 1);
+    assert.strictEqual(unscentedBadges[0].props["data-intensity"], "Unscented");
+    assert.strictEqual(extractText(unscentedBadges[0]), "Scent: Unscented");
+
+    // 3. Rating-only
+    const vdomRatingOnly = new ProductPreview({
+      entry: {
+        data: {
+          id: "rated-only",
+          name: "Rated Only",
+          category: "salves",
+          price: 15,
+          rating: { value: 5, count: 3 }
+        }
+      }
+    }).render();
+    const ratingOnlyRows = findNodesByClass(vdomRatingOnly, "card-rating-row");
+    assert.strictEqual(ratingOnlyRows.length, 1);
+    assert.strictEqual(findNodesByClass(ratingOnlyRows[0], "card-rating").length, 1);
+    assert.strictEqual(findNodesByClass(ratingOnlyRows[0], "card-intensity-badge").length, 0);
+
+    // 4. Neither rating nor intensity (including whitespace-only intensity)
+    const vdomNeither = new ProductPreview({
+      entry: {
+        data: {
+          id: "plain-item",
+          name: "Plain Item",
+          category: "apparel",
+          price: 25,
+          scentProfile: { intensity: "   " },
+          intensity: " "
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(vdomNeither, "card-rating-row").length,
+      0,
+      "Product with neither rating nor non-empty intensity must omit .card-rating-row"
+    );
+
+    // 5. Top-level data.intensity fallback
+    const vdomFallback = new ProductPreview({
+      entry: {
+        data: {
+          id: "fallback-oil",
+          name: "Fallback Oil",
+          category: "body",
+          price: 22,
+          intensity: "Bold"
+        }
+      }
+    }).render();
+    const fallbackRows = findNodesByClass(vdomFallback, "card-rating-row");
+    assert.strictEqual(
+      fallbackRows.length,
+      1,
+      "Top-level intensity fallback must render .card-rating-row"
+    );
+    const fallbackBadges = findNodesByClass(fallbackRows[0], "card-intensity-badge");
+    assert.strictEqual(fallbackBadges.length, 1);
+    assert.strictEqual(fallbackBadges[0].props["data-intensity"], "Bold");
+    assert.strictEqual(extractText(fallbackBadges[0]), "Scent: Bold");
   }
 );
 

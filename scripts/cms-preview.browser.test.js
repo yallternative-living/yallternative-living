@@ -3948,6 +3948,273 @@ async function run() {
       "  ✓ Admin & Fulfillment workspace Light/Dark :focus-visible contrast (>=3:1 Light, #d69b5c Dark, dark-banner exceptions) & :hover outline separation verified"
     );
 
+    // 8f. ReviewsPreview (.review-card-attrs / .review-attr-badge) & ProductPreview
+    // (.card-rating-row / .card-intensity-badge) dark/light visual parity & zero overflow
+    await page.setViewport({ width: 1280, height: 800 });
+    const attrBadgeParity = await page.evaluate(async () => {
+      const loadStylesheet = (id, href) =>
+        new Promise((resolve, reject) => {
+          const existing = document.getElementById(id);
+          if (existing) {
+            resolve();
+            return;
+          }
+          const link = document.createElement("link");
+          link.id = id;
+          link.rel = "stylesheet";
+          link.href = href;
+          link.addEventListener("load", () => resolve(), { once: true });
+          link.addEventListener("error", () => reject(new Error(`Failed to load ${href}`)), {
+            once: true
+          });
+          document.head.appendChild(link);
+        });
+      await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
+
+      const host = document.createElement("div");
+      host.id = "test-attr-badge-parity-host";
+      host.style.cssText =
+        "position:fixed;inset:0;z-index:999999;overflow:auto;background:#17130f;padding:16px;";
+      document.body.appendChild(host);
+
+      const vnodeToDom = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return null;
+        if (typeof node === "string" || typeof node === "number") {
+          return document.createTextNode(String(node));
+        }
+        if (Array.isArray(node)) {
+          const frag = document.createDocumentFragment();
+          node.forEach((child) => {
+            const el = vnodeToDom(child);
+            if (el) frag.appendChild(el);
+          });
+          return frag;
+        }
+        if (typeof node !== "object" || typeof node.type !== "string") return null;
+        const el = document.createElement(node.type);
+        const props = node.props || {};
+        Object.keys(props).forEach((k) => {
+          if (k === "children" || k === "key" || typeof props[k] === "function") return;
+          const v = props[k];
+          if (v === undefined || v === null || v === false) return;
+          if (k === "className") {
+            el.setAttribute("class", String(v));
+          } else if (k === "tabIndex") {
+            el.setAttribute("tabindex", String(v));
+          } else if (k === "htmlFor") {
+            el.setAttribute("for", String(v));
+          } else if (v === true) {
+            el.setAttribute(k, "");
+          } else {
+            el.setAttribute(k, String(v));
+          }
+        });
+        const children = props.children !== undefined ? props.children : node.children;
+        const childDom = vnodeToDom(children);
+        if (childDom) el.appendChild(childDom);
+        return el;
+      };
+
+      const previews = window.YL_CMS_PREVIEWS;
+      const reviewsDom = vnodeToDom(
+        new previews.reviews({
+          entry: {
+            data: {
+              reviews: [
+                {
+                  name: "Rowan M.",
+                  rating: 5,
+                  date: "2026-04-12",
+                  text: "Absorbs fast and smells gently earthy.",
+                  skinType: "Dry & Sensitive",
+                  scentFeel: "Earthy & Subtle",
+                  verifiedBuyer: true
+                },
+                {
+                  name: "Casey T.",
+                  rating: 5,
+                  date: "2026-04-08",
+                  text: "No attribute pills on this one."
+                }
+              ]
+            }
+          }
+        }).render()
+      );
+      const productRatedDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "cedar-salve",
+              name: "Cedar & Sage Tallow Balm",
+              category: "salves",
+              price: 34,
+              blurb: "Small-batch tallow salve.",
+              rating: { value: 4.9, count: 14 },
+              scentProfile: { intensity: "Medium" }
+            }
+          }
+        }).render()
+      );
+      const productUnscentedDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "unscented-salve",
+              name: "Pure Unscented Balm",
+              category: "salves",
+              price: 22,
+              blurb: "Gentle unscented salve.",
+              scentProfile: { intensity: "Unscented" }
+            }
+          }
+        }).render()
+      );
+
+      host.appendChild(reviewsDom);
+      host.appendChild(productRatedDom);
+      host.appendChild(productUnscentedDom);
+
+      const measure = () => {
+        const reviewCards = Array.from(reviewsDom.querySelectorAll(".cms-review-card"));
+        const attrsWrap = reviewCards[0].querySelector(".review-card-attrs");
+        const attrBadges = Array.from(reviewCards[0].querySelectorAll(".review-attr-badge"));
+        const emptyCardAttrs = reviewCards[1].querySelector(".review-card-attrs");
+        const attrsCs = window.getComputedStyle(attrsWrap);
+        const badge0Cs = window.getComputedStyle(attrBadges[0]);
+        const reviewCardRect = reviewCards[0].getBoundingClientRect();
+
+        const ratedCard = productRatedDom.querySelector(".card");
+        const ratedRow = ratedCard.querySelector(".card-rating-row");
+        const ratedBadge = ratedRow.querySelector(".card-intensity-badge");
+        const ratedRowCs = window.getComputedStyle(ratedRow);
+        const ratedBadgeCs = window.getComputedStyle(ratedBadge);
+        const ratedCardRect = ratedCard.getBoundingClientRect();
+
+        const unscentedCard = productUnscentedDom.querySelector(".card");
+        const unscentedRow = unscentedCard.querySelector(".card-rating-row");
+        const unscentedBadge = unscentedRow.querySelector(".card-intensity-badge");
+
+        return {
+          reviewAttrsDisplay: attrsCs.display,
+          reviewAttrsWrap: attrsCs.flexWrap,
+          reviewBadgeTexts: attrBadges.map((el) => el.textContent.trim()),
+          reviewBadgeBg: badge0Cs.backgroundColor,
+          reviewBadgeColor: badge0Cs.color,
+          reviewBadgeBorderRadius: badge0Cs.borderRadius,
+          reviewBadgeOverflow: attrBadges.some(
+            (el) => el.getBoundingClientRect().right > reviewCardRect.right + 1
+          ),
+          emptyCardHasAttrs: Boolean(emptyCardAttrs),
+          ratedRowDisplay: ratedRowCs.display,
+          ratedRowHasRating: Boolean(ratedRow.querySelector(".card-rating")),
+          ratedBadgeText: ratedBadge.textContent.trim(),
+          ratedBadgeAttr: ratedBadge.getAttribute("data-intensity"),
+          ratedBadgeColor: ratedBadgeCs.color,
+          ratedBadgeBg: ratedBadgeCs.backgroundColor,
+          ratedBadgeBorderRadius: ratedBadgeCs.borderRadius,
+          ratedBadgeOverflow: ratedBadge.getBoundingClientRect().right > ratedCardRect.right + 1,
+          unscentedHasRow: Boolean(unscentedRow),
+          unscentedHasRating: Boolean(unscentedRow.querySelector(".card-rating")),
+          unscentedBadgeText: unscentedBadge.textContent.trim(),
+          unscentedBadgeAttr: unscentedBadge.getAttribute("data-intensity")
+        };
+      };
+
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const dark = measure();
+      [reviewsDom, productRatedDom, productUnscentedDom].forEach((dom) =>
+        dom.setAttribute("data-preview-theme", "light")
+      );
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const light = measure();
+
+      return { dark, light };
+    });
+
+    try {
+      for (const theme of ["dark", "light"]) {
+        const m = attrBadgeParity[theme];
+        if (
+          m.reviewAttrsDisplay !== "flex" ||
+          m.reviewAttrsWrap !== "wrap" ||
+          m.reviewBadgeTexts.length !== 2 ||
+          m.reviewBadgeTexts[0] !== "Skin: Dry & Sensitive" ||
+          m.reviewBadgeTexts[1] !== "Scent: Earthy & Subtle" ||
+          m.reviewBadgeBorderRadius !== "999px" ||
+          m.reviewBadgeOverflow ||
+          m.emptyCardHasAttrs ||
+          m.ratedRowDisplay !== "flex" ||
+          !m.ratedRowHasRating ||
+          m.ratedBadgeText !== "Scent: Medium" ||
+          m.ratedBadgeAttr !== "Medium" ||
+          m.ratedBadgeBorderRadius !== "999px" ||
+          m.ratedBadgeOverflow ||
+          !m.unscentedHasRow ||
+          m.unscentedHasRating ||
+          m.unscentedBadgeText !== "Scent: Unscented" ||
+          m.unscentedBadgeAttr !== "Unscented"
+        ) {
+          throw new Error(
+            `CMS preview attribute badge parity check failed (${theme}): ${JSON.stringify(m)}`
+          );
+        }
+      }
+      if (
+        attrBadgeParity.dark.reviewBadgeBg === attrBadgeParity.light.reviewBadgeBg ||
+        attrBadgeParity.dark.reviewBadgeColor === attrBadgeParity.light.reviewBadgeColor ||
+        attrBadgeParity.dark.ratedBadgeColor === attrBadgeParity.light.ratedBadgeColor
+      ) {
+        throw new Error(
+          `CMS preview attribute badges should adapt colors between dark and light themes: ${JSON.stringify(attrBadgeParity)}`
+        );
+      }
+
+      await page.setViewport({ width: 375, height: 812 });
+      const mobileOverflow = await page.evaluate(async () => {
+        await new Promise((r) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(r))
+        );
+        const host = document.getElementById("test-attr-badge-parity-host");
+        const reviewCard = host.querySelector(".cms-review-card");
+        const reviewRect = reviewCard.getBoundingClientRect();
+        const attrOverflow = Array.from(reviewCard.querySelectorAll(".review-attr-badge")).some(
+          (el) => el.getBoundingClientRect().right > reviewRect.right + 1
+        );
+        const productCards = Array.from(host.querySelectorAll(".cms-preview-card-wrap .card"));
+        const intensityOverflow = productCards.some((card) => {
+          const badge = card.querySelector(".card-intensity-badge");
+          return (
+            badge && badge.getBoundingClientRect().right > card.getBoundingClientRect().right + 1
+          );
+        });
+        return {
+          hostOverflow: host.scrollWidth > host.clientWidth + 1,
+          attrOverflow,
+          intensityOverflow
+        };
+      });
+      if (
+        mobileOverflow.hostOverflow ||
+        mobileOverflow.attrOverflow ||
+        mobileOverflow.intensityOverflow
+      ) {
+        throw new Error(
+          `CMS preview attribute badges overflowed on 375px mobile viewport: ${JSON.stringify(mobileOverflow)}`
+        );
+      }
+    } finally {
+      await page.evaluate(() => {
+        const host = document.getElementById("test-attr-badge-parity-host");
+        if (host) host.remove();
+      });
+      await page.setViewport({ width: 1280, height: 800 });
+    }
+    console.log(
+      "  ✓ ReviewsPreview attribute badges & ProductPreview intensity badges verified across dark/light themes and mobile viewport"
+    );
+
     // 9. Zero unexpected console errors
     const criticalErrors = errors.filter(
       (e) => !e.includes("githubstatus.com") && !e.includes("manifest")
