@@ -937,6 +937,291 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
 
       await ctx.close();
     }
+
+    // -----------------------------------------------------------------------
+    // Flow 7: Synced 8 static phrase groups (policies, privacy, quiz Step 4,
+    // events, gift card PDP, sleep-salve scent/ingredients, variant benefits)
+    // -----------------------------------------------------------------------
+    console.log("\n[Flow 7] Synced 8 static phrase groups in Spanish + EN round-trip");
+    {
+      const { ctx, page } = await newPage(browser, base, { width: 1280, height: 800 });
+
+      // 7a. Policies page: 6 drifted policy sections + intact inline links
+      await page.goto(base + "/policies.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const policiesEs = await page.evaluate(() => {
+        const glanceDds = [...document.querySelectorAll(".policy-glance dd")].map((el) =>
+          el.textContent.replace(/\s+/g, " ").trim()
+        );
+        const shippingPs = [...document.querySelectorAll("#shipping-policy ~ p")].map((el) =>
+          el.textContent.replace(/\s+/g, " ").trim()
+        );
+        const returnPs = [...document.querySelectorAll("#return-exchange-policy ~ p")].map((el) =>
+          el.textContent.replace(/\s+/g, " ").trim()
+        );
+        const ordersLinks = [
+          ...document.querySelectorAll('.policy-prose a[href="orders.html"]')
+        ].map((a) => a.textContent.trim());
+        return { glanceDds, shippingPs, returnPs, ordersLinks };
+      });
+      check(
+        "7a: policies At A Glance exchanges & broken rows translate in Spanish with Your Orders links intact",
+        policiesEs.glanceDds.some((t) => /Ropa sin usar y productos sellados/.test(t)) &&
+          policiesEs.glanceDds.some((t) => /Repórtalo dentro de 7 días con fotos en/.test(t)) &&
+          policiesEs.ordersLinks.length >= 5 &&
+          policiesEs.ordersLinks.every((t) => t === "Tus pedidos"),
+        JSON.stringify({ glanceDds: policiesEs.glanceDds, ordersLinks: policiesEs.ordersLinks })
+      );
+      check(
+        "7b: policies Shipping Policy free-shipping line and address/cancellation paragraph translate in Spanish",
+        policiesEs.shippingPs.some((t) =>
+          /La barra de envío gratis en el carrito sigue tu subtotal/.test(t)
+        ) &&
+          policiesEs.shippingPs.some(
+            (t) =>
+              /Es tu responsabilidad asegurarte/.test(t) &&
+              /Cancelar o editar dirección/.test(t) &&
+              /marcaremos tu paquete en espera/.test(t)
+          ),
+        JSON.stringify(policiesEs.shippingPs)
+      );
+      check(
+        "7c: policies Return & Exchange paragraphs translate in Spanish with inline links intact",
+        policiesEs.returnPs.some(
+          (t) =>
+            /La ropa sin usar y los productos completamente sellados/.test(t) &&
+            /para iniciar un cambio directamente/.test(t)
+        ) &&
+          policiesEs.returnPs.some(
+            (t) =>
+              /¿Tu pedido llegó roto, dañado o completamente equivocado\?/.test(t) &&
+              /con fotos del artículo dañado y del empaque/.test(t) &&
+              /lo solucionaremos con un reemplazo o reembolso\./.test(t)
+          ),
+        JSON.stringify(policiesEs.returnPs)
+      );
+      if (CAPTURE) {
+        await page.screenshot({ path: "/tmp/es-flow7-policies-1280.png" });
+      }
+
+      // 7d. Privacy page: updated Cloudflare Workers disclosure paragraph
+      await page.goto(base + "/privacy.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const privacyEs = await page.evaluate(() => {
+        const cfLink = document.querySelector(
+          '#everyone-who-touches-your-data ~ ul a[href*="cloudflare.com/privacypolicy"]'
+        );
+        return {
+          liText: cfLink?.closest("li")?.textContent?.replace(/\s+/g, " ").trim() || "",
+          href: cfLink?.getAttribute("href") || ""
+        };
+      });
+      check(
+        "7d: privacy Cloudflare Workers disclosure translates in Spanish with external link intact",
+        /Cloudflare Workers/.test(privacyEs.liText) &&
+          /aloja este sitio web y opera nuestro servicio de pago/.test(privacyEs.liText) &&
+          privacyEs.href.includes("cloudflare.com/privacypolicy"),
+        JSON.stringify(privacyEs)
+      );
+
+      // 7e. Shop page: Apothecary Quiz modal heading + Step 4 allergens + variant descriptors + brand title
+      await page.goto(base + "/shop.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const shopStaticEs = await page.evaluate(() => {
+        const variantSpans = [
+          ...document.querySelectorAll(
+            'article[data-id="protection-keychain"] .pdp-variant-option span'
+          )
+        ].map((el) => el.textContent.trim());
+        const satanTitle =
+          document
+            .querySelector('article[data-id="not-today-satan-spell-bottle"] .card-title-link')
+            ?.textContent?.trim() || "";
+        const giftCardHref =
+          document
+            .querySelector('article.card[data-category="gift-cards"] a.card-title-link')
+            ?.getAttribute("href") || "";
+        const sleepSalveHref =
+          [...document.querySelectorAll("article.card a.card-title-link")]
+            .find((a) => /Sleep Salve/i.test(a.textContent || ""))
+            ?.getAttribute("href") || "";
+        return { variantSpans, satanTitle, giftCardHref, sleepSalveHref };
+      });
+      check(
+        "7e: Protection Potion Keychain parenthetical variant descriptors translate in Spanish",
+        shopStaticEs.variantSpans.includes(
+          "Sal de lava negra y sal rosa del Himalaya (Protección + Amor propio)"
+        ) &&
+          shopStaticEs.variantSpans.includes("Sal de lava negra y romero (Proteger + Purificar)") &&
+          shopStaticEs.variantSpans.includes("Sal de lava negra y mirra (Proteger + Resguardar)"),
+        JSON.stringify(shopStaticEs.variantSpans)
+      );
+      check(
+        "7f: Not Today, Satan Spell Bottle stays protected verbatim with comma in Spanish",
+        shopStaticEs.satanTitle === "Not Today, Satan Spell Bottle",
+        shopStaticEs.satanTitle
+      );
+
+      // Open Apothecary Quiz and advance to Step 4
+      await page.evaluate(() => {
+        document.querySelector("#open-apothecary-quiz-btn")?.click();
+      });
+      await waitForAnimationFrames(page, 4);
+      await page.evaluate(() => {
+        const step4 = document.querySelector("#quiz-step-4");
+        if (step4) {
+          document.querySelectorAll(".quiz-step").forEach((s) => {
+            s.style.display = s.id === "quiz-step-4" ? "block" : "none";
+          });
+        }
+      });
+      await waitForAnimationFrames(page, 3);
+      const quizStep4Es = await page.evaluate(() => ({
+        modalHeading: document.querySelector("#apothecaryModalHeading")?.textContent?.trim() || "",
+        step4Heading: document.querySelector("#quiz-step-4-heading")?.textContent?.trim() || "",
+        step4Sub: document.querySelector("#quiz-step-4-subtitle")?.textContent?.trim() || "",
+        labels: [...document.querySelectorAll("#quiz-step-4 .quiz-option-card strong")].map((el) =>
+          el.textContent.trim()
+        ),
+        descs: [...document.querySelectorAll("#quiz-step-4 .quiz-option-desc")].map((el) =>
+          el.textContent.trim()
+        )
+      }));
+      check(
+        "7g: Apothecary Quiz modal heading and Step 4 allergen labels & descriptions render in Spanish",
+        quizStep4Es.modalHeading === "Tu cuestionario de botica" &&
+          quizStep4Es.step4Heading === "Paso 4 de 4: ¿Algún ingrediente que evitar? (Opcional)" &&
+          quizStep4Es.step4Sub ===
+            "Marca cualquier sensibilidad para excluirla o elige Sin sensibilidades." &&
+          quizStep4Es.labels.includes("Sin sensibilidades") &&
+          quizStep4Es.labels.includes("Frutos secos / Aceite de almendra") &&
+          quizStep4Es.labels.includes("Cera de abeja") &&
+          quizStep4Es.labels.includes("Bicarbonato de sodio") &&
+          quizStep4Es.descs.includes("Mostrar todas las recomendaciones de botica") &&
+          quizStep4Es.descs.includes("Aceite de almendra dulce y de frutos secos") &&
+          quizStep4Es.descs.includes("Ungüentos y bálsamos con cera de abeja") &&
+          quizStep4Es.descs.includes("Bicarbonato de sodio") &&
+          quizStep4Es.descs.includes("Mezclas de aceites botánicos") &&
+          quizStep4Es.descs.includes("Base de bálsamo derivada de la lana") &&
+          quizStep4Es.descs.includes("Lauril sulfato de sodio"),
+        JSON.stringify(quizStep4Es)
+      );
+      if (CAPTURE) {
+        await page.screenshot({ path: "/tmp/es-flow7-quiz-step4-1280.png" });
+      }
+
+      // 7h. Events page: Bookish Market pill + 6 active event descriptions
+      await page.goto(base + "/events.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const eventsStaticEs = await page.evaluate(() => ({
+        cats: [...document.querySelectorAll("#upcomingEvents .event-card .card-cat")].map((el) =>
+          el.textContent.trim()
+        ),
+        descs: [...document.querySelectorAll("#upcomingEvents .event-card .event-desc")].map((el) =>
+          el.textContent.trim()
+        )
+      }));
+      check(
+        "7h: events Bookish Market pill and 6 active event descriptions render in Spanish",
+        eventsStaticEs.cats.includes("Mercado literario") &&
+          eventsStaticEs.descs.includes("Rarezas, ocultismo, artículos rituales y tarot.") &&
+          eventsStaticEs.descs.includes(
+            "Mercado queer para mayores de 21 — busca mi puesto interior."
+          ) &&
+          eventsStaticEs.descs.includes("Expo bajo techo de dos días (horario tentativo).") &&
+          eventsStaticEs.descs.includes(
+            "Arranque gratuito FoL Eve el vie. 23 de abr. (6–10 p. m.)."
+          ) &&
+          eventsStaticEs.descs.includes("20 autores y 20 creadores — puesto al aire libre.") &&
+          eventsStaticEs.descs.includes("Encuéntrame en el puesto #611."),
+        JSON.stringify(eventsStaticEs)
+      );
+
+      // 7i. Gift card PDP: singular Digital Gift Card heading & breadcrumb
+      check("7i-route: discovered gift card PDP route", Boolean(shopStaticEs.giftCardHref));
+      await page.goto(base + "/" + shopStaticEs.giftCardHref.replace(/^\//, ""), {
+        waitUntil: "networkidle0"
+      });
+      await waitForSpanish(page);
+      const giftCardTitleEs = await page.evaluate(() => ({
+        h1: document.querySelector("h1.pdp-title")?.textContent?.trim() || "",
+        crumb:
+          document.querySelector('.breadcrumb [aria-current="page"]')?.textContent?.trim() || ""
+      }));
+      check(
+        "7i: gift card PDP singular Digital Gift Card heading and breadcrumb render in Spanish",
+        giftCardTitleEs.h1 === "Tarjeta de regalo digital" &&
+          giftCardTitleEs.crumb === "Tarjeta de regalo digital",
+        JSON.stringify(giftCardTitleEs)
+      );
+
+      // 7j. Sleep Salve PDP: scent pyramid notes + plain-English ingredient names + EN round-trip
+      check("7j-route: discovered Sleep Salve PDP route", Boolean(shopStaticEs.sleepSalveHref));
+      await page.goto(base + "/" + shopStaticEs.sleepSalveHref.replace(/^\//, ""), {
+        waitUntil: "networkidle0"
+      });
+      await waitForSpanish(page);
+      const sleepSalveEs = await page.evaluate(() => ({
+        notes: [...document.querySelectorAll(".scent-notes-grid .note-desc")].map((el) =>
+          el.textContent.trim()
+        ),
+        ingredients: [...document.querySelectorAll(".pdp-ingredients-list li")].map((el) =>
+          (el.querySelector(".ing-name") || el).textContent.trim()
+        )
+      }));
+      check(
+        "7j: sleep-salve scent pyramid notes and plain-English ingredients render in Spanish",
+        JSON.stringify(sleepSalveEs.notes) ===
+          JSON.stringify([
+            "Lavanda, naranja dulce",
+            "Manzanilla, árnica herbal",
+            "Cedro, incienso"
+          ]) &&
+          sleepSalveEs.ingredients.includes("Manteca de karité") &&
+          sleepSalveEs.ingredients.includes("Aceite de coco") &&
+          sleepSalveEs.ingredients.includes("Árnica") &&
+          sleepSalveEs.ingredients.includes("Aceite de almendra dulce") &&
+          sleepSalveEs.ingredients.includes("Cera de abeja") &&
+          sleepSalveEs.ingredients.includes("Magnesio") &&
+          sleepSalveEs.ingredients.includes("Vitamina E") &&
+          sleepSalveEs.ingredients.includes("Polisorbato 80") &&
+          sleepSalveEs.ingredients.includes("Optiphen (conservante)") &&
+          sleepSalveEs.ingredients.includes(
+            "Aceites esenciales (lavanda, cedro, manzanilla, naranja, incienso)"
+          ),
+        JSON.stringify(sleepSalveEs)
+      );
+      if (CAPTURE) {
+        await page.evaluate(() => {
+          document.querySelector(".pdp-scent-profile")?.scrollIntoView({ block: "start" });
+        });
+        await waitForAnimationFrames(page, 3);
+        await page.screenshot({ path: "/tmp/es-flow7-sleep-salve-1280.png" });
+      }
+
+      await switchLang(page, "en");
+      const sleepSalveEn = await page.evaluate(() => {
+        const firstLi = document.querySelector(".pdp-ingredients-list li");
+        return {
+          notes: [...document.querySelectorAll(".scent-notes-grid .note-desc")].map((el) =>
+            el.textContent.trim()
+          ),
+          firstIng: (firstLi?.querySelector(".ing-name") || firstLi)?.textContent?.trim() || ""
+        };
+      });
+      check(
+        "7k: sleep-salve scent notes and ingredients restore cleanly to English",
+        JSON.stringify(sleepSalveEn.notes) ===
+          JSON.stringify([
+            "Lavender, Sweet Orange",
+            "Chamomile, Herbal Arnica",
+            "Cedarwood, Frankincense"
+          ]) && sleepSalveEn.firstIng === "Shea Butter",
+        JSON.stringify(sleepSalveEn)
+      );
+
+      await ctx.close();
+    }
   } finally {
     await browser.close();
     server.close();

@@ -8565,8 +8565,8 @@ function buildSiteData() {
        of the accessibility tree, so it's genuinely hidden, not just invisible,
        and the rule lands in <head> so nothing flashes before it applies. */
       const FEATURE_SELECTORS = {
-        // The section, and the link to it above the product grid.
-        enableApothecaryQuiz: "#apothecary-quiz-section, .shop-quiz-entry",
+        // The section, the shop link above the grid, and the homepage CTA banner.
+        enableApothecaryQuiz: "#apothecary-quiz-section, .shop-quiz-entry, #home-quiz-section",
         enableCountdownTicker: "#yl-countdown-ticker",
         enableOrderStatusLookup: "#orderStatusLookupCard",
         // The links TO orders.html (footer, thank-you). The

@@ -54,6 +54,7 @@
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
+  text-wrap: balance;
   color: var(--paper-dim);
   border-radius: var(--radius-sm);
   transition: color 0.18s ease;
@@ -1189,6 +1190,20 @@
     display: inline-flex;
     align-items: center;
     min-height: 44px;
+  }
+
+  .yl-workshop-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+  }
+
+  .yl-workshop-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
   }
 }
 

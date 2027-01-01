@@ -970,6 +970,105 @@ async function run() {
       await narrowContext.close();
     }
 
+    // 5b-es. Narrow mobile (320x568) Spanish filter sheet: #sortSelect and #scentSelect must shrink cleanly
+    for (const theme of ["dark", "light"]) {
+      const esNarrowContext = await browser.newContext({
+        viewport: { width: 320, height: 568 },
+        isMobile: true,
+        hasTouch: true
+      });
+      const esNarrowPage = await esNarrowContext.newPage();
+      try {
+        await esNarrowPage.addInitScript((t) => {
+          localStorage.setItem("yl-lang", "es");
+          localStorage.setItem("yl-theme", t);
+        }, theme);
+        await esNarrowPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+        await esNarrowPage.waitForSelector("#shopFilterOpenBtn", { timeout: 10000 });
+        await esNarrowPage.click("#shopFilterOpenBtn");
+        await esNarrowPage.waitForSelector("#shopFilterSheet[open]", { timeout: 5000 });
+
+        const sheetMetrics = await esNarrowPage.evaluate(() => {
+          const body = document.getElementById("shopFilterSheetBody");
+          const sortEl = document.getElementById("sortSelect");
+          const bodyRect = body ? body.getBoundingClientRect() : null;
+          const sortRect = sortEl ? sortEl.getBoundingClientRect() : null;
+          const sortStyle = sortEl ? getComputedStyle(sortEl) : null;
+          return {
+            lang: document.documentElement.lang,
+            viewportWidth: window.innerWidth,
+            bodyScrollWidth: body ? body.scrollWidth : 0,
+            bodyClientWidth: body ? body.clientWidth : 0,
+            bodyRight: bodyRect ? Number(bodyRect.right.toFixed(2)) : 0,
+            sortVisible: Boolean(sortRect && sortRect.width > 0 && sortRect.height > 0),
+            sortRight: sortRect ? Number(sortRect.right.toFixed(2)) : 0,
+            sortWidth: sortRect ? Number(sortRect.width.toFixed(2)) : 0,
+            sortFs: sortStyle ? Number(parseFloat(sortStyle.fontSize).toFixed(2)) : 0
+          };
+        });
+        check(
+          `shop.html @320x568 [es/${theme}]: #shopFilterSheetBody has scrollWidth <= clientWidth`,
+          sheetMetrics.bodyClientWidth > 0 &&
+            sheetMetrics.bodyScrollWidth <= sheetMetrics.bodyClientWidth,
+          JSON.stringify(sheetMetrics)
+        );
+        check(
+          `shop.html @320x568 [es/${theme}]: #sortSelect right edge stays within 320px viewport`,
+          sheetMetrics.sortVisible &&
+            sheetMetrics.sortRight <= sheetMetrics.viewportWidth + 0.5 &&
+            sheetMetrics.sortRight <= sheetMetrics.bodyRight + 0.5,
+          JSON.stringify(sheetMetrics)
+        );
+        check(
+          `shop.html @320x568 [es/${theme}]: #sortSelect keeps font-size >= 16px`,
+          sheetMetrics.sortFs >= 16,
+          JSON.stringify(sheetMetrics)
+        );
+
+        // Reveal #scentSelect by picking the first category pill that exposes scents
+        const scentMetrics = await esNarrowPage.evaluate(() => {
+          const wrap = document.getElementById("scentFieldWrap");
+          const pills = Array.from(
+            document.querySelectorAll(
+              '#shopSheetCategorySlot .filter-pill[data-filter]:not([data-filter="all"])'
+            )
+          );
+          for (const pill of pills) {
+            pill.click();
+            if (wrap && !wrap.hidden) break;
+          }
+          const body = document.getElementById("shopFilterSheetBody");
+          const scentEl = document.getElementById("scentSelect");
+          const bodyRect = body ? body.getBoundingClientRect() : null;
+          const scentRect = scentEl ? scentEl.getBoundingClientRect() : null;
+          const scentStyle = scentEl ? getComputedStyle(scentEl) : null;
+          return {
+            scentVisible: Boolean(
+              wrap && !wrap.hidden && scentRect && scentRect.width > 0 && scentRect.height > 0
+            ),
+            viewportWidth: window.innerWidth,
+            bodyScrollWidth: body ? body.scrollWidth : 0,
+            bodyClientWidth: body ? body.clientWidth : 0,
+            bodyRight: bodyRect ? Number(bodyRect.right.toFixed(2)) : 0,
+            scentRight: scentRect ? Number(scentRect.right.toFixed(2)) : 0,
+            scentFs: scentStyle ? Number(parseFloat(scentStyle.fontSize).toFixed(2)) : 0
+          };
+        });
+        if (scentMetrics.scentVisible) {
+          check(
+            `shop.html @320x568 [es/${theme}]: revealed #scentSelect stays bounded with font-size >= 16px and zero sheet overflow`,
+            scentMetrics.bodyScrollWidth <= scentMetrics.bodyClientWidth &&
+              scentMetrics.scentRight <= scentMetrics.viewportWidth + 0.5 &&
+              scentMetrics.scentRight <= scentMetrics.bodyRight + 0.5 &&
+              scentMetrics.scentFs >= 16,
+            JSON.stringify(scentMetrics)
+          );
+        }
+      } finally {
+        await esNarrowContext.close();
+      }
+    }
+
     // 5c. Short landscape mobile (667x375): .shop-controls unsticks and sticky chrome stays <= 20% of viewport height
     for (const theme of ["dark", "light"]) {
       const lsContext = await browser.newContext({

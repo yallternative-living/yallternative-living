@@ -1200,6 +1200,7 @@ async function testPrintMedia(browser, base) {
       return el ? window.getComputedStyle(el) : null;
     };
     const referral = cs(".thank-you-referral-card");
+    const crossSell = cs("#thankYouCrossSell");
     const promo = cs("#yl-promo-banner-print-test");
     const drawer = cs("#wish-drawer-print-test");
     const backdrop = cs("#wish-backdrop-print-test");
@@ -1207,6 +1208,7 @@ async function testPrintMedia(browser, base) {
     const body = window.getComputedStyle(document.body);
     return {
       referralDisplay: referral ? referral.display : "",
+      crossSellDisplay: crossSell ? crossSell.display : "",
       promoDisplay: promo ? promo.display : "",
       drawerDisplay: drawer ? drawer.display : "",
       backdropDisplay: backdrop ? backdrop.display : "",
@@ -1219,8 +1221,8 @@ async function testPrintMedia(browser, base) {
   await page.emulateMediaType("screen");
 
   check(
-    "print media hides .thank-you-referral-card",
-    printState.referralDisplay === "none",
+    "print media hides .thank-you-referral-card and #thankYouCrossSell",
+    printState.referralDisplay === "none" && printState.crossSellDisplay === "none",
     JSON.stringify(printState)
   );
   check(
@@ -1506,6 +1508,290 @@ async function testReferralCopyFallback(browser, base) {
   }
 }
 
+async function testCrossSellRail(browser, base) {
+  console.log("\n12. Post-purchase pairsWith cross-sell rail");
+  const pairedProduct = catalog.products.find(
+    (p) =>
+      p.inStock !== false &&
+      !p.comingSoon &&
+      p.id !== "yallternative-gift-card" &&
+      p.id !== "gift-card" &&
+      Array.isArray(p.pairsWith) &&
+      p.pairsWith.length > 0
+  );
+  check("catalog has a product with pairsWith metadata", Boolean(pairedProduct));
+  if (!pairedProduct) return;
+
+  const eligiblePairs = pairedProduct.pairsWith.filter((pid) => {
+    const prod = catalog.products.find((p) => p.id === pid);
+    return prod && prod.inStock !== false && prod.stock !== 0 && !prod.comingSoon;
+  });
+
+  const defaultOpt =
+    pairedProduct.variants &&
+    Array.isArray(pairedProduct.variants.options) &&
+    pairedProduct.variants.options.length
+      ? pairedProduct.variants.options.find((o) => o && !o.soldOut && o.stock !== 0) ||
+        pairedProduct.variants.options[0]
+      : null;
+  const pairedCartLine = {
+    id: pairedProduct.id,
+    name: pairedProduct.name,
+    price: pairedProduct.price,
+    variantName: defaultOpt && pairedProduct.variants ? pairedProduct.variants.name || "" : "",
+    variantLabel: defaultOpt ? defaultOpt.label : "",
+    variantDelta:
+      defaultOpt && Number.isFinite(Number(defaultOpt.priceDelta))
+        ? Number(defaultOpt.priceDelta)
+        : 0,
+    qty: 1
+  };
+
+  // 12a. Confirmed order snapshots purchased IDs (skipping tickets & gift card), lazy-loads details,
+  //      renders curated pairsWith cards, survives reload, and adds to cart drawer on click.
+  {
+    const { page } = await openPage(browser, base, {
+      cartItems: [
+        pairedCartLine,
+        { id: "yallternative-gift-card", name: "Gift Card", price: 25, qty: 1 },
+        { id: "ticket-sample-workshop", name: "Workshop Ticket", price: 50, qty: 1 }
+      ],
+      respond: () => ({ status: 200, body: summary({ fulfillment: "ship" }) })
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouCrossSell") &&
+        !document.getElementById("thankYouCrossSell").hidden &&
+        document.querySelectorAll("#thankYouCrossSellGrid article").length > 0
+    );
+    const snapshot = await page.evaluate(
+      (sid) => JSON.parse(sessionStorage.getItem("yl-thankyou-purchased:" + sid) || "[]"),
+      SESSION
+    );
+    check(
+      "confirmOrder snapshots purchased product IDs while skipping tickets and gift cards",
+      snapshot.length === 1 && snapshot[0] === pairedProduct.id,
+      JSON.stringify(snapshot)
+    );
+    const renderedIds = await page.$$eval("#thankYouCrossSellGrid article", (els) =>
+      els.map((el) => el.getAttribute("data-product-id"))
+    );
+    check(
+      "renders up to 3 cross-sell cards excluding the purchased item",
+      renderedIds.length >= 1 && renderedIds.length <= 3 && !renderedIds.includes(pairedProduct.id),
+      JSON.stringify(renderedIds)
+    );
+    if (eligiblePairs.length > 0) {
+      check(
+        "ranks curated pairsWith product first in cross-sell rail",
+        renderedIds.includes(eligiblePairs[0]),
+        `expected ${eligiblePairs[0]} in ${JSON.stringify(renderedIds)}`
+      );
+    }
+
+    // Reload persistence from sessionStorage after localStorage cart was cleared
+    await page.reload({ waitUntil: "networkidle0" });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouCrossSell") &&
+        !document.getElementById("thankYouCrossSell").hidden &&
+        document.querySelectorAll("#thankYouCrossSellGrid article").length > 0
+    );
+    const reloadedIds = await page.$$eval("#thankYouCrossSellGrid article", (els) =>
+      els.map((el) => el.getAttribute("data-product-id"))
+    );
+    check(
+      "cross-sell rail survives page reload using sessionStorage snapshot",
+      JSON.stringify(reloadedIds) === JSON.stringify(renderedIds),
+      `${JSON.stringify(reloadedIds)} vs ${JSON.stringify(renderedIds)}`
+    );
+
+    // One-click add to cart opens drawer and adds item
+    const firstAddId = reloadedIds[0];
+    await page.click(`#thankYouCrossSellGrid [data-cross-sell-add="${firstAddId}"]`);
+    await page.waitForFunction(
+      (id) => {
+        try {
+          const stored = JSON.parse(localStorage.getItem("yl-cart-v1") || "{}");
+          return Array.isArray(stored.items) && stored.items.some((it) => it.id === id);
+        } catch {
+          return false;
+        }
+      },
+      { timeout: 5000 },
+      firstAddId
+    );
+    await page.waitForFunction(
+      () => {
+        const d = document.getElementById("yl-cart-drawer");
+        return Boolean(
+          d &&
+          ((typeof d.matches === "function" && d.matches(":popover-open")) ||
+            d.classList.contains("is-open") ||
+            d.classList.contains("open"))
+        );
+      },
+      { timeout: 5000 }
+    );
+    check("clicking cross-sell add button adds product to cart and opens cart drawer", true);
+    await page.close();
+  }
+
+  // 12b. Unconfirmed, buy_now, and ticket-only orders keep #thankYouCrossSell hidden
+  {
+    const unconfirmed = await openPage(browser, base, {
+      respond: () => ({ status: 404, body: { found: false } })
+    });
+    await unconfirmed.page.waitForSelector("#thankYouCheckAgain", { visible: true });
+    check(
+      "unconfirmed order keeps #thankYouCrossSell hidden",
+      await unconfirmed.page.$eval("#thankYouCrossSell", (el) => el.hidden === true)
+    );
+    await unconfirmed.page.close();
+
+    const buyNow = await openPage(browser, base, {
+      respond: () => ({
+        status: 200,
+        body: summary({ fulfillment: "ship", checkoutSource: "buy_now" })
+      })
+    });
+    await buyNow.page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    check(
+      "buy_now order keeps #thankYouCrossSell hidden",
+      await buyNow.page.$eval("#thankYouCrossSell", (el) => el.hidden === true)
+    );
+    await buyNow.page.close();
+
+    const ticketOnly = await openPage(browser, base, {
+      cartItems: [{ id: "ticket-sample-workshop", name: "Workshop Ticket", price: 60, qty: 1 }],
+      respond: () => ({ status: 200, body: summary({ fulfillment: "workshop" }) })
+    });
+    await ticketOnly.page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    check(
+      "ticket-only workshop order keeps #thankYouCrossSell hidden",
+      await ticketOnly.page.$eval("#thankYouCrossSell", (el) => el.hidden === true)
+    );
+    await ticketOnly.page.close();
+  }
+
+  // 12c. Failed products-details-data.js load removes script element and falls back to featured items
+  {
+    const context = await browser.createBrowserContext();
+    const page = await context.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const url = new URL(req.url());
+      if (url.pathname === "/sw.js" || url.origin !== base) return req.abort();
+      if (url.pathname === "/assets/js/products-details-data.js") {
+        return req.respond({ status: 500, contentType: "text/plain", body: "error" });
+      }
+      if (url.pathname.startsWith("/api/")) {
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(summary({ fulfillment: "ship" }))
+        });
+      }
+      return req.continue();
+    });
+    await page.evaluateOnNewDocument(
+      (item) => {
+        localStorage.setItem("yl-cart-v1", JSON.stringify({ version: 1, items: [item] }));
+      },
+      { id: pairedProduct.id, name: pairedProduct.name, price: pairedProduct.price, qty: 1 }
+    );
+    await page.goto(base + "/thank-you.html?session_id=" + SESSION, { waitUntil: "networkidle0" });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouCrossSell") &&
+        !document.getElementById("thankYouCrossSell").hidden &&
+        document.querySelectorAll("#thankYouCrossSellGrid article").length > 0
+    );
+    const fallbackState = await page.evaluate(() => ({
+      scriptPresent: Boolean(document.querySelector('script[src*="products-details-data.js"]')),
+      cardCount: document.querySelectorAll("#thankYouCrossSellGrid article").length
+    }));
+    check(
+      "failed products-details-data.js removes script tag and renders featured fallback cards",
+      !fallbackState.scriptPresent && fallbackState.cardCount >= 1 && fallbackState.cardCount <= 3,
+      JSON.stringify(fallbackState)
+    );
+    await page.close();
+    await context.close();
+  }
+
+  // 12d. Mobile 320px viewport has zero horizontal overflow and >=44px touch targets
+  {
+    const mobile = await openPage(browser, base, {
+      mobile: { name: "mobile-320x568", width: 320, height: 568 },
+      cartItems: [
+        { id: pairedProduct.id, name: pairedProduct.name, price: pairedProduct.price, qty: 1 }
+      ],
+      respond: () => ({ status: 200, body: summary({ fulfillment: "ship" }) })
+    });
+    await mobile.page.waitForFunction(
+      () =>
+        document.getElementById("thankYouCrossSell") &&
+        !document.getElementById("thankYouCrossSell").hidden &&
+        document.querySelectorAll("#thankYouCrossSellGrid article").length > 0
+    );
+    const overflow = await measureHorizontalOverflow(mobile.page);
+    check(
+      "[mobile 320x568] cross-sell rail has zero horizontal overflow",
+      !overflow.hasOverflow,
+      JSON.stringify(overflow)
+    );
+    const touch = await inspectTouchControls(
+      mobile.page,
+      ["#thankYouCrossSellGrid [data-cross-sell-add]"],
+      {
+        minHeight: 44,
+        minWidth: 44
+      }
+    );
+    check(
+      "[mobile 320x568] cross-sell add buttons meet 44px touch target",
+      touch.ok,
+      JSON.stringify(touch.results)
+    );
+    await mobile.page.close();
+  }
+
+  // 12e. Spanish locale translates cross-sell rail headings
+  {
+    const esPage = await openPage(browser, base, {
+      lang: "es",
+      cartItems: [
+        { id: pairedProduct.id, name: pairedProduct.name, price: pairedProduct.price, qty: 1 }
+      ],
+      respond: () => ({ status: 200, body: summary({ fulfillment: "ship" }) })
+    });
+    await esPage.page.waitForFunction(
+      (want) =>
+        document.getElementById("thankYouCrossSell") &&
+        !document.getElementById("thankYouCrossSell").hidden &&
+        document.getElementById("thankYouCrossSellTitle").textContent.trim() === want,
+      { timeout: 30000 },
+      ES["thankYou.crossSellTitle"]
+    );
+    check(
+      "Spanish locale translates cross-sell heading and lede",
+      (await text(esPage.page, "#thankYouCrossSellEyebrow")) === ES["thankYou.crossSellEyebrow"] &&
+        (await text(esPage.page, "#thankYouCrossSellLede")) === ES["thankYou.crossSellLede"]
+    );
+    await esPage.page.close();
+  }
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -1526,6 +1812,7 @@ async function testReferralCopyFallback(browser, base) {
     await testPrintMedia(browser, base);
     await testOverlappingRetryAndStale404(browser, base);
     await testReferralCopyFallback(browser, base);
+    await testCrossSellRail(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));
