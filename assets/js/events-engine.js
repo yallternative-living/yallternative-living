@@ -49,9 +49,40 @@
       return typeof fn === "function" ? (sub[name] = fn(arg)) : 0;
     };
 
-    function loadSub(name, g, arg, el, cb) {
+    var inSpanish = () => {
+      var lang = root?.YL_TRANSLATOR?.getCurrentLanguage?.();
+      return typeof lang === "string" && lang.toLowerCase().startsWith("es");
+    };
+
+    function showEventsRetryNotice(host, msgEn, msgEs, onRetry) {
+      if (!host || typeof document === "undefined") return;
+      var prev = host.querySelector?.(".events-module-error");
+      if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+      var box = document.createElement("div");
+      box.className = "events-module-error";
+      box.setAttribute("role", "alert");
+      var msg = document.createElement("span");
+      msg.className = "events-module-error-msg";
+      msg.textContent = inSpanish() ? msgEs : msgEn;
+      box.appendChild(msg);
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn btn-outline btn-sm events-module-retry-btn";
+      btn.textContent = inSpanish() ? "Intentar de nuevo" : "Try again";
+      btn.addEventListener("click", () => {
+        if (box.parentNode) box.parentNode.removeChild(box);
+        onRetry();
+      });
+      box.appendChild(btn);
+      host.appendChild(box);
+    }
+
+    function loadSub(name, g, arg, el, cb, onErr) {
       var run = (m) => {
-        if (!m) return;
+        if (!m) {
+          if (onErr) onErr();
+          return;
+        }
         cb(m);
         var tx = root?.YL_TRANSLATOR;
         var lang = tx?.getCurrentLanguage?.();
@@ -59,21 +90,60 @@
       };
       var m = getSub(name, g, arg);
       if (m) return run(m);
-      root?.YL_UTILS?.loadModule?.(name, g, { v: "2.0" })
-        .then(() => run(getSub(name, g, arg)))
-        .catch(() => {});
+      var p = root?.YL_UTILS?.loadModule?.(name, g, { v: "2.0" });
+      if (p && typeof p.then === "function") {
+        p.then(() => run(getSub(name, g, arg))).catch((err) => {
+          if (onErr) onErr(err);
+        });
+      }
     }
 
     var mountMarketAlerts = (el) =>
       el &&
-      loadSub("events-market-alerts", "YL_EVENTS_MARKET_ALERTS", S, el, (m) => {
-        el.innerHTML = m.eventEmailCaptureHTML();
-        m.initMarketAlertForm(el);
-      });
+      loadSub(
+        "events-market-alerts",
+        "YL_EVENTS_MARKET_ALERTS",
+        S,
+        el,
+        (m) => {
+          el.innerHTML = m.eventEmailCaptureHTML();
+          m.initMarketAlertForm(el);
+        },
+        () => {
+          showEventsRetryNotice(
+            el,
+            "Couldn\u2019t load market alerts right now.",
+            "No se pudieron cargar las alertas de mercados en este momento.",
+            () => mountMarketAlerts(el)
+          );
+        }
+      );
 
     var mountPastCarousel = (el, list) =>
-      loadSub("events-carousel", "YL_EVENTS_CAROUSEL", { ...S, eventCardHTML }, el, (m) =>
-        m.renderPastEventsCarousel(el, list)
+      el &&
+      loadSub(
+        "events-carousel",
+        "YL_EVENTS_CAROUSEL",
+        { ...S, eventCardHTML },
+        el,
+        (m) => {
+          el.classList?.remove("events-carousel-fallback");
+          var prev = el.querySelector?.(".events-module-error");
+          if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+          m.renderPastEventsCarousel(el, list);
+        },
+        () => {
+          el.classList?.add("events-carousel-fallback");
+          showEventsRetryNotice(
+            el,
+            "Couldn\u2019t load carousel controls right now.",
+            "No se pudieron cargar los controles del carrusel en este momento.",
+            () => {
+              el.classList?.remove("events-carousel-fallback");
+              mountPastCarousel(el, list);
+            }
+          );
+        }
       );
 
     function extractEventState(ev) {
