@@ -261,20 +261,23 @@
           <li>Press <b>Mark Shipped</b>.</li>
         </ol>
         <p>
-          The customer gets an email with the link within the hour. It only sends once, so add the link
-          before you press the button. For gift orders, buyers can share a price-free gift receipt
-          link with the recipient so they can see what's inside without seeing prices. Need a
-          spreadsheet of orders? Switch to <b>All Orders</b> and press <b>Export CSV</b>.
+          Saving sends the customer's milestone email immediately (shipping with the tracking link,
+          delivery confirmation, or a market pickup-ready notice when a pickup order is ready), with
+          an hourly sweep acting as a retry fallback or catching manual edits made directly in
+          Stripe. Each milestone email only sends once, so add the tracking link before you press
+          the button. For gift orders, buyers can share a price-free gift receipt link with the
+          recipient so they can see what's inside without seeing prices. Need a spreadsheet of
+          orders? Switch to <b>All Orders</b> and press <b>Export CSV</b>.
         </p>
         <p>
           <strong>Order holds:</strong> if a shopper submits a pre-fulfillment cancellation, address
-          change, or workshop seat transfer, a <b>HOLD SHIPMENT</b> or
-          <b>WORKSHOP SEAT TRANSFER</b> banner appears on the order card and locks the shipping form
-          until you clear it. After checking your inbox, press <b>Mark Resolved</b> or
-          <b>Decline Request</b> (both ask for an inline confirmation before saving, and hold
-          resolutions support an optional resolution note of up to 500 characters). Resolving a
-          cancellation hold also cancels any pending scheduled gift-card deliveries for that order,
-          and closing a hold sends an automated buyer status email.
+          change, workshop seat transfer, pickup reschedule, or switch-to-shipping request, a
+          <b>HOLD SHIPMENT</b> or <b>WORKSHOP SEAT TRANSFER</b> banner appears on the order card and
+          locks the shipping form until you clear it. After checking your inbox, press
+          <b>Mark Resolved</b> or <b>Decline Request</b> (both ask for an inline confirmation before
+          saving, and hold resolutions support an optional resolution note of up to 500 characters).
+          Resolving a cancellation hold also cancels any pending scheduled gift-card deliveries for
+          that order, and closing a hold sends an automated buyer status email.
         </p>
         <p>
           <strong>Order claims:</strong> if a shopper reports a damaged item, wrong item, or
@@ -293,7 +296,8 @@
           boxes, and bundles) with 30-, 60-, and 90-day delivery cadences. Shoppers can combine
           recurring subscriptions with eligible one-time items in a single mixed-cart checkout, and
           can manage their own subscriptions on <code>/orders.html</code> (change delivery cadence,
-          skip the next shipment, or open the Stripe Billing Portal).
+          adjust quantity, skip the next shipment, pause or resume billing, send now to ship right
+          away, or open the Stripe Billing Portal).
         </p>
       </section>
 
@@ -312,6 +316,12 @@
           <b>Workshops &amp; classes</b>, set <b>Pickup cutoff (hours before start)</b> to a whole
           number from 0 to 168 hours before event start in Eastern Time. Leave it blank to use the
           default cutoff of 6 PM ET the evening before.
+        </p>
+        <p>
+          <strong>Pickup reminders &amp; notices:</strong> paid local market pickup orders receive
+          an automated 24-hour pre-market transactional pickup reminder the day before market day
+          with market hours, location, and an order-management link (plus an immediate pickup-ready
+          notice when marked ready for pickup).
         </p>
         <p>
           Want a ready-to-paste Instagram or Facebook schedule? Open <b>Orders &amp; Fulfillment</b>

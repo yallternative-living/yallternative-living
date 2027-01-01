@@ -2542,6 +2542,16 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       expectedToken: "enableWorkshopReminders"
     },
     {
+      name: "missing customer email setting (win-back emails)",
+      mutate: (doc) =>
+        doc.replace(
+          "**Emails to customers · Send a welcome-back code to lapsed customers**",
+          "**Removed win-back email**"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableWinbackEmails"
+    },
+    {
       name: "missing Automated Email Messages field (Order confirmation email)",
       mutate: (doc) =>
         doc.replace("**Order confirmation email**", "**Removed confirmation email**"),
@@ -2722,6 +2732,13 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
         src.replace("name: enableReplenishmentEmails", "name: removedReplenishmentEmails"),
       expectedSource: "admin/config.yml",
       expectedToken: "enableReplenishmentEmails"
+    },
+    {
+      name: "removed enableWinbackEmails from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("name: enableWinbackEmails", "name: removedWinbackEmails"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableWinbackEmails"
     },
     {
       name: "removed automations object from admin/config.yml",
@@ -2924,8 +2941,11 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       "admin/fulfillment.js",
       "workers/checkout-internals.js",
       "workers/routes/fulfillment.js",
+      "workers/routes/ship-notice.js",
+      "workers/routes/pickup-reminders.js",
       "workers/routes/claims.js",
-      "assets/js/allergen-profile.js"
+      "assets/js/allergen-profile.js",
+      "assets/js/orders-subscriptions-actions.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -3386,6 +3406,124 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
           "#### G. Interactive Apothecary Product Quiz\nSaved in yl_allergen_profile_v1."
         ),
       expectedToken: "yl_allergen_profile_v1"
+    },
+    {
+      name: "reintroduced hourly-only shipping email claim in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          /Saving sends the customer's milestone email immediately[\s\S]*?Stripe\./,
+          "The customer gets an email with the link within the hour."
+        ),
+      expectedToken: "stale hourly-only shipping email claim"
+    },
+    {
+      name: "reintroduced hourly-only shipping email claim in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          /Marking an order shipped \(or delivered, or ready for market pickup\)[\s\S]*?\(manual Stripe edits send within the hour\)\./,
+          "Marking an order shipped does three things. Then, within the hour — the site checks Stripe for newly shipped orders once an hour."
+        ),
+      expectedToken: "stale hourly-only shipping email claim"
+    },
+    {
+      name: "omitted pickup-ready notices in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/pickup-ready\s+notice/gi, "booth update"),
+      expectedToken: "pickup-ready notices"
+    },
+    {
+      name: "omitted pickup reschedule hold in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/pickup reschedule/gi, "date change"),
+      expectedToken: "pickup reschedule and switch-to-shipping"
+    },
+    {
+      name: "omitted switch-to-shipping hold in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/switch-to-shipping/gi, "delivery change"),
+      expectedToken: "pickup reschedule and switch-to-shipping"
+    },
+    {
+      name: "omitted 24-hour pickup reminders in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/24-hour pre-market transactional pickup reminder/gi, "email"),
+      expectedToken: "24-hour pre-market pickup reminders"
+    },
+    {
+      name: "omitted 24-hour pickup reminders in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src
+          .replace(/24-hour pickup reminders/gi, "market notices")
+          .replace(/24-hour pre-market pickup reminder/gi, "market notice"),
+      expectedToken: "24-hour pre-market pickup reminders"
+    },
+    {
+      name: "omitted subscription pause/resume/quantity/send-now in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          /adjust quantity, skip the next shipment, pause or resume billing, send now to ship right\s+away/,
+          "skip the next shipment"
+        ),
+      expectedToken: "pause, resume, quantity, and send-now"
+    },
+    {
+      name: "omitted subscription pause/resume/quantity/send-now in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src
+          .replace(
+            /adjust quantity, skip the next shipment,\s+pause or resume billing, use send-now to ship right away/,
+            "skip the next shipment"
+          )
+          .replace(
+            /adjust quantity, skip shipments, pause or resume billing, send now/,
+            "skip shipments"
+          ),
+      expectedToken: "pause, resume, quantity, and send-now"
+    },
+    {
+      name: "leaked internal identifier pickupReminderIntro in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### A. Pop-Up Markets & Pride Events (Markets & Pop-Ups)",
+          "#### A. Pop-Up Markets & Pride Events (Markets & Pop-Ups)\nUses pickupReminderIntro."
+        ),
+      expectedToken: "pickupReminderIntro"
+    },
+    {
+      name: "leaked internal identifier reschedule_pickup in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Ship an order</h2>",
+          "<h2>Ship an order</h2><p>Handles reschedule_pickup holds.</p>"
+        ),
+      expectedToken: "reschedule_pickup"
+    },
+    {
+      name: "leaked internal identifier convert_to_shipping in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### Handling Order Holds and Change Requests",
+          "#### Handling Order Holds and Change Requests\nHandles convert_to_shipping holds."
+        ),
+      expectedToken: "convert_to_shipping"
+    },
+    {
+      name: "leaked internal identifier ready_for_pickup in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Markets and workshops</h2>",
+          "<h2>Markets and workshops</h2><p>Set status to ready_for_pickup.</p>"
+        ),
+      expectedToken: "ready_for_pickup"
     }
   ];
 
@@ -3524,6 +3662,30 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/config.yml",
       mutate: (src) => src.replace("- name: welcomeOffer", "- name: removedWelcomeOffer"),
       expectedToken: "welcomeOffer"
+    },
+    {
+      name: "removed PICKUP_READY_STATUS from workers/routes/ship-notice.js",
+      file: "workers/routes/ship-notice.js",
+      mutate: (src) => src.replace(/PICKUP_READY_STATUS/g, "REMOVED_PICKUP_STATUS"),
+      expectedToken: "PICKUP_READY_STATUS"
+    },
+    {
+      name: "removed reschedule_pickup from workers/routes/fulfillment.js",
+      file: "workers/routes/fulfillment.js",
+      mutate: (src) => src.replace(/"reschedule_pickup"/g, '"removed_pickup_hold"'),
+      expectedToken: "reschedule_pickup"
+    },
+    {
+      name: "removed PICKUP_REMINDER_JOB from workers/routes/pickup-reminders.js",
+      file: "workers/routes/pickup-reminders.js",
+      mutate: (src) => src.replace(/PICKUP_REMINDER_JOB/g, "REMOVED_REMINDER_JOB"),
+      expectedToken: "PICKUP_REMINDER_JOB"
+    },
+    {
+      name: "removed order-now from assets/js/orders-subscriptions-actions.js",
+      file: "assets/js/orders-subscriptions-actions.js",
+      mutate: (src) => src.replace(/"order-now"/g, '"removed-action"'),
+      expectedToken: "order-now"
     }
   ];
 
