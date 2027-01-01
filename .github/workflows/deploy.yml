@@ -72,7 +72,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
 
       - name: Set Up Node.js
@@ -112,7 +112,11 @@ jobs:
           echo "LIVE_SHA=${LIVE_SHA:-<unavailable>}"
 
           if [[ "$LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] && ! git cat-file -e "${LIVE_SHA}^{commit}" 2>/dev/null; then
-            git fetch --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" main >/dev/null 2>&1 || true
+            if [ "$(git rev-parse --is-shallow-repository 2>/dev/null || echo false)" = "true" ]; then
+              git fetch --no-tags --filter=blob:none --unshallow "https://github.com/${GITHUB_REPOSITORY}.git" main >/dev/null 2>&1 || true
+            else
+              git fetch --no-tags --filter=blob:none "https://github.com/${GITHUB_REPOSITORY}.git" main >/dev/null 2>&1 || true
+            fi
           fi
 
           if [ "$EVENT_NAME" = "workflow_run" ] && [[ "$LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${LIVE_SHA}^{commit}" 2>/dev/null; then
@@ -128,8 +132,13 @@ jobs:
           DIFF_RANGE=""
           if [[ "$LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${LIVE_SHA}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$LIVE_SHA" "$HEAD_SHA"; then
             DIFF_RANGE="${LIVE_SHA}..${HEAD_SHA}"
-          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-            DIFF_RANGE="HEAD~1..${HEAD_SHA}"
+          else
+            if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              git fetch --no-tags --filter=blob:none --deepen=1 "https://github.com/${GITHUB_REPOSITORY}.git" HEAD >/dev/null 2>&1 || true
+            fi
+            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              DIFF_RANGE="HEAD~1..${HEAD_SHA}"
+            fi
           fi
           echo "DIFF_RANGE=${DIFF_RANGE:-<none>}"
 

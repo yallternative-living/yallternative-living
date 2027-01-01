@@ -411,7 +411,12 @@ async function checkLiveVersion(options) {
   let liveCommitKnown = runStep("git", ["cat-file", "-e", `${liveSha}^{commit}`], root, true).ok;
   if (!liveCommitKnown) {
     const remote = githubRepository ? `https://github.com/${githubRepository}.git` : "origin";
-    runStep("git", ["fetch", "--no-tags", remote, "main"], root, true);
+    const shallowRes = runStep("git", ["rev-parse", "--is-shallow-repository"], root, true);
+    const isShallow = shallowRes.ok && shallowRes.stdout.trim() === "true";
+    const fetchArgs = ["fetch", "--no-tags", "--filter=blob:none"];
+    if (isShallow) fetchArgs.push("--unshallow");
+    fetchArgs.push(remote, "main");
+    runStep("git", fetchArgs, root, true);
     liveCommitKnown = runStep("git", ["cat-file", "-e", `${liveSha}^{commit}`], root, true).ok;
   }
 

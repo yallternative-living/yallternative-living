@@ -815,9 +815,16 @@ console.log("\n3. .github/ workflow and action pins & routing");
   );
   assert(
     deployYml.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1") &&
-      deployYml.includes("fetch-depth: 0") &&
+      deployYml.includes("fetch-depth: 1") &&
+      !deployYml.includes("fetch-depth: 0") &&
       deployYml.includes("persist-credentials: false"),
-    "deploy.yml pins actions/checkout with fetch-depth: 0 and persist-credentials: false"
+    "deploy.yml pins actions/checkout with fetch-depth: 1 (never fetch-depth: 0) and persist-credentials: false"
+  );
+  assert(
+    deployYml.includes("--filter=blob:none") &&
+      deployYml.includes("--unshallow") &&
+      deployYml.includes("git merge-base --is-ancestor"),
+    "deploy.yml keeps blobless --unshallow main fetch and git merge-base --is-ancestor checks"
   );
   assert(
     deployYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA} # v7.2.0`) &&
@@ -884,11 +891,12 @@ console.log("\n3. .github/ workflow and action pins & routing");
     deployStorefrontYml.includes(
       "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
     ) &&
-      deployStorefrontYml.includes("fetch-depth: 0") &&
+      deployStorefrontYml.includes("fetch-depth: 1") &&
+      !deployStorefrontYml.includes("fetch-depth: 0") &&
       deployStorefrontYml.includes("persist-credentials: false") &&
       deployStorefrontYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA} # v7.2.0`) &&
       /^\s*cache:\s*["']?npm["']?\s*$/m.test(deployStorefrontYml),
-    "deploy-storefront.yml pins actions/checkout (fetch-depth: 0, persist-credentials: false) and actions/setup-node (cache: npm)"
+    "deploy-storefront.yml pins actions/checkout (fetch-depth: 1, never fetch-depth: 0, persist-credentials: false) and actions/setup-node (cache: npm)"
   );
   assert(
     deployStorefrontYml.includes("node scripts/deploy-site.js --check-version") &&
