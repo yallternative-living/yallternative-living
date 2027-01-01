@@ -526,6 +526,7 @@
       if (room !== 0) found.qty = clampQty(found.qty + item.qty, room);
       if (item.maxQty || item.maxQty === 0) found.maxQty = item.maxQty;
       if (item.stockKey) found.stockKey = item.stockKey;
+      if (item.subscribe === true) found.subscribe = true;
     } else if (room !== 0) {
       item.qty = clampQty(item.qty, room);
       list.push(item);
@@ -2409,6 +2410,18 @@
     var askedQty = line.qty;
     applyOptionStock(line);
     if (line.id === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
+    if (line.subscribe === true) {
+      if (buyingGiftCard()) {
+        delete line.subscribe;
+      } else {
+        if (item.subscribeInterval)
+          state.subscribeInterval = normSubInterval(item.subscribeInterval);
+        if (state.isPickup) {
+          state.isPickup = false;
+          state.pickupMarket = "";
+        }
+      }
+    }
     var before = lineQty(line);
     state.items = addToList(state.items, line);
     save();
