@@ -608,6 +608,7 @@ const mainJs = read("assets/js/main.js");
 const restockModalJs = read("assets/js/restock-modal.js");
 const apothecaryQuizJs = read("assets/js/apothecary-quiz.js");
 const eventsEngineJs = read("assets/js/events-engine.js");
+const eventsMarketAlertsJs = read("assets/js/events-market-alerts.js");
 const shopFiltersJs = read("assets/js/shop-filters.js");
 const cartJs = read("assets/js/cart.js");
 const thankYouJs = read("assets/js/thank-you.js");
@@ -623,7 +624,7 @@ const EVENTS = {
   "Quiz Completed": [apothecaryQuizJs, ["result"]],
   "Newsletter Signup": [mainJs, []],
   "Restock Alert": [restockModalJs, ["product"]],
-  "Market Alert Signup": [eventsEngineJs, []],
+  "Market Alert Signup": [eventsMarketAlertsJs, []],
   "Outbound Click": [mainJs, ["destination"]],
   "PWA Installed": [mainJs, []],
   "App Updated": [mainJs, []],
@@ -687,6 +688,7 @@ const FORBIDDEN_IN_CALLS =
   ["assets/js/main.js", mainJs],
   ["assets/js/apothecary-quiz.js", apothecaryQuizJs],
   ["assets/js/events-engine.js", eventsEngineJs],
+  ["assets/js/events-market-alerts.js", eventsMarketAlertsJs],
   ["assets/js/shop-filters.js", shopFiltersJs],
   ["assets/js/cart.js", cartJs],
   ["assets/js/cart-checkout.js", read("assets/js/cart-checkout.js")],

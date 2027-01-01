@@ -1515,7 +1515,7 @@
     {
       "key": "events.emailForMarketDates",
       "text": "Email address for market dates",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "Email address for market dates"
       ],
@@ -1524,7 +1524,7 @@
     {
       "key": "events.emailMeNextMarketDate",
       "text": "Email Me the Next Market Date",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "Email Me the Next Market Date"
       ],
@@ -1579,7 +1579,7 @@
     {
       "key": "events.marketAlertConsent",
       "text": "One email the day before each market. Unsubscribe any time.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "One email the day before each market. Unsubscribe any time."
       ],
@@ -1597,7 +1597,7 @@
     {
       "key": "events.wantNextMarketDate",
       "text": "Want the next market date in your inbox?",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "Want the next market date in your inbox?"
       ],
@@ -1967,7 +1967,7 @@
     {
       "key": "market.check",
       "text": "That didn't save. Check the email address and try again.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "That didn't save. Check the email address and try again."
       ],
@@ -1976,7 +1976,7 @@
     {
       "key": "market.conn",
       "text": "That didn't save. Please check your connection and try again.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "That didn't save. Please check your connection and try again."
       ],
@@ -1985,7 +1985,7 @@
     {
       "key": "market.error",
       "text": "That didn't save. Please try again in a moment.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "market.error"
       ],
@@ -1994,7 +1994,7 @@
     {
       "key": "market.need",
       "text": "We need an email address to send the reminder to.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "We need an email address to send the reminder to."
       ],
@@ -2003,7 +2003,7 @@
     {
       "key": "market.saved",
       "text": "You're on the list. We'll write the day before each market.",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "You're on the list. We'll write the day before each market."
       ],
@@ -2012,7 +2012,7 @@
     {
       "key": "market.saving",
       "text": "Saving...",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-market-alerts.js",
       "verify": [
         "market.saving"
       ],
@@ -4734,7 +4734,7 @@
     {
       "key": "tpl.allPastPopups",
       "text": "See All Past Pop-ups ({count})",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-carousel.js",
       "verify": [
         "tpl.allPastPopups"
       ],
@@ -5459,7 +5459,7 @@
     {
       "key": "tpl.goToSlide",
       "text": "Go to slide {n}",
-      "source": "assets/js/events-engine.js",
+      "source": "assets/js/events-carousel.js",
       "verify": [
         "tpl.goToSlide"
       ],

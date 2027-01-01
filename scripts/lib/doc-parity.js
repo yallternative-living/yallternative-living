@@ -1092,6 +1092,7 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/cart-checkout.js",
     "assets/js/buy-now.js",
     "assets/js/events-engine.js",
+    "assets/js/events-market-alerts.js",
     "assets/js/shop-filters.js",
     "assets/js/pdp-engine.js",
     "assets/js/shop-tools.js",
