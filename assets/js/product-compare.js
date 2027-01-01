@@ -313,10 +313,25 @@
         sumEl,
         openEl,
         modal,
+        hintEl,
         bodyEl,
         opener,
         lastFull,
         pickedVariants = Object.create(null);
+      var syncScrollHint = () => {
+        if (!modal || !bodyEl || !hintEl) return;
+        var over = bodyEl.scrollWidth > bodyEl.clientWidth + 4;
+        var moreRight = over && bodyEl.scrollLeft + bodyEl.clientWidth < bodyEl.scrollWidth - 4;
+        modal.classList.toggle("has-scroll-right", moreRight);
+        hintEl.hidden = !over;
+        if (over) {
+          hintEl.textContent = tr(
+            "compare.swipeHint",
+            0,
+            "Swipe sideways to compare all products ↔"
+          );
+        }
+      };
       var prods = () =>
         pruneCompareIds()
           .map((id) => getProductMap()?.get(id))
@@ -428,11 +443,16 @@
               className: "yl-compare-modal",
               id: "ylCompareModal",
               innerHTML:
-                '<div class="yl-compare-modal-head"><h2 id="ylCompareModalTitle">Compare Products</h2><button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button></div><div class="yl-compare-modal-body" id="ylCompareModalBody"></div>'
+                '<div class="yl-compare-modal-head"><h2 id="ylCompareModalTitle">Compare Products</h2><button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button></div><div class="yl-compare-scroll-hint" id="ylCompareScrollHint" hidden></div><div class="yl-compare-modal-body" id="ylCompareModalBody"></div>'
             });
             modal.setAttribute("aria-labelledby", "ylCompareModalTitle");
             modal.setAttribute("closedby", "any");
+            hintEl = modal.querySelector("#ylCompareScrollHint");
             bodyEl = modal.querySelector("#ylCompareModalBody");
+            bodyEl.addEventListener("scroll", syncScrollHint, { passive: true });
+            root?.addEventListener?.("resize", () => modal?.open && syncScrollHint(), {
+              passive: true
+            });
             doc.body.appendChild(modal);
             modal.addEventListener("close", restore);
             modal.addEventListener("change", (e) => {
@@ -474,6 +494,7 @@
               var rem = prods();
               if (rem.length < 2) return close();
               bodyEl.innerHTML = renderCompareTableHtml(rem, pickedVariants);
+              syncScrollHint();
               var bs = qsa("[data-compare-remove]", modal);
               focusFb([
                 bs[idx] || bs[bs.length - 1] || 0,
@@ -485,6 +506,9 @@
           modal._ylCartHandoff = 0;
           bodyEl.innerHTML = renderCompareTableHtml(latest, pickedVariants);
           modal.showModal ? modal.showModal() : modal.setAttribute("open", "");
+          root?.requestAnimationFrame
+            ? root.requestAnimationFrame(syncScrollHint)
+            : syncScrollHint();
         };
         var go = () => ensureCss(show);
         ensureDetails && !root?.YL_PRODUCT_DETAILS

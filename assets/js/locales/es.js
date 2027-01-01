@@ -120,6 +120,7 @@
   "Comparando",
   "Puedes comparar 3 como máximo. Quita uno primero.",
   "1 seleccionado — elige 1 más para comparar",
+  "Desliza hacia los lados para comparar todos los productos ↔",
   "Correo electrónico para fechas de mercados",
   "Envíame la fecha del próximo mercado por correo",
   "Aún no hay próximos pop-ups en el calendario. Cada fecha confirmada aparece primero en esta página, y puedo enviarte un aviso breve antes del próximo.",

@@ -707,24 +707,20 @@
             }
           });
         },
-        { threshold: [0, 0.15], rootMargin: "0px 0px -40px 0px" }
+        { threshold: [0, 0.05], rootMargin: "0px 0px 40px 0px" }
       );
     }
     return sharedRevealIO;
   }
 
-  /* "15% of the element is in view" is a fine trigger for a card and a bad
+  /* "5% of the element is in view" is a fine trigger for a card and a bad
      one for a wall of prose. privacy.html's first block is 2,865px tall, so
-     15% of it is 430px: on a 667px phone the block could fill two thirds of
-     the screen and still be invisible (rendered-page audit, 2026-12-11).
-     An element too tall for the 15% rule to mean "just arrived" is revealed
-     the moment it crosses the observer's 40px margin instead. 533px is the
-     height at which 15% reaches 80px. An entry without a ratio (an older
-     engine, a test double) keeps the old meaning of isIntersecting. */
+     even a modest fraction can stay off-screen on short phones. An element
+     taller than REVEAL_TALL_PX reveals as soon as it crosses the margin. */
   var REVEAL_TALL_PX = 533;
   function revealIsDue(entry) {
     if (typeof entry.intersectionRatio !== "number") return true;
-    if (entry.intersectionRatio >= 0.15) return true;
+    if (entry.intersectionRatio >= 0.05) return true;
     var box = entry.boundingClientRect;
     return !!box && box.height > REVEAL_TALL_PX;
   }
@@ -817,8 +813,13 @@
     root = root || document;
     var els = root.querySelectorAll(".reveal:not(.in)");
     if (!els.length) return;
+    var reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var io =
-      "IntersectionObserver" in window && !window.navigator.webdriver ? getRevealObserver() : null;
+      !reduceMotion && "IntersectionObserver" in window && !window.navigator.webdriver
+        ? getRevealObserver()
+        : null;
     if (!io) {
       els.forEach((el) => {
         el.classList.add("in");
@@ -4841,11 +4842,27 @@
     // visitor (and anyone who cleared site data) was told "A new version is
     // available!" seconds after landing, on the version they had just
     // loaded. Only a change away from an existing controller is an update.
+    var SW_TOAST_DISMISSED_KEY = "yl_sw_toast_dismissed";
     var hadController = !!navigator.serviceWorker.controller;
+    function swToastToken() {
+      return (
+        (navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL) || "1"
+      );
+    }
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (!hadController) {
         hadController = true;
         return;
+      }
+      try {
+        if (
+          window.sessionStorage &&
+          window.sessionStorage.getItem(SW_TOAST_DISMISSED_KEY) === swToastToken()
+        ) {
+          return;
+        }
+      } catch {
+        /* sessionStorage unavailable */
       }
       var toast = byId("sw-update-toast");
       if (!toast) {
@@ -4861,30 +4878,51 @@
         toastText.textContent = "A new version is available!";
         toast.appendChild(toastText);
 
+        var actions = document.createElement("div");
+        actions.className = "sw-update-toast-actions";
+
         var updateBtn = document.createElement("button");
         updateBtn.type = "button";
         updateBtn.className = "btn btn-sm btn-primary";
-        updateBtn.style.marginLeft = "12px";
         updateBtn.textContent = "Update now";
         updateBtn.addEventListener("click", function () {
+          try {
+            if (window.sessionStorage) window.sessionStorage.removeItem(SW_TOAST_DISMISSED_KEY);
+          } catch {
+            /* sessionStorage unavailable */
+          }
           /* Umami sends with keepalive:true, so this survives the reload that
              follows on the very next line -- and the reload is not waiting on
              it either way. */
           if (window.plausible) window.plausible("App Updated");
           window.location.reload();
         });
-        toast.appendChild(updateBtn);
+        actions.appendChild(updateBtn);
+
+        function dismissSwToast() {
+          try {
+            if (window.sessionStorage) {
+              window.sessionStorage.setItem(SW_TOAST_DISMISSED_KEY, swToastToken());
+            }
+          } catch {
+            /* sessionStorage unavailable */
+          }
+          if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
+        }
 
         var dismissBtn = document.createElement("button");
         dismissBtn.type = "button";
-        dismissBtn.className = "btn btn-sm btn-outline";
-        dismissBtn.style.marginLeft = "6px";
+        dismissBtn.className = "btn btn-sm btn-outline sw-update-toast-dismiss";
         dismissBtn.setAttribute("aria-label", "Dismiss");
-        dismissBtn.textContent = "\u00d7";
-        dismissBtn.addEventListener("click", () => {
-          if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
+        dismissBtn.innerHTML =
+          '<svg class="yl-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
+        dismissBtn.addEventListener("click", dismissSwToast);
+        actions.appendChild(dismissBtn);
+
+        toast.addEventListener("keydown", function (ev) {
+          if (ev.key === "Escape") dismissSwToast();
         });
-        toast.appendChild(dismissBtn);
+        toast.appendChild(actions);
 
         /* Inside the main landmark when there is one: axe's "region" rule flags
            page content outside landmarks, and the toast is fixed-position so

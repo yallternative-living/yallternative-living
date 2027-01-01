@@ -1665,6 +1665,49 @@ async function run() {
       );
       await page.close();
     }
+
+    // ---- Visual audit regression: #closeGiftModalBtn stays pinned inside #giftCardModal at 400x909 ----
+    {
+      const page = await openGiftModal(browser, base, 400);
+      await page.setViewport({ width: 400, height: 909, deviceScaleFactor: 1 });
+      const stickyCheck = await page.evaluate(() => {
+        const modal = document.getElementById("giftCardModal");
+        const closeBtn = document.getElementById("closeGiftModalBtn");
+        const addBtn = document.getElementById("addGiftCardBtn");
+        if (!modal || !closeBtn || !addBtn) return { found: false };
+        modal.scrollTop = modal.scrollHeight;
+        const mr = modal.getBoundingClientRect();
+        const cr = closeBtn.getBoundingClientRect();
+        return {
+          found: true,
+          scrolledTop: modal.scrollTop,
+          closeTop: Math.round(cr.top),
+          closeBottom: Math.round(cr.bottom),
+          modalTop: Math.round(mr.top),
+          modalBottom: Math.round(mr.bottom),
+          w: Math.round(cr.width),
+          h: Math.round(cr.height),
+          position: getComputedStyle(closeBtn).position
+        };
+      });
+      check(
+        "400x909: #closeGiftModalBtn stays sticky and visible inside #giftCardModal when scrolled to bottom",
+        stickyCheck.found &&
+          stickyCheck.position === "sticky" &&
+          stickyCheck.closeTop >= stickyCheck.modalTop - 1 &&
+          stickyCheck.closeBottom <= stickyCheck.modalBottom + 1 &&
+          stickyCheck.w >= 44 &&
+          stickyCheck.h >= 44,
+        JSON.stringify(stickyCheck)
+      );
+      await page.keyboard.press("Escape");
+      await page
+        .waitForFunction(() => !document.querySelector("#giftCardModal[open]"), { timeout: 3000 })
+        .catch(() => {});
+      const escClosed = await page.evaluate(() => !document.querySelector("#giftCardModal[open]"));
+      check("400x909: Escape closes #giftCardModal", escClosed);
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await fixtureServer.close();

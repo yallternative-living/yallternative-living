@@ -762,6 +762,70 @@ async function run() {
         }
       }
     );
+
+    await checkAsync(
+      "[desktop 1280x800] contact.html & wholesale.html required markers, empty/invalid validation, focus recovery, and clearing",
+      async () => {
+        const session = await openContactPage(browser, base, { path: "/contact.html" });
+        const { page, contactRequests, pageErrors } = session;
+        try {
+          const markers = await page.evaluate(() => ({
+            note: !!document.querySelector(".contact-form .form-required-note"),
+            stars: document.querySelectorAll(".contact-form .required-star").length,
+            hasOptional: /optional/i.test(
+              document.querySelector('label[for="orderRef"]')?.textContent || ""
+            )
+          }));
+          assert(markers.note, "contact.html displays .form-required-note");
+          assert(markers.stars >= 4, `expected note star + 3 field stars, got ${markers.stars}`);
+          assert(markers.hasOptional, "contact.html keeps Order Reference (Optional)");
+
+          await clickCentered(page, '.contact-form button[type="submit"]');
+          const invalidState = await page.evaluate(() => ({
+            activeId: document.activeElement?.id,
+            invalidCount: document.querySelectorAll('.contact-form [aria-invalid="true"]').length,
+            alertCount: document.querySelectorAll('.contact-form .field-error[role="alert"]').length
+          }));
+          assert.strictEqual(contactRequests.length, 0, "empty submit must not POST /api/contact");
+          assert.strictEqual(invalidState.activeId, "name", "focus moves to first invalid input");
+          assert.strictEqual(invalidState.invalidCount, 3, "all 3 required fields flagged invalid");
+          assert.strictEqual(invalidState.alertCount, 3, "inline role=alert errors shown");
+
+          await typeCentered(page, "#name", "Ada");
+          await typeCentered(page, "#email", "not-an-email");
+          await typeCentered(page, "#message", "Hi!");
+          const clearedAfterValidName = await page.evaluate(() => ({
+            nameInvalid: document.getElementById("name").getAttribute("aria-invalid"),
+            emailInvalid: document.getElementById("email").getAttribute("aria-invalid"),
+            msgInvalid: document.getElementById("message").getAttribute("aria-invalid")
+          }));
+          assert.strictEqual(clearedAfterValidName.nameInvalid, null, "valid name clears error");
+          assert.strictEqual(clearedAfterValidName.emailInvalid, "true", "bad email stays invalid");
+          assert.strictEqual(clearedAfterValidName.msgInvalid, null, "valid message clears error");
+
+          await typeCentered(page, "#email", "bad");
+          const emailCleared = await page.evaluate(() =>
+            document.getElementById("email").getAttribute("aria-invalid")
+          );
+          assert.strictEqual(emailCleared, "true", "still-invalid email remains invalid");
+          await page.$eval("#email", (el) => {
+            el.value = "ada@example.com";
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          });
+          const emailFixed = await page.evaluate(() =>
+            document.getElementById("email").getAttribute("aria-invalid")
+          );
+          assert.strictEqual(emailFixed, null, "valid email clears error immediately");
+          assert.strictEqual(
+            pageErrors.length,
+            0,
+            `unexpected contact validation errors: ${pageErrors.join("; ")}`
+          );
+        } finally {
+          await session.context.close();
+        }
+      }
+    );
   } finally {
     await browser.close();
     server.close();

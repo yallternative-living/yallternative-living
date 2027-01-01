@@ -1288,6 +1288,84 @@ async function run() {
     } finally {
       await dContext.close();
     }
+
+    // 7. Visual audit regressions: 320x909 1-col cards, 400x909 2-col cards, and filter drawer close animation
+    for (const auditVp of [
+      { width: 320, height: 909, cols: 1, label: "320x909" },
+      { width: 400, height: 909, cols: 2, label: "400x909" }
+    ]) {
+      const aCtx = await browser.newContext({
+        viewport: { width: auditVp.width, height: auditVp.height },
+        isMobile: true,
+        hasTouch: true
+      });
+      const aPage = await aCtx.newPage();
+      try {
+        await aPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+        await aPage.waitForSelector("#shopGrid > .card[data-id]", { timeout: 15000 });
+        const cardAudit = await aPage.evaluate((expectedCols) => {
+          const grid = document.getElementById("shopGrid");
+          const cards = [...grid.querySelectorAll(":scope > .card[data-id]")];
+          const cols = getComputedStyle(grid).gridTemplateColumns.split(" ").filter(Boolean).length;
+          const minTitleFs = Math.min(
+            ...cards.map((c) => {
+              const h = c.querySelector("h3");
+              return h ? parseFloat(getComputedStyle(h).fontSize) : 99;
+            })
+          );
+          const minBtnH = Math.min(
+            ...cards.map((c) => {
+              const b = c.querySelector(".card-foot-row .btn");
+              return b ? Math.round(b.getBoundingClientRect().height) : 99;
+            })
+          );
+          return {
+            cols,
+            expectedCols,
+            minTitleFs: Number(minTitleFs.toFixed(2)),
+            minBtnH,
+            overflow: document.documentElement.scrollWidth > window.innerWidth + 1
+          };
+        }, auditVp.cols);
+        check(
+          `shop.html @${auditVp.label}: grid renders ${auditVp.cols} column(s) with readable titles, >=44px CTAs, and zero overflow`,
+          cardAudit.cols === auditVp.cols &&
+            cardAudit.minTitleFs >= 14.5 &&
+            cardAudit.minBtnH >= 44 &&
+            !cardAudit.overflow,
+          JSON.stringify(cardAudit)
+        );
+
+        if (auditVp.width === 400) {
+          await aPage.click("#shopFilterOpenBtn");
+          await aPage.waitForSelector("dialog.shop-filter-sheet[open]", { timeout: 5000 });
+          const closeCheck = await aPage.evaluate(() => {
+            const sheet = document.getElementById("shopFilterSheet");
+            sheet.close();
+            return {
+              flexDirection: getComputedStyle(sheet).flexDirection
+            };
+          });
+          check(
+            "shop.html @400x909: filter drawer keeps flex-direction: column during close transition",
+            closeCheck.flexDirection === "column",
+            JSON.stringify(closeCheck)
+          );
+          await aPage.emulateMedia({ reducedMotion: "reduce" });
+          const rmCheck = await aPage.evaluate(() => {
+            const sheet = document.getElementById("shopFilterSheet");
+            return getComputedStyle(sheet).transitionDuration;
+          });
+          check(
+            "shop.html @400x909: filter drawer disables transition under prefers-reduced-motion: reduce",
+            rmCheck.split(",").every((d) => parseFloat(d) <= 0.001),
+            rmCheck
+          );
+        }
+      } finally {
+        await aCtx.close();
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => emptyServer.close(resolve));

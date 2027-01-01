@@ -121,6 +121,7 @@
     "compare.comparing": "Comparing",
     "compare.full": "3 is the most you can compare. Take one out first.",
     "compare.pickOneMore": "1 picked — pick 1 more to compare",
+    "compare.swipeHint": "Swipe sideways to compare all products ↔",
     "events.emailForMarketDates": "Email address for market dates",
     "events.emailMeNextMarketDate": "Email Me the Next Market Date",
     "events.emptyBody": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and we can send you a quick note before the next one.",

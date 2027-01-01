@@ -307,6 +307,53 @@ async function runServiceWorkerOfflineTests() {
       "Verified /api/*, /orders.html, /thank-you.html, /order-status.html, /welcome.html, /admin/, /porch-light/*, and Cache-Control: no-store responses are absent from Cache Storage."
     );
 
+    // 2b. Verify #sw-update-toast clearance on orders.html (expanded receipt lookup + footer) across viewports.
+    for (const vp of [
+      { width: 1280, height: 800, label: "1280x800" },
+      { width: 400, height: 909, label: "400x909" },
+      { width: 390, height: 667, label: "390x667" }
+    ]) {
+      const tPage = await browser.newPage();
+      await tPage.setViewport({ width: vp.width, height: vp.height });
+      await tPage.setBypassServiceWorker(true);
+      await tPage.goto(`${baseUrl}/orders.html`, { waitUntil: "domcontentloaded" });
+      await tPage.evaluate(() => {
+        const d = document.getElementById("ordersReceiptLookup");
+        if (d) d.open = true;
+        const t = document.createElement("div");
+        t.id = "sw-update-toast";
+        t.className = "sw-update-toast visible";
+        t.setAttribute("role", "status");
+        t.innerHTML =
+          '<span>A new version is available!</span><div class="sw-update-toast-actions"><button type="button" class="btn btn-sm btn-primary">Update now</button><button type="button" class="btn btn-sm btn-outline sw-update-toast-dismiss" aria-label="Dismiss">&times;</button></div>';
+        (document.querySelector("main") || document.body).appendChild(t);
+      });
+      const clearance = await tPage.evaluate(() => {
+        const t = document.getElementById("sw-update-toast");
+        const bodyPad = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+        const tr = t.getBoundingClientRect();
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+        const lastLink = [...document.querySelectorAll("footer a")].pop();
+        const lr = lastLink ? lastLink.getBoundingClientRect() : null;
+        return {
+          bodyPad,
+          toastTop: Math.round(tr.top),
+          lastLinkBottom: lr ? Math.round(lr.bottom) : 0,
+          toastRightAligned: window.innerWidth >= 768 ? tr.left > window.innerWidth * 0.4 : true
+        };
+      });
+      assert(
+        clearance.bodyPad >= 80 &&
+          clearance.toastRightAligned &&
+          clearance.lastLinkBottom <= clearance.toastTop + 2,
+        `sw-update-toast clearance failed @${vp.label}: ${JSON.stringify(clearance)}`
+      );
+      await tPage.close();
+    }
+    pass(
+      "Verified #sw-update-toast clears expanded orders.html and footer links at 1280x800, 400x909, and 390x667."
+    );
+
     // 3. Enable CDP offline mode AND destroy the origin server so only Cache Storage can respond.
     offlineMode = true;
     await page.setOfflineMode(true);

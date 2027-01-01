@@ -1035,6 +1035,13 @@ a.pdp-ritual-item-name:focus-visible {
   min-width: 0;
 }
 
+@media (min-width: 821px) and (min-height: 620px) {
+  .pdp-layout:not(.pdp-layout-gc) > .pdp-gallery {
+    position: sticky;
+    top: var(--sticky-top-offset, 96px);
+  }
+}
+
 .pdp-main-image {
   width: 100%;
   height: auto;

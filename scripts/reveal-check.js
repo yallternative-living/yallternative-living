@@ -440,6 +440,30 @@ async function assertReal(page, label) {
       }
       await page.close();
     }
+
+    /* ---- 6. Reduced motion: reveals settle immediately at opacity 1 ---- */
+    {
+      console.log("\nReduced motion (prefers-reduced-motion: reduce):");
+      const page = await newPage(browser);
+      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+      await page.goto(`${BASE}/about.html`, { waitUntil: "networkidle2", timeout: 90000 });
+      if (await assertReal(page, "about.html reduced-motion")) {
+        const rmState = await page.evaluate(() => {
+          const reveals = [...document.querySelectorAll(".reveal")];
+          return {
+            total: reveals.length,
+            armed: reveals.filter((el) => el.classList.contains("reveal-armed")).length,
+            dim: reveals.filter((el) => getComputedStyle(el).opacity !== "1").length
+          };
+        });
+        check(
+          "about.html reduced-motion: zero reveals armed and all stay at opacity 1",
+          rmState.total > 0 && rmState.armed === 0 && rmState.dim === 0,
+          JSON.stringify(rmState)
+        );
+      }
+      await page.close();
+    }
   } finally {
     await browser.close();
     server.close();

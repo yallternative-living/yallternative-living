@@ -1510,6 +1510,50 @@ async function run() {
           await ctx.close();
         }
         return rec;
+      },
+
+      /* §13: Desktop 1024px sticky gallery balance & non-overlap on gift card PDP */
+      async () => {
+        const rec = createRecorder(check);
+        const ctx = await browser.createBrowserContext();
+        const page = await ctx.newPage();
+        try {
+          await page.setViewport({ width: 1024, height: 900 });
+          await page.setBypassServiceWorker(true);
+          await page.goto(base + salveRoute, { waitUntil: "networkidle0" });
+          const salveSticky = await page.evaluate(() => {
+            const g = document.querySelector(".pdp-layout > .pdp-gallery");
+            return g ? getComputedStyle(g).position : null;
+          });
+          rec.check(
+            "1024x900: standard PDP .pdp-gallery uses position: sticky",
+            salveSticky === "sticky",
+            `position=${salveSticky}`
+          );
+
+          await page.goto(base + "/products/yallternative-gift-card.html", {
+            waitUntil: "networkidle0"
+          });
+          const gcCheck = await page.evaluate(() => {
+            const g = document.querySelector(".pdp-layout-gc > .pdp-gallery");
+            const s = document.querySelector(".pdp-layout-gc > section");
+            const pos = g ? getComputedStyle(g).position : null;
+            const gr = g ? g.getBoundingClientRect() : null;
+            const sr = s ? s.getBoundingClientRect() : null;
+            return {
+              position: pos,
+              overlaps: !!(gr && sr && gr.bottom > sr.top + 1)
+            };
+          });
+          rec.check(
+            "1024x900: gift-card PDP disables sticky gallery and never overlaps balance section",
+            gcCheck.position !== "sticky" && !gcCheck.overlaps,
+            JSON.stringify(gcCheck)
+          );
+        } finally {
+          await ctx.close();
+        }
+        return rec;
       }
     ];
 
