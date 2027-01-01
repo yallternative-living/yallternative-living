@@ -99,26 +99,27 @@ Records**), confirming zero missing mail or verification records:
    permissions (required for D1 schema verification in `deploy.yml` and the
    `yallternativeliving.com/api/*` route on `yallternative-checkout`) and copy
    the Account ID.
-2. In GitHub: **Settings → Secrets and variables → Actions** (and/or the
-   `main-publish` environment), add:
+2. In GitHub: **Settings → Environments → `main-publish`** (the `main`-only
+   deploy environment), add:
    - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
-   Once set:
-   - `.github/workflows/deploy.yml` automatically deploys verified `main` commits
-     after `QA checks` passes (`yallternative-checkout` before
-     `yallternative-site` when `workers/` changed, `yallternative-site`, and
-     `yallternative-cms-auth` when `cms-auth/` changed).
-   - `.github/workflows/cms-publish.yml` validates and merges Savanna's batched
-     `/admin` saves, then delegates storefront builds and deploys to the
-     reusable `.github/workflows/deploy-storefront.yml` workflow.
-   - `.github/workflows/search-enrich.yml` pushes updated search vocabulary to
-     `main` and delegates storefront builds and deploys to
-     `.github/workflows/deploy-storefront.yml` (dormant
-     `.github/workflows/daily-build-hook.yml` uses the same reusable workflow).
-   All storefront and Worker workflows deploy via `cloudflare/wrangler-action`
-   (`wranglerVersion: "4.177.0"`), serialized under the shared
-   `deploy-production` lock. If either secret is absent, they emit a warning
-   and skip deployment cleanly.
+   Once set, `.github/workflows/deploy.yml` is the sole serialized production
+   deploy workflow (under workflow-level `concurrency: deploy-production`,
+   deploying via `cloudflare/wrangler-action` with `wranglerVersion: "4.177.0"`):
+   - Verified `main` commits deploy automatically after `QA checks` passes
+     (`yallternative-checkout` before `yallternative-site` when `workers/`
+     changed, `yallternative-site`, and `yallternative-cms-auth` when
+     `cms-auth/` changed).
+   - `.github/workflows/cms-publish.yml` dispatches `deploy.yml`
+     (`storefront_only=true`) after publishing Savanna's batched `/admin` saves.
+   - `.github/workflows/search-enrich.yml` dispatches `deploy.yml`
+     (`storefront_only=true`, `notify_indexnow=false`) after pushing updated
+     search vocabulary and `sw.js` to `main`.
+   - `.github/workflows/daily-build-hook.yml` (when activated) dispatches
+     `deploy.yml` (`storefront_only=true`, `allow_same_sha=true`,
+     `notify_indexnow=false`) for event rollover rebuilds.
+   If either secret is absent in `main-publish`, `deploy.yml` emits a warning
+   and skips deployment cleanly.
 
 **F. Retire Netlify & tidy git auto-deploys**
 

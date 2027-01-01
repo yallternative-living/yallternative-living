@@ -35,6 +35,7 @@ const EVENT_TIME_UTILS_SRC = fs.readFileSync(
   "utf8"
 );
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+const CART_DRAWER_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.js"), "utf8");
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
 const CHECKOUT_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
 const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
@@ -1337,6 +1338,396 @@ async function run() {
       assert.strictEqual(env.window.YL_SEARCH_INDEX.events.length, 1);
     } finally {
       env.cleanup();
+    }
+  });
+
+  await test("loadCartDrawer shows #yl-lazy-load-alert when cart-ops.js fails while cart-drawer.js succeeds, then retries cleanly", async () => {
+    let cartOpsAttempts = 0;
+    let createCalls = 0;
+    let drawerOpened = false;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          ctx.YL_CART_DRAWER = {
+            create: () => {
+              createCalls++;
+              return {
+                openDrawer: () => {
+                  drawerOpened = true;
+                },
+                closeDrawer: () => {
+                  drawerOpened = false;
+                },
+                isOpen: () => drawerOpened,
+                render: () => {},
+                getFootEl: () => null
+              };
+            }
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          cartOpsAttempts++;
+          if (cartOpsAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_OPS = { create: () => ({}) };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          ctx.YL_CART_MILESTONES = {
+            getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(
+        alertEl,
+        "showCartLoadError must create #yl-lazy-load-alert when cart-ops.js fails"
+      );
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.ok(
+        /Couldn't open your cart right now/i.test(alertEl.textContent),
+        `expected cart load error copy, got: ${alertEl.textContent}`
+      );
+      assert.ok(
+        alertEl._ylHideT && alertEl._ylHideT._ylUnrefCount === 1,
+        "cart-ops.js failure must schedule an unref'd hide timer on #yl-lazy-load-alert"
+      );
+      assert.strictEqual(createCalls, 0, "drawer must not bind when cart-ops.js fails");
+      assert.strictEqual(drawerOpened, false, "drawer must stay closed when cart-ops.js fails");
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      assert.strictEqual(cartOpsAttempts, 2, "cart-ops.js must be retried cleanly");
+      assert.strictEqual(createCalls, 1, "drawer binds once cart-ops.js loads");
+      assert.strictEqual(drawerOpened, true, "drawer opens on retry");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("main.js .nav-toggle shows #yl-lazy-load-alert when mobile-nav.js fails and recovers on retry", async () => {
+    let mobileNavAttempts = 0;
+    let toggleCalls = 0;
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("mobile-nav.js")) {
+          mobileNavAttempts++;
+          if (mobileNavAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_MOBILE_NAV = () => ({
+            toggle: () => {
+              toggleCalls++;
+            },
+            closeNav: () => {},
+            syncNavInert: () => {},
+            syncOpenNavSheet: () => {}
+          });
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      const navToggle = env.document.createElement("button");
+      navToggle.className = "nav-toggle";
+      const navLinks = env.document.createElement("ul");
+      navLinks.className = "nav-links";
+      env.document.body.appendChild(navToggle);
+      env.document.body.appendChild(navLinks);
+
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+
+      navToggle.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(alertEl, "mobile-nav.js failure must render #yl-lazy-load-alert");
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.ok(
+        /Couldn't open the menu right now/i.test(alertEl.textContent),
+        `expected menu lazyLoadFail copy, got: ${alertEl.textContent}`
+      );
+      assert.ok(
+        env.announcements.some((m) => /Couldn't open the menu right now/i.test(m)),
+        "mobile-nav.js failure must announce via a11y.announce"
+      );
+      assert.strictEqual(toggleCalls, 0);
+
+      navToggle.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      assert.strictEqual(mobileNavAttempts, 2, "mobile-nav.js must retry cleanly");
+      assert.strictEqual(toggleCalls, 1, "mobileNav.toggle() must execute on retry");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("main.js .footer-signup-form shows #yl-lazy-load-alert when newsletter-signup.js fails and recovers on retry", async () => {
+    let newsletterAttempts = 0;
+    let handleSubmitCalls = 0;
+    let lastSubmittedForm = null;
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("newsletter-signup.js")) {
+          newsletterAttempts++;
+          if (newsletterAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_NEWSLETTER_SIGNUP = () => ({
+            handleSubmit: (f) => {
+              handleSubmitCalls++;
+              lastSubmittedForm = f;
+            }
+          });
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      const form = env.document.createElement("form");
+      form.className = "footer-signup-form";
+      const hp = env.document.createElement("input");
+      hp.setAttribute("name", "footer_website");
+      hp.value = "";
+      form.appendChild(hp);
+      env.document.body.appendChild(form);
+
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+
+      let prevented = 0;
+      form.dispatchEvent({
+        type: "submit",
+        preventDefault() {
+          prevented++;
+        }
+      });
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.strictEqual(prevented, 1, "submit handler must prevent native form submit");
+      assert.ok(alertEl, "newsletter-signup.js failure must render #yl-lazy-load-alert");
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.ok(
+        /Couldn't subscribe to the newsletter right now/i.test(alertEl.textContent),
+        `expected newsletter lazyLoadFail copy, got: ${alertEl.textContent}`
+      );
+      assert.ok(
+        env.announcements.some((m) => /Couldn't subscribe to the newsletter right now/i.test(m)),
+        "newsletter-signup.js failure must announce via a11y.announce"
+      );
+      assert.strictEqual(handleSubmitCalls, 0);
+
+      form.dispatchEvent({
+        type: "submit",
+        preventDefault() {
+          prevented++;
+        }
+      });
+      await flushMicrotasks();
+
+      assert.strictEqual(newsletterAttempts, 2, "newsletter-signup.js must retry cleanly");
+      assert.strictEqual(handleSubmitCalls, 1, "newsletterSignup.handleSubmit() must run on retry");
+      assert.strictEqual(lastSubmittedForm, form);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("promo-banner.js failure degrades safely in cart.js runPromo() and alerts + retries in cart-drawer.js promo toggle", async () => {
+    // 1. cart.js runPromo() fallback & retry
+    let cartPromoAttempts = 0;
+    let checkAndApplyArgs = null;
+    let syncCalls = 0;
+    const cartEnv = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("promo-banner.js")) {
+          cartPromoAttempts++;
+          if (cartPromoAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_PROMO_BANNER = {
+            checkAndApply: (code, showErr) => {
+              checkAndApplyArgs = { code, showErr };
+              return Promise.resolve(true);
+            },
+            sync: () => {
+              syncCalls++;
+            },
+            resolvePdpPromo: () => Promise.resolve({ discountCode: "SAVE10", notice: "10% off" })
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      cartEnv.window.YL_CONTENT.site = {
+        ...(cartEnv.window.YL_CONTENT.site || {}),
+        enablePromoCodes: true
+      };
+      vm.runInContext(CART_SRC, cartEnv.ctx, { filename: "cart.js" });
+
+      const firstRes = await cartEnv.window.YLCart.checkAndApplyPromoCode("SAVE10", true);
+      assert.strictEqual(
+        firstRes,
+        false,
+        "checkAndApplyPromoCode must resolve false via runPromo() fallback when promo-banner.js fails"
+      );
+      assert.strictEqual(cartPromoAttempts, 1);
+
+      const retryRes = await cartEnv.window.YLCart.checkAndApplyPromoCode("SAVE10", true);
+      assert.strictEqual(retryRes, true, "checkAndApplyPromoCode must succeed on retry");
+      assert.strictEqual(cartPromoAttempts, 2, "promo-banner.js must retry cleanly in cart.js");
+      assert.deepStrictEqual(checkAndApplyArgs, { code: "SAVE10", showErr: true });
+
+      assert.strictEqual(
+        cartEnv.window.YLCart.applyPromoCode({ code: "SAVE10", kind: "percent", percentOff: 10 }),
+        true,
+        "applyPromoCode should accept normalized percent verdict"
+      );
+      await flushMicrotasks();
+      assert.ok(syncCalls >= 1, "syncPromoBanner must invoke loaded promo-banner.sync()");
+    } finally {
+      cartEnv.cleanup();
+    }
+
+    // 2. cart-drawer.js .yl-cart-promo-toggle failure alert & retry recovery (wired through real cart.js)
+    let drawerPromoAttempts = 0;
+    let promoControlsBound = 0;
+    const drawerEnv = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          vm.runInContext(CART_DRAWER_SRC, ctx, { filename: "cart-drawer.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {
+            bindPopoverDrawer: () => {},
+            captureScroll: () => null,
+            restoreScroll: () => {}
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-ops.js")) {
+          ctx.YL_CART_OPS = { create: () => ({}) };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          ctx.YL_CART_MILESTONES = {
+            getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("promo-banner.js")) {
+          drawerPromoAttempts++;
+          if (drawerPromoAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_PROMO_BANNER = {
+            promoSectionHTML: () =>
+              '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap"><input class="yl-cart-promo-input" /></div>',
+            bindPromoControls: () => {
+              promoControlsBound++;
+            },
+            sync: () => {}
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      drawerEnv.window.YL_CONTENT.site = {
+        ...(drawerEnv.window.YL_CONTENT.site || {}),
+        enablePromoCodes: true
+      };
+      vm.runInContext(CART_SRC, drawerEnv.ctx, { filename: "cart.js" });
+
+      drawerEnv.window.YLCart.add({ id: item.id, name: item.name, price: item.price, qty: 1 });
+      drawerEnv.window.YLCart.open();
+      await flushMicrotasks();
+
+      const footEl = drawerEnv.document.getElementById("yl-cart-foot");
+      const promoToggle = footEl && footEl.querySelector(".yl-cart-promo-toggle");
+      assert.ok(promoToggle, "cart-drawer must render .yl-cart-promo-toggle when promos enabled");
+
+      // First click: promo-banner.js fails -> #yl-lazy-load-alert shown and promo input not rendered
+      promoToggle.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      const alertEl = drawerEnv.document.getElementById("yl-lazy-load-alert");
+      assert.strictEqual(drawerPromoAttempts, 1);
+      assert.strictEqual(
+        footEl.querySelector(".yl-cart-promo-input"),
+        null,
+        "promo input must not render on load failure"
+      );
+      assert.ok(alertEl, "promo toggle failure must render #yl-lazy-load-alert");
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.ok(
+        /Couldn't load promo codes right now/i.test(alertEl.textContent),
+        `expected promo load error copy, got: ${alertEl.textContent}`
+      );
+
+      // Retry click: promo-banner.js loads, renders promo input, and binds promo controls
+      promoToggle.dispatchEvent({ type: "click" });
+      await flushMicrotasks();
+
+      assert.strictEqual(drawerPromoAttempts, 2, "promo-banner.js must retry cleanly");
+      assert.ok(
+        footEl.querySelector(".yl-cart-promo-input"),
+        "retry must re-render and display .yl-cart-promo-input"
+      );
+      assert.ok(promoControlsBound >= 1, "retry must bind promo controls once promo-banner loads");
+    } finally {
+      drawerEnv.cleanup();
     }
   });
 

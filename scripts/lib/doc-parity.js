@@ -1685,8 +1685,8 @@ function checkOwnerAlertParity(root, { ok, fail }) {
  *     welcome codes, `reviews.html` review form, `orders` D1 schema v9, hidden
  *     Kit/Tawk.to CMS fields, pinned Sveltia CMS >= 1.x, gift card presets and
  *     `#giftDeliverOn` scheduling, `.webp` image optimizer support, and Section 20
- *     `cms-auth/` Option A status, `cms-publish.yml` 4-job auto-publisher
- *     (`debounce`, `batch-and-publish`, `deploy-storefront`, `notify-downstream`),
+ *     `cms-auth/` Option A status, `cms-publish.yml` 3-job auto-publisher
+ *     (`debounce`, `batch-and-publish`, `notify-downstream`),
  *     and CMS labels).
  *
  *     Reads ONLY code/HTML/YAML source contracts and `docs/DEVELOPMENT.md`
@@ -1842,12 +1842,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
   const cmsPublishJobs = new Set(extractYamlChildKeys(cmsPublishSrc, "jobs"));
-  const requiredCmsPublishJobs = [
-    "debounce",
-    "batch-and-publish",
-    "deploy-storefront",
-    "notify-downstream"
-  ];
+  const requiredCmsPublishJobs = ["debounce", "batch-and-publish", "notify-downstream"];
   const missingCmsPublishJobs = requiredCmsPublishJobs.filter((j) => !cmsPublishJobs.has(j));
   if (missingCmsPublishJobs.length) {
     fail(
@@ -10078,7 +10073,6 @@ function checkGuidesContractParity(root, { ok, fail }) {
  */
 function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const deployWorkflowPath = ".github/workflows/deploy.yml";
-  const deployStorefrontWorkflowPath = ".github/workflows/deploy-storefront.yml";
   const claimsWorkflowPath = ".github/workflows/claims-review.yml";
   const searchEnrichWorkflowPath = ".github/workflows/search-enrich.yml";
   const dailyHookWorkflowPath = ".github/workflows/daily-build-hook.yml";
@@ -10092,7 +10086,6 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const todoPath = "docs/TODO.md";
 
   const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
-  const deployStorefrontWorkflowSrc = readRel(root, deployStorefrontWorkflowPath, { fail });
   const claimsWorkflowSrc = readRel(root, claimsWorkflowPath, { fail });
   const searchEnrichWorkflowSrc = readRel(root, searchEnrichWorkflowPath, { fail });
   const dailyHookWorkflowSrc = readRel(root, dailyHookWorkflowPath, { fail });
@@ -10107,7 +10100,6 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
 
   if (
     deployWorkflowSrc === null ||
-    deployStorefrontWorkflowSrc === null ||
     claimsWorkflowSrc === null ||
     searchEnrichWorkflowSrc === null ||
     dailyHookWorkflowSrc === null ||
@@ -10239,35 +10231,18 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
-  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml -> deploy-storefront.yml
-  const searchEnrichSecrets = new Set(
-    [
-      ...searchEnrichWorkflowSrc.matchAll(
-        /secrets\.(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\b/g
-      )
-    ].map((m) => m[1])
+  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml -> deploy.yml
+  const searchEnrichDispatchesDeploy = searchEnrichWorkflowSrc.includes(
+    "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false"
   );
-  const searchEnrichCallsReusable = searchEnrichWorkflowSrc.includes(
-    "uses: ./.github/workflows/deploy-storefront.yml"
-  );
-  const searchEnrichActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(
-    deployStorefrontWorkflowSrc
-  );
-  const searchEnrichAction = searchEnrichActionMatch ? searchEnrichActionMatch[1] : "";
-  const searchEnrichHasBuild =
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --check-version") &&
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
-  if (
-    !searchEnrichSecrets.has("CLOUDFLARE_API_TOKEN") ||
-    !searchEnrichSecrets.has("CLOUDFLARE_ACCOUNT_ID") ||
-    !searchEnrichCallsReusable ||
-    !searchEnrichAction ||
-    !searchEnrichHasBuild
-  ) {
+  const searchEnrichAction = wranglerAction;
+  const deployHasBuildAndVerify =
+    deployWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
+    deployWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
+  if (!searchEnrichDispatchesDeploy || !searchEnrichAction || !deployHasBuildAndVerify) {
     fail(
       `Deploy and CI docs parity (${searchEnrichWorkflowPath})`,
-      `could not extract Cloudflare deploy contract (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ${deployStorefrontWorkflowPath}, scripts/deploy-site.js --check-version/--build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployStorefrontWorkflowPath}`
+      `could not extract Cloudflare deploy dispatch contract (gh workflow run deploy.yml --ref main, scripts/deploy-site.js --build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployWorkflowPath}`
     );
     extractionFailed = true;
   }
@@ -10361,7 +10336,6 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     { token: "D1: Edit", source: deployWorkflowPath },
     { token: "Workers Routes: Edit", source: workersWranglerPath },
     { token: deployWorkflowPath, source: deployWorkflowPath },
-    { token: deployStorefrontWorkflowPath, source: deployStorefrontWorkflowPath },
     { token: ".github/workflows/cms-publish.yml", source: deployWorkflowPath },
     { token: searchEnrichWorkflowPath, source: searchEnrichWorkflowPath }
   ];
@@ -10491,21 +10465,11 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     }
   }
 
-  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) + deploy-storefront.yml) ---
+  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) + deploy.yml) ---
   if (!todoDoc.includes(dailyHookName)) {
     fail(
       `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
       `missing required workflow name "${dailyHookName}" in ${todoPath} (live name in ${dailyHookWorkflowPath})`
-    );
-    hadFailure = true;
-  }
-  if (
-    dailyHookWorkflowSrc.includes("uses: ./.github/workflows/deploy-storefront.yml") &&
-    !todoDoc.includes(deployStorefrontWorkflowPath)
-  ) {
-    fail(
-      `Deploy and CI docs parity (${deployStorefrontWorkflowPath} -> ${todoPath})`,
-      `missing required token "${deployStorefrontWorkflowPath}" in ${todoPath} (live reusable workflow called by ${dailyHookWorkflowPath})`
     );
     hadFailure = true;
   }

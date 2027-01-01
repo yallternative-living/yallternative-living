@@ -2847,6 +2847,28 @@ async function runSessionRecoveryTests() {
       assert(cardText.includes("Gift Order"), "M12: order card shows Gift Order badge");
       assert(cardText.includes("Hide Prices"), "M12: order card shows Hide Prices badge");
     }
+
+    // Window global hygiene: admin/fulfillment.js does not attach unused window.YL_ADMIN_FULFILLMENT
+    {
+      const h = createFulfillmentHarness({});
+      eq(
+        Object.hasOwn(h.mockWin, "YL_ADMIN_FULFILLMENT"),
+        false,
+        "admin/fulfillment.js does not attach unused window.YL_ADMIN_FULFILLMENT"
+      );
+      eq(
+        h.mockWin.YL_ADMIN_FULFILLMENT,
+        undefined,
+        "window.YL_ADMIN_FULFILLMENT remains undefined in browser runtime"
+      );
+      assert(
+        typeof fulfillment.sanitizeCsvCell === "function" &&
+          typeof fulfillment.ordersToCsv === "function" &&
+          typeof fulfillment.buildPackingSlipHtml === "function" &&
+          typeof fulfillment.buildMarketPrepSheetHtml === "function",
+        "admin/fulfillment.js retains module.exports helpers for Node consumers"
+      );
+    }
   }
 
   console.log(`\nadmin-ops.test.js: ${passed} passed, ${failed} failed`);

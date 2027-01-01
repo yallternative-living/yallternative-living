@@ -931,10 +931,11 @@ the site:
   changed); Savanna's `/admin` saves auto-deploy via
   `.github/workflows/cms-publish.yml`, search enrichment commits auto-deploy
   via `.github/workflows/search-enrich.yml`, and event rollover rebuilds run via
-  `.github/workflows/daily-build-hook.yml` — all three delegate storefront
-  builds and deploys to the reusable `.github/workflows/deploy-storefront.yml`
-  workflow (using `cloudflare/wrangler-action`, `wranglerVersion: "4.177.0"`
-  when `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured). Deploy
+  `.github/workflows/daily-build-hook.yml` — all three dispatch
+  `.github/workflows/deploy.yml` with `storefront_only=true` (serialized under
+  one `deploy-production` concurrency group, using `cloudflare/wrangler-action`,
+  `wranglerVersion: "4.177.0"` when `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID` are configured). Deploy
   locally with `npm run deploy` (or `npm run deploy:dry-run` /
   `npm run preview:cf`).
 - **Netlify**, Retired. `netlify.toml` has been removed from the repository
@@ -1425,19 +1426,16 @@ Sveltia's editorial workflow (configured in object form in `admin/config.yml` as
 `publish_mode:` with `type: editorial_workflow` and
 `allow_incomplete_drafts: false` so required fields and inline
 `CMS.registerValidator()` checks stay enforced on Save): **Save** commits to a `cms/...` branch and opens a
-pull request, and the four-job **CMS Auto-Publisher** workflow
+pull request, and the three-job **CMS Auto-Publisher** workflow
 (`.github/workflows/cms-publish.yml`) handles publishing automatically without
 manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 1-minute
 quiet window to batch consecutive saves (or is bypassed immediately via
 **Publish Now**), `batch-and-publish` (`cancel-in-progress: false`) enforces
 a content-only allow-list, runs content QA (`smoke`, `npm test`, and parallel
 `a11y-check.js` and `text-layout-check.js` on cached Playwright Chromium), and
-merges all valid branches into `main` in one push, `deploy-storefront` delegates
-to reusable `.github/workflows/deploy-storefront.yml` (`cloudflare/wrangler-action`,
-`wranglerVersion: "4.177.0"` when `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID` are configured, with a graceful warning if absent), and
-`notify-downstream` triggers `claims-review.yml` / `search-enrich.yml` when copy
-or catalog data changed.
+merges all valid branches into `main` in one push, and `notify-downstream`
+dispatches `.github/workflows/deploy.yml` (`storefront_only=true`) plus
+`claims-review.yml` / `search-enrich.yml` when copy or catalog data changed.
 
 **Why Sveltia over Decap CMS** (the older, much more widely-known
 option this space defaults to): Decap is still functional but is now in
@@ -1569,10 +1567,11 @@ and `_headers` (plus `scripts/lib/sveltia-pins.json`).
    - **Shop & Catalog Settings** (bundles, multi-buy deals, category sales, FAQ, shop details)
    - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Site Settings**, and **Quiz** (plus **Social Feed Backup** under **Administration → Site Settings**; on mobile, **Menu → Administration → Site Settings**).
    Editing any product writes directly to `assets/data/products/<slug>.json`, and
-   saving commits to a `cms/...` editorial workflow branch so the four-job
+   saving commits to a `cms/...` editorial workflow branch so the three-job
    **CMS Auto-Publisher** (`.github/workflows/cms-publish.yml`: `debounce` →
-   `batch-and-publish` → `deploy-storefront` → `notify-downstream`) validates,
-   merges, deploys, and triggers downstream workflows automatically. On deploy,
+   `batch-and-publish` → `notify-downstream`) validates, merges, dispatches
+   `.github/workflows/deploy.yml` (`storefront_only=true`), and triggers
+   downstream workflows automatically. On deploy,
    `node scripts/build-site-data.js` compiles the
    catalog into `assets/data/products.json` and regenerates the static site.
 4. **Test with something low-stakes first**, e.g. edit one product's
@@ -1697,7 +1696,7 @@ token scrubbing, and a Reorder into the real cart.
 
 **The design:**
 1. `scripts/check-events-rollover.js` evaluates whether any compiled upcoming event in `assets/js/events-data.js` has expired against today's date in Eastern Time.
-2. `.github/workflows/daily-build-hook.yml` runs this check in GitHub Actions and delegates storefront builds and deploys to the reusable `.github/workflows/deploy-storefront.yml` workflow (`node scripts/deploy-site.js --build-only` + `cloudflare/wrangler-action`) when an event has expired and `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` are set.
+2. `.github/workflows/daily-build-hook.yml` runs this check in GitHub Actions and dispatches `.github/workflows/deploy.yml` with `storefront_only=true` (`allow_same_sha=true`, `notify_indexnow=false`) when an event has expired and `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` are set.
 3. The workflow is **DORMANT** by default (`schedule:` commented out, `workflow_dispatch` only) until Steven is ready to activate it.
 
 See [`docs/TODO.md`](TODO.md) for the step-by-step activation checklist.
