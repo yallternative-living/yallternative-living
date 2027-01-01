@@ -1457,6 +1457,9 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
           if (sel.startsWith(".") && !sel.includes(" ")) {
             return node.className.split(/\s+/).includes(sel.slice(1));
           }
+          if (/^[a-z]+$/.test(sel)) {
+            return node.tagName === sel.toUpperCase();
+          }
           return false;
         };
         (function walk(node) {
@@ -3326,6 +3329,319 @@ async function runSessionRecoveryTests() {
           h.els["fulfillment-filter"],
           "replaceWithUpdatedClaim does not steal focus when user focused another control during save"
         );
+      }
+
+      // 5) Claim items rendering, exchange requestedVariant callout, XSS safety, and empty-items omission
+      {
+        const h = createFulfillmentHarness({
+          initialToken: "gho_claim_items_1",
+          fetchImpl: async (url) => {
+            if (String(url).includes("/api/unfulfilled-orders")) {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  orders: [
+                    {
+                      session_id: "cs_claim_items_1",
+                      status: "processing",
+                      email: "buyer@example.com",
+                      line_items_json: "[]",
+                      claims: [
+                        {
+                          id: "YL-RC-EXCH-1001",
+                          claim_type: "exchange",
+                          resolution: "replacement",
+                          status: "submitted",
+                          notes: "Need larger size.",
+                          items: [
+                            {
+                              name: "Appalachian Pine Salve",
+                              variant: "2 oz Tin",
+                              quantity: 2,
+                              requestedVariant: "4 oz Jar"
+                            },
+                            {
+                              name: "Cedar Soap",
+                              variant: "",
+                              quantity: 1,
+                              requestedVariant: "   "
+                            }
+                          ]
+                        },
+                        {
+                          id: "YL-RC-DMG-1002",
+                          claim_type: "damaged",
+                          resolution: "refund",
+                          status: "resolved",
+                          notes: "Cracked lid.",
+                          resolution_note: "Refunded.",
+                          items: [
+                            {
+                              name: "<img src=x onerror=alert(1)> Bath Soak",
+                              variant: "<b>Lavender</b>",
+                              quantity: 1,
+                              requestedVariant: "Should Not Render On Non-Exchange"
+                            }
+                          ]
+                        },
+                        {
+                          id: "YL-RC-XSS-1003",
+                          claim_type: "exchange",
+                          resolution: "replacement",
+                          status: "submitted",
+                          notes: "",
+                          items: [
+                            {
+                              name: "Lip Balm",
+                              variant: "Mint",
+                              quantity: 1,
+                              requestedVariant: '<script>alert("xss")</script>'
+                            }
+                          ]
+                        },
+                        {
+                          id: "YL-RC-EMPTY-1004",
+                          claim_type: "wrong_item",
+                          resolution: "replacement",
+                          status: "submitted",
+                          notes: "No items array.",
+                          items: []
+                        }
+                      ]
+                    }
+                  ]
+                })
+              };
+            }
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
+        });
+        h.els["fulfillment-toggle"].click();
+        await flushMicrotasks();
+
+        const claimRows = h.els.app.querySelectorAll(".order-claim-item");
+        eq(claimRows.length, 4, "renders all four claim rows for claim.items tests");
+
+        // Open exchange claim: shows .order-claim-items-list right after .order-claim-head
+        const exchRow = claimRows[0];
+        const exchList = exchRow.querySelector(".order-claim-items-list");
+        assert(Boolean(exchList), "exchange claim renders .order-claim-items-list");
+        eq(
+          exchRow.children[0].className,
+          "order-claim-head",
+          "claim head remains first child of .order-claim-item"
+        );
+        eq(
+          exchRow.children[1],
+          exchList,
+          ".order-claim-items-list is inserted immediately after .order-claim-head"
+        );
+        const exchEntries = exchList.querySelectorAll("li");
+        eq(exchEntries.length, 2, "exchange claim renders one <li> per claimed item");
+        assert(
+          exchEntries[0].textContent.includes("Appalachian Pine Salve (2 oz Tin) × 2"),
+          "claim item displays name, original variant, and quantity"
+        );
+        const exchCallout = exchEntries[0].querySelector(".order-claim-item-exchange");
+        assert(Boolean(exchCallout), "exchange item with requestedVariant renders callout");
+        eq(
+          exchCallout.textContent,
+          "-> Requested: 4 oz Jar",
+          "exchange callout displays '-> Requested: <requestedVariant>'"
+        );
+        eq(
+          exchEntries[1].querySelector(".order-claim-item-exchange"),
+          null,
+          "exchange item with blank requestedVariant omits .order-claim-item-exchange"
+        );
+
+        // Closed non-exchange claim: still renders items, omits exchange callout, and escapes HTML via textContent
+        const dmgRow = claimRows[1];
+        const dmgList = dmgRow.querySelector(".order-claim-items-list");
+        assert(Boolean(dmgList), "closed claim still renders .order-claim-items-list");
+        eq(
+          dmgList.querySelector(".order-claim-item-exchange"),
+          null,
+          "non-exchange claim omits .order-claim-item-exchange even if requestedVariant is present"
+        );
+        eq(
+          dmgList.querySelector("img"),
+          null,
+          "HTML in claim item name is not parsed as DOM elements (XSS safe)"
+        );
+        eq(
+          dmgList.querySelector("b"),
+          null,
+          "HTML in claim item variant is not parsed as DOM elements (XSS safe)"
+        );
+        assert(
+          dmgList.textContent.includes("<img src=x onerror=alert(1)> Bath Soak (<b>Lavender</b>)"),
+          "claim item name and variant render literal text safely via textContent"
+        );
+
+        // Exchange claim with script tag in requestedVariant: rendered as literal text, no <script> node
+        const xssRow = claimRows[2];
+        const xssCallout = xssRow.querySelector(".order-claim-item-exchange");
+        assert(Boolean(xssCallout), "XSS exchange claim renders exchange callout");
+        eq(
+          xssCallout.querySelector("script"),
+          null,
+          "script tag in requestedVariant is not injected as DOM element"
+        );
+        eq(
+          xssCallout.textContent,
+          '-> Requested: <script>alert("xss")</script>',
+          "requestedVariant renders literal text via textContent"
+        );
+
+        // Empty items array: omits .order-claim-items-list cleanly
+        const emptyRow = claimRows[3];
+        eq(
+          emptyRow.querySelector(".order-claim-items-list"),
+          null,
+          "claim with empty items array omits .order-claim-items-list"
+        );
+      }
+
+      // 6) Hold banner resolution_note input, buyer email confirmation warning, disable/re-enable on error, and live-region email status
+      {
+        const cases = [
+          {
+            label: "email_sent=true",
+            action: "resolved",
+            note: "  Updated shipping address to Apt 4B  ",
+            response: { ok: true, email_sent: true },
+            expectLive: "Buyer email sent."
+          },
+          {
+            label: "email_skipped_reason=no_email",
+            action: "rejected",
+            note: "Order already packed",
+            response: { ok: true, email_sent: false, email_skipped_reason: "no_email" },
+            expectLive: "Buyer email not sent (no buyer email on file)."
+          },
+          {
+            label: "email_skipped_reason=suppressed",
+            action: "resolved",
+            note: "",
+            response: { ok: true, email_sent: false, email_skipped_reason: "suppressed" },
+            expectLive: "Buyer email not sent (recipient address suppressed)."
+          },
+          {
+            label: "unknown email_skipped_reason",
+            action: "resolved",
+            note: "Handled via phone",
+            response: { ok: true, email_sent: false, email_skipped_reason: "custom_provider_hold" },
+            expectLive: "Buyer email not sent (custom_provider_hold)."
+          }
+        ];
+
+        for (const tc of cases) {
+          const postedPayloads = [];
+          let failOnce = tc.label === "email_sent=true";
+          const h = createFulfillmentHarness({
+            initialToken: "gho_hold_note_test",
+            fetchImpl: async (url, init) => {
+              if (String(url).includes("/api/unfulfilled-orders")) {
+                return {
+                  ok: true,
+                  status: 200,
+                  json: async () => ({
+                    orders: [
+                      {
+                        session_id: "cs_hold_note_1",
+                        status: "processing",
+                        email: "buyer@example.com",
+                        line_items_json: "[]",
+                        fulfillment_hold: true,
+                        change_request: {
+                          id: "YL-CR-NOTE-5555",
+                          request_type: "edit_address",
+                          status: "pending"
+                        }
+                      }
+                    ]
+                  })
+                };
+              }
+              if (String(url).includes("/api/fulfillment/change-request")) {
+                const body = JSON.parse((init && init.body) || "{}");
+                postedPayloads.push(body);
+                if (failOnce) {
+                  failOnce = false;
+                  return {
+                    ok: false,
+                    status: 500,
+                    json: async () => ({ error: "Temporary server error" })
+                  };
+                }
+                return {
+                  ok: true,
+                  status: 200,
+                  json: async () => tc.response
+                };
+              }
+              return { ok: true, status: 200, json: async () => ({}) };
+            }
+          });
+          h.els["fulfillment-toggle"].click();
+          await flushMicrotasks();
+
+          const banner = h.els.app.querySelector(".order-fulfillment-hold");
+          const noteInput = banner.querySelector(".order-hold-note-input");
+          const noteLabel = banner.querySelector(".order-hold-note-label");
+          assert(
+            Boolean(noteInput && noteLabel && noteLabel.getAttribute("for") === noteInput.id),
+            `[${tc.label}] hold banner renders .order-hold-note-input with matching label[for]`
+          );
+          eq(
+            noteInput.getAttribute("maxlength"),
+            "500",
+            `[${tc.label}] hold resolution_note input enforces maxlength=500`
+          );
+
+          noteInput.value = tc.note;
+          const actionBtn = banner.querySelector(`[data-hold-action="${tc.action}"]`);
+          actionBtn.click();
+          const confirmText = banner.querySelector(".order-hold-confirm-text");
+          assert(
+            confirmText && confirmText.textContent.toLowerCase().includes("email the buyer"),
+            `[${tc.label}] hold confirmation prompt warns staff that confirming emails the buyer`
+          );
+
+          const confirmBtn = banner.querySelector(".order-hold-confirm-btn");
+          if (tc.label === "email_sent=true") {
+            // First attempt returns 500: noteInput must be disabled while saving and re-enabled on error
+            confirmBtn.click();
+            eq(noteInput.disabled, true, "hold note input disables while request is in flight");
+            await flushMicrotasks();
+            eq(noteInput.disabled, false, "hold note input re-enables after failed save");
+            assert(
+              Boolean(h.els.app.querySelector(".order-fulfillment-hold")),
+              "hold banner remains visible after failed save"
+            );
+          }
+
+          confirmBtn.click();
+          await flushMicrotasks();
+
+          const lastPayload = postedPayloads[postedPayloads.length - 1];
+          eq(
+            lastPayload.resolution_note,
+            tc.note.trim(),
+            `[${tc.label}] POST /api/fulfillment/change-request sends trimmed resolution_note`
+          );
+          eq(
+            h.els.app.querySelector(".order-fulfillment-hold"),
+            null,
+            `[${tc.label}] hold banner is removed and card unlocks on HTTP 200`
+          );
+          assert(
+            h.els["fulfillment-status-live"].textContent.includes(tc.expectLive),
+            `[${tc.label}] live region reports buyer email status (${tc.expectLive}), got: ${h.els["fulfillment-status-live"].textContent}`
+          );
+        }
       }
     }
   }
