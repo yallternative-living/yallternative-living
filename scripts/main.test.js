@@ -6672,9 +6672,9 @@ eq(
     const shopHtml = fsTest.readFileSync(pathTest.join(projectRoot, "shop.html"), "utf8");
     const faqHtml = fsTest.readFileSync(pathTest.join(projectRoot, "faq.html"), "utf8");
     assert(
-      shopHtml.includes('href="contact.html?topic=wholesale"') &&
+      shopHtml.includes('href="wholesale.html"') &&
         shopHtml.includes("mailto:wholesale@yallternativeliving.com?subject="),
-      "shop.html CTA links primary button to contact.html?topic=wholesale and secondary link to mailto:wholesale@ with subject"
+      "shop.html CTA links primary button to wholesale.html and secondary link to mailto:wholesale@ with subject"
     );
     assert(
       contactHtml.includes('id="topic"') &&
@@ -6688,10 +6688,10 @@ eq(
       "contact.html includes topic selector, optional bulk fields, and both hello@ and wholesale@ links"
     );
     assert(
-      faqHtml.includes('href="contact.html?topic=wholesale"') &&
+      faqHtml.includes('href="wholesale.html"') &&
         faqHtml.includes("wholesale@yallternativeliving.com") &&
         !faqHtml.includes("Instagram DMs"),
-      "faq.html routes custom/bulk buyers to contact.html?topic=wholesale and wholesale@ without Instagram DMs"
+      "faq.html routes custom/bulk buyers to wholesale.html and wholesale@ without Instagram DMs"
     );
   })();
 

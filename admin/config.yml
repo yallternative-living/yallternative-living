@@ -4,7 +4,7 @@
 # Y'ALLTERNATIVE LIVING -- Sveltia CMS configuration
 # ----------------------------------------------------------------------
 # This is the editor Savanna uses at /admin instead of hand-editing JSON
-# files in a text editor. The 7 everyday sections live in the primary
+# files in a text editor. The 8 everyday sections live in the primary
 # /admin sidebar (in this order), on purpose, so Savanna sees exactly
 # what she can do at a glance instead of hunting through one generic
 # "catalog" menu:
@@ -15,6 +15,7 @@
 #   - Customer Reviews             -- assets/data/site-reviews.json
 #   - Site Settings                -- assets/data/content.json
 #   - Quiz                         -- assets/data/quiz.json
+#   - Wholesale & Stockists        -- assets/data/wholesale.json
 # Social Feed Backup (assets/data/social-feed.json, admin: true) lives
 # under Administration → Site Settings.
 #
@@ -1871,6 +1872,22 @@ singletons:
               hint: "Optional size, scent, or blend the reviewer bought (e.g. '2 oz')."
             }
           - {
+              name: skinType,
+              label: "Skin type",
+              widget: select,
+              options: ["Dry", "Normal", "Sensitive", "Oily/Combo"],
+              required: false,
+              hint: "Optional cosmetic-safe skin type shared by the reviewer."
+            }
+          - {
+              name: scentFeel,
+              label: "Scent strength",
+              widget: select,
+              options: ["Subtle", "Balanced", "Bold"],
+              required: false,
+              hint: "Optional scent strength impression shared by the reviewer."
+            }
+          - {
               name: helpfulCount,
               label: "Seed helpful count",
               widget: number,
@@ -3532,7 +3549,64 @@ singletons:
           - { name: name, widget: hidden }
 
   # ==================================================================
-  # 8. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)
+  # 8. WHOLESALE & STOCKISTS
+  # ==================================================================
+  - name: wholesale
+    label: "Wholesale & Stockists"
+    preview_path: "wholesale.html"
+    icon: storefront
+    file: assets/data/wholesale.json
+    format: json
+    editor:
+      preview: true
+    fields:
+      - { name: eyebrow, label: "Program eyebrow", widget: string }
+      - { name: heroTitle, label: "Page title", widget: string }
+      - { name: heroIntro, label: "Page intro", widget: text }
+      - { name: termsTitle, label: "Terms section title", widget: string }
+      - { name: openingMinimum, label: "Opening order minimum", widget: string, hint: "Example: $200" }
+      - { name: reorderMinimum, label: "Reorder minimum", widget: string, hint: "Example: $100" }
+      - { name: wholesaleMargin, label: "Wholesale margin", widget: string, hint: "Example: 50% off MSRP" }
+      - name: marginTiers
+        label: "Volume margin tiers"
+        widget: list
+        label_singular: "Margin tier"
+        collapsed: true
+        summary: "{{fields.tier}} — {{fields.margin}}"
+        fields:
+          - { name: tier, label: "Order tier", widget: string }
+          - { name: margin, label: "Margin / perk", widget: string }
+      - { name: leadTime, label: "Small-batch lead time", widget: string, hint: "Example: 5 to 7 business days" }
+      - { name: testerPolicy, label: "Tester & display policy", widget: string }
+      - { name: shippingTerms, label: "US shipping terms", widget: text }
+      - { name: responseTime, label: "Inquiry response time", widget: string }
+      - { name: wholesaleEmail, label: "Wholesale email", widget: string }
+      - { name: bestsellersEyebrow, label: "Bestsellers eyebrow", widget: string }
+      - { name: bestsellersTitle, label: "Bestsellers heading", widget: string }
+      - name: featuredProducts
+        label: "Featured wholesale-ready products"
+        widget: list
+        label_singular: "Featured SKU"
+        collapsed: true
+        summary: "{{fields.id}} ({{fields.casePack}})"
+        fields:
+          - name: id
+            label: "Product"
+            widget: relation
+            collection: products
+            search_fields: [name, id]
+            value_field: id
+            display_fields: [name]
+          - { name: casePack, label: "Case pack", widget: string, default: "6-pack" }
+      - { name: formEyebrow, label: "Form eyebrow", widget: string }
+      - { name: formTitle, label: "Form heading", widget: string }
+      - { name: formIntro, label: "Form intro", widget: text }
+      - { name: supportEyebrow, label: "Support panel eyebrow", widget: string }
+      - { name: supportTitle, label: "Support panel heading", widget: string }
+      - { name: supportIntro, label: "Support panel intro", widget: text }
+
+  # ==================================================================
+  # 9. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)
   # ==================================================================
   - name: socialFeed
     label: "Social Feed Backup"

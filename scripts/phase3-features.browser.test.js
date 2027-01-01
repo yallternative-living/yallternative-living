@@ -157,6 +157,35 @@ async function main() {
           body: JSON.stringify({ ok: true, url: `${baseUrl}/orders.html?portal=ok` })
         });
       }
+      if (u.includes("/api/orders/subscriptions/") && u.endsWith("/cadence")) {
+        const body = JSON.parse(req.postData() || "{}");
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: true,
+            subscription: {
+              subscriptionId: "sub_1",
+              intervalKey: body.intervalKey || "every-60-days",
+              currentPeriodEnd: Date.UTC(2027, 1, 14)
+            }
+          })
+        });
+      }
+      if (u.includes("/api/orders/subscriptions/") && u.endsWith("/skip")) {
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: true,
+            subscription: {
+              subscriptionId: "sub_1",
+              intervalKey: "every-60-days",
+              currentPeriodEnd: Date.UTC(2027, 3, 14)
+            }
+          })
+        });
+      }
       if (u.includes("/api/orders/subscriptions")) {
         return req.respond({
           status: 200,
@@ -174,7 +203,7 @@ async function main() {
                 intervalKey: "every-30-days",
                 unitAmountCents: EXPECTED_SUB_CENTS,
                 status: "active",
-                currentPeriodEnd: Date.now() + 86400000 * 30
+                currentPeriodEnd: Date.UTC(2027, 1, 14)
               }
             ]
           })
@@ -472,15 +501,63 @@ async function main() {
       );
     }
 
-    // 3. Orders Portal Active Subscriptions & Billing Portal
+    // 3. Orders Portal Active Subscriptions, Skip/Cadence Controls & Billing Portal
     await page.setViewport({ width: 1280, height: 800 });
     await page.goto(`${baseUrl}/orders.html?token=test-token-123`, { waitUntil: "networkidle2" });
     await page.waitForSelector("#ordersSubscriptionsSection", { timeout: 5000 });
     const subText = await page.$eval("#ordersSubscriptionsSection", (el) => el.textContent);
     check(
-      "Orders Portal renders Active Subscriptions & Manage Subscription button",
-      subText.includes(SUB_PRODUCT.name) && subText.includes("Manage Subscription"),
+      "Orders Portal renders Active Subscriptions & Manage payment & cancel button",
+      subText.includes(SUB_PRODUCT.name) && subText.includes("Manage payment & cancel"),
       subText
+    );
+
+    // Touch targets >= 44px on subscription controls
+    const controlHeights = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll(
+          "#ordersSubscriptionsSection select, #ordersSubscriptionsSection button"
+        )
+      )
+        .filter((el) => el.offsetParent !== null)
+        .map((el) => Math.round(el.getBoundingClientRect().height))
+    );
+    check(
+      "Subscription controls meet 44px minimum touch target height",
+      controlHeights.length >= 3 && controlHeights.every((h) => h >= 44),
+      JSON.stringify(controlHeights)
+    );
+
+    // Cadence selector switch
+    await page.select(".orders-sub-select", "every-60-days");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector(".orders-sub-feedback")?.textContent || "").includes(
+          "Every 60 days"
+        ),
+      { timeout: 5000 }
+    );
+    check(
+      "Orders Portal cadence selector updates cadence and announces confirmation",
+      await page.$eval(".orders-sub-select", (el) => el.value === "every-60-days")
+    );
+
+    // 2-click skip next shipment flow
+    await page.click(".orders-sub-skip-btn");
+    await page.waitForSelector(".orders-sub-confirm:not([hidden])", { timeout: 5000 });
+    await page.click(".orders-sub-confirm-btn");
+    await page.waitForFunction(
+      () =>
+        (document.querySelector(".orders-sub-feedback")?.textContent || "").includes(
+          "Apr 14, 2027"
+        ),
+      { timeout: 5000 }
+    );
+    const updatedDate = await page.$eval(".orders-sub-next-date", (el) => el.textContent);
+    check(
+      "Orders Portal 2-click skip updates next shipment date immediately",
+      updatedDate === "Apr 14, 2027",
+      updatedDate
     );
 
     // Billing portal error recovery

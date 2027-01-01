@@ -1,0 +1,50 @@
+{
+  "defaultTheme": "classic",
+  "themes": [
+    {
+      "slug": "classic",
+      "label": "Classic",
+      "editionLabel": "Classic Edition",
+      "styleToken": "classic",
+      "emailAccent": "#7f4a13",
+      "emailHeading": "You've received a gift",
+      "emailSubject": "You received a {amount} Y'allternative Living gift card!"
+    },
+    {
+      "slug": "birthday",
+      "label": "Birthday",
+      "editionLabel": "Birthday Edition",
+      "styleToken": "birthday",
+      "emailAccent": "#9a4a1c",
+      "emailHeading": "Happy Birthday! You've received a gift",
+      "emailSubject": "Happy Birthday! You received a {amount} Y'allternative Living gift card!"
+    },
+    {
+      "slug": "thank-you",
+      "label": "Thank You",
+      "editionLabel": "Thank You Edition",
+      "styleToken": "thank-you",
+      "emailAccent": "#8f3b49",
+      "emailHeading": "A little thank-you gift for you",
+      "emailSubject": "Thank you! You received a {amount} Y'allternative Living gift card!"
+    },
+    {
+      "slug": "self-care",
+      "label": "Self-Care",
+      "editionLabel": "Self-Care Edition",
+      "styleToken": "self-care",
+      "emailAccent": "#3f6349",
+      "emailHeading": "Time for a little self-care",
+      "emailSubject": "A self-care treat: you received a {amount} Y'allternative Living gift card!"
+    },
+    {
+      "slug": "holiday",
+      "label": "Holiday",
+      "editionLabel": "Holiday Edition",
+      "styleToken": "holiday",
+      "emailAccent": "#6d3f5b",
+      "emailHeading": "Warm holiday wishes and a gift for you",
+      "emailSubject": "Happy Holidays! You received a {amount} Y'allternative Living gift card!"
+    }
+  ]
+}

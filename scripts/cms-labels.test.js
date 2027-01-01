@@ -1482,10 +1482,11 @@ const onScreen = new Set(["Save", "New", "Delete"]); // Sveltia's own buttons
   }
 })(config);
 const adminScreens = screenText(
-  (adminHtml + fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8")).replace(
-    /<[^>]*>/g,
-    "|"
-  )
+  adminHtml.replace(/<[^>]*>/g, "|") +
+    "|" +
+    fs
+      .readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8")
+      .replace(/<\/?[a-zA-Z][^>]*>/g, "|")
 );
 const helpNames = [...helpHtml.matchAll(/<b>([\s\S]*?)<\/b>/g)].map((m) => screenText(m[1]));
 assert(helpNames.length >= 40, `the help page names ${helpNames.length} things on screen`);
@@ -1505,7 +1506,8 @@ for (const requiredHelpLabel of [
   "Save as draft",
   "Drafts",
   "Reply from Savanna",
-  "Customer photos"
+  "Customer photos",
+  "Wholesale & Stockists"
 ]) {
   assert(
     helpNameSet.has(requiredHelpLabel),
@@ -5893,6 +5895,16 @@ assert(
       slug: "quiz",
       path: "assets/data/quiz.json"
     });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/wholesale"), {
+      kind: "wholesale",
+      slug: "wholesale",
+      path: "assets/data/wholesale.json"
+    });
+    assert.strictEqual(
+      resolvePreSaveTarget({ entry: { collection: "_singletons", slug: "wholesale" } }),
+      "wholesale",
+      "wholesale singleton must resolve as a pre-save validation target"
+    );
     assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/socialFeed"), {
       kind: "socialFeed",
       slug: "socialFeed",
@@ -9906,8 +9918,8 @@ assert(
       .map((s) => s.name);
     assert.deepStrictEqual(
       everydaySingletons,
-      ["storeConfig", "events", "reviews", "content", "quiz"],
-      "Store Operations, Site Settings, and Quiz remain directly visible in the primary sidebar"
+      ["storeConfig", "events", "reviews", "content", "quiz", "wholesale"],
+      "Store Operations, Site Settings, Quiz, and Wholesale remain directly visible in the primary sidebar"
     );
     const storeConfigSingleton = freshConfig.singletons.find((s) => s && s.name === "storeConfig");
     const salesField = storeConfigSingleton.fields.find((f) => f && f.name === "sales");
