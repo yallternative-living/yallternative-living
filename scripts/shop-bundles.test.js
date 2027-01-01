@@ -672,6 +672,173 @@ test("Custom Box steppers support duplicate SKUs up to maxItems/stock and render
   }
 });
 
+test("boxHelpers.stockCap and clampToStock respect explicit zero stock and variant caps", () => {
+  const ctx = vm.createContext({ window: {}, console });
+  vm.runInContext(SHOP_BUNDLES_SRC, ctx, { filename: "shop-bundles.js" });
+  const { stockCap, clampToStock } = ctx.window.YL_SHOP_BUNDLES.boxHelpers;
+  const hasVariants = (p) => Boolean(p?.variants?.options?.length);
+  const openOpts = (p) => (p?.variants?.options || []).filter((o) => !o.soldOut);
+
+  const prod = {
+    id: "balm",
+    stock: 4,
+    variants: {
+      options: [
+        { label: "Zero", stock: 0 },
+        { label: "Low", stock: 1 },
+        { label: "High", stock: 8 },
+        { label: "Fallback" }
+      ]
+    }
+  };
+
+  assert.strictEqual(stockCap(null, 5, hasVariants, openOpts, {}), 0, "null product returns 0");
+  assert.strictEqual(
+    stockCap(prod, 5, hasVariants, openOpts, { balm: "Zero" }),
+    0,
+    "explicit opt.stock === 0 returns 0 instead of falling back to p.stock or maxItems"
+  );
+  assert.strictEqual(
+    stockCap(prod, 5, hasVariants, openOpts, { balm: "Low" }),
+    1,
+    "variant opt.stock caps below p.stock"
+  );
+  assert.strictEqual(
+    stockCap(prod, 5, hasVariants, openOpts, { balm: "High" }),
+    5,
+    "variant opt.stock above maxItems clamps to maxItems"
+  );
+  assert.strictEqual(
+    stockCap(prod, 5, hasVariants, openOpts, { balm: "Fallback" }),
+    4,
+    "missing opt.stock falls back to p.stock"
+  );
+  assert.strictEqual(
+    stockCap({ id: "plain-zero", stock: 0 }, 5, hasVariants, openOpts, {}),
+    0,
+    "explicit p.stock === 0 returns 0"
+  );
+  assert.strictEqual(
+    stockCap({ id: "plain-unbounded" }, 5, hasVariants, openOpts, {}),
+    5,
+    "missing opt.stock and p.stock falls back to maxItems"
+  );
+
+  const chosen = ["balm", "other", "balm"];
+  assert.strictEqual(clampToStock(chosen, "balm", 2), false, "no trim when qty equals cap");
+  assert.strictEqual(clampToStock(chosen, "balm", 3), false, "no trim when qty is below cap");
+  assert.strictEqual(clampToStock(chosen, "balm", 1), true, "trims when qty exceeds cap");
+  assert.deepStrictEqual(chosen, ["balm", "other"], "keeps first occurrence up to cap");
+  assert.strictEqual(clampToStock(chosen, "balm", 0), true, "trims all entries when cap is 0");
+  assert.deepStrictEqual(chosen, ["other"], "removes product completely when cap is 0");
+});
+
+test("Custom Box variant radio change syncs stepper disabled state for higher, equal, maxItems, and zero stock", () => {
+  const { plain, variantProd } = pickFixtureIds(FIXTURE_PRODUCTS);
+  assert.ok(plain.length >= 1 && variantProd, "fixture has plain and multi-variant products");
+  const openOpts = variantProd.variants.options.filter((o) => !o.soldOut);
+  assert.ok(openOpts.length >= 2, "variant product has at least 2 open options");
+
+  const env = createCustomBoxEnv({
+    mutateCatalog(cat) {
+      const target = cat.products.find((p) => p.id === variantProd.id);
+      target.stock = 5;
+      target.variants.options = [
+        { label: "Low (1)", stock: 1 },
+        { label: "Match (2)", stock: 2 },
+        { label: "High (4)", stock: 4 },
+        { label: "Zero (0)", stock: 0 }
+      ];
+      const filler = cat.products.find((p) => p.id === plain[0].id);
+      filler.stock = 5;
+    }
+  });
+  try {
+    const incV = () =>
+      env.card.querySelector(`.custom-box-inc[data-product-id="${variantProd.id}"]`);
+    const incPlain = () =>
+      env.card.querySelector(`.custom-box-inc[data-product-id="${plain[0].id}"]`);
+    const qtyV = () =>
+      env.card.querySelector(
+        `.custom-box-option[data-product-id="${variantProd.id}"] .custom-box-qty`
+      ).textContent;
+    const selectOpt = (label) => {
+      const radio = env.card.querySelector(
+        `.custom-box-choice-radio[data-product-id="${variantProd.id}"][value="${label}"]`
+      );
+      assert.ok(radio, `radio exists for ${label}`);
+      radio.checked = true;
+      radio.dispatchEvent(new env.win.Event("change", { bubbles: true }));
+      return radio;
+    };
+
+    // Add 1 unit, select Low (1) -> '+' becomes disabled without full re-render
+    incV().click();
+    const incNodeBefore = incV();
+    selectOpt("Low (1)");
+    assert.strictEqual(incV(), incNodeBefore, "non-trimming switch does not full re-render");
+    assert.strictEqual(incV().disabled, true, "switching to stock === qty disables +");
+
+    // Switch from Low (1) to High (4) -> '+' re-enables without full re-render
+    selectOpt("High (4)");
+    assert.strictEqual(incV(), incNodeBefore, "switching to higher stock skips full re-render");
+    assert.strictEqual(incV().disabled, false, "switching to higher-stock variant re-enables +");
+
+    // Increment to 2, then switch to Match (2) -> '+' disables without full re-render
+    incV().click();
+    assert.strictEqual(qtyV(), "2");
+    assert.strictEqual(incV().disabled, false, "qty 2 under High (4) keeps + enabled");
+    const incNodeAt2 = incV();
+    selectOpt("Match (2)");
+    assert.strictEqual(incV(), incNodeAt2, "switching to equal stock skips full re-render");
+    assert.strictEqual(incV().disabled, true, "switching to stock === qty (2) disables +");
+
+    // Fill box to maxItems (5), then switch to High (4) -> '+' stays disabled
+    incPlain().click();
+    incPlain().click();
+    incPlain().click();
+    assert.strictEqual(incV().disabled, true, "at maxItems, + is disabled");
+    selectOpt("High (4)");
+    assert.strictEqual(
+      incV().disabled,
+      true,
+      "switching to higher-stock variant at maxItems keeps + disabled"
+    );
+
+    // Switch to Zero (0) -> trims qty to 0, clears choices[pid] from draft, unmounts radio group, focuses safely
+    selectOpt("Zero (0)");
+    assert.strictEqual(qtyV(), "0", "explicit opt.stock === 0 trims product qty to 0");
+    assert.strictEqual(
+      env.card.querySelector(`.custom-box-choice-group[data-product-id="${variantProd.id}"]`),
+      null,
+      "variant radio group unmounts when qty drops to 0"
+    );
+    const draft = JSON.parse(env.win.localStorage.getItem("yl_custom_box_draft"));
+    assert.ok(
+      !draft.items.some((x) => x.id === variantProd.id),
+      "zero-stock trimmed product is removed from saved draft"
+    );
+    assert.strictEqual(
+      env.doc.activeElement,
+      incV(),
+      "focus falls back safely to product + button after radio group unmounts"
+    );
+
+    // Re-adding product after zero-stock trim starts with cleared choice (Zero not pre-selected)
+    incV().click();
+    assert.strictEqual(qtyV(), "1", "product can be re-added after zero-stock trim");
+    assert.strictEqual(
+      env.card.querySelector(
+        `.custom-box-choice-radio[data-product-id="${variantProd.id}"]:checked`
+      ),
+      null,
+      "choices[pid] was cleared when qty dropped to 0"
+    );
+  } finally {
+    env.close();
+  }
+});
+
 test("Custom Box restores valid draft with Clear box cue and ignores corrupted JSON safely", () => {
   const { plain, variantProd } = pickFixtureIds(FIXTURE_PRODUCTS);
   const openOpt = variantProd.variants.options.find((o) => !o.soldOut).label;

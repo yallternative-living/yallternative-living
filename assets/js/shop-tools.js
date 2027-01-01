@@ -389,18 +389,22 @@
       card.addEventListener("change", (e) => {
         var pick = e.target.closest(".custom-box-choice-radio");
         if (!pick?.checked) return;
-        var pid = pick.dataset.productId;
+        var pid = pick.dataset.productId,
+          prod = eligibleMap.get(pid);
         choices[pid] = pick.value;
-        var trimmed = bh.clampToStock(chosen, pid, capOf(eligibleMap.get(pid)));
+        var trimmed = bh.clampToStock(chosen, pid, capOf(prod));
+        if (trimmed && !bh.qtyOf(chosen, pid)) delete choices[pid];
         bh.saveDraft(editingKey, chosen, choices);
         if (trimmed) {
           render();
           return focusNoScroll(
-            byPid(".custom-box-choice-radio", pid, '[value="' + cssAttrEsc(pick.value) + '"]')
+            byPid(".custom-box-choice-radio", pid, '[value="' + cssAttrEsc(pick.value) + '"]') ||
+              stepBtn("inc", pid)
           );
         }
-        var prod = eligibleMap.get(pid),
+        var inc = prod && byPid(".custom-box-inc", pid),
           badge = prod && byPid(".custom-box-option-price", pid);
+        inc && (inc.disabled = chosen.length >= maxItems || bh.qtyOf(chosen, pid) >= capOf(prod));
         badge && (badge.textContent = formatMoney(itemPrice(prod)));
         pick.closest(".custom-box-choice-group")?.classList.remove("is-missing");
         var summary = qs(card, ".custom-box-summary"),
