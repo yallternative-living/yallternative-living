@@ -2083,6 +2083,188 @@ runTest(
 );
 
 runTest(
+  "EventsPreview renders pickup cutoff deadlines, overrides, blank-hours fallbacks, and closed notices on upcoming and workshop cards only",
+  () => {
+    const inst = new EventsPreview({
+      // Sat Oct 17, 2026 at 10:00 AM EDT (14:00 UTC)
+      now: "2026-10-17T14:00:00Z",
+      entry: {
+        data: {
+          upcoming: [
+            {
+              name: "Default Cutoff Market",
+              date: "2026-10-24",
+              dateLabel: "October 24, 2026 · 10am–4pm",
+              url: "https://example.com/default-market"
+            },
+            {
+              name: "Override Cutoff Market",
+              date: "2026-10-25",
+              dateLabel: "October 25, 2026 · 10am–4pm",
+              pickupCutoffHours: 24,
+              url: "https://example.com/override-market"
+            },
+            {
+              name: "Zero Hour Fallback Market",
+              date: "2026-10-31",
+              dateLabel: "October 31, 2026",
+              pickupCutoffHours: 0
+            },
+            {
+              name: "Closed Cutoff Market",
+              date: "2026-10-17",
+              dateLabel: "October 17, 2026 · 11am–5pm",
+              url: "https://example.com/closed-market"
+            },
+            {
+              name: "Dateless Standing Market",
+              dateLabel: "Every Saturday · 9am–1pm"
+            },
+            {
+              name: "Auto-Archived Past Market",
+              date: "2026-10-10",
+              dateLabel: "October 10, 2026 · 10am–4pm"
+            }
+          ],
+          workshops: [
+            {
+              name: "Open Cutoff Workshop",
+              date: "2026-10-24",
+              dateLabel: "October 24, 2026 · 6pm–8pm",
+              price: 45,
+              spots: 6
+            },
+            {
+              name: "Closed Cutoff Workshop",
+              date: "2026-10-17",
+              dateLabel: "October 17, 2026 · 6pm–8pm",
+              price: 55,
+              spots: 4
+            }
+          ],
+          past: [
+            {
+              name: "Explicit Past Market",
+              date: "2026-09-12",
+              dateLabel: "September 12, 2026 · 10am–4pm"
+            }
+          ]
+        }
+      }
+    });
+
+    const vdom = inst.render();
+    const cards = findNodesByClass(vdom, "cms-event-card");
+    const cardByName = (needle) => cards.find((c) => extractText(c).includes(needle));
+    const cutoffsOf = (needle) => findNodesByClass(cardByName(needle), "cms-event-pickup-cutoff");
+
+    // 1. Default 6 PM ET evening-before cutoff
+    const defaultCutoffs = cutoffsOf("Default Cutoff Market");
+    assert.strictEqual(
+      defaultCutoffs.length,
+      1,
+      "Default upcoming market renders cutoff paragraph"
+    );
+    assert.strictEqual(
+      extractText(defaultCutoffs[0]),
+      "Pre-order pickup closes Fri, Oct 23, 6 PM ET",
+      "Blank pickupCutoffHours defaults to 6 PM ET the evening before"
+    );
+    assert(
+      !String(defaultCutoffs[0].props.className).includes("is-closed"),
+      "Open cutoff must not include is-closed class"
+    );
+
+    // 2. Explicit pickupCutoffHours override (24h before 10am ET -> Sat Oct 24, 10 AM ET)
+    const overrideCutoffs = cutoffsOf("Override Cutoff Market");
+    assert.strictEqual(overrideCutoffs.length, 1, "Override market renders cutoff paragraph");
+    assert.strictEqual(
+      extractText(overrideCutoffs[0]),
+      "Pre-order pickup closes Sat, Oct 24, 10 AM ET",
+      "pickupCutoffHours: 24 counts back from 10am ET start"
+    );
+
+    // 3. pickupCutoffHours: 0 with blank hours falls back to 9 AM ET start
+    const zeroCutoffs = cutoffsOf("Zero Hour Fallback Market");
+    assert.strictEqual(zeroCutoffs.length, 1, "Zero-hour override market renders cutoff paragraph");
+    assert.strictEqual(
+      extractText(zeroCutoffs[0]),
+      "Pre-order pickup closes Sat, Oct 31, 9 AM ET",
+      "pickupCutoffHours: 0 with blank hours falls back to 9 AM ET"
+    );
+
+    // 4. Closed market notice
+    const closedMarketCutoffs = cutoffsOf("Closed Cutoff Market");
+    assert.strictEqual(closedMarketCutoffs.length, 1, "Closed market renders cutoff paragraph");
+    assert.strictEqual(
+      extractText(closedMarketCutoffs[0]),
+      "Pre-order pickup for this market has closed — shop in person at the booth!",
+      "Closed market renders storefront booth copy"
+    );
+    assert(
+      String(closedMarketCutoffs[0].props.className).includes("is-closed"),
+      "Closed market cutoff carries is-closed class"
+    );
+
+    // 5. Open workshop cutoff and card placement (after ticketNoticeEl, before ticketCtaEl)
+    const openWorkshopCard = cardByName("Open Cutoff Workshop");
+    const openWorkshopCutoffs = cutoffsOf("Open Cutoff Workshop");
+    assert.strictEqual(openWorkshopCutoffs.length, 1, "Open workshop renders cutoff paragraph");
+    assert.strictEqual(
+      extractText(openWorkshopCutoffs[0]),
+      "Pre-order pickup closes Fri, Oct 23, 6 PM ET",
+      "Open workshop defaults to 6 PM ET evening-before cutoff"
+    );
+    const workshopChildren = openWorkshopCard.children.filter(Boolean);
+    const spotsIdx = workshopChildren.findIndex((n) =>
+      String(n && n.props && n.props.className).includes("cms-event-spots")
+    );
+    const cutoffIdx = workshopChildren.findIndex((n) =>
+      String(n && n.props && n.props.className).includes("cms-event-pickup-cutoff")
+    );
+    const ctaIdx = workshopChildren.findIndex((n) =>
+      String(n && n.props && n.props.className).includes("cms-preview-inert-btn")
+    );
+    assert(
+      spotsIdx >= 0 && cutoffIdx === spotsIdx + 1 && ctaIdx === cutoffIdx + 1,
+      "Pickup cutoff must render immediately after ticketNoticeEl and before ticketCtaEl"
+    );
+
+    // 6. Closed workshop notice
+    const closedWorkshopCutoffs = cutoffsOf("Closed Cutoff Workshop");
+    assert.strictEqual(closedWorkshopCutoffs.length, 1, "Closed workshop renders cutoff paragraph");
+    assert.strictEqual(
+      extractText(closedWorkshopCutoffs[0]),
+      "Pre-order pickup for this event has closed.",
+      "Closed workshop renders storefront workshop copy"
+    );
+    assert(
+      String(closedWorkshopCutoffs[0].props.className).includes("is-closed"),
+      "Closed workshop cutoff carries is-closed class"
+    );
+
+    // 7. Dateless standing market omits pickup cutoff
+    assert.strictEqual(
+      cutoffsOf("Dateless Standing Market").length,
+      0,
+      "Dateless standing market must omit pickup cutoff paragraph"
+    );
+
+    // 8. Past and auto-archived cards omit pickup cutoff
+    assert.strictEqual(
+      cutoffsOf("Auto-Archived Past Market").length,
+      0,
+      "Auto-archived card must omit pickup cutoff paragraph"
+    );
+    assert.strictEqual(
+      cutoffsOf("Explicit Past Market").length,
+      0,
+      "Explicit past card must omit pickup cutoff paragraph"
+    );
+  }
+);
+
+runTest(
   "EventsPreview mirrors storefront Eastern-time auto-archiving, sorting, workshop-only empty-state hiding, and malformed-date stability",
   () => {
     // 1. Eastern-time EST & EDT day cutoff boundaries + same-day closing time + multi-day endDate

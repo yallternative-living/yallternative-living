@@ -3329,7 +3329,7 @@
       });
   }
 
-  function renderEventCard(ev, idx, kind, getAsset, autoArchivedFrom) {
+  function renderEventCard(ev, idx, kind, getAsset, autoArchivedFrom, nowMs) {
     var emoji = safeString(ev.emoji);
     var name = safeString(ev.name, "Untitled Event");
     var dateLabel = formatPreviewEventDateLabel(ev);
@@ -3452,6 +3452,29 @@
       ticketCtaEl = hSpan("btn btn-primary btn-sm cms-preview-inert-btn", "More Info / RSVP");
     }
 
+    var pickupCutoffEl = null;
+    if (kind !== "past" && sharedEventTimeUtils) {
+      var pickupClosed =
+        typeof sharedEventTimeUtils.isPickupCutoffPassed === "function" &&
+        sharedEventTimeUtils.isPickupCutoffPassed(ev, nowMs);
+      if (pickupClosed) {
+        pickupCutoffEl = hP(
+          "cms-event-pickup-cutoff is-closed",
+          kind === "workshop"
+            ? "Pre-order pickup for this event has closed."
+            : "Pre-order pickup for this market has closed — shop in person at the booth!"
+        );
+      } else {
+        var cutoffLabel =
+          typeof sharedEventTimeUtils.formatPickupCutoff === "function"
+            ? sharedEventTimeUtils.formatPickupCutoff(ev, "en")
+            : "";
+        if (cutoffLabel) {
+          pickupCutoffEl = hP("cms-event-pickup-cutoff", "Pre-order pickup closes " + cutoffLabel);
+        }
+      }
+    }
+
     return h(
       "article",
       { className: "cms-event-card" + (kind === "past" ? " is-past" : ""), key: idx },
@@ -3479,6 +3502,7 @@
         : null,
       goodToKnow ? hP("cms-muted-note", goodToKnow) : null,
       ticketNoticeEl,
+      pickupCutoffEl,
       ticketCtaEl,
       ticketDiagnosticEl,
       autoArchivedNoteEl,
@@ -3562,7 +3586,7 @@
                   ? hDiv(
                       "cms-card-grid",
                       upcoming.map(function (ev, idx) {
-                        return renderEventCard(ev, idx, "upcoming", getAsset);
+                        return renderEventCard(ev, idx, "upcoming", getAsset, null, nowMs);
                       })
                     )
                   : hP(
@@ -3581,7 +3605,7 @@
                 hDiv(
                   "cms-card-grid",
                   workshops.map(function (ev, idx) {
-                    return renderEventCard(ev, idx, "workshop", getAsset);
+                    return renderEventCard(ev, idx, "workshop", getAsset, null, nowMs);
                   })
                 )
               )
