@@ -561,6 +561,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "scripts/minify-assets.js",
       "_redirects",
       "workers/checkout.js",
+      "workers/routes/checkout-discounts.js",
       "scripts/lib/site-metadata.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
@@ -891,8 +892,8 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       expectedToken: "/index.html"
     },
     {
-      name: "removed ephemeral /coupons creation in workers/checkout.js",
-      file: "workers/checkout.js",
+      name: "removed ephemeral /coupons creation in workers/routes/checkout-discounts.js",
+      file: "workers/routes/checkout-discounts.js",
       mutate: (src) => src.replace('stripePost(env, "/coupons"', 'stripePost(env, "/removed"'),
       expectedSource: "workers/checkout.js",
       expectedToken: "/coupons"
@@ -2195,6 +2196,7 @@ test("Promo redemptions parity passes on clean fixture and detects export, scope
   withTempDir((dir) => {
     copyRel(dir, "workers/state/promo-redemptions.js");
     copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/routes/checkout-discounts.js");
     copyRel(dir, "workers/state/README.md");
     const c = makeCollector();
     docParity.checkPromoRedemptionsParity(dir, c);
@@ -2206,6 +2208,7 @@ test("Promo redemptions parity passes on clean fixture and detects export, scope
   withTempDir((dir) => {
     const srcPath = copyRel(dir, "workers/state/promo-redemptions.js");
     copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/routes/checkout-discounts.js");
     copyRel(dir, "workers/state/README.md");
     fs.appendFileSync(srcPath, "\nexport function undocumentedPromoHelper() {}\n", "utf8");
 
@@ -2227,6 +2230,7 @@ test("Promo redemptions parity passes on clean fixture and detects export, scope
   withTempDir((dir) => {
     copyRel(dir, "workers/state/promo-redemptions.js");
     copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/routes/checkout-discounts.js");
     const docPath = copyRel(dir, "workers/state/README.md");
     const doc = fs.readFileSync(docPath, "utf8");
     const mutated = doc
@@ -2913,6 +2917,7 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       "docs/EDITING-GUIDE.md",
       "admin/help.html",
       "workers/checkout.js",
+      "workers/routes/checkout-discounts.js",
       "assets/js/apothecary-quiz.js",
       "admin/index.html",
       "admin/fulfillment.js"
@@ -3325,8 +3330,8 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
   // Non-vacuous source-contract guards: removing source contracts must fail
   const vacuousCases = [
     {
-      name: "removed MAX_GIFT_CARDS_PER_ORDER from workers/checkout.js",
-      file: "workers/checkout.js",
+      name: "removed MAX_GIFT_CARDS_PER_ORDER from workers/routes/checkout-discounts.js",
+      file: "workers/routes/checkout-discounts.js",
       mutate: (src) => src.replace("MAX_GIFT_CARDS_PER_ORDER = 5", "OTHER_LIMIT = 5"),
       expectedToken: "MAX_GIFT_CARDS_PER_ORDER"
     },

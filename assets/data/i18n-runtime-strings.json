@@ -427,7 +427,7 @@
     {
       "key": "cart.err_gift_card_conflict",
       "text": "That gift card balance changed; please re-apply it.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_conflict"
       ]
@@ -435,7 +435,7 @@
     {
       "key": "cart.err_gift_card_empty",
       "text": "That gift card has no balance left.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_empty"
       ]
@@ -459,7 +459,7 @@
     {
       "key": "cart.err_gift_card_invalid_format",
       "text": "That gift card code doesn't look right. Please check it.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_invalid_format"
       ]
@@ -475,7 +475,7 @@
     {
       "key": "cart.err_gift_card_purchase_conflict",
       "text": "Gift cards cannot be used to buy another gift card. Remove the gift card code or check out separately.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_purchase_conflict"
       ]
@@ -491,7 +491,7 @@
     {
       "key": "cart.err_gift_card_unavailable",
       "text": "Gift cards are temporarily unavailable. Please try again shortly.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "gift_card_unavailable"
       ]
@@ -515,7 +515,7 @@
     {
       "key": "cart.err_too_many_gift_cards",
       "text": "Please split orders of more than 12 gift cards into separate checkouts.",
-      "source": "workers/checkout.js",
+      "source": "workers/routes/checkout-discounts.js",
       "verify": [
         "too_many_gift_cards"
       ]
@@ -7851,6 +7851,15 @@
         "tpl.subIntervalAria"
       ],
       "note": "Inline Subscribe & Save delivery cadence select aria-label in cart drawer"
+    },
+    {
+      "key": "tpl.subFirstDeliveryNote",
+      "text": "Promo codes, rewards, gift cards, and free gifts apply to your first delivery only. Future deliveries renew at {price} {cadence}.",
+      "source": "assets/js/cart-subscribe.js",
+      "verify": [
+        "tpl.subFirstDeliveryNote"
+      ],
+      "note": "First-delivery discount & renewal disclosure in cart drawer dock"
     },
     {
       "key": "tpl.subUpgradeBtn",

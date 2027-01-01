@@ -2031,10 +2031,16 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   }
 
   // Non-vacuous extraction of GiftCardLedger + ephemeral /coupons contract from workers/checkout.js
+  // (+ shared workers/routes/checkout-discounts.js when present).
+  const checkoutDiscountsFull = path.join(root, "workers/routes/checkout-discounts.js");
+  const checkoutDiscountsSrc = fs.existsSync(checkoutDiscountsFull)
+    ? fs.readFileSync(checkoutDiscountsFull, "utf8")
+    : "";
+  const combinedCheckoutWorkerSrc = `${checkoutWorkerSrc}\n${checkoutDiscountsSrc}`;
   if (
-    !/\bGiftCardLedger\b/.test(checkoutWorkerSrc) ||
+    !/\bGiftCardLedger\b/.test(combinedCheckoutWorkerSrc) ||
     !/stripePost\s*\(\s*env\s*,\s*["']\/coupons["'][\s\S]{0,300}?\bamount_off\b[\s\S]{0,200}?\bmax_redemptions\s*:\s*["']1["']/.test(
-      checkoutWorkerSrc
+      combinedCheckoutWorkerSrc
     )
   ) {
     fail(
@@ -3845,13 +3851,17 @@ function checkPromoRedemptionsParity(root, { ok, fail }) {
     return;
   }
 
-  const cleanCheckout = stripJsComments(checkoutSrc);
+  const checkoutDiscountsFull = path.join(root, "workers/routes/checkout-discounts.js");
+  const checkoutDiscountsSrc = fs.existsSync(checkoutDiscountsFull)
+    ? fs.readFileSync(checkoutDiscountsFull, "utf8")
+    : "";
+  const cleanCheckout = stripJsComments(`${checkoutSrc}\n${checkoutDiscountsSrc}`);
   const hasExpressPiPromoReserve =
     /reservePromoRedemption\s*\([\s\S]{0,200}?sessionId\s*:\s*pi\.id\b/.test(cleanCheckout) ||
     (/reservePromoRedemption\s*\(/.test(cleanCheckout) &&
       /reserveCheckoutHoldsAndPromos\s*\([\s\S]{0,200}?\bpi\.id\b/.test(cleanCheckout));
   if (
-    !/hasPromoRedemptionCap\s*\(\s*promoCodeMeta\s*\)/.test(cleanCheckout) ||
+    !/hasPromoRedemptionCap\s*\(\s*(?:promoCodeMeta|promoMeta)\s*\)/.test(cleanCheckout) ||
     !hasExpressPiPromoReserve
   ) {
     fail(
@@ -5144,9 +5154,14 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     return;
   }
 
-  // 2) Non-vacuous source contract: promo stacking in workers/checkout.js
-  const maxGcMatch = /\bconst\s+MAX_GIFT_CARDS_PER_ORDER\s*=\s*(\d+)/.exec(checkoutSrc);
-  if (!maxGcMatch || !/promoDiscountCents\s*\+\s*gcGoodsAppliedCents/.test(checkoutSrc)) {
+  // 2) Non-vacuous source contract: promo stacking in workers/checkout.js (+ workers/routes/checkout-discounts.js)
+  const checkoutDiscountsFull = path.join(root, "workers/routes/checkout-discounts.js");
+  const checkoutDiscountsSrc = fs.existsSync(checkoutDiscountsFull)
+    ? fs.readFileSync(checkoutDiscountsFull, "utf8")
+    : "";
+  const combinedCheckoutSrc = `${checkoutSrc}\n${checkoutDiscountsSrc}`;
+  const maxGcMatch = /\bconst\s+MAX_GIFT_CARDS_PER_ORDER\s*=\s*(\d+)/.exec(combinedCheckoutSrc);
+  if (!maxGcMatch || !/promoDiscountCents\s*\+\s*gcGoodsAppliedCents/.test(combinedCheckoutSrc)) {
     fail(
       `Editor docs hidden-key & drift guard (${checkoutPath})`,
       `could not locate MAX_GIFT_CARDS_PER_ORDER and promoDiscountCents + gcGoodsAppliedCents stacking contract in ${checkoutPath}`
