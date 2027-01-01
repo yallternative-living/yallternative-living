@@ -2708,7 +2708,7 @@ export default {
           quantity: handleOrdersSubscriptionQuantity,
           "order-now": handleOrdersSubscriptionOrderNow
         };
-        return await subHandlers[subActionMatch[2]](request, env, origin, subId);
+        return await subHandlers[subActionMatch[2]](request, env, origin, subId, ctx);
       }
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {

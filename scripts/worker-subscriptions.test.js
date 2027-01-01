@@ -4503,6 +4503,401 @@ async function run() {
     }
   });
 
+  await test("multi-item quantity guard, single-item yl_subscribe_items sync, and variant/multi-item stock blocks on quantity and order-now", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const ownerEmail = "multi-variant-owner@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, ownerHash),
+        scope: await sealText(secret, ownerEmail, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+    const startMs = Date.UTC(2027, 1, 14, 12, 0, 0);
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_multi_items",
+      customerId: "cus_mv_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve + 1 more",
+      variantLabel: "2 oz",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 3600,
+      currentPeriodEnd: startMs
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_multi_meta",
+      customerId: "cus_mv_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve + 1 more",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 3600,
+      currentPeriodEnd: startMs
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_variant_single",
+      customerId: "cus_mv_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "tallow-balm",
+      productName: "Tallow Balm",
+      variantLabel: "2 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 2200,
+      currentPeriodEnd: startMs
+    });
+
+    const now = Date.now();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 5, 0, 5, now)
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("tallow-balm::1-oz", 5, 0, 5, now)
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("tallow-balm::2-oz", 1, 0, 1, now)
+      .run();
+
+    const catalog = {
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 },
+        {
+          id: "tallow-balm",
+          name: "Tallow Balm",
+          category: "salves",
+          price: 24,
+          variants: {
+            label: "Size",
+            options: [
+              { label: "1 oz", stock: 5 },
+              { label: "2 oz", stock: 1, priceDelta: 4 }
+            ]
+          }
+        }
+      ],
+      bundles: []
+    };
+
+    const liveSubs = {
+      sub_multi_items: {
+        id: "sub_multi_items",
+        status: "active",
+        current_period_end: Math.floor(startMs / 1000),
+        metadata: {
+          yl_subscribe_items: JSON.stringify([
+            { id: "sleep-salve", q: 1 },
+            { id: "tallow-balm", q: 2, v: "2 oz" }
+          ])
+        },
+        items: {
+          data: [
+            { id: "si_m_1", quantity: 1 },
+            { id: "si_m_2", quantity: 2 }
+          ]
+        }
+      },
+      sub_multi_meta: {
+        id: "sub_multi_meta",
+        status: "active",
+        current_period_end: Math.floor(startMs / 1000),
+        metadata: {
+          yl_subscribe_items: JSON.stringify([
+            { id: "sleep-salve", q: 1 },
+            { id: "tallow-balm", q: 1, v: "1 oz" }
+          ])
+        },
+        items: { data: [{ id: "si_mm_1", quantity: 2 }] }
+      },
+      sub_variant_single: {
+        id: "sub_variant_single",
+        status: "active",
+        current_period_end: Math.floor(startMs / 1000),
+        metadata: {
+          yl_variant_label: "2 oz",
+          yl_subscribe_items: JSON.stringify([{ id: "tallow-balm", q: 1, v: "2 oz" }])
+        },
+        items: { data: [{ id: "si_vs_1", quantity: 1 }] }
+      }
+    };
+
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        const id = decodeURIComponent(s.split("/v1/subscriptions/")[1].split("?")[0]);
+        const found = liveSubs[id];
+        return found
+          ? new Response(JSON.stringify(found), { status: 200 })
+          : new Response("not found", { status: 404 });
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        const id = decodeURIComponent(s.split("/v1/subscriptions/")[1].split("?")[0]);
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push({ id, params });
+        return new Response(
+          JSON.stringify({
+            id,
+            status: "active",
+            current_period_end: Math.floor(Date.UTC(2027, 2, 1, 12, 0, 0) / 1000)
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postAction = (id, action, body) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${id}/${action}`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tokOwner}`
+          },
+          body: JSON.stringify(body || {})
+        }),
+        env,
+        collectingCtx()
+      );
+
+    try {
+      // 1. Multi-item Stripe subscription (items.data.length > 1) -> 409, no Stripe POST, no D1 write
+      const multiItemsRes = await postAction("sub_multi_items", "quantity", { quantity: 3 });
+      assert.strictEqual(multiItemsRes.status, 409, "multi-item Stripe plan quantity -> 409");
+      const multiItemsBody = await multiItemsRes.json();
+      assert.ok(
+        /billing portal/i.test(multiItemsBody.error),
+        "409 message directs subscriber to billing portal"
+      );
+      assert.strictEqual(stripePosts.length, 0, "no Stripe POST sent for multi-item quantity");
+      const multiItemsRow = await env.STATE_DB.prepare(
+        "SELECT quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_items")
+        .first();
+      assert.strictEqual(multiItemsRow.quantity, 2, "D1 quantity unchanged for multi-item plan");
+
+      // 2. Multi-entry yl_subscribe_items metadata -> 409, no Stripe POST, no D1 write
+      const multiMetaRes = await postAction("sub_multi_meta", "quantity", { quantity: 3 });
+      assert.strictEqual(multiMetaRes.status, 409, "multi-entry yl_subscribe_items -> 409");
+      assert.strictEqual(stripePosts.length, 0, "no Stripe POST sent for multi-entry metadata");
+
+      // 3. Variant-counted stock blocks quantity edit when productId::optionKey lacks stock
+      const varQty409 = await postAction("sub_variant_single", "quantity", { quantity: 2 });
+      assert.strictEqual(varQty409.status, 409, "variant-counted quantity exceeding stock -> 409");
+      const varQty409Body = await varQty409.json();
+      assert.strictEqual(varQty409Body.errorCode, "sold_out");
+      assert.strictEqual(stripePosts.length, 0, "no Stripe POST on variant stock block");
+
+      // 4. Variant-counted stock blocks order-now when productId::optionKey is 0
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 0 WHERE product_id = ?")
+        .bind("tallow-balm::2-oz")
+        .run();
+      const varNow409 = await postAction("sub_variant_single", "order-now");
+      assert.strictEqual(varNow409.status, 409, "variant-counted order-now with 0 stock -> 409");
+      const varNow409Body = await varNow409.json();
+      assert.strictEqual(varNow409Body.errorCode, "sold_out");
+      assert.strictEqual(stripePosts.length, 0, "no Stripe POST on variant order-now block");
+
+      // 5. Multi-item order-now blocks when secondary item in yl_subscribe_items lacks stock
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 1 WHERE product_id = ?")
+        .bind("tallow-balm::2-oz")
+        .run();
+      const multiNow409 = await postAction("sub_multi_items", "order-now");
+      assert.strictEqual(
+        multiNow409.status,
+        409,
+        "multi-item order-now blocked when secondary variant lacks stock"
+      );
+      const multiNow409Body = await multiNow409.json();
+      assert.strictEqual(multiNow409Body.errorCode, "sold_out");
+      assert.strictEqual(stripePosts.length, 0, "no Stripe POST on multi-item order-now block");
+
+      // 6. Raising tallow-balm::2-oz stock allows single-item quantity (syncing yl_subscribe_items) and multi-item order-now
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 3 WHERE product_id = ?")
+        .bind("tallow-balm::2-oz")
+        .run();
+      const varQtyOk = await postAction("sub_variant_single", "quantity", { quantity: 2 });
+      assert.strictEqual(varQtyOk.status, 200, "variant-counted quantity succeeds with stock");
+      assert.strictEqual(stripePosts.length, 1);
+      assert.strictEqual(stripePosts[0].params.get("items[0][quantity]"), "2");
+      assert.strictEqual(stripePosts[0].params.get("metadata[yl_quantity]"), "2");
+      assert.strictEqual(
+        stripePosts[0].params.get("metadata[yl_subscribe_items]"),
+        JSON.stringify([{ id: "tallow-balm", q: 2, v: "2 oz" }]),
+        "single-entry metadata[yl_subscribe_items] stays synced with updated quantity"
+      );
+      const varRow = await env.STATE_DB.prepare(
+        "SELECT quantity FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_variant_single")
+        .first();
+      assert.strictEqual(varRow.quantity, 2);
+
+      const multiNowOk = await postAction("sub_multi_items", "order-now");
+      assert.strictEqual(multiNowOk.status, 200, "multi-item order-now succeeds when all in stock");
+      assert.strictEqual(stripePosts.length, 2);
+      assert.strictEqual(stripePosts[1].params.get("billing_cycle_anchor"), "now");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("multi-item Day-0 welcome emails omit trailing variant and quantity suffixes while single-item preserves them", async () => {
+    resetSchemaMemo();
+    const { sendSubscriptionWelcomeEmail } =
+      await import("../workers/routes/subscription-emails.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+
+    const sentEmails = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        sentEmails.push(JSON.parse(String(init.body || "{}")));
+        return new Response(JSON.stringify({ id: `re_wel_${sentEmails.length}` }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // 1. Multi-item summary ("Sleep Salve + 1 more") with yl_variant_label + yl_quantity
+      const multiSummaryRes = await sendSubscriptionWelcomeEmail(
+        {
+          id: "cs_wel_multi_1",
+          subscription: "sub_wel_multi_1",
+          customer_details: { email: "welcome-multi@example.com" },
+          metadata: {
+            yl_product_id: "sleep-salve",
+            yl_product_name: "Sleep Salve + 1 more",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_interval_key: "every-30-days",
+            yl_discount_percent: "10"
+          }
+        },
+        env
+      );
+      assert.strictEqual(multiSummaryRes.sent, true);
+      const multiSummaryMail = sentEmails.at(-1);
+      assert.ok(
+        multiSummaryMail.text.includes("Plan: Sleep Salve + 1 more\n"),
+        "multi-item welcome email text omits variant and qty suffixes"
+      );
+      assert.ok(
+        !multiSummaryMail.text.includes("(2 oz)") && !multiSummaryMail.html.includes("(2 oz)"),
+        "multi-item welcome email omits trailing variant suffix"
+      );
+      assert.ok(
+        !multiSummaryMail.text.includes("× 2") && !multiSummaryMail.html.includes("× 2"),
+        "multi-item welcome email omits trailing quantity suffix"
+      );
+
+      // 2. Multi-item via yl_subscribe_items metadata even without "+ N more" in yl_product_name
+      const multiItemsRes = await sendSubscriptionWelcomeEmail(
+        {
+          id: "cs_wel_multi_2",
+          subscription: "sub_wel_multi_2",
+          customer_details: { email: "welcome-multi2@example.com" },
+          metadata: {
+            yl_product_id: "sleep-salve",
+            yl_product_name: "Sleep Salve",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_interval_key: "every-60-days",
+            yl_discount_percent: "10",
+            yl_subscribe_items: JSON.stringify([
+              { id: "sleep-salve", q: 1, v: "2 oz" },
+              { id: "epsom-soak", q: 1 }
+            ])
+          }
+        },
+        env
+      );
+      assert.strictEqual(multiItemsRes.sent, true);
+      const multiItemsMail = sentEmails.at(-1);
+      assert.ok(
+        multiItemsMail.text.includes("Plan: Sleep Salve\n"),
+        "multi-item welcome email guarded by yl_subscribe_items omits variant and qty suffixes"
+      );
+      assert.ok(
+        !multiItemsMail.html.includes("(2 oz)") && !multiItemsMail.html.includes("× 2"),
+        "multi-item yl_subscribe_items welcome email HTML omits suffixes"
+      );
+
+      // 3. Single-item welcome email preserves variant and quantity suffixes
+      const singleRes = await sendSubscriptionWelcomeEmail(
+        {
+          id: "cs_wel_single_1",
+          subscription: "sub_wel_single_1",
+          customer_details: { email: "welcome-single@example.com" },
+          metadata: {
+            yl_product_id: "sleep-salve",
+            yl_product_name: "Sleep Salve",
+            yl_variant_label: "2 oz",
+            yl_quantity: "2",
+            yl_interval_key: "every-30-days",
+            yl_discount_percent: "10",
+            yl_subscribe_items: JSON.stringify([{ id: "sleep-salve", q: 2, v: "2 oz" }])
+          }
+        },
+        env
+      );
+      assert.strictEqual(singleRes.sent, true);
+      const singleMail = sentEmails.at(-1);
+      assert.ok(
+        singleMail.text.includes("Plan: Sleep Salve (2 oz) × 2\n"),
+        "single-item welcome email preserves variant and qty suffixes"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   await test("POST /api/order-summary returns zero-PII subscription metadata for paid sessions and 404 for unpaid/abandoned sessions", async () => {
     const { handleOrderSummary } = await import("../workers/routes/order-summary.js");
     const env = await makeWorkerEnv(

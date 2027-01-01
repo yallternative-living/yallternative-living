@@ -15,6 +15,7 @@ import {
 } from "../state/subscriptions.js";
 import { hashEmail } from "../state/retention.js";
 import { availableCounts } from "../state/inventory.js";
+import { isOptionCounted, optionKey, unitFor, unitId } from "../state/stock-units.js";
 import { availabilityForCheckout, holdsFromAllocation } from "./inventory.js";
 import { deleteCoupon, stripeGet, stripePost } from "./stripe.js";
 import { resolveOrdersSessionEmail } from "./orders-session.js";
@@ -760,12 +761,67 @@ async function requireOwnedActiveSubscription(request, env, origin, subscription
   return requireOwnedSubscription(request, env, origin, subscriptionId);
 }
 
-async function assertSubscriptionStock(env, productId, qty) {
-  if (!env.STATE_DB || !productId) return;
-  const counts = await availableCounts(env.STATE_DB, [productId]).catch(() => null);
-  if (counts && typeof counts.get === "function" && typeof counts.get(productId) === "number") {
-    const liveStock = counts.get(productId);
-    if (liveStock <= 0 || qty > liveStock) {
+function parseSubscribeItemsMetadata(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return { rawCount: 0, items: [] };
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return { rawCount: 0, items: [] };
+    const items = [];
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== "object") continue;
+      const productId = String(entry.id || entry.productId || "").trim();
+      if (!productId) continue;
+      const qty = Math.max(1, Math.floor(Number(entry.q || entry.qty || 1)) || 1);
+      const variantLabel = String(entry.v || entry.variant || entry.variantLabel || "").trim();
+      items.push({ productId, qty, variantLabel });
+    }
+    return { rawCount: parsed.length, items };
+  } catch {
+    return { rawCount: 0, items: [] };
+  }
+}
+
+function resolveStockUnitCandidates(item, catalog) {
+  const productId = String((item && item.productId) || "").trim();
+  if (!productId) return [];
+  const variantLabel = String((item && item.variantLabel) || "").trim();
+  const entry = catalog ? findEntry(catalog, productId) : null;
+  if (entry) {
+    const unit = unitFor(entry, variantLabel);
+    if (unit && unit.id) return [unit.id];
+    if (!isOptionCounted(entry)) return [entry.id || productId];
+    return [];
+  }
+  if (variantLabel && optionKey(variantLabel)) {
+    return [unitId(productId, variantLabel), productId];
+  }
+  return [productId];
+}
+
+async function assertSubscriptionStock(env, items, ctx = null) {
+  if (!env.STATE_DB) return;
+  const list = (Array.isArray(items) ? items : [items]).filter(
+    (it) => it && typeof it.productId === "string" && it.productId.trim()
+  );
+  if (!list.length) return;
+  const catalog = await loadCatalog(env, ctx).catch(() => null);
+  const resolved = list.map((item) => ({
+    qty: Math.max(1, Math.floor(Number(item.qty) || 1)),
+    candidates: resolveStockUnitCandidates(item, catalog)
+  }));
+  const uniqueIds = [...new Set(resolved.flatMap((r) => r.candidates))];
+  if (!uniqueIds.length) return;
+  const counts = await availableCounts(env.STATE_DB, uniqueIds).catch(() => null);
+  if (!counts || typeof counts.get !== "function") return;
+  const requiredByUnit = new Map();
+  for (const item of resolved) {
+    const matchedId = item.candidates.find((cid) => typeof counts.get(cid) === "number");
+    if (!matchedId) continue;
+    requiredByUnit.set(matchedId, (requiredByUnit.get(matchedId) || 0) + item.qty);
+  }
+  for (const [unitKey, neededQty] of requiredByUnit) {
+    const liveStock = counts.get(unitKey);
+    if (liveStock <= 0 || neededQty > liveStock) {
       throw new ClientError(
         liveStock <= 0
           ? "This item is currently out of stock."
@@ -874,7 +930,13 @@ export async function handleOrdersSubscriptionResume(request, env, origin, subsc
   );
 }
 
-export async function handleOrdersSubscriptionQuantity(request, env, origin, subscriptionId) {
+export async function handleOrdersSubscriptionQuantity(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  ctx = null
+) {
   const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
   if (owned.response) return owned.response;
   const { sub } = owned;
@@ -889,21 +951,56 @@ export async function handleOrdersSubscriptionQuantity(request, env, origin, sub
     throw new ClientError(`Quantity must be a whole number between 1 and ${MAX_SUB_QTY}.`, 400);
   }
   const quantity = rawQty;
-  if (sub.quantity === quantity) {
-    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
-  }
-  await assertSubscriptionStock(env, sub.productId, quantity);
   const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
   const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
   const itemId = items[0] && items[0].id ? String(items[0].id).trim() : "";
   if (!live || !itemId) {
     return json({ error: "Could not update quantity right now." }, 502, origin, env);
   }
+  const liveMeta = (live && live.metadata) || {};
+  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
+  if (items.length > 1 || parsedSubItems.rawCount > 1) {
+    return json(
+      {
+        error:
+          "This subscription includes multiple items. Use the billing portal to update item quantities."
+      },
+      409,
+      origin,
+      env
+    );
+  }
+  if (sub.quantity === quantity) {
+    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
+  }
+  const singleMetaItem = parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null;
+  const stockProductId = (singleMetaItem && singleMetaItem.productId) || sub.productId;
+  const stockVariant =
+    (singleMetaItem && singleMetaItem.variantLabel) ||
+    sub.variantLabel ||
+    String(liveMeta.yl_variant_label || "").trim();
+  await assertSubscriptionStock(
+    env,
+    [{ productId: stockProductId, variantLabel: stockVariant, qty: quantity }],
+    ctx
+  );
   const params = new URLSearchParams();
   params.append("items[0][id]", itemId);
   params.append("items[0][quantity]", String(quantity));
   params.append("proration_behavior", "none");
   params.append("metadata[yl_quantity]", String(quantity));
+  if (singleMetaItem) {
+    const updatedSubItems = JSON.stringify([
+      {
+        id: singleMetaItem.productId,
+        q: quantity,
+        ...(singleMetaItem.variantLabel ? { v: singleMetaItem.variantLabel } : {})
+      }
+    ]);
+    if (updatedSubItems.length <= 490) {
+      params.append("metadata[yl_subscribe_items]", updatedSubItems);
+    }
+  }
   const updated = await stripePost(
     env,
     `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
@@ -921,11 +1018,32 @@ export async function handleOrdersSubscriptionQuantity(request, env, origin, sub
   );
 }
 
-export async function handleOrdersSubscriptionOrderNow(request, env, origin, subscriptionId) {
+export async function handleOrdersSubscriptionOrderNow(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  ctx = null
+) {
   const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
   if (owned.response) return owned.response;
   const { sub } = owned;
-  await assertSubscriptionStock(env, sub.productId, sub.quantity || 1);
+  const live = await stripeGet(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`
+  ).catch(() => null);
+  const liveMeta = (live && live.metadata) || {};
+  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
+  const stockItems = parsedSubItems.items.length
+    ? parsedSubItems.items
+    : [
+        {
+          productId: sub.productId || String(liveMeta.yl_product_id || "").trim(),
+          variantLabel: sub.variantLabel || String(liveMeta.yl_variant_label || "").trim(),
+          qty: sub.quantity || 1
+        }
+      ];
+  await assertSubscriptionStock(env, stockItems, ctx);
   const params = new URLSearchParams();
   params.append("pause_collection", "");
   params.append("metadata[yl_paused]", "");
