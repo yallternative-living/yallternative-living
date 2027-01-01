@@ -626,7 +626,6 @@ dialog.shop-filter-sheet[open]::backdrop {
 }
 @media (max-width: 1024px), (pointer: coarse) {
   .shop-sheet-group .filter-pill,
-  .shop-controls #filterRow .filter-pill,
   .shop-sheet-group .concern-pill,
   .shop-sheet-group .intensity-pill,
   .intensity-pill {
@@ -638,9 +637,21 @@ dialog.shop-filter-sheet[open]::backdrop {
     font-size: 0.85rem;
   }
   .shop-sheet-group .filter-row,
-  .shop-controls #filterRow,
   .shop-sheet-group .concern-filter-row,
   .shop-sheet-group .attr-filter-group {
+    gap: 10px 8px;
+  }
+}
+@media (pointer: coarse), (max-width: 1024px) and (any-pointer: coarse) {
+  .shop-controls #filterRow .filter-pill {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+    font-size: 0.85rem;
+  }
+  .shop-controls #filterRow {
     gap: 10px 8px;
   }
 }
