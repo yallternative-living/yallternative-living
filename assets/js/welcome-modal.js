@@ -61,7 +61,8 @@
       closeBtn.id = "yl-welcome-modal-close";
       closeBtn.className = "yl-welcome-modal-close";
       closeBtn.setAttribute("aria-label", "Close welcome modal");
-      closeBtn.textContent = "\u00d7";
+      closeBtn.innerHTML =
+        '<svg class="yl-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>';
       dialog.appendChild(closeBtn);
 
       var body = document.createElement("div");

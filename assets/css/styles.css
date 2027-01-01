@@ -232,8 +232,8 @@
      0-10    in-flow decoration (card badges, gallery dots,
              carousel arrows, lightbox chrome)
      90-99   viewport-pinned page chrome that any overlay must
-             be able to cover: .pdp-sticky-bar (90), .yl-welcome-pill (95),
-             mobile .nav-links drawer (99)
+             be able to cover: .yl-welcome-pill (88), .yl-promo-banner (89),
+             .pdp-sticky-bar (90), mobile .nav-links drawer (99)
      100-199 header band: .site-header (100),
              .announcement-bar (101), .wish-backdrop (198),
              .wish-drawer (199)
@@ -4063,7 +4063,7 @@ hr.rule {
     & .announcement-sep {
       display: none;
     }
-    & .announcement-segment {
+    & .announcement-segment:not(.announcement-segment-welcome) {
       display: inline;
     }
   }
@@ -4174,6 +4174,12 @@ hr.rule {
   align-items: center;
 }
 
+@media (max-width: 1100px) {
+  .announcement-welcome-wrap {
+    display: none;
+  }
+}
+
 .announcement-welcome-btn {
   display: inline-flex;
   align-items: center;
@@ -4212,7 +4218,7 @@ hr.rule {
   position: fixed;
   bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   left: 20px;
-  z-index: 95;
+  z-index: 88;
   display: inline-flex;
   align-items: center;
   gap: var(--touch-target-gap, 8px);
@@ -4275,7 +4281,31 @@ hr.rule {
 }
 
 body:has(.pdp-sticky-bar.is-visible) .yl-welcome-pill {
-  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  transform: translateY(-72px);
+}
+
+body:has(.yl-cart-drawer:popover-open) .yl-welcome-pill,
+body:has(.yl-cart-drawer[data-open="true"]) .yl-welcome-pill,
+body:has(.wish-drawer.open) .yl-welcome-pill,
+body:has(.nav-links.open) .yl-welcome-pill,
+body:has(dialog.shop-filter-sheet[open]) .yl-welcome-pill,
+body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-welcome-pill,
+body:has(.yl-promo-banner) .yl-welcome-pill {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+@media (min-height: 501px) {
+  body:has(.yl-welcome-pill) {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-height: 500px) {
+  .yl-welcome-pill {
+    display: none;
+  }
 }
 
 @media (max-width: 600px) {
@@ -4796,12 +4826,6 @@ dialog.gift-modal::backdrop {
     box-sizing: border-box;
   }
 
-  .announcement-welcome-btn {
-    min-height: var(--touch-target-min);
-    padding-inline: 12px;
-    margin-block: -4px;
-  }
-
   /* Controls where ::after is already consumed (e.g. .btn hover sheen with
      overflow: hidden) or unavailable (native form inputs/selects and media
      card links) receive explicit 44px minimum sizing. */
@@ -5292,6 +5316,9 @@ html {
 }
 html:has(.announcement-bar) {
   --sticky-top-offset: calc(var(--announcement-h) + 96px);
+}
+html:has(.yl-welcome-pill) {
+  --sticky-bottom-offset: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 html:has(.yl-compare-bar:not([hidden])) {
   --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));

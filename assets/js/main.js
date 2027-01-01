@@ -4775,7 +4775,8 @@
     dismiss.type = "button";
     dismiss.className = "yl-welcome-pill-dismiss";
     dismiss.setAttribute("aria-label", "Dismiss 10% off teaser");
-    dismiss.textContent = "\u00d7";
+    dismiss.innerHTML =
+      '<svg class="yl-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
     dismiss.addEventListener("click", function (e) {
       e.preventDefault();
       dismissWelcomePill();
