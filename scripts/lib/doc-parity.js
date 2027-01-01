@@ -605,7 +605,7 @@ function checkStateModuleParity(root, { ok, fail }) {
 /**
  * 3. D1 schema parity: `SCHEMA_VERSION` in `workers/state/migrations.js` and
  *    `CREATE TABLE IF NOT EXISTS` tables in `workers/schema.sql` vs
- *    `workers/README.md`, `workers/state/README.md`, and `docs/STATE-LAYER.md`.
+ *    `workers/state/README.md`.
  */
 function checkD1SchemaParity(root, { ok, fail }) {
   const migrationsPath = "workers/state/migrations.js";
@@ -680,15 +680,13 @@ function checkD1SchemaParity(root, { ok, fail }) {
       }
     }
 
-    if (docPath === "docs/STATE-LAYER.md" || docPath === "workers/state/README.md") {
-      const missingTables = liveTables.filter((t) => !new RegExp("\\b" + t + "\\b").test(doc));
-      if (missingTables.length) {
-        fail(
-          `D1 schema parity (${schemaPath} -> ${docPath})`,
-          `undocumented D1 table(s) in ${docPath}: ${missingTables.join(", ")}`
-        );
-        hadFailure = true;
-      }
+    const missingTables = liveTables.filter((t) => !new RegExp("\\b" + t + "\\b").test(doc));
+    if (missingTables.length) {
+      fail(
+        `D1 schema parity (${schemaPath} -> ${docPath})`,
+        `undocumented D1 table(s) in ${docPath}: ${missingTables.join(", ")}`
+      );
+      hadFailure = true;
     }
   }
 
@@ -1687,8 +1685,9 @@ function checkOwnerAlertParity(root, { ok, fail }) {
  *     welcome codes, `reviews.html` review form, `orders` D1 schema v9, hidden
  *     Kit/Tawk.to CMS fields, pinned Sveltia CMS >= 1.x, gift card presets and
  *     `#giftDeliverOn` scheduling, `.webp` image optimizer support, and Section 20
- *     `cms-auth/` Option A status, `cms-publish.yml` two-job auto-publisher, and
- *     CMS labels).
+ *     `cms-auth/` Option A status, `cms-publish.yml` 3-job auto-publisher
+ *     (`debounce`, `batch-and-publish`, `notify-downstream`),
+ *     and CMS labels).
  *
  *     Reads ONLY code/HTML/YAML source contracts and `docs/DEVELOPMENT.md`
  *     (never live CMS JSON files).
@@ -1843,10 +1842,12 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
   const cmsPublishJobs = new Set(extractYamlChildKeys(cmsPublishSrc, "jobs"));
-  if (!cmsPublishJobs.has("debounce") || !cmsPublishJobs.has("batch-and-publish")) {
+  const requiredCmsPublishJobs = ["debounce", "batch-and-publish", "notify-downstream"];
+  const missingCmsPublishJobs = requiredCmsPublishJobs.filter((j) => !cmsPublishJobs.has(j));
+  if (missingCmsPublishJobs.length) {
     fail(
       `Development guide parity (${cmsPublishPath} -> ${docPath})`,
-      `could not locate debounce and batch-and-publish jobs in ${cmsPublishPath}`
+      `could not locate ${missingCmsPublishJobs.join(", ")} job(s) in ${cmsPublishPath}`
     );
     return;
   }
@@ -2180,7 +2181,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
-  // 10) Section 20 CMS labels, cms-auth/ Option A status, and cms-publish.yml two-job flow
+  // 10) Section 20 CMS labels, cms-auth/ Option A status, and cms-publish.yml 4-job flow
   const staleTokenLabelMatch = /\bSign\s+in\s+with\s+Token\b/i.exec(doc);
   if (staleTokenLabelMatch) {
     fail(
@@ -2212,7 +2213,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
-  for (const jobName of ["debounce", "batch-and-publish"]) {
+  for (const jobName of requiredCmsPublishJobs) {
     if (!new RegExp(`\\b${jobName}\\b`).test(section20Norm)) {
       fail(
         `Development guide parity (${cmsPublishPath} -> ${docPath})`,
@@ -2447,6 +2448,13 @@ function checkProjectI18nParity(root, { ok, fail }) {
     );
     return;
   }
+  if (!translatorSrc.includes("en-index.js")) {
+    fail(
+      `Project i18n parity (${translatorPath} -> ${docPath})`,
+      `could not locate en-index.js on-demand reverse-lookup contract in ${translatorPath}`
+    );
+    return;
+  }
 
   // Non-vacuous source contract assertions on assets/js/main.js
   const eagerScripts = [
@@ -2610,10 +2618,19 @@ function checkProjectI18nParity(root, { ok, fail }) {
     }
   }
 
+  // 5) Require on-demand en-index.js reverse-lookup index documentation
+  if (!doc.includes("en-index.js")) {
+    fail(
+      `Project i18n parity (${translatorPath} -> ${docPath})`,
+      `missing en-index.js in ${docPath} (live on-demand reverse-lookup index in ${translatorPath})`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath}, html[lang] sync in ${translatorPath}, active data-i18n markup, and Stripe Checkout locale forwarding in ${cartPath} and ${checkoutPath}`
+    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath}, on-demand en-index.js and html[lang] sync in ${translatorPath}, active data-i18n markup, and Stripe Checkout locale forwarding in ${cartPath} and ${checkoutPath}`
   );
 }
 
@@ -5373,7 +5390,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
  *
  *     Reads ONLY code/config/docs (never live CMS JSON under assets/data/).
  */
-function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
+function checkCloudflareBuildAndMinifierParity(root, { ok, fail }) {
   const docPath = "AGENTS.md";
   const minifyPath = "scripts/minify-assets.js";
   const wranglerPath = "wrangler.toml";
@@ -10056,7 +10073,6 @@ function checkGuidesContractParity(root, { ok, fail }) {
  */
 function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const deployWorkflowPath = ".github/workflows/deploy.yml";
-  const deployStorefrontWorkflowPath = ".github/workflows/deploy-storefront.yml";
   const claimsWorkflowPath = ".github/workflows/claims-review.yml";
   const searchEnrichWorkflowPath = ".github/workflows/search-enrich.yml";
   const dailyHookWorkflowPath = ".github/workflows/daily-build-hook.yml";
@@ -10070,7 +10086,6 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
   const todoPath = "docs/TODO.md";
 
   const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
-  const deployStorefrontWorkflowSrc = readRel(root, deployStorefrontWorkflowPath, { fail });
   const claimsWorkflowSrc = readRel(root, claimsWorkflowPath, { fail });
   const searchEnrichWorkflowSrc = readRel(root, searchEnrichWorkflowPath, { fail });
   const dailyHookWorkflowSrc = readRel(root, dailyHookWorkflowPath, { fail });
@@ -10085,7 +10100,6 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
 
   if (
     deployWorkflowSrc === null ||
-    deployStorefrontWorkflowSrc === null ||
     claimsWorkflowSrc === null ||
     searchEnrichWorkflowSrc === null ||
     dailyHookWorkflowSrc === null ||
@@ -10217,35 +10231,18 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
-  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml -> deploy-storefront.yml
-  const searchEnrichSecrets = new Set(
-    [
-      ...searchEnrichWorkflowSrc.matchAll(
-        /secrets\.(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\b/g
-      )
-    ].map((m) => m[1])
+  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml -> deploy.yml
+  const searchEnrichDispatchesDeploy = searchEnrichWorkflowSrc.includes(
+    "gh workflow run deploy.yml --ref main -f storefront_only=true -f allow_same_sha=false -f notify_indexnow=false"
   );
-  const searchEnrichCallsReusable = searchEnrichWorkflowSrc.includes(
-    "uses: ./.github/workflows/deploy-storefront.yml"
-  );
-  const searchEnrichActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(
-    deployStorefrontWorkflowSrc
-  );
-  const searchEnrichAction = searchEnrichActionMatch ? searchEnrichActionMatch[1] : "";
-  const searchEnrichHasBuild =
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --check-version") &&
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
-    deployStorefrontWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
-  if (
-    !searchEnrichSecrets.has("CLOUDFLARE_API_TOKEN") ||
-    !searchEnrichSecrets.has("CLOUDFLARE_ACCOUNT_ID") ||
-    !searchEnrichCallsReusable ||
-    !searchEnrichAction ||
-    !searchEnrichHasBuild
-  ) {
+  const searchEnrichAction = wranglerAction;
+  const deployHasBuildAndVerify =
+    deployWorkflowSrc.includes("scripts/deploy-site.js --build-only") &&
+    deployWorkflowSrc.includes("scripts/deploy-site.js --verify-only");
+  if (!searchEnrichDispatchesDeploy || !searchEnrichAction || !deployHasBuildAndVerify) {
     fail(
       `Deploy and CI docs parity (${searchEnrichWorkflowPath})`,
-      `could not extract Cloudflare deploy contract (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, ${deployStorefrontWorkflowPath}, scripts/deploy-site.js --check-version/--build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployStorefrontWorkflowPath}`
+      `could not extract Cloudflare deploy dispatch contract (gh workflow run deploy.yml --ref main, scripts/deploy-site.js --build-only/--verify-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath} and ${deployWorkflowPath}`
     );
     extractionFailed = true;
   }
@@ -10468,7 +10465,7 @@ function checkDeployAndCiDocsParity(root, { ok, fail }) {
     }
   }
 
-  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) matches daily-build-hook.yml) ---
+  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) + deploy.yml) ---
   if (!todoDoc.includes(dailyHookName)) {
     fail(
       `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
@@ -10744,7 +10741,7 @@ function runDocParityChecks(root, reporters) {
   checkEditingGuideParity(root, reporters);
   checkJournalRedirectDocParity(root, reporters);
   checkEditorDocsHiddenKeysAndDriftParity(root, reporters);
-  checkNetlifyBuildAndMinifierParity(root, reporters);
+  checkCloudflareBuildAndMinifierParity(root, reporters);
   checkWorkerRuntimeContractParity(root, reporters);
   checkProjectQuizAndRitualParity(root, reporters);
   checkDeveloperGuidesFontShippingCmsParity(root, reporters);
@@ -10793,7 +10790,7 @@ module.exports = {
   checkEditingGuideParity,
   checkJournalRedirectDocParity,
   checkEditorDocsHiddenKeysAndDriftParity,
-  checkNetlifyBuildAndMinifierParity,
+  checkCloudflareBuildAndMinifierParity,
   checkWorkerRuntimeContractParity,
   checkProjectQuizAndRitualParity,
   checkDeveloperGuidesFontShippingCmsParity,

@@ -36,6 +36,14 @@
   font-display: swap;
 }
 
+:root {
+  --admin-focus-ring: #d69b5c;
+}
+
+html[data-theme="light"] {
+  --admin-focus-ring: #6d3f12;
+}
+
 /* Small, same-origin stylesheet for /admin (allowed by the admin CSP's
    style-src 'self'). It does not restyle Sveltia -- it fixes the collapsed
    object affordance and styles the integrated Orders & Fulfillment workspace
@@ -223,7 +231,10 @@ html[data-theme="light"] .fulfillment-link {
   border-color: #d69b5c;
   color: #ffffff;
   transform: translateY(-1px);
-  outline: 2px solid #d69b5c;
+}
+
+.fulfillment-link:focus-visible {
+  outline: 2px solid var(--admin-focus-ring);
   outline-offset: 2px;
 }
 
@@ -294,7 +305,10 @@ html[data-theme="light"] .fulfillment-link {
 .admin-help-link:focus-visible {
   background: #352922;
   border-color: #d69b5c;
-  outline: 2px solid #d69b5c;
+}
+
+.admin-help-link:focus-visible {
+  outline: 2px solid var(--admin-focus-ring);
   outline-offset: 2px;
 }
 
@@ -448,7 +462,10 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
   border-color: #f0c28a;
   color: #ffffff;
   transform: translateY(-1px);
-  outline: 2px solid #d69b5c;
+}
+
+.publish-now-btn:focus-visible:not(:disabled) {
+  outline: 2px solid var(--admin-focus-ring);
   outline-offset: 2px;
 }
 
@@ -552,9 +569,12 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
 .publish-now-status__link:hover,
 .publish-now-status__link:focus-visible {
   color: #ffffff;
+  border-radius: 3px;
+}
+
+.publish-now-status__link:focus-visible {
   outline: 2px solid #d69b5c;
   outline-offset: 2px;
-  border-radius: 3px;
 }
 
 .cms-banner-stack {
@@ -644,6 +664,9 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
 .cms-error-card__dismiss:hover,
 .cms-error-card__dismiss:focus-visible {
   background: rgba(255, 255, 255, 0.22);
+}
+
+.cms-error-card__dismiss:focus-visible {
   outline: 2px solid #f0c28a;
   outline-offset: 1px;
 }
@@ -796,7 +819,7 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
 }
 
 .unsaved-guard-btn:focus-visible {
-  outline: 2px solid #d69b5c;
+  outline: 2px solid var(--admin-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1008,7 +1031,10 @@ html[data-theme="light"] .fulfillment-workspace {
 .fulfillment-btn--ghost:hover,
 .fulfillment-btn--ghost:focus-visible {
   border-color: #d69b5c;
-  outline: 2px solid #d69b5c;
+}
+
+.fulfillment-btn--ghost:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1022,7 +1048,10 @@ html[data-theme="light"] .fulfillment-workspace {
 .fulfillment-btn--primary:focus-visible:not(:disabled) {
   background: var(--fw-accent-hover);
   border-color: var(--fw-accent-hover);
-  outline: 2px solid #d69b5c;
+}
+
+.fulfillment-btn--primary:focus-visible:not(:disabled) {
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1065,7 +1094,7 @@ html[data-theme="light"] .fulfillment-workspace {
 
 .fulfillment-tab:focus-visible {
   color: var(--fw-ink);
-  outline: 2px solid #d69b5c;
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: -2px;
   border-radius: 4px 4px 0 0;
 }
@@ -1127,7 +1156,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 .fulfillment-chip:focus-visible {
-  outline: 2px solid #d69b5c;
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1164,7 +1193,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 .fulfillment-filter-input:focus-visible {
-  outline: 2px solid #d69b5c;
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1505,7 +1534,10 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 .fulfillment-workspace .btn-print-slip:hover,
 .fulfillment-workspace .btn-print-slip:focus-visible {
   border-color: #d69b5c;
-  outline: 2px solid #d69b5c;
+}
+
+.fulfillment-workspace .btn-print-slip:focus-visible {
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1768,7 +1800,10 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 .fulfillment-workspace .inventory-step-btn:focus-visible:not(:disabled) {
   border-color: #d69b5c;
   background: var(--fw-surface);
-  outline: 2px solid #d69b5c;
+}
+
+.fulfillment-workspace .inventory-step-btn:focus-visible:not(:disabled) {
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1792,7 +1827,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 .fulfillment-workspace .inventory-input:focus-visible {
-  outline: 2px solid #d69b5c;
+  outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
 

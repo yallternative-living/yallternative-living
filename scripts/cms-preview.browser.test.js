@@ -3466,6 +3466,273 @@ async function run() {
       "  ✓ StoreConfigPreview milestone SVG icons (inline-flex + truck fallback) and EventsPreview/ContentPreview solo-maker labels verified"
     );
 
+    // 8e. Admin & Fulfillment workspace theme-aware focus rings (WCAG 2.2 SC 1.4.11 >= 3:1 in Light Mode,
+    // #d69b5c in Dark Mode, light rings on always-dark banners) and :hover / :focus-visible outline separation
+    const prevAdminTheme = await page.evaluate(() =>
+      document.documentElement.getAttribute("data-theme")
+    );
+    try {
+      await page.evaluate(() => {
+        const existing = document.getElementById("test-admin-focus-host");
+        if (existing) existing.remove();
+        const host = document.createElement("div");
+        host.id = "test-admin-focus-host";
+        host.style.cssText =
+          "position:fixed;inset:0;z-index:999999;overflow:auto;padding:24px;background:#fbfaf9;display:flex;flex-direction:column;gap:14px;";
+        host.innerHTML = `
+          <div id="test-focus-blur-target" style="padding:4px 8px;width:40px;height:20px;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+            <a id="tf-fulfillment-link" class="fulfillment-link" href="#orders" style="position:static;">Orders</a>
+            <a id="tf-admin-help-link" class="admin-help-link" href="#help" style="position:static;">Help</a>
+            <button id="tf-publish-now-btn" class="publish-now-btn" type="button">Publish Now</button>
+            <button id="tf-publish-now-btn-disabled" class="publish-now-btn" type="button" disabled>Publishing…</button>
+            <button id="tf-unsaved-guard-btn" class="unsaved-guard-btn unsaved-guard-btn--secondary" type="button">Stay</button>
+          </div>
+          <div class="publish-now-status" style="width:fit-content;">
+            Status <a id="tf-publish-status-link" class="publish-now-status__link" href="#run">View log</a>
+          </div>
+          <div class="cms-validation-banner" style="width:320px;">
+            <div class="cms-error-card__header">
+              <p class="cms-error-card__title">Validation error</p>
+              <button id="tf-error-dismiss" class="cms-error-card__dismiss" type="button">Dismiss</button>
+            </div>
+          </div>
+          <div class="fulfillment-workspace" style="position:static;inset:auto;height:auto;padding:16px;background:var(--fw-bg);display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
+            <button id="tf-fw-ghost" class="fulfillment-btn fulfillment-btn--ghost" type="button">Refresh</button>
+            <button id="tf-fw-primary" class="fulfillment-btn fulfillment-btn--primary" type="button">Mark Shipped</button>
+            <button id="tf-fw-primary-disabled" class="fulfillment-btn fulfillment-btn--primary" type="button" disabled>Saving…</button>
+            <button id="tf-fw-tab" class="fulfillment-tab" type="button" role="tab" aria-selected="false">Orders</button>
+            <button id="tf-fw-chip" class="fulfillment-chip" type="button" aria-pressed="false">Processing</button>
+            <input id="tf-fw-filter-input" class="fulfillment-filter-input" type="search" value="salve" style="flex:0 0 180px;" />
+            <button id="tf-fw-print-slip" class="btn-print-slip" type="button">Print Slip</button>
+            <button id="tf-fw-step-btn" class="inventory-step-btn" type="button">+1</button>
+            <button id="tf-fw-step-btn-disabled" class="inventory-step-btn" type="button" disabled>-1</button>
+            <input id="tf-fw-inventory-input" class="inventory-input" type="number" value="5" />
+          </div>
+        `;
+        document.body.appendChild(host);
+      });
+
+      const themedControls = [
+        { id: "tf-fulfillment-link", group: "outer", hoverSeparated: true },
+        { id: "tf-admin-help-link", group: "outer", hoverSeparated: true },
+        { id: "tf-publish-now-btn", group: "outer", hoverSeparated: true },
+        { id: "tf-unsaved-guard-btn", group: "outer", hoverSeparated: false },
+        { id: "tf-fw-ghost", group: "fw", hoverSeparated: true },
+        { id: "tf-fw-primary", group: "fw", hoverSeparated: true },
+        { id: "tf-fw-tab", group: "fw", hoverSeparated: false },
+        { id: "tf-fw-chip", group: "fw", hoverSeparated: false },
+        { id: "tf-fw-filter-input", group: "fw", hoverSeparated: false },
+        { id: "tf-fw-print-slip", group: "fw", hoverSeparated: true },
+        { id: "tf-fw-step-btn", group: "fw", hoverSeparated: true },
+        { id: "tf-fw-inventory-input", group: "fw", hoverSeparated: false }
+      ];
+      const darkBannerControls = [
+        {
+          id: "tf-publish-status-link",
+          expectedRgb: "rgb(214, 155, 92)",
+          bgHexes: ["#231d19"]
+        },
+        {
+          id: "tf-error-dismiss",
+          expectedRgb: "rgb(240, 194, 138)",
+          bgHexes: ["#4a1c1c", "#3d2c14"]
+        }
+      ];
+      const disabledControlIds = [
+        "tf-publish-now-btn-disabled",
+        "tf-fw-primary-disabled",
+        "tf-fw-step-btn-disabled"
+      ];
+
+      const hexToRgb = (hex) => {
+        const clean = hex.replace("#", "");
+        return [
+          parseInt(clean.slice(0, 2), 16),
+          parseInt(clean.slice(2, 4), 16),
+          parseInt(clean.slice(4, 6), 16)
+        ];
+      };
+      const parseRgbStr = (str) => {
+        const m = String(str).match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/);
+        if (!m) throw new Error(`Could not parse RGB string: ${str}`);
+        return [Number(m[1]), Number(m[2]), Number(m[3])];
+      };
+      const relLum = (rgb) => {
+        const lin = (c) => {
+          const s = c / 255;
+          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+      };
+      const contrastRatio = (fg, bg) => {
+        const l1 = relLum(fg);
+        const l2 = relLum(bg);
+        return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+      };
+
+      const lightSurfaces = ["#eeebe8", "#f4f2f0", "#fbfaf9"];
+
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((t) => {
+          document.documentElement.setAttribute("data-theme", t);
+          const host = document.getElementById("test-admin-focus-host");
+          if (host) host.style.background = t === "light" ? "#fbfaf9" : "#171a1d";
+        }, theme);
+
+        for (const ctrl of [...themedControls, ...darkBannerControls]) {
+          // 1. Keyboard modality :focus-visible check
+          await page.evaluate((id) => {
+            const target = document.getElementById(id);
+            if (!target) throw new Error(`Missing focus target #${id}`);
+            let sentinel = document.getElementById("test-admin-focus-sentinel");
+            if (!sentinel) {
+              sentinel = document.createElement("button");
+              sentinel.id = "test-admin-focus-sentinel";
+              sentinel.type = "button";
+              sentinel.textContent = "sentinel";
+              sentinel.style.cssText =
+                "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+            }
+            target.parentNode.insertBefore(sentinel, target);
+            sentinel.focus();
+          }, ctrl.id);
+          await page.keyboard.press("Tab");
+
+          const focusMetrics = await page.evaluate((id) => {
+            const target = document.getElementById(id);
+            const sentinel = document.getElementById("test-admin-focus-sentinel");
+            if (sentinel) sentinel.remove();
+            const cs = window.getComputedStyle(target);
+            return {
+              isActive: document.activeElement === target,
+              matchesFocusVisible: target.matches(":focus-visible"),
+              outlineStyle: cs.outlineStyle,
+              outlineWidth: parseFloat(cs.outlineWidth),
+              outlineColor: cs.outlineColor
+            };
+          }, ctrl.id);
+
+          if (
+            !focusMetrics.isActive ||
+            !focusMetrics.matchesFocusVisible ||
+            focusMetrics.outlineStyle !== "solid" ||
+            focusMetrics.outlineWidth < 2
+          ) {
+            throw new Error(
+              `Admin :focus-visible check failed for #${ctrl.id} (${theme}): ${JSON.stringify(focusMetrics)}`
+            );
+          }
+
+          if (ctrl.expectedRgb) {
+            if (focusMetrics.outlineColor !== ctrl.expectedRgb) {
+              throw new Error(
+                `Always-dark banner #${ctrl.id} (${theme}) expected outlineColor ${ctrl.expectedRgb}, got ${focusMetrics.outlineColor}`
+              );
+            }
+            const ringRgb = parseRgbStr(focusMetrics.outlineColor);
+            for (const bgHex of ctrl.bgHexes) {
+              const ratio = contrastRatio(ringRgb, hexToRgb(bgHex));
+              if (ratio < 3.0) {
+                throw new Error(
+                  `Always-dark banner #${ctrl.id} (${theme}) focus ring contrast ${ratio.toFixed(2)}:1 < 3:1 on ${bgHex}`
+                );
+              }
+            }
+          } else {
+            const expectedRgb = theme === "light" ? "rgb(109, 63, 18)" : "rgb(214, 155, 92)";
+            if (focusMetrics.outlineColor !== expectedRgb) {
+              throw new Error(
+                `Admin control #${ctrl.id} (${theme}) expected outlineColor ${expectedRgb}, got ${focusMetrics.outlineColor}`
+              );
+            }
+            if (theme === "light") {
+              const ringRgb = parseRgbStr(focusMetrics.outlineColor);
+              for (const surfaceHex of lightSurfaces) {
+                const ratio = contrastRatio(ringRgb, hexToRgb(surfaceHex));
+                if (ratio < 3.0) {
+                  throw new Error(
+                    `Admin control #${ctrl.id} Light Mode focus ring contrast ${ratio.toFixed(2)}:1 < 3:1 on ${surfaceHex}`
+                  );
+                }
+              }
+            }
+          }
+
+          // 2. Pointer :hover separation check (no focus outline leak on hover)
+          await page.evaluate(() => {
+            if (document.activeElement && typeof document.activeElement.blur === "function") {
+              document.activeElement.blur();
+            }
+          });
+          await page.click("#test-focus-blur-target");
+          await page.hover(`#${ctrl.id}`);
+          const hoverMetrics = await page.evaluate((id) => {
+            const target = document.getElementById(id);
+            const cs = window.getComputedStyle(target);
+            return {
+              matchesHover: target.matches(":hover"),
+              matchesFocusVisible: target.matches(":focus-visible"),
+              outlineStyle: cs.outlineStyle,
+              outlineWidth: parseFloat(cs.outlineWidth),
+              outlineColor: cs.outlineColor
+            };
+          }, ctrl.id);
+          const hasVisibleHoverOutline =
+            hoverMetrics.outlineStyle !== "none" &&
+            hoverMetrics.outlineWidth > 0 &&
+            hoverMetrics.outlineColor !== "rgba(0, 0, 0, 0)";
+          if (
+            !hoverMetrics.matchesHover ||
+            hoverMetrics.matchesFocusVisible ||
+            hasVisibleHoverOutline
+          ) {
+            throw new Error(
+              `Hover outline leak detected on #${ctrl.id} (${theme}): ${JSON.stringify(hoverMetrics)}`
+            );
+          }
+        }
+
+        // 3. Disabled button guard check
+        for (const disabledId of disabledControlIds) {
+          await page.hover(`#${disabledId}`);
+          const disabledMetrics = await page.evaluate((id) => {
+            const el = document.getElementById(id);
+            const cs = window.getComputedStyle(el);
+            return {
+              outlineStyle: cs.outlineStyle,
+              outlineWidth: parseFloat(cs.outlineWidth),
+              outlineColor: cs.outlineColor
+            };
+          }, disabledId);
+          const hasVisibleDisabledOutline =
+            disabledMetrics.outlineStyle !== "none" &&
+            disabledMetrics.outlineWidth > 0 &&
+            disabledMetrics.outlineColor !== "rgba(0, 0, 0, 0)";
+          if (hasVisibleDisabledOutline) {
+            throw new Error(
+              `Disabled control #${disabledId} (${theme}) should not render a visible outline, got ${JSON.stringify(disabledMetrics)}`
+            );
+          }
+        }
+      }
+    } finally {
+      await page.evaluate((prev) => {
+        const host = document.getElementById("test-admin-focus-host");
+        if (host) host.remove();
+        const sentinel = document.getElementById("test-admin-focus-sentinel");
+        if (sentinel) sentinel.remove();
+        if (prev === null) {
+          document.documentElement.removeAttribute("data-theme");
+        } else {
+          document.documentElement.setAttribute("data-theme", prev);
+        }
+      }, prevAdminTheme);
+    }
+    console.log(
+      "  ✓ Admin & Fulfillment workspace Light/Dark :focus-visible contrast (>=3:1 Light, #d69b5c Dark, dark-banner exceptions) & :hover outline separation verified"
+    );
+
     // 9. Zero unexpected console errors
     const criticalErrors = errors.filter(
       (e) => !e.includes("githubstatus.com") && !e.includes("manifest")
