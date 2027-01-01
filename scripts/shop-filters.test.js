@@ -1291,6 +1291,181 @@ test("?intensity= URL deep-link validates case-insensitively, preserves other pa
   }
 });
 
+// ---------------------------------------------------------------------------
+// 15. Dynamic counterfactual facet match counts & zero-result dimming
+// ---------------------------------------------------------------------------
+test("Counterfactual facet counts cover all 9 dimensions, update on filter/search, and keep active chips clean", () => {
+  const env = createShopEnv({
+    mutateCatalog(cat) {
+      // Ensure deterministic intensity distribution across categories in fixture
+      cat.products.forEach((p) => {
+        if (p.category === "salves") {
+          p.intensity = p.id === "frankincense-salve" ? "Medium" : "Subtle";
+        } else if (p.category === "soaks") {
+          p.intensity = "Strong";
+        } else {
+          p.intensity = "Unscented";
+        }
+      });
+    }
+  });
+  try {
+    const readCount = (el) => {
+      const span = el && el.querySelector(".facet-count");
+      assert.ok(span, `Expected .facet-count inside ${el && el.outerHTML}`);
+      const m = /^\s*\((\d+)\)\s*$/.exec(span.textContent);
+      assert.ok(m, `Expected (N) in .facet-count, got "${span.textContent}"`);
+      return Number(m[1]);
+    };
+
+    const allProds = env.catalog.products;
+    const salveProds = allProds.filter((p) => p.category === "salves");
+    const soakProds = allProds.filter((p) => p.category === "soaks");
+
+    // Initial load: category, intensity, concern, price, scent, tags, inStock, allergens all have counts
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#filterRow [data-filter="all"]')),
+      allProds.length
+    );
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#filterRow [data-filter="salves"]')),
+      salveProds.length
+    );
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#filterRow [data-filter="gift-sets"]')),
+      env.catalog.bundles.length
+    );
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#intensityFilterRow [data-intensity="all"]')),
+      allProds.length
+    );
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#intensityFilterRow [data-intensity="Strong"]')),
+      soakProds.length
+    );
+
+    const scentSelect = env.doc.getElementById("scentSelect");
+    const anyOpt = scentSelect.querySelector('option[value="all"]');
+    assert.strictEqual(anyOpt.textContent, `Any (${allProds.length})`);
+    assert.strictEqual(anyOpt.disabled, false);
+
+    // Select Salves: intensity counts narrow to salves, Strong becomes (0) + aria-disabled="true",
+    // while sibling category pill Soaks keeps its counterfactual count!
+    env.doc.querySelector('#filterRow [data-filter="salves"]').click();
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#filterRow [data-filter="soaks"]')),
+      soakProds.length,
+      "Sibling category pill must show counterfactual switch count"
+    );
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#intensityFilterRow [data-intensity="all"]')),
+      salveProds.length
+    );
+    const strongPill = env.doc.querySelector('#intensityFilterRow [data-intensity="Strong"]');
+    assert.strictEqual(readCount(strongPill), 0);
+    assert.strictEqual(strongPill.getAttribute("aria-disabled"), "true");
+
+    // Clicking dimmed inactive zero-match pill must be ignored
+    const beforeIds = env.getGridIds();
+    strongPill.click();
+    assert.strictEqual(strongPill.getAttribute("aria-pressed"), "false");
+    assert.deepStrictEqual(env.getGridIds(), beforeIds);
+
+    // Zero-match inactive #scentSelect options get disabled=true; Any stays enabled
+    const zeroScentOpt = [...scentSelect.options].find(
+      (o) => o.value !== "all" && !salveProds.some((p) => (p.scent || "") === o.value)
+    );
+    assert.ok(zeroScentOpt, "Expected at least one scent with zero salve matches");
+    assert.ok(zeroScentOpt.textContent.endsWith(" (0)"));
+    assert.strictEqual(zeroScentOpt.disabled, true);
+    assert.strictEqual(anyOpt.disabled, false);
+
+    // Multi-select toggles + active chips never display stale (N) counts
+    env.doc.querySelector('#filterRow [data-filter="all"]').click();
+    env.doc.querySelector('#priceFilterRow [data-price="15-25"]').click();
+    env.doc.querySelector('#tagFilterRow [data-tag="vegan"]').click();
+    env.doc.getElementById("inStockToggleBtn").click();
+    env.doc.querySelector('#allergenFilterRow [data-exclude-allergen="tree-nuts"]').click();
+
+    const chips = env.getActiveChips();
+    assert.ok(chips.length >= 4, "Expected active chips for price, tag, inStock, allergen");
+    for (const chip of chips) {
+      assert.ok(
+        !/\(\d+\)/.test(chip.label),
+        `Active chip "${chip.kind}" must not contain count suffix, got "${chip.label}"`
+      );
+    }
+    assert.ok(chips.some((c) => c.kind === "price" && c.label === "$15-$25"));
+    assert.ok(chips.some((c) => c.kind === "tag" && c.label === "Vegan"));
+    assert.ok(chips.some((c) => c.kind === "instock" && c.label === "In-Stock Only"));
+    assert.ok(chips.some((c) => c.kind === "allergen" && c.label === "No Almond Oil / Tree Nuts"));
+
+    // Search query narrows counts; zero-match query keeps All pills and active pills enabled
+    const searchInput = env.doc.getElementById("shopSearch");
+    searchInput.value = "zzznomatchzzz";
+    searchInput.dispatchEvent(new env.win.Event("search", { bubbles: true }));
+    assert.strictEqual(readCount(env.doc.querySelector('#filterRow [data-filter="all"]')), 0);
+    assert.strictEqual(
+      env.doc.querySelector('#filterRow [data-filter="all"]').getAttribute("aria-disabled"),
+      null,
+      "All reset pill must never be disabled even at 0 results"
+    );
+    const activeVegan = env.doc.querySelector('#tagFilterRow [data-tag="vegan"]');
+    assert.strictEqual(readCount(activeVegan), 0);
+    assert.strictEqual(
+      activeVegan.getAttribute("aria-disabled"),
+      null,
+      "Active multi-select toggle must stay enabled so shopper can uncheck it"
+    );
+    activeVegan.click();
+    assert.strictEqual(activeVegan.getAttribute("aria-pressed"), "false");
+  } finally {
+    env.close();
+  }
+});
+
+test("Gift Sets counts matching bundles via filterBundlesList and updates secondary facets when active", () => {
+  const env = createShopEnv();
+  try {
+    const readCount = (el) => {
+      const m = /\((\d+)\)/.exec(el.querySelector(".facet-count").textContent);
+      return Number(m[1]);
+    };
+
+    const giftPill = env.doc.querySelector('#filterRow [data-filter="gift-sets"]');
+    const initialBundleCount = readCount(giftPill);
+    assert.strictEqual(initialBundleCount, env.catalog.bundles.length);
+
+    // Switch to Gift Sets
+    giftPill.click();
+    assert.strictEqual(env.getGridBundleIds().length, initialBundleCount);
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#concernFilterRow [data-concern="all"]')),
+      initialBundleCount,
+      "All Vibes count must reflect matching bundles while Gift Sets is active"
+    );
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#priceFilterRow [data-price="all"]')),
+      initialBundleCount,
+      "All Prices count must reflect matching bundles while Gift Sets is active"
+    );
+    // Sibling product category pill still shows product counts so switching back is truthful
+    const salveCount = env.catalog.products.filter((p) => p.category === "salves").length;
+    assert.strictEqual(
+      readCount(env.doc.querySelector('#filterRow [data-filter="salves"]')),
+      salveCount
+    );
+    // Under $15 has no bundles in fixture -> should dim to (0) with aria-disabled="true"
+    const under15 = env.doc.querySelector('#priceFilterRow [data-price="under-15"]');
+    assert.strictEqual(readCount(under15), 0);
+    assert.strictEqual(under15.getAttribute("aria-disabled"), "true");
+    under15.click();
+    assert.strictEqual(under15.getAttribute("aria-pressed"), "false");
+  } finally {
+    env.close();
+  }
+});
+
 console.log(`\nshop-filters.test.js: ${passed} passed, ${failed} failed.`);
 if (failed > 0) {
   process.exit(1);

@@ -1378,6 +1378,7 @@
     return drawerCtrl;
   };
   var getDrawer = () => {
+    if (!getRewardsMod()) return null;
     if (drawerCtrl) return drawerCtrl;
     var mod = root.YL_CART_DRAWER || cjsReq("./cart-drawer.js");
     var da = root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
@@ -1448,7 +1449,7 @@
       hasComp ? bgLoad("cart-composite", "YL_CART_COMPOSITE", () => false) : Promise.resolve(null),
       ensureAttendeesLoaded(),
       ensureEventsLoaded(),
-      loadRewards().catch(() => null),
+      loadRewards(),
       state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
     if (!hasComp) bgLoad("cart-composite", "YL_CART_COMPOSITE", () => true);
@@ -1518,7 +1519,33 @@
     var m = getRewardsMod();
     if (m) return m.cartTotals(drawerCtx());
     var sub = subtotal(state.items);
-    return { subtotal: sub, goodsSubtotal: sub, estimatedTotal: sub };
+    var physSub = physicalSubtotal(state.items);
+    var shipThreshold = freeShipThreshold();
+    var shippingCost =
+      physSub > 0 && !state.isPickup && !(shipThreshold > 0 && physSub >= shipThreshold) ? 10 : 0;
+    var gwCfg = giftWrapConfig();
+    var giftWrapCost =
+      physSub > 0 && state.isGiftOrder && state.giftWrap && gwCfg ? gwCfg.price : 0;
+    var goodsSubtotal = Math.round((sub + giftWrapCost) * 100) / 100;
+    return {
+      subtotal: sub,
+      physicalSubtotal: physSub,
+      subscribeSavings: 0,
+      hasSubscription: state.items.some((it) => it?.subscribe === true),
+      giftWrapCost: giftWrapCost,
+      goodsSubtotal: goodsSubtotal,
+      shippingCost: shippingCost,
+      gcDiscount: 0,
+      gcShares: [],
+      buyingGiftCard: buyingGiftCard(),
+      promoEnabled: siteConf().enablePromoCodes !== false,
+      promoActive: false,
+      promoDiscount: 0,
+      loyaltyActive: false,
+      loyaltyDiscount: 0,
+      minChargeCapped: false,
+      estimatedTotal: Math.round((goodsSubtotal + shippingCost) * 100) / 100
+    };
   };
   var render = (opts) => {
     var dm = getDrawer();
@@ -1875,16 +1902,15 @@
   };
 
   /* Drawer gift-card, loyalty, and subscribe handlers live in lazy assets/js/cart-rewards.js. */
+  var rewardsLoadError = () => {
+    showCartLoadError(
+      "Couldn't load cart rewards right now. Please check your connection and try again."
+    );
+    return false;
+  };
   var runRewards = (fn) => {
     var m = getRewardsMod();
-    return m
-      ? fn(m)
-      : loadRewards().then(fn, () => {
-          showCartLoadError(
-            "Couldn't load cart rewards right now. Please check your connection and try again."
-          );
-          return false;
-        });
+    return m ? fn(m) : loadRewards().then(fn, rewardsLoadError);
   };
   var checkGiftCardBalance = (code) => {
     var m = getRewardsMod();
@@ -1947,10 +1973,7 @@
     ) {
       return false;
     }
-    loadRewards().then(
-      (rm) => rm.applyLoyaltyReward(rw, drawerCtx()),
-      () => {}
-    );
+    loadRewards().then((rm) => rm.applyLoyaltyReward(rw, drawerCtx()), rewardsLoadError);
     return true;
   };
   var removeLoyaltyReward = (code) => runRewards((m) => m.removeLoyaltyReward(code, drawerCtx()));
@@ -1997,10 +2020,7 @@
     if (m) return m.applyGiftCard(gc, drawerCtx());
     var code = gc?.valid !== false && isStr(gc?.code) ? normalizeGiftCardCode(gc.code) : "";
     if (!canStack(state.appliedGiftCards, code) || !(Number(gc.balance) > 0)) return false;
-    loadRewards().then(
-      (rm) => rm.applyGiftCard(gc, drawerCtx()),
-      () => {}
-    );
+    loadRewards().then((rm) => rm.applyGiftCard(gc, drawerCtx()), rewardsLoadError);
     return true;
   };
 
@@ -2321,7 +2341,7 @@
     buyNow: buyNow,
     buildBuyNowPayload: (item, opts) => getCheckoutMod()?.buildBuyNowPayload?.(item, opts) ?? null,
     openEmbeddedCheckout: (clientSecret, fallbackUrl) =>
-      loadCoFlow().then((f) => f.openEmbeddedCheckout(clientSecret, fallbackUrl)),
+      withCoFlow((f) => f.openEmbeddedCheckout(clientSecret, fallbackUrl), false),
     getStripePublishableKey: getStripePublishableKey,
     serverErrorCopy: serverErrorCopy,
     pickupLabelFor: pickupLabelFor,

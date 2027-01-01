@@ -828,6 +828,67 @@ async function main() {
       );
     }
 
+    // 320x568 subscription discount row & savings pill containment across EN/ES and dark/light themes
+    await cartPage.setViewport({ width: 320, height: 568 });
+    for (const lang of ["en", "es"]) {
+      await cartPage.evaluate(async (targetLang) => {
+        if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+          await window.YL_TRANSLATOR.setLanguage(targetLang);
+        }
+      }, lang);
+      await cartPage.waitForFunction(
+        (expectedLang) => {
+          const pill = document.querySelector(".yl-cart-line--sub .yl-cart-sub-save-pill");
+          if (!pill) return false;
+          const text = pill.textContent.trim();
+          return expectedLang === "es" ? text.includes("Ahorra") : text.includes("Save");
+        },
+        { timeout: 5000 },
+        lang
+      );
+      for (const theme of ["dark", "light"]) {
+        await cartPage.evaluate((targetTheme) => {
+          document.documentElement.setAttribute("data-theme", targetTheme);
+        }, theme);
+        const containment = await cartPage.evaluate(() => {
+          const drawer = document.querySelector("#yl-cart-drawer");
+          const pill = document.querySelector(".yl-cart-line--sub .yl-cart-sub-save-pill");
+          const drawerRect = drawer ? drawer.getBoundingClientRect() : null;
+          const pillRect = pill ? pill.getBoundingClientRect() : null;
+          return {
+            drawerScrollWidth: drawer ? drawer.scrollWidth : 0,
+            drawerClientWidth: drawer ? drawer.clientWidth : 0,
+            pillText: pill ? pill.textContent.trim() : "",
+            pillLeft: pillRect ? Math.round(pillRect.left * 10) / 10 : -1,
+            pillRight: pillRect ? Math.round(pillRect.right * 10) / 10 : -1,
+            drawerLeft: drawerRect ? Math.round(drawerRect.left * 10) / 10 : -1,
+            drawerRight: drawerRect ? Math.round(drawerRect.right * 10) / 10 : -1
+          };
+        });
+        check(
+          `Cart drawer Subscribe & Save pill stays inside drawer at 320x568 (${lang}/${theme})`,
+          containment.drawerScrollWidth <= containment.drawerClientWidth &&
+            containment.pillRight > 0 &&
+            containment.pillLeft >= containment.drawerLeft - 0.5 &&
+            containment.pillRight <= containment.drawerRight + 0.5,
+          JSON.stringify(containment)
+        );
+      }
+    }
+    await cartPage.evaluate(async () => {
+      document.documentElement.removeAttribute("data-theme");
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        await window.YL_TRANSLATOR.setLanguage("en");
+      }
+    });
+    await cartPage.waitForFunction(
+      () => {
+        const pill = document.querySelector(".yl-cart-line--sub .yl-cart-sub-save-pill");
+        return Boolean(pill && pill.textContent.trim().includes("Save"));
+      },
+      { timeout: 5000 }
+    );
+
     // Conflict guards: pickup conflict & gift-card conflict
     await cartPage.setViewport({ width: 1280, height: 800 });
     await cartPage.click('button[role="switch"][data-cart-action="toggle-subscribe"]');

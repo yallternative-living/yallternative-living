@@ -248,12 +248,38 @@
       : { items: [], skipped: 0, skippedKits: 0, skippedDetails: [] };
   }
 
+  var pendingReorderHydrations = [];
+
+  function hydratePendingOrderItems(rm) {
+    if (!rm || !pendingReorderHydrations.length) return;
+    var queue = pendingReorderHydrations.splice(0, pendingReorderHydrations.length);
+    for (var i = 0; i < queue.length; i++) {
+      var entry = queue[i];
+      if (!entry) continue;
+      if (entry.noticeHost) {
+        var prev =
+          entry.noticeHost.querySelector && entry.noticeHost.querySelector(".orders-module-error");
+        if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+      }
+      if (entry.itemsNode && entry.itemsNode.parentNode) {
+        var nextItems = fm()?.renderOrderItems?.(entry.order, entry.itemHelpers(rm));
+        if (nextItems) {
+          entry.itemsNode.parentNode.replaceChild(nextItems, entry.itemsNode);
+          entry.itemsNode = nextItems;
+        }
+      }
+    }
+  }
+
   function reorder(order, statusEl) {
     var rm = getMod("orders-reorder", "YL_ORDERS_REORDER");
     if (rm) return rm.reorder(order, statusEl);
     var load = () =>
       loadOrderModule("orders-reorder", "YL_ORDERS_REORDER", true).then(
-        (loaded) => loaded.reorder(order, statusEl),
+        (loaded) => {
+          hydratePendingOrderItems(loaded);
+          loaded.reorder(order, statusEl);
+        },
         () => {
           if (statusEl) {
             statusEl.textContent = "";
@@ -565,15 +591,22 @@
     if (itemsNode) {
       card.appendChild(itemsNode);
       if (!reorderMod && isArr(order.items) && order.items.length && isFn(utils.loadModule)) {
-        loadOrderModule("orders-reorder", "YL_ORDERS_REORDER", true).then(
-          (rm) => {
-            var nextItems = fm()?.renderOrderItems?.(order, itemHelpers(rm));
-            if (nextItems && itemsNode.parentNode) {
-              itemsNode.parentNode.replaceChild(nextItems, itemsNode);
+        var itemsNotice = el("div", "orders-items-notice");
+        card.appendChild(itemsNotice);
+        var hydrationEntry = { order, itemsNode, noticeHost: itemsNotice, itemHelpers };
+        pendingReorderHydrations.push(hydrationEntry);
+        var loadItemsReorder = () =>
+          loadOrderModule("orders-reorder", "YL_ORDERS_REORDER", true).then(
+            (rm) => {
+              hydratePendingOrderItems(rm);
+            },
+            () => {
+              if (hydrationEntry.itemsNode && hydrationEntry.itemsNode.parentNode) {
+                showModuleLoadNotice(itemsNotice, loadItemsReorder);
+              }
             }
-          },
-          () => {}
-        );
+          );
+        loadItemsReorder();
       }
     }
 
@@ -778,6 +811,7 @@
   var lastRenderedOrdersData = null;
 
   function renderOrders(container, data) {
+    pendingReorderHydrations.length = 0;
     lastRenderedOrdersContainer = container;
     lastRenderedOrdersData = data;
     container.textContent = "";

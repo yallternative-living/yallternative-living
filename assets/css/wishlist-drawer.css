@@ -469,8 +469,14 @@
 }
 
 @media (max-width: 767px), (pointer: coarse) {
-  .wish-share-input {
+  .wish-share-input,
+  .wish-variant-select {
     font-size: max(16px, 1rem);
+  }
+  .wish-item-body .wish-item-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 

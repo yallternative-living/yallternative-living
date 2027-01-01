@@ -821,16 +821,21 @@ async function run() {
         );
 
         const beforeSwap = await page.evaluate(() => {
+          const drawer = document.getElementById("wishDrawer");
           const item = document.querySelector("#wishBody .wish-item");
           const link = item && item.querySelector("a.wish-item-link");
+          const links = [...document.querySelectorAll("#wishBody a.wish-item-link")];
           const sel = item && item.querySelector(".wish-variant-select");
           const note = item && item.querySelector(".wish-oos-note");
           const addBtn = item && item.querySelector(".wish-item-actions button");
           const rect = sel ? sel.getBoundingClientRect() : null;
           return {
             href: link ? link.getAttribute("href") : null,
+            linkHeights: links.map((a) => Math.round(a.getBoundingClientRect().height * 10) / 10),
             selDisabled: sel ? sel.disabled : true,
             selHeight: rect ? Math.round(rect.height) : 0,
+            selFontSize: sel ? parseFloat(getComputedStyle(sel).fontSize) : 0,
+            drawerOverflowX: drawer ? Math.max(0, drawer.scrollWidth - drawer.clientWidth) : 999,
             selVal: sel ? sel.value : null,
             selOpts: sel
               ? [...sel.options].map((o) => ({ v: o.value, d: o.disabled, t: o.text }))
@@ -848,6 +853,18 @@ async function run() {
             beforeSwap.hasOosNote &&
             beforeSwap.addDisabled,
           JSON.stringify(beforeSwap)
+        );
+        check(
+          `${tag}: mobile select font-size >= 16px, title links >= 44px tall, zero drawer horizontal overflow`,
+          beforeSwap.selFontSize >= 16 &&
+            beforeSwap.linkHeights.length >= 2 &&
+            beforeSwap.linkHeights.every((h) => h >= 44) &&
+            beforeSwap.drawerOverflowX <= 1,
+          JSON.stringify({
+            selFontSize: beforeSwap.selFontSize,
+            linkHeights: beforeSwap.linkHeights,
+            drawerOverflowX: beforeSwap.drawerOverflowX
+          })
         );
 
         // Swap to in-stock opt1 inside #wishDrawer without closing drawer
