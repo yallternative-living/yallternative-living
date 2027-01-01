@@ -8,12 +8,13 @@
  *      uses normal reading line-height (<= 24px) with no trailing middot,
  *      `.footer-legal` stacks below `.footer-copyright`, middot separators are
  *      hidden, all 4 `.footer-bottom a` links stay on 1 line with >= 44px
- *      touch-target height and non-overlapping boxes, and zero horizontal
- *      overflow occurs.
+ *      touch-target height, non-overlapping boxes, >= 8px vertical edge gap
+ *      between wrapped rows, and zero horizontal overflow occurs.
  *   2. Mobile 360x640 ES (`events.html`): Spanish copyright text translates
  *      cleanly without trailing middots or 44px vertical gaps, all 4 Spanish
  *      legal links stay on 1 line with >= 44px height, >= 24px center spacing,
- *      non-overlapping boxes, and zero horizontal overflow.
+ *      non-overlapping boxes, >= 8px vertical edge gap between wrapped rows,
+ *      and zero horizontal overflow.
  *   3. Desktop 1280x800 EN (`events.html`): `.footer-copyright` and
  *      `.footer-legal` remain inline in `.footer-bottom-meta` with visible CSS
  *      middot separators and >= 24px link heights.
@@ -110,6 +111,28 @@ async function inspectFooter(page) {
       }
     }
 
+    const rows = [];
+    const sortedLinks = [...linkMetrics].sort((a, b) => a.top - b.top);
+    for (const link of sortedLinks) {
+      const existingRow = rows.find((r) => Math.abs(r.top - link.top) <= 4);
+      if (existingRow) {
+        existingRow.top = Math.min(existingRow.top, link.top);
+        existingRow.bottom = Math.max(existingRow.bottom, link.bottom);
+        existingRow.links.push(link.text);
+      } else {
+        rows.push({ top: link.top, bottom: link.bottom, links: [link.text] });
+      }
+    }
+    let minRowGap = null;
+    if (rows.length >= 2) {
+      let minGap = Infinity;
+      for (let i = 0; i < rows.length - 1; i++) {
+        const gap = rows[i + 1].top - rows[i].bottom;
+        if (gap < minGap) minGap = gap;
+      }
+      minRowGap = Number(minGap.toFixed(1));
+    }
+
     return {
       missing: false,
       copyrightText,
@@ -123,7 +146,9 @@ async function inspectFooter(page) {
       linkCount: linkMetrics.length,
       links: linkMetrics,
       overlaps,
-      minCenterDist: Number.isFinite(minCenterDist) ? Number(minCenterDist.toFixed(1)) : 0
+      minCenterDist: Number.isFinite(minCenterDist) ? Number(minCenterDist.toFixed(1)) : 0,
+      rowCount: rows.length,
+      minRowGap
     };
   });
 }
@@ -180,15 +205,20 @@ async function run() {
             })
           );
           check(
-            `${pagePath} @390x844 EN: all 4 legal links stay on 1 line with >= 44px height, no overlap, and >= 24px spacing`,
+            `${pagePath} @390x844 EN: all 4 legal links stay on 1 line with >= 44px height, no overlap, >= 24px spacing, and >= 8px vertical row gap`,
             m.linkCount === 4 &&
               m.links.every((l) => l.lineBoxes === 1 && l.height >= 43.5) &&
               m.overlaps.length === 0 &&
-              m.minCenterDist >= 23.9,
+              m.minCenterDist >= 23.9 &&
+              m.rowCount >= 2 &&
+              m.minRowGap !== null &&
+              m.minRowGap >= 7.5,
             JSON.stringify({
               links: m.links,
               overlaps: m.overlaps,
-              minCenterDist: m.minCenterDist
+              minCenterDist: m.minCenterDist,
+              rowCount: m.rowCount,
+              minRowGap: m.minRowGap
             })
           );
         }
@@ -251,15 +281,20 @@ async function run() {
           })
         );
         check(
-          "events.html @360x640 ES: all 4 Spanish legal links stay on 1 line with >= 44px height, no overlap, and >= 24px spacing",
+          "events.html @360x640 ES: all 4 Spanish legal links stay on 1 line with >= 44px height, no overlap, >= 24px spacing, and >= 8px vertical row gap",
           m.linkCount === 4 &&
             m.links.every((l) => l.lineBoxes === 1 && l.height >= 43.5) &&
             m.overlaps.length === 0 &&
-            m.minCenterDist >= 23.9,
+            m.minCenterDist >= 23.9 &&
+            m.rowCount >= 2 &&
+            m.minRowGap !== null &&
+            m.minRowGap >= 7.5,
           JSON.stringify({
             links: m.links,
             overlaps: m.overlaps,
-            minCenterDist: m.minCenterDist
+            minCenterDist: m.minCenterDist,
+            rowCount: m.rowCount,
+            minRowGap: m.minRowGap
           })
         );
       }

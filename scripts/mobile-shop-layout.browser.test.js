@@ -970,6 +970,86 @@ async function run() {
       await narrowContext.close();
     }
 
+    // 5c. Short landscape mobile (667x375): .shop-controls unsticks and sticky chrome stays <= 20% of viewport height
+    for (const theme of ["dark", "light"]) {
+      const lsContext = await browser.newContext({
+        viewport: { width: 667, height: 375 },
+        isMobile: true,
+        hasTouch: true
+      });
+      const lsPage = await lsContext.newPage();
+      try {
+        await lsPage.addInitScript((t) => {
+          localStorage.setItem("yl-theme", t);
+        }, theme);
+        await lsPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+        await lsPage.waitForFunction(
+          () => document.querySelectorAll("#shopGrid > .card[data-id]").length >= 4,
+          null,
+          { timeout: 15000 }
+        );
+        const lsOverflow = await measureHorizontalOverflow(lsPage);
+        check(
+          `shop.html @667x375 (${theme}): zero horizontal overflow`,
+          !lsOverflow.hasOverflow,
+          JSON.stringify(lsOverflow)
+        );
+        const lsSticky = await lsPage.evaluate(async () => {
+          const grid = document.getElementById("shopGrid");
+          if (grid) {
+            const gr = grid.getBoundingClientRect();
+            window.scrollTo({
+              top: Math.max(0, window.scrollY + gr.top - 72),
+              behavior: "instant"
+            });
+          }
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const controls = document.querySelector(".shop-controls");
+          const controlsCs = controls ? getComputedStyle(controls) : null;
+          const vh = window.innerHeight;
+          let stickyHeight = 0;
+          const pinned = [];
+          for (const sel of [
+            "header.site-header",
+            "#yl-countdown-ticker",
+            ".shop-controls",
+            ".custom-box-foot"
+          ]) {
+            const el = document.querySelector(sel);
+            if (!el) continue;
+            const cs = getComputedStyle(el);
+            if (cs.position !== "sticky" && cs.position !== "fixed") continue;
+            if (cs.display === "none" || cs.visibility === "hidden") continue;
+            const r = el.getBoundingClientRect();
+            if (r.height > 0 && r.bottom > 0 && r.top < vh) {
+              stickyHeight += r.height;
+              pinned.push({ sel, pos: cs.position, height: Number(r.height.toFixed(1)) });
+            }
+          }
+          return {
+            controlsPos: controlsCs ? controlsCs.position : null,
+            controlsShadow: controlsCs ? controlsCs.boxShadow : null,
+            stickyHeight: Number(stickyHeight.toFixed(1)),
+            stickyRatio: Number((stickyHeight / vh).toFixed(4)),
+            vh,
+            pinned
+          };
+        });
+        check(
+          `shop.html @667x375 (${theme}): .shop-controls computes position: static with no sticky box-shadow`,
+          lsSticky.controlsPos === "static" && lsSticky.controlsShadow === "none",
+          JSON.stringify(lsSticky)
+        );
+        check(
+          `shop.html @667x375 (${theme}): total sticky chrome stays <= 20% of viewport height (${Math.round(lsSticky.stickyRatio * 100)}%)`,
+          lsSticky.stickyRatio <= 0.2,
+          JSON.stringify(lsSticky)
+        );
+      } finally {
+        await lsContext.close();
+      }
+    }
+
     // 6. Desktop (1280x800, non-mobile/non-touch) preserves desktop input styling
     const dContext = await browser.newContext({
       viewport: { width: 1280, height: 800 },

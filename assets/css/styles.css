@@ -1813,6 +1813,34 @@ section {
   }
 }
 
+/* Tablet two-column showcase grids (homepage testimonials and 404 popular
+   picks): span a lone trailing third card across both columns so portrait
+   tablet never leaves an empty half-row beside it. Scoped to 601px–980px so
+   mobile 1fr stacking stays vertical and .reviews-list stays untouched. */
+@container (min-width: 601px) and (max-width: 980px) {
+  .grid-3:not(.reviews-list) > .quote-card:last-child:nth-child(2n + 1) {
+    grid-column: 1 / -1;
+  }
+
+  #notFoundPopularGrid > .card[data-id]:last-child:nth-child(2n + 1) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+
+    & .card-media {
+      flex: 0 0 calc((100% - 28px) / 2);
+      aspect-ratio: auto;
+      min-height: 200px;
+    }
+    & .card-body {
+      justify-content: center;
+      min-width: 0;
+    }
+    & .card-foot {
+      margin-top: 0;
+    }
+  }
+}
+
 .card {
   background: var(--ink-2);
   border: 1px solid var(--hide);
@@ -2946,7 +2974,7 @@ section {
   }
   .footer-legal {
     column-gap: 16px;
-    row-gap: 0;
+    row-gap: var(--touch-target-gap);
   }
   .footer-legal a {
     margin-left: 0;
@@ -4869,6 +4897,10 @@ dialog.gift-modal::backdrop {
     padding-block: 0;
     margin-block: -4px;
     box-sizing: border-box;
+  }
+
+  .announcement-bar a:focus-visible {
+    outline-offset: -3px;
   }
 
   .announcement-bar a.ticker-link {
