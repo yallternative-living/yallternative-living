@@ -2154,28 +2154,46 @@
     },
     {
       "key": "orders.changeBadgeAddress",
-      "text": "Address update pending",
+      "text": "Address update",
       "source": "assets/js/orders.js",
       "verify": [
-        "Address update pending"
+        "Address update"
       ],
       "note": "orders self-service localization"
     },
     {
       "key": "orders.changeBadgeCancel",
-      "text": "Pending cancellation",
+      "text": "Cancel order",
       "source": "assets/js/orders.js",
       "verify": [
-        "Pending cancellation"
+        "Cancel order"
       ],
       "note": "orders self-service localization"
     },
     {
       "key": "orders.changeBadgeGeneric",
-      "text": "Change request pending",
+      "text": "Change request",
       "source": "assets/js/orders.js",
       "verify": [
-        "Change request pending"
+        "Change request"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeBadgeTransfer",
+      "text": "Seat transfer",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Seat transfer"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeStatusPending",
+      "text": "Pending",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Pending"
       ],
       "note": "orders self-service localization"
     },
