@@ -378,10 +378,17 @@
       function renderJournalList(forceRender) {
         activePostId = null;
         if (!enableJournal || journalPosts.length === 0) {
+          var adoptEmpty =
+            !forceRender &&
+            !journalListRendered &&
+            getActiveLang() === "en" &&
+            !!journalApp.querySelector(".section-head");
           journalListRendered = true;
-          journalApp.innerHTML = renderJournalListHtml([], false);
+          if (!adoptEmpty) {
+            journalApp.innerHTML = renderJournalListHtml([], false);
+          }
           translateJournalApp();
-          wireReveal(journalApp);
+          wireReveal(journalApp, !forceRender);
           return;
         }
 
