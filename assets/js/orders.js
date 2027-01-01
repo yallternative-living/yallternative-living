@@ -527,6 +527,62 @@
     return wCard;
   }
 
+  function renderPickupCard(container, order) {
+    if (!container || !order || low(order.delivery) !== "pickup") return null;
+    var doc = container.ownerDocument || document;
+    var market = isStr(order.pickupMarket) ? order.pickupMarket.trim() : "";
+    var activeReq = findActiveChangeRequest(order);
+    var activeType = activeReq ? low(activeReq.requestType) : "";
+    var rawStatus = low(order.fulfillment?.status || order.status || "processing");
+    var reminderScheduled =
+      (rawStatus === "processing" || rawStatus === "paid") &&
+      activeType !== "cancel_order" &&
+      activeType !== "convert_to_shipping";
+    if (!market && !reminderScheduled) return null;
+
+    var pCard = el("div", "yl-pickup-card");
+    if (market) {
+      var mRow = el("p", "yl-pickup-market");
+      mRow.appendChild(
+        el("span", "yl-pickup-label", tr("orders.scheduledMarketLabel", "Scheduled Market: "))
+      );
+      mRow.appendChild(el("strong", "yl-pickup-value", market));
+      pCard.appendChild(mRow);
+    }
+    if (reminderScheduled) {
+      var rem = el("p", "yl-pickup-reminder");
+      var svgNs = "http://www.w3.org/2000/svg";
+      if (isFn(doc.createElementNS)) {
+        var svg = doc.createElementNS(svgNs, "svg");
+        svg.setAttribute("class", "yl-pickup-reminder-icon");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("width", "15");
+        svg.setAttribute("height", "15");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "1.8");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        svg.setAttribute("aria-hidden", "true");
+        var c = doc.createElementNS(svgNs, "circle");
+        c.setAttribute("cx", "12");
+        c.setAttribute("cy", "12");
+        c.setAttribute("r", "9");
+        var p = doc.createElementNS(svgNs, "polyline");
+        p.setAttribute("points", "12 7 12 12 15.5 14");
+        svg.appendChild(c);
+        svg.appendChild(p);
+        rem.appendChild(svg);
+      }
+      rem.appendChild(
+        el("span", "", tr("orders.pickupReminderScheduled", "24h reminder email scheduled"))
+      );
+      pCard.appendChild(rem);
+    }
+    container.appendChild(pCard);
+    return pCard;
+  }
+
   /**
    * Renders an order summary card into an article DOM element.
    *
@@ -569,6 +625,7 @@
       renderedCarrierCard = Boolean(safeLinkUrl(order.trackingUrl));
     }
     renderWorkshopCard(card, order, safeLinkUrl);
+    renderPickupCard(card, order);
 
     var badgesWrap = el("div", "orders-claim-badges");
     badgesWrap.hidden = true;
@@ -941,7 +998,11 @@
       for (var act of order.allowedChangeActions) {
         if (act === "cancel_order" && sentGc) continue;
         if (
-          (act === "cancel_order" || act === "edit_address" || act === "transfer_seat") &&
+          (act === "cancel_order" ||
+            act === "edit_address" ||
+            act === "transfer_seat" ||
+            act === "reschedule_pickup" ||
+            act === "convert_to_shipping") &&
           !filtered.includes(act)
         ) {
           filtered.push(act);
@@ -954,7 +1015,12 @@
     if (delivery === "workshop") {
       return sentGc ? ["transfer_seat"] : ["transfer_seat", "cancel_order"];
     }
-    if (delivery === "pickup" || delivery === "digital") {
+    if (delivery === "pickup") {
+      return sentGc
+        ? ["reschedule_pickup", "convert_to_shipping"]
+        : ["reschedule_pickup", "convert_to_shipping", "cancel_order"];
+    }
+    if (delivery === "digital") {
       return sentGc ? [] : ["cancel_order"];
     }
     return sentGc ? ["edit_address"] : ["cancel_order", "edit_address"];
@@ -970,24 +1036,29 @@
     var ref = orderRef != null ? String(orderRef).trim() : shortOrderRef(order?.sessionId);
     var delivery = low(order?.delivery);
     var hasTransfer = actions.includes("transfer_seat");
+    var hasReschedule = actions.includes("reschedule_pickup");
+    var hasConvert = actions.includes("convert_to_shipping");
     var hasCancel = actions.includes("cancel_order");
     var hasAddr = actions.includes("edit_address");
     var isWorkshop = delivery === "workshop" || hasTransfer;
+    var isPickup = hasReschedule || hasConvert || (!eligible && delivery === "pickup");
     var transferOnly = eligible && hasTransfer && !hasCancel && !hasAddr;
     var editAddressOnly = eligible && hasAddr && !hasCancel && !hasTransfer;
-    var cancelOnly = eligible
-      ? actions.length === 1 && hasCancel
-      : delivery === "pickup" || delivery === "digital";
+    var cancelOnly = eligible ? actions.length === 1 && hasCancel : delivery === "digital";
 
     var btnLabel = isWorkshop
       ? transferOnly
         ? tr("orders.changeOptTransfer", "Transfer seat to another person")
         : tr("orders.changeBtnWorkshop", "Manage seat or cancel")
-      : editAddressOnly
-        ? tr("orders.changeOptAddress", "Update shipping address")
-        : cancelOnly
-          ? tr("orders.changeCancelBtn", "Cancel order")
-          : tr("orders.changeBtn", "Cancel or edit address");
+      : isPickup
+        ? hasCancel
+          ? tr("orders.changeBtnPickup", "Manage pickup or cancel")
+          : tr("orders.changeBtnPickupNoCancel", "Manage pickup")
+        : editAddressOnly
+          ? tr("orders.changeOptAddress", "Update shipping address")
+          : cancelOnly
+            ? tr("orders.changeCancelBtn", "Cancel order")
+            : tr("orders.changeBtn", "Cancel or edit address");
     var ariaLabel = isWorkshop
       ? transferOnly
         ? btnLabel + (ref ? " (" + ref + ")" : "")
@@ -998,28 +1069,39 @@
               "Manage seat or cancel for order " + ref
             )
           : btnLabel
-      : editAddressOnly
-        ? btnLabel + (ref ? " (" + ref + ")" : "")
-        : cancelOnly
-          ? ref
-            ? tr("orders.changeCancelBtnAria", { ref: ref }, "Cancel order " + ref)
-            : btnLabel
-          : ref
-            ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
-            : btnLabel;
+      : isPickup
+        ? ref
+          ? tr("orders.changeBtnPickupAria", { ref: ref }, btnLabel + " for order " + ref)
+          : btnLabel
+        : editAddressOnly
+          ? btnLabel + (ref ? " (" + ref + ")" : "")
+          : cancelOnly
+            ? ref
+              ? tr("orders.changeCancelBtnAria", { ref: ref }, "Cancel order " + ref)
+              : btnLabel
+            : ref
+              ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
+              : btnLabel;
     var dialogTitle = isWorkshop
       ? tr("orders.changeDialogTitleWorkshop", "Manage workshop seat")
-      : editAddressOnly
-        ? tr("orders.changeOptAddress", "Update shipping address")
-        : cancelOnly
-          ? tr("orders.changeCancelDialogTitle", "Cancel order")
-          : tr("orders.changeDialogTitle", "Cancel order or update shipping address");
+      : isPickup
+        ? hasCancel
+          ? tr("orders.changeDialogTitlePickup", "Manage pickup or cancel")
+          : tr("orders.changeDialogTitlePickupNoCancel", "Manage pickup")
+        : editAddressOnly
+          ? tr("orders.changeOptAddress", "Update shipping address")
+          : cancelOnly
+            ? tr("orders.changeCancelDialogTitle", "Cancel order")
+            : tr("orders.changeDialogTitle", "Cancel order or update shipping address");
 
     return {
       actions: actions,
       eligible: eligible,
       isWorkshop: isWorkshop,
+      isPickup: isPickup,
       hasTransfer: hasTransfer,
+      hasReschedule: hasReschedule,
+      hasConvert: hasConvert,
       transferOnly: transferOnly,
       cancelOnly: cancelOnly,
       editAddressOnly: editAddressOnly,
@@ -1057,6 +1139,12 @@
     }
     if (requestType === "transfer_seat") {
       return tr("orders.changeBadgeTransfer", "Seat transfer");
+    }
+    if (requestType === "reschedule_pickup") {
+      return tr("orders.changeBadgeReschedule", "Move pickup");
+    }
+    if (requestType === "convert_to_shipping") {
+      return tr("orders.changeBadgeShipping", "Switch to shipping");
     }
     return tr("orders.changeBadgeGeneric", "Change request");
   }
@@ -1236,11 +1324,12 @@
       },
       subtitle: (o) => {
         var r = shortOrderRef(o?.sessionId);
+        var head = r ? tr("orders.orderNumber", { ref: r }, "Order #" + r) : "Order";
+        if (low(o?.delivery) === "pickup" && isStr(o?.pickupMarket) && o.pickupMarket.trim()) {
+          return head + " · " + o.pickupMarket.trim();
+        }
         var w = placedOn(o?.placedAt);
-        return (
-          (r ? tr("orders.orderNumber", { ref: r }, "Order #" + r) : "Order") +
-          (w ? " · " + tr("orders.placedOn", { date: w }, "Placed " + w) : "")
-        );
+        return head + (w ? " · " + tr("orders.placedOn", { date: w }, "Placed " + w) : "");
       },
       shell: (p, t, cl, sl, oc, ox) => {
         var d = el("dialog", "orders-claim-dialog");

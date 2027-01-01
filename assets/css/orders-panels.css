@@ -318,6 +318,10 @@
   line-height: 1.5;
 }
 
+.orders-claim-policy-pickup {
+  border-left: 3px solid var(--whiskey);
+}
+
 .orders-claim-policy p {
   margin: 0 0 8px;
 }

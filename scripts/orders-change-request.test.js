@@ -55,9 +55,14 @@ function createHarness(opts = {}) {
       ? order.allowedChangeActions
       : delivery === "workshop"
         ? ["transfer_seat", "cancel_order"]
-        : ["cancel_order", "edit_address"];
+        : delivery === "pickup"
+          ? ["reschedule_pickup", "convert_to_shipping", "cancel_order"]
+          : ["cancel_order", "edit_address"];
     const hasTransfer = actions.indexOf("transfer_seat") !== -1;
+    const hasReschedule = actions.indexOf("reschedule_pickup") !== -1;
+    const hasConvert = actions.indexOf("convert_to_shipping") !== -1;
     const isWorkshop = delivery === "workshop" || hasTransfer;
+    const isPickup = delivery === "pickup" || hasReschedule || hasConvert;
     const transferOnly =
       hasTransfer &&
       actions.indexOf("cancel_order") === -1 &&
@@ -71,11 +76,18 @@ function createHarness(opts = {}) {
       actions,
       eligible: actions.length > 0,
       isWorkshop,
+      isPickup,
       hasTransfer,
+      hasReschedule,
+      hasConvert,
       transferOnly,
       editAddressOnly,
       cancelOnly,
-      dialogTitle: isWorkshop ? "Manage workshop seat" : "Cancel order or update shipping address"
+      dialogTitle: isWorkshop
+        ? "Manage workshop seat"
+        : isPickup
+          ? "Manage pickup or cancel"
+          : "Cancel order or update shipping address"
     };
   }
 
@@ -637,6 +649,122 @@ async function main() {
 
       // Settling this drawer must not clear the other drawer's in-flight state
       assert.strictEqual(otherFlight.pending(orderA.order.sessionId), true);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("pickup drawer populates upcoming markets excluding current market and submits reschedule_pickup and convert_to_shipping", async () => {
+    const h = createHarness();
+    try {
+      const currentMarket = "Landrum Farmers Market — Saturday, May 9, 2099 (Landrum, SC)";
+      const nextMarket = "Tryon Market — Saturday, May 16, 2099 (Tryon, NC)";
+      h.win.YL_EVENTS = {
+        upcoming: [
+          {
+            id: "landrum-2099-05-09",
+            name: "Landrum Farmers Market",
+            date: "2099-05-09",
+            dateLabel: "Saturday, May 9, 2099",
+            location: "Landrum, SC",
+            kind: "market",
+            status: "upcoming"
+          },
+          {
+            id: "tryon-2099-05-16",
+            name: "Tryon Market",
+            date: "2099-05-16",
+            dateLabel: "Saturday, May 16, 2099",
+            location: "Tryon, NC",
+            kind: "market",
+            status: "upcoming"
+          },
+          {
+            id: "ws-2099-05-20",
+            name: "Tallow Workshop",
+            date: "2099-05-20",
+            dateLabel: "Wednesday, May 20, 2099",
+            location: "Landrum, SC",
+            kind: "workshop",
+            status: "upcoming"
+          }
+        ]
+      };
+      const pickupOrder = h.makeOrderDom("cs_pickup_drawer_1", {
+        delivery: "pickup",
+        pickupMarket: currentMarket,
+        allowedChangeActions: ["reschedule_pickup", "convert_to_shipping", "cancel_order"]
+      });
+      h.mod.openChangeRequestDrawer(
+        pickupOrder.order,
+        pickupOrder.badgesWrap,
+        pickupOrder.triggerBtn,
+        pickupOrder.card
+      );
+
+      assert.strictEqual(
+        h.doc.getElementById("ordersChangeTitle").textContent,
+        "Manage pickup or cancel"
+      );
+      const typeSelect = h.doc.getElementById("ordersChangeType");
+      assert.strictEqual(typeSelect.value, "reschedule_pickup");
+      assert.strictEqual(h.doc.getElementById("ordersChangePickupFields").hidden, false);
+      assert.strictEqual(h.doc.getElementById("ordersChangeAddressFields").hidden, true);
+      assert.strictEqual(h.doc.getElementById("ordersChangeWorkshopReminderNote").hidden, false);
+
+      const pickupSelect = h.doc.getElementById("ordersChangePickupMarket");
+      const opts = Array.from(pickupSelect.querySelectorAll("option")).map((o) => o.value);
+      assert.deepStrictEqual(
+        opts,
+        [nextMarket],
+        "market picker excludes current market and workshop events"
+      );
+
+      // Submit reschedule_pickup
+      h.dispatchSubmit();
+      await flushMicrotasks();
+      assert.strictEqual(h.requests.length, 1);
+      const body1 = h.requests[0].body;
+      assert.strictEqual(body1.request_type, "reschedule_pickup");
+      assert.strictEqual(body1.target_pickup_market, nextMarket);
+
+      // Open second pickup order and switch to convert_to_shipping
+      h.mod.closeChangeRequestDrawer();
+      const pickupOrder2 = h.makeOrderDom("cs_pickup_drawer_2", {
+        delivery: "pickup",
+        pickupMarket: currentMarket,
+        allowedChangeActions: ["reschedule_pickup", "convert_to_shipping", "cancel_order"]
+      });
+      h.mod.openChangeRequestDrawer(
+        pickupOrder2.order,
+        pickupOrder2.badgesWrap,
+        pickupOrder2.triggerBtn,
+        pickupOrder2.card
+      );
+      typeSelect.value = "convert_to_shipping";
+      typeSelect.dispatchEvent(new h.win.Event("change"));
+      assert.strictEqual(h.doc.getElementById("ordersChangePickupFields").hidden, true);
+      assert.strictEqual(h.doc.getElementById("ordersChangeAddressFields").hidden, false);
+      assert.strictEqual(h.doc.getElementById("ordersChangeWorkshopReminderNote").hidden, true);
+
+      // Incomplete address fails client-side validation
+      h.dispatchSubmit();
+      assert.strictEqual(h.requests.length, 1, "incomplete address blocked before POST");
+      assert.strictEqual(h.doc.getElementById("ordersChangeError").hidden, false);
+
+      // Fill valid US address and submit
+      h.doc.getElementById("ordersChangeAddrName").value = "Sam Trail";
+      h.doc.getElementById("ordersChangeAddrLine1").value = "456 Pine Rd";
+      h.doc.getElementById("ordersChangeAddrCity").value = "Landrum";
+      h.doc.getElementById("ordersChangeAddrState").value = "SC";
+      h.doc.getElementById("ordersChangeAddrZip").value = "29356";
+      h.dispatchSubmit();
+      await flushMicrotasks();
+      assert.strictEqual(h.requests.length, 2);
+      const body2 = h.requests[1].body;
+      assert.strictEqual(body2.request_type, "convert_to_shipping");
+      assert.strictEqual(body2.shipping_address.line1, "456 Pine Rd");
+      assert.strictEqual(body2.shipping_address.postal_code, "29356");
     } finally {
       h.cleanup();
     }

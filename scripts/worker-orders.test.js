@@ -816,7 +816,19 @@ async function testCheckoutAndWebhook() {
         env,
         noCtx
       );
-      eq(out.skipped, "already-sent", "a later pass sends no second notice");
+      eq(out.kind, "delivered-notice", "advancing shipped -> delivered sends DELIVERED_NOTICE");
+      const repeat = await ship.emailShipNotice(
+        {
+          id: "pi_cs_test_persist",
+          metadata: {
+            fulfillment_status: "delivered",
+            tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9401"
+          }
+        },
+        env,
+        noCtx
+      );
+      eq(repeat.skipped, "already-sent", "a repeat delivered pass sends no second notice");
     },
     { session: { id: "cs_test_persist", customer_details: { email: "hooked@example.com" } } }
   );
@@ -1199,6 +1211,7 @@ async function testList() {
       "isGiftOrder",
       "items",
       "orderNote",
+      "pickupMarket",
       "placedAt",
       "sessionId",
       "shippedAt",
@@ -1967,8 +1980,8 @@ async function testOrderStatusClaimTokenAndEnrichment() {
         const pickupData = await pickupRes.json();
         eq(
           pickupData.allowedChangeActions,
-          ["cancel_order"],
-          "order-status pickup order returns allowedChangeActions: ['cancel_order']"
+          ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+          "order-status pickup order returns pickup change actions"
         );
         eq(pickupData.changeRequestEligible, true, "order-status pickup order is eligible");
 
@@ -2397,6 +2410,70 @@ async function testExpressPaymentIntentPostPurchase() {
       shippedAt
     );
     eq(nonExpressSkip.skipped, "no-session", "non-express bare PI still skips with no-session");
+
+    // 5e. $0 gift-card order via emailSessionFulfillmentNotice (keyed by session_id)
+    const zeroSessionId = "cs_test_zero_gc_notice";
+    await recordOrderRow(db, {
+      sessionId: zeroSessionId,
+      email: "giftbuyer@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "ship",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          kind: "product"
+        }
+      ]
+    });
+    await recordOrder(
+      db,
+      {
+        orderId: zeroSessionId,
+        email: "giftbuyer@example.com",
+        productIds: "sleep-salve",
+        categories: "salves"
+      },
+      placedAt
+    );
+    const zeroShip = await ship.emailSessionFulfillmentNotice(
+      {
+        sessionId: zeroSessionId,
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/gc99"
+      },
+      env,
+      noCtx,
+      shippedAt
+    );
+    eq(
+      zeroShip.emailed,
+      "giftbuyer@example.com",
+      "$0 order resolves email from D1 and sends SHIP_NOTICE"
+    );
+    eq(zeroShip.kind, "ship-notice", "$0 order records SHIP_NOTICE");
+    assert(
+      await orderEmailSent(db, SHIP_NOTICE, zeroSessionId),
+      "$0 order idempotency is keyed on session_id"
+    );
+    const zeroShipRepeat = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroSessionId, status: "shipped" },
+      env,
+      noCtx,
+      shippedAt + 1000
+    );
+    eq(zeroShipRepeat.skipped, "already-sent", "$0 order skips duplicate SHIP_NOTICE");
+
+    const zeroDeliv = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroSessionId, status: "delivered" },
+      env,
+      noCtx,
+      shippedAt + 2000
+    );
+    eq(zeroDeliv.kind, "delivered-notice", "$0 order sends DELIVERED_NOTICE after SHIP_NOTICE");
   } finally {
     global.fetch = origFetch2;
   }
@@ -4860,6 +4937,180 @@ async function testOrdersSessionHelper() {
   );
 }
 
+async function testPickupRemindersCron() {
+  console.log("\n15. pickup_market persistence & 24h transactional pickup reminders");
+  const { runPickupReminders } = await import("../workers/routes/pickup-reminders.js");
+  const { recordOrderRow, listOrders } = await import("../workers/state/orders.js");
+  const { hashEmail, suppressEmail, setEmailPreferences } =
+    await import("../workers/state/retention.js");
+  const { recordChangeRequest } = await import("../workers/state/change-requests.js");
+  const { PICKUP_REMINDER, pickupReminderSendId, orderEmailSent } =
+    await import("../workers/state/order-emails.js");
+  const { applyMigrations } = await import("../workers/migrations-runner.js");
+
+  const env = await makeEnv();
+  await applyMigrations(env.STATE_DB);
+
+  const tomorrowMarket = {
+    id: "landrum-farmers-2027-06-12",
+    name: "Landrum Farmers Market",
+    date: "2027-06-12",
+    dateLabel: "Saturday, June 12, 2027",
+    time: "8am–12pm",
+    venue: "Depot Pavilion",
+    address: "221 W Rutherford St",
+    location: "Landrum, SC",
+    zip: "29356",
+    kind: "market",
+    status: "upcoming"
+  };
+  const marketLabel = "Landrum Farmers Market — Saturday, June 12, 2027 (Landrum, SC)";
+
+  const buyerEmail = "pickup-buyer@example.com";
+  const bouncedEmail = "bounced-pickup@example.com";
+  const cancelledEmail = "cancelled-pickup@example.com";
+  const shippedEmail = "shipped-buyer@example.com";
+
+  // Seed pickup orders
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_pickup_tomorrow_1",
+    email: buyerEmail,
+    placedAt: 1780000000,
+    amountTotalCents: 3200,
+    currency: "usd",
+    items: [{ name: "Cedar Soap", quantity: 2, unitCents: 1600 }],
+    delivery: "pickup",
+    pickupMarket: marketLabel
+  });
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_pickup_bounced_1",
+    email: bouncedEmail,
+    placedAt: 1780000000,
+    amountTotalCents: 1600,
+    currency: "usd",
+    items: [{ name: "Pine Salve", quantity: 1, unitCents: 1600 }],
+    delivery: "pickup",
+    pickupMarket: marketLabel
+  });
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_pickup_switched_1",
+    email: cancelledEmail,
+    placedAt: 1780000000,
+    amountTotalCents: 1600,
+    currency: "usd",
+    items: [{ name: "Pine Salve", quantity: 1, unitCents: 1600 }],
+    delivery: "pickup",
+    pickupMarket: marketLabel
+  });
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_ship_order_1",
+    email: shippedEmail,
+    placedAt: 1780000000,
+    amountTotalCents: 2400,
+    currency: "usd",
+    items: [{ name: "Cedar Soap", quantity: 1, unitCents: 2400 }],
+    delivery: "ship"
+  });
+
+  // Verify pickupMarket is persisted and returned by listOrders
+  const buyerHash = await hashEmail(buyerEmail);
+  const listed = await listOrders(env.STATE_DB, buyerHash);
+  eq(listed[0]?.pickupMarket, marketLabel, "listOrders returns persisted pickupMarket");
+
+  // Buyer opted out of marketing emails — transactional reminder MUST still send
+  await env.STATE_DB.prepare(
+    "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+  )
+    .bind("cs_pickup_tomorrow_1", buyerHash, buyerEmail, 1780000000000)
+    .run();
+  await setEmailPreferences(env.STATE_DB, buyerEmail, {
+    marketingOptedOut: true,
+    topics: { markets: false, restock: false, offers: false }
+  });
+
+  // Hard-bounced buyer — MUST be skipped
+  const bouncedHash = await hashEmail(bouncedEmail);
+  await env.STATE_DB.prepare(
+    "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+  )
+    .bind("cs_pickup_bounced_1", bouncedHash, bouncedEmail, 1780000000000)
+    .run();
+  await suppressEmail(env.STATE_DB, bouncedEmail, "bounce");
+
+  // Order with active convert_to_shipping hold — MUST be skipped
+  const cancelledHash = await hashEmail(cancelledEmail);
+  await env.STATE_DB.prepare(
+    "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+  )
+    .bind("cs_pickup_switched_1", cancelledHash, cancelledEmail, 1780000000000)
+    .run();
+  await recordChangeRequest(env.STATE_DB, {
+    id: "YL-CR-PICK-0001",
+    sessionId: "cs_pickup_switched_1",
+    emailHash: cancelledHash,
+    requestType: "convert_to_shipping"
+  });
+
+  const sentEmails = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const s = String(url);
+    if (s.includes("/assets/data/events.json")) {
+      return new Response(JSON.stringify({ upcoming: [tomorrowMarket] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    if (s.includes("/assets/data/content.json")) {
+      return new Response(JSON.stringify({ site: { automations: {} } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    if (s.startsWith("https://api.resend.com/emails")) {
+      sentEmails.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ id: "re_pickup_1" }), { status: 200 });
+    }
+    return prevFetch(url, opts);
+  };
+
+  try {
+    // Friday June 11, 2027 at 10:00am EDT (14:00 UTC) -> tomorrow is 2027-06-12
+    const nowMs = Date.parse("2027-06-11T14:00:00Z");
+    const first = await runPickupReminders(env, {}, nowMs);
+    eq(first.sent, 1, "runPickupReminders sends exactly 1 reminder to eligible pickup buyer");
+    eq(sentEmails.length, 1, "Resend called once");
+    const recipient = Array.isArray(sentEmails[0].to) ? sentEmails[0].to[0] : sentEmails[0].to;
+    eq(recipient, buyerEmail, "sent to marketing-opted-out pickup buyer");
+    assert(
+      sentEmails[0].subject.includes("Landrum Farmers Market"),
+      "reminder subject names tomorrow's market"
+    );
+    assert(
+      sentEmails[0].text.includes("Depot Pavilion") && sentEmails[0].text.includes("8am–12pm"),
+      "reminder body includes venue and market hours"
+    );
+    assert(
+      !sentEmails[0].text.includes("unsubscribe"),
+      "transactional pickup reminder omits marketing unsubscribe footer"
+    );
+
+    const sendId = pickupReminderSendId("cs_pickup_tomorrow_1", tomorrowMarket.id);
+    assert(
+      await orderEmailSent(env.STATE_DB, PICKUP_REMINDER, sendId),
+      "records pickup-reminder idempotency marker in order_emails"
+    );
+
+    // Second run same day is skipped by job_state; even if job_state cleared, order_emails prevents duplicates
+    await env.STATE_DB.prepare("DELETE FROM job_state WHERE job = 'pickup-reminders'").run();
+    const second = await runPickupReminders(env, {}, nowMs);
+    eq(second.sent, 0, "second run skips already-reminded order via order_emails");
+    eq(sentEmails.length, 1, "no duplicate reminder sent");
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -4879,6 +5130,7 @@ async function testOrdersSessionHelper() {
   await testOrdersEmailPreferences();
   await testOrdersRestockWaitlists();
   await testOrderReceiptTotals();
+  await testPickupRemindersCron();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

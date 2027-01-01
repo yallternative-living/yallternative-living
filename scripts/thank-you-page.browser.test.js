@@ -1799,6 +1799,171 @@ async function testCrossSellRail(browser, base) {
   }
 }
 
+async function testSubscriptionConfirmationCard(browser, base) {
+  console.log("\n13. Subscribe & Save confirmation card");
+  const subSummary = summary({
+    fulfillment: "ship",
+    amountSubtotalCents: 2800,
+    amountTotalCents: 2380,
+    isSubscription: true,
+    intervalKey: "every-30-days",
+    cadenceLabel: "Every 30 days",
+    discountPercent: 15,
+    nextRenewalAt: "2027-01-31T00:00:00.000Z",
+    managePath: "/orders.html"
+  });
+
+  // 13a. Verified subscription session renders the Subscribe & Save card in English
+  {
+    const { page } = await openPage(browser, base, {
+      query: `?session_id=${SESSION}&subscription=1`,
+      respond: (call) =>
+        call.path === "/api/order-summary" ? { status: 200, body: subSummary } : null
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouSubscriptionCard") &&
+        !document.getElementById("thankYouSubscriptionCard").hidden
+    );
+    check(
+      "verified subscription updates eyebrow to Subscribe & Save Active",
+      (await text(page, "#thankYouEyebrow")) === EN["thankYou.eyebrowSubscription"],
+      await text(page, "#thankYouEyebrow")
+    );
+    check(
+      "verified subscription shows title, cadence, renewal date, savings, and auto-renewal note",
+      (await text(page, "#thankYouSubTitle")) === EN["thankYou.subActiveTitle"] &&
+        (await text(page, "#thankYouSubCadenceVal")) === "Every 30 days" &&
+        (await text(page, "#thankYouSubRenewalVal")) === "Jan 31, 2027" &&
+        (await text(page, "#thankYouSubSavingsVal")) === "15% off" &&
+        (await text(page, "#thankYouSubNote")) === EN["thankYou.subAutoRenewNote"],
+      JSON.stringify({
+        title: await text(page, "#thankYouSubTitle"),
+        cadence: await text(page, "#thankYouSubCadenceVal"),
+        renewal: await text(page, "#thankYouSubRenewalVal"),
+        savings: await text(page, "#thankYouSubSavingsVal"),
+        note: await text(page, "#thankYouSubNote")
+      })
+    );
+    const manageHref = await page.$eval("#thankYouSubManageLink", (a) => a.getAttribute("href"));
+    check(
+      "manage subscription link points cleanly to orders.html with zero query PII",
+      manageHref === "orders.html",
+      manageHref
+    );
+    await page.close();
+  }
+
+  // 13b. Spanish locale translates Subscribe & Save card copy
+  {
+    const { page } = await openPage(browser, base, {
+      lang: "es",
+      query: `?session_id=${SESSION}&subscription=1`,
+      respond: (call) =>
+        call.path === "/api/order-summary" ? { status: 200, body: subSummary } : null
+    });
+    await page.waitForFunction(
+      (want) =>
+        document.getElementById("thankYouSubscriptionCard") &&
+        !document.getElementById("thankYouSubscriptionCard").hidden &&
+        document.getElementById("thankYouSubTitle").textContent.trim() === want,
+      { timeout: 30000 },
+      ES["thankYou.subActiveTitle"]
+    );
+    check(
+      "Spanish locale translates eyebrow, cadence, savings, manage link, and auto-renewal note",
+      (await text(page, "#thankYouEyebrow")) === ES["thankYou.eyebrowSubscription"] &&
+        (await text(page, "#thankYouSubCadenceVal")) === ES["thankYou.subCadence30"] &&
+        (await text(page, "#thankYouSubSavingsVal")) === "15% de descuento" &&
+        (await text(page, "#thankYouSubManageLink")) === ES["thankYou.subManageLink"] &&
+        (await text(page, "#thankYouSubNote")) === ES["thankYou.subAutoRenewNote"],
+      JSON.stringify({
+        eyebrow: await text(page, "#thankYouEyebrow"),
+        cadence: await text(page, "#thankYouSubCadenceVal"),
+        savings: await text(page, "#thankYouSubSavingsVal"),
+        manage: await text(page, "#thankYouSubManageLink"),
+        note: await text(page, "#thankYouSubNote")
+      })
+    );
+    await page.close();
+  }
+
+  // 13c. One-time order hides Subscribe & Save card even when ?subscription=1 is in URL
+  {
+    const { page } = await openPage(browser, base, {
+      query: `?session_id=${SESSION}&subscription=1`,
+      respond: (call) =>
+        call.path === "/api/order-summary"
+          ? { status: 200, body: summary({ fulfillment: "ship", isSubscription: false }) }
+          : null
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouTimeline") &&
+        !document.getElementById("thankYouTimeline").hidden
+    );
+    const subHidden = await page.$eval("#thankYouSubscriptionCard", (el) => el.hidden);
+    check("one-time order hides Subscribe & Save card even with ?subscription=1", subHidden);
+    await page.close();
+  }
+
+  // 13d. Unverified ?subscription=1 without a valid paid session stays hidden
+  {
+    const { page } = await openPage(browser, base, {
+      query: "?subscription=1",
+      respond: () => ({ status: 404, body: { found: false } })
+    });
+    const subHidden = await page.$eval("#thankYouSubscriptionCard", (el) => el.hidden);
+    check("unverified ?subscription=1 URL hides Subscribe & Save card", subHidden);
+    await page.close();
+  }
+  {
+    const { page } = await openPage(browser, base, {
+      query: `?session_id=${SESSION}&subscription=1`,
+      respond: () => ({ status: 404, body: { found: false, error: "not_found" } })
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouCard") &&
+        document.getElementById("thankYouCard").classList.contains("is-unconfirmed")
+    );
+    const subHidden = await page.$eval("#thankYouSubscriptionCard", (el) => el.hidden);
+    check("unconfirmed 404 session with ?subscription=1 hides Subscribe & Save card", subHidden);
+    await page.close();
+  }
+
+  // 13e. Mobile viewport has zero horizontal overflow and meets 44px touch target
+  {
+    const { page } = await openPage(browser, base, {
+      mobile: "iphone",
+      query: `?session_id=${SESSION}&subscription=1`,
+      respond: (call) =>
+        call.path === "/api/order-summary" ? { status: 200, body: subSummary } : null
+    });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouSubscriptionCard") &&
+        !document.getElementById("thankYouSubscriptionCard").hidden
+    );
+    const overflow = await measureHorizontalOverflow(page);
+    check(
+      "[iphone] Subscribe & Save confirmation card has zero horizontal overflow",
+      !overflow.hasOverflow,
+      JSON.stringify(overflow)
+    );
+    const touch = await inspectTouchControls(page, ["#thankYouSubManageLink"], {
+      minHeight: 44,
+      minWidth: 44
+    });
+    check(
+      "[iphone] Manage subscription link meets 44px touch target",
+      touch.ok,
+      JSON.stringify(touch.results)
+    );
+    await page.close();
+  }
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -1820,6 +1985,7 @@ async function testCrossSellRail(browser, base) {
     await testOverlappingRetryAndStale404(browser, base);
     await testReferralCopyFallback(browser, base);
     await testCrossSellRail(browser, base);
+    await testSubscriptionConfirmationCard(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));

@@ -116,7 +116,8 @@ import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "
 import { emailShipNotice } from "./ship-notice.js";
 import {
   sendSubscriptionPaymentFailedEmail,
-  sendSubscriptionRenewalNotice
+  sendSubscriptionRenewalNotice,
+  sendSubscriptionWelcomeEmail
 } from "./subscription-emails.js";
 import { loadEvents, loadSiteSettings, normalizeLoyaltyConfig } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
@@ -2275,6 +2276,7 @@ async function persistOrder(session, env) {
   const isGiftOrder = metadata.is_gift_order === "true";
   const hidePrices =
     metadata.hide_prices === "true" || (isGiftOrder && metadata.hide_prices !== "false");
+  const pickupMarket = delivery === "pickup" ? oneLine(metadata.pickup_market) || null : null;
   const totals = extractOrderTotals(session);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
@@ -2291,6 +2293,7 @@ async function persistOrder(session, env) {
     currency: typeof session.currency === "string" ? session.currency : "usd",
     status: isGiftCardOnly && !hasFutureScheduledGiftCard ? "fulfilled" : "processing",
     delivery,
+    pickupMarket,
     isGiftOrder,
     hidePrices,
     orderNote: metadata.order_note || null,
@@ -2741,6 +2744,44 @@ function parseExpressLineItems(metadata) {
 }
 
 /**
+ * Reconstructs a Stripe-like line item from single-item PDP subscription
+ * metadata when `session.line_items` and `metadata.yl_items` are absent.
+ */
+function parseSubscriptionLineItems(metadata) {
+  const md = metadata || {};
+  const productId = String(md.yl_product_id || "").trim();
+  const baseName = String(md.yl_product_name || productId || "").trim();
+  if (!baseName) return [];
+  const variant = String(md.yl_variant_label || "").trim();
+  const quantity = Math.max(1, Number.parseInt(md.yl_quantity, 10) || 1);
+  const unitAmount = Math.max(0, Number.parseInt(md.yl_unit_amount_cents, 10) || 0);
+  const lineTotal = unitAmount * quantity;
+  const description =
+    variant && !baseName.toLowerCase().includes(variant.toLowerCase())
+      ? `${baseName} (${variant})`
+      : baseName;
+  return [
+    {
+      description,
+      quantity,
+      amount_subtotal: lineTotal,
+      amount_total: lineTotal,
+      price: {
+        unit_amount: unitAmount,
+        product: {
+          name: baseName,
+          metadata: {
+            yl_product_id: productId,
+            yl_variant: variant,
+            yl_kind: "product"
+          }
+        }
+      }
+    }
+  ];
+}
+
+/**
  * Adapts a succeeded express PaymentIntent into the Checkout Session shape
  * consumed by the idempotent fulfillment steps below.
  */
@@ -2937,7 +2978,18 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
       console.error,
       "analytics: revenue reporting threw (ignored):",
       () => reportRevenue(session, env, ctx)
-    ]
+    ],
+    ...(session && session.mode === "subscription"
+      ? [
+          [
+            "subscriptionWelcome",
+            { sent: false, reason: "threw" },
+            console.warn,
+            "Non-fatal: subscription welcome email threw (ignored):",
+            () => sendSubscriptionWelcomeEmail(session, env)
+          ]
+        ]
+      : [])
   ]) {
     try {
       outcome[key] = await fn();
@@ -3059,20 +3111,15 @@ export async function processStripeEvent(event, env, ctx) {
           failures.push(`subscription: ${err && err.message}`);
         }
       }
-      const isMixedOrCartSub =
-        md.yl_mixed_cart === "1" || Boolean(md.yl_items) || Boolean(md.yl_subscribe_items);
-      if (!isMixedOrCartSub) {
-        if (failures.length) {
-          const error = new Error(failures.join("; "));
-          error.partial = outcome;
-          throw error;
+      let hydrated = session;
+      if (!session.line_items) {
+        const synthesized = md.yl_items
+          ? parseExpressLineItems(md)
+          : parseSubscriptionLineItems(md);
+        if (synthesized.length) {
+          hydrated = { ...session, line_items: { data: synthesized, has_more: false } };
         }
-        return outcome;
       }
-      const hydrated =
-        !session.line_items && md.yl_items
-          ? { ...session, line_items: { data: parseExpressLineItems(md), has_more: false } }
-          : session;
       const subFulfillRes = await fulfillPaidSession(hydrated, env, ctx, outcome, failures);
       if (subFulfillRes && subFulfillRes.halted) return outcome;
     } else {
@@ -3298,23 +3345,28 @@ export async function processStripeEvent(event, env, ctx) {
         const periodEndMs = sub.current_period_end ? Number(sub.current_period_end) * 1000 : null;
         const nextRenewalMs =
           resumesAtMs && (!periodEndMs || resumesAtMs > periodEndMs) ? resumesAtMs : periodEndMs;
+        const rawStatus =
+          event.type === "customer.subscription.deleted" ? "canceled" : sub.status || "active";
+        const effectiveStatus =
+          rawStatus === "active" && sub.pause_collection && String(md.yl_paused || "") === "1"
+            ? "paused"
+            : rawStatus;
         await upsertSubscription(env.STATE_DB, {
           subscriptionId: sub.id,
           customerId: custId,
           emailHash: email ? await hashEmail(email) : "",
-          status:
-            event.type === "customer.subscription.deleted" ? "canceled" : sub.status || "active",
+          status: effectiveStatus,
           productId: md.yl_product_id || "",
           productName: md.yl_product_name || "",
           variantLabel: md.yl_variant_label || "",
-          quantity: Number(md.yl_quantity || (item && item.quantity)) || 1,
+          quantity: Number((item && item.quantity) || md.yl_quantity) || 1,
           intervalKey: md.yl_interval_key || derivedIntervalKey || "every-30-days",
           unitAmountCents:
             Number(md.yl_unit_amount_cents || (item && item.price && item.price.unit_amount)) || 0,
           currentPeriodEnd: nextRenewalMs,
           cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end)
         });
-        outcome.subscription = { id: sub.id, status: sub.status || "canceled" };
+        outcome.subscription = { id: sub.id, status: effectiveStatus };
       } catch (err) {
         failures.push(`subscription-sync: ${err && err.message}`);
       }

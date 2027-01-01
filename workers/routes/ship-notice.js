@@ -49,14 +49,17 @@ import {
 import { deliveryKindOf, deliveryKindOfPaymentIntent, safeUrl } from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import {
+  DELIVERED_NOTICE,
   orderEmailSent,
+  PICKUP_READY,
   recordOrderEmail,
-  sentOrderEmailIds,
+  sentOrderEmailKeys,
   SHIP_NOTICE
 } from "../state/order-emails.js";
 import {
   emailForHash,
   findOrderByPaymentIntent,
+  findOrderBySessionId,
   findShipmentsByPaymentIntents,
   mergeShipment
 } from "../state/orders.js";
@@ -73,6 +76,7 @@ const REPLY_TO = CANONICAL_ORDERS_EMAIL;
  * the kind of drift nobody notices until a customer asks.
  */
 export const SHIPPED_STATUSES = ["shipped", "delivered", "fulfilled"];
+export const PICKUP_READY_STATUS = "ready_for_pickup";
 
 /** @returns {boolean} true when this metadata value means "it has left". */
 export function isShippedStatus(value) {
@@ -81,6 +85,20 @@ export function isShippedStatus(value) {
       .trim()
       .toLowerCase()
   );
+}
+
+/**
+ * Maps a fulfillment status to the transactional email kind due for it, or
+ * `null` when no milestone email applies.
+ */
+export function emailKindForStatus(value) {
+  const s = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (s === "shipped" || s === "fulfilled") return SHIP_NOTICE;
+  if (s === "delivered") return DELIVERED_NOTICE;
+  if (s === PICKUP_READY_STATUS) return PICKUP_READY;
+  return null;
 }
 
 /** Fallback opening line when `site.automations.shipNoticeIntro` is unset. */
@@ -134,6 +152,84 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
     "Anything not right when it lands, hit reply. A real person reads it.";
 
   return { subject: "Your order just left Landrum", html, text };
+}
+
+/**
+ * Delivery confirmation email sent when a physical order is marked `delivered`.
+ */
+export function deliveredNoticeEmail(reference, trackingUrl, siteOrigin) {
+  const statusUrl = `${siteOrigin}/order-status.html?session_id=${encodeURIComponent(reference)}`;
+  const track = trackingUrl ? renderEmailButton(trackingUrl, "View tracking details") : "";
+  const bodyHtml =
+    emailP("Your Y'allternative Living order has been marked delivered.") +
+    track +
+    emailP(
+      `Your reference is <strong>${escapeHtml(reference)}</strong>. You can review your order anytime on ${emailLink(statusUrl, "order status")}.`,
+      { muted: true }
+    ) +
+    emailP(
+      "If anything arrived damaged, missing, or not quite right, just hit reply — a real person at the shop reads every message.",
+      { muted: true, margin: "0" }
+    );
+
+  const html = renderEmailShell({
+    preheader: "Your Y'allternative Living order has been marked delivered.",
+    heading: "Your order was delivered",
+    bodyHtml
+  });
+
+  const text =
+    "Your order was delivered.\n\n" +
+    "Your Y'allternative Living order has been marked delivered.\n\n" +
+    (trackingUrl ? `View tracking details: ${trackingUrl}\n\n` : "") +
+    `Your reference is ${reference}. Review your order anytime:\n${statusUrl}\n\n` +
+    "If anything arrived damaged, missing, or not quite right, just hit reply — a real person at the shop reads every message.";
+
+  return { subject: "Your Y'allternative Living order was delivered", html, text };
+}
+
+/**
+ * Market pickup-ready email sent when a pickup order is marked `ready_for_pickup`.
+ */
+export function pickupReadyEmail(reference, pickupMarket, siteOrigin) {
+  const market = typeof pickupMarket === "string" ? pickupMarket.trim() : "";
+  const statusUrl = `${siteOrigin}/order-status.html?session_id=${encodeURIComponent(reference)}`;
+  const lead = market
+    ? `Your order is packed and ready for pick-up at ${market}. Stop by the Y'allternative Living booth and share your order reference.`
+    : "Your order is packed and ready for market pick-up. Stop by the Y'allternative Living booth and share your order reference.";
+
+  const bodyHtml =
+    emailP(escapeHtml(lead)) +
+    emailP(
+      `Your reference is <strong>${escapeHtml(reference)}</strong>. You can check your order details anytime on ${emailLink(statusUrl, "order status")}.`,
+      { muted: true }
+    ) +
+    emailP(
+      "Need to coordinate pick-up or have a question before market day? Just hit reply — a real person at the shop reads every message.",
+      { muted: true, margin: "0" }
+    );
+
+  const html = renderEmailShell({
+    preheader: market
+      ? `Packed and waiting at the Y'allternative Living booth at ${market}.`
+      : "Packed and waiting for market pick-up.",
+    heading: "Ready for market pick-up",
+    bodyHtml
+  });
+
+  const text =
+    "Ready for market pick-up.\n\n" +
+    `${lead}\n\n` +
+    `Your reference is ${reference}. Check your order details anytime:\n${statusUrl}\n\n` +
+    "Need to coordinate pick-up or have a question before market day? Just hit reply — a real person at the shop reads every message.";
+
+  return {
+    subject: market
+      ? `Your order is ready for pick-up at ${market}`
+      : "Your Y'allternative Living order is ready for pick-up",
+    html,
+    text
+  };
 }
 
 /**
@@ -229,10 +325,82 @@ function normalizedShipmentFromMetadata(metadata) {
   return { status, trackingUrl, shippedAt };
 }
 
+function deliveryGuardSkip(kind, deliveryKind, trackingUrl, metadata) {
+  if (kind === PICKUP_READY) {
+    return deliveryKind === "pickup" ? null : `non-pickup:${deliveryKind || "unknown"}`;
+  }
+  if (
+    deliveryKind === "workshop" ||
+    (deliveryKind === "pickup" && !trackingUrl) ||
+    (metadata && metadata.yl_has_physical === "false" && !trackingUrl)
+  ) {
+    return `non-shipping:${deliveryKind}`;
+  }
+  return null;
+}
+
+async function sendFulfillmentEmail({
+  kind,
+  idempotencyTarget,
+  orderRef,
+  to,
+  trackingUrl,
+  pickupMarket,
+  env,
+  ctx,
+  db,
+  now
+}) {
+  const siteOrigin = resolveSiteOrigin(env);
+  const site = await loadSiteSettings(env, ctx).catch(() => ({}));
+  const automations =
+    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+
+  let body;
+  if (kind === DELIVERED_NOTICE) {
+    body = deliveredNoticeEmail(orderRef, trackingUrl, siteOrigin);
+  } else if (kind === PICKUP_READY) {
+    body = pickupReadyEmail(orderRef, pickupMarket, siteOrigin);
+  } else {
+    body = shipNoticeEmail(orderRef, trackingUrl, siteOrigin, automations.shipNoticeIntro);
+  }
+
+  const delivery = await sendEmail(
+    env,
+    { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
+    `${kind}-${idempotencyTarget}`
+  );
+  if (!delivery.ok) {
+    // Nothing recorded, so the next pass or retry gets a clean run at it.
+    throw new Error(`Resend refused the ${kind} email for ${idempotencyTarget}`);
+  }
+
+  const outcome = { emailed: to, order: orderRef, kind, tracking: Boolean(trackingUrl) };
+  if (!db) {
+    console.warn("ship-notice: STATE_DB is missing; this send is not recorded");
+    return { ...outcome, recorded: false, reanchored: null };
+  }
+  await recordOrderEmail(db, kind, idempotencyTarget, now);
+
+  /* Anchor the post-purchase retention sequence to actual dispatch or confirmed
+     delivery. rescheduleQueuedEmail updates only pending rows in place, so
+     re-anchoring on delivery never duplicates scheduled marketing emails. */
+  let reanchored = null;
+  if (kind === SHIP_NOTICE || kind === DELIVERED_NOTICE) {
+    try {
+      reanchored = await reanchorOrderSequence(db, orderRef, now, now, site);
+    } catch (err) {
+      console.warn("ship-notice: could not re-anchor the sequence:", err && err.message);
+    }
+  }
+  return { ...outcome, recorded: true, reanchored };
+}
+
 export async function emailShipNotice(intent, env, ctx, now = Date.now(), options = {}) {
-  const { skipMerge = false, skipSentCheck = false } = options || {};
+  const { skipMerge = false, skipSentCheck = false, d1Order = null } = options || {};
   const metadata = (intent && intent.metadata) || {};
-  if (!isShippedStatus(metadata.fulfillment_status)) return { skipped: "not-shipped" };
+  const kind = emailKindForStatus(metadata.fulfillment_status);
+  if (!kind) return { skipped: "not-shipped" };
 
   const intentId = intent && typeof intent.id === "string" ? intent.id : "";
   if (!intentId) return { skipped: "no-payment-intent-id" };
@@ -262,73 +430,135 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now(), option
       console.warn("ship-notice: could not merge tracking into orders:", err && err.message);
     }
   }
-  if (db && !skipSentCheck && (await orderEmailSent(db, SHIP_NOTICE, intentId))) {
+  if (db && !skipSentCheck && (await orderEmailSent(db, kind, intentId))) {
     return { skipped: "already-sent" };
   }
 
-  const session = await findSessionByPaymentIntent(env, intentId);
   let orderRef;
   let to;
   let deliveryKind;
-  if (session) {
-    orderRef = session.id;
-    to = buyerEmailOf(session);
-    deliveryKind = deliveryKindOf(session);
-  } else if (metadata.yl_checkout_flow === "express") {
-    orderRef = intentId;
-    to = await resolveExpressBuyerEmail(intent, db, env);
-    deliveryKind = deliveryKindOfPaymentIntent(intent, null);
-  } else {
-    return { skipped: "no-session" };
+  let pickupMarket;
+  if (db && d1Order && kind !== PICKUP_READY && d1Order.session_id && d1Order.email_hash) {
+    try {
+      const d1Email = await emailForHash(db, d1Order.email_hash);
+      if (typeof d1Email === "string" && d1Email.trim()) {
+        orderRef = d1Order.session_id;
+        to = d1Email.trim();
+        deliveryKind = d1Order.delivery || "ship";
+        pickupMarket = String(metadata.pickup_market || "").trim();
+      }
+    } catch (err) {
+      console.warn("ship-notice: could not resolve buyer email from D1:", err && err.message);
+    }
+  }
+  if (!to) {
+    const session = await findSessionByPaymentIntent(env, intentId);
+    if (session) {
+      orderRef = session.id;
+      to = buyerEmailOf(session);
+      deliveryKind = deliveryKindOf(session);
+      pickupMarket = String(
+        (session.metadata && session.metadata.pickup_market) || metadata.pickup_market || ""
+      ).trim();
+    } else if (metadata.yl_checkout_flow === "express") {
+      orderRef = intentId;
+      to = await resolveExpressBuyerEmail(intent, db, env);
+      deliveryKind = deliveryKindOfPaymentIntent(intent, null);
+      pickupMarket = String(metadata.pickup_market || "").trim();
+    } else {
+      return { skipped: "no-session" };
+    }
   }
   const trackingUrl = safeUrl(metadata.tracking_url);
-  if (
-    deliveryKind === "workshop" ||
-    (deliveryKind === "pickup" && !trackingUrl) ||
-    (metadata.yl_has_physical === "false" && !trackingUrl)
-  ) {
-    return { skipped: `non-shipping:${deliveryKind}` };
-  }
+  const skipReason = deliveryGuardSkip(kind, deliveryKind, trackingUrl, metadata);
+  if (skipReason) return { skipped: skipReason };
   if (!to) return { skipped: "no-buyer-email" };
 
-  const siteOrigin = resolveSiteOrigin(env);
-  const site = await loadSiteSettings(env, ctx).catch(() => ({}));
-  const automations =
-    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
-  const body = shipNoticeEmail(orderRef, trackingUrl, siteOrigin, automations.shipNoticeIntro);
-
-  const delivery = await sendEmail(
+  return sendFulfillmentEmail({
+    kind,
+    idempotencyTarget: intentId,
+    orderRef,
+    to,
+    trackingUrl,
+    pickupMarket,
     env,
-    { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
-    `ship-notice-${intentId}`
-  );
-  if (!delivery.ok) {
-    // Nothing recorded, so the next hourly sweep gets a clean run at it.
-    throw new Error(`Resend refused the ship notice for ${intentId}`);
+    ctx,
+    db,
+    now
+  });
+}
+
+/**
+ * Sends a fulfillment milestone email for a $0 / 100%-gift-card-covered
+ * Checkout Session that has no Stripe PaymentIntent. Keys `order_emails` and
+ * Resend idempotency on `sessionId` and resolves buyer email + delivery mode
+ * from D1 (`orders` + `emailForHash`) or Stripe Checkout Session fallback.
+ */
+export async function emailSessionFulfillmentNotice(args, env, ctx, now = Date.now()) {
+  const params = args || {};
+  const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
+  if (!sessionId) return { skipped: "no-session-id" };
+
+  const kind = emailKindForStatus(params.status);
+  if (!kind) return { skipped: "not-shipped" };
+
+  const db = (env && env.STATE_DB) || null;
+  if (db && (await orderEmailSent(db, kind, sessionId))) {
+    return { skipped: "already-sent" };
   }
 
-  const outcome = { emailed: to, order: orderRef, tracking: Boolean(trackingUrl) };
-  if (!db) {
-    // No claim table means no memory of this send beyond Resend's own
-    // idempotency window. The notice still goes -- an order nobody is told
-    // about is worse than a duplicate weeks later -- but say so in the log.
-    console.warn("ship-notice: STATE_DB is missing; this send is not recorded");
-    return { ...outcome, recorded: false, reanchored: null };
-  }
-  await recordOrderEmail(db, SHIP_NOTICE, intentId, now);
+  let to = "";
+  let deliveryKind = null;
+  let pickupMarket = "";
 
-  /* The parcel is gone, so the post-purchase sequence finally has a real
-     dispatch time to hang off instead of the pessimistic assumption booked when
-     the order was paid (see the header of routes/retention-emails.js).
-     Non-fatal: the emails are already scheduled and would still go out on the
-     assumed dates, which is not worth replaying a delivered notice for. */
-  let reanchored = null;
-  try {
-    reanchored = await reanchorOrderSequence(db, orderRef, now, now, site);
-  } catch (err) {
-    console.warn("ship-notice: could not re-anchor the sequence:", err && err.message);
+  if (db) {
+    try {
+      const orderRow = await findOrderBySessionId(db, sessionId);
+      if (orderRow) {
+        if (orderRow.delivery) deliveryKind = orderRow.delivery;
+        if (orderRow.emailHash) {
+          const d1Email = await emailForHash(db, orderRow.emailHash);
+          if (typeof d1Email === "string" && d1Email.trim()) to = d1Email.trim();
+        }
+      }
+    } catch (err) {
+      console.warn("ship-notice: could not read $0 order from D1:", err && err.message);
+    }
   }
-  return { ...outcome, recorded: true, reanchored };
+
+  const needsSession =
+    !to || !deliveryKind || (kind === PICKUP_READY && !pickupMarket) || deliveryKind === "pickup";
+  if (needsSession && env && env.STRIPE_SECRET_KEY) {
+    try {
+      const session = await stripeGet(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`);
+      if (session && typeof session === "object") {
+        if (!to) to = buyerEmailOf(session);
+        if (!deliveryKind) deliveryKind = deliveryKindOf(session);
+        pickupMarket = String((session.metadata && session.metadata.pickup_market) || "").trim();
+      }
+    } catch (err) {
+      console.warn("ship-notice: could not look up Checkout Session:", err && err.message);
+    }
+  }
+
+  const trackingUrl = safeUrl(params.trackingUrl);
+  const resolvedDelivery = deliveryKind || (kind === PICKUP_READY ? "unknown" : "ship");
+  const skipReason = deliveryGuardSkip(kind, resolvedDelivery, trackingUrl, null);
+  if (skipReason) return { skipped: skipReason };
+  if (!to) return { skipped: "no-buyer-email" };
+
+  return sendFulfillmentEmail({
+    kind,
+    idempotencyTarget: sessionId,
+    orderRef: sessionId,
+    to,
+    trackingUrl,
+    pickupMarket,
+    env,
+    ctx,
+    db,
+    now
+  });
 }
 
 /* ------------------------------------------------------------- the sweep */
@@ -381,22 +611,28 @@ export async function runShipNoticeSweep(env, ctx, now = Date.now()) {
     for (const intent of list.data) {
       counts.scanned++;
       const metadata = (intent && intent.metadata) || {};
-      if (!isShippedStatus(metadata.fulfillment_status)) continue;
+      const kind = emailKindForStatus(metadata.fulfillment_status);
+      if (!kind) continue;
       counts.shipped++;
-      shippedIntents.push(intent);
+      shippedIntents.push({ intent, kind });
     }
 
     let batchReady = false;
-    let sentIds = null;
+    let sentKeys = null;
     let existingShipments = null;
     if (db && shippedIntents.length > 0) {
-      const ids = shippedIntents
-        .map((it) => (it && typeof it.id === "string" ? it.id : ""))
-        .filter(Boolean);
+      const pairs = [];
+      const ids = [];
+      for (const { intent, kind } of shippedIntents) {
+        const id = intent && typeof intent.id === "string" ? intent.id : "";
+        if (!id) continue;
+        ids.push(id);
+        pairs.push([kind, id]);
+      }
       if (ids.length > 0) {
         try {
-          [sentIds, existingShipments] = await Promise.all([
-            sentOrderEmailIds(db, SHIP_NOTICE, ids),
+          [sentKeys, existingShipments] = await Promise.all([
+            sentOrderEmailKeys(db, pairs),
             findShipmentsByPaymentIntents(db, ids)
           ]);
           batchReady = true;
@@ -409,7 +645,7 @@ export async function runShipNoticeSweep(env, ctx, now = Date.now()) {
       }
     }
 
-    for (const intent of shippedIntents) {
+    for (const { intent, kind } of shippedIntents) {
       const intentId = intent && typeof intent.id === "string" ? intent.id : "";
       const metadata = (intent && intent.metadata) || {};
       try {
@@ -446,7 +682,7 @@ export async function runShipNoticeSweep(env, ctx, now = Date.now()) {
               }
             }
           }
-          if (sentIds.has(intentId)) {
+          if (sentKeys.has(`${kind}:${intentId}`)) {
             counts.skipped++;
             continue;
           }
