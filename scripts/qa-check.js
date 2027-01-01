@@ -6733,8 +6733,14 @@ async function runFullQa() {
       }
     });
 
-    // Verify CSS in pdp.css
-    var pdpStickyCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
+    // Verify hidden guard in pdp.css and sticky-bar rules in pdp-sticky-bar.css
+    var pdpCoreCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
+    if (pdpCoreCss.indexOf(".pdp-sticky-bar:not(.is-visible)") !== -1) {
+      ok("assets/css/pdp.css contains .pdp-sticky-bar:not(.is-visible) hidden guard");
+    } else {
+      fail("assets/css/pdp.css missing .pdp-sticky-bar:not(.is-visible) hidden guard");
+    }
+    var pdpStickyCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp-sticky-bar.css"), "utf8");
     if (
       pdpStickyCss.indexOf(".pdp-sticky-bar") !== -1 &&
       pdpStickyCss.indexOf(".pdp-sticky-bar.is-visible") !== -1 &&
@@ -6742,9 +6748,9 @@ async function runFullQa() {
       pdpStickyCss.indexOf(".pdp-sticky-thumb") !== -1 &&
       pdpStickyCss.indexOf(".pdp-sticky-add-btn") !== -1
     ) {
-      ok("assets/css/pdp.css contains required .pdp-sticky-bar style rules");
+      ok("assets/css/pdp-sticky-bar.css contains required .pdp-sticky-bar style rules");
     } else {
-      fail("assets/css/pdp.css missing .pdp-sticky-bar style rules");
+      fail("assets/css/pdp-sticky-bar.css missing .pdp-sticky-bar style rules");
     }
 
     // Verify shop.html decoupling from pdp.css and dedicated recently-viewed.css extraction

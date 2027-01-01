@@ -363,12 +363,16 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
  * @returns {Array<{name: string, quantity: number, productId: string, variant: string}>}
  */
 export function stripClaimItemPrices(items) {
-  return (Array.isArray(items) ? items : []).map((item) => ({
-    name: text(item && item.name, 160) || "Item",
-    quantity: Math.max(1, whole(item && item.quantity, 1)),
-    productId: text(item && item.productId, 80),
-    variant: text(item && item.variant, 80)
-  }));
+  return (Array.isArray(items) ? items : []).map((item) => {
+    const requestedVariant = text(item && item.requestedVariant, 80).trim();
+    return {
+      name: text(item && item.name, 160) || "Item",
+      quantity: Math.max(1, whole(item && item.quantity, 1)),
+      productId: text(item && item.productId, 80),
+      variant: text(item && item.variant, 80),
+      ...(requestedVariant ? { requestedVariant } : {})
+    };
+  });
 }
 
 /**

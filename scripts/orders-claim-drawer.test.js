@@ -58,6 +58,8 @@ function createHarness(opts = {}) {
       data: { ok: true, reference: "YL-RC-STATIC-1", emailed: true }
     }
   });
+  if (opts.products !== undefined) win.YL_PRODUCTS = opts.products;
+  if (opts.fetch !== undefined) win.fetch = opts.fetch;
   const badgeRecorder = createBadgeRecorder();
   const calls = {
     paintClaimBadges: badgeRecorder.calls
@@ -615,6 +617,191 @@ async function main() {
       await flushMicrotasks();
 
       assert.strictEqual(changeFlight.pending(orderA.order.sessionId), true);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  const STATIC_CATALOG = {
+    products: [
+      {
+        id: "tank-top",
+        name: "Y'allternative Living Tank Top",
+        stockByOption: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", soldOut: false },
+            { label: "M", soldOut: false },
+            { label: "L", soldOut: false },
+            { label: "1X", soldOut: true }
+          ]
+        }
+      },
+      {
+        id: "sleep-salve",
+        name: "Sleep Salve",
+        inStock: true
+      }
+    ]
+  };
+
+  await test("exchange renders inline replacement variant buttons, fetches live stock once, validates selection, and submits requestedVariant", async () => {
+    let inventoryCalls = 0;
+    const h = createHarness({
+      products: STATIC_CATALOG,
+      fetch: async (url) => {
+        if (String(url).includes("/api/inventory")) {
+          inventoryCalls++;
+          return {
+            ok: true,
+            json: async () => ({
+              products: {
+                "tank-top": {
+                  tracked: true,
+                  available: 5,
+                  options: { S: 0, M: 3, L: 2, "1X": 0 }
+                }
+              }
+            })
+          };
+        }
+        return { ok: false, json: async () => ({}) };
+      }
+    });
+    try {
+      const orderA = h.makeOrderDom("cs_claim_exchange_picker", [
+        { name: "Y'allternative Living Tank Top", productId: "tank-top", variant: "M", quantity: 1 }
+      ]);
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      await flushMicrotasks();
+      assert.strictEqual(inventoryCalls, 1, "GET /api/inventory fetched once per drawer open");
+
+      const group = h.doc.querySelector(".orders-claim-variant-group");
+      assert.strictEqual(group.hidden, true, "Variant picker hidden on damaged claim type");
+
+      const typeSelect = h.doc.getElementById("ordersClaimType");
+      const notes = h.doc.getElementById("ordersClaimNotes");
+      typeSelect.value = "exchange";
+      typeSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+
+      assert.strictEqual(
+        group.hidden,
+        false,
+        "Variant picker visible on exchange for checked multi-variant item"
+      );
+      assert.ok(
+        /selected above/i.test(notes.placeholder),
+        "Notes placeholder updates for exchange claims"
+      );
+      assert.strictEqual(inventoryCalls, 1, "Switching claim type does not refetch /api/inventory");
+
+      const btns = Array.from(h.doc.querySelectorAll(".orders-claim-variant-btn"));
+      assert.strictEqual(btns.length, 4, "Renders all 4 sibling options");
+      assert.strictEqual(btns[0].disabled, true, "Live zero-stock option S is disabled");
+      assert.ok(/Sold out/i.test(btns[0].textContent), "S shows Sold out");
+      assert.strictEqual(btns[1].disabled, true, "Ordered option M is disabled");
+      assert.ok(/Current/i.test(btns[1].textContent), "M shows Current");
+      assert.strictEqual(btns[2].disabled, false, "In-stock option L is enabled");
+      assert.ok(/In stock/i.test(btns[2].textContent), "L shows In stock");
+      assert.strictEqual(btns[2].getAttribute("aria-pressed"), "false");
+      assert.strictEqual(btns[3].disabled, true, "Sold-out option 1X is disabled");
+
+      // Submitting without choosing a replacement variant blocks POST and marks enabled buttons invalid
+      h.dispatchSubmit();
+      assert.strictEqual(h.requests.length, 0, "Missing replacement variant blocks submit");
+      const errBox = h.doc.getElementById("ordersClaimError");
+      assert.strictEqual(errBox.hidden, false);
+      assert.ok(/replacement/i.test(errBox.textContent));
+      assert.strictEqual(btns[2].getAttribute("aria-invalid"), "true");
+
+      // Selecting L clears error, updates aria-pressed, and submits requestedVariant
+      btns[2].click();
+      assert.strictEqual(btns[2].getAttribute("aria-pressed"), "true");
+      assert.strictEqual(btns[2].getAttribute("aria-invalid"), null);
+      assert.strictEqual(errBox.hidden, true);
+
+      h.dispatchSubmit();
+      await flushMicrotasks();
+      assert.strictEqual(h.requests.length, 1);
+      const sentItems = JSON.parse(h.requests[0].body.get("items"));
+      assert.strictEqual(sentItems[0].requestedVariant, "L");
+      assert.strictEqual(sentItems[0].variant, "M");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("exchange picker fails open to static soldOut flags when /api/inventory fails", async () => {
+    const h = createHarness({
+      products: STATIC_CATALOG,
+      fetch: async () => {
+        throw new Error("network down");
+      }
+    });
+    try {
+      const orderA = h.makeOrderDom("cs_claim_exchange_failopen", [
+        { name: "Y'allternative Living Tank Top", productId: "tank-top", variant: "M", quantity: 1 }
+      ]);
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      await flushMicrotasks();
+
+      const typeSelect = h.doc.getElementById("ordersClaimType");
+      typeSelect.value = "exchange";
+      typeSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+
+      const btns = Array.from(h.doc.querySelectorAll(".orders-claim-variant-btn"));
+      assert.strictEqual(
+        btns[0].disabled,
+        false,
+        "S remains enabled from static catalog when live stock fails"
+      );
+      assert.strictEqual(btns[1].disabled, true, "Ordered M stays disabled");
+      assert.strictEqual(btns[3].disabled, true, "Static soldOut 1X stays disabled");
+
+      btns[0].click();
+      h.dispatchSubmit();
+      await flushMicrotasks();
+      assert.strictEqual(h.requests.length, 1);
+      const sentItems = JSON.parse(h.requests[0].body.get("items"));
+      assert.strictEqual(sentItems[0].requestedVariant, "S");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("single-variant item hides variant picker and submits exchange without requestedVariant", async () => {
+    let inventoryCalls = 0;
+    const h = createHarness({
+      products: STATIC_CATALOG,
+      fetch: async () => {
+        inventoryCalls++;
+        return { ok: true, json: async () => ({ products: {} }) };
+      }
+    });
+    try {
+      const orderA = h.makeOrderDom("cs_claim_exchange_single", [
+        { name: "Sleep Salve", productId: "sleep-salve", variant: "", quantity: 1 }
+      ]);
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      await flushMicrotasks();
+
+      const typeSelect = h.doc.getElementById("ordersClaimType");
+      typeSelect.value = "exchange";
+      typeSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+
+      assert.strictEqual(
+        inventoryCalls,
+        0,
+        "No /api/inventory call when order has no multi-variant items"
+      );
+      assert.strictEqual(h.doc.querySelector(".orders-claim-variant-group"), null);
+
+      h.dispatchSubmit();
+      await flushMicrotasks();
+      assert.strictEqual(h.requests.length, 1);
+      const sentItems = JSON.parse(h.requests[0].body.get("items"));
+      assert.strictEqual(sentItems[0].requestedVariant, undefined);
     } finally {
       h.cleanup();
     }

@@ -1387,7 +1387,13 @@ async function run() {
       );
       assert.strictEqual(freeShipRes.status, 200);
       const p2 = capturedParams[1];
-      assert.strictEqual(p2.get("line_items[2][price_data][unit_amount]"), null);
+      // $90 >= $75 free shipping (no shipping line) AND >= $60 free pocket salve ($0 line_items[2])
+      assert.strictEqual(p2.get("line_items[2][price_data][unit_amount]"), "0");
+      assert.strictEqual(
+        p2.get("line_items[2][price_data][product_data][metadata][yl_kind]"),
+        "free-gift"
+      );
+      assert.strictEqual(p2.get("line_items[3][price_data][unit_amount]"), null);
       assert.deepStrictEqual(JSON.parse(p2.get("metadata[yl_subscribe_items]")), [
         { id: "sleep-salve", q: 2 },
         { id: "epsom-soak", q: 2 }
@@ -1639,6 +1645,2114 @@ async function run() {
       assert.ok(
         alertSubjects.some((s) => s.includes("epsom-soak")),
         "renewal low-stock alert fired for epsom-soak"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart checkout reserves custom box and bundle component holds, enforces bundle availability, and caps shared stock", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 220 });
+    const catalog = {
+      shop: {
+        freeShippingThreshold: 150,
+        customBox: {
+          minItems: 2,
+          maxItems: 6,
+          discountPercent: 10,
+          eligibleCategories: ["salves", "soaks"]
+        }
+      },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 4 },
+        {
+          id: "pride-tee",
+          name: "Pride Tee",
+          category: "merch",
+          price: 25,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "Medium", priceDelta: 0, stock: 2 },
+              { label: "2X", priceDelta: 5, stock: 2 },
+              { label: "Small", priceDelta: 0, stock: 0, soldOut: true }
+            ]
+          }
+        },
+        {
+          id: "future-balm",
+          name: "Future Balm",
+          category: "salves",
+          price: 18,
+          stock: 3,
+          comingSoon: true
+        },
+        {
+          id: "sold-out-soak",
+          name: "Sold Out Soak",
+          category: "soaks",
+          price: 22,
+          stock: 0,
+          inStock: false
+        }
+      ],
+      bundles: [
+        {
+          id: "gift-duo",
+          name: "Gift Duo",
+          price: 45,
+          productIds: ["epsom-soak", "pride-tee"]
+        },
+        {
+          id: "broken-bundle",
+          name: "Broken Bundle",
+          price: 35,
+          productIds: ["epsom-soak", "future-balm"]
+        }
+      ]
+    };
+
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        const idx = capturedParams.length;
+        return new Response(
+          JSON.stringify({
+            id: `cs_comp_${idx}`,
+            url: `https://checkout.stripe.com/c/pay/cs_comp_${idx}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      for (const [pid, stock] of [
+        ["sleep-salve", 5],
+        ["epsom-soak", 4],
+        ["pride-tee::medium", 2],
+        ["pride-tee::2x", 2]
+      ]) {
+        await env.STATE_DB.prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(pid, stock, 0, stock, Date.now())
+          .run();
+      }
+
+      // 1. Subscribed salve + custom box containing that salve and soak reserves every component unit
+      const boxRes = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "custom-box", qty: 1, boxProductIds: ["sleep-salve", "epsom-soak"] }
+            ],
+            subscribeInterval: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(boxRes.status, 200);
+      assert.strictEqual(capturedParams.length, 1);
+      // Custom box: ($20 + $30) * 0.9 = $45.00 -> 4500 cents
+      assert.strictEqual(capturedParams[0].get("line_items[1][price_data][unit_amount]"), "4500");
+
+      const salveAfterBox = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const soakAfterBox = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("epsom-soak")
+        .first();
+      assert.strictEqual(salveAfterBox.reserved, 2, "1 sub + 1 box component reserved");
+      assert.strictEqual(soakAfterBox.reserved, 1, "1 box component reserved");
+
+      // 2. Subscribed salve + gift bundle with variant upgrade reserves bundle members and applies priceDelta
+      const bundleRes = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "bundle-gift-duo", qty: 1, bundleVariants: { "pride-tee": "2x" } }
+            ],
+            subscribeInterval: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(bundleRes.status, 200);
+      assert.strictEqual(capturedParams.length, 2);
+      // Bundle: $45 + $5 (2X priceDelta) = $50 -> 5000 cents
+      assert.strictEqual(capturedParams[1].get("line_items[1][price_data][unit_amount]"), "5000");
+
+      const salveAfterBundle = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const soakAfterBundle = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("epsom-soak")
+        .first();
+      const tee2xAfterBundle = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("pride-tee::2x")
+        .first();
+      assert.strictEqual(salveAfterBundle.reserved, 3);
+      assert.strictEqual(soakAfterBundle.reserved, 2);
+      assert.strictEqual(tee2xAfterBundle.reserved, 1);
+
+      // 3. Unavailable bundle member (comingSoon) fails before Stripe session creation
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "bundle-broken-bundle", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400 && err.details?.errorCode === "bundle_member_unavailable"
+      );
+      assert.strictEqual(
+        capturedParams.length,
+        2,
+        "Stripe not called for unavailable bundle member"
+      );
+
+      // 4. Missing bundle variant choice fails before Stripe session creation
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "bundle-gift-duo", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400 && err.details?.errorCode === "bundle_missing_choice"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called for missing bundle choice");
+
+      // 5. Duplicate stockKey lines exceeding remaining stock (2 left for sleep-salve) -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 2, subscribe: true },
+                  { id: "sleep-salve", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called on duplicate stockKey cap");
+
+      // 6. Shared component stock cap across subscription line + custom box (only 2 sleep-salve left) -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 2, subscribe: true },
+                  { id: "custom-box", qty: 1, boxProductIds: ["sleep-salve", "epsom-soak"] }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called on exhausted box component");
+
+      // 7. Coming-soon product -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "future-balm", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+
+      // 8. Sold-out product -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "sold-out-soak", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+
+      // 9. Sold-out variant option -> 409 sold_out
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "pride-tee", qty: 1, variant: "Small" }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 409 && err.details?.errorCode === "sold_out"
+      );
+      assert.strictEqual(capturedParams.length, 2, "Stripe not called for 409 pre-checks");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart checkout returns 502 on missing Stripe URL and expires session on reserveForCheckout failure", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 240 });
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 1 },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 2 }
+      ],
+      bundles: []
+    };
+
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+    );
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 1, 0, 1, Date.now())
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("epsom-soak", 2, 0, 2, Date.now())
+      .run();
+
+    let mode = "missing_url";
+    const expiredSessions = [];
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      const expireMatch = /api\.stripe\.com\/v1\/checkout\/sessions\/([^/]+)\/expire/.exec(s);
+      if (expireMatch) {
+        expiredSessions.push(decodeURIComponent(expireMatch[1]));
+        return new Response(JSON.stringify({ id: expireMatch[1], status: "expired" }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        if (mode === "missing_url") {
+          return new Response(JSON.stringify({ id: "cs_missing_url" }), { status: 200 });
+        }
+        if (mode === "race_out_of_stock") {
+          // Simulate another shopper reserving the last sleep-salve unit while Stripe creates the session
+          await env.STATE_DB.prepare("UPDATE inventory SET reserved = on_hand WHERE product_id = ?")
+            .bind("sleep-salve")
+            .run();
+          return new Response(
+            JSON.stringify({
+              id: "cs_race_1",
+              url: "https://checkout.stripe.com/c/pay/cs_race_1"
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // 1. Missing session.url -> HTTP 502
+      const res502 = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "epsom-soak", qty: 1 }
+            ]
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res502.status, 502);
+
+      // 2. reserveForCheckout fails after Stripe creates session -> calls expireSession + throws 400 item_sold_out (via shared reserveCheckoutHoldsAndPromos)
+      mode = "race_out_of_stock";
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "epsom-soak", qty: 1 }
+                ]
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400 && err.details?.errorCode === "item_sold_out"
+      );
+      assert.deepStrictEqual(expiredSessions, ["cs_race_1"]);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("invoice.upcoming sends transactional renewal notice, falls back to customer lookup, and deduplicates replays", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const { orderEmailSent, SUB_RENEWAL_NOTICE } = await import("../workers/state/order-emails.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_up_1",
+      customerId: "cus_up_1",
+      emailHash: await hashEmail("renew@example.com"),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      variantLabel: "4 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000 * 1000,
+      cancelAtPeriodEnd: false
+    });
+
+    const resendCalls = [];
+    const stripeCustomerCalls = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/v1/customers/cus_up_1")) {
+        stripeCustomerCalls.push(s);
+        return new Response(JSON.stringify({ id: "cus_up_1", email: "renew@example.com" }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.resend.com/emails")) {
+        resendCalls.push({
+          headers: init.headers || {},
+          body: JSON.parse(String(init.body || "{}"))
+        });
+        return new Response(JSON.stringify({ id: "re_up_1" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      // Missing subscription ID is ignored
+      const missingSub = await processStripeEvent(
+        { id: "evt_up_nosub", type: "invoice.upcoming", data: { object: { amount_due: 1800 } } },
+        env,
+        null
+      );
+      assert.strictEqual(missingSub.ignored, true);
+
+      // Active subscription without customer_email falls back to stripeGet(/customers/cus_up_1)
+      const upcomingEvent = {
+        id: "evt_up_1",
+        type: "invoice.upcoming",
+        data: {
+          object: {
+            id: null,
+            subscription: "sub_up_1",
+            customer: "cus_up_1",
+            amount_due: 1800,
+            next_payment_attempt: 1900000000,
+            subscription_details: {
+              metadata: {
+                yl_product_id: "sleep-salve",
+                yl_product_name: "Sleep Salve",
+                yl_variant_label: "4 oz",
+                yl_interval_key: "every-30-days"
+              }
+            }
+          }
+        }
+      };
+      const first = await processStripeEvent(upcomingEvent, env, null);
+      assert.strictEqual(first.subscriptionRenewalNotice.sent, true);
+      assert.strictEqual(stripeCustomerCalls.length, 1);
+      assert.strictEqual(resendCalls.length, 1);
+
+      const sent = resendCalls[0];
+      assert.strictEqual(sent.body.to, "renew@example.com");
+      assert.strictEqual(sent.headers["Idempotency-Key"], "sub-renewal-notice-sub_up_1:1900000000");
+      assert.ok(sent.body.html.includes("yl-sheet"), "uses renderEmailShell");
+      assert.ok(sent.body.html.includes("Sleep Salve (4 oz)"), "includes product + variant");
+      assert.ok(sent.body.html.includes("$18.00"), "includes estimated total");
+      assert.ok(sent.body.html.includes("Every 30 days"), "includes cadence");
+      assert.ok(
+        sent.body.html.includes('href="https://yallternativeliving.com/orders.html"'),
+        "links cleanly to /orders.html"
+      );
+      assert.ok(
+        !/orders\.html\?/.test(sent.body.html) && !sent.body.html.includes("renew@example.com"),
+        "zero PII or query tokens in renewal email"
+      );
+      assert.ok(
+        /renew automatically/i.test(sent.body.text) && /cancel at any time/i.test(sent.body.text),
+        "includes clear auto-renewal and cancellation copy"
+      );
+      assert.strictEqual(
+        await orderEmailSent(env.STATE_DB, SUB_RENEWAL_NOTICE, "sub_up_1:1900000000"),
+        true
+      );
+
+      // Replay with a new Stripe event id for the same renewal cycle sends no duplicate email
+      const replay = await processStripeEvent({ ...upcomingEvent, id: "evt_up_2" }, env, null);
+      assert.strictEqual(replay.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(replay.subscriptionRenewalNotice.reason, "already-sent");
+      assert.strictEqual(resendCalls.length, 1);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("invoice.upcoming skips paused, canceled, cancel_at_period_end, and pause_collection subscriptions", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    const cases = [
+      { id: "sub_skip_paused", status: "paused", cancelAtPeriodEnd: false },
+      { id: "sub_skip_canceled", status: "canceled", cancelAtPeriodEnd: false },
+      { id: "sub_skip_cancel_end", status: "active", cancelAtPeriodEnd: true }
+    ];
+    for (const c of cases) {
+      await upsertSubscription(env.STATE_DB, {
+        subscriptionId: c.id,
+        customerId: `cus_${c.id}`,
+        emailHash: await hashEmail("skip@example.com"),
+        status: c.status,
+        productId: "sleep-salve",
+        productName: "Sleep Salve",
+        intervalKey: "every-30-days",
+        unitAmountCents: 1800,
+        currentPeriodEnd: 1900000000 * 1000,
+        cancelAtPeriodEnd: c.cancelAtPeriodEnd
+      });
+    }
+
+    let resendCount = 0;
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      if (String(url).includes("api.resend.com/emails")) resendCount++;
+      return new Response(JSON.stringify({ id: "re_nope" }), { status: 200 });
+    };
+    try {
+      for (const c of cases) {
+        const out = await processStripeEvent(
+          {
+            id: `evt_${c.id}`,
+            type: "invoice.upcoming",
+            data: {
+              object: {
+                subscription: c.id,
+                customer_email: "skip@example.com",
+                amount_due: 1800,
+                next_payment_attempt: 1900000000
+              }
+            }
+          },
+          env,
+          null
+        );
+        assert.strictEqual(out.subscriptionRenewalNotice.sent, false, `skipped ${c.id}`);
+        assert.strictEqual(out.subscriptionRenewalNotice.reason, "inactive-subscription");
+      }
+
+      // Embedded Stripe pause_collection object also skips
+      const pausedObjOut = await processStripeEvent(
+        {
+          id: "evt_pause_coll",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: {
+                id: "sub_pause_coll",
+                status: "active",
+                pause_collection: { behavior: "void" }
+              },
+              customer_email: "skip@example.com",
+              amount_due: 1800,
+              next_payment_attempt: 1900000000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(pausedObjOut.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(pausedObjOut.subscriptionRenewalNotice.reason, "inactive-subscription");
+      assert.strictEqual(resendCount, 0, "no renewal emails sent for inactive subscriptions");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("subscription emails respect bounce/invalid suppression while allowing marketing opt-outs", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { suppressEmail } = await import("../workers/state/retention.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    await suppressEmail(env.STATE_DB, "bounced@example.com", "bounce");
+    await suppressEmail(env.STATE_DB, "optedout@example.com", "unsubscribe");
+
+    const sentTo = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        const body = JSON.parse(String(init.body || "{}"));
+        sentTo.push(body.to);
+        return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+    try {
+      const bouncedOut = await processStripeEvent(
+        {
+          id: "evt_sup_bounce",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: "sub_sup_1",
+              customer_email: "bounced@example.com",
+              amount_due: 1800,
+              next_payment_attempt: 1900001000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(bouncedOut.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(bouncedOut.subscriptionRenewalNotice.reason, "suppressed");
+
+      const invalidOut = await processStripeEvent(
+        {
+          id: "evt_sup_invalid",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: "sub_sup_2",
+              customer_email: "not-an-email",
+              amount_due: 1800,
+              next_payment_attempt: 1900001000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(invalidOut.subscriptionRenewalNotice.sent, false);
+      assert.strictEqual(invalidOut.subscriptionRenewalNotice.reason, "suppressed");
+
+      const optOutUpcoming = await processStripeEvent(
+        {
+          id: "evt_sup_unsub",
+          type: "invoice.upcoming",
+          data: {
+            object: {
+              subscription: "sub_sup_3",
+              customer_email: "optedout@example.com",
+              amount_due: 1800,
+              next_payment_attempt: 1900001000
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(
+        optOutUpcoming.subscriptionRenewalNotice.sent,
+        true,
+        "marketing unsubscribe must not block transactional renewal notice"
+      );
+      assert.deepStrictEqual(sentTo, ["optedout@example.com"]);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("invoice.payment_failed updates D1 past_due, alerts owner, sends dunning email once, and retries on Resend failure", async () => {
+    resetSchemaMemo();
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const { orderEmailSent, SUB_PAYMENT_FAILED } = await import("../workers/state/order-emails.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        ORDER_NOTIFY_EMAIL: "owner@example.com",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await ensureSchema(env.STATE_DB);
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_dun_1",
+      customerId: "cus_dun_1",
+      emailHash: await hashEmail("dunning@example.com"),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000 * 1000,
+      cancelAtPeriodEnd: false
+    });
+
+    let failSubscriberOnce = true;
+    const subscriberEmails = [];
+    const ownerAlerts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      if (String(url).includes("api.resend.com/emails")) {
+        const body = JSON.parse(String(init.body || "{}"));
+        if (body.to === "owner@example.com") {
+          ownerAlerts.push(body);
+          return new Response(JSON.stringify({ id: "re_owner" }), { status: 200 });
+        }
+        if (failSubscriberOnce) {
+          failSubscriberOnce = false;
+          return new Response("resend down", { status: 500 });
+        }
+        subscriberEmails.push({ headers: init.headers || {}, body });
+        return new Response(JSON.stringify({ id: "re_sub" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const failEvent = {
+        id: "evt_dun_1",
+        type: "invoice.payment_failed",
+        data: {
+          object: {
+            id: "in_dun_1",
+            subscription: "sub_dun_1",
+            customer_email: "dunning@example.com",
+            amount_due: 2800
+          }
+        }
+      };
+
+      // First attempt: Resend refuses (500) -> throws so Stripe retries, order_emails NOT recorded
+      const ctx1 = collectingCtx();
+      await assert.rejects(() => processStripeEvent(failEvent, env, ctx1), /Resend refused/);
+      await ctx1.settle();
+      assert.strictEqual(
+        await orderEmailSent(env.STATE_DB, SUB_PAYMENT_FAILED, "sub_dun_1:in_dun_1"),
+        false,
+        "must not record order_emails when Resend refuses delivery"
+      );
+
+      // Retry succeeds: updates past_due, alerts owner, sends recovery email, records order_emails
+      const ctx2 = collectingCtx();
+      const second = await processStripeEvent({ ...failEvent, id: "evt_dun_2" }, env, ctx2);
+      await ctx2.settle();
+      assert.strictEqual(second.subscriptionPaymentFailed.email.sent, true);
+      assert.strictEqual(subscriberEmails.length, 1);
+      assert.ok(ownerAlerts.length >= 1, "owner alert sent");
+
+      const row = await env.STATE_DB.prepare(
+        "SELECT status FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_dun_1")
+        .first();
+      assert.strictEqual(row.status, "past_due");
+      assert.strictEqual(
+        await orderEmailSent(env.STATE_DB, SUB_PAYMENT_FAILED, "sub_dun_1:in_dun_1"),
+        true
+      );
+
+      const sent = subscriberEmails[0];
+      assert.strictEqual(sent.body.to, "dunning@example.com");
+      assert.strictEqual(sent.headers["Idempotency-Key"], "sub-payment-failed-sub_dun_1:in_dun_1");
+      assert.ok(sent.body.html.includes("yl-sheet"), "uses renderEmailShell");
+      assert.ok(sent.body.html.includes("$28.00"), "includes failed amount");
+      assert.ok(sent.body.html.includes("Past due"), "includes past due status");
+      assert.ok(
+        sent.body.html.includes('href="https://yallternativeliving.com/orders.html"'),
+        "links cleanly to /orders.html"
+      );
+      assert.ok(
+        !/orders\.html\?/.test(sent.body.html) && !sent.body.html.includes("dunning@example.com"),
+        "zero PII or query tokens in dunning email"
+      );
+
+      // Duplicate delivery sends no second subscriber email
+      const ctx3 = collectingCtx();
+      const dup = await processStripeEvent({ ...failEvent, id: "evt_dun_3" }, env, ctx3);
+      await ctx3.settle();
+      assert.strictEqual(dup.subscriptionPaymentFailed.email.sent, false);
+      assert.strictEqual(dup.subscriptionPaymentFailed.email.reason, "already-sent");
+      assert.strictEqual(subscriberEmails.length, 1);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("multi-item cadence updates preserve per-item prices and handle single-item fallback, no-ops, 502s, and resumes_at precedence", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-cadence-edge";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const ownerEmail = "multi@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, ownerHash),
+        scope: await sealText(secret, ownerEmail, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const startMs = Date.UTC(2027, 4, 10, 12, 0, 0);
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_multi_cad_1",
+      customerId: "cus_multi_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve + 1 more",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 4500, // combined bundle total (1800 + 2700)
+      currentPeriodEnd: startMs
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_single_fallback_1",
+      customerId: "cus_multi_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+
+    let stripeGetHandler = null;
+    let stripePostHandler = null;
+    let stripeGets = 0;
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        stripeGets++;
+        return stripeGetHandler(s);
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push(params);
+        return stripePostHandler(s, params);
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postCadence = (subId, intervalKey) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${subId}/cadence`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tokOwner}`
+          },
+          body: JSON.stringify({ intervalKey })
+        }),
+        env,
+        collectingCtx()
+      );
+
+    try {
+      // 1. Same-interval no-op returns 200 without calling Stripe
+      const noopRes = await postCadence("sub_multi_cad_1", "every-30-days");
+      assert.strictEqual(noopRes.status, 200);
+      const noopBody = await noopRes.json();
+      assert.strictEqual(noopBody.ok, true);
+      assert.strictEqual(noopBody.subscription.intervalKey, "every-30-days");
+      assert.strictEqual(stripeGets, 0);
+      assert.strictEqual(stripePosts.length, 0);
+
+      // 2. Two-item cadence update sends items[0] and items[1] with per-item unit_amount, product, currency
+      const periodEndSec = Math.floor(Date.UTC(2027, 6, 10, 12, 0, 0) / 1000);
+      const resumesAtSec = Math.floor(Date.UTC(2027, 7, 10, 12, 0, 0) / 1000);
+      stripeGetHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_multi_cad_1",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            items: {
+              data: [
+                {
+                  id: "si_salve_1",
+                  price: { product: "prod_salve", unit_amount: 1800, currency: "usd" }
+                },
+                {
+                  id: "si_soak_2",
+                  price: { product: { id: "prod_soak" }, unit_amount: 2700, currency: "usd" }
+                }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      stripePostHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_multi_cad_1",
+            status: "active",
+            current_period_end: periodEndSec,
+            pause_collection: { behavior: "void", resumes_at: resumesAtSec }
+          }),
+          { status: 200 }
+        );
+
+      const multiRes = await postCadence("sub_multi_cad_1", "every-60-days");
+      assert.strictEqual(multiRes.status, 200);
+      const multiBody = await multiRes.json();
+      assert.strictEqual(multiBody.ok, true);
+      assert.strictEqual(multiBody.subscription.intervalKey, "every-60-days");
+      // pause_collection.resumes_at takes precedence over earlier current_period_end
+      assert.strictEqual(multiBody.subscription.currentPeriodEnd, resumesAtSec * 1000);
+      assert.strictEqual(stripePosts.length, 1);
+
+      const p = stripePosts[0];
+      assert.strictEqual(p.get("items[0][id]"), "si_salve_1");
+      assert.strictEqual(p.get("items[0][price_data][currency]"), "usd");
+      assert.strictEqual(p.get("items[0][price_data][product]"), "prod_salve");
+      assert.strictEqual(p.get("items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(p.get("items[0][price_data][recurring][interval]"), "month");
+      assert.strictEqual(p.get("items[0][price_data][recurring][interval_count]"), "2");
+      assert.strictEqual(p.get("items[1][id]"), "si_soak_2");
+      assert.strictEqual(p.get("items[1][price_data][currency]"), "usd");
+      assert.strictEqual(p.get("items[1][price_data][product]"), "prod_soak");
+      assert.strictEqual(p.get("items[1][price_data][unit_amount]"), "2700");
+      assert.strictEqual(p.get("items[1][price_data][recurring][interval]"), "month");
+      assert.strictEqual(p.get("items[1][price_data][recurring][interval_count]"), "2");
+      assert.strictEqual(p.get("proration_behavior"), "none");
+      assert.strictEqual(p.get("metadata[yl_interval_key]"), "every-60-days");
+
+      const multiRow = await env.STATE_DB.prepare(
+        "SELECT interval_key, current_period_end FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_cad_1")
+        .first();
+      assert.strictEqual(multiRow.interval_key, "every-60-days");
+      assert.strictEqual(multiRow.current_period_end, resumesAtSec * 1000);
+
+      // 3. Single-item subscription falls back to sub.unitAmountCents when price.unit_amount is absent
+      stripePosts.length = 0;
+      stripeGetHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_single_fallback_1",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            items: {
+              data: [{ id: "si_only_1", price: { product: "prod_salve" } }]
+            }
+          }),
+          { status: 200 }
+        );
+      stripePostHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_single_fallback_1",
+            status: "active",
+            current_period_end: periodEndSec
+          }),
+          { status: 200 }
+        );
+      const fallbackRes = await postCadence("sub_single_fallback_1", "every-90-days");
+      assert.strictEqual(fallbackRes.status, 200);
+      assert.strictEqual(stripePosts.length, 1);
+      assert.strictEqual(stripePosts[0].get("items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(stripePosts[0].get("items[0][price_data][currency]"), "usd");
+
+      // 4. Missing-field 502s perform no Stripe POST and no D1 write
+      const invalidPayloads = [
+        { id: "sub_multi_cad_1", items: { data: [] } },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [
+              { id: "si_ok", price: { product: "prod_salve", unit_amount: 1800 } },
+              { price: { product: "prod_soak", unit_amount: 2700 } }
+            ]
+          }
+        },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [
+              { id: "si_ok", price: { product: "prod_salve", unit_amount: 1800 } },
+              { id: "si_no_prod", price: { unit_amount: 2700 } }
+            ]
+          }
+        },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [
+              { id: "si_ok", price: { product: "prod_salve", unit_amount: 1800 } },
+              { id: "si_no_amt", price: { product: "prod_soak" } }
+            ]
+          }
+        },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [{ id: "si_zero_amt", price: { product: "prod_salve", unit_amount: 0 } }]
+          }
+        }
+      ];
+      for (const payload of invalidPayloads) {
+        stripePosts.length = 0;
+        stripeGetHandler = () => new Response(JSON.stringify(payload), { status: 200 });
+        const badRes = await postCadence("sub_multi_cad_1", "every-90-days");
+        assert.strictEqual(badRes.status, 502);
+        assert.strictEqual(stripePosts.length, 0, "invalid item must not call stripePost");
+      }
+      const unchangedAfterInvalid = await env.STATE_DB.prepare(
+        "SELECT interval_key FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_cad_1")
+        .first();
+      assert.strictEqual(unchangedAfterInvalid.interval_key, "every-60-days");
+
+      // 5. Stripe POST failure returns 502 without mutating D1
+      stripePosts.length = 0;
+      stripeGetHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_multi_cad_1",
+            items: {
+              data: [{ id: "si_salve_1", price: { product: "prod_salve", unit_amount: 1800 } }]
+            }
+          }),
+          { status: 200 }
+        );
+      stripePostHandler = () => new Response("upstream error", { status: 500 });
+      const postFailRes = await postCadence("sub_multi_cad_1", "every-90-days");
+      assert.strictEqual(postFailRes.status, 502);
+      assert.strictEqual(stripePosts.length, 1);
+      const unchangedAfterPostFail = await env.STATE_DB.prepare(
+        "SELECT interval_key FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_cad_1")
+        .first();
+      assert.strictEqual(unchangedAfterPostFail.interval_key, "every-60-days");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("skip month-end clamping, live Stripe fallback, 502, guard branches, and router URI decode 404", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-skip-edge";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const ownerEmail = "skipper@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, ownerHash),
+        scope: await sealText(secret, ownerEmail, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const jan31NonLeap = Date.UTC(2027, 0, 31, 12, 0, 0);
+    const jan31Leap = Date.UTC(2028, 0, 31, 12, 0, 0);
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_clamp_nonleap",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: jan31NonLeap
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_clamp_leap",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: jan31Leap
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_null_period",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: null
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_zero_period",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-60-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: 0
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_canceling_1",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: jan31NonLeap,
+      cancelAtPeriodEnd: true
+    });
+
+    let failSkipPost = false;
+    const liveFallbacks = new Map();
+    const stripeGets = [];
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        const id = s.split("/v1/subscriptions/")[1];
+        stripeGets.push(id);
+        const live = liveFallbacks.get(id);
+        return new Response(JSON.stringify(live || { id, status: "active" }), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push({ url: s, params });
+        if (failSkipPost) return new Response("upstream error", { status: 500 });
+        const id = s.split("/v1/subscriptions/")[1];
+        const resumesAt = Number(params.get("pause_collection[resumes_at]")) || null;
+        return new Response(
+          JSON.stringify({
+            id,
+            status: "active",
+            pause_collection: { behavior: "void", resumes_at: resumesAt }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postSkip = (rawSubId, customEnv = env) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${rawSubId}/skip`, {
+          method: "POST",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tokOwner}` }
+        }),
+        customEnv,
+        collectingCtx()
+      );
+
+    try {
+      // 1. Month-end clamping: Jan 31, 2027 -> Feb 28, 2027 (non-leap year)
+      const nonLeapRes = await postSkip("sub_clamp_nonleap");
+      assert.strictEqual(nonLeapRes.status, 200);
+      const nonLeapBody = await nonLeapRes.json();
+      assert.strictEqual(
+        nonLeapBody.subscription.currentPeriodEnd,
+        Date.UTC(2027, 1, 28, 12, 0, 0)
+      );
+
+      // 2. Month-end clamping: Jan 31, 2028 -> Feb 29, 2028 (leap year)
+      const leapRes = await postSkip("sub_clamp_leap");
+      assert.strictEqual(leapRes.status, 200);
+      const leapBody = await leapRes.json();
+      assert.strictEqual(leapBody.subscription.currentPeriodEnd, Date.UTC(2028, 1, 29, 12, 0, 0));
+
+      // 3. Live Stripe fallback when currentPeriodEnd is null (uses current_period_end)
+      const futurePeriodEndMs = Date.UTC(2030, 3, 15, 12, 0, 0); // Apr 15, 2030
+      liveFallbacks.set("sub_null_period", {
+        id: "sub_null_period",
+        current_period_end: Math.floor(futurePeriodEndMs / 1000)
+      });
+      const nullRes = await postSkip("sub_null_period");
+      assert.strictEqual(nullRes.status, 200);
+      const nullBody = await nullRes.json();
+      assert.ok(stripeGets.includes("sub_null_period"));
+      assert.strictEqual(nullBody.subscription.currentPeriodEnd, Date.UTC(2030, 4, 15, 12, 0, 0));
+
+      // 4. Live Stripe fallback when currentPeriodEnd is 0 (prefers later pause_collection.resumes_at)
+      const futureResumesMs = Date.UTC(2030, 5, 10, 12, 0, 0); // Jun 10, 2030
+      liveFallbacks.set("sub_zero_period", {
+        id: "sub_zero_period",
+        current_period_end: Math.floor(futurePeriodEndMs / 1000),
+        pause_collection: { behavior: "void", resumes_at: Math.floor(futureResumesMs / 1000) }
+      });
+      const zeroRes = await postSkip("sub_zero_period");
+      assert.strictEqual(zeroRes.status, 200);
+      const zeroBody = await zeroRes.json();
+      assert.ok(stripeGets.includes("sub_zero_period"));
+      assert.strictEqual(zeroBody.subscription.currentPeriodEnd, Date.UTC(2030, 7, 10, 12, 0, 0));
+
+      // 5. Skip Stripe POST 502 leaves D1 unchanged
+      failSkipPost = true;
+      const beforeFail = await env.STATE_DB.prepare(
+        "SELECT current_period_end FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_clamp_nonleap")
+        .first();
+      const skip502 = await postSkip("sub_clamp_nonleap");
+      assert.strictEqual(skip502.status, 502);
+      const afterFail = await env.STATE_DB.prepare(
+        "SELECT current_period_end FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_clamp_nonleap")
+        .first();
+      assert.strictEqual(afterFail.current_period_end, beforeFail.current_period_end);
+      failSkipPost = false;
+
+      // 6. Guard branches: missing STATE_DB -> 503, invalid SUB_ID_RE -> 404, cancelAtPeriodEnd -> 409
+      const noDb503 = await postSkip("sub_clamp_nonleap", { ...env, STATE_DB: undefined });
+      assert.strictEqual(noDb503.status, 503);
+
+      const badId404 = await postSkip("not_a_sub_id");
+      assert.strictEqual(badId404.status, 404);
+
+      const canceling409 = await postSkip("sub_canceling_1");
+      assert.strictEqual(canceling409.status, 409);
+
+      // 7. Router decodeURIComponent URIError catch -> 404
+      const malformedUri404 = await postSkip("%E0%A4%A");
+      assert.strictEqual(malformedUri404.status, 404);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("webhook edge cases: mixed-cart checkout.session.expired releases holds, derivedIntervalKey fallback, and malformed yl_subscribe_items fallback", async () => {
+    resetSchemaMemo();
+    const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+    resetAlertMemo();
+    const { reserveForCheckout } = await import("../workers/routes/inventory.js");
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        ORDER_NOTIFY_EMAIL: "owner@example.com",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+
+    // Seed inventory and reserve holds for a mixed-cart subscription session
+    for (const [pid, stock] of [
+      ["sleep-salve", 5],
+      ["merch-tee", 4]
+    ]) {
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind(pid, stock, 0, stock, Date.now())
+        .run();
+    }
+    await reserveForCheckout(env, "cs_mixed_expired_1", [
+      { productId: "sleep-salve", qty: 2 },
+      { productId: "merch-tee", qty: 1 }
+    ]);
+
+    const alertSubjects = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        try {
+          const payload = JSON.parse(String((init && init.body) || "{}"));
+          if (payload.subject) alertSubjects.push(payload.subject);
+        } catch {
+          // ignore
+        }
+        return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      // 1. checkout.session.expired releases mixed-cart inventory holds
+      const ctxExp = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_mixed_expired_1",
+          type: "checkout.session.expired",
+          data: {
+            object: {
+              id: "cs_mixed_expired_1",
+              mode: "subscription",
+              metadata: { yl_mixed_cart: "1" }
+            }
+          }
+        },
+        env,
+        ctxExp
+      );
+      await ctxExp.settle();
+
+      const salveAfterExp = await env.STATE_DB.prepare(
+        "SELECT on_hand, reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const merchAfterExp = await env.STATE_DB.prepare(
+        "SELECT on_hand, reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("merch-tee")
+        .first();
+      assert.strictEqual(salveAfterExp.on_hand, 5);
+      assert.strictEqual(salveAfterExp.reserved, 0);
+      assert.strictEqual(merchAfterExp.on_hand, 4);
+      assert.strictEqual(merchAfterExp.reserved, 0);
+
+      // 2. customer.subscription.updated derives intervalKey from recurring.interval_count when yl_interval_key is absent
+      for (const [count, expectedKey] of [
+        [2, "every-60-days"],
+        [3, "every-90-days"],
+        [1, "every-30-days"]
+      ]) {
+        await processStripeEvent(
+          {
+            id: `evt_sub_derived_${count}`,
+            type: "customer.subscription.updated",
+            data: {
+              object: {
+                id: "sub_derived_1",
+                customer: { id: "cus_derived_1", email: "derived@example.com" },
+                status: "active",
+                current_period_end: Math.floor(Date.UTC(2027, 6, 1, 12, 0, 0) / 1000),
+                metadata: { yl_product_id: "sleep-salve", yl_product_name: "Sleep Salve" },
+                items: {
+                  data: [
+                    {
+                      quantity: 1,
+                      price: {
+                        unit_amount: 1800,
+                        recurring: { interval: "month", interval_count: count }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          env,
+          null
+        );
+        const row = await env.STATE_DB.prepare(
+          "SELECT interval_key FROM subscriptions WHERE subscription_id = ?"
+        )
+          .bind("sub_derived_1")
+          .first();
+        assert.strictEqual(row.interval_key, expectedKey);
+      }
+
+      // 3. invoice.paid falls back to yl_product_id when yl_subscribe_items contains malformed JSON
+      await env.STATE_DB.prepare(
+        "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("sleep-salve", 1, 0, 1, Date.now())
+        .run();
+      alertSubjects.length = 0;
+      const ctxInv = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_inv_bad_json_1",
+          type: "invoice.paid",
+          data: {
+            object: {
+              id: "in_bad_json_1",
+              subscription: "sub_derived_1",
+              billing_reason: "subscription_cycle",
+              subscription_details: {
+                metadata: {
+                  yl_product_id: "sleep-salve",
+                  yl_product_name: "Sleep Salve",
+                  yl_quantity: "2",
+                  yl_subscribe_items: "{malformed-json"
+                }
+              },
+              lines: { data: [{ period: { end: 1906000000 } }] }
+            }
+          }
+        },
+        env,
+        ctxInv
+      );
+      await ctxInv.settle();
+
+      assert.ok(
+        alertSubjects.some((s) => s.includes("sleep-salve")),
+        "malformed yl_subscribe_items must fall back to yl_product_id for low-stock alert"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("mixed-cart subscribe checkout validates bundle variants, availability, and pricing server-side", async () => {
+    resetSchemaMemo();
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+    );
+    const nextIp = createIpGenerator(210);
+    const captured = [];
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      products: [
+        {
+          id: "miracle-balm",
+          name: "Miracle Balm",
+          category: "salves",
+          price: 20,
+          stock: 10
+        },
+        {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 20,
+          stock: 10
+        },
+        {
+          id: "hand-scrub",
+          name: "Hand Scrub",
+          category: "body",
+          price: 15,
+          stock: 10
+        },
+        {
+          id: "bug-spray",
+          name: "Bug Spray",
+          category: "body",
+          price: 12,
+          stock: 10
+        },
+        {
+          id: "shea-butter",
+          name: "Shea Butter",
+          category: "body",
+          price: 18,
+          stock: 10,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "4 oz", priceDelta: 0 },
+              { label: "8 oz", priceDelta: 6 },
+              { label: "16 oz", priceDelta: 12, soldOut: true }
+            ]
+          }
+        },
+        {
+          id: "sold-out-soak",
+          name: "Sold Out Soak",
+          category: "soaks",
+          price: 16,
+          inStock: false
+        },
+        {
+          id: "d1-zero-salve",
+          name: "D1 Zero Salve",
+          category: "salves",
+          price: 16,
+          stock: 5
+        }
+      ],
+      bundles: [
+        {
+          id: "starter-self-care-set",
+          name: "Grit & Grace Starter Set",
+          productIds: ["frankincense-salve", "hand-scrub", "bug-spray"],
+          discountPercent: 10,
+          price: 40
+        },
+        {
+          id: "night-ritual-set",
+          name: "Backwoods Burnout Recovery Kit",
+          productIds: ["miracle-balm", "shea-butter"],
+          discountPercent: 10,
+          price: 34
+        },
+        {
+          id: "unavailable-member-set",
+          name: "Unavailable Member Set",
+          productIds: ["miracle-balm", "sold-out-soak"],
+          price: 30
+        },
+        {
+          id: "d1-soldout-set",
+          name: "D1 Soldout Set",
+          productIds: ["miracle-balm", "d1-zero-salve"],
+          price: 30
+        },
+        {
+          id: "broken-empty-set",
+          name: "Broken Empty Set",
+          productIds: [],
+          price: 30
+        }
+      ]
+    };
+
+    // Seed D1 inventory with 0 on_hand for d1-zero-salve
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("d1-zero-salve", 0, 0, 5, Date.now())
+      .run();
+
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        captured.push(new URLSearchParams(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            id: `cs_bundle_${captured.length}`,
+            url: `https://checkout.stripe.com/c/pay/cs_bundle_${captured.length}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postMixed = (items) =>
+      handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({ items, subscribeInterval: "every-30-days" })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+
+    try {
+      // 1. Negative client-supplied bundleVariants priceDelta on a no-variant bundle
+      //    must NOT lower unit_amount to 50 cents; must charge exact catalog price (4000 cents).
+      const resNoVar = await postMixed([
+        { id: "miracle-balm", qty: 1, subscribe: true },
+        { id: "bundle-starter-self-care-set", qty: 1, bundleVariants: [{ priceDelta: -9999 }] }
+      ]);
+      assert.strictEqual(resNoVar.status, 200);
+      const params1 = captured[captured.length - 1];
+      assert.strictEqual(params1.get("line_items[1][price_data][unit_amount]"), "4000");
+
+      // 2. Negative client-supplied array bundleVariants on a variant-bearing bundle fails closed (400).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-night-ritual-set", qty: 1, bundleVariants: [{ priceDelta: -9999 }] }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_missing_choice"
+      );
+
+      // 3. Valid catalog bundleVariants map computes server-side priceDelta ($34 + $6 = $40 -> 4000 cents).
+      const resValidVar = await postMixed([
+        { id: "miracle-balm", qty: 1, subscribe: true },
+        { id: "bundle-night-ritual-set", qty: 1, bundleVariants: { "shea-butter": "8 oz" } }
+      ]);
+      assert.strictEqual(resValidVar.status, 200);
+      const params2 = captured[captured.length - 1];
+      assert.strictEqual(params2.get("line_items[1][price_data][unit_amount]"), "4000");
+
+      // 4. Sold-out bundle variant option fails closed with 400 (bundle_member_sold_out).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-night-ritual-set", qty: 1, bundleVariants: { "shea-butter": "16 oz" } }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_member_sold_out"
+      );
+
+      // 5. Unknown variant label fails closed with 400 (bundle_unavailable_choice).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            {
+              id: "bundle-night-ritual-set",
+              qty: 1,
+              bundleVariants: { "shea-butter": "99 oz" }
+            }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_unavailable_choice"
+      );
+
+      // 6. Unknown member key in bundleVariants fails closed with 400 (bundle_invalid_choice).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            {
+              id: "bundle-night-ritual-set",
+              qty: 1,
+              bundleVariants: { "shea-butter": "4 oz", "fake-member": "x" }
+            }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_invalid_choice"
+      );
+
+      // 7. Bundle with a statically sold-out member fails closed with 400 (bundle_member_unavailable).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-unavailable-member-set", qty: 1 }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_member_unavailable"
+      );
+
+      // 8. Bundle with a live D1 out-of-stock member fails closed with 400 (bundle_member_unavailable).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-d1-soldout-set", qty: 1 }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_member_unavailable"
+      );
+
+      // 9. Bundle with empty/unpriceable productIds fails closed with 400 (never clamped to 50 cents).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-broken-empty-set", qty: 1 }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "product_not_purchasable"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+  await test("mixed-cart subscribe checkout folds promo + Alt-Points + gift card + free pocket salve + gift wrap + order note into one duration=once coupon, commits on completed, and releases on expired", async () => {
+    resetSchemaMemo();
+    const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const nextIp = createIpGenerator("198.51.100", { start: 230 });
+    const catalog = {
+      shop: {
+        freeShippingThreshold: 75,
+        shippingCost: 10,
+        enablePromoCodes: true,
+        freeGiftThreshold: 60,
+        giftWrap: { enabled: true, price: 5, label: "Add gift wrapping" }
+      },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 },
+        { id: "backroad-soak", name: "Backroad Soak", category: "soaks", price: 45, stock: 10 }
+      ],
+      bundles: []
+    };
+
+    const promoMap = {
+      SAVE10: {
+        id: "promo_SAVE10",
+        code: "SAVE10",
+        active: true,
+        coupon: { id: "coup_SAVE10", valid: true, percent_off: 10, duration: "once" },
+        restrictions: {},
+        metadata: {}
+      },
+      "ALT-5": {
+        id: "promo_ALT5",
+        code: "ALT-5",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: {
+          id: "coup_ALT5",
+          valid: true,
+          amount_off: 500,
+          currency: "usd",
+          duration: "once"
+        },
+        restrictions: {},
+        metadata: { purpose: "loyalty" }
+      },
+      BIG99: {
+        id: "promo_BIG99",
+        code: "BIG99",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: {
+          id: "coup_BIG99",
+          valid: true,
+          amount_off: 10000,
+          currency: "usd",
+          duration: "once"
+        },
+        restrictions: {},
+        metadata: {}
+      }
+    };
+
+    const mintedCoupons = [];
+    const deletedCoupons = [];
+    const capturedSessions = [];
+    let sessionSeq = 0;
+
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String(init.method || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/promotion_codes")) {
+        const u = new URL(s);
+        const code = String(u.searchParams.get("code") || "").toUpperCase();
+        const found = promoMap[code];
+        return new Response(JSON.stringify({ data: found ? [found] : [] }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons") && method === "POST") {
+        const params = new URLSearchParams(String(init.body || ""));
+        const id = `coup_ephem_${mintedCoupons.length + 1}`;
+        mintedCoupons.push({ id, params });
+        return new Response(JSON.stringify({ id }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/coupons/") && method === "DELETE") {
+        deletedCoupons.push(s.split("/v1/coupons/")[1]);
+        return new Response(JSON.stringify({ deleted: true }), { status: 200 });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions") && method === "POST") {
+        sessionSeq++;
+        const id = `cs_mixed_disc_${sessionSeq}`;
+        capturedSessions.push({ id, params: new URLSearchParams(String(init.body || "")) });
+        return new Response(
+          JSON.stringify({ id, url: `https://checkout.stripe.com/c/pay/${id}` }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("api.resend.com/emails")) {
+        return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          RESEND_API_KEY: "re_test_123",
+          ORDER_NOTIFY_EMAIL: "owner@example.com",
+          SITE_ORIGIN: "https://yallternativeliving.com"
+        }
+      );
+      for (const [pid, stock] of [
+        ["sleep-salve", 10],
+        ["backroad-soak", 10]
+      ]) {
+        await env.STATE_DB.prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(pid, stock, 0, stock, Date.now())
+          .run();
+      }
+
+      const gcCode = "YALL-2222-3333-4444";
+      await giftCardLedger(env, gcCode).issue({
+        code: gcCode,
+        initialCents: 2000,
+        source: "test"
+      });
+
+      // 1. Mixed cart: Sleep Salve ($20 -> $18 recurring) + Backroad Soak ($45 one-time) + Gift Wrap ($5) = $68 merchandise
+      //    >= $60 free pocket salve ($0), < $75 free shipping (+$10 shipping)
+      //    SAVE10 (10% of $68 = 680c) + ALT-5 (500c) = 1180c promo + gift card 2000c = 3180c total ephemeral coupon
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              { id: "backroad-soak", qty: 1 }
+            ],
+            subscribeInterval: "every-30-days",
+            discountCode: "SAVE10",
+            loyaltyRewardCodes: ["ALT-5"],
+            giftCardCodes: [gcCode],
+            freeGift: "sleep-salve",
+            giftWrap: true,
+            orderNote: "Leave on the front porch"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(mintedCoupons.length, 1, "mints exactly one duration=once coupon");
+      assert.strictEqual(mintedCoupons[0].params.get("duration"), "once");
+      assert.strictEqual(mintedCoupons[0].params.get("amount_off"), "3180");
+
+      const s1 = capturedSessions[0];
+      assert.strictEqual(s1.params.get("mode"), "subscription");
+      assert.strictEqual(s1.params.get("discounts[0][coupon]"), "coup_ephem_1");
+      assert.strictEqual(s1.params.get("metadata[gift_card_ephemeral_coupon_id]"), "coup_ephem_1");
+      assert.strictEqual(s1.params.get("metadata[promo_via]"), "ephemeral_coupon");
+      assert.strictEqual(s1.params.get("metadata[promo_discount_cents]"), "1180");
+      assert.strictEqual(
+        s1.params.get("metadata[promo_redemption_ids]"),
+        "promo_SAVE10,promo_ALT5"
+      );
+      assert.strictEqual(s1.params.get("metadata[order_note]"), "Leave on the front porch");
+      assert.strictEqual(s1.params.get("metadata[gift_wrap]"), "true");
+      assert.ok(s1.params.get("metadata[gift_card_redemptions]"), "records gift_card_redemptions");
+
+      // Verify line items: recurring salve (1800), one-time soak (4500), $0 free-gift, $5 gift-wrap, $10 shipping
+      const kinds = [];
+      for (let i = 0; i < 6; i++) {
+        const amt = s1.params.get(`line_items[${i}][price_data][unit_amount]`);
+        if (amt === null) break;
+        const kind = s1.params.get(`line_items[${i}][price_data][product_data][metadata][yl_kind]`);
+        kinds.push({ amt, kind });
+      }
+      assert.ok(
+        kinds.some((k) => k.kind === "free-gift" && k.amt === "0"),
+        "includes $0 free pocket salve line item"
+      );
+      assert.ok(
+        kinds.some((k) => k.kind === "gift-wrap" && k.amt === "500"),
+        "includes $5 gift wrap line item"
+      );
+      assert.ok(
+        kinds.some((k) => k.kind === "shipping" && k.amt === "1000"),
+        "includes $10 flat shipping line item"
+      );
+
+      // Verify D1 promo holds active
+      const promoHolds = await env.STATE_DB.prepare(
+        "SELECT promo_id, state FROM promo_redemptions WHERE session_id = ? ORDER BY promo_id"
+      )
+        .bind("cs_mixed_disc_1")
+        .all();
+      assert.deepStrictEqual(
+        (promoHolds.results || []).map((r) => [r.promo_id, r.state]),
+        [
+          ["promo_ALT5", "active"],
+          ["promo_SAVE10", "active"]
+        ]
+      );
+
+      // Verify checkout.session.completed commits D1 promos, commits gift card, and deletes ephemeral coupon
+      const completedMeta = {};
+      for (const [k, v] of s1.params.entries()) {
+        const m = /^metadata\[(.+)\]$/.exec(k);
+        if (m) completedMeta[m[1]] = v;
+      }
+      const ctxDone = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_mixed_disc_done",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: "cs_mixed_disc_1",
+              mode: "subscription",
+              payment_status: "paid",
+              amount_total: 4670,
+              currency: "usd",
+              subscription: "sub_mixed_disc_1",
+              customer: "cus_mixed_disc_1",
+              customer_details: { email: "disc@example.com", name: "Disc Buyer" },
+              metadata: completedMeta
+            }
+          }
+        },
+        env,
+        ctxDone
+      );
+      await ctxDone.settle();
+
+      const committedPromos = await env.STATE_DB.prepare(
+        "SELECT promo_id, state FROM promo_redemptions WHERE session_id = ? ORDER BY promo_id"
+      )
+        .bind("cs_mixed_disc_1")
+        .all();
+      assert.deepStrictEqual(
+        (committedPromos.results || []).map((r) => [r.promo_id, r.state]),
+        [
+          ["promo_ALT5", "committed"],
+          ["promo_SAVE10", "committed"]
+        ],
+        "checkout.session.completed commits stacked promo holds"
+      );
+      const gcAfterCommit = await giftCardLedger(env, gcCode).getBalance();
+      assert.strictEqual(gcAfterCommit.balanceCents, 0, "gift card balance committed to 0");
+
+      // 2. Single promo exceeding subtotal caps at $0.50 Stripe min charge, and checkout.session.expired releases all holds
+      const res2 = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [{ id: "sleep-salve", qty: 1, subscribe: true }],
+            subscribeInterval: "every-30-days",
+            discountCode: "BIG99"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res2.status, 200);
+      assert.strictEqual(mintedCoupons.length, 2);
+      assert.strictEqual(mintedCoupons[1].params.get("duration"), "once");
+      // Sleep Salve ($18 = 1800c) + shipping ($10 = 1000c) = 2800c gross, promo BIG99 capped to merchandise 1800c
+      // (or subtotal - 50c if no shipping). Here promo applies to merchandise (1800c), leaving $10 shipping >= 50c.
+      assert.strictEqual(mintedCoupons[1].params.get("amount_off"), "1800");
+
+      const s2 = capturedSessions[1];
+      const expiredMeta = {};
+      for (const [k, v] of s2.params.entries()) {
+        const m = /^metadata\[(.+)\]$/.exec(k);
+        if (m) expiredMeta[m[1]] = v;
+      }
+      const ctxExp = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_mixed_disc_exp",
+          type: "checkout.session.expired",
+          data: {
+            object: {
+              id: "cs_mixed_disc_2",
+              mode: "subscription",
+              metadata: expiredMeta
+            }
+          }
+        },
+        env,
+        ctxExp
+      );
+      await ctxExp.settle();
+
+      const releasedPromo = await env.STATE_DB.prepare(
+        "SELECT state FROM promo_redemptions WHERE session_id = ? AND promo_id = ?"
+      )
+        .bind("cs_mixed_disc_2", "promo_BIG99")
+        .first();
+      assert.strictEqual(
+        releasedPromo?.state,
+        "released",
+        "checkout.session.expired releases D1 promo hold"
+      );
+      const salveAfterExp = await env.STATE_DB.prepare(
+        "SELECT reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(salveAfterExp.reserved, 0, "checkout.session.expired releases inventory");
+      assert.ok(
+        deletedCoupons.includes("coup_ephem_2"),
+        "checkout.session.expired deletes ephemeral coupon"
       );
     } finally {
       global.fetch = prev;

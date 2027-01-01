@@ -84,8 +84,10 @@ function loadOrdersSandbox(initialSite, lang) {
   sandbox.globalThis = sandbox;
 
   const utilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+  const loyaltySrc = fs.readFileSync(path.join(ROOT, "assets/js/orders-loyalty.js"), "utf8");
   const ordersSrc = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
   vm.runInNewContext(utilsSrc, sandbox, { filename: "assets/js/storefront-utils.js" });
+  vm.runInNewContext(loyaltySrc, sandbox, { filename: "assets/js/orders-loyalty.js" });
   vm.runInNewContext(ordersSrc, sandbox, { filename: "assets/js/orders.js" });
 
   return {

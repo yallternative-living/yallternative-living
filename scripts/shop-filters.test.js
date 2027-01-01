@@ -46,6 +46,10 @@ const BUNDLE_CARD_UTILS_SRC = fs.readFileSync(
   "utf8"
 );
 const SHOP_FILTERS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-filters.js"), "utf8");
+const SHOP_SEARCH_ENGINE_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/shop-search-engine.js"),
+  "utf8"
+);
 const SHOP_BUNDLES_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-bundles.js"), "utf8");
 const MEDICAL_QUERY_ROUTER_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/medical-query-router.js"),
@@ -232,6 +236,7 @@ function createShopEnv(options = {}) {
     filename: "assets/js/bundle-card-utils.js"
   });
   vm.runInContext(SHOP_FILTERS_SRC, context, { filename: "assets/js/shop-filters.js" });
+  vm.runInContext(SHOP_SEARCH_ENGINE_SRC, context, { filename: "assets/js/shop-search-engine.js" });
   vm.runInContext(SHOP_BUNDLES_SRC, context, { filename: "assets/js/shop-bundles.js" });
   vm.runInContext(MEDICAL_QUERY_ROUTER_SRC, context, {
     filename: "assets/js/medical-query-router.js"

@@ -11042,7 +11042,7 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
         '              <option value="every-60-days">Every 60 days</option>\n' +
         '              <option value="every-90-days">Every 90 days</option>\n' +
         "            </select>\n" +
-        '            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Start Subscription</button>\n' +
+        '            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Add Subscription to Cart</button>\n' +
         '            <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>\n' +
         "          </div>\n" +
         "        </div>\n"
@@ -12460,6 +12460,8 @@ function renderProductPdpHtml(
       "      </div>\n";
   }
 
+  const sizeChartHtml = renderPdpSizeChartHtml(product);
+
   const footerHtml = c.footerInner
     ? '  <footer class="site-footer">\n' +
       applyFooterJournalGate(c.footerInner, !!c.enableJournal) +
@@ -12548,6 +12550,7 @@ function renderProductPdpHtml(
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    (sizeChartHtml ? '  <link rel="stylesheet" href="/assets/css/pdp-size-chart.css">\n' : "") +
     (!product.comingSoon && isSoldOut(product)
       ? '  <link rel="stylesheet" href="/assets/css/pdp-alternatives.css">\n'
       : "") +
@@ -12647,7 +12650,7 @@ function renderProductPdpHtml(
     freshnessBadgeHtml +
     scentProfileHtml +
     ingredientsHtml +
-    renderPdpSizeChartHtml(product) +
+    sizeChartHtml +
     usageAccordionsHtml +
     renderPdpSafetyHtml(product, ctx && ctx.safetyNotes) +
     "      </div>\n" +
@@ -12693,6 +12696,7 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/bundle-card-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/allergen-profile.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/pdp-engine.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +

@@ -609,6 +609,7 @@ const productCardGridJs = read("assets/js/product-card-grid.js");
 const restockModalJs = read("assets/js/restock-modal.js");
 const apothecaryQuizJs = read("assets/js/apothecary-quiz.js");
 const eventsEngineJs = read("assets/js/events-engine.js");
+const eventsMarketAlertsJs = read("assets/js/events-market-alerts.js");
 const shopFiltersJs = read("assets/js/shop-filters.js");
 const cartJs = read("assets/js/cart.js");
 const thankYouJs = read("assets/js/thank-you.js");
@@ -624,7 +625,7 @@ const EVENTS = {
   "Quiz Completed": [apothecaryQuizJs, ["result"]],
   "Newsletter Signup": [mainJs, []],
   "Restock Alert": [restockModalJs, ["product"]],
-  "Market Alert Signup": [eventsEngineJs, []],
+  "Market Alert Signup": [eventsMarketAlertsJs, []],
   "Outbound Click": [mainJs, ["destination"]],
   "PWA Installed": [mainJs, []],
   "App Updated": [mainJs, []],
@@ -632,11 +633,11 @@ const EVENTS = {
   "Cart Opened": [cartJs, ["itemCount"]],
   "Cart Shared": [read("assets/js/cart-drawer.js"), ["itemCount"]],
   "Shared Cart Opened": [read("assets/js/shared-cart.js"), ["itemCount"]],
-  "Gift Card Applied": [cartJs, []],
+  "Gift Card Applied": [read("assets/js/cart-rewards.js"), []],
   /* No properties: the code is the owner's marketing and which one was used
      is Stripe's report to make. */
-  "Promo Code Applied": [cartJs, []],
-  "Promo Code Rejected": [cartJs, ["reason"]],
+  "Promo Code Applied": [read("assets/js/cart-promo.js"), []],
+  "Promo Code Rejected": [read("assets/js/cart-promo.js"), ["reason"]],
   "Checkout Start": [
     read("assets/js/cart-checkout.js"),
     ["itemCount", "subtotalCents", "isPickup"]
@@ -689,9 +690,12 @@ const FORBIDDEN_IN_CALLS =
   ["assets/js/product-card-grid.js", productCardGridJs],
   ["assets/js/apothecary-quiz.js", apothecaryQuizJs],
   ["assets/js/events-engine.js", eventsEngineJs],
+  ["assets/js/events-market-alerts.js", eventsMarketAlertsJs],
   ["assets/js/shop-filters.js", shopFiltersJs],
   ["assets/js/cart.js", cartJs],
   ["assets/js/cart-checkout.js", read("assets/js/cart-checkout.js")],
+  ["assets/js/cart-promo.js", read("assets/js/cart-promo.js")],
+  ["assets/js/cart-rewards.js", read("assets/js/cart-rewards.js")],
   ["assets/js/thank-you.js", thankYouJs]
 ].forEach(([label, src]) => {
   const calls =
@@ -760,14 +764,15 @@ if (reasonFn) {
 const analyticsDoc = read("docs/ANALYTICS.md");
 const buyNowJs = read("assets/js/buy-now.js");
 
-/* Promo Code Rejected reasons in assets/js/cart.js vs docs/ANALYTICS.md. */
+/* Promo Code Rejected reasons in assets/js/cart-promo.js vs docs/ANALYTICS.md. */
+const cartPromoJs = read("assets/js/cart-promo.js");
 const promoFatalMatch = /var PROMO_FATAL_REASONS\s*=\s*"([^"]+)"\s*\.split\(\s*" "\s*\)/.exec(
-  cartJs
+  cartPromoJs
 );
 const promoExtraMatch =
-  /var PROMO_REASONS\s*=\s*PROMO_FATAL_REASONS\.concat\(\s*\[([\s\S]*?)\]\s*\)/.exec(cartJs);
-assert(promoFatalMatch, "PROMO_FATAL_REASONS parsed from assets/js/cart.js");
-assert(promoExtraMatch, "PROMO_REASONS parsed from assets/js/cart.js");
+  /var PROMO_REASONS\s*=\s*PROMO_FATAL_REASONS\.concat\(\s*\[([\s\S]*?)\]\s*\)/.exec(cartPromoJs);
+assert(promoFatalMatch, "PROMO_FATAL_REASONS parsed from assets/js/cart-promo.js");
+assert(promoExtraMatch, "PROMO_REASONS parsed from assets/js/cart-promo.js");
 const promoDocSection = /`Promo Code Rejected`'s `reason`[\s\S]*?\n\n/.exec(analyticsDoc);
 assert(promoDocSection, "docs/ANALYTICS.md documents Promo Code Rejected reasons");
 

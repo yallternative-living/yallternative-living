@@ -290,7 +290,7 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
     const readmePath = copyRel(dir, "workers/README.md");
     const doc = fs.readFileSync(readmePath, "utf8");
     const mutated = doc.replace(
-      "Subscribe to all **15 active events**",
+      "Subscribe to all **16 active events**",
       "Subscribe to all **10 active events**"
     );
     assert.notStrictEqual(mutated, doc, "workers/README.md count mutation must apply");
@@ -307,7 +307,7 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
         (f) =>
           f.includes("workers/README.md") &&
           f.includes("10") &&
-          f.includes("15 subscribable active events")
+          f.includes("16 subscribable active events")
       ),
       "failure must name workers/README.md and count mismatch: " + c.fails.join("; ")
     );
@@ -561,6 +561,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "scripts/minify-assets.js",
       "_redirects",
       "workers/checkout.js",
+      "workers/routes/checkout-discounts.js",
       "scripts/lib/site-metadata.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
@@ -891,8 +892,8 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       expectedToken: "/index.html"
     },
     {
-      name: "removed ephemeral /coupons creation in workers/checkout.js",
-      file: "workers/checkout.js",
+      name: "removed ephemeral /coupons creation in workers/routes/checkout-discounts.js",
+      file: "workers/routes/checkout-discounts.js",
       mutate: (src) => src.replace('stripePost(env, "/coupons"', 'stripePost(env, "/removed"'),
       expectedSource: "workers/checkout.js",
       expectedToken: "/coupons"
@@ -1871,7 +1872,7 @@ test("Setup guide Stripe webhook parity passes on clean fixture and detects remo
     copyRel(dir, "workers/routes/stripe-webhook.js");
     const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
     const doc = fs.readFileSync(setupPath, "utf8");
-    const mutated = doc.replace("choose **fifteen** events", "choose **ten** events");
+    const mutated = doc.replace("choose **sixteen** events", "choose **ten** events");
     assert.notStrictEqual(mutated, doc, "SETUP-GUIDE count mutation must apply");
     fs.writeFileSync(setupPath, mutated, "utf8");
 
@@ -1883,7 +1884,7 @@ test("Setup guide Stripe webhook parity passes on clean fixture and detects remo
         (f) =>
           f.includes("docs/SETUP-GUIDE.md") &&
           f.includes('"ten"') &&
-          f.includes("15 subscribable active events")
+          f.includes("16 subscribable active events")
       ),
       "failure must name docs/SETUP-GUIDE.md and count mismatch: " + c.fails.join("; ")
     );
@@ -2195,6 +2196,7 @@ test("Promo redemptions parity passes on clean fixture and detects export, scope
   withTempDir((dir) => {
     copyRel(dir, "workers/state/promo-redemptions.js");
     copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/routes/checkout-discounts.js");
     copyRel(dir, "workers/state/README.md");
     const c = makeCollector();
     docParity.checkPromoRedemptionsParity(dir, c);
@@ -2206,6 +2208,7 @@ test("Promo redemptions parity passes on clean fixture and detects export, scope
   withTempDir((dir) => {
     const srcPath = copyRel(dir, "workers/state/promo-redemptions.js");
     copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/routes/checkout-discounts.js");
     copyRel(dir, "workers/state/README.md");
     fs.appendFileSync(srcPath, "\nexport function undocumentedPromoHelper() {}\n", "utf8");
 
@@ -2227,6 +2230,7 @@ test("Promo redemptions parity passes on clean fixture and detects export, scope
   withTempDir((dir) => {
     copyRel(dir, "workers/state/promo-redemptions.js");
     copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/routes/checkout-discounts.js");
     const docPath = copyRel(dir, "workers/state/README.md");
     const doc = fs.readFileSync(docPath, "utf8");
     const mutated = doc
@@ -2913,6 +2917,7 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       "docs/EDITING-GUIDE.md",
       "admin/help.html",
       "workers/checkout.js",
+      "workers/routes/checkout-discounts.js",
       "assets/js/apothecary-quiz.js",
       "admin/index.html",
       "admin/fulfillment.js"
@@ -3325,8 +3330,8 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
   // Non-vacuous source-contract guards: removing source contracts must fail
   const vacuousCases = [
     {
-      name: "removed MAX_GIFT_CARDS_PER_ORDER from workers/checkout.js",
-      file: "workers/checkout.js",
+      name: "removed MAX_GIFT_CARDS_PER_ORDER from workers/routes/checkout-discounts.js",
+      file: "workers/routes/checkout-discounts.js",
       mutate: (src) => src.replace("MAX_GIFT_CARDS_PER_ORDER = 5", "OTHER_LIMIT = 5"),
       expectedToken: "MAX_GIFT_CARDS_PER_ORDER"
     },
@@ -3713,14 +3718,14 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       expectedTokens: ["workers/state/orders.js", "workers/state/README.md", "bundleVariants"]
     },
     {
-      name: "stale 11 hourly/cadence jobs count in workers/README.md",
+      name: "stale 12 hourly/cadence jobs count in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
-          "9 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
+          "9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs",
+          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "12 hourly/cadence jobs"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "13 hourly/cadence jobs"]
     },
     {
       name: "stale section 2e cron order in workers/README.md",
@@ -5093,6 +5098,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
       "assets/js/apothecary-quiz.js",
       "assets/js/shop-tools.js",
       "assets/js/shop-filters.js",
+      "assets/js/shop-search-engine.js",
       "assets/js/global-search.js",
       "scripts/global-search.test.js",
       "package.json",
@@ -5219,7 +5225,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
     const file = path.join(dir, "TEST_INFRA.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "`assets/js/shop-filters.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`",
+      "`assets/js/shop-search-engine.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`",
       "`main.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`"
     );
     assert.notStrictEqual(mutated, src, "TEST_INFRA.md mutator must apply");
@@ -5227,7 +5233,9 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
     const c = makeCollector();
     docParity.checkFrontendModuleAndTestStackParity(dir, c);
     assert.ok(
-      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("assets/js/shop-filters.js")),
+      c.fails.some(
+        (f) => f.includes("TEST_INFRA.md") && f.includes("assets/js/shop-search-engine.js")
+      ),
       "expected TEST_INFRA.md stale main.js synonym failure: " + c.fails.join("; ")
     );
   });
@@ -6052,7 +6060,7 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
     "assets/js/main.js",
     "assets/js/product-card-grid.js",
     "workers/state/orders.js",
-    "assets/js/orders.js",
+    "assets/js/orders-reorder.js",
     "_redirects"
   ];
 
@@ -6130,7 +6138,11 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
           /Alongside standard products, Reorder reconstructs[\s\S]*?and the page says so\./,
           "Gift cards, build-your-own boxes and gift sets with per-member choices are listed but not re-added; sold-out options are skipped and the page says so."
         ),
-      expectedTokens: ["workers/state/orders.js", "assets/js/orders.js", "docs/DEVELOPMENT.md"]
+      expectedTokens: [
+        "workers/state/orders.js",
+        "assets/js/orders-reorder.js",
+        "docs/DEVELOPMENT.md"
+      ]
     },
     {
       name: "Contract 8: EDITING-GUIDE.md claims Your Orders switch hides links on order-status page",
@@ -6216,10 +6228,10 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
       expectedToken: "workers/state/orders.js"
     },
     {
-      name: "Vacuous 7b: assets/js/orders.js missing cartLinesFor kit rebuilders",
-      file: "assets/js/orders.js",
+      name: "Vacuous 7b: assets/js/orders-reorder.js missing cartLinesFor kit rebuilders",
+      file: "assets/js/orders-reorder.js",
       mutate: () => "/* refactored */\n",
-      expectedToken: "assets/js/orders.js"
+      expectedToken: "assets/js/orders-reorder.js"
     },
     {
       name: "Vacuous 8: _redirects missing /order-status 301 rules",

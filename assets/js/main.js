@@ -3186,7 +3186,14 @@
         canHydrateStaticCards: pg ? pg.canHydrateStaticCards : undefined,
         cardHTML: pg ? pg.cardHTML : undefined,
         directStaticCards: pg ? pg.directStaticCards : undefined,
+        ensureShopSearchEngineLoaded: ensureShopSearchEngineLoaded,
         filterBundlesList: sb ? sb.filterBundlesList : undefined,
+        getShopSearchEngine: function () {
+          if (!shopSearchEngine && typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
+            ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
+          }
+          return shopSearchEngine;
+        },
         getShopSearchUi: function () {
           return searchBootstrap ? searchBootstrap.getShopSearchUi() : null;
         },
@@ -4094,6 +4101,30 @@
     if (searchBootstrap) return searchBootstrap.ensureShopSearchUiLoaded();
     return ensureSearchBootstrapLoaded().then(function (b) {
       return b ? b.ensureShopSearchUiLoaded() : null;
+    });
+  }
+  var shopSearchEngine = null;
+  function ensureShopSearchEngineInstance(fn) {
+    if (!shopSearchEngine && typeof fn === "function") {
+      shopSearchEngine = fn({
+        SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
+        damerauLevenshtein: damerauLevenshtein,
+        medicalQueryRoute: medicalQueryRoute,
+        normalizeSearchDiacritics: normalizeSearchDiacritics,
+        replaceSpanishSearchPhrases: replaceSpanishSearchPhrases
+      });
+    }
+    return shopSearchEngine;
+  }
+  if (typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
+    ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
+  } else if (cjsReq) {
+    ensureShopSearchEngineInstance(cjsReq("./shop-search-engine.js"));
+  }
+  function ensureShopSearchEngineLoaded() {
+    if (shopSearchEngine) return Promise.resolve(shopSearchEngine);
+    return loadLazyModule("shop-search-engine", "YL_SHOP_SEARCH_ENGINE").then(function (fn) {
+      return ensureShopSearchEngineInstance(fn);
     });
   }
   function replaceSpanishSearchPhrases(tokens) {

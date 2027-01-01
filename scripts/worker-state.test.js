@@ -2129,19 +2129,26 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v32Upgraded = await applyMigrations(v26Db);
-  eq(v32Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v32");
-  eq(SCHEMA_VERSION, 32, "SCHEMA_VERSION is 32");
+  const v33Upgraded = await applyMigrations(v26Db);
+  eq(v33Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v33");
+  eq(SCHEMA_VERSION, 33, "SCHEMA_VERSION is 33");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v32 migration is idempotent on re-run"
+    "v33 migration is idempotent on re-run"
   );
   const gcdCols = (
     (await v26Db.prepare("PRAGMA table_info(gift_card_deliveries)").all()).results || []
   ).map((c) => c.name);
   assert(gcdCols.includes("theme"), "v32 migration adds theme column to gift_card_deliveries");
+  const ocrCols = (
+    (await v26Db.prepare("PRAGMA table_info(order_change_requests)").all()).results || []
+  ).map((c) => c.name);
+  assert(
+    ocrCols.includes("resolution_note"),
+    "v33 migration adds resolution_note column to order_change_requests"
+  );
 
   // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage
   const osIndexes = (

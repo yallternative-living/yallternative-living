@@ -10,70 +10,65 @@
 (function (root) {
   "use strict";
 
-  var CLAIMS_ENDPOINT = "/api/orders/claims";
-  var MAX_CLAIM_PHOTOS = 3;
-  var MAX_PHOTO_BYTES = 4 * 1024 * 1024;
-  var MAX_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
-  var ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
+  const ERR_ID = "ordersClaimError";
+  const V_BTN = ".orders-claim-variant-btn";
+  const V_OPTS = ".orders-claim-variant-options";
+  const CB_SEL = 'input[type="checkbox"]';
 
   function create(ctx) {
-    var el = ctx.el;
-    var tr = ctx.tr;
-    var getClaimSessionToken = ctx.token;
-    var shortOrderRef = ctx.api.shortOrderRef;
-    var paintClaimBadges = ctx.api.paintClaimBadges;
-    var showClaimError = ctx.showErr;
-    var clearClaimError = ctx.clearErr;
-    var clearFieldErrorState = ctx.clearFieldErr;
-    var getA11y = ctx.a11y;
-    var getA11yForms =
-      ctx.a11yForms ||
-      function () {
-        return (typeof window !== "undefined" && window.YL_A11yForms) || null;
-      };
-    var focusControl = ctx.focus;
-    var drawer = ctx.drawer;
+    var {
+      el,
+      tr,
+      token: getClaimSessionToken,
+      showErr: showClaimError,
+      clearErr: clearClaimError,
+      clearFieldErr: clearFieldErrorState,
+      a11y: getA11y,
+      focus: focusControl,
+      drawer
+    } = ctx;
+    var { shortOrderRef, paintClaimBadges } = ctx.api;
+    var getA11yForms = ctx.a11yForms || (() => root?.YL_A11yForms || null);
+    var sa = (n, k, v) => n.setAttribute(k, v);
+    var ga = (n, k) => n.getAttribute(k);
+    var qa = (n, s) => n.querySelectorAll(s);
+    var byId = (id) => document.getElementById(id);
 
     function formatFileSize(bytes) {
       var n = Number(bytes) || 0;
-      if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
-      return Math.max(1, Math.round(n / 1024)) + " KB";
+      return n >= 1048576
+        ? (n / 1048576).toFixed(1) + " MB"
+        : Math.max(1, Math.round(n / 1024)) + " KB";
     }
 
     function validateClaimPhotos(files, claimType) {
       var list = Array.isArray(files) ? files : [];
-      if ((claimType === "damaged" || claimType === "wrong_item") && list.length === 0) {
+      if ((claimType === "damaged" || claimType === "wrong_item") && !list.length) {
         return tr(
           "orders.claimPhotoRequired",
           null,
           "Please attach at least one photo of the item and packaging for damaged or wrong-item claims."
         );
       }
-      if (list.length > MAX_CLAIM_PHOTOS) {
-        return tr(
-          "orders.claimPhotoMaxCount",
-          { max: MAX_CLAIM_PHOTOS },
-          "You can attach up to " + MAX_CLAIM_PHOTOS + " photos per claim."
-        );
+      if (list.length > 3) {
+        return tr("orders.claimPhotoMaxCount", { max: 3 }, "Up to 3 photos.");
       }
       var total = 0;
-      for (var i = 0; i < list.length; i++) {
-        var f = list[i];
-        var mime = String((f && f.type) || "")
+      for (var f of list) {
+        var mime = String(f?.type || "")
           .trim()
           .toLowerCase();
-        if (ALLOWED_PHOTO_TYPES.indexOf(mime) === -1) {
+        if (!ALLOWED_PHOTO_TYPES.includes(mime)) {
           return tr("orders.claimPhotoBadType", null, "Photos must be JPEG, PNG, or WebP images.");
         }
-        var size = Number(f && f.size) || 0;
-        if (size <= 0) {
+        var size = Number(f?.size) || 0;
+        if (size <= 0)
           return tr("orders.claimPhotoEmpty", null, "One of the selected photos is empty.");
-        }
-        if (size > MAX_PHOTO_BYTES) {
+        if (size > 4194304) {
           return tr("orders.claimPhotoTooLarge", null, "Each photo must be 4 MB or smaller.");
         }
-        total += size;
-        if (total > MAX_TOTAL_PHOTO_BYTES) {
+        if ((total += size) > 10485760) {
           return tr(
             "orders.claimPhotoTotalTooLarge",
             null,
@@ -85,42 +80,101 @@
     }
 
     function ensureClaimPhotoStatusRegion(parentEl) {
-      var existing = document.getElementById("ordersClaimPhotoStatus");
+      const id = "ordersClaimPhotoStatus";
+      var existing = byId(id);
       if (existing) return existing;
-      var photosEl = document.getElementById("ordersClaimPhotos");
       var parent =
         parentEl ||
-        (photosEl && photosEl.parentNode) ||
-        document.getElementById("ordersClaimDialog") ||
+        byId("ordersClaimPhotos")?.parentNode ||
+        byId("ordersClaimDialog") ||
         document.body;
       var a11y = getA11y();
-      if (a11y && a11y.ensureLiveRegion) {
+      if (a11y?.ensureLiveRegion) {
         return a11y.ensureLiveRegion({
-          id: "ordersClaimPhotoStatus",
+          id,
           className: "sr-only",
           role: "status",
           live: "polite",
           atomic: true,
-          parent: parent
+          parent
         });
       }
       var region = el("span", "sr-only");
-      region.id = "ordersClaimPhotoStatus";
-      region.setAttribute("role", "status");
-      region.setAttribute("aria-live", "polite");
-      region.setAttribute("aria-atomic", "true");
-      if (parent && parent.appendChild) parent.appendChild(region);
+      region.id = id;
+      sa(region, "role", "status");
+      sa(region, "aria-live", "polite");
+      sa(region, "aria-atomic", "true");
+      parent?.appendChild?.(region);
       return region;
     }
 
     function clearClaimFieldErrors(itemsList, photoInput) {
-      if (itemsList && itemsList.querySelectorAll) {
-        clearFieldErrorState(
-          itemsList.querySelectorAll('input[type="checkbox"]'),
-          "ordersClaimError"
-        );
+      if (itemsList?.querySelectorAll) {
+        clearFieldErrorState(qa(itemsList, "input, " + V_BTN + ", " + V_OPTS), ERR_ID);
       }
-      if (photoInput) clearFieldErrorState(photoInput, "ordersClaimError");
+      if (photoInput) clearFieldErrorState(photoInput, ERR_ID);
+    }
+
+    var normVar = (v) =>
+      String(v ?? "")
+        .toLowerCase()
+        .replace(/\s+/g, "");
+    var isZero = (v) => typeof v === "number" && v <= 0;
+
+    function paintVariantGroup(v, live) {
+      var [row, , , , btns, p, opts, ordered] = v;
+      var r = live?.[p.id];
+      opts.forEach((o, i) => {
+        var btn = btns[i];
+        var isCur = Boolean(ordered && normVar(o.label) === ordered);
+        var n = r?.tracked ? r.options?.[o.label] : null;
+        var out =
+          !isCur &&
+          (p.inStock === false ||
+            o.soldOut ||
+            isZero(r?.tracked ? (n ?? r.available) : (o.stock ?? p.stock)));
+        btn.disabled = isCur || out;
+        btn.textContent = o.label + " · " + (isCur ? "Current" : out ? "Sold out" : "In stock");
+        if (btn.disabled) {
+          btn.removeAttribute("aria-pressed");
+          if (out && row._rv === o.label) row._rv = "";
+        } else {
+          sa(btn, "aria-pressed", row._rv === o.label ? "true" : "false");
+        }
+      });
+    }
+
+    var syncVariantPickers = (t) =>
+      activeClaimState?.variants.forEach((v) => {
+        v[2].hidden = !(t === "exchange" && v[1].checked);
+      });
+
+    function setNotesPlaceholder(elNode, t) {
+      if (!elNode) return;
+      elNode.placeholder =
+        t === "exchange"
+          ? "Add extra notes (replacement selected above)."
+          : tr(
+              "orders.claimNotesPlaceholder",
+              null,
+              "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
+            );
+    }
+
+    function fetchLiveStock(state) {
+      if (!root?.fetch || root.location?.protocol === "file:") return;
+      try {
+        Promise.resolve(root.fetch("/api/inventory"))
+          .then((r) => (r?.ok ? r.json() : null))
+          .then((d) => {
+            if (activeClaimState === state && d?.products) {
+              state.variants.forEach((v) => paintVariantGroup(v, d.products));
+            }
+          })
+          .catch(() => {});
+      } catch {
+        /* fail open */
+      }
     }
 
     function updatePhotoLabel(labelEl, claimType) {
@@ -137,40 +191,39 @@
 
     function renderSelectedPhotos(listEl, state) {
       if (!listEl) return;
-      while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+      listEl.textContent = "";
       listEl.hidden = !state.files.length;
       if (!state.files.length) return;
       var removeText = tr("orders.claimRemovePhoto", null, "Remove");
-      state.files.forEach(function (f, idx) {
+      state.files.forEach((f, idx) => {
         var fileName = f.name || "Photo " + (idx + 1);
         var li = el("li", "orders-claim-photo-item");
-        li.appendChild(el("span", "", fileName + " (" + formatFileSize(f.size) + ")"));
         var removeBtn = el("button", "orders-claim-photo-remove", removeText);
         removeBtn.type = "button";
-        removeBtn.setAttribute("aria-label", removeText + " " + fileName);
-        removeBtn.addEventListener("click", function () {
+        sa(removeBtn, "aria-label", removeText + " " + fileName);
+        removeBtn.addEventListener("click", () => {
           state.files.splice(idx, 1);
           renderSelectedPhotos(listEl, state);
-          var photoInput = document.getElementById("ordersClaimPhotos");
+          var photoEl = byId("ordersClaimPhotos");
           var statusRegion = ensureClaimPhotoStatusRegion();
           var msg = "Removed " + fileName;
           var forms = getA11yForms();
-          if (forms && forms.handleListRemoval) {
+          if (forms?.handleListRemoval) {
             forms.handleListRemoval({
               listRoot: listEl,
               itemSelector: ".orders-claim-photo-remove",
               removedIndex: idx,
-              fallback: photoInput,
+              fallback: photoEl,
               liveRegion: statusRegion,
               message: msg
             });
           } else {
-            var rem = listEl.querySelectorAll(".orders-claim-photo-remove");
-            focusControl(rem[idx] || rem[idx - 1] || photoInput);
+            var rem = qa(listEl, ".orders-claim-photo-remove");
+            focusControl(rem[idx] || rem[idx - 1] || photoEl);
             if (statusRegion) statusRegion.textContent = msg;
           }
         });
-        li.appendChild(removeBtn);
+        li.append(el("span", "", fileName + " (" + formatFileSize(f.size) + ")"), removeBtn);
         listEl.appendChild(li);
       });
     }
@@ -178,24 +231,60 @@
     function collectSelectedClaimItems(itemsList) {
       var out = [];
       if (!itemsList) return out;
-      itemsList.querySelectorAll(".orders-claim-item-row").forEach(function (row) {
-        var cb = row.querySelector('input[type="checkbox"]');
-        if (!cb || !cb.checked) return;
+      qa(itemsList, ".orders-claim-item-row").forEach((row) => {
+        var cb = row.querySelector(CB_SEL);
+        if (!cb?.checked) return;
         var qtySel = row.querySelector("select");
-        out.push({
-          index: Number(row.getAttribute("data-item-index")),
-          productId: row.getAttribute("data-product-id") || "",
-          variant: row.getAttribute("data-variant") || "",
-          name: row.getAttribute("data-item-name") || "",
+        var picker = row.querySelector(".orders-claim-variant-group");
+        var item = {
+          index: Number(ga(row, "data-item-index")),
+          productId: ga(row, "data-product-id") || "",
+          variant: ga(row, "data-variant") || "",
+          name: ga(row, "data-item-name") || "",
           quantity: qtySel ? Number(qtySel.value) || 1 : 1
-        });
+        };
+        if (picker && !picker.hidden && row._rv) item.requestedVariant = row._rv;
+        out.push(item);
       });
       return out;
     }
 
     var claimDialog = null;
     var activeClaimState = null;
+    var form,
+      successBox,
+      typeSelect,
+      resSelect,
+      policyBox,
+      photoLabel,
+      photoInput,
+      photoList,
+      notesInput,
+      errorBox,
+      itemsList,
+      submitBtn;
     var flight = drawer.flight();
+
+    function makeField(id, labelText, kids, labelId) {
+      var wrap = el("div", "orders-claim-field");
+      var lbl = el("label", "", labelText);
+      if (labelId) lbl.id = labelId;
+      sa(lbl, "for", id);
+      wrap.append(lbl, ...kids);
+      return [wrap, lbl];
+    }
+
+    function makeSelect(id, name, label, opts) {
+      var sel = el("select", "");
+      sel.id = id;
+      sel.name = name;
+      opts.forEach(([v, txt]) => {
+        var opt = el("option", "", txt);
+        opt.value = v;
+        sel.appendChild(opt);
+      });
+      return [makeField(id, label, [sel])[0], sel];
+    }
 
     function ensureClaimDialog() {
       if (claimDialog) return claimDialog;
@@ -211,92 +300,64 @@
         }
       );
       var dlg = shell.dlg;
-      var form = shell.form;
-      var errorBox = shell.errorBox;
-      var submitBtn = shell.submitBtn;
-      var successBox = shell.successBox;
+      form = shell.form;
+      errorBox = shell.errorBox;
+      submitBtn = shell.submitBtn;
+      successBox = shell.successBox;
 
-      /* Claim type */
-      var typeField = el("div", "orders-claim-field");
-      var typeLabel = el("label", "", tr("orders.claimTypeLabel", null, "What happened?"));
-      typeLabel.setAttribute("for", "ordersClaimType");
-      var typeSelect = el("select", "");
-      typeSelect.id = "ordersClaimType";
-      typeSelect.name = "claim_type";
-      [
+      var typePair = makeSelect(
+        "ordersClaimType",
+        "claim_type",
+        tr("orders.claimTypeLabel", null, "What happened?"),
         [
-          "damaged",
-          tr("orders.claimOptDamaged", null, "Item arrived broken or damaged (7-day guarantee)")
-        ],
-        ["wrong_item", tr("orders.claimOptWrong", null, "Wrong item received (7-day guarantee)")],
-        [
-          "exchange",
-          tr("orders.claimOptExchange", null, "Exchange unworn apparel or sealed item (14 days)")
+          [
+            "damaged",
+            tr("orders.claimOptDamaged", null, "Item arrived broken or damaged (7-day guarantee)")
+          ],
+          ["wrong_item", tr("orders.claimOptWrong", null, "Wrong item received (7-day guarantee)")],
+          [
+            "exchange",
+            tr("orders.claimOptExchange", null, "Exchange unworn apparel or sealed item (14 days)")
+          ]
         ]
-      ].forEach(function (pair) {
-        var opt = el("option", "", pair[1]);
-        opt.value = pair[0];
-        typeSelect.appendChild(opt);
-      });
-      typeField.appendChild(typeLabel);
-      typeField.appendChild(typeSelect);
-      form.appendChild(typeField);
+      );
+      typeSelect = typePair[1];
+      form.appendChild(typePair[0]);
 
-      /* Dynamic policy notice */
-      var policyBox = el("div", "orders-claim-policy");
+      policyBox = el("div", "orders-claim-policy");
       policyBox.id = "ordersClaimPolicyNote";
-      policyBox.setAttribute("role", "note");
+      sa(policyBox, "role", "note");
       form.appendChild(policyBox);
 
-      /* Line-item picker */
       var itemsFieldset = el("fieldset", "orders-claim-fieldset");
-      var itemsLegend = el(
-        "legend",
-        "",
-        tr("orders.claimItemsLabel", null, "Select items from this order")
-      );
-      var itemsList = el("div", "");
+      itemsList = el("div", "");
       itemsList.id = "ordersClaimItems";
-      itemsFieldset.appendChild(itemsLegend);
-      itemsFieldset.appendChild(itemsList);
+      itemsFieldset.append(
+        el("legend", "", tr("orders.claimItemsLabel", null, "Select items from this order")),
+        itemsList
+      );
       form.appendChild(itemsFieldset);
 
-      /* Preferred resolution */
-      var resField = el("div", "orders-claim-field");
-      var resLabel = el(
-        "label",
-        "",
-        tr("orders.claimResolutionLabel", null, "Preferred resolution")
+      var resPair = makeSelect(
+        "ordersClaimResolution",
+        "resolution",
+        tr("orders.claimResolutionLabel", null, "Preferred resolution"),
+        [
+          ["replacement", tr("orders.claimResReplacement", null, "Replacement")],
+          ["refund", tr("orders.claimResRefund", null, "Refund")],
+          ["exchange", tr("orders.claimResExchange", null, "Exchange")]
+        ]
       );
-      resLabel.setAttribute("for", "ordersClaimResolution");
-      var resSelect = el("select", "");
-      resSelect.id = "ordersClaimResolution";
-      resSelect.name = "resolution";
-      [
-        ["replacement", tr("orders.claimResReplacement", null, "Replacement")],
-        ["refund", tr("orders.claimResRefund", null, "Refund")],
-        ["exchange", tr("orders.claimResExchange", null, "Exchange")]
-      ].forEach(function (pair) {
-        var opt = el("option", "", pair[1]);
-        opt.value = pair[0];
-        resSelect.appendChild(opt);
-      });
-      resField.appendChild(resLabel);
-      resField.appendChild(resSelect);
-      form.appendChild(resField);
+      resSelect = resPair[1];
+      form.appendChild(resPair[0]);
 
-      /* Photos */
-      var photoField = el("div", "orders-claim-field");
-      var photoLabel = el("label", "", tr("orders.claimPhotosLabel", null, "Photos (up to 3)"));
-      photoLabel.id = "ordersClaimPhotosLabel";
-      photoLabel.setAttribute("for", "ordersClaimPhotos");
-      var photoInput = el("input", "");
+      photoInput = el("input", "");
       photoInput.type = "file";
       photoInput.id = "ordersClaimPhotos";
       photoInput.name = "photos";
-      photoInput.setAttribute("accept", "image/jpeg,image/png,image/webp");
+      sa(photoInput, "accept", ALLOWED_PHOTO_TYPES.join(","));
       photoInput.multiple = true;
-      photoInput.setAttribute("aria-describedby", "ordersClaimPhotosHint");
+      sa(photoInput, "aria-describedby", "ordersClaimPhotosHint");
       var photoHint = el(
         "p",
         "orders-claim-hint",
@@ -307,89 +368,95 @@
         )
       );
       photoHint.id = "ordersClaimPhotosHint";
-      var photoList = el("ul", "orders-claim-photo-list");
+      photoList = el("ul", "orders-claim-photo-list");
       photoList.id = "ordersClaimPhotoList";
       photoList.hidden = true;
-      photoField.appendChild(photoLabel);
-      photoField.appendChild(photoInput);
-      photoField.appendChild(photoHint);
-      photoField.appendChild(photoList);
-      ensureClaimPhotoStatusRegion(photoField);
-      form.appendChild(photoField);
+      var photoPair = makeField(
+        "ordersClaimPhotos",
+        tr("orders.claimPhotosLabel", null, "Photos (up to 3)"),
+        [photoInput, photoHint, photoList],
+        "ordersClaimPhotosLabel"
+      );
+      photoLabel = photoPair[1];
+      ensureClaimPhotoStatusRegion(photoPair[0]);
+      form.appendChild(photoPair[0]);
 
-      /* Notes */
-      var notesField = el("div", "orders-claim-field");
-      var notesLabel = el("label", "", tr("orders.claimNotesLabel", null, "Details (optional)"));
-      notesLabel.setAttribute("for", "ordersClaimNotes");
-      var notesInput = el("textarea", "");
+      notesInput = el("textarea", "");
       notesInput.id = "ordersClaimNotes";
       notesInput.name = "notes";
       notesInput.maxLength = 2000;
-      notesInput.placeholder = tr(
-        "orders.claimNotesPlaceholder",
-        null,
-        "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
+      setNotesPlaceholder(notesInput, "damaged");
+      form.appendChild(
+        makeField("ordersClaimNotes", tr("orders.claimNotesLabel", null, "Details (optional)"), [
+          notesInput
+        ])[0]
       );
-      notesField.appendChild(notesLabel);
-      notesField.appendChild(notesInput);
-      form.appendChild(notesField);
 
       shell.mount();
 
-      typeSelect.addEventListener("change", function () {
+      typeSelect.addEventListener("change", () => {
         if (!activeClaimState) return;
-        if (typeSelect.value === "exchange") {
-          resSelect.value = "exchange";
-        } else if (resSelect.value === "exchange") {
-          resSelect.value = "replacement";
-        }
-        renderClaimPolicyNote(policyBox, activeClaimState.order, typeSelect.value);
-        updatePhotoLabel(photoLabel, typeSelect.value);
+        var t = typeSelect.value;
+        if (t === "exchange") resSelect.value = "exchange";
+        else if (resSelect.value === "exchange") resSelect.value = "replacement";
+        renderClaimPolicyNote(policyBox, activeClaimState.order, t);
+        updatePhotoLabel(photoLabel, t);
+        setNotesPlaceholder(notesInput, t);
+        syncVariantPickers(t);
         clearClaimError(errorBox);
         clearClaimFieldErrors(itemsList, photoInput);
       });
 
-      itemsList.addEventListener("change", function (ev) {
-        if (!ev || !ev.target || ev.target.type !== "checkbox") return;
-        var checkboxes = itemsList.querySelectorAll('input[type="checkbox"]');
-        var hadItemError = Array.from(checkboxes).some(function (cb) {
-          return cb.getAttribute("aria-invalid") === "true";
-        });
-        clearFieldErrorState(checkboxes, "ordersClaimError");
-        if (hadItemError) {
+      var clearIfInvalid = (nodes) => {
+        if (Array.from(nodes).some((n) => ga(n, "aria-invalid") === "true"))
           clearClaimError(errorBox);
-        }
+        clearFieldErrorState(nodes, ERR_ID);
+      };
+
+      itemsList.addEventListener("change", (ev) => {
+        if (ev?.target?.type !== "checkbox") return;
+        syncVariantPickers(typeSelect.value);
+        clearIfInvalid(qa(itemsList, CB_SEL));
       });
 
-      photoInput.addEventListener("change", function () {
+      itemsList.addEventListener("click", (ev) => {
+        var btn = ev?.target?.closest?.(V_BTN);
+        if (!btn || btn.disabled) return;
+        var row = btn.closest(".orders-claim-item-row");
+        if (!row) return;
+        row._rv = btn.value;
+        qa(row, V_BTN).forEach((b) => {
+          if (!b.disabled) sa(b, "aria-pressed", b === btn ? "true" : "false");
+        });
+        clearIfInvalid(qa(row, V_BTN + ", " + V_OPTS));
+      });
+
+      photoInput.addEventListener("change", () => {
         if (!activeClaimState) return;
         clearClaimError(errorBox, photoInput);
-        var incoming = photoInput.files ? Array.from(photoInput.files) : [];
-        var combined = activeClaimState.files.concat(incoming);
+        var combined = activeClaimState.files.concat(
+          photoInput.files ? Array.from(photoInput.files) : []
+        );
         var checkErr = validateClaimPhotos(combined, "exchange");
+        photoInput.value = "";
         if (checkErr) {
           showClaimError(errorBox, checkErr, { invalidTargets: photoInput });
-          photoInput.value = "";
           return;
         }
         activeClaimState.files = combined;
-        photoInput.value = "";
         renderSelectedPhotos(photoList, activeClaimState);
       });
 
-      form.addEventListener("submit", function (e) {
+      form.addEventListener("submit", (e) => {
         e.preventDefault();
         if (!activeClaimState || submitBtn.disabled) return;
-        var sessionKey = String((activeClaimState.order && activeClaimState.order.sessionId) || "");
+        var state = activeClaimState;
+        var { order, badgesWrap, files } = state;
+        var sessionKey = String(order?.sessionId || "");
         if (flight.pending(sessionKey)) return;
         clearClaimError(errorBox);
         clearClaimFieldErrors(itemsList, photoInput);
 
-        var state = activeClaimState;
-        var order = state.order;
-        var badgesWrap = state.badgesWrap;
-        var files = state.files;
-        var photoCount = files.length;
         var claimType = typeSelect.value;
         var resolution = resSelect.value;
         var selectedItems = collectSelectedClaimItems(itemsList);
@@ -397,9 +464,27 @@
           showClaimError(
             errorBox,
             tr("orders.claimSelectItem", null, "Please select at least one item from this order."),
-            { invalidTargets: itemsList.querySelectorAll('input[type="checkbox"]') }
+            { invalidTargets: qa(itemsList, CB_SEL) }
           );
           return;
+        }
+
+        if (claimType === "exchange") {
+          for (var [vRow, vCb, , vOptsEl, vBtns] of state.variants) {
+            if (!vCb.checked || vRow._rv) continue;
+            var itemName = ga(vRow, "data-item-name") || "this item";
+            var enabled = vBtns.filter((b) => !b.disabled);
+            showClaimError(
+              errorBox,
+              enabled.length
+                ? "Choose a replacement option for " + itemName + "."
+                : "No stock for " +
+                    itemName +
+                    ". Uncheck it or email orders@yallternativeliving.com.",
+              { invalidTargets: enabled.length ? enabled : vOptsEl }
+            );
+            return;
+          }
         }
 
         var photoErr = validateClaimPhotos(files, claimType);
@@ -421,76 +506,71 @@
         }
 
         var fd = new FormData();
-        fd.append("session_id", String(order.sessionId || ""));
+        fd.append("session_id", sessionKey);
         fd.append("claim_type", claimType);
         fd.append("resolution", resolution);
         fd.append("items", JSON.stringify(selectedItems));
         fd.append("notes", String(notesInput.value || "").trim());
-        for (var i = 0; i < files.length; i++) {
-          fd.append("photos", files[i]);
-        }
+        files.forEach((f) => fd.append("photos", f));
 
         flight.start(sessionKey);
         submitBtn.disabled = true;
         submitBtn.textContent = tr("orders.claimSubmitting", null, "Submitting claim…");
+        var failMsg = tr(
+          "orders.claimFailed",
+          null,
+          "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+        );
+        var resetBtn = () => {
+          submitBtn.disabled = !activeClaimState.order?.items?.length;
+          submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+        };
 
-        drawer.post(CLAIMS_ENDPOINT, fd).then(
-          function (res) {
+        drawer.post("/api/orders/claims", fd).then(
+          (res) => {
             var isCurrent = flight.finish(sessionKey, claimDialog, activeClaimState, state);
-            if (isCurrent) {
-              submitBtn.disabled = !(
-                activeClaimState.order &&
-                Array.isArray(activeClaimState.order.items) &&
-                activeClaimState.order.items.length
+            if (isCurrent) resetBtn();
+            if (res.status === 200 && res.data?.ok && res.data.reference) {
+              (order.claims ||= []).unshift(
+                res.data.claim || {
+                  id: res.data.reference,
+                  sessionId: order.sessionId,
+                  claimType,
+                  resolution,
+                  items: selectedItems,
+                  photoCount: files.length,
+                  status: "submitted"
+                }
               );
-              submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
-            }
-            if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
-              var newClaim = res.data.claim || {
-                id: res.data.reference,
-                sessionId: order.sessionId,
-                claimType: claimType,
-                resolution: resolution,
-                items: selectedItems,
-                photoCount: photoCount,
-                status: "submitted"
-              };
-              if (!Array.isArray(order.claims)) order.claims = [];
-              order.claims.unshift(newClaim);
               paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
               if (isCurrent) {
-                renderClaimSuccess(successBox, form, res.data.reference, Boolean(res.data.emailed));
+                drawer.renderSuccess(
+                  successBox,
+                  form,
+                  tr("orders.claimSavedLead", null, "Your claim is on file."),
+                  res.data.reference,
+                  res.data.emailed
+                    ? tr(
+                        "orders.claimSavedEmailed",
+                        null,
+                        "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
+                      )
+                    : tr(
+                        "orders.claimSavedNoEmail",
+                        null,
+                        "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
+                      ),
+                  closeClaimDrawer
+                );
               }
               return;
             }
-            if (isCurrent) {
-              var msg =
-                (res.data && res.data.error) ||
-                tr(
-                  "orders.claimFailed",
-                  null,
-                  "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
-                );
-              showClaimError(errorBox, String(msg));
-            }
+            if (isCurrent) showClaimError(errorBox, String(res.data?.error || failMsg));
           },
-          function () {
-            var isCurrent = flight.finish(sessionKey, claimDialog, activeClaimState, state);
-            if (isCurrent) {
-              submitBtn.disabled = !(
-                activeClaimState.order &&
-                Array.isArray(activeClaimState.order.items) &&
-                activeClaimState.order.items.length
-              );
-              submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
-              showClaimError(
-                errorBox,
-                tr(
-                  "orders.claimFailed",
-                  null,
-                  "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
-                )
-              );
+          () => {
+            if (flight.finish(sessionKey, claimDialog, activeClaimState, state)) {
+              resetBtn();
+              showClaimError(errorBox, failMsg);
             }
           }
         );
@@ -502,29 +582,23 @@
 
     function renderClaimPolicyNote(box, order, claimType) {
       if (!box) return;
-      while (box.firstChild) box.removeChild(box.firstChild);
-      var ref = shortOrderRef(order && order.sessionId);
-      var helpHref = ref ? "/contact.html?order=" + encodeURIComponent(ref) : "/contact.html";
-      var ageDays =
-        order && order.placedAt
-          ? Math.floor((Date.now() / 1000 - Number(order.placedAt)) / 86400)
-          : null;
+      box.textContent = "";
+      var addP = (t, c) => box.appendChild(el("p", c || "", t));
+      var ref = shortOrderRef(order?.sessionId);
+      var helpHref = "/contact.html" + (ref ? "?order=" + encodeURIComponent(ref) : "");
+      var ageDays = order?.placedAt
+        ? Math.floor((Date.now() / 1000 - Number(order.placedAt)) / 86400)
+        : null;
 
       if (claimType === "exchange") {
-        box.appendChild(
-          el(
-            "p",
-            "",
-            tr(
-              "orders.claimExchangeRule",
-              null,
-              "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
-            )
+        addP(
+          tr(
+            "orders.claimExchangeRule",
+            null,
+            "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
           )
         );
-        var hygiene = el(
-          "p",
-          "",
+        var hygiene = addP(
           tr(
             "orders.claimHygieneRule",
             null,
@@ -532,99 +606,45 @@
           )
         );
         var helpA = el("a", "", tr("orders.needHelp", null, "Need help?"));
-        helpA.setAttribute("href", helpHref);
+        helpA.href = helpHref;
         hygiene.appendChild(helpA);
-        box.appendChild(hygiene);
-        if (ageDays !== null && ageDays > 14) {
-          box.appendChild(
-            el(
-              "p",
-              "muted",
-              tr(
-                "orders.claimOver14Days",
-                { days: ageDays },
-                "Heads up: this order was placed " +
-                  ageDays +
-                  " days ago, which may be past the 14-day delivery window."
-              )
-            )
+        if (ageDays > 14) {
+          addP(
+            tr(
+              "orders.claimOver14Days",
+              { days: ageDays },
+              "Placed " + ageDays + " days ago (>14d)."
+            ),
+            "muted"
           );
         }
       } else {
-        box.appendChild(
-          el(
-            "p",
-            "",
-            tr(
-              "orders.claimDamageRule",
-              null,
-              "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
-            )
+        addP(
+          tr(
+            "orders.claimDamageRule",
+            null,
+            "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
           )
         );
-        if (ageDays !== null && ageDays > 7) {
-          box.appendChild(
-            el(
-              "p",
-              "muted",
-              tr(
-                "orders.claimOver7Days",
-                { days: ageDays },
-                "Heads up: this order was placed " +
-                  ageDays +
-                  ' days ago. If it arrived more than 7 days ago, include delivery details in your notes or use "Need help?".'
-              )
-            )
+        if (ageDays > 7) {
+          addP(
+            tr(
+              "orders.claimOver7Days",
+              { days: ageDays },
+              "Placed " + ageDays + " days ago (>7d)."
+            ),
+            "muted"
           );
         }
       }
     }
 
-    function renderClaimSuccess(successBox, form, reference, emailed) {
-      drawer.renderSuccess(
-        successBox,
-        form,
-        tr("orders.claimSavedLead", null, "Your claim is on file."),
-        reference,
-        emailed
-          ? tr(
-              "orders.claimSavedEmailed",
-              null,
-              "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
-            )
-          : tr(
-              "orders.claimSavedNoEmail",
-              null,
-              "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
-            ),
-        closeClaimDrawer
-      );
-    }
-
     function openClaimDrawer(order, badgesWrap, triggerBtn) {
       var dlg = ensureClaimDialog();
-      activeClaimState = {
-        order: order,
-        badgesWrap: badgesWrap,
-        triggerBtn: triggerBtn,
-        files: []
-      };
+      activeClaimState = { order, badgesWrap, triggerBtn, files: [], variants: [] };
 
-      var subtitle = document.getElementById("ordersClaimSubtitle");
+      var subtitle = byId("ordersClaimSubtitle");
       if (subtitle) subtitle.textContent = drawer.subtitle(order);
-
-      var form = document.getElementById("ordersClaimForm");
-      var successBox = document.getElementById("ordersClaimSuccess");
-      var typeSelect = document.getElementById("ordersClaimType");
-      var resSelect = document.getElementById("ordersClaimResolution");
-      var policyBox = document.getElementById("ordersClaimPolicyNote");
-      var photoLabel = document.getElementById("ordersClaimPhotosLabel");
-      var photoInput = document.getElementById("ordersClaimPhotos");
-      var photoList = document.getElementById("ordersClaimPhotoList");
-      var notesInput = document.getElementById("ordersClaimNotes");
-      var errorBox = document.getElementById("ordersClaimError");
-      var itemsList = document.getElementById("ordersClaimItems");
-      var submitBtn = document.getElementById("ordersClaimSubmitBtn");
 
       form.hidden = false;
       successBox.hidden = true;
@@ -636,79 +656,110 @@
       clearClaimFieldErrors(itemsList, photoInput);
       var photoStatus = ensureClaimPhotoStatusRegion();
       var a11y = getA11y();
-      if (a11y && typeof a11y.updateLiveRegion === "function") {
-        a11y.updateLiveRegion(photoStatus, "");
-      } else if (photoStatus) {
-        photoStatus.textContent = "";
-      }
+      if (a11y?.updateLiveRegion) a11y.updateLiveRegion(photoStatus, "");
+      else if (photoStatus) photoStatus.textContent = "";
       renderSelectedPhotos(photoList, activeClaimState);
       renderClaimPolicyNote(policyBox, order, typeSelect.value);
       updatePhotoLabel(photoLabel, typeSelect.value);
+      setNotesPlaceholder(notesInput, typeSelect.value);
 
+      var submitLbl = tr("orders.claimSubmit", null, "Submit claim");
       var isPending = flight.pending(order.sessionId);
-      if (submitBtn) {
-        submitBtn.textContent = isPending
-          ? tr("orders.claimSubmitting", null, "Submitting claim…")
-          : tr("orders.claimSubmit", null, "Submit claim");
-      }
-      while (itemsList.firstChild) itemsList.removeChild(itemsList.firstChild);
+      submitBtn.textContent = isPending
+        ? tr("orders.claimSubmitting", null, "Submitting claim…")
+        : submitLbl;
+      itemsList.textContent = "";
       var lines = Array.isArray(order.items) ? order.items : [];
       if (!lines.length) {
-        var noItems = el(
-          "p",
-          "muted",
-          tr(
-            "orders.claimNoItems",
-            null,
-            "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number."
+        itemsList.appendChild(
+          el(
+            "p",
+            "muted",
+            tr(
+              "orders.claimNoItems",
+              null,
+              "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number."
+            )
           )
         );
-        itemsList.appendChild(noItems);
-        if (submitBtn) {
-          submitBtn.disabled = true;
-          submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
-        }
+        submitBtn.disabled = true;
+        submitBtn.textContent = submitLbl;
       } else {
-        if (submitBtn) submitBtn.disabled = isPending;
-        for (var i = 0; i < lines.length; i++) {
-          var line = lines[i] || {};
+        submitBtn.disabled = isPending;
+        var catalog = Array.isArray(root?.YL_PRODUCTS?.products) ? root.YL_PRODUCTS.products : [];
+        lines.forEach((raw, i) => {
+          var line = raw || {};
+          var name = String(line.name ?? "Item");
           var maxQty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
+          var product = line.productId ? catalog.find((p) => p?.id === line.productId) : null;
+          var pv = product?.variants;
+          var vn = pv?.name;
+          var vOpts = (pv?.options || []).filter((o) => o?.label?.trim?.());
           var row = el("div", "orders-claim-item-row");
-          row.setAttribute("data-item-index", String(i));
-          row.setAttribute("data-product-id", String(line.productId || ""));
-          row.setAttribute("data-variant", String(line.variant || ""));
-          row.setAttribute("data-item-name", String(line.name || "Item"));
+          sa(row, "data-item-index", String(i));
+          sa(row, "data-product-id", String(line.productId || ""));
+          sa(row, "data-variant", String(line.variant || ""));
+          sa(row, "data-item-name", name);
 
           var checkLabel = el("label", "orders-claim-item-check");
           var cb = el("input", "");
           cb.type = "checkbox";
           cb.checked = lines.length === 1;
-          checkLabel.appendChild(cb);
-          checkLabel.appendChild(el("span", "", String(line.name == null ? "Item" : line.name)));
-          row.appendChild(checkLabel);
+          var textWrap = el("span", "orders-claim-item-text");
+          textWrap.appendChild(el("span", "", name));
+          if (line.variant) {
+            textWrap.appendChild(
+              el(
+                "span",
+                "orders-claim-item-meta",
+                "Ordered: " + (vn ? vn + " " : "") + line.variant
+              )
+            );
+          }
+          checkLabel.append(cb, textWrap);
 
           var qtyWrap = el("label", "orders-claim-item-qty");
-          qtyWrap.appendChild(document.createTextNode(tr("orders.claimQty", null, "Qty:")));
           var qtySelect = el("select", "");
-          qtySelect.setAttribute(
-            "aria-label",
-            tr(
-              "orders.claimQtyAria",
-              { name: String(line.name || "Item") },
-              "Quantity for " + String(line.name || "Item")
-            )
-          );
+          sa(qtySelect, "aria-label", tr("orders.claimQtyAria", { name }, "Qty " + name));
           for (var q = 1; q <= maxQty; q++) {
             var qOpt = el("option", "", String(q));
             qOpt.value = String(q);
             qtySelect.appendChild(qOpt);
           }
           qtySelect.value = String(maxQty);
-          qtyWrap.appendChild(qtySelect);
-          row.appendChild(qtyWrap);
+          qtyWrap.append(tr("orders.claimQty", null, "Qty:"), qtySelect);
+          row.append(checkLabel, qtyWrap);
+
+          if (vOpts.length > 1) {
+            var group = el("div", "orders-claim-variant-group");
+            group.hidden = true;
+            var labelId = "ordersClaimVar" + i;
+            var vLabel = el(
+              "span",
+              "orders-claim-variant-label",
+              "Replacement " + (vn || "option").toLowerCase()
+            );
+            vLabel.id = labelId;
+            var options = el("div", "orders-claim-variant-options");
+            sa(options, "role", "group");
+            sa(options, "aria-labelledby", labelId);
+            var btns = vOpts.map((o) => {
+              var b = el("button", "orders-claim-variant-btn", "");
+              b.type = "button";
+              b.value = o.label;
+              options.appendChild(b);
+              return b;
+            });
+            group.append(vLabel, options);
+            row.appendChild(group);
+            var entry = [row, cb, group, options, btns, product, vOpts, normVar(line.variant)];
+            activeClaimState.variants.push(entry);
+            paintVariantGroup(entry, null);
+          }
 
           itemsList.appendChild(row);
-        }
+        });
+        if (activeClaimState.variants.length) fetchLiveStock(activeClaimState);
       }
 
       drawer.open(dlg);
@@ -723,15 +774,15 @@
     }
 
     return {
-      openClaimDrawer: openClaimDrawer,
-      closeClaimDrawer: closeClaimDrawer,
-      formatFileSize: formatFileSize,
-      validateClaimPhotos: validateClaimPhotos,
-      ensureClaimPhotoStatusRegion: ensureClaimPhotoStatusRegion,
-      clearClaimFieldErrors: clearClaimFieldErrors,
-      updatePhotoLabel: updatePhotoLabel,
-      renderSelectedPhotos: renderSelectedPhotos,
-      collectSelectedClaimItems: collectSelectedClaimItems
+      openClaimDrawer,
+      closeClaimDrawer,
+      formatFileSize,
+      validateClaimPhotos,
+      ensureClaimPhotoStatusRegion,
+      clearClaimFieldErrors,
+      updatePhotoLabel,
+      renderSelectedPhotos,
+      collectSelectedClaimItems
     };
   }
 

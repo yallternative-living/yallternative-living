@@ -88,6 +88,15 @@ export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
   return ((res && res.results) || []).map((r) => toPublicSubscription(rowToSub(r)));
 }
 
+export async function getSubscriptionById(db, subscriptionId) {
+  if (!db || !subscriptionId) return null;
+  const row = await db
+    .prepare(`SELECT ${SUB_COLS} FROM subscriptions WHERE subscription_id = ? LIMIT 1`)
+    .bind(String(subscriptionId))
+    .first();
+  return row ? rowToSub(row) : null;
+}
+
 export async function getOwnedSubscription(db, subscriptionId, emailHash) {
   if (!subscriptionId || !emailHash) return null;
   const row = await db
@@ -142,4 +151,19 @@ export async function updateSubscriptionStatus(db, subscriptionId, patch = {}) {
     .bind(...args)
     .run();
   return Boolean(res && res.meta && res.meta.changes > 0);
+}
+
+/** Subscription statuses considered active for marketing exclusion (e.g. winback). */
+export const ACTIVE_SUBSCRIPTION_STATUSES = ["active", "trialing", "past_due"];
+
+/** True when `emailHash` has any active, trialing, or past-due subscription row. */
+export async function hasActiveSubscription(db, emailHash) {
+  if (!db || !emailHash) return false;
+  const row = await db
+    .prepare(
+      "SELECT 1 AS found FROM subscriptions WHERE email_hash = ? AND status IN ('active', 'trialing', 'past_due') LIMIT 1"
+    )
+    .bind(String(emailHash))
+    .first();
+  return Boolean(row);
 }

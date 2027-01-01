@@ -320,17 +320,18 @@ test("event-bearing storefront HTML pages, admin/index.html, and sw.js include e
   assert.ok(checked >= 38, `expected >= 38 storefront HTML pages checked, got ${checked}`);
 });
 
-test("cart.js lazy-loads event-time-utils.js via ensureEventsLoaded and uses YL_EVENT_TIME_UTILS.eventIsOver", () => {
+test("cart.js + cart-pickup.js lazy-load event-time-utils.js via ensureEventsLoaded and use YL_EVENT_TIME_UTILS.eventIsOver", () => {
   const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+  const pickupSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart-pickup.js"), "utf8");
   assert.ok(
-    /ensureEventsLoaded\s*=\s*\(\)\s*=>[\s\S]*?loadModule\(\s*"event-time-utils"\s*,\s*"YL_EVENT_TIME_UTILS"/.test(
-      cartSrc
+    /ensureEventsLoaded\s*=\s*\([^)]*\)\s*=>[\s\S]*?loadModule\(\s*"event-time-utils"\s*,\s*"YL_EVENT_TIME_UTILS"/.test(
+      pickupSrc
     ),
     "ensureEventsLoaded() must lazy-load event-time-utils into YL_EVENT_TIME_UTILS"
   );
   assert.ok(
-    /root\.YL_EVENT_OVER\s*\|\|\s*root\.YL_EVENT_TIME_UTILS\?\.eventIsOver/.test(cartSrc),
-    "cart.js must resolve eventIsOver from root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver"
+    /root\.YL_EVENT_OVER\s*\|\|\s*root\.YL_EVENT_TIME_UTILS\?\.eventIsOver/.test(pickupSrc),
+    "cart-pickup.js must resolve eventIsOver from root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver"
   );
   assert.ok(
     /events-data\|event-time-utils/.test(cartSrc),
