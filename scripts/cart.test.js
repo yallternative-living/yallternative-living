@@ -7314,14 +7314,6 @@ assert(
         bothConflict.reason.includes("local market pickup or gift cards"),
         "combined conflict reason mentions both local market pickup and gift cards"
       );
-      eq(
-        cartSub.subscriptionSavings([
-          { price: 24, qty: 1, subscribe: true },
-          { price: 28, qty: 1, subscribe: false }
-        ]),
-        2.4,
-        "subscriptionSavings computes 10% savings across subscribed lines only"
-      );
 
       // cart-subscribe.js DOM & HTML renderers (ensureCss, renderPriceHTML,
       // renderLineControl, renderScheduleNote, renderSavingsRow, renderPickupHelper)

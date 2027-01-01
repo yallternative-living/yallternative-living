@@ -12,7 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
-const { stampWorkshopIds, stampEventIds, stampListIds } = require("./stamp-workshop-ids.js");
+const { stampEventIds, stampListIds } = require("./stamp-workshop-ids.js");
 const build = require("./build-site-data.js");
 
 let passed = 0;
@@ -71,7 +71,7 @@ async function run() {
   };
   const before = clone(events);
   const derived = tickets.workshopIdOf(before.workshops[0]);
-  const stamped = stampWorkshopIds(events);
+  const stamped = stampEventIds(events).written;
 
   assert(
     stamped.length === 2 && stamped[0] === derived && stamped[1] === "blank-id-2099-12-02",
@@ -104,7 +104,7 @@ async function run() {
     tickets.workshopIdOf(renamed) === derived,
     "a stamped workshop renamed and moved keeps its id (and its ticket count)"
   );
-  assert(stampWorkshopIds(events).length === 0, "a second run stamps nothing");
+  assert(stampEventIds(events).written.length === 0, "a second run stamps nothing");
 
   /* ---- The real file (red team, 2026-10-09: this used to compare [] with []
      whenever events.json had no workshops, and pass having examined nothing).
@@ -143,7 +143,7 @@ async function run() {
     `there are id-less workshops to stamp (${idless.length}: ${asWorkshops.length} real markets, ` +
       `${fixtures.length} fixtures) beside ${realWorkshops.length} real workshop(s)`
   );
-  stampWorkshopIds(subject, { today: "2000-01-01" });
+  stampEventIds(subject, { today: "2000-01-01" });
   const after = subject.workshops.map((w) => w.id);
   assert(
     after.length === inUse.length &&
@@ -152,7 +152,7 @@ async function run() {
   );
   {
     const realCopy = clone(real);
-    stampWorkshopIds(realCopy, { previous: clone(real) });
+    stampEventIds(realCopy, { previous: clone(real) });
     eq(realCopy, real, "the real events.json, stamped against itself, is unchanged");
   }
 

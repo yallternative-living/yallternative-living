@@ -18,6 +18,7 @@
 
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -198,14 +199,10 @@ async function runCartRecoveryFlow(browser, base, vp) {
   // Open cart drawer and wait for slide-in transition to settle
   await page2.evaluate(() => window.YLCart.open());
   await page2.waitForSelector(".yl-cart-deliver.is-invalid", { timeout: 5000 });
-  await page2.waitForFunction(
-    () => {
-      const btn = document.querySelector('[data-cart-action="deliver-now"]');
-      const r = btn?.getBoundingClientRect();
-      return r && r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= window.innerWidth + 1;
-    },
-    { timeout: 5000 }
-  );
+  await waitForCartDrawerOpen(page2, {
+    readySelector: '[data-cart-action="deliver-now"]',
+    timeout: 5000
+  });
 
   const expiredUi = await page2.evaluate(() => {
     const input = document.querySelector('[data-cart-action="deliver-date"]');

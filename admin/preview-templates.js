@@ -817,8 +817,79 @@
   // 1. ProductPreview (Card + Collapsible PDP Detail Summary)
   // =========================================================================
 
-  function renderPdpDetailsSection(data) {
+  var SUBSCRIBE_ELIGIBLE_CATEGORIES = ["salves", "soaks", "body", "ritual"];
+  var SUBSCRIBE_CADENCES = ["Every 30 days", "Every 60 days", "Every 90 days"];
+
+  function renderPdpDetailsSection(data, opts) {
+    var safeData = data && typeof data === "object" ? data : {};
+    var detailsOpts = opts && typeof opts === "object" ? opts : {};
+    var pricingInfo =
+      detailsOpts.pricing && typeof detailsOpts.pricing === "object"
+        ? detailsOpts.pricing
+        : computeProductPricing(safeData, null);
+    var isUnavailable =
+      typeof detailsOpts.unavailable === "boolean"
+        ? detailsOpts.unavailable
+        : !!(safeData.comingSoon || isSoldOutProduct(safeData));
     var sections = [];
+
+    // 0. Subscribe & Save 10% preview (mirrors scripts/build-site-data.js & assets/js/pdp-subscribe.js)
+    var subCategory = safeString(safeData.category).trim().toLowerCase();
+    var subId = safeString(safeData.id).trim().toLowerCase();
+    var subSlug = safeString(safeData.slug).trim().toLowerCase();
+    var isSubscribeEligible =
+      !isUnavailable &&
+      subId !== "yallternative-gift-card" &&
+      subSlug !== "yallternative-gift-card" &&
+      SUBSCRIBE_ELIGIBLE_CATEGORIES.indexOf(subCategory) !== -1;
+
+    if (isSubscribeEligible) {
+      var rawEffectivePrice =
+        pricingInfo &&
+        typeof pricingInfo.effectivePrice === "number" &&
+        isFinite(pricingInfo.effectivePrice)
+          ? pricingInfo.effectivePrice
+          : 0;
+      var oneTimePrice = Math.max(0, rawEffectivePrice);
+      var subCents = Math.max(50, Math.round(Math.max(0, oneTimePrice * 100) * 0.9));
+      var subPrice = subCents / 100;
+      var cadencePills = SUBSCRIBE_CADENCES.map(function (label, idx) {
+        return hSpan({ className: "cms-pdp-subscribe-cadence", key: idx }, label);
+      });
+      sections.push(
+        hDiv(
+          { className: "cms-pdp-block cms-pdp-subscribe-block", key: "subscribe" },
+          h("h4", { className: "cms-pdp-heading" }, "Subscribe & Save 10%"),
+          hDiv(
+            { className: "cms-pdp-subscribe-box", "data-discount": "10" },
+            hDiv(
+              { className: "cms-pdp-subscribe-row", key: "once" },
+              hSpan("cms-pdp-subscribe-label", "One-time purchase"),
+              hSpan(
+                { className: "cms-pdp-subscribe-price", "data-subscribe-role": "once-price" },
+                "$" + oneTimePrice.toFixed(2)
+              )
+            ),
+            hDiv(
+              {
+                className: "cms-pdp-subscribe-row cms-pdp-subscribe-row--discount",
+                key: "subscribe"
+              },
+              hSpan("cms-pdp-subscribe-label", "Subscribe & Save 10%"),
+              hSpan(
+                {
+                  className: "cms-pdp-subscribe-price cms-pdp-subscribe-price--discount",
+                  "data-subscribe-role": "discount-price"
+                },
+                "$" + subPrice.toFixed(2)
+              )
+            ),
+            hDiv("cms-pdp-subscribe-cadences", cadencePills),
+            hP("cms-pdp-subscribe-note", "Skip, pause, or cancel anytime.")
+          )
+        )
+      );
+    }
 
     // a. Scent & Scent Profile
     var scentSummary = safeString(data.scent);
@@ -1539,7 +1610,10 @@
       }
 
       // 11. Collapsible PDP Details Preview
-      var pdpDetailsEl = renderPdpDetailsSection(data);
+      var pdpDetailsEl = renderPdpDetailsSection(data, {
+        pricing: pricing,
+        unavailable: unavailable
+      });
 
       var mediaImg = h("img", {
         src: currentImage.src,
