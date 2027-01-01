@@ -116,7 +116,8 @@ import { loadOrderCatalog, productsNeedingChoice, sizeConfirmationEmail } from "
 import { emailShipNotice } from "./ship-notice.js";
 import {
   sendSubscriptionPaymentFailedEmail,
-  sendSubscriptionRenewalNotice
+  sendSubscriptionRenewalNotice,
+  sendSubscriptionWelcomeEmail
 } from "./subscription-emails.js";
 import { loadEvents, loadSiteSettings, normalizeLoyaltyConfig } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
@@ -2741,6 +2742,44 @@ function parseExpressLineItems(metadata) {
 }
 
 /**
+ * Reconstructs a Stripe-like line item from single-item PDP subscription
+ * metadata when `session.line_items` and `metadata.yl_items` are absent.
+ */
+function parseSubscriptionLineItems(metadata) {
+  const md = metadata || {};
+  const productId = String(md.yl_product_id || "").trim();
+  const baseName = String(md.yl_product_name || productId || "").trim();
+  if (!baseName) return [];
+  const variant = String(md.yl_variant_label || "").trim();
+  const quantity = Math.max(1, Number.parseInt(md.yl_quantity, 10) || 1);
+  const unitAmount = Math.max(0, Number.parseInt(md.yl_unit_amount_cents, 10) || 0);
+  const lineTotal = unitAmount * quantity;
+  const description =
+    variant && !baseName.toLowerCase().includes(variant.toLowerCase())
+      ? `${baseName} (${variant})`
+      : baseName;
+  return [
+    {
+      description,
+      quantity,
+      amount_subtotal: lineTotal,
+      amount_total: lineTotal,
+      price: {
+        unit_amount: unitAmount,
+        product: {
+          name: baseName,
+          metadata: {
+            yl_product_id: productId,
+            yl_variant: variant,
+            yl_kind: "product"
+          }
+        }
+      }
+    }
+  ];
+}
+
+/**
  * Adapts a succeeded express PaymentIntent into the Checkout Session shape
  * consumed by the idempotent fulfillment steps below.
  */
@@ -2937,7 +2976,18 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
       console.error,
       "analytics: revenue reporting threw (ignored):",
       () => reportRevenue(session, env, ctx)
-    ]
+    ],
+    ...(session && session.mode === "subscription"
+      ? [
+          [
+            "subscriptionWelcome",
+            { sent: false, reason: "threw" },
+            console.warn,
+            "Non-fatal: subscription welcome email threw (ignored):",
+            () => sendSubscriptionWelcomeEmail(session, env)
+          ]
+        ]
+      : [])
   ]) {
     try {
       outcome[key] = await fn();
@@ -3059,20 +3109,15 @@ export async function processStripeEvent(event, env, ctx) {
           failures.push(`subscription: ${err && err.message}`);
         }
       }
-      const isMixedOrCartSub =
-        md.yl_mixed_cart === "1" || Boolean(md.yl_items) || Boolean(md.yl_subscribe_items);
-      if (!isMixedOrCartSub) {
-        if (failures.length) {
-          const error = new Error(failures.join("; "));
-          error.partial = outcome;
-          throw error;
+      let hydrated = session;
+      if (!session.line_items) {
+        const synthesized = md.yl_items
+          ? parseExpressLineItems(md)
+          : parseSubscriptionLineItems(md);
+        if (synthesized.length) {
+          hydrated = { ...session, line_items: { data: synthesized, has_more: false } };
         }
-        return outcome;
       }
-      const hydrated =
-        !session.line_items && md.yl_items
-          ? { ...session, line_items: { data: parseExpressLineItems(md), has_more: false } }
-          : session;
       const subFulfillRes = await fulfillPaidSession(hydrated, env, ctx, outcome, failures);
       if (subFulfillRes && subFulfillRes.halted) return outcome;
     } else {

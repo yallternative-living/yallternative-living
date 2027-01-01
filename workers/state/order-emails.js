@@ -36,6 +36,7 @@ export const DEFAULT_SWEEP_DAYS = 90;
  */
 export const SHIP_NOTICE = "ship-notice";
 export const WORKSHOP_REMINDER = "workshop-reminder";
+export const SUB_WELCOME = "sub-welcome";
 export const SUB_RENEWAL_NOTICE = "sub-renewal-notice";
 export const SUB_PAYMENT_FAILED = "sub-payment-failed";
 

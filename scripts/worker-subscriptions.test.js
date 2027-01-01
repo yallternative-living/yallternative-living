@@ -241,7 +241,7 @@ async function run() {
     }
   });
 
-  await test("checkout.session.completed subscription mode upserts D1 without one-time fulfillment", async () => {
+  await test("checkout.session.completed single-item PDP subscription runs fulfillPaidSession, persists order, credits Alt-Points, and sends deduplicated SUB_WELCOME email", async () => {
     resetSchemaMemo();
     const env = await makeWorkerEnv(
       {},
@@ -252,56 +252,88 @@ async function run() {
         SITE_ORIGIN: "https://yallternativeliving.com"
       }
     );
-    const ctx = collectingCtx();
-    const fetchCalls = [];
+    const resendPayloads = [];
     const prev = global.fetch;
-    global.fetch = async (url) => {
-      fetchCalls.push(String(url));
-      return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
-    };
-    try {
-      const outcome = await processStripeEvent(
-        {
-          id: "evt_cs_sub_1",
-          type: "checkout.session.completed",
-          data: {
-            object: {
-              id: "cs_sub_live_1",
-              mode: "subscription",
-              payment_status: "paid",
-              subscription: "sub_from_cs_1",
-              customer: "cus_from_cs_1",
-              customer_details: { email: "csbuyer@example.com" },
-              metadata: {
-                yl_product_id: "sleep-salve",
-                yl_product_name: "Sleep Salve",
-                yl_variant_label: "4 oz",
-                yl_interval_key: "every-30-days",
-                yl_quantity: "2",
-                yl_unit_amount_cents: "1800"
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        const headers = (init && init.headers) || {};
+        const idemKey =
+          headers["Idempotency-Key"] ||
+          headers["idempotency-key"] ||
+          (typeof headers.get === "function" ? headers.get("Idempotency-Key") : "");
+        resendPayloads.push({
+          idempotencyKey: idemKey,
+          body: JSON.parse(String((init && init.body) || "{}"))
+        });
+        return new Response(JSON.stringify({ id: "re_1" }), { status: 200 });
+      }
+      if (s.includes("/assets/data/content.json")) {
+        return new Response(
+          JSON.stringify({
+            site: {
+              enableOrderEmails: true,
+              loyalty: {
+                enabled: true,
+                pointsPerDollar: 1,
+                name: "Alt-Points",
+                singular: "Alt-Point"
               }
             }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+    const subSessionEvent = {
+      id: "evt_cs_sub_1",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_sub_live_1",
+          mode: "subscription",
+          status: "complete",
+          payment_status: "paid",
+          created: 1798761600,
+          currency: "usd",
+          amount_subtotal: 3600,
+          amount_total: 3600,
+          subscription: "sub_from_cs_1",
+          customer: "cus_from_cs_1",
+          customer_details: { email: "csbuyer@example.com", name: "Alex Rivera" },
+          metadata: {
+            yl_product_id: "sleep-salve",
+            yl_product_name: "Sleep Salve",
+            yl_variant_label: "4 oz",
+            yl_interval_key: "every-30-days",
+            yl_quantity: "2",
+            yl_unit_amount_cents: "1800",
+            yl_discount_percent: "10"
           }
-        },
-        env,
-        ctx
-      );
+        }
+      }
+    };
+    try {
+      const ctx = collectingCtx();
+      const outcome = await processStripeEvent(subSessionEvent, env, ctx);
       await ctx.settle();
+
       assert.deepStrictEqual(outcome.subscription, { recorded: true });
-      assert.strictEqual(outcome.fulfillment, undefined);
-      assert.strictEqual(outcome.order, undefined);
-      assert.strictEqual(
-        fetchCalls.filter((u) => u.includes("api.resend.com")).length,
-        0,
-        "one-time fulfillment emails must not fire for subscription checkout completion"
-      );
-      const row = await env.STATE_DB.prepare(
+      assert.strictEqual(outcome.loyalty && outcome.loyalty.points, 36);
+      assert.strictEqual(outcome.orderHistory && outcome.orderHistory.recorded, true);
+      assert.deepStrictEqual(outcome.subscriptionWelcome, {
+        sent: true,
+        sendId: "sub_from_cs_1"
+      });
+
+      const subRow = await env.STATE_DB.prepare(
         "SELECT subscription_id, customer_id, status, variant_label, quantity, unit_amount_cents FROM subscriptions WHERE subscription_id = ?"
       )
         .bind("sub_from_cs_1")
         .first();
       assert.deepStrictEqual(
-        { ...row },
+        { ...subRow },
         {
           subscription_id: "sub_from_cs_1",
           customer_id: "cus_from_cs_1",
@@ -311,6 +343,52 @@ async function run() {
           unit_amount_cents: 1800
         }
       );
+
+      const orderRow = await env.STATE_DB.prepare(
+        "SELECT session_id, amount_total, line_items_json FROM orders WHERE session_id = ?"
+      )
+        .bind("cs_sub_live_1")
+        .first();
+      assert.strictEqual(orderRow && orderRow.session_id, "cs_sub_live_1");
+      assert.strictEqual(orderRow && orderRow.amount_total, 3600);
+      const storedLines = JSON.parse((orderRow && orderRow.line_items_json) || "[]");
+      assert.strictEqual(storedLines.length, 1);
+      assert.strictEqual(storedLines[0].quantity, 2);
+
+      const welcomeSends = resendPayloads.filter(
+        (p) => p.idempotencyKey === "sub-welcome-sub_from_cs_1"
+      );
+      assert.strictEqual(
+        welcomeSends.length,
+        1,
+        "SUB_WELCOME email sent once with idempotency key"
+      );
+      assert.strictEqual(welcomeSends[0].body.to, "csbuyer@example.com");
+      assert.ok(welcomeSends[0].body.text.includes("Every 30 days"));
+      assert.ok(welcomeSends[0].body.text.includes("10% off"));
+      assert.ok(welcomeSends[0].body.text.includes("https://yallternativeliving.com/orders.html"));
+      assert.ok(/renews automatically/i.test(welcomeSends[0].body.text));
+
+      const emailRow = await env.STATE_DB.prepare(
+        "SELECT send_key FROM order_emails WHERE send_key = ?"
+      )
+        .bind("sub-welcome:sub_from_cs_1")
+        .first();
+      assert.strictEqual(emailRow && emailRow.send_key, "sub-welcome:sub_from_cs_1");
+
+      // Replay deduplicates SUB_WELCOME via order_emails
+      const ctxRetry = collectingCtx();
+      const retryOutcome = await processStripeEvent(subSessionEvent, env, ctxRetry);
+      await ctxRetry.settle();
+      assert.deepStrictEqual(retryOutcome.subscriptionWelcome, {
+        sent: false,
+        reason: "already-sent",
+        sendId: "sub_from_cs_1"
+      });
+      const welcomeAfterRetry = resendPayloads.filter(
+        (p) => p.idempotencyKey === "sub-welcome-sub_from_cs_1"
+      );
+      assert.strictEqual(welcomeAfterRetry.length, 1, "SUB_WELCOME is not re-sent on replay");
     } finally {
       global.fetch = prev;
     }
@@ -3754,6 +3832,106 @@ async function run() {
         deletedCoupons.includes("coup_ephem_2"),
         "checkout.session.expired deletes ephemeral coupon"
       );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("POST /api/order-summary returns zero-PII subscription metadata for paid sessions and 404 for unpaid/abandoned sessions", async () => {
+    const { handleOrderSummary } = await import("../workers/routes/order-summary.js");
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+    );
+    const nextIp = createIpGenerator("198.51.100");
+    const prev = global.fetch;
+    let mockSession = null;
+    global.fetch = async () =>
+      new Response(JSON.stringify(mockSession), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    try {
+      // 1. Paid, complete subscription session returns safe cadence metadata with zero PII
+      mockSession = {
+        id: "cs_test_subSummaryPaid01",
+        mode: "subscription",
+        status: "complete",
+        payment_status: "paid",
+        created: 1798761600,
+        currency: "usd",
+        amount_subtotal: 2800,
+        amount_total: 2380,
+        customer: "cus_secret_pii_1",
+        subscription: "sub_secret_pii_1",
+        customer_details: {
+          email: "private-buyer@example.com",
+          name: "Private Buyer",
+          address: { line1: "123 Secret St", city: "Landrum", state: "SC", postal_code: "29356" }
+        },
+        metadata: {
+          yl_interval_key: "every-60-days",
+          yl_discount_percent: "15",
+          yl_product_id: "sleep-salve",
+          yl_product_name: "Sleep Salve"
+        }
+      };
+      const paidRes = await handleOrderSummary(
+        new Request("https://yallternativeliving.com/api/order-summary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({ sessionId: "cs_test_subSummaryPaid01" })
+        }),
+        env,
+        "https://yallternativeliving.com"
+      );
+      assert.strictEqual(paidRes.status, 200);
+      const paidData = await paidRes.json();
+      assert.strictEqual(paidData.found, true);
+      assert.strictEqual(paidData.isSubscription, true);
+      assert.strictEqual(paidData.intervalKey, "every-60-days");
+      assert.strictEqual(paidData.cadenceLabel, "Every 60 days");
+      assert.strictEqual(paidData.discountPercent, 15);
+      assert.strictEqual(paidData.managePath, "/orders.html");
+      assert.ok(
+        typeof paidData.nextRenewalAt === "string" &&
+          paidData.nextRenewalAt.startsWith("2027-03-01"),
+        `expected nextRenewalAt in March 2027, got ${paidData.nextRenewalAt}`
+      );
+      const serialized = JSON.stringify(paidData);
+      for (const forbidden of [
+        "private-buyer@example.com",
+        "Private Buyer",
+        "123 Secret St",
+        "cus_secret_pii_1",
+        "sub_secret_pii_1",
+        "Sleep Salve"
+      ]) {
+        assert.ok(!serialized.includes(forbidden), `response must not leak PII: ${forbidden}`);
+      }
+
+      // 2. Unpaid / abandoned subscription session returns 404
+      mockSession = {
+        id: "cs_test_subSummaryOpen01",
+        mode: "subscription",
+        status: "open",
+        payment_status: "unpaid",
+        created: 1798761600,
+        currency: "usd",
+        amount_total: 2380
+      };
+      const openRes = await handleOrderSummary(
+        new Request("https://yallternativeliving.com/api/order-summary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({ sessionId: "cs_test_subSummaryOpen01" })
+        }),
+        env,
+        "https://yallternativeliving.com"
+      );
+      assert.strictEqual(openRes.status, 404);
+      const openData = await openRes.json();
+      assert.deepStrictEqual(openData, { found: false, error: "not_found" });
     } finally {
       global.fetch = prev;
     }
