@@ -1708,6 +1708,170 @@ async function run() {
       check("400x909: Escape closes #giftCardModal", escClosed);
       await page.close();
     }
+
+    // ---- Spanish PDP & modal swatch grid overflow and input baseline alignment (900x900 & 1280x800) ----
+    const ES_LAYOUT_VIEWPORTS = [
+      { width: 900, height: 900 },
+      { width: 1280, height: 800 }
+    ];
+    for (const vp of ES_LAYOUT_VIEWPORTS) {
+      const page = await browser.newPage();
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.setItem("yl-lang", "es");
+        } catch {
+          /* ignore */
+        }
+      });
+      await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+      await page.goto(base + giftCardEsRoute, { waitUntil: "networkidle2", timeout: 45000 });
+      await page.waitForFunction(
+        () => {
+          const sw = document.querySelector('.theme-swatch[data-theme="self-care"]');
+          return sw && /autocuidado/i.test(sw.textContent || "");
+        },
+        { timeout: 10000 }
+      );
+
+      const layout = await page.evaluate(() => {
+        const swatches = [...document.querySelectorAll(".theme-swatch")].map((sw) => {
+          const r = sw.getBoundingClientRect();
+          return {
+            theme: sw.getAttribute("data-theme"),
+            text: (sw.textContent || "").trim(),
+            scrollWidth: sw.scrollWidth,
+            clientWidth: sw.clientWidth,
+            top: Math.round(r.top)
+          };
+        });
+        const email = document.getElementById("giftRecipientEmail");
+        const sender = document.getElementById("giftSenderName");
+        const emailRect = email ? email.getBoundingClientRect() : null;
+        const senderRect = sender ? sender.getBoundingClientRect() : null;
+        const topDelta =
+          emailRect && senderRect ? Math.abs(emailRect.top - senderRect.top) : Infinity;
+        return {
+          swatches,
+          overflowing: swatches.filter((s) => s.scrollWidth > s.clientWidth),
+          distinctRows: new Set(swatches.map((s) => s.top)).size,
+          emailTop: emailRect ? Math.round(emailRect.top * 10) / 10 : null,
+          senderTop: senderRect ? Math.round(senderRect.top * 10) / 10 : null,
+          topDelta: Number.isFinite(topDelta) ? Math.round(topDelta * 10) / 10 : null
+        };
+      });
+
+      check(
+        `ES PDP (${vp.width}x${vp.height}): all .theme-swatch buttons have zero horizontal overflow`,
+        layout.swatches.length === 5 && layout.overflowing.length === 0,
+        JSON.stringify(layout.overflowing)
+      );
+      check(
+        `ES PDP (${vp.width}x${vp.height}): #giftRecipientEmail and #giftSenderName share top baseline (<= 1px delta)`,
+        layout.topDelta !== null && layout.topDelta <= 1,
+        JSON.stringify({
+          emailTop: layout.emailTop,
+          senderTop: layout.senderTop,
+          topDelta: layout.topDelta
+        })
+      );
+      if (vp.width >= 1280) {
+        check(
+          `ES PDP (${vp.width}x${vp.height}): all 5 theme swatches fit on one row`,
+          layout.distinctRows === 1,
+          JSON.stringify(layout.swatches)
+        );
+      }
+
+      // Verify inline validation error remains visible without clipping under align-items: end
+      await clickAddGiftCardSettled(page);
+      const errCheck = await page.evaluate(() => {
+        const err = document.getElementById("giftRecipientEmailError");
+        if (!err) return { found: false };
+        const r = err.getBoundingClientRect();
+        return {
+          found: true,
+          visible: !err.hidden && err.textContent.trim().length > 0,
+          height: Math.round(r.height),
+          overflowY: err.scrollHeight > err.clientHeight + 1
+        };
+      });
+      check(
+        `ES PDP (${vp.width}x${vp.height}): inline #giftRecipientEmailError displays clearly without clipping`,
+        errCheck.found && errCheck.visible && errCheck.height > 0 && !errCheck.overflowY,
+        JSON.stringify(errCheck)
+      );
+
+      check(
+        `ES PDP (${vp.width}x${vp.height}): zero uncaught page errors`,
+        pageErrors.length === 0,
+        pageErrors.join("; ")
+      );
+      await page.close();
+    }
+
+    // ---- Spanish #giftCardModal in shop.html: zero swatch overflow and 1 row on wide desktop ----
+    for (const vp of ES_LAYOUT_VIEWPORTS) {
+      const page = await browser.newPage();
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.setItem("yl-lang", "es");
+        } catch {
+          /* ignore */
+        }
+      });
+      await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+      await page.goto(base + "/shop.html#gift-cards", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForSelector("#giftCardModal[open]", { timeout: 5000 });
+      await page.waitForFunction(
+        () => {
+          const sw = document.querySelector('#giftCardModal .theme-swatch[data-theme="self-care"]');
+          return sw && /autocuidado/i.test(sw.textContent || "");
+        },
+        { timeout: 10000 }
+      );
+
+      const modalLayout = await page.evaluate(() => {
+        const modal = document.getElementById("giftCardModal");
+        const swatches = [...modal.querySelectorAll(".theme-swatch")].map((sw) => ({
+          theme: sw.getAttribute("data-theme"),
+          scrollWidth: sw.scrollWidth,
+          clientWidth: sw.clientWidth,
+          top: Math.round(sw.getBoundingClientRect().top)
+        }));
+        const email = document.getElementById("giftRecipientEmail");
+        const sender = document.getElementById("giftSenderName");
+        const topDelta =
+          email && sender
+            ? Math.abs(email.getBoundingClientRect().top - sender.getBoundingClientRect().top)
+            : Infinity;
+        return {
+          modalOverflow: modal.scrollWidth > modal.clientWidth,
+          overflowing: swatches.filter((s) => s.scrollWidth > s.clientWidth),
+          distinctRows: new Set(swatches.map((s) => s.top)).size,
+          topDelta: Number.isFinite(topDelta) ? Math.round(topDelta * 10) / 10 : null,
+          swatchCount: swatches.length
+        };
+      });
+
+      check(
+        `ES modal (${vp.width}x${vp.height}): zero swatch or modal horizontal overflow`,
+        modalLayout.swatchCount === 5 &&
+          modalLayout.overflowing.length === 0 &&
+          !modalLayout.modalOverflow,
+        JSON.stringify(modalLayout)
+      );
+      check(
+        `ES modal (${vp.width}x${vp.height}): #giftRecipientEmail and #giftSenderName share top baseline (<= 1px delta)`,
+        modalLayout.topDelta !== null && modalLayout.topDelta <= 1,
+        JSON.stringify(modalLayout)
+      );
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await fixtureServer.close();
