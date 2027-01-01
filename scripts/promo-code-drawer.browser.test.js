@@ -30,6 +30,7 @@
 const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -162,18 +163,7 @@ async function newPage(browser, base, state, width) {
 /* See challenger-m2-verification.browser.test.js: the drawer slides in over
    320ms and nothing inside it is clickable until it has settled. */
 async function waitForDrawerOpen(page) {
-  await page.waitForSelector(".yl-cart-drawer:popover-open, .yl-cart-drawer[data-open='true']", {
-    timeout: 3000
-  });
-  await page.waitForFunction(
-    () => {
-      const d = document.getElementById("yl-cart-drawer");
-      if (!d) return false;
-      const r = d.getBoundingClientRect();
-      return r.width > 0 && r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5;
-    },
-    { timeout: 3000, polling: "raf" }
-  );
+  await waitForCartDrawerOpen(page, { timeout: 5000 });
 }
 
 async function expandOrderOptions(page) {

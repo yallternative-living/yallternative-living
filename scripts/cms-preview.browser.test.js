@@ -4575,6 +4575,297 @@ async function run() {
       "  ✓ ReviewsPreview attribute badges & ProductPreview intensity badges verified across dark/light themes and mobile viewport"
     );
 
+    // 8g. ProductPreview Subscribe & Save 10% preview block: dark/light themes,
+    // variant price recalculation, zero mobile overflow, and suppression for ineligible items
+    await page.setViewport({ width: 1280, height: 800 });
+    const subscribeParity = await page.evaluate(async () => {
+      const loadStylesheet = (id, href) =>
+        new Promise((resolve, reject) => {
+          const existing = document.getElementById(id);
+          if (existing) {
+            resolve();
+            return;
+          }
+          const link = document.createElement("link");
+          link.id = id;
+          link.rel = "stylesheet";
+          link.href = href;
+          link.addEventListener("load", () => resolve(), { once: true });
+          link.addEventListener("error", () => reject(new Error(`Failed to load ${href}`)), {
+            once: true
+          });
+          document.head.appendChild(link);
+        });
+      await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
+
+      const host = document.createElement("div");
+      host.id = "test-subscribe-preview-host";
+      host.style.cssText =
+        "position:fixed;inset:0;z-index:999999;overflow:auto;background:#17130f;padding:16px;";
+      document.body.appendChild(host);
+
+      const vnodeToDom = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return null;
+        if (typeof node === "string" || typeof node === "number") {
+          return document.createTextNode(String(node));
+        }
+        if (Array.isArray(node)) {
+          const frag = document.createDocumentFragment();
+          node.forEach((child) => {
+            const el = vnodeToDom(child);
+            if (el) frag.appendChild(el);
+          });
+          return frag;
+        }
+        if (typeof node !== "object" || typeof node.type !== "string") return null;
+        const el = document.createElement(node.type);
+        const props = node.props || {};
+        Object.keys(props).forEach((k) => {
+          if (k === "children" || k === "key" || typeof props[k] === "function") return;
+          const v = props[k];
+          if (v === undefined || v === null || v === false) return;
+          if (k === "className") {
+            el.setAttribute("class", String(v));
+          } else if (k === "tabIndex") {
+            el.setAttribute("tabindex", String(v));
+          } else if (k === "htmlFor") {
+            el.setAttribute("for", String(v));
+          } else if (v === true) {
+            el.setAttribute(k, "");
+          } else {
+            el.setAttribute(k, String(v));
+          }
+        });
+        const children = props.children !== undefined ? props.children : node.children;
+        const childDom = vnodeToDom(children);
+        if (childDom) el.appendChild(childDom);
+        return el;
+      };
+
+      const previews = window.YL_CMS_PREVIEWS;
+      const eligibleInst = new previews.products({
+        entry: {
+          data: {
+            id: "sleep-salve",
+            name: "Hush Y'all Sleep Salve",
+            category: "salves",
+            price: 18,
+            blurb: "Magnesium & arnica bedtime salve.",
+            variants: {
+              name: "Size",
+              options: [
+                { label: "2 oz", priceDelta: 0, stock: 8 },
+                { label: "4 oz", priceDelta: 12, stock: 6 }
+              ]
+            }
+          }
+        }
+      });
+
+      const eligibleDefaultDom = vnodeToDom(eligibleInst.render());
+      eligibleInst.state = Object.assign({}, eligibleInst.state, { selectedVariantIndex: 1 });
+      const eligibleLargeDom = vnodeToDom(eligibleInst.render());
+
+      const ineligibleApparelDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "camp-tee",
+              name: "Y'allternative Camp Tee",
+              category: "apparel",
+              price: 28,
+              blurb: "Soft cotton unisex tee."
+            }
+          }
+        }).render()
+      );
+      const ineligibleGiftCardDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "yallternative-gift-card",
+              name: "Y'allternative Gift Card",
+              category: "salves",
+              price: 25,
+              blurb: "Digital gift card."
+            }
+          }
+        }).render()
+      );
+      const ineligibleComingSoonDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "new-soak",
+              name: "Autumn Cedar Soak",
+              category: "soaks",
+              price: 16,
+              comingSoon: true,
+              blurb: "Coming soon."
+            }
+          }
+        }).render()
+      );
+      const ineligibleSoldOutDom = vnodeToDom(
+        new previews.products({
+          entry: {
+            data: {
+              id: "empty-balm",
+              name: "Empty Balm",
+              category: "body",
+              price: 22,
+              stock: 0,
+              blurb: "Sold out."
+            }
+          }
+        }).render()
+      );
+
+      host.appendChild(eligibleDefaultDom);
+      host.appendChild(eligibleLargeDom);
+      host.appendChild(ineligibleApparelDom);
+      host.appendChild(ineligibleGiftCardDom);
+      host.appendChild(ineligibleComingSoonDom);
+      host.appendChild(ineligibleSoldOutDom);
+
+      const measure = () => {
+        const box = eligibleDefaultDom.querySelector(".cms-pdp-subscribe-box");
+        const boxRect = box.getBoundingClientRect();
+        const detailsRect = eligibleDefaultDom
+          .querySelector(".cms-pdp-details")
+          .getBoundingClientRect();
+        const boxCs = window.getComputedStyle(box);
+        const discPriceEl = box.querySelector('[data-subscribe-role="discount-price"]');
+        const discCs = window.getComputedStyle(discPriceEl);
+        const noteEl = box.querySelector(".cms-pdp-subscribe-note");
+        const noteCs = window.getComputedStyle(noteEl);
+        const cadenceEls = Array.from(box.querySelectorAll(".cms-pdp-subscribe-cadence"));
+        const largeBox = eligibleLargeDom.querySelector(".cms-pdp-subscribe-box");
+
+        return {
+          defaultOnce: box.querySelector('[data-subscribe-role="once-price"]').textContent.trim(),
+          defaultDiscount: discPriceEl.textContent.trim(),
+          largeOnce: largeBox
+            .querySelector('[data-subscribe-role="once-price"]')
+            .textContent.trim(),
+          largeDiscount: largeBox
+            .querySelector('[data-subscribe-role="discount-price"]')
+            .textContent.trim(),
+          cadences: cadenceEls.map((el) => el.textContent.trim()),
+          noteText: noteEl.textContent.trim(),
+          boxBg: boxCs.backgroundColor,
+          boxColor: boxCs.color,
+          discColor: discCs.color,
+          noteColor: noteCs.color,
+          boxOverflow: boxRect.right > detailsRect.right + 1,
+          cadenceOverflow: cadenceEls.some(
+            (el) => el.getBoundingClientRect().right > boxRect.right + 1
+          ),
+          apparelHasBox: Boolean(ineligibleApparelDom.querySelector(".cms-pdp-subscribe-box")),
+          giftCardHasBox: Boolean(ineligibleGiftCardDom.querySelector(".cms-pdp-subscribe-box")),
+          comingSoonHasBox: Boolean(
+            ineligibleComingSoonDom.querySelector(".cms-pdp-subscribe-box")
+          ),
+          soldOutHasBox: Boolean(ineligibleSoldOutDom.querySelector(".cms-pdp-subscribe-box"))
+        };
+      };
+
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const dark = measure();
+      [eligibleDefaultDom, eligibleLargeDom].forEach((dom) =>
+        dom.setAttribute("data-preview-theme", "light")
+      );
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const light = measure();
+
+      return { dark, light };
+    });
+
+    try {
+      const expectedDefaultOnce = "$" + (18).toFixed(2);
+      const expectedDefaultDiscount =
+        "$" + (Math.max(50, Math.round(18 * 100 * 0.9)) / 100).toFixed(2);
+      const expectedLargeOnce = "$" + (18 + 12).toFixed(2);
+      const expectedLargeDiscount =
+        "$" + (Math.max(50, Math.round((18 + 12) * 100 * 0.9)) / 100).toFixed(2);
+      for (const theme of ["dark", "light"]) {
+        const m = subscribeParity[theme];
+        if (
+          m.defaultOnce !== expectedDefaultOnce ||
+          m.defaultDiscount !== expectedDefaultDiscount ||
+          m.largeOnce !== expectedLargeOnce ||
+          m.largeDiscount !== expectedLargeDiscount ||
+          m.cadences.join("|") !== "Every 30 days|Every 60 days|Every 90 days" ||
+          m.noteText !== "Skip, pause, or cancel anytime." ||
+          m.boxOverflow ||
+          m.cadenceOverflow ||
+          m.apparelHasBox ||
+          m.giftCardHasBox ||
+          m.comingSoonHasBox ||
+          m.soldOutHasBox
+        ) {
+          throw new Error(
+            `ProductPreview Subscribe & Save parity check failed (${theme}): ${JSON.stringify(m)}`
+          );
+        }
+      }
+      if (
+        subscribeParity.dark.boxBg === subscribeParity.light.boxBg ||
+        subscribeParity.dark.boxColor === subscribeParity.light.boxColor ||
+        subscribeParity.dark.discColor === subscribeParity.light.discColor ||
+        subscribeParity.dark.noteColor === subscribeParity.light.noteColor
+      ) {
+        throw new Error(
+          `ProductPreview Subscribe & Save block should adapt colors between dark and light themes: ${JSON.stringify(subscribeParity)}`
+        );
+      }
+
+      await page.setViewport({ width: 375, height: 812 });
+      const subscribeMobileOverflow = await page.evaluate(async () => {
+        await new Promise((r) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(r))
+        );
+        const host = document.getElementById("test-subscribe-preview-host");
+        const boxes = Array.from(host.querySelectorAll(".cms-pdp-subscribe-box"));
+        const boxOverflow = boxes.some((box) => {
+          const parent = box.closest(".cms-pdp-details");
+          return (
+            parent && box.getBoundingClientRect().right > parent.getBoundingClientRect().right + 1
+          );
+        });
+        const pillOverflow = boxes.some((box) => {
+          const br = box.getBoundingClientRect();
+          return Array.from(box.querySelectorAll(".cms-pdp-subscribe-cadence")).some(
+            (el) => el.getBoundingClientRect().right > br.right + 1
+          );
+        });
+        return {
+          hostOverflow: host.scrollWidth > host.clientWidth + 1,
+          boxOverflow,
+          pillOverflow
+        };
+      });
+      if (
+        subscribeMobileOverflow.hostOverflow ||
+        subscribeMobileOverflow.boxOverflow ||
+        subscribeMobileOverflow.pillOverflow
+      ) {
+        throw new Error(
+          `ProductPreview Subscribe & Save block overflowed on 375px mobile viewport: ${JSON.stringify(subscribeMobileOverflow)}`
+        );
+      }
+    } finally {
+      await page.evaluate(() => {
+        const host = document.getElementById("test-subscribe-preview-host");
+        if (host) host.remove();
+      });
+      await page.setViewport({ width: 1280, height: 800 });
+    }
+    console.log(
+      "  ✓ ProductPreview Subscribe & Save 10% preview block verified across dark/light themes, variant updates, mobile viewport, and ineligible exclusions"
+    );
+
     // 9. Zero unexpected console errors
     const criticalErrors = errors.filter(
       (e) => !e.includes("githubstatus.com") && !e.includes("manifest")
