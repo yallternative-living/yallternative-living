@@ -19,21 +19,45 @@ function sleep(ms) {
 }
 
 /* Search results render after a 150ms debounce plus a synchronous render.
-   A fixed 220ms sleep left ~50ms for that render, which a loaded CI runner
-   does not always have (2026-09-09: one query out of forty missed it and the
-   suite went red on a timing margin, not a defect). Wait out the debounce,
-   then wait for the result card the query is expected to produce, for up to
-   2.5s; the assertion that follows still reports a card that never comes. */
+   Callers mark existing .search-item-action nodes with data-yl-test-stale="1"
+   before dispatching input so settleSearch() waits for the fresh rendered card
+   rather than a fixed sleep(180). Zero-result queries time out cleanly so the
+   caller's own assertion reports the failure instead of crashing. */
 async function settleSearch(page, expectId) {
-  await sleep(180);
   const selector = expectId
-    ? `.search-item-action[data-product-id="${expectId}"]`
-    : ".search-item-action";
+    ? `.search-item-action[data-product-id="${expectId}"]:not([data-yl-test-stale="1"])`
+    : '.search-item-action:not([data-yl-test-stale="1"])';
   try {
     await page.waitForSelector(selector, { timeout: 2500 });
   } catch {
     /* reported by the caller's own assertion */
   }
+}
+
+/* Puppeteer's page.click(selector) resolves the element, scrolls, computes
+   quads, and asserts connectedness in separate CDP calls. Retry bounded
+   transient detached-node errors if a late re-render replaces the card
+   between those steps. */
+async function clickResilient(page, selector, { attempts = 3, timeout = 10000 } = {}) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      await page.waitForSelector(selector, { visible: true, timeout });
+      await page.click(selector);
+      return;
+    } catch (err) {
+      lastErr = err;
+      const msg = err && err.message ? err.message : String(err);
+      if (
+        !/detached from document|not connected|Node is detached/i.test(msg) ||
+        i === attempts - 1
+      ) {
+        throw err;
+      }
+      await sleep(50);
+    }
+  }
+  throw lastErr;
 }
 
 let passedChecks = 0;
@@ -99,10 +123,32 @@ function recordFail(msg) {
     });
 
     await page.setViewport({ width: 1200, height: 800 });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const url = req.url();
+      if (url.startsWith(`${baseUrl}/api/inventory`)) {
+        req
+          .respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ products: {} })
+          })
+          .catch(() => {});
+        return;
+      }
+      const local = url.startsWith(baseUrl) || url.startsWith("data:");
+      (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+    });
     await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle0" });
 
-    // Initialize search modal trigger
+    // Initialize search modal trigger and await search index load once so
+    // ensureSearchIndexLoaded().then(...) cannot re-render mid-loop.
     await page.waitForSelector("#globalSearchTrigger");
+    await page.evaluate(() => {
+      const trigger = document.getElementById("globalSearchTrigger");
+      if (trigger) trigger.click();
+    });
+    await page.waitForFunction(() => Boolean(window.YL_SEARCH_INDEX), { timeout: 10000 });
 
     // =========================================================================
     // DIMENSION 1: Rapid Consecutive Variant Switching & Keyboard Selection
@@ -126,8 +172,12 @@ function recordFail(msg) {
 
       // Open search modal and search for product
       await page.evaluate((query) => {
+        const modal = document.getElementById("global-search-modal");
         const trigger = document.getElementById("globalSearchTrigger");
-        if (trigger) trigger.click();
+        if (trigger && (!modal || !modal.hasAttribute("open"))) trigger.click();
+        document
+          .querySelectorAll(".search-item-action")
+          .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
         const input = document.getElementById("globalSearchInput");
         if (input) {
           input.value = query;
@@ -186,19 +236,15 @@ function recordFail(msg) {
         recordFail(`[${prod.id}] Trigger aria-controls '${ariaControls}' != '${expectedPickerId}'`);
       }
 
-      /* Click the trigger by SELECTOR, not through the handle taken above.
-         The results list is re-rendered on every input event and by the 1200ms
-         "✓ Added" revert the previous product's add-to-cart leaves running, so
-         a handle grabbed a few round trips ago can point at a node that is no
-         longer in the document -- Puppeteer's click() then throws "Node is
-         detached from document" and the whole harness dies mid-product (CI run
-         33932028359, [unisex-tshirt], the fourth of four). A selector is
-         resolved at click time, so a re-render between the checks above and
-         this line costs nothing. Wait for it first: the same re-render can
-         briefly take the button out of the DOM. */
+      /* Click the trigger via clickResilient(selector), not through the handle
+         taken above. Any async renderResults() call (such as debounced input,
+         search-index hydration, or a live stock refresh for visible cards)
+         replaces resultsList.innerHTML, whereas the "✓ Added" revert timers
+         only mutate classList and textContent. Because Puppeteer's click()
+         runs querySelector, scroll, quad lookup, and connectedness checks in
+         separate CDP steps, retry transient detached-node errors. */
       const triggerSelector = `${itemActionSelector} .search-variant-trigger`;
-      await page.waitForSelector(triggerSelector, { visible: true, timeout: 10000 });
-      await page.click(triggerSelector);
+      await clickResilient(page, triggerSelector);
       await sleep(100);
 
       /* Re-read through selectors for the same reason: a handle that survived
@@ -416,6 +462,9 @@ function recordFail(msg) {
     // Test Mutual Exclusion: Opening Picker A then Picker B closes Picker A
     console.log("\nTesting Mutual Exclusion between multiple variant pickers...");
     await page.evaluate(() => {
+      document
+        .querySelectorAll(".search-item-action")
+        .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
       const input = document.getElementById("globalSearchInput");
       if (input) {
         input.value = "soak"; // brings up lavender-soak and backroad-soak, both have variants
@@ -482,6 +531,9 @@ function recordFail(msg) {
 
     // Search tank-top
     await page.evaluate(() => {
+      document
+        .querySelectorAll(".search-item-action")
+        .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
       const input = document.getElementById("globalSearchInput");
       input.value = "tank top";
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -658,6 +710,9 @@ function recordFail(msg) {
     for (const prod of multiVariantProducts) {
       // Search product
       await page.evaluate((query) => {
+        document
+          .querySelectorAll(".search-item-action")
+          .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
         const input = document.getElementById("globalSearchInput");
         input.value = query;
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -802,6 +857,9 @@ function recordFail(msg) {
 
     for (const item of basketItemsToAdd) {
       await page.evaluate((q) => {
+        document
+          .querySelectorAll(".search-item-action")
+          .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
         const input = document.getElementById("globalSearchInput");
         input.value = q;
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -882,8 +940,12 @@ function recordFail(msg) {
 
       // Open search modal with multi-variant results query
       await page.evaluate(() => {
+        const modal = document.getElementById("global-search-modal");
         const trigger = document.getElementById("globalSearchTrigger");
-        if (trigger) trigger.click();
+        if (trigger && (!modal || !modal.hasAttribute("open"))) trigger.click();
+        document
+          .querySelectorAll(".search-item-action")
+          .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
         const input = document.getElementById("globalSearchInput");
         input.value = "soak";
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -991,6 +1053,9 @@ function recordFail(msg) {
 
       // Test Unisex T-Shirt (multi-chip sizes) and Keychains (long text chips) flex-wrapping
       await page.evaluate(() => {
+        document
+          .querySelectorAll(".search-item-action")
+          .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
         const input = document.getElementById("globalSearchInput");
         input.value = "Unisex T-Shirt";
         input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1027,6 +1092,9 @@ function recordFail(msg) {
 
       // Test Long Label Keychains
       await page.evaluate(() => {
+        document
+          .querySelectorAll(".search-item-action")
+          .forEach((el) => el.setAttribute("data-yl-test-stale", "1"));
         const input = document.getElementById("globalSearchInput");
         input.value = "Protection Potion Keychain";
         input.dispatchEvent(new Event("input", { bubbles: true }));
