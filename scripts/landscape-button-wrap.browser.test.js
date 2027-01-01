@@ -6,10 +6,13 @@
  * 1. On /events.html at 667x375 and 844x390 (English and Spanish), all
  *    .event-card booth-pickup CTA buttons wrap cleanly with
  *    scrollWidth <= clientWidth and offsetHeight >= 44.
- * 2. In the Cart Drawer at 667x375 and 844x390 (English and Spanish, dark and
- *    light themes), .yl-cart-checkout uses compact 14px inline padding inside
- *    the two-column landscape dock and reports scrollWidth <= clientWidth and
- *    offsetHeight >= 44.
+ * 2. In the Cart Drawer at 320x568, 667x375, and 844x390 (English and Spanish,
+ *    dark and light themes), .yl-cart-sub-upgrade wraps cleanly with
+ *    scrollWidth <= clientWidth, offsetHeight >= 44, full visible discount text,
+ *    and at least an 8px gap beside Save for later; on landscape viewports
+ *    (667x375 and 844x390), .yl-cart-checkout uses compact 14px inline padding
+ *    inside the two-column landscape dock and reports scrollWidth <= clientWidth
+ *    and offsetHeight >= 44.
  * 3. On desktop (1280x800, fine pointer), .btn retains white-space: nowrap
  *    and overflow: hidden across /events.html, /shop.html, and the Cart Drawer.
  *
@@ -29,6 +32,12 @@ const CAPTURE = process.env.CAPTURE_SCREENSHOTS === "1";
 const LANDSCAPE_VIEWPORTS = [
   { name: "667x375", width: 667, height: 375, isMobile: true, hasTouch: true },
   { name: "844x390", width: 844, height: 390, isMobile: true, hasTouch: true }
+];
+
+const SHORT_CART_VIEWPORTS = [
+  { name: "320x568", width: 320, height: 568, isMobile: true, hasTouch: true, isLandscape: false },
+  { name: "667x375", width: 667, height: 375, isMobile: true, hasTouch: true, isLandscape: true },
+  { name: "844x390", width: 844, height: 390, isMobile: true, hasTouch: true, isLandscape: true }
 ];
 
 let passed = 0;
@@ -162,10 +171,10 @@ async function checkEventsLandscape(browser, baseUrl) {
 }
 
 async function checkCartDrawerLandscape(browser, baseUrl) {
-  for (const vp of LANDSCAPE_VIEWPORTS) {
+  for (const vp of SHORT_CART_VIEWPORTS) {
     for (const lang of ["en", "es"]) {
       for (const theme of ["dark", "light"]) {
-        console.log(`\n[${vp.name}][${lang}][${theme}] Cart Drawer landscape checkout button`);
+        console.log(`\n[${vp.name}][${lang}][${theme}] Cart Drawer short-viewport buttons`);
         const context = await browser.newContext({
           viewport: { width: vp.width, height: vp.height },
           isMobile: vp.isMobile,
@@ -202,14 +211,33 @@ async function checkCartDrawerLandscape(browser, baseUrl) {
             state: "visible",
             timeout: 10000
           });
+          await page.waitForSelector("#yl-cart-drawer .yl-cart-sub-upgrade", {
+            state: "visible",
+            timeout: 10000
+          });
+          await page.waitForFunction(
+            () => {
+              const btn = document.querySelector("#yl-cart-drawer .yl-cart-sub-upgrade");
+              return Boolean(btn && parseFloat(getComputedStyle(btn).minHeight) >= 44);
+            },
+            null,
+            { timeout: 10000 }
+          );
           await page.waitForTimeout(250);
 
           const metrics = await page.evaluate(() => {
             const btn = document.querySelector("#yl-cart-drawer .yl-cart-checkout");
             const dock = document.querySelector("#yl-cart-drawer .yl-cart-foot-dock");
+            const subBtn = document.querySelector("#yl-cart-drawer .yl-cart-sub-upgrade");
+            const saveBtn = document.querySelector(
+              "#yl-cart-drawer .yl-cart-secondary-row .yl-cart-save-btn"
+            );
             if (!btn || !dock) return null;
             const cs = getComputedStyle(btn);
             const dockCs = getComputedStyle(dock);
+            const subCs = subBtn ? getComputedStyle(subBtn) : null;
+            const subRect = subBtn ? subBtn.getBoundingClientRect() : null;
+            const saveRect = saveBtn ? saveBtn.getBoundingClientRect() : null;
             return {
               theme: document.documentElement.getAttribute("data-theme") || "dark",
               text: (btn.textContent || "").trim(),
@@ -220,40 +248,86 @@ async function checkCartDrawerLandscape(browser, baseUrl) {
               paddingRight: parseFloat(cs.paddingRight),
               whiteSpace: cs.whiteSpace,
               dockDisplay: dockCs.display,
-              dockCols: dockCs.gridTemplateColumns.trim().split(/\s+/).length
+              dockCols: dockCs.gridTemplateColumns.trim().split(/\s+/).length,
+              sub: subBtn
+                ? {
+                    text: (subBtn.textContent || "").trim(),
+                    scrollWidth: subBtn.scrollWidth,
+                    clientWidth: subBtn.clientWidth,
+                    offsetHeight: subBtn.offsetHeight,
+                    whiteSpace: subCs.whiteSpace,
+                    overflow: subCs.overflow,
+                    gapFromSave:
+                      saveRect && subRect
+                        ? Math.round((subRect.left - saveRect.right) * 10) / 10
+                        : null
+                  }
+                : null
             };
           });
 
-          const expectedLabel = lang === "es" ? "Finalizar compra" : "Checkout";
+          if (vp.isLandscape) {
+            const expectedLabel = lang === "es" ? "Finalizar compra" : "Checkout";
+            check(
+              `${vp.name} (${lang}/${theme}): checkout button renders "${expectedLabel}"`,
+              Boolean(metrics && metrics.text.includes(expectedLabel)),
+              JSON.stringify(metrics)
+            );
+            check(
+              `${vp.name} (${lang}/${theme}): .yl-cart-checkout has scrollWidth <= clientWidth`,
+              Boolean(metrics && metrics.scrollWidth <= metrics.clientWidth),
+              JSON.stringify(metrics)
+            );
+            check(
+              `${vp.name} (${lang}/${theme}): .yl-cart-checkout has offsetHeight >= 44 and 14px inline padding`,
+              Boolean(
+                metrics &&
+                metrics.offsetHeight >= 44 &&
+                metrics.paddingLeft === 14 &&
+                metrics.paddingRight === 14
+              ),
+              JSON.stringify(metrics)
+            );
+            check(
+              `${vp.name} (${lang}/${theme}): .yl-cart-foot-dock preserves two-column landscape grid`,
+              Boolean(metrics && metrics.dockDisplay === "grid" && metrics.dockCols === 2),
+              JSON.stringify(metrics)
+            );
+          }
+
+          const sub = metrics && metrics.sub;
+          const expectedSubPhrase = lang === "es" ? "Suscríbete y ahorra" : "Subscribe & Save";
           check(
-            `${vp.name} (${lang}/${theme}): checkout button renders "${expectedLabel}"`,
-            Boolean(metrics && metrics.text.includes(expectedLabel)),
-            JSON.stringify(metrics)
+            `${vp.name} (${lang}/${theme}): .yl-cart-sub-upgrade renders full discount text`,
+            Boolean(sub && sub.text.includes(expectedSubPhrase) && /10%\s*\(\$\d/.test(sub.text)),
+            JSON.stringify(sub)
           );
           check(
-            `${vp.name} (${lang}/${theme}): .yl-cart-checkout has scrollWidth <= clientWidth`,
-            Boolean(metrics && metrics.scrollWidth <= metrics.clientWidth),
-            JSON.stringify(metrics)
-          );
-          check(
-            `${vp.name} (${lang}/${theme}): .yl-cart-checkout has offsetHeight >= 44 and 14px inline padding`,
+            `${vp.name} (${lang}/${theme}): .yl-cart-sub-upgrade wraps with scrollWidth <= clientWidth`,
             Boolean(
-              metrics &&
-              metrics.offsetHeight >= 44 &&
-              metrics.paddingLeft === 14 &&
-              metrics.paddingRight === 14
+              sub &&
+              sub.scrollWidth <= sub.clientWidth &&
+              sub.whiteSpace === "normal" &&
+              sub.overflow === "visible"
             ),
-            JSON.stringify(metrics)
+            JSON.stringify(sub)
           );
           check(
-            `${vp.name} (${lang}/${theme}): .yl-cart-foot-dock preserves two-column landscape grid`,
-            Boolean(metrics && metrics.dockDisplay === "grid" && metrics.dockCols === 2),
-            JSON.stringify(metrics)
+            `${vp.name} (${lang}/${theme}): .yl-cart-sub-upgrade has offsetHeight >= 44 and >= 8px gap from Save for later`,
+            Boolean(
+              sub && sub.offsetHeight >= 44 && sub.gapFromSave !== null && sub.gapFromSave >= 8
+            ),
+            JSON.stringify(sub)
           );
 
           if (CAPTURE && vp.name === "667x375" && lang === "es") {
             await page.screenshot({
               path: `/tmp/cart-drawer-landscape-667x375-es-${theme}.png`
+            });
+          }
+          if (CAPTURE && vp.name === "320x568" && (theme === "dark" || lang === "en")) {
+            await page.screenshot({
+              path: `/tmp/cart-drawer-subscribe-320x568-${lang}-${theme}.png`
             });
           }
         } finally {

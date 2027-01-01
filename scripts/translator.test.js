@@ -2625,6 +2625,207 @@ async function runAllSuites() {
     }
   );
 
+  await suite(
+    "15. batch_66_68_localization_parity: Batch 66-68 strings and auto.link.d05170 translate to Spanish and restore cleanly",
+    async () => {
+      const fs = require("fs");
+      const path = require("path");
+      const enDoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "../assets/data/locales/en.json"), "utf8")
+      );
+      const esDoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "../assets/data/locales/es.json"), "utf8")
+      );
+
+      assert.strictEqual(
+        esDoc.phrases["auto.link.d05170"],
+        "Enlace",
+        "auto.link.d05170 should be translated to Enlace in es.json"
+      );
+
+      const enByVal = new Map();
+      for (const [k, v] of Object.entries(enDoc.phrases)) {
+        if (!enByVal.has(v)) enByVal.set(v, esDoc.phrases[k]);
+      }
+
+      const batch66To68Texts = [
+        // Wholesale & shared footer
+        "Stockist & Wholesale | Y'allternative Living",
+        "Wholesale",
+        "Stock Y'allternative Living in Your Shop",
+        "Handmade small-batch botanical salves and mineral soaks, poured by hand in Landrum, South Carolina for independent boutiques, apothecaries, and curated general stores.",
+        "Stockist Partnership",
+        "Wholesale Program Terms",
+        "Opening Order Minimum",
+        "Reorder Minimum",
+        "Wholesale Margin",
+        "50% off MSRP",
+        "Small-Batch Lead Time",
+        "5 to 7 business days",
+        "Testers & Display",
+        "1 free tester per 6-unit case",
+        "Volume tiers: $200–$400 (50% off MSRP) · $400–$750 (50% off MSRP + priority batch scheduling) · $750+ (52% off MSRP + complimentary testers).",
+        "Shelf Staples",
+        "Wholesale-Ready Bestsellers",
+        "New Account Inquiry",
+        "Apply for a Stockist Account",
+        "Share a few details about the shop below. Y'allternative Living replies with the current wholesale line sheet, case-pack pricing, and seasonal availability.",
+        "Thank you. Your stockist inquiry has been received—Y'allternative Living will send the current wholesale line sheet within two business days.",
+        "Store or Business Name",
+        "Storefront URL or Social Handle",
+        "Retail Channel",
+        "Select channel",
+        "Brick-and-Mortar Boutique",
+        "Online Store",
+        "Both",
+        "Pop-Up / Market",
+        "City & State",
+        "Resale Certificate Status",
+        "Select status",
+        "Active / On File",
+        "Pending / In Progress",
+        "Exempt / Not Applicable",
+        "Estimated Order Tier",
+        "Select tier",
+        "Request Wholesale Line Sheet",
+        "Apothecary Desk",
+        "Direct Wholesale Support",
+        "Prefer to reach out directly? The Landrum studio handles all stockist accounts in-house.",
+        "Wholesale Email",
+        "Response Time",
+        "Y'allternative Living replies to stockist inquiries within two business days.",
+        "US Shipping Details",
+        "Orders ship from Landrum, SC via UPS Ground or USPS Priority. Flat-rate and calculated carrier rates are confirmed on the wholesale invoice.",
+        "Wholesale & Stockists",
+        // Welcome offer
+        "Get 10% Off",
+        "First-Order Welcome",
+        "Single-use code sent straight to your inbox.",
+        // Scent intensity
+        "Scent Intensity",
+        "All Intensities",
+        "Subtle",
+        "Scent: Medium",
+        "Scent: Strong",
+        "Scent: Unscented",
+        "Scent: Subtle",
+        // Verified reviews
+        "Scent:",
+        "Bold",
+        "Order Number",
+        "Used automatically to verify your buyer badge",
+        "Scent Strength",
+        // Gift card themes & preview
+        "Classic Edition",
+        "A thoughtful gift from Y'allternative Living.",
+        "“A thoughtful gift from Y'allternative Living.”",
+        "· From:",
+        "You",
+        "Live preview updates as you personalize.",
+        "Select Occasion Theme",
+        "Thank You",
+        // Sold-out product page
+        "Sold out for now. Small batches come back around; we will email you when this one does.",
+        "In stock"
+      ];
+
+      const batch66To68AriaLabels = [
+        "Wholesale Terms and Bestsellers",
+        "First-order discount offer",
+        "Dismiss 10% off teaser",
+        "Close welcome modal",
+        "Filter reviews by skin type",
+        "Filter reviews by scent strength"
+      ];
+
+      const wholesalePlaceholder =
+        "Share details about the shop, your customers, and which salves or soaks fit the shelves best.";
+
+      for (const s of [...batch66To68Texts, ...batch66To68AriaLabels, wholesalePlaceholder]) {
+        const esVal = enByVal.get(s);
+        assert.ok(esVal && esVal.trim(), `en.json/es.json must cover Batch 66-68 string: ${s}`);
+        assert.notStrictEqual(
+          esVal,
+          s,
+          `Spanish translation must differ from English for Batch 66-68 string: ${s}`
+        );
+      }
+
+      const container = new MockElement("div");
+      const textEls = batch66To68Texts.map((text) => {
+        const el = new MockElement("span");
+        el.textContent = text;
+        container.appendChild(el);
+        return { text, el };
+      });
+      const ariaEls = batch66To68AriaLabels.map((label) => {
+        const el = new MockElement("button");
+        el.setAttribute("aria-label", label);
+        container.appendChild(el);
+        return { label, el };
+      });
+      const textarea = new MockElement("textarea");
+      textarea.setAttribute("placeholder", wholesalePlaceholder);
+      container.appendChild(textarea);
+      mockDocument.body.appendChild(container);
+
+      const prevWinLocales = mockWindow.YL_LOCALES;
+      const prevGlobalLocales = global.YL_LOCALES;
+      const jsonLocales = { en: enDoc, es: esDoc };
+      mockWindow.YL_LOCALES = jsonLocales;
+      global.YL_LOCALES = jsonLocales;
+      translator._resetInternalState();
+
+      try {
+        translator.translateTree(container, "es");
+        for (const { text, el } of textEls) {
+          assert.strictEqual(
+            el.textContent,
+            enByVal.get(text),
+            `Batch 66-68 text should translate to Spanish: ${text}`
+          );
+        }
+        for (const { label, el } of ariaEls) {
+          assert.strictEqual(
+            el.getAttribute("aria-label"),
+            enByVal.get(label),
+            `Batch 66-68 aria-label should translate to Spanish: ${label}`
+          );
+        }
+        assert.strictEqual(
+          textarea.getAttribute("placeholder"),
+          enByVal.get(wholesalePlaceholder),
+          "Wholesale textarea placeholder should translate to Spanish"
+        );
+
+        translator.translateTree(container, "en");
+        for (const { text, el } of textEls) {
+          assert.strictEqual(
+            el.textContent,
+            text,
+            `Batch 66-68 text should restore to English: ${text}`
+          );
+        }
+        for (const { label, el } of ariaEls) {
+          assert.strictEqual(
+            el.getAttribute("aria-label"),
+            label,
+            `Batch 66-68 aria-label should restore to English: ${label}`
+          );
+        }
+        assert.strictEqual(
+          textarea.getAttribute("placeholder"),
+          wholesalePlaceholder,
+          "Wholesale textarea placeholder should restore to English"
+        );
+      } finally {
+        mockWindow.YL_LOCALES = prevWinLocales;
+        global.YL_LOCALES = prevGlobalLocales;
+        translator._resetInternalState();
+      }
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");

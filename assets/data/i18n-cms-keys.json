@@ -316,6 +316,7 @@
     "shop.giftCards",
     "shop.giftSets",
     "shop.inStockOnly",
+    "shop.intensitySubtle",
     "shop.notifyBackInStock",
     "shop.potionsSpellwork",
     "shop.ritualHome",
@@ -328,6 +329,7 @@
     "tpl.variantAmount",
     "tpl.variantBlend",
     "tpl.variantScent",
-    "tpl.variantSize"
+    "tpl.variantSize",
+    "welcome.get10Off"
   ]
 }
