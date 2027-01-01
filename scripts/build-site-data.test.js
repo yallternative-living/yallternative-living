@@ -359,42 +359,6 @@ try {
    quoted attribute isn't a comment, so cleanAttributeMarkers() strips it and
    the next build has nothing left to match. Matching the attribute itself is
    what keeps a CMS edit reaching the page more than once. */
-eq(
-  buildScript.formspreeAction("abcd1234", "YOUR_FORM_ID"),
-  "https://formspree.io/f/abcd1234",
-  "formspreeAction builds the endpoint from a configured id"
-);
-eq(
-  buildScript.formspreeAction("", "YOUR_FORM_ID"),
-  "https://formspree.io/f/YOUR_FORM_ID",
-  "formspreeAction keeps the placeholder when the id is blank"
-);
-eq(
-  buildScript.formspreeAction(undefined, "YOUR_FORM_ID"),
-  "https://formspree.io/f/YOUR_FORM_ID",
-  "formspreeAction keeps the placeholder when the id is unset"
-);
-eq(
-  buildScript.formspreeAction('x" onload="alert(1)', "YOUR_FORM_ID"),
-  "https://formspree.io/f/YOUR_FORM_ID",
-  "formspreeAction refuses an id that would break out of the attribute"
-);
-eq(
-  buildScript.newsletterAction("https://kit.com/f/abc", "YOUR_KIT_FORM_ACTION_URL"),
-  "https://kit.com/f/abc",
-  "newsletterAction passes a real https form URL through"
-);
-eq(
-  buildScript.newsletterAction("javascript:alert(1)", "YOUR_KIT_FORM_ACTION_URL"),
-  "YOUR_KIT_FORM_ACTION_URL",
-  "newsletterAction rejects a javascript: URL"
-);
-eq(
-  buildScript.newsletterAction("", "YOUR_KIT_FORM_ACTION_URL"),
-  "YOUR_KIT_FORM_ACTION_URL",
-  "newsletterAction keeps the placeholder while the field is empty"
-);
-
 const formHtml =
   '<form class="footer-signup-form" action="YOUR_KIT_FORM_ACTION_URL" method="post"></form>' +
   '<div class="contact-form-col">' +

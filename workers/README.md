@@ -107,7 +107,7 @@ with GitHub" button for the Sveltia CMS product editor at `/admin`. It replaces
 Netlify's deprecated "Git Gateway / OAuth" login, so `/admin` depends on nothing
 from Netlify. It's its own separate Worker in the top-level `cms-auth/` folder
 (see the section below). Optional to deploy: Savanna can also log in immediately
-with a token ("Sign in with Token") and set this up later.
+with a token ("Sign In Using Access Token") and set this up later.
 
 `checkout.js` enforces strict origin allowlists, HTML escaping, quantity caps,
 and server-side price validation (see its header comment).
@@ -302,7 +302,7 @@ searched.
 ## Sign-in Worker (CMS login), `../cms-auth/sveltia-auth.js`
 
 This is the **permanent "Sign in with GitHub" button** for the Sveltia CMS
-product editor at `/admin` (DEVELOPMENT.md section 20, Option B). It's the
+product editor at `/admin` (DEVELOPMENT.md section 20, Option A). It's the
 modern replacement for Netlify's deprecated "Git Gateway / OAuth" login , 
 `/admin` no longer depends on Netlify for anything.
 
@@ -316,9 +316,9 @@ committed here either, the GitHub client secret only ever lives as a Cloudflare
 Secret.
 
 > **Alternative that needs none of this:** Savanna can log in _today_ with
-> **"Sign in with Token"** on the `/admin` screen (a GitHub fine-grained token,
+> **"Sign In Using Access Token"** on the `/admin` screen (a GitHub fine-grained token,
 > zero infrastructure, SETUP-GUIDE.md Step 9 / DEVELOPMENT.md section 20
-> Option A). This Worker is the nicer, permanent login you graduate to.
+> Option B). This Worker is the nicer, permanent login you graduate to.
 
 **Setup (once):**
 
@@ -1098,7 +1098,7 @@ Stripe Dashboard -> Developers -> Webhooks -> Add endpoint:
 https://yallternativeliving.com/api/stripe-webhook
 ```
 
-Subscribe to all **10 active events** handled by `processStripeEvent` in
+Subscribe to all **15 active events** handled by `processStripeEvent` in
 `workers/routes/stripe-webhook.js`:
 
 - `checkout.session.completed`, runs order fulfillment — issuing (or scheduling)
