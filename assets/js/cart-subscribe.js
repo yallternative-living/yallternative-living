@@ -133,22 +133,6 @@
     return { blocked: true, hasGiftCard: hasGC, hasPickup: hasPickup, reason: reason };
   };
 
-  var subscriptionSavings = (items) => {
-    if (!isArr(items)) return 0;
-    var cents = 0;
-    for (var it of items) {
-      if (!it || it.subscribe !== true) continue;
-      var qty = Math.max(1, Number(it.qty) || 1);
-      var baseCents = Math.max(
-        0,
-        Math.round(((Number(it.price) || 0) + (Number(it.variantDelta) || 0)) * 100)
-      );
-      var subCents = computeUnitCents(it.price, it.variantDelta, DISCOUNT_PERCENT);
-      cents += Math.max(0, baseCents - subCents) * qty;
-    }
-    return Math.round(cents) / 100;
-  };
-
   var renderPriceHTML = (it, baseUnitPrice, subUnitPrice, money, escapeHtml, tr) => {
     var qty = Math.max(1, Number(it.qty) || 1);
     var badge = tr("cart.subSaveBadge", "Save 10%");
@@ -333,7 +317,6 @@
     hasSubscribedItems,
     hasGiftCardLine,
     subscriptionConflict,
-    subscriptionSavings,
     subscriptionRecurringTotal,
     renderPriceHTML,
     renderLineControl,
