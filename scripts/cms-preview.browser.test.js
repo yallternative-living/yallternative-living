@@ -925,7 +925,19 @@ async function run() {
         return out;
       };
 
-      // Load admin/preview.css into a temporary style tag so computed accent colors are verified
+      // Load assets/css/styles.css + admin/preview.css (matching CMS preview iframe registration)
+      // so computed accent colors, welcome offer trigger contrast, and non-fixed pill overrides are verified.
+      // Use a <link> for styles.css so relative ../fonts/ URLs resolve under /assets/fonts/.
+      const storefrontStyleEl = document.createElement("link");
+      storefrontStyleEl.id = "test-storefront-css";
+      storefrontStyleEl.rel = "stylesheet";
+      storefrontStyleEl.href = "/assets/css/styles.css";
+      await new Promise((resolve, reject) => {
+        storefrontStyleEl.addEventListener("load", resolve, { once: true });
+        storefrontStyleEl.addEventListener("error", reject, { once: true });
+        document.head.appendChild(storefrontStyleEl);
+      });
+
       const cssText = await fetch("/admin/preview.css").then((r) => r.text());
       const styleEl = document.createElement("style");
       styleEl.id = "test-preview-css";
@@ -986,6 +998,97 @@ async function run() {
         }
       }
 
+      // Welcome offer triggers: dark & light computed styles + non-fixed inline pill override
+      const welcomeInst = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Free shipping over $40",
+                accent: "default"
+              },
+              welcomeOffer: {
+                enabled: true,
+                announcementLabel: "Claim 10% Off",
+                pillLabel: "Save 10%"
+              }
+            }
+          }
+        }
+      });
+      const welcomeResults = {};
+      for (const theme of ["dark", "light"]) {
+        welcomeInst.state = Object.assign({}, welcomeInst.state, { previewTheme: theme });
+        const tree = welcomeInst.render();
+        const banner = findByClass(tree, "cms-banner-announcement")[0];
+        const bannerBtn = banner ? findByClass(banner, "announcement-welcome-btn")[0] : null;
+        const pill = findByClass(tree, "yl-welcome-pill")[0];
+        const pillTrigger = pill ? findByClass(pill, "yl-welcome-pill-trigger")[0] : null;
+        const pillDismiss = pill ? findByClass(pill, "yl-welcome-pill-dismiss")[0] : null;
+
+        host.innerHTML = "";
+        const wrap = document.createElement("div");
+        wrap.className = "cms-preview-wrapper";
+        wrap.setAttribute("data-preview-theme", theme);
+
+        const barEl = document.createElement("div");
+        barEl.className = "cms-banner-bar cms-banner-announcement";
+        const btnEl = document.createElement("span");
+        btnEl.className = "announcement-welcome-btn";
+        btnEl.textContent = "Claim 10% Off";
+        barEl.appendChild(btnEl);
+        wrap.appendChild(barEl);
+
+        const pillWrap = document.createElement("div");
+        pillWrap.className = "cms-welcome-pill-preview";
+        const pillEl = document.createElement("div");
+        pillEl.className = "yl-welcome-pill";
+        const trigEl = document.createElement("span");
+        trigEl.className = "yl-welcome-pill-trigger";
+        trigEl.textContent = "Save 10%";
+        const dismissEl = document.createElement("span");
+        dismissEl.className = "yl-welcome-pill-dismiss";
+        dismissEl.textContent = "×";
+        pillEl.appendChild(trigEl);
+        pillEl.appendChild(dismissEl);
+        pillWrap.appendChild(pillEl);
+        wrap.appendChild(pillWrap);
+        host.appendChild(wrap);
+
+        const btnCs = window.getComputedStyle(btnEl);
+        const pillCs = window.getComputedStyle(pillEl);
+        const trigCs = window.getComputedStyle(trigEl);
+        const dismissCs = window.getComputedStyle(dismissEl);
+
+        welcomeResults[theme] = {
+          vdomOk: Boolean(bannerBtn && pill && pillTrigger && pillDismiss),
+          btnBg: btnCs.backgroundColor,
+          btnColor: btnCs.color,
+          pillPosition: pillCs.position,
+          pillDisplay: pillCs.display,
+          pillBg: pillCs.backgroundColor,
+          pillBorder: pillCs.borderColor,
+          triggerColor: trigCs.color,
+          dismissColor: dismissCs.color
+        };
+      }
+
+      const disabledWelcomeTree = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Banner only" },
+              welcomeOffer: { enabled: false, announcementLabel: "Off", pillLabel: "Off" }
+            }
+          }
+        }
+      }).render();
+      const welcomeDisabledOk =
+        findByClass(disabledWelcomeTree, "announcement-welcome-btn").length === 0 &&
+        findByClass(disabledWelcomeTree, "yl-welcome-pill").length === 0 &&
+        findByProp(disabledWelcomeTree, "data-welcome-offer-state", "hidden").length === 1;
+
       // Unsafe links + inactive seasonal placement + brand & story images (blank story copy)
       const fullInst = new ContentPreview({
         entry: {
@@ -1045,11 +1148,14 @@ async function run() {
         (n) => n.props["data-seasonal-placement"]
       );
 
+      storefrontStyleEl.remove();
       styleEl.remove();
       host.remove();
 
       return {
         accentResults,
+        welcomeResults,
+        welcomeDisabledOk,
         unsafeLinkCount,
         inactiveCount: inactivePills.length,
         activePlacements,
@@ -1089,6 +1195,32 @@ async function run() {
         `ContentPreview banner accents must render distinct background colors: ${JSON.stringify(contentParityCheck.accentResults)}`
       );
     }
+    const wDark = contentParityCheck.welcomeResults.dark;
+    const wLight = contentParityCheck.welcomeResults.light;
+    if (
+      !wDark.vdomOk ||
+      !wLight.vdomOk ||
+      !contentParityCheck.welcomeDisabledOk ||
+      wDark.pillPosition === "fixed" ||
+      wLight.pillPosition === "fixed" ||
+      wDark.pillDisplay !== "inline-flex" ||
+      wLight.pillDisplay !== "inline-flex" ||
+      wDark.btnBg === wLight.btnBg ||
+      wDark.btnColor === wLight.btnColor ||
+      wDark.pillBg === wLight.pillBg ||
+      wDark.triggerColor === wLight.triggerColor ||
+      wDark.dismissColor === wLight.dismissColor
+    ) {
+      throw new Error(
+        `ContentPreview welcomeOffer dark/light or inline positioning check failed: ${JSON.stringify(
+          {
+            dark: wDark,
+            light: wLight,
+            welcomeDisabledOk: contentParityCheck.welcomeDisabledOk
+          }
+        )}`
+      );
+    }
     if (
       contentParityCheck.unsafeLinkCount !== 0 ||
       contentParityCheck.inactiveCount !== 1 ||
@@ -1102,7 +1234,7 @@ async function run() {
       );
     }
     console.log(
-      "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), links, seasonal placement badges, and mobile/OG/story images"
+      "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), welcome offer triggers, links, seasonal placement badges, and mobile/OG/story images"
     );
 
     // 1b-2. QuizPreview allergen filter parity (Step 4 multi-select, badges, checkboxes, exclusive badge, option icons, dark & light themes)

@@ -4032,6 +4032,24 @@
     );
   }
 
+  function renderWelcomeDismissIcon() {
+    return h(
+      "svg",
+      {
+        className: "yl-icon",
+        width: "14",
+        height: "14",
+        viewBox: "0 0 14 14",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: "2",
+        strokeLinecap: "round",
+        "aria-hidden": "true"
+      },
+      h("path", { d: "M2 2l10 10M12 2L2 12" })
+    );
+  }
+
   function normalizeAnnouncementAccent(raw) {
     if (typeof raw !== "string") return "default";
     var val = raw.trim().toLowerCase();
@@ -4049,9 +4067,22 @@
   function renderContentSiteSection(site, getAsset) {
     var announcement = safeObj(site.announcement);
     var seasonal = safeObj(site.seasonalNotice);
+    var welcomeOffer = safeObj(site.welcomeOffer);
     var ritual = safeObj(site.ritualDefaults);
     var social = safeObj(site.social);
     var automations = safeObj(site.automations);
+    var welcomeOfferEnabled = welcomeOffer.enabled === true;
+    var welcomeAnnouncementLabel = "";
+    if (welcomeOfferEnabled) {
+      welcomeAnnouncementLabel =
+        typeof welcomeOffer.announcementLabel === "string"
+          ? welcomeOffer.announcementLabel.trim()
+          : "Get 10% Off";
+    }
+    var welcomePillLabel =
+      typeof welcomeOffer.pillLabel === "string" && welcomeOffer.pillLabel.trim()
+        ? welcomeOffer.pillLabel.trim()
+        : "Get 10% Off";
     var socialLabels = Object.keys(social)
       .filter(function (k) {
         return typeof social[k] === "string" && social[k].trim();
@@ -4121,6 +4152,16 @@
                   { className: "cms-banner-link", "data-banner-link": announcementLink },
                   "→ " + announcementLink
                 )
+              : null,
+            welcomeAnnouncementLabel
+              ? hSpan(
+                  {
+                    className: "announcement-welcome-btn",
+                    "data-welcome-trigger": "announcement",
+                    "aria-disabled": "true"
+                  },
+                  welcomeAnnouncementLabel
+                )
               : null
           )
         : null,
@@ -4174,7 +4215,37 @@
             hP("cms-mini-card-copy", safeString(site.newsletterSubtext, "")),
             safeString(site.welcomeCode)
               ? hSpan("cms-journal-tag", "Welcome Code: " + safeString(site.welcomeCode))
-              : null
+              : null,
+            welcomeOfferEnabled
+              ? hDiv(
+                  { className: "cms-welcome-pill-preview", "data-welcome-offer-state": "active" },
+                  hDiv(
+                    {
+                      className: "yl-welcome-pill",
+                      role: "region",
+                      "aria-label": "First-order discount offer preview"
+                    },
+                    hSpan(
+                      {
+                        className: "yl-welcome-pill-trigger",
+                        "data-welcome-trigger": "pill",
+                        "aria-disabled": "true"
+                      },
+                      welcomePillLabel
+                    ),
+                    hSpan(
+                      {
+                        className: "yl-welcome-pill-dismiss",
+                        "aria-hidden": "true"
+                      },
+                      renderWelcomeDismissIcon()
+                    )
+                  )
+                )
+              : hP(
+                  { className: "cms-muted-note", "data-welcome-offer-state": "hidden" },
+                  "Welcome offer triggers are currently hidden (footer signup form stays active)."
+                )
           ),
           hDiv(
             "cms-mini-card",

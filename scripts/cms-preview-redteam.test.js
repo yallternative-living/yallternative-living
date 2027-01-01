@@ -9021,6 +9021,229 @@ runTest(
   }
 );
 
+runTest(
+  "ContentPreview renders site.welcomeOffer triggers, label fallbacks, blank announcement omission, and hidden state",
+  () => {
+    // 1. Enabled with custom whitespace-padded labels
+    const customVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: true, text: "Free shipping over $40" },
+            welcomeOffer: {
+              enabled: true,
+              announcementLabel: "  Claim 10% Off  ",
+              pillLabel: "  Save 10%  "
+            }
+          }
+        }
+      }
+    }).render();
+    const banner = findNodesByClass(customVdom, "cms-banner-announcement")[0];
+    assert(banner, "Announcement banner must render when announcement.enabled is true");
+    const bannerBtns = findNodesByClass(banner, "announcement-welcome-btn");
+    assert.strictEqual(
+      bannerBtns.length,
+      1,
+      "Enabled welcomeOffer must append .announcement-welcome-btn inside .cms-banner-announcement"
+    );
+    assert.strictEqual(
+      extractText(bannerBtns[0]).trim(),
+      "Claim 10% Off",
+      "announcementLabel must be trimmed"
+    );
+    const pills = findNodesByClass(customVdom, "yl-welcome-pill");
+    assert.strictEqual(pills.length, 1, "Enabled welcomeOffer must render inline .yl-welcome-pill");
+    const triggers = findNodesByClass(pills[0], "yl-welcome-pill-trigger");
+    const dismisses = findNodesByClass(pills[0], "yl-welcome-pill-dismiss");
+    assert.strictEqual(triggers.length, 1, "Pill must render .yl-welcome-pill-trigger");
+    assert.strictEqual(dismisses.length, 1, "Pill must render .yl-welcome-pill-dismiss");
+    assert.strictEqual(extractText(triggers[0]).trim(), "Save 10%", "pillLabel must be trimmed");
+
+    // 2. Enabled with omitted labels -> both fall back to "Get 10% Off"
+    const defaultLabelsVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: true, text: "Shop news" },
+            welcomeOffer: { enabled: true }
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      extractText(findNodesByClass(defaultLabelsVdom, "announcement-welcome-btn")[0]).trim(),
+      "Get 10% Off",
+      "Omitted announcementLabel must fall back to 'Get 10% Off'"
+    );
+    assert.strictEqual(
+      extractText(findNodesByClass(defaultLabelsVdom, "yl-welcome-pill-trigger")[0]).trim(),
+      "Get 10% Off",
+      "Omitted pillLabel must fall back to 'Get 10% Off'"
+    );
+
+    // 3. Blank announcementLabel omits banner button; blank pillLabel falls back to "Get 10% Off"
+    for (const blankVal of ["", "   "]) {
+      const blankVdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Shop news" },
+              welcomeOffer: {
+                enabled: true,
+                announcementLabel: blankVal,
+                pillLabel: blankVal
+              }
+            }
+          }
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(blankVdom, "announcement-welcome-btn").length,
+        0,
+        `Blank announcementLabel (${JSON.stringify(blankVal)}) must omit .announcement-welcome-btn`
+      );
+      assert.strictEqual(
+        extractText(findNodesByClass(blankVdom, "yl-welcome-pill-trigger")[0]).trim(),
+        "Get 10% Off",
+        `Blank pillLabel (${JSON.stringify(blankVal)}) must fall back to 'Get 10% Off'`
+      );
+    }
+
+    // 4. announcement.enabled === false + welcomeOffer.enabled === true -> hide banner, show pill
+    const noBannerVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: false, text: "Hidden banner" },
+            welcomeOffer: { enabled: true, pillLabel: "First Order 10%" }
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(noBannerVdom, "cms-banner-announcement").length,
+      0,
+      "Disabled announcement must hide .cms-banner-announcement"
+    );
+    assert.strictEqual(
+      findNodesByClass(noBannerVdom, "announcement-welcome-btn").length,
+      0,
+      "Disabled announcement must not render .announcement-welcome-btn"
+    );
+    assert.strictEqual(
+      extractText(findNodesByClass(noBannerVdom, "yl-welcome-pill-trigger")[0]).trim(),
+      "First Order 10%",
+      "Enabled welcomeOffer must still render inline .yl-welcome-pill when announcement is off"
+    );
+
+    // 5. welcomeOffer.enabled === false -> hide both triggers and show muted note
+    const disabledVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            announcement: { enabled: true, text: "Shop news" },
+            welcomeOffer: {
+              enabled: false,
+              announcementLabel: "Hidden Btn",
+              pillLabel: "Hidden Pill"
+            }
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(disabledVdom, "announcement-welcome-btn").length,
+      0,
+      "Disabled welcomeOffer must hide .announcement-welcome-btn"
+    );
+    assert.strictEqual(
+      findNodesByClass(disabledVdom, "yl-welcome-pill").length,
+      0,
+      "Disabled welcomeOffer must hide .yl-welcome-pill"
+    );
+    const hiddenNotes = findNodesByProp(disabledVdom, "data-welcome-offer-state", "hidden");
+    assert.strictEqual(hiddenNotes.length, 1, "Disabled welcomeOffer must render muted note");
+    assert(
+      String(hiddenNotes[0].props.className || "").includes("cms-muted-note"),
+      "Hidden welcomeOffer note must use .cms-muted-note"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview site.welcomeOffer resists omitted, malformed, and non-string fuzz inputs",
+  () => {
+    const malformedOffers = [
+      undefined,
+      null,
+      "true",
+      123,
+      ["enabled"],
+      {},
+      { enabled: "true", announcementLabel: "Sneaky", pillLabel: "Sneaky" },
+      { enabled: 1, announcementLabel: "Sneaky", pillLabel: "Sneaky" }
+    ];
+    for (const badOffer of malformedOffers) {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Fuzz banner" },
+              welcomeOffer: badOffer
+            }
+          }
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(vdom, "announcement-welcome-btn").length,
+        0,
+        `Non-true welcomeOffer (${JSON.stringify(badOffer)}) must hide .announcement-welcome-btn`
+      );
+      assert.strictEqual(
+        findNodesByClass(vdom, "yl-welcome-pill").length,
+        0,
+        `Non-true welcomeOffer (${JSON.stringify(badOffer)}) must hide .yl-welcome-pill`
+      );
+      assert.strictEqual(
+        findNodesByProp(vdom, "data-welcome-offer-state", "hidden").length,
+        1,
+        `Non-true welcomeOffer (${JSON.stringify(badOffer)}) must show muted hidden note`
+      );
+    }
+
+    const nonStringLabels = [null, 42, true, { evil: "obj" }, ["arr"]];
+    for (const badLabel of nonStringLabels) {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: { enabled: true, text: "Fuzz labels" },
+              welcomeOffer: {
+                enabled: true,
+                announcementLabel: badLabel,
+                pillLabel: badLabel
+              }
+            }
+          }
+        }
+      }).render();
+      const text = extractText(vdom);
+      assert(!text.includes("[object Object]"), "Non-string fuzz labels must not render objects");
+      assert.strictEqual(
+        extractText(findNodesByClass(vdom, "announcement-welcome-btn")[0]).trim(),
+        "Get 10% Off",
+        `Non-string announcementLabel (${JSON.stringify(badLabel)}) must fall back to 'Get 10% Off'`
+      );
+      assert.strictEqual(
+        extractText(findNodesByClass(vdom, "yl-welcome-pill-trigger")[0]).trim(),
+        "Get 10% Off",
+        `Non-string pillLabel (${JSON.stringify(badLabel)}) must fall back to 'Get 10% Off'`
+      );
+    }
+  }
+);
+
 (async () => {
   for (const t of asyncTests) {
     try {
