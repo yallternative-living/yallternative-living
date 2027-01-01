@@ -48,7 +48,10 @@
   var PICKUP_MARKET_STORAGE_KEY = "yl_cart_pickup_market";
   var PICKUP_SNAPSHOT_PREFIX = "yl-thankyou-pickup:";
   var WORKSHOP_SNAPSHOT_PREFIX = "yl-thankyou-workshops:";
+  var PURCHASED_SNAPSHOT_PREFIX = "yl-thankyou-purchased:";
+  var GIFT_CARD_ID = "yallternative-gift-card";
   var SVG_NS = "http://www.w3.org/2000/svg";
+  var productDetailsLoadPromise = null;
 
   function safeIcsUri(value) {
     return typeof value === "string" && /^data:text\/calendar;/i.test(value) ? value : "";
@@ -124,6 +127,354 @@
       }
     }
     return snapshotWorkshopIds(id);
+  }
+
+  function extractPurchasedIdsFromCartItems(items) {
+    var list = Array.isArray(items) ? items : [];
+    var seen = Object.create(null);
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var rawId = list[i] && typeof list[i].id === "string" ? list[i].id.trim() : "";
+      if (
+        !rawId ||
+        rawId.indexOf("ticket-") === 0 ||
+        rawId === GIFT_CARD_ID ||
+        rawId === "gift-card"
+      ) {
+        continue;
+      }
+      if (!seen[rawId]) {
+        seen[rawId] = true;
+        out.push(rawId);
+      }
+    }
+    return out;
+  }
+
+  function readStoredCartItems() {
+    var items = [];
+    try {
+      if (window.YLCart && typeof window.YLCart.items === "function") {
+        items = window.YLCart.items();
+      }
+    } catch {
+      items = [];
+    }
+    if (!Array.isArray(items) || !items.length) {
+      try {
+        var raw = window.localStorage.getItem(CART_STORAGE_KEY);
+        var parsed = raw ? JSON.parse(raw) : null;
+        items = Array.isArray(parsed)
+          ? parsed
+          : parsed && Array.isArray(parsed.items)
+            ? parsed.items
+            : [];
+      } catch {
+        items = [];
+      }
+    }
+    return items;
+  }
+
+  function snapshotPurchasedIds(id) {
+    var ids = extractPurchasedIdsFromCartItems(readStoredCartItems());
+    if (ids.length && id) {
+      try {
+        window.sessionStorage.setItem(PURCHASED_SNAPSHOT_PREFIX + id, JSON.stringify(ids));
+      } catch {
+        /* sessionStorage blocked: caller still receives `ids` for this load */
+      }
+    }
+    return ids;
+  }
+
+  function readPurchasedIds(id) {
+    if (id) {
+      try {
+        var saved = window.sessionStorage.getItem(PURCHASED_SNAPSHOT_PREFIX + id);
+        if (saved) {
+          var parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length) return parsed;
+        }
+      } catch {
+        /* sessionStorage blocked or malformed: fall back to cart snapshot */
+      }
+    }
+    return snapshotPurchasedIds(id);
+  }
+
+  function ensureProductDetailsLoaded() {
+    if (typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) {
+      return Promise.resolve(window.YL_PRODUCT_DETAILS);
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve(null);
+    }
+    if (productDetailsLoadPromise) return productDetailsLoadPromise;
+    productDetailsLoadPromise = new Promise(function (resolve) {
+      var existing =
+        typeof document.querySelector === "function"
+          ? document.querySelector('script[src*="products-details-data.js"]')
+          : null;
+      var finish = function () {
+        resolve((typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) || null);
+      };
+      if (existing && typeof existing.addEventListener === "function") {
+        existing.addEventListener("load", finish, { once: true });
+        existing.addEventListener("error", finish, { once: true });
+        return;
+      }
+      var parent = document.head || document.body || document.documentElement;
+      if (!parent || typeof parent.appendChild !== "function") {
+        productDetailsLoadPromise = null;
+        return resolve(null);
+      }
+      var s = document.createElement("script");
+      s.src = "/assets/js/products-details-data.js?v=2.0";
+      s.async = true;
+      var onError = function () {
+        if (s.parentNode && typeof s.parentNode.removeChild === "function") {
+          s.parentNode.removeChild(s);
+        }
+        productDetailsLoadPromise = null;
+        resolve(null);
+      };
+      if (typeof s.addEventListener === "function") {
+        s.addEventListener("load", finish, { once: true });
+        s.addEventListener("error", onError, { once: true });
+      } else {
+        s.onload = finish;
+        s.onerror = onError;
+      }
+      parent.appendChild(s);
+    });
+    return productDetailsLoadPromise;
+  }
+
+  function getCrossSellCandidates(purchasedIds) {
+    var catalog =
+      typeof window !== "undefined" &&
+      window.YL_PRODUCTS &&
+      Array.isArray(window.YL_PRODUCTS.products)
+        ? window.YL_PRODUCTS.products
+        : [];
+    if (!catalog.length) return [];
+    var cardUtils = typeof window !== "undefined" ? window.YL_CARD_UTILS : null;
+    var isSoldOut = function (p) {
+      if (cardUtils && typeof cardUtils.isSoldOutProduct === "function") {
+        return cardUtils.isSoldOutProduct(p);
+      }
+      return !!(p && (p.inStock === false || (typeof p.stock === "number" && p.stock <= 0)));
+    };
+    var purchasedMap = Object.create(null);
+    var list = Array.isArray(purchasedIds) ? purchasedIds : [];
+    for (var i = 0; i < list.length; i++) {
+      if (typeof list[i] === "string" && list[i]) purchasedMap[list[i]] = true;
+    }
+    var byId = Object.create(null);
+    for (var c = 0; c < catalog.length; c++) {
+      if (catalog[c] && catalog[c].id) byId[catalog[c].id] = catalog[c];
+    }
+    var details = (typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) || null;
+    var pairs = Object.create(null);
+    for (var j = 0; j < list.length; j++) {
+      var pid = list[j];
+      var linked =
+        (details && details[pid] && Array.isArray(details[pid].pairsWith)
+          ? details[pid].pairsWith
+          : null) ||
+        (byId[pid] && Array.isArray(byId[pid].pairsWith) ? byId[pid].pairsWith : null) ||
+        [];
+      for (var k = 0; k < linked.length; k++) {
+        var target = linked[k];
+        if (typeof target === "string" && target) {
+          pairs[target] = (pairs[target] || 0) + 1;
+        }
+      }
+    }
+    var ranked = [];
+    for (var idx = 0; idx < catalog.length; idx++) {
+      var p = catalog[idx];
+      if (
+        !p ||
+        !p.id ||
+        purchasedMap[p.id] ||
+        p.comingSoon ||
+        p.id === GIFT_CARD_ID ||
+        p.id === "gift-card" ||
+        isSoldOut(p)
+      ) {
+        continue;
+      }
+      var hasVariants = !!(
+        p.variants &&
+        Array.isArray(p.variants.options) &&
+        p.variants.options.length
+      );
+      if (
+        hasVariants &&
+        cardUtils &&
+        typeof cardUtils.cardDefaultOption === "function" &&
+        !cardUtils.cardDefaultOption(p)
+      ) {
+        continue;
+      }
+      ranked.push({
+        product: p,
+        pairScore: pairs[p.id] || 0,
+        featured: p.featured ? 1 : 0,
+        idx: idx
+      });
+    }
+    ranked.sort(function (a, b) {
+      return b.pairScore - a.pairScore || b.featured - a.featured || a.idx - b.idx;
+    });
+    var out = [];
+    for (var r = 0; r < ranked.length && out.length < 3; r++) {
+      out.push(ranked[r].product);
+    }
+    return out;
+  }
+
+  function renderCrossSellRail(purchasedIds, kind, isBuyNow, savedWorkshopIds) {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+    var section = document.getElementById("thankYouCrossSell");
+    var grid = document.getElementById("thankYouCrossSellGrid");
+    if (!section || !grid || typeof document.createElement !== "function") return;
+    var hasPurchased = Array.isArray(purchasedIds) && purchasedIds.length > 0;
+    var hasWorkshops = Array.isArray(savedWorkshopIds) && savedWorkshopIds.length > 0;
+    if (isBuyNow || kind === "workshop" || (!hasPurchased && hasWorkshops)) {
+      section.hidden = true;
+      return;
+    }
+    var picks = getCrossSellCandidates(purchasedIds);
+    if (!picks.length) {
+      section.hidden = true;
+      return;
+    }
+    var eyebrowEl = document.getElementById("thankYouCrossSellEyebrow");
+    var titleEl = document.getElementById("thankYouCrossSellTitle");
+    var ledeEl = document.getElementById("thankYouCrossSellLede");
+    var statusEl = document.getElementById("thankYouCrossSellStatus");
+    if (eyebrowEl) {
+      eyebrowEl.textContent = tr("thankYou.crossSellEyebrow", "Pairs Well With Your Order");
+    }
+    if (titleEl) {
+      titleEl.textContent = tr("thankYou.crossSellTitle", "Round Out Your Apothecary");
+    }
+    if (ledeEl) {
+      ledeEl.textContent = tr(
+        "thankYou.crossSellLede",
+        "Small-batch pairings picked to go with what you ordered. Add any item straight to your cart."
+      );
+    }
+    var cardUtils = typeof window !== "undefined" ? window.YL_CARD_UTILS : null;
+    grid.textContent = "";
+    for (var i = 0; i < picks.length; i++) {
+      (function (p) {
+        var opt =
+          cardUtils && typeof cardUtils.cardDefaultOption === "function"
+            ? cardUtils.cardDefaultOption(p)
+            : null;
+        var basePrice = Number(p.price) || 0;
+        var delta = opt && isFinite(Number(opt.priceDelta)) ? Number(opt.priceDelta) : 0;
+        var displayPrice = basePrice + delta;
+        var priceText =
+          typeof money === "function" ? money(displayPrice) : "$" + displayPrice.toFixed(2);
+        var href = "products/" + encodeURIComponent(p.id) + ".html";
+        var card = document.createElement("article");
+        card.setAttribute("data-product-id", p.id);
+
+        if (p.image) {
+          var mediaLink = document.createElement("a");
+          mediaLink.setAttribute("href", href);
+          mediaLink.setAttribute("aria-hidden", "true");
+          mediaLink.setAttribute("tabindex", "-1");
+          var img = document.createElement("img");
+          img.setAttribute(
+            "src",
+            p.image.charAt(0) === "/" || /^https?:\/\//i.test(p.image) ? p.image : "/" + p.image
+          );
+          img.setAttribute("alt", "");
+          img.setAttribute("width", "240");
+          img.setAttribute("height", "180");
+          img.setAttribute("loading", "lazy");
+          img.setAttribute("decoding", "async");
+          mediaLink.appendChild(img);
+          card.appendChild(mediaLink);
+        }
+
+        var nameLink = document.createElement("a");
+        nameLink.setAttribute("href", href);
+        nameLink.textContent = p.name || p.id;
+        card.appendChild(nameLink);
+
+        var meta = document.createElement("p");
+        meta.textContent = opt && opt.label ? priceText + " \u00b7 " + opt.label : priceText;
+        card.appendChild(meta);
+
+        var addBtn = document.createElement("button");
+        addBtn.setAttribute("type", "button");
+        addBtn.className = "btn btn-outline btn-sm";
+        addBtn.setAttribute("data-cross-sell-add", p.id);
+        var addLabel = tr("tpl.upsellAdd", { price: priceText }, "+ Add " + priceText);
+        addBtn.textContent = addLabel;
+        addBtn.setAttribute("aria-label", (p.name || p.id) + " — " + addLabel);
+        var resetTimer = null;
+        if (typeof addBtn.addEventListener === "function") {
+          addBtn.addEventListener("click", function () {
+            if (
+              typeof window !== "undefined" &&
+              window.YLCart &&
+              typeof window.YLCart.add === "function"
+            ) {
+              window.YLCart.add({
+                id: p.id,
+                name: p.name || p.id,
+                price: basePrice,
+                image: p.image || "",
+                category: p.category || "",
+                variantName: opt && p.variants && p.variants.name ? p.variants.name : "",
+                variantLabel: opt && opt.label ? opt.label : "",
+                variantDelta: delta,
+                maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null,
+                qty: 1
+              });
+            }
+            addBtn.textContent = tr("cart.upsellAdded", "Added");
+            if (statusEl) {
+              statusEl.textContent = tr("thankYou.crossSellAddedStatus", "Added to cart.");
+            }
+            clearTimeout(resetTimer);
+            resetTimer = setTimeout(function () {
+              addBtn.textContent = addLabel;
+            }, 2000);
+          });
+        }
+        card.appendChild(addBtn);
+        grid.appendChild(card);
+      })(picks[i]);
+    }
+    section.hidden = false;
+  }
+
+  function loadCrossSellRail(purchasedIds, kind, isBuyNow, savedWorkshopIds) {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+    var section = document.getElementById("thankYouCrossSell");
+    if (!section) return;
+    var hasPurchased = Array.isArray(purchasedIds) && purchasedIds.length > 0;
+    var hasWorkshops = Array.isArray(savedWorkshopIds) && savedWorkshopIds.length > 0;
+    if (isBuyNow || kind === "workshop" || (!hasPurchased && hasWorkshops)) {
+      section.hidden = true;
+      return;
+    }
+    if (hasPurchased && !(typeof window !== "undefined" && window.YL_PRODUCT_DETAILS)) {
+      ensureProductDetailsLoaded().then(function () {
+        renderCrossSellRail(purchasedIds, kind, isBuyNow, savedWorkshopIds);
+      });
+    } else {
+      renderCrossSellRail(purchasedIds, kind, isBuyNow, savedWorkshopIds);
+    }
   }
 
   function findWorkshopEvent(workshopId) {
@@ -230,6 +581,7 @@
       if (checkoutSource !== "buy_now") {
         snapshotPickupMarket(sessionId);
         snapshotWorkshopIds(sessionId);
+        snapshotPurchasedIds(sessionId);
       }
       if (!claimSession(sessionId)) return;
       if (typeof window.plausible === "function") {
@@ -1225,6 +1577,7 @@
             var savedPickupMarket =
               !isBuyNow && kind === "pickup" ? readPickupMarket(sessionId) : "";
             var savedWorkshopIds = !isBuyNow ? readWorkshopIds(sessionId) : [];
+            var savedPurchasedIds = !isBuyNow ? readPurchasedIds(sessionId) : [];
             confirmOrder(summary.checkoutSource);
             var renderEventCards = function () {
               var hasPickupDetails = renderPickupDetails(kind, savedPickupMarket);
@@ -1298,11 +1651,14 @@
                   : 0;
             renderLoyaltyEarned(loyaltyCfg, earnedPts);
             loadReferralCard(sessionId);
+            loadCrossSellRail(savedPurchasedIds, kind, isBuyNow, savedWorkshopIds);
             confirmedState = {
               kind: kind,
               covered: covered,
+              isBuyNow: isBuyNow,
               savedPickupMarket: savedPickupMarket,
               savedWorkshopIds: savedWorkshopIds,
+              savedPurchasedIds: savedPurchasedIds,
               loyaltyCfg: loyaltyCfg,
               earnedPts: earnedPts,
               createdAt: Number(summary.createdAt) || 0
@@ -1454,6 +1810,12 @@
           );
         }
         renderLoyaltyEarned(confirmedState.loyaltyCfg, confirmedState.earnedPts);
+        renderCrossSellRail(
+          confirmedState.savedPurchasedIds,
+          confirmedState.kind,
+          confirmedState.isBuyNow,
+          confirmedState.savedWorkshopIds
+        );
         if (dateEl && confirmedState.createdAt > 0) {
           dateEl.textContent = dayOf(new Date(confirmedState.createdAt * 1000));
         }

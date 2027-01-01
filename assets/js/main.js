@@ -4220,6 +4220,10 @@
       directStaticCards: directStaticCards,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
+      ensureShopSearchUiLoaded: ensureShopSearchUiLoaded,
+      getShopSearchUi: function () {
+        return shopSearchUi;
+      },
       hasGlobalSearch: function () {
         return !!globalSearch;
       },
@@ -5297,6 +5301,20 @@
     });
   }
 
+  var shopSearchUi = null;
+  function ensureShopSearchUiLoaded() {
+    if (shopSearchUi) return Promise.resolve(shopSearchUi);
+    return Promise.all([
+      ensureGlobalSearchLoaded(),
+      loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
+    ]).then(function (res) {
+      if (!shopSearchUi && typeof res[1] === "function") {
+        shopSearchUi = res[1]({ gs: res[0], _S: _S, byId: byId, attrEsc: attrEsc });
+      }
+      return shopSearchUi;
+    });
+  }
+
   function replaceSpanishSearchPhrases(tokens) {
     if (globalSearch) return globalSearch.replaceSpanishSearchPhrases(tokens);
     return { tokens: Array.isArray(tokens) ? tokens.slice() : [], changed: false };
@@ -5370,7 +5388,7 @@
         return;
       }
       var chip = e.target.closest(".search-chip");
-      if (chip) {
+      if (chip && !chip.closest("[data-shop-search-scope]")) {
         e.preventDefault();
         var query = chip.getAttribute("data-search-query") || chip.textContent.trim();
         triggerLazySearch({
