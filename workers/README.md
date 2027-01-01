@@ -802,13 +802,13 @@ Nothing low means no email. Goes to `ORDER_NOTIFY_EMAIL`, then
 `site.automations.marketReminderHour`, default 9, America/New_York, job
 `market-reminders`). The events page's "Email me the next market date" form
 posts to `POST /api/market-alerts`: JSON from the fetch upgrade in
-`assets/js/events-engine.js`,
+`assets/js/events-market-alerts.js`,
 or a plain form post with JavaScript off, which is answered with a 303 back to
 `events.html?market-alerts=saved` (or `=error`), never with the address in
 the URL. The row in `market_alert_subscribers` holds the lower-cased address,
 when it arrived, and `consent_text`: the exact sentence the form showed, so
 every subscriber's record says what they were told (the route's `CONSENT_TEXT`
-and `assets/js/events-engine.js`'s `MARKET_ALERT_CONSENT`, re-exported on
+and `assets/js/events-market-alerts.js`'s `MARKET_ALERT_CONSENT`, re-exported on
 `main.js`'s test hooks, are asserted equal by the test). The
 job reads `assets/data/events.json`, the file the page renders from, and
 for every market starting TOMORROW sends each subscriber one reminder opening
@@ -865,7 +865,7 @@ logged only.
 | Site                                 | Key                             | When                                                                                     |
 | ------------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------- |
 | `checkout-internals.js` `isTaxEnabled` | `tax-probe`                   | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
-| `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
+| `routes/checkout-discounts.js` gift-card unwind | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
 | `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not verify the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
 | `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 9 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |

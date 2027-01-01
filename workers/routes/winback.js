@@ -14,7 +14,7 @@
 
 import { escapeHtml } from "./http.js";
 import { emailP, renderCodeWell, renderEmailButton, renderEmailShell } from "./email-shell.js";
-import { createPromotionCode } from "./stripe.js";
+import { createPromotionCode, stripeGet } from "./stripe.js";
 import { retentionConfig, shopDateParts } from "./retention-emails.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { getJobState, nyClock, setJobState } from "../state/job-state.js";
@@ -48,48 +48,103 @@ export function winbackEnabled(site) {
 }
 
 /**
- * Renders the single-touch 75-day lapsed-buyer winback email.
- * Neutral shop phrasing (`Y'allternative Living`, `the shop`) with genuine
- * plural `we`/`our` where appropriate, no solo first-person bio voice, and
- * zero review/rating mentions (FTC 16 CFR 465).
+ * "15% off" / "$5 off" from a Stripe Coupon, or "" when the coupon carries
+ * neither. The email states exactly what the code is worth, so an unreadable
+ * coupon means no email rather than a vague one.
  */
-export function winbackEmail(code, siteOrigin, intro) {
+export function winbackDiscountLabel(coupon) {
+  if (!coupon || typeof coupon !== "object") return "";
+  const pct = Number(coupon.percent_off);
+  if (Number.isFinite(pct) && pct > 0) {
+    return `${Number.isInteger(pct) ? pct : pct.toFixed(1)}% off`;
+  }
+  const cents = Number(coupon.amount_off);
+  if (Number.isFinite(cents) && cents > 0 && String(coupon.currency || "usd") === "usd") {
+    const dollars = cents / 100;
+    return `$${Number.isInteger(dollars) ? dollars : dollars.toFixed(2)} off`;
+  }
+  return "";
+}
+
+/**
+ * Shop-owned addresses never get a winback: the owner's own test orders land
+ * in `order_signals` like anyone else's. Covers the shop's domain and every
+ * notify/alert address the Worker is configured with.
+ */
+export function winbackExcludedEmails(env, siteOrigin) {
+  const set = new Set();
+  for (const key of [
+    "ALERT_NOTIFY_EMAIL",
+    "ORDER_NOTIFY_EMAIL",
+    "RESTOCK_NOTIFY_EMAIL",
+    "CONTACT_NOTIFY_EMAIL",
+    "REVIEW_NOTIFY_EMAIL"
+  ]) {
+    const raw = env && typeof env[key] === "string" ? env[key] : "";
+    for (const part of raw.split(",")) {
+      const v = part.trim().toLowerCase();
+      if (v) set.add(v);
+    }
+  }
+  let domain = "yallternativeliving.com";
+  try {
+    if (siteOrigin) domain = new URL(siteOrigin).hostname.replace(/^www\./, "") || domain;
+  } catch {
+    /* keep the default */
+  }
+  return { addresses: set, domain: domain.toLowerCase() };
+}
+
+function isExcludedFromWinback(email, excluded) {
+  const e = String(email || "").toLowerCase();
+  return excluded.addresses.has(e) || e.endsWith(`@${excluded.domain}`);
+}
+
+/**
+ * Renders the single-touch 75-day lapsed-buyer winback email.
+ * Shop voice only (`Y'allternative Living`, `the shop`): no we/us/our and no
+ * first-person bio voice. States exactly what the code is worth. Zero
+ * review/rating mentions (FTC 16 CFR 465).
+ */
+export function winbackEmail(code, siteOrigin, intro, discount) {
+  const off = String(discount || "").trim();
   const customIntro = typeof intro === "string" ? intro.trim() : "";
   const origin = String(siteOrigin || "").replace(/\/+$/, "");
   const shopUrl = `${origin}/shop.html?promo=${encodeURIComponent(code)}`;
   const lead =
     customIntro ||
-    "It's been a little while since your last order from Y'allternative Living, and the shop has been busy pouring fresh small batches. If your stash is running low or you've been eyeing something new, here's a single-use code to welcome you back.";
+    `It's been a little while since your last order, and the shop has poured plenty of fresh small batches since. If your stash is running low or something new caught your eye, this code takes ${off} your next order.`;
+  const terms = `${off} · one use, just for you · good for 30 days on orders $20+.`;
 
   const bodyHtml =
     emailP(escapeHtml(lead)) +
     renderCodeWell({
       label: "Your welcome-back code",
       value: code,
-      subline: "One use, yours only, good for 30 days on orders $20+."
+      subline: escapeHtml(terms.charAt(0).toUpperCase() + terms.slice(1))
     }) +
-    renderEmailButton(shopUrl, "Stop back by the shop") +
+    renderEmailButton(shopUrl, "Back to the shop") +
     emailP(
-      "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo;.",
+      "The button applies the code automatically, or enter it in your cart under &ldquo;Add promo code&rdquo;.",
       { muted: true, margin: "0" }
     );
 
+  const heading = `Hey y'all, here's ${off} your next order`;
   const html = renderEmailShell({
-    preheader:
-      "It's been a little while — here is a single-use code for your next order at the shop.",
-    heading: "Hey y'all, we saved you a little something",
+    preheader: `A one-time code for ${off} your next Y'allternative Living order, good for 30 days.`,
+    heading,
     bodyHtml
   });
 
   const text =
-    "Hey y'all, we saved you a little something.\n\n" +
+    `${heading}.\n\n` +
     `${lead}\n\n` +
     `Your welcome-back code: ${code}\n` +
-    "One use, yours only, good for 30 days on orders $20+. Tap the link below to apply it automatically, or enter it at checkout.\n\n" +
+    `${terms.charAt(0).toUpperCase() + terms.slice(1)} The link below applies it automatically, or enter it at checkout.\n\n` +
     shopUrl;
 
   return {
-    subject: "Checking in from Y'allternative Living — here's a little something off",
+    subject: `Your ${off} code for Y'allternative Living`,
     html,
     text
   };
@@ -147,6 +202,21 @@ export async function runWinback(env, ctx, now = Date.now()) {
     return result;
   }
 
+  // Read what the coupon is worth once per run. The email states it in the
+  // subject and body, so a coupon Stripe will not describe mints nothing.
+  const coupon = await stripeGet(
+    env,
+    `/coupons/${encodeURIComponent(config.winbackCouponId)}`
+  ).catch(() => null);
+  const discount = winbackDiscountLabel(coupon);
+  if (!discount) {
+    console.error(
+      `winback: could not read a percent_off/amount_off from coupon ${config.winbackCouponId} -- no codes minted`
+    );
+    return result;
+  }
+  const excluded = winbackExcludedEmails(env, config.siteOrigin);
+
   const candidates = await lapsedBuyersForWinback(db, now, WINBACK_BATCH_LIMIT);
   result.matched = candidates.length;
   if (!candidates.length) {
@@ -167,6 +237,10 @@ export async function runWinback(env, ctx, now = Date.now()) {
       typeof row.email_hash === "string" && row.email_hash
         ? row.email_hash
         : await hashEmail(normEmail);
+    if (isExcludedFromWinback(normEmail, excluded)) {
+      result.skipped++;
+      continue;
+    }
     const lastOrderId = String(row.order_id || "").trim();
     if (!lastOrderId) {
       result.skipped++;
@@ -230,6 +304,7 @@ export async function runWinback(env, ctx, now = Date.now()) {
         email: item.email,
         payload: {
           code: promo.code,
+          discount,
           lastOrderId: item.lastOrderId,
           lastPlacedAt: item.lastPlacedAt
         },
