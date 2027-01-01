@@ -439,7 +439,7 @@ function describeLineItems(items) {
  * inside a gift set (`gift_set_N`) -- both live only in session metadata,
  * because each is one Stripe line. In line order, so box 10 follows box 9.
  */
-function contentsOf(session) {
+export function contentsOf(session) {
   const metadata = session.metadata || {};
   return Object.keys(metadata)
     .map((key) => /^(custom_box|gift_set)_(\d+)$/.exec(key))

@@ -29,9 +29,13 @@ import {
   SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT,
   SUBSCRIBE_INTERVALS,
   allocateStock,
+  appendStripeProductMetadata,
   applyFreeGift,
   assertBundleMembersAvailable,
+  buildBundleCompositeFields,
+  buildCustomBoxCompositeFields,
   bundleMapOf,
+  canonicalizeCompositeVariants,
   computeSubscriptionUnitCents,
   findEntry,
   findVariantOption,
@@ -40,6 +44,7 @@ import {
   itemMatchesVolumeRule,
   loadCatalog,
   productMapOf,
+  resolveBoxVariantChoices,
   resolveBundlePriceDollars,
   resolveBundleVariantChoices,
   resolveCustomBoxCents,
@@ -48,6 +53,7 @@ import {
   unavailableDetails
 } from "../checkout-internals.js";
 import {
+  MAX_GIFT_TEXT_LEN,
   applyGiftOptions,
   applyOrderNote,
   assertMetadataFits,
@@ -91,21 +97,7 @@ function appendLineItem(params, idx, item) {
       String(item.recurring.intervalCount)
     );
   }
-  if (item.productId) {
-    params.append(
-      `line_items[${idx}][price_data][product_data][metadata][yl_product_id]`,
-      item.productId
-    );
-  }
-  if (item.variantLabel) {
-    params.append(
-      `line_items[${idx}][price_data][product_data][metadata][yl_variant]`,
-      item.variantLabel
-    );
-  }
-  if (item.kind) {
-    params.append(`line_items[${idx}][price_data][product_data][metadata][yl_kind]`, item.kind);
-  }
+  appendStripeProductMetadata(params, idx, item);
   params.append(`line_items[${idx}][quantity]`, String(item.qty));
 }
 
@@ -183,13 +175,15 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
         if (!(boxCents > 0)) {
           throw new ClientError("Custom box contents are unavailable.", 400);
         }
+        const boxChoices = resolveBoxVariantChoices(catalog, boxIds, raw.bundleVariants);
+        const canonicalBoxVariants = canonicalizeCompositeVariants(boxChoices);
         allocationItems.push({
           id: CUSTOM_BOX_ID,
           qty,
           boxProductIds: boxIds,
-          bundleVariants: raw.bundleVariants
+          bundleVariants: canonicalBoxVariants || raw.bundleVariants
         });
-        validatedItems.push({ kind: "custom-box", qty, boxIds, boxCents });
+        validatedItems.push({ kind: "custom-box", qty, boxIds, boxCents, boxChoices });
         continue;
       }
 
@@ -237,11 +231,13 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
           });
         }
         const bName = String(entry.name || id);
-        const canonicalBundleVariants = bundleChoices.length
-          ? Object.fromEntries(bundleChoices.map((c) => [c.productId, c.label]))
-          : raw.bundleVariants;
-        allocationItems.push({ id, qty, bundleVariants: canonicalBundleVariants });
-        validatedItems.push({ kind: "bundle", id, name: bName, unitCents, qty });
+        const canonicalBundleVariants = canonicalizeCompositeVariants(bundleChoices);
+        allocationItems.push({
+          id,
+          qty,
+          bundleVariants: canonicalBundleVariants || raw.bundleVariants
+        });
+        validatedItems.push({ kind: "bundle", id, name: bName, unitCents, qty, bundleChoices });
         continue;
       }
 
@@ -304,14 +300,30 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
       ruleCounts.set(rule.id || rule.name || rule.category, count);
     }
 
+    const metadata = {};
+    let boxLineIndex = 0;
+    let bundleLineIndex = 0;
+
     for (const item of validatedItems) {
       if (item.kind === "custom-box") {
+        boxLineIndex += 1;
+        const boxComposite = buildCustomBoxCompositeFields({
+          productIds: item.boxIds,
+          productMap,
+          boxChoices: item.boxChoices,
+          lineIndex: boxLineIndex,
+          maxTextLen: MAX_GIFT_TEXT_LEN
+        });
+        Object.assign(metadata, boxComposite.metadata);
         stripeLines.push({
-          name: `Build-Your-Own Box (${item.boxIds.length} items)`,
+          name: boxComposite.name,
+          description: boxComposite.description,
           unitCents: item.boxCents,
           qty: item.qty,
           productId: CUSTOM_BOX_ID,
-          kind: "custom-box"
+          kind: "custom-box",
+          boxProductIds: boxComposite.boxProductIds,
+          ...(boxComposite.bundleVariants ? { bundleVariants: boxComposite.bundleVariants } : {})
         });
         metaItems.push({
           id: CUSTOM_BOX_ID,
@@ -326,12 +338,25 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
       }
 
       if (item.kind === "bundle") {
+        const hasChoices = Array.isArray(item.bundleChoices) && item.bundleChoices.length > 0;
+        if (hasChoices) bundleLineIndex += 1;
+        const bundleComposite = buildBundleCompositeFields({
+          bundleName: item.name,
+          bundleChoices: item.bundleChoices,
+          lineIndex: bundleLineIndex,
+          maxTextLen: MAX_GIFT_TEXT_LEN
+        });
+        Object.assign(metadata, bundleComposite.metadata);
         stripeLines.push({
           name: item.name,
+          description: bundleComposite.description,
           unitCents: item.unitCents,
           qty: item.qty,
           productId: item.id,
-          kind: "bundle"
+          kind: bundleComposite.kind,
+          ...(bundleComposite.bundleVariants
+            ? { bundleVariants: bundleComposite.bundleVariants }
+            : {})
         });
         metaItems.push({
           id: item.id,
@@ -339,7 +364,7 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
           q: item.qty,
           a: item.unitCents,
           v: "",
-          k: "bundle"
+          k: bundleComposite.kind
         });
         physicalSubtotalCents += item.unitCents * item.qty;
         continue;
@@ -398,7 +423,6 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
       physicalSubtotalCents += unitCents * qty;
     }
 
-    const metadata = {};
     const hasPhysicalItems = physicalSubtotalCents > 0;
     const freeShipThresholdCents = resolveFreeShippingThresholdCents(catalog);
     const shippingCents =

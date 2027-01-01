@@ -389,8 +389,11 @@ import {
   SESSION_EXPIRES_SECONDS,
   STRIPE_MIN_CHARGE_CENTS,
   allocateStock,
+  appendStripeProductMetadata,
   applyFreeGift,
   assertBundleMembersAvailable,
+  buildBundleCompositeFields,
+  buildCustomBoxCompositeFields,
   bundleMapOf,
   findEntry,
   getVolumePricingRules,
@@ -590,7 +593,6 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
           errorParams: { item: String(ran.name || allocated.exhausted) }
         });
       }
-      const contents = ids.map((id) => (boxProductMap.get(String(id)) || {}).name || id).join(", ");
       for (const id of ids) {
         const boxed = boxProductMap.get(String(id));
         if (!boxed) continue;
@@ -600,17 +602,14 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       boxLineIndex += 1;
       // Record the exact contents so the packing slip / fulfilment side
       // knows what actually goes in the box.
-      metadata[`custom_box_${boxLineIndex}`] = truncate(contents, MAX_GIFT_TEXT_LEN);
-      /* The scent/size picked for each member, in the gift-set format
-         (`gift_set_N`). A key of its own, not appended to the contents:
-         order-digest.js splits `custom_box_N` on commas into product names,
-         and a "(Lavender)" suffix would stop those names resolving. */
-      const choiceText = boxChoices
-        .map((c) => `${c.productName} — ${c.variantName}: ${c.label}`)
-        .join(" · ");
-      if (choiceText) {
-        metadata[`custom_box_${boxLineIndex}_choices`] = truncate(choiceText, MAX_GIFT_TEXT_LEN);
-      }
+      const boxComposite = buildCustomBoxCompositeFields({
+        productIds: ids,
+        productMap: boxProductMap,
+        boxChoices,
+        lineIndex: boxLineIndex,
+        maxTextLen: MAX_GIFT_TEXT_LEN
+      });
+      Object.assign(metadata, boxComposite.metadata);
       const boxChoiceMap = new Map(boxChoices.map((c) => [c.productId, c.label]));
       const boxPairs = ids
         .map(
@@ -618,17 +617,11 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
             `${encodeURIComponent(String(pid))}=${encodeURIComponent(boxChoiceMap.get(String(pid)) || "")}`
         )
         .join("|");
-      const boxBundleVariants = boxChoices.length
-        ? Object.fromEntries(
-            boxChoices.map((c) => [c.productId, c.label]).sort(([a], [b]) => a.localeCompare(b))
-          )
-        : null;
-      const boxIds = ids.map((pid) => String(pid));
       recoveryTokens.push(`${CUSTOM_BOX_ID}:${boxQty}:~${boxPairs}`);
       return {
-        name: `Build-Your-Own Box (${ids.length} items)`,
+        name: boxComposite.name,
         image: null,
-        description: [contents, choiceText].filter(Boolean).join(" | ") || null,
+        description: boxComposite.description,
         unitAmount,
         qty: boxQty,
         isGiftCard: false,
@@ -639,8 +632,8 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         productId: CUSTOM_BOX_ID,
         variant: "",
         kind: "custom-box",
-        boxProductIds: boxIds,
-        ...(boxBundleVariants ? { bundleVariants: boxBundleVariants } : {})
+        boxProductIds: boxComposite.boxProductIds,
+        ...(boxComposite.bundleVariants ? { bundleVariants: boxComposite.bundleVariants } : {})
       };
     }
 
@@ -785,17 +778,18 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
        the receipt and on anything generated from the session) AND in
        session metadata, because a set is one line and the size/scent
        would otherwise exist nowhere on the order. */
-    let description = null;
-    if (isBundle && bundleChoices.length) {
-      description = bundleChoices
-        .map((c) => `${c.productName} — ${c.variantName}: ${c.label}`)
-        .join(" · ");
-      bundleLineIndex += 1;
-      metadata[`gift_set_${bundleLineIndex}`] = truncate(
-        `${entry.name}: ${description}`,
-        MAX_GIFT_TEXT_LEN
-      );
+    let bundleComposite = null;
+    if (isBundle) {
+      if (bundleChoices.length) bundleLineIndex += 1;
+      bundleComposite = buildBundleCompositeFields({
+        bundleName: entry.name,
+        bundleChoices,
+        lineIndex: bundleLineIndex,
+        maxTextLen: MAX_GIFT_TEXT_LEN
+      });
+      Object.assign(metadata, bundleComposite.metadata);
     }
+    const description = bundleComposite ? bundleComposite.description : null;
 
     // Gift-card recipient/sender/message never affect price -- they're
     // pure metadata, attached at the session level (indexed so multiple
@@ -935,17 +929,10 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       ? "gift-card"
       : isTicket
         ? "ticket"
-        : isBundle
-          ? bundleChoices.length
-            ? "gift-set"
-            : "bundle"
+        : bundleComposite
+          ? bundleComposite.kind
           : "product";
-    const bundleVariants =
-      isBundle && bundleChoices.length
-        ? Object.fromEntries(
-            bundleChoices.map((c) => [c.productId, c.label]).sort(([a], [b]) => a.localeCompare(b))
-          )
-        : null;
+    const bundleVariants = bundleComposite ? bundleComposite.bundleVariants : null;
     return {
       name,
       image,
@@ -1686,40 +1673,7 @@ async function handleCheckout(request, env, ctx, origin) {
         }
         // Read back by the webhook (expand[]=data.price.product) for the
         // customer's order history; never by the money path.
-        if (li.productId) {
-          params.append(
-            `line_items[${i}][price_data][product_data][metadata][yl_product_id]`,
-            truncate(li.productId, 80)
-          );
-          params.append(`line_items[${i}][price_data][product_data][metadata][yl_kind]`, li.kind);
-          if (li.variant) {
-            params.append(
-              `line_items[${i}][price_data][product_data][metadata][yl_variant]`,
-              truncate(li.variant, 80)
-            );
-          }
-          let bundleVariantsFit = true;
-          if (li.bundleVariants && typeof li.bundleVariants === "object") {
-            const bvJson = JSON.stringify(li.bundleVariants);
-            if (bvJson.length <= 500) {
-              params.append(
-                `line_items[${i}][price_data][product_data][metadata][yl_bundle_variants]`,
-                bvJson
-              );
-            } else {
-              bundleVariantsFit = false;
-            }
-          }
-          if (bundleVariantsFit && Array.isArray(li.boxProductIds) && li.boxProductIds.length) {
-            const boxIdsJson = JSON.stringify(li.boxProductIds);
-            if (boxIdsJson.length <= 500) {
-              params.append(
-                `line_items[${i}][price_data][product_data][metadata][yl_box_product_ids]`,
-                boxIdsJson
-              );
-            }
-          }
-        }
+        appendStripeProductMetadata(params, i, li);
         params.append(`line_items[${i}][price_data][unit_amount]`, String(li.unitAmount));
         if (taxEnabled && !li.noTax) {
           // "exclusive" = the price above is pre-tax and Stripe adds tax on

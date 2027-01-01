@@ -5639,6 +5639,371 @@ async function run() {
     }
   });
 
+  await test("mixed-cart composite metadata parity: custom boxes, gift sets, 500-char guard, packing slip, digest, and D1 persistence", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 245 });
+    const {
+      appendStripeProductMetadata,
+      buildBundleCompositeFields,
+      buildCustomBoxCompositeFields
+    } = await import("../workers/checkout-internals.js");
+    const { MAX_GIFT_TEXT_LEN } = await import("../workers/routes/checkout-discounts.js");
+    const { contentsOf } = await import("../workers/routes/stripe-webhook.js");
+    const { loadOrderCatalog, productsNeedingChoice } =
+      await import("../workers/routes/order-digest.js");
+    const { recordOrderRow } = await import("../workers/state/orders.js");
+
+    const catalog = {
+      shop: {
+        freeShippingThreshold: 250,
+        customBox: {
+          minItems: 2,
+          maxItems: 6,
+          discountPercent: 10,
+          eligibleCategories: ["salves", "soaks", "body"]
+        }
+      },
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 },
+        { id: "epsom-soak", name: "Epsom Soak", category: "soaks", price: 30, stock: 10 },
+        {
+          id: "shimmer-oil",
+          name: "Shimmer Body Oil",
+          category: "body",
+          price: 24,
+          variants: {
+            name: "Scent",
+            options: [
+              { label: "Lavender", priceDelta: 0, stock: 5 },
+              { label: "Cedar", priceDelta: 2, stock: 5 }
+            ]
+          }
+        },
+        {
+          id: "pride-tee",
+          name: "Pride Tee",
+          category: "merch",
+          price: 25,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "Medium", priceDelta: 0, stock: 5 },
+              { label: "2X", priceDelta: 5, stock: 5 }
+            ]
+          }
+        }
+      ],
+      bundles: [
+        {
+          id: "gift-duo",
+          name: "Gift Duo",
+          price: 45,
+          productIds: ["epsom-soak", "pride-tee"]
+        },
+        {
+          id: "plain-duo",
+          name: "Plain Duo",
+          price: 42,
+          productIds: ["sleep-salve", "epsom-soak"]
+        }
+      ]
+    };
+
+    const capturedParams = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        capturedParams.push(new URLSearchParams(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            id: `cs_composite_${capturedParams.length}`,
+            url: `https://checkout.stripe.com/c/pay/cs_composite_${capturedParams.length}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      for (const [pid, stock] of [
+        ["sleep-salve", 10],
+        ["epsom-soak", 10],
+        ["shimmer-oil::lavender", 5],
+        ["shimmer-oil::cedar", 5],
+        ["pride-tee::medium", 5],
+        ["pride-tee::2x", 5]
+      ]) {
+        await env.STATE_DB.prepare(
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+        )
+          .bind(pid, stock, 0, stock, Date.now())
+          .run();
+      }
+
+      const res = await handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({
+            items: [
+              { id: "sleep-salve", qty: 1, subscribe: true },
+              {
+                id: "custom-box",
+                qty: 1,
+                boxProductIds: ["sleep-salve", "shimmer-oil"],
+                bundleVariants: { "shimmer-oil": "lavender" }
+              },
+              {
+                id: "custom-box",
+                qty: 1,
+                boxProductIds: ["sleep-salve", "epsom-soak"]
+              },
+              {
+                id: "bundle-plain-duo",
+                qty: 1
+              },
+              {
+                id: "bundle-gift-duo",
+                qty: 1,
+                bundleVariants: { "pride-tee": "2x" }
+              }
+            ],
+            subscribeInterval: "every-30-days"
+          })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(capturedParams.length, 1);
+      const p = capturedParams[0];
+
+      // 1. Custom box 1 (with variant member): comma-separated names, choices key, description, reorder metadata
+      assert.strictEqual(p.get("metadata[custom_box_1]"), "Sleep Salve, Shimmer Body Oil");
+      assert.strictEqual(
+        p.get("metadata[custom_box_1_choices]"),
+        "Shimmer Body Oil — Scent: Lavender"
+      );
+      assert.strictEqual(
+        p.get("line_items[1][price_data][product_data][description]"),
+        "Sleep Salve, Shimmer Body Oil | Shimmer Body Oil — Scent: Lavender"
+      );
+      assert.strictEqual(
+        p.get("line_items[1][price_data][product_data][metadata][yl_product_id]"),
+        "custom-box"
+      );
+      assert.strictEqual(
+        p.get("line_items[1][price_data][product_data][metadata][yl_kind]"),
+        "custom-box"
+      );
+      assert.deepStrictEqual(
+        JSON.parse(p.get("line_items[1][price_data][product_data][metadata][yl_box_product_ids]")),
+        ["sleep-salve", "shimmer-oil"]
+      );
+      assert.deepStrictEqual(
+        JSON.parse(p.get("line_items[1][price_data][product_data][metadata][yl_bundle_variants]")),
+        { "shimmer-oil": "Lavender" }
+      );
+
+      // 2. Custom box 2 (no variant members): indexed custom_box_2, no choices key, no yl_bundle_variants
+      assert.strictEqual(p.get("metadata[custom_box_2]"), "Sleep Salve, Epsom Soak");
+      assert.strictEqual(p.get("metadata[custom_box_2_choices]"), null);
+      assert.strictEqual(
+        p.get("line_items[2][price_data][product_data][description]"),
+        "Sleep Salve, Epsom Soak"
+      );
+      assert.deepStrictEqual(
+        JSON.parse(p.get("line_items[2][price_data][product_data][metadata][yl_box_product_ids]")),
+        ["sleep-salve", "epsom-soak"]
+      );
+      assert.strictEqual(
+        p.get("line_items[2][price_data][product_data][metadata][yl_bundle_variants]"),
+        null
+      );
+
+      // 3. Plain bundle (no variants): yl_kind=bundle, no gift_set key, no description
+      assert.strictEqual(
+        p.get("line_items[3][price_data][product_data][metadata][yl_kind]"),
+        "bundle"
+      );
+      assert.strictEqual(p.get("line_items[3][price_data][product_data][description]"), null);
+      assert.strictEqual(
+        p.get("line_items[3][price_data][product_data][metadata][yl_bundle_variants]"),
+        null
+      );
+
+      // 4. Variant-configured bundle: gift_set_1 (indexed only for variant bundles), yl_kind=gift-set, description, yl_bundle_variants
+      assert.strictEqual(p.get("metadata[gift_set_1]"), "Gift Duo: Pride Tee — Size: 2X");
+      assert.strictEqual(p.get("metadata[gift_set_2]"), null);
+      assert.strictEqual(
+        p.get("line_items[4][price_data][product_data][description]"),
+        "Pride Tee — Size: 2X"
+      );
+      assert.strictEqual(
+        p.get("line_items[4][price_data][product_data][metadata][yl_kind]"),
+        "gift-set"
+      );
+      assert.deepStrictEqual(
+        JSON.parse(p.get("line_items[4][price_data][product_data][metadata][yl_bundle_variants]")),
+        { "pride-tee": "2X" }
+      );
+
+      // 5. Extract session metadata object from captured params for webhook & digest verification
+      const sessionMeta = {};
+      for (const [k, v] of p.entries()) {
+        const m = /^metadata\[(.+)\]$/.exec(k);
+        if (m) sessionMeta[m[1]] = v;
+      }
+
+      // Packing slip (`contentsOf` in stripe-webhook.js)
+      assert.deepStrictEqual(contentsOf({ metadata: sessionMeta }), [
+        "Box 1 contents: Sleep Salve, Shimmer Body Oil | choices: Shimmer Body Oil — Scent: Lavender",
+        "Box 2 contents: Sleep Salve, Epsom Soak",
+        "Set choices: Gift Duo: Pride Tee — Size: 2X"
+      ]);
+
+      // Daily digest (`productsNeedingChoice` & `recordedChoice` in order-digest.js)
+      const digestCatalog = await loadOrderCatalog(env, null);
+      assert.deepStrictEqual(
+        productsNeedingChoice(
+          { metadata: { ...sessionMeta, retention_product_ids: "gift-duo" } },
+          digestCatalog
+        ),
+        [],
+        "selected box and bundle variants must produce zero missing-choice alerts"
+      );
+      const withoutChoices = { ...sessionMeta, retention_product_ids: "gift-duo" };
+      delete withoutChoices.custom_box_1_choices;
+      delete withoutChoices.gift_set_1;
+      assert.deepStrictEqual(
+        productsNeedingChoice({ metadata: withoutChoices }, digestCatalog)
+          .map((item) => item.id)
+          .sort(),
+        ["pride-tee", "shimmer-oil"],
+        "removing recorded choice keys causes digest to flag both variant members"
+      );
+
+      // 6. D1 order persistence (`recordOrderRow` in workers/state/orders.js)
+      const expandedItems = [1, 2, 3, 4].map((idx) => {
+        const metaPrefix = `line_items[${idx}][price_data][product_data][metadata]`;
+        const meta = {};
+        for (const key of [
+          "yl_product_id",
+          "yl_kind",
+          "yl_variant",
+          "yl_bundle_variants",
+          "yl_box_product_ids"
+        ]) {
+          const val = p.get(`${metaPrefix}[${key}]`);
+          if (val !== null) meta[key] = val;
+        }
+        return {
+          description: p.get(`line_items[${idx}][price_data][product_data][name]`),
+          quantity: Number(p.get(`line_items[${idx}][quantity]`)),
+          price: {
+            unit_amount: Number(p.get(`line_items[${idx}][price_data][unit_amount]`)),
+            product: { metadata: meta }
+          }
+        };
+      });
+      const recorded = await recordOrderRow(env.STATE_DB, {
+        sessionId: "cs_composite_1",
+        email: "mixed-composite@example.com",
+        amountTotal: 15000,
+        items: expandedItems
+      });
+      assert.strictEqual(recorded.recorded, true);
+      const savedOrder = await env.STATE_DB.prepare(
+        "SELECT line_items_json FROM orders WHERE session_id = ?"
+      )
+        .bind("cs_composite_1")
+        .first();
+      const savedLines = JSON.parse(savedOrder.line_items_json);
+      assert.strictEqual(savedLines[0].kind, "custom-box");
+      assert.deepStrictEqual(savedLines[0].boxProductIds, ["sleep-salve", "shimmer-oil"]);
+      assert.deepStrictEqual(savedLines[0].bundleVariants, { "shimmer-oil": "Lavender" });
+      assert.strictEqual(savedLines[1].kind, "custom-box");
+      assert.deepStrictEqual(savedLines[1].boxProductIds, ["sleep-salve", "epsom-soak"]);
+      assert.strictEqual(savedLines[1].bundleVariants, undefined);
+      assert.strictEqual(savedLines[2].kind, "bundle");
+      assert.strictEqual(savedLines[2].bundleVariants, undefined);
+      assert.strictEqual(savedLines[3].kind, "gift-set");
+      assert.deepStrictEqual(savedLines[3].bundleVariants, { "pride-tee": "2X" });
+
+      // 7. 500-character product metadata cap and bundleVariantsFit guard
+      const oversizedVariants = {};
+      for (let i = 0; i < 30; i++) {
+        oversizedVariants[`very-long-product-identifier-${i}`] = `Extra-Long-Variant-Label-${i}`;
+      }
+      assert.ok(JSON.stringify(oversizedVariants).length > 500);
+      const guardedParams = new URLSearchParams();
+      appendStripeProductMetadata(guardedParams, 0, {
+        productId: "custom-box",
+        kind: "custom-box",
+        boxProductIds: ["sleep-salve", "shimmer-oil"],
+        bundleVariants: oversizedVariants
+      });
+      assert.strictEqual(
+        guardedParams.get("line_items[0][price_data][product_data][metadata][yl_product_id]"),
+        "custom-box"
+      );
+      assert.strictEqual(
+        guardedParams.get("line_items[0][price_data][product_data][metadata][yl_kind]"),
+        "custom-box"
+      );
+      assert.strictEqual(
+        guardedParams.get("line_items[0][price_data][product_data][metadata][yl_bundle_variants]"),
+        null,
+        "omits yl_bundle_variants when JSON exceeds 500 chars"
+      );
+      assert.strictEqual(
+        guardedParams.get("line_items[0][price_data][product_data][metadata][yl_box_product_ids]"),
+        null,
+        "omits yl_box_product_ids when bundleVariantsFit is false"
+      );
+
+      // 8. Truncation to MAX_GIFT_TEXT_LEN for long box/bundle metadata strings
+      const longName = "X".repeat(600);
+      const longBox = buildCustomBoxCompositeFields({
+        productIds: ["long-prod"],
+        productMap: new Map([["long-prod", { id: "long-prod", name: longName }]]),
+        boxChoices: [
+          { productId: "long-prod", productName: longName, variantName: "Scent", label: "Pine" }
+        ],
+        lineIndex: 1,
+        maxTextLen: MAX_GIFT_TEXT_LEN
+      });
+      assert.strictEqual(longBox.metadata.custom_box_1.length, MAX_GIFT_TEXT_LEN);
+      assert.strictEqual(longBox.metadata.custom_box_1_choices.length, MAX_GIFT_TEXT_LEN);
+      const longBundle = buildBundleCompositeFields({
+        bundleName: longName,
+        bundleChoices: [
+          { productId: "long-prod", productName: longName, variantName: "Size", label: "2X" }
+        ],
+        lineIndex: 1,
+        maxTextLen: MAX_GIFT_TEXT_LEN
+      });
+      assert.strictEqual(longBundle.metadata.gift_set_1.length, MAX_GIFT_TEXT_LEN);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }
