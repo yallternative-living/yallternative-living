@@ -15,7 +15,7 @@
   var BANNER_ID = "yl-promo-banner";
   var DISMISSED_KEY = "yl_promo_banner_dismissed";
   var MIN_KEY = "yl_pending_promo_min";
-  var GIFT_CARD_ID = "yallternative-gift-card";
+  var GIFT_CARD_ID = utils.GIFT_CARD_ID || "yallternative-gift-card";
   var PDP_CACHE_TTL_MS = 60000;
   var PROMO_UNAVAILABLE = "Codes can't be checked right now. Try again in a moment.";
   var PROMO_COPY_MAP = {

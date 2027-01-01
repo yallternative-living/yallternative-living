@@ -337,6 +337,69 @@ test("parses valid custom-box and rejects duplicate, under-min, over-max, or ine
   assert.strictEqual(giftBox.lost, 1);
 });
 
+test("custom-box optionDelta adds 0 delta for a zero-stock variant", () => {
+  const catalog = buildFixtureCatalog();
+  const eligible = catalog.products.filter(
+    (p) =>
+      p.inStock !== false &&
+      !p.comingSoon &&
+      p.id !== "yallternative-gift-card" &&
+      !(p.variants && p.variants.options && p.variants.options.length) &&
+      (catalog.shop.customBox.eligibleCategories || []).includes(p.category)
+  );
+  const [p1, p2] = eligible;
+  const zeroStockProd = {
+    id: "zero-stock-salve",
+    name: "Zero Stock Salve",
+    category: p1.category,
+    price: 20,
+    inStock: true,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "4 oz", priceDelta: 12, stock: 0 },
+        { label: "2 oz", priceDelta: 5, stock: 4 }
+      ]
+    }
+  };
+  catalog.products.push(zeroStockProd);
+
+  const parseWithChoices = createSharedCart({
+    GIFT_CARD_ID: "yallternative-gift-card",
+    normalizeBundleVariants: cartEngine.normalizeBundleVariants,
+    bundleVariantMembersFor: cartEngine.bundleVariantMembersFor,
+    bundleLinePrice: cartEngine.bundleLinePrice,
+    clampQty: cartEngine.clampQty,
+    isUnavailableProduct: () => false,
+    resolveBoxChoices: (_ids, picked) => ({ choices: picked, missing: [], members: [] })
+  });
+
+  const pct = catalog.shop.customBox.discountPercent || 0;
+  const disc = (sum) => Math.round(sum * (1 - pct / 100) * 100) / 100;
+
+  const zeroStockBox = parseWithChoices(
+    `custom-box:1:~${p1.id}=|${p2.id}=|zero-stock-salve=4%20oz`,
+    catalog
+  );
+  assert.strictEqual(zeroStockBox.length, 1, "custom box parses when choices pass through");
+  assert.strictEqual(
+    zeroStockBox[0].price,
+    disc(p1.price + p2.price + 20),
+    "zero-stock variant (stock: 0) adds 0 delta rather than +12"
+  );
+
+  const inStockBox = parseWithChoices(
+    `custom-box:1:~${p1.id}=|${p2.id}=|zero-stock-salve=2%20oz`,
+    catalog
+  );
+  assert.strictEqual(inStockBox.length, 1, "in-stock variant custom box parses");
+  assert.strictEqual(
+    inStockBox[0].price,
+    disc(p1.price + p2.price + 20 + 5),
+    "in-stock variant adds its +5 priceDelta"
+  );
+});
+
 console.log(`\nshared-cart.test.js: ${passed} passed, ${failed} failed`);
 if (failed > 0 || passed === 0) {
   failures.forEach((f) => console.error(f));

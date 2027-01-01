@@ -581,6 +581,361 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
 
       await ctx.close();
     }
+
+    // -----------------------------------------------------------------------
+    // Flow 6: Audited 17-group Spanish UI copy & ARIA labels + EN round-trip
+    // -----------------------------------------------------------------------
+    console.log("\n[Flow 6] Audited 17-group Spanish UI copy & ARIA labels + EN round-trip");
+    {
+      const { ctx, page } = await newPage(browser, base, { width: 1280, height: 800 });
+
+      // 6a. Home page: header brand aria-label, UGC featured links, Backroad tagline
+      await page.goto(base + "/index.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const homeEs = await page.evaluate(() => ({
+        brandAriaLookupEs:
+          window.YL_TRANSLATOR?.lookupPhrase?.(
+            document.querySelector("header a.brand")?.getAttribute("aria-label") || "",
+            "es"
+          ) || "",
+        ugcTagArias: [...document.querySelectorAll(".ugc-product-tag")].map((el) =>
+          el.getAttribute("aria-label")
+        ),
+        ugcLinks: [...document.querySelectorAll(".ugc-product-link")].map((el) =>
+          el.textContent.trim()
+        ),
+        backroadBlurb:
+          document
+            .querySelector('article[data-id="backroad-soak"] .card-blurb')
+            ?.textContent?.trim() || ""
+      }));
+      check(
+        "6a: header logo aria-label resolves in Spanish dictionary while preserving brand name",
+        homeEs.brandAriaLookupEs === "Inicio de Y'allternative Living",
+        homeEs.brandAriaLookupEs
+      );
+      check(
+        "6b: UGC featured product tag aria-labels translate to Spanish",
+        homeEs.ugcTagArias.length === 3 &&
+          homeEs.ugcTagArias.every((a) => /^Ver .+ en la tienda$/.test(a || "")),
+        JSON.stringify(homeEs.ugcTagArias)
+      );
+      check(
+        "6c: UGC featured CTA links translate to Spanish",
+        homeEs.ugcLinks.length === 3 && homeEs.ugcLinks.every((t) => /^Comprar /.test(t)),
+        JSON.stringify(homeEs.ugcLinks)
+      );
+      check(
+        "6d: Backroad Recovery tagline translates to Spanish",
+        homeEs.backroadBlurb.startsWith("Menta, lavanda, pimienta negra"),
+        homeEs.backroadBlurb
+      );
+
+      await switchLang(page, "en");
+      const homeEn = await page.evaluate(() => ({
+        brandAria: document.querySelector("header a.brand")?.getAttribute("aria-label") || "",
+        ugcTagArias: [...document.querySelectorAll(".ugc-product-tag")].map((el) =>
+          el.getAttribute("aria-label")
+        ),
+        ugcLinks: [...document.querySelectorAll(".ugc-product-link")].map((el) =>
+          el.textContent.trim()
+        ),
+        backroadBlurb:
+          document
+            .querySelector('article[data-id="backroad-soak"] .card-blurb')
+            ?.textContent?.trim() || ""
+      }));
+      check(
+        "6e: home page audited strings restore cleanly back to English",
+        homeEn.brandAria === "Y'allternative Living home" &&
+          homeEn.ugcTagArias.every((a) => /^View .+ in shop$/.test(a || "")) &&
+          homeEn.ugcLinks.every((t) => /^Shop /.test(t)) &&
+          homeEn.backroadBlurb.startsWith("Peppermint, lavender, black pepper"),
+        JSON.stringify(homeEn)
+      );
+      await switchLang(page, "es");
+
+      // 6f. Shop page: Alt-Points Rewards callout, Gift card mode aria-label, cart drawer Edit box
+      await page.goto(base + "/shop.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const discoveredPdps = await page.evaluate(() => {
+        const reviewedHref =
+          document
+            .querySelector("article.card .card-rating")
+            ?.closest("article.card")
+            ?.querySelector("a.card-title-link")
+            ?.getAttribute("href") || "";
+        const threePhotoHref =
+          document
+            .querySelector('.card-gallery[data-count="3"] a.card-media-link')
+            ?.getAttribute("href") || "";
+        const giftCardHref =
+          document
+            .querySelector('article.card[data-category="gift-cards"] a.card-title-link')
+            ?.getAttribute("href") || "";
+        return { reviewedHref, threePhotoHref, giftCardHref };
+      });
+      await page.evaluate(() => {
+        const openGiftBtn = document.querySelector("#openGiftCardModalBtn, [data-open-gift-card]");
+        if (openGiftBtn) openGiftBtn.click();
+      });
+      await sleep(250);
+      const shopEs = await page.evaluate(() => {
+        const callout = document.querySelector("#shopLoyaltyCallout");
+        const giftTabs = document.querySelector("#giftCardModal .gift-modal-tabs");
+        return {
+          calloutStrong: callout?.querySelector("strong")?.textContent?.trim() || "",
+          calloutText: callout?.textContent?.trim() || "",
+          giftModeAria: giftTabs?.getAttribute("aria-label") || ""
+        };
+      });
+      check(
+        "6f: shop Alt-Points Rewards callout translates to Spanish",
+        shopEs.calloutStrong === "Recompensas Alt-Points:" &&
+          shopEs.calloutText.includes("Gana 1 Alt-Point por cada dólar entero"),
+        JSON.stringify(shopEs)
+      );
+      if (shopEs.giftModeAria) {
+        check(
+          "6g: shop gift card modal tablist aria-label translates to Spanish",
+          shopEs.giftModeAria === "Modo de tarjeta de regalo",
+          shopEs.giftModeAria
+        );
+      }
+
+      // Cart drawer Edit box button: seed a custom box in cart and open drawer
+      await page.evaluate(() => {
+        localStorage.setItem(
+          "yl-cart-v1",
+          JSON.stringify([
+            {
+              id: "custom-box",
+              name: "Build Your Own Box (3 items)",
+              price: 30,
+              quantity: 1,
+              customFields: [
+                {
+                  name: "Box Contents",
+                  value: "Lavender Epsom Salt Soak (10 oz), Bug Spray, Sleep Salve"
+                }
+              ]
+            }
+          ])
+        );
+      });
+      await page.reload({ waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      await page.evaluate(() => {
+        const btn = document.querySelector(".cart-toggle, [data-yl-cart-open]");
+        if (btn) btn.click();
+        else if (window.YL_CART && window.YL_CART.open) window.YL_CART.open();
+      });
+      await sleep(350);
+      const editBoxEs = await page.evaluate(
+        () =>
+          document.querySelector("#yl-cart-drawer .yl-cart-edit-box-btn")?.textContent?.trim() || ""
+      );
+      check(
+        "6h: cart drawer Edit box button translates to Spanish",
+        editBoxEs === "Editar caja",
+        editBoxEs
+      );
+      await switchLang(page, "en");
+      const editBoxEn = await page.evaluate(
+        () =>
+          document.querySelector("#yl-cart-drawer .yl-cart-edit-box-btn")?.textContent?.trim() || ""
+      );
+      check(
+        "6i: cart drawer Edit box button restores to English",
+        editBoxEn === "Edit box",
+        editBoxEn
+      );
+      await switchLang(page, "es");
+
+      // 6j. Events page: countdown units, carousel slide aria-labels (mobile <= 768px), Oddities Market badge & descs
+      await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+      await page.goto(base + "/events.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const eventsEs = await page.evaluate(() => ({
+        countdownLabels: [
+          ...document.querySelectorAll("#eventsCountdownBanner .countdown-label")
+        ].map((el) => el.textContent.trim()),
+        countdownCaption:
+          document
+            .querySelector("#eventsCountdownBanner .countdown-caption")
+            ?.textContent?.trim() || "",
+        slideArias: [
+          ...document.querySelectorAll('#pastEvents [aria-roledescription="slide"]')
+        ].map((el) => el.getAttribute("aria-label")),
+        odditiesBadges: [...document.querySelectorAll("#upcomingEvents .event-card .card-cat")].map(
+          (el) => el.textContent.trim()
+        ),
+        odditiesDescs: [
+          ...document.querySelectorAll("#upcomingEvents .event-card .event-desc")
+        ].map((el) => el.textContent.trim())
+      }));
+      check(
+        "6j: events countdown units and caption translate to Spanish",
+        eventsEs.countdownLabels.every((l) =>
+          ["Día", "Días", "Hora", "Horas", "Min.", "Minutos"].includes(l)
+        ) &&
+          (eventsEs.countdownCaption === "para el pop-up" ||
+            eventsEs.countdownCaption === "para el taller" ||
+            eventsEs.countdownCaption === ""),
+        JSON.stringify({ labels: eventsEs.countdownLabels, caption: eventsEs.countdownCaption })
+      );
+      check(
+        "6k: events carousel slide aria-labels translate to Spanish",
+        JSON.stringify(eventsEs.slideArias) === JSON.stringify(["1 de 3", "2 de 3", "3 de 3"]),
+        JSON.stringify(eventsEs.slideArias)
+      );
+      check(
+        "6l: Oddities Market badge and descriptions translate to Spanish",
+        eventsEs.odditiesBadges.includes("Mercado de rarezas") &&
+          eventsEs.odditiesDescs.includes("Mercado bajo techo con estacionamiento gratuito.") &&
+          eventsEs.odditiesDescs.includes("Mercado bajo techo; horario por confirmar."),
+        JSON.stringify({ badges: eventsEs.odditiesBadges, descs: eventsEs.odditiesDescs })
+      );
+      if (CAPTURE) {
+        await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+        await sleep(200);
+        await page.screenshot({ path: "/tmp/es-flow6-events-1280.png" });
+        await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
+        await sleep(200);
+      }
+      await switchLang(page, "en");
+      const eventsEnSlides = await page.evaluate(() =>
+        [...document.querySelectorAll('#pastEvents [aria-roledescription="slide"]')].map((el) =>
+          el.getAttribute("aria-label")
+        )
+      );
+      check(
+        "6m: events carousel aria-labels restore cleanly to English",
+        JSON.stringify(eventsEnSlides) === JSON.stringify(["1 of 3", "2 of 3", "3 of 3"]),
+        JSON.stringify(eventsEnSlides)
+      );
+      await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+      await switchLang(page, "es");
+
+      // 6n. Reviews page: Sort: Most helpful and Helpful ( button prefix
+      await page.goto(base + "/reviews.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const reviewsEs = await page.evaluate(() => ({
+        sortHelpful:
+          document
+            .querySelector('#reviewSortSelect option[value="helpful"]')
+            ?.textContent?.trim() || "",
+        helpfulBtn:
+          document.querySelector(".review-helpful-btn")?.textContent?.replace(/\s+/g, " ").trim() ||
+          ""
+      }));
+      check(
+        "6n: reviews Sort: Most helpful and Helpful ( button translate to Spanish",
+        reviewsEs.sortHelpful === "Ordenar: Más útiles" &&
+          /^Útil \(\d+\)$/.test(reviewsEs.helpfulBtn),
+        JSON.stringify(reviewsEs)
+      );
+
+      // 6o. Reviewed PDP: review search label/placeholder and With photos, 0 reviews aria-label
+      check("6o-route: discovered a reviewed PDP route", Boolean(discoveredPdps.reviewedHref));
+      await page.goto(base + "/" + discoveredPdps.reviewedHref.replace(/^\//, ""), {
+        waitUntil: "networkidle0"
+      });
+      await waitForSpanish(page);
+      const bugSprayEs = await page.evaluate(() => ({
+        searchLabel:
+          document.querySelector('label[for="pdpReviewSearchInput"]')?.textContent?.trim() || "",
+        searchPlaceholder:
+          document.querySelector("#pdpReviewSearchInput")?.getAttribute("placeholder") || "",
+        photoFilterLookupEs:
+          window.YL_TRANSLATOR?.lookupPhrase?.("With photos, 0 reviews", "es") || ""
+      }));
+      check(
+        "6o: PDP review search label, placeholder, and With photos aria-label resolve in Spanish",
+        bugSprayEs.searchLabel === "Buscar reseñas de este producto" &&
+          bugSprayEs.searchPlaceholder === "Buscar reseñas de este producto…" &&
+          bugSprayEs.photoFilterLookupEs === "Con fotos, 0 reseñas",
+        JSON.stringify(bugSprayEs)
+      );
+
+      // 6p. 3-photo PDP: Show photo 1 of 3 through 3 of 3 aria-labels
+      check("6p-route: discovered a 3-photo PDP route", Boolean(discoveredPdps.threePhotoHref));
+      await page.goto(base + "/" + discoveredPdps.threePhotoHref.replace(/^\//, ""), {
+        waitUntil: "networkidle0"
+      });
+      await waitForSpanish(page);
+      const galleryEs = await page.evaluate(() =>
+        [...document.querySelectorAll(".pdp-thumbs .pdp-thumb")].map((el) =>
+          el.getAttribute("aria-label")
+        )
+      );
+      check(
+        "6p: PDP 3-photo gallery aria-labels translate to Spanish",
+        JSON.stringify(galleryEs) ===
+          JSON.stringify(["Mostrar foto 1 de 3", "Mostrar foto 2 de 3", "Mostrar foto 3 de 3"]),
+        JSON.stringify(galleryEs)
+      );
+
+      // 6q. Gift card PDP: balance prompt, Select amount (optional), Preset $10..$500
+      check("6q-route: discovered gift card PDP route", Boolean(discoveredPdps.giftCardHref));
+      await page.goto(base + "/" + discoveredPdps.giftCardHref.replace(/^\//, ""), {
+        waitUntil: "networkidle0"
+      });
+      await waitForSpanish(page);
+      const giftPdpEs = await page.evaluate(() => ({
+        balancePrompt:
+          document.querySelector("#giftCardBalancePanel p.muted")?.textContent?.trim() || "",
+        variantOpts: [...document.querySelectorAll("#review_variant option")].map((o) =>
+          o.textContent.trim()
+        )
+      }));
+      check(
+        "6q: gift card PDP balance prompt, Select amount, and Preset options translate to Spanish",
+        giftPdpEs.balancePrompt === "Ingresa tu código para ver el saldo restante." &&
+          JSON.stringify(giftPdpEs.variantOpts) ===
+            JSON.stringify([
+              "Seleccionar monto (opcional)",
+              "Predefinido $10",
+              "Predefinido $25",
+              "Predefinido $50",
+              "Predefinido $100",
+              "Predefinido $200",
+              "Predefinido $500"
+            ]),
+        JSON.stringify(giftPdpEs)
+      );
+      if (CAPTURE) {
+        await page.screenshot({ path: "/tmp/es-flow6-gift-card-1280.png" });
+      }
+
+      // 6r. Thank-you page: Referral Program and Referral Link aria-labels
+      await page.goto(base + "/thank-you.html", { waitUntil: "networkidle0" });
+      await waitForSpanish(page);
+      const thankYouEs = await page.evaluate(() => ({
+        programAria:
+          document.querySelector("#thankYouReferralCard")?.getAttribute("aria-label") || "",
+        linkAria: document.querySelector("#thankYouReferralLink")?.getAttribute("aria-label") || ""
+      }));
+      check(
+        "6r: thank-you page Referral Program and Referral Link aria-labels translate to Spanish",
+        thankYouEs.programAria === "Programa de referidos" &&
+          thankYouEs.linkAria === "Enlace de referidos",
+        JSON.stringify(thankYouEs)
+      );
+      await switchLang(page, "en");
+      const thankYouEn = await page.evaluate(() => ({
+        programAria:
+          document.querySelector("#thankYouReferralCard")?.getAttribute("aria-label") || "",
+        linkAria: document.querySelector("#thankYouReferralLink")?.getAttribute("aria-label") || ""
+      }));
+      check(
+        "6s: thank-you page referral aria-labels restore cleanly to English",
+        thankYouEn.programAria === "Referral Program" && thankYouEn.linkAria === "Referral Link",
+        JSON.stringify(thankYouEn)
+      );
+
+      await ctx.close();
+    }
   } finally {
     await browser.close();
     server.close();

@@ -8,13 +8,24 @@
  * Uses an AbortController so tools unregister cleanly on `pagehide` and can be
  * re-registered without duplicates.
  */
-/* global module */
+/* global module, require */
 (function (root) {
   "use strict";
 
+  function getUtils(win) {
+    return (
+      (win && win.YL_UTILS) ||
+      (root && root.YL_UTILS) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./storefront-utils.js")
+        : {})
+    );
+  }
+
   var MAX_SEARCH_RESULTS = 10;
   var MAX_ADD_QTY = 10;
-  var GIFT_CARD_ID = "yallternative-gift-card";
+  var GIFT_CARD_ID = getUtils().GIFT_CARD_ID || "yallternative-gift-card";
+  var TICKET_ID_PREFIX = getUtils().TICKET_ID_PREFIX || "ticket-";
   var POLICY_TOPICS = ["shipping", "returns", "pickup", "ingredients", "loyalty", "contact"];
   var MEDICAL_DISCLAIMER =
     "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.";
@@ -84,6 +95,10 @@
 
   function getFreeShippingThreshold(win) {
     var w = win || root;
+    var u = getUtils(w);
+    if (typeof u.freeShipThreshold === "function") {
+      return u.freeShipThreshold((w && w.YL_PRODUCTS && w.YL_PRODUCTS.shop) || {});
+    }
     var raw =
       w && w.YL_PRODUCTS && w.YL_PRODUCTS.shop
         ? w.YL_PRODUCTS.shop.freeShippingThreshold
@@ -160,7 +175,13 @@
       itemCount += qty;
       subtotal = round2(subtotal + lineTotal);
       var idStr = String(it.id);
-      if (idStr !== GIFT_CARD_ID && idStr.indexOf("ticket-") !== 0) {
+      var u = getUtils(w);
+      var isDigital =
+        typeof u.shipsNothing === "function"
+          ? u.shipsNothing(it)
+          : idStr === (u.GIFT_CARD_ID || GIFT_CARD_ID) ||
+            idStr.indexOf(u.TICKET_ID_PREFIX || TICKET_ID_PREFIX) === 0;
+      if (!isDigital) {
         physicalSubtotal = round2(physicalSubtotal + lineTotal);
       }
       items.push({

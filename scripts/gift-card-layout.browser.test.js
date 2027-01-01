@@ -36,11 +36,13 @@
  * Run: node scripts/gift-card-layout.browser.test.js
  */
 
-const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
-const { startStaticServer } = require("./serve.js");
-
-const ROOT = path.resolve(__dirname, "..");
+const {
+  startFixtureStaticServer,
+  selectGiftCardProduct,
+  productRoute,
+  formatCatalogPrice
+} = require("./lib/fixture-static-server.js");
 
 let passed = 0;
 let failed = 0;
@@ -131,8 +133,17 @@ async function openGiftModal(browser, base, width) {
 }
 
 async function run() {
-  const server = await startStaticServer({ root: ROOT });
-  const base = `http://127.0.0.1:${server.address().port}`;
+  const fixtureServer = await startFixtureStaticServer();
+  const base = fixtureServer.baseUrl;
+  const giftCard = selectGiftCardProduct(fixtureServer.catalog);
+  const giftCardRoute = productRoute(giftCard);
+  const giftCardEsRoute = productRoute(giftCard, "?lang=es");
+  const PRICE_10 = formatCatalogPrice(10);
+  const PRICE_25 = formatCatalogPrice(25);
+  const PRICE_50 = formatCatalogPrice(50);
+  const PRICE_100 = formatCatalogPrice(100);
+  const PRICE_500 = formatCatalogPrice(500);
+  const MOCK_BALANCE_STR = formatCatalogPrice(42.5);
   let browser;
 
   try {
@@ -324,7 +335,7 @@ async function run() {
       const pageErrors = [];
       page.on("pageerror", (err) => pageErrors.push(err.message));
 
-      await page.goto(base + "/products/yallternative-gift-card.html", {
+      await page.goto(base + giftCardRoute, {
         waitUntil: "networkidle2",
         timeout: 45000
       });
@@ -359,16 +370,16 @@ async function run() {
 
       check("PDP: no #giftCardModal on product page", !initial.hasModal);
       check(
-        `PDP: initial visible price is $25 (got "${initial.priceText}")`,
-        initial.priceText === "$25"
+        `PDP: initial visible price is ${PRICE_25} (got "${initial.priceText}")`,
+        initial.priceText === PRICE_25
       );
       check(
-        `PDP: initial sticky bar price is $25 (got "${initial.stickyPriceText}")`,
-        initial.stickyPriceText === "$25"
+        `PDP: initial sticky bar price is ${PRICE_25} (got "${initial.stickyPriceText}")`,
+        initial.stickyPriceText === PRICE_25
       );
       check(
-        `PDP: initial CTA text is "Add $25 Gift Card to Cart" (got "${initial.btnText}")`,
-        initial.btnText === "Add $25 Gift Card to Cart"
+        `PDP: initial CTA text is "Add ${PRICE_25} Gift Card to Cart" (got "${initial.btnText}")`,
+        initial.btnText === `Add ${PRICE_25} Gift Card to Cart`
       );
       check(
         `PDP: add-to-cart uses root-relative image path (got "${initial.itemImage}")`,
@@ -406,10 +417,10 @@ async function run() {
         )
       }));
       check(
-        "PDP: clicking $100 preset updates price, button label, and cart attribute",
-        afterPreset.price === "$100" &&
-          afterPreset.btnText === "Add $100 Gift Card to Cart" &&
-          afterPreset.custom1 === "Preset $100",
+        `PDP: clicking ${PRICE_100} preset updates price, button label, and cart attribute`,
+        afterPreset.price === PRICE_100 &&
+          afterPreset.btnText === `Add ${PRICE_100} Gift Card to Cart` &&
+          afterPreset.custom1 === `Preset ${PRICE_100}`,
         JSON.stringify(afterPreset)
       );
 
@@ -431,11 +442,11 @@ async function run() {
         };
       });
       check(
-        "PDP: custom amount clamps below $10 up to $10 and updates live #customGiftAmountNote",
+        `PDP: custom amount clamps below ${PRICE_10} up to ${PRICE_10} and updates live #customGiftAmountNote`,
         clampLow.groupVisible &&
           clampLow.inputVal === "10" &&
-          clampLow.price === "$10" &&
-          clampLow.btnText === "Add $10 Gift Card to Cart" &&
+          clampLow.price === PRICE_10 &&
+          clampLow.btnText === `Add ${PRICE_10} Gift Card to Cart` &&
           /minimum is \$10/i.test(clampLow.noteText),
         JSON.stringify(clampLow)
       );
@@ -454,10 +465,10 @@ async function run() {
         };
       });
       check(
-        "PDP: custom amount clamps above $500 down to $500 and updates live #customGiftAmountNote",
+        `PDP: custom amount clamps above ${PRICE_500} down to ${PRICE_500} and updates live #customGiftAmountNote`,
         clampHigh.inputVal === "500" &&
-          clampHigh.price === "$500" &&
-          clampHigh.btnText === "Add $500 Gift Card to Cart" &&
+          clampHigh.price === PRICE_500 &&
+          clampHigh.btnText === `Add ${PRICE_500} Gift Card to Cart` &&
           /maximum is \$500/i.test(clampHigh.noteText),
         JSON.stringify(clampHigh)
       );
@@ -794,17 +805,17 @@ async function run() {
       });
       check(
         "PDP: sticky bar CTA scrolls to #giftCardConfigurator on the same page",
-        afterStickyClick.pathname === "/products/yallternative-gift-card.html" &&
+        afterStickyClick.pathname === giftCardRoute &&
           afterStickyClick.hash === "#giftCardConfigurator" &&
           afterStickyClick.top !== null &&
           afterStickyClick.top >= -50 &&
           afterStickyClick.top < 844 &&
-          beforeStickyClickUrl.includes("/products/yallternative-gift-card.html"),
+          beforeStickyClickUrl.includes(giftCardRoute),
         JSON.stringify(afterStickyClick)
       );
 
       // Spanish (?lang=es) localized validation alerts & updated redemption copy
-      await page.goto(base + "/products/yallternative-gift-card.html?lang=es", {
+      await page.goto(base + giftCardEsRoute, {
         waitUntil: "networkidle2",
         timeout: 45000
       });
@@ -994,16 +1005,16 @@ async function run() {
       await page.type("#giftCardBalanceInput", "yallabcd2345efgh");
       await page.click("#checkBalanceSubmitBtn");
       await page.waitForSelector("#applyCheckedGiftCardBtn", { timeout: 5000 });
-      const mobileBalanceResult = await page.evaluate(() => {
+      const mobileBalanceResult = await page.evaluate((expectedBalance) => {
         const modal = document.getElementById("giftCardModal");
         const result = document.getElementById("giftCardBalanceResult");
         return {
-          hasAmount: !!result && result.textContent.includes("$42.50"),
+          hasAmount: !!result && result.textContent.includes(expectedBalance),
           modalOverflow: modal ? modal.scrollWidth - modal.clientWidth : 0
         };
-      });
+      }, MOCK_BALANCE_STR);
       check(
-        `${tag}balance lookup renders $42.50 result with no modal overflow`,
+        `${tag}balance lookup renders ${MOCK_BALANCE_STR} result with no modal overflow`,
         mobileBalanceResult.hasAmount && mobileBalanceResult.modalOverflow <= 1,
         JSON.stringify(mobileBalanceResult)
       );
@@ -1033,12 +1044,12 @@ async function run() {
         };
       });
       check(
-        `${tag}custom amount 49.99 rounds to $50 on input and change`,
-        decimalEntry.afterInput.display === "$50" &&
-          decimalEntry.afterInput.cta === "Add $50 Gift Card to Cart" &&
+        `${tag}custom amount 49.99 rounds to ${PRICE_50} on input and change`,
+        decimalEntry.afterInput.display === PRICE_50 &&
+          decimalEntry.afterInput.cta === `Add ${PRICE_50} Gift Card to Cart` &&
           /rounded to \$50\./i.test(decimalEntry.afterInput.note) &&
           decimalEntry.afterChangeVal === "50" &&
-          decimalEntry.afterChangeDisplay === "$50" &&
+          decimalEntry.afterChangeDisplay === PRICE_50 &&
           decimalEntry.inputFontSize >= 16,
         JSON.stringify(decimalEntry)
       );
@@ -1059,15 +1070,15 @@ async function run() {
         };
       });
       check(
-        `${tag}custom amount 1e2 sets amount to $100 on input and change`,
-        sciEntry.afterInputDisplay === "$100" &&
+        `${tag}custom amount 1e2 sets amount to ${PRICE_100} on input and change`,
+        sciEntry.afterInputDisplay === PRICE_100 &&
           sciEntry.afterChangeVal === "100" &&
-          sciEntry.afterChangeDisplay === "$100" &&
-          sciEntry.cta === "Add $100 Gift Card to Cart",
+          sciEntry.afterChangeDisplay === PRICE_100 &&
+          sciEntry.cta === `Add ${PRICE_100} Gift Card to Cart`,
         JSON.stringify(sciEntry)
       );
 
-      // Clearing custom amount resets stale $100 display back to $25
+      // Clearing custom amount resets stale $100 display back to default
       const clearedEntry = await page.evaluate(() => {
         const input = document.getElementById("customGiftAmount");
         const display = document.getElementById("giftCardAmountDisplay");
@@ -1076,8 +1087,8 @@ async function run() {
         return { display: display ? display.textContent.trim() : "" };
       });
       check(
-        `${tag}clearing custom amount does not leave stale $100 price`,
-        clearedEntry.display === "$25",
+        `${tag}clearing custom amount does not leave stale ${PRICE_100} price`,
+        clearedEntry.display === PRICE_25,
         JSON.stringify(clearedEntry)
       );
 
@@ -1212,7 +1223,7 @@ async function run() {
         hasTouch: vp.hasTouch
       });
 
-      await page.goto(base + "/products/yallternative-gift-card.html", {
+      await page.goto(base + giftCardRoute, {
         waitUntil: "networkidle2",
         timeout: 45000
       });
@@ -1320,7 +1331,7 @@ async function run() {
     }
   } finally {
     if (browser) await browser.close();
-    await new Promise((resolve) => server.close(resolve));
+    await fixtureServer.close();
   }
 
   console.log("\n================================================================");
