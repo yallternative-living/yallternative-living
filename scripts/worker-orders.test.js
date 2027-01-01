@@ -4159,6 +4159,457 @@ async function testOrdersRestockWaitlists() {
 }
 
 /* ==========================================================================
+   5g. POST /api/orders/receipt-totals (lazy D1 totals backfill)
+   ========================================================================== */
+
+async function testOrderReceiptTotals() {
+  console.log(
+    "\n5g. POST /api/orders/receipt-totals (auth, ownership, backfill, errors, rate limits)"
+  );
+  const worker = (await import("../workers/checkout.js")).default;
+  const { resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations } = await import("../workers/migrations-runner.js");
+  const { backfillOrderTotals, findOrderForEmailHash, recordOrderRow } =
+    await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { ORDERS_SESSION_PURPOSE, ORDERS_TOKEN_PURPOSE } =
+    await import("../workers/routes/orders.js");
+
+  resetSchemaMemo();
+  const env = await makeEnv();
+  await applyMigrations(env.STATE_DB);
+
+  const alice = "alice.totals@example.com";
+  const bob = "bob.totals@example.com";
+  const aliceHash = await hashEmail(alice);
+  const bobHash = await hashEmail(bob);
+
+  const aliceSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, aliceHash),
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  const bobSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, bobHash),
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  const wrongPurposeToken = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, aliceHash),
+    purpose: ORDERS_TOKEN_PURPOSE
+  });
+
+  // Seed one cached row (amount_subtotal populated) and three legacy NULL rows for Alice
+  const cachedSessionId = "cs_test_totals_cached_01";
+  const legacySessionId = "cs_test_totals_legacy_02";
+  const notFoundSessionId = "cs_test_totals_missing_03";
+  const stripeErrSessionId = "cs_test_totals_err_04";
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: cachedSessionId,
+    email: alice,
+    amountSubtotal: 4600,
+    amountDiscount: 460,
+    discountCode: "SAVE10",
+    giftCardApplied: 500,
+    amountShipping: 600,
+    amountTax: 210,
+    amountTotal: 4450,
+    items: [{ name: "Sleep Salve", quantity: 2, unitCents: 2300, productId: "sleep-salve" }]
+  });
+  for (const sid of [legacySessionId, notFoundSessionId, stripeErrSessionId]) {
+    await recordOrderRow(env.STATE_DB, {
+      sessionId: sid,
+      email: alice,
+      amountSubtotal: null,
+      amountTotal: 4700,
+      items: [{ name: "Sleep Salve", quantity: 2, unitCents: 2300, productId: "sleep-salve" }]
+    });
+  }
+
+  let historyDisabled = false;
+  const stripeCalls = [];
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => {
+    const u = String(url);
+    const jsonRes = (data, status = 200) => ({
+      ok: status < 400,
+      status,
+      clone: () => ({ body: null }),
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    if (u.includes("content.json")) {
+      return jsonRes({
+        site: { enableOrderHistory: !historyDisabled, loyaltyPointsPerDollar: 2 }
+      });
+    }
+    if (u.includes("api.stripe.com/v1/checkout/sessions/")) {
+      stripeCalls.push(u);
+      if (u.includes(legacySessionId)) {
+        return jsonRes({
+          id: legacySessionId,
+          object: "checkout.session",
+          status: "complete",
+          payment_status: "paid",
+          currency: "usd",
+          amount_subtotal: 4600,
+          amount_total: 4700,
+          total_details: {
+            amount_discount: 500,
+            amount_shipping: 400,
+            amount_tax: 200
+          },
+          metadata: {
+            discount_code: "SPRING5",
+            gift_card_amount_applied_cents: "0"
+          }
+        });
+      }
+      if (u.includes(notFoundSessionId)) {
+        return jsonRes({ error: { code: "resource_missing", message: "No such session" } }, 404);
+      }
+      if (u.includes(stripeErrSessionId)) {
+        return jsonRes({ error: { type: "api_error", message: "Upstream Stripe outage" } }, 503);
+      }
+      return jsonRes({ error: { code: "resource_missing" } }, 404);
+    }
+    return jsonRes({}, 404);
+  };
+
+  try {
+    // 1. Missing STATE_DB or MAGIC_LINK_SECRET -> 503; disabled order history -> 404
+    const noDbRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: cachedSessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      { ...env, STATE_DB: undefined },
+      noCtx
+    );
+    eq(noDbRes.status, 503, "receipt-totals without STATE_DB answers 503");
+
+    const noSecretRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: cachedSessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      { ...env, MAGIC_LINK_SECRET: "" },
+      noCtx
+    );
+    eq(noSecretRes.status, 503, "receipt-totals without MAGIC_LINK_SECRET answers 503");
+
+    historyDisabled = true;
+    const disabledRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: cachedSessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(disabledRes.status, 404, "receipt-totals with enableOrderHistory off answers 404");
+    historyDisabled = false;
+
+    // 2. Auth checks: missing, malformed, and wrong-purpose Bearer tokens -> 403
+    const noAuthRes = await worker.fetch(
+      post("/api/orders/receipt-totals", { sessionId: cachedSessionId }),
+      env,
+      noCtx
+    );
+    eq(noAuthRes.status, 403, "receipt-totals without Authorization header answers 403");
+
+    const malformedAuthRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: cachedSessionId },
+        { Authorization: "Bearer not-a-valid-token" }
+      ),
+      env,
+      noCtx
+    );
+    eq(malformedAuthRes.status, 403, "receipt-totals with malformed Bearer token answers 403");
+
+    const wrongPurposeRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: cachedSessionId },
+        { Authorization: `Bearer ${wrongPurposeToken.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(wrongPurposeRes.status, 403, "receipt-totals refuses wrong-purpose (orders) token with 403");
+
+    // 3. Invalid sessionId values -> 400
+    for (const badId of ["", "not-an-order-id", "cs_short", 12345]) {
+      const badRes = await worker.fetch(
+        post(
+          "/api/orders/receipt-totals",
+          { sessionId: badId },
+          { Authorization: `Bearer ${aliceSession.token}` }
+        ),
+        env,
+        noCtx
+      );
+      eq(
+        badRes.status,
+        400,
+        `receipt-totals rejects invalid sessionId (${JSON.stringify(badId)}) with 400`
+      );
+    }
+
+    // 4. Cross-customer order access and unknown order -> 404
+    const crossCustRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: cachedSessionId },
+        { Authorization: `Bearer ${bobSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(
+      crossCustRes.status,
+      404,
+      "receipt-totals refuses cross-customer order access via findOrderForEmailHash with 404"
+    );
+
+    const unknownOrderRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: "cs_test_does_not_exist_99" },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(unknownOrderRes.status, 404, "receipt-totals returns 404 for unknown order id");
+
+    // 5. Cached D1 totals return cached: true with zero Stripe calls
+    const cachedRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: cachedSessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(cachedRes.status, 200, "cached D1 totals returns HTTP 200");
+    eq(
+      cachedRes.headers.get("Cache-Control"),
+      "no-store",
+      "receipt-totals sets Cache-Control: no-store"
+    );
+    const cachedBody = await cachedRes.json();
+    eq(cachedBody.ok, true, "cached response ok is true");
+    eq(cachedBody.cached, true, "cached response sets cached: true");
+    eq(cachedBody.amountSubtotalCents, 4600, "cached subtotal matches D1");
+    eq(cachedBody.amountDiscountCents, 460, "cached discount matches D1");
+    eq(cachedBody.discountCode, "SAVE10", "cached discountCode matches D1");
+    eq(cachedBody.giftCardAppliedCents, 500, "cached giftCardAppliedCents matches D1");
+    eq(cachedBody.amountShippingCents, 600, "cached shipping matches D1");
+    eq(cachedBody.amountTaxCents, 210, "cached tax matches D1");
+    eq(cachedBody.amountTotalCents, 4450, "cached total matches D1");
+    eq(stripeCalls.length, 0, "cached D1 totals makes zero Stripe API calls");
+
+    // 6. Missing STRIPE_SECRET_KEY on legacy NULL row -> 503
+    const noStripeKeyRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: legacySessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      { ...env, STRIPE_SECRET_KEY: "" },
+      noCtx
+    );
+    eq(noStripeKeyRes.status, 503, "legacy NULL row without STRIPE_SECRET_KEY answers 503");
+    eq(stripeCalls.length, 0, "missing STRIPE_SECRET_KEY does not call Stripe");
+
+    // 7. Legacy NULL row fetches Stripe, runs backfillOrderTotals, and persists to D1
+    const legacyRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: legacySessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(legacyRes.status, 200, "legacy NULL row backfill returns HTTP 200");
+    eq(
+      legacyRes.headers.get("Cache-Control"),
+      "no-store",
+      "legacy backfill response sets Cache-Control: no-store"
+    );
+    const legacyBody = await legacyRes.json();
+    eq(legacyBody.ok, true, "legacy backfill response ok is true");
+    eq(legacyBody.cached, false, "first backfill sets cached: false");
+    eq(legacyBody.amountSubtotalCents, 4600, "backfilled subtotal matches Stripe");
+    eq(legacyBody.amountDiscountCents, 500, "backfilled discount matches Stripe");
+    eq(legacyBody.discountCode, "SPRING5", "backfilled discountCode matches Stripe");
+    eq(legacyBody.giftCardAppliedCents, 0, "backfilled giftCardAppliedCents matches Stripe");
+    eq(legacyBody.amountShippingCents, 400, "backfilled shipping matches Stripe");
+    eq(legacyBody.amountTaxCents, 200, "backfilled tax matches Stripe");
+    eq(legacyBody.amountTotalCents, 4700, "backfilled total preserves D1 amountTotalCents");
+    eq(stripeCalls.length, 1, "legacy NULL row fetches Stripe once");
+
+    const persisted = await findOrderForEmailHash(env.STATE_DB, legacySessionId, aliceHash);
+    eq(persisted.amountSubtotalCents, 4600, "backfillOrderTotals persisted amount_subtotal in D1");
+    eq(persisted.discountCode, "SPRING5", "backfillOrderTotals persisted discount_code in D1");
+
+    // Subsequent request returns cached: true with no additional Stripe call
+    const secondLegacyRes = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: legacySessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    const secondLegacyBody = await secondLegacyRes.json();
+    eq(secondLegacyBody.cached, true, "second request after backfill returns cached: true");
+    eq(stripeCalls.length, 1, "second request after backfill makes no extra Stripe call");
+
+    // Direct idempotency check: backfillOrderTotals refuses to overwrite non-NULL rows
+    const repeatBackfill = await backfillOrderTotals(env.STATE_DB, legacySessionId, aliceHash, {
+      amountSubtotalCents: 9999,
+      amountDiscountCents: 0,
+      discountCode: "OVERWRITE",
+      giftCardAppliedCents: 0,
+      amountShippingCents: 0,
+      amountTaxCents: 0
+    });
+    eq(repeatBackfill, { updated: false }, "backfillOrderTotals is idempotent once populated");
+    const afterRepeat = await findOrderForEmailHash(env.STATE_DB, legacySessionId, aliceHash);
+    eq(afterRepeat.amountSubtotalCents, 4600, "repeat backfillOrderTotals does not overwrite D1");
+
+    // 8. Stripe not_found (404) and upstream Stripe error (503)
+    const stripe404Res = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: notFoundSessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(stripe404Res.status, 404, "Stripe not_found maps to HTTP 404");
+
+    const stripe503Res = await worker.fetch(
+      post(
+        "/api/orders/receipt-totals",
+        { sessionId: stripeErrSessionId },
+        { Authorization: `Bearer ${aliceSession.token}` }
+      ),
+      env,
+      noCtx
+    );
+    eq(stripe503Res.status, 503, "upstream Stripe error maps to HTTP 503");
+
+    // 9. Per-IP and per-address rate limits (20 requests / 60s -> 21st returns 429)
+    await withFrozenNow(1_760_000_000_000, async () => {
+      const rlEnv = await makeEnv();
+      await applyMigrations(rlEnv.STATE_DB);
+
+      const ipUser = "ratelimit.ip@example.com";
+      const ipUserHash = await hashEmail(ipUser);
+      const ipUserToken = await signToken(SIGNING_SECRET, {
+        subject: await sealSubject(SIGNING_SECRET, ipUserHash),
+        purpose: ORDERS_SESSION_PURPOSE
+      });
+      await recordOrderRow(rlEnv.STATE_DB, {
+        sessionId: "cs_test_rl_ip_0001",
+        email: ipUser,
+        amountSubtotal: 1800,
+        amountTotal: 1800,
+        items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+      });
+
+      const fixedIp = "198.51.100.241";
+      let ipOkCount = 0;
+      for (let i = 0; i < 20; i++) {
+        // Use invalid tokens so only the per-IP counter increments (checked before auth)
+        const r = await worker.fetch(
+          post(
+            "/api/orders/receipt-totals",
+            { sessionId: "cs_test_rl_ip_0001" },
+            { Authorization: "Bearer invalid-token", "X-Forwarded-For": fixedIp }
+          ),
+          rlEnv,
+          noCtx
+        );
+        if (r.status === 403) ipOkCount++;
+      }
+      eq(ipOkCount, 20, "first 20 requests from one IP pass the per-IP rate limiter");
+      const ipBlocked = await worker.fetch(
+        post(
+          "/api/orders/receipt-totals",
+          { sessionId: "cs_test_rl_ip_0001" },
+          { Authorization: `Bearer ${ipUserToken.token}`, "X-Forwarded-For": fixedIp }
+        ),
+        rlEnv,
+        noCtx
+      );
+      eq(ipBlocked.status, 429, "21st request from same IP returns HTTP 429");
+
+      // Per-address limit: 20 requests from distinct IPs for the same emailHash -> 21st returns 429
+      const addrUser = "ratelimit.addr@example.com";
+      const addrUserHash = await hashEmail(addrUser);
+      const addrUserToken = await signToken(SIGNING_SECRET, {
+        subject: await sealSubject(SIGNING_SECRET, addrUserHash),
+        purpose: ORDERS_SESSION_PURPOSE
+      });
+      await recordOrderRow(rlEnv.STATE_DB, {
+        sessionId: "cs_test_rl_addr_01",
+        email: addrUser,
+        amountSubtotal: 1800,
+        amountTotal: 1800,
+        items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+      });
+
+      let addrOkCount = 0;
+      for (let i = 0; i < 20; i++) {
+        const r = await worker.fetch(
+          post(
+            "/api/orders/receipt-totals",
+            { sessionId: "cs_test_rl_addr_01" },
+            {
+              Authorization: `Bearer ${addrUserToken.token}`,
+              "X-Forwarded-For": `203.0.113.${i + 1}`
+            }
+          ),
+          rlEnv,
+          noCtx
+        );
+        if (r.status === 200) addrOkCount++;
+      }
+      eq(addrOkCount, 20, "first 20 requests across distinct IPs for one address return 200");
+      const addrBlocked = await worker.fetch(
+        post(
+          "/api/orders/receipt-totals",
+          { sessionId: "cs_test_rl_addr_01" },
+          { Authorization: `Bearer ${addrUserToken.token}`, "X-Forwarded-For": "203.0.113.99" }
+        ),
+        rlEnv,
+        noCtx
+      );
+      eq(
+        addrBlocked.status,
+        429,
+        "21st request for same address across fresh IPs returns HTTP 429"
+      );
+    });
+  } finally {
+    global.fetch = originalFetch;
+  }
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
 
@@ -4175,6 +4626,7 @@ async function testOrdersRestockWaitlists() {
   await testKitChoiceMetadataAndReorderability();
   await testOrdersEmailPreferences();
   await testOrdersRestockWaitlists();
+  await testOrderReceiptTotals();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

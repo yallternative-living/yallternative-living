@@ -1525,7 +1525,120 @@ async function testSelfServeGiftCardUpdate() {
       recipient_email: "bounced-recipient@example.com"
     });
     eq(bouncedRecipRes.status, 400, "hard-bounced recipient email returns 400");
-    void releaseGiftCardDeliveryLease;
+
+    // Direct unit assertions for releaseGiftCardDeliveryLease (matching vs mismatched leaseAt)
+    {
+      const leaseClaim = await claimGiftCardDeliveryForSend(
+        env.STATE_DB,
+        "cs_edit_active",
+        "1-1",
+        now + 5000
+      );
+      eq(leaseClaim.claimed, true, "lease claimed for releaseGiftCardDeliveryLease unit test");
+
+      // Falsy db / leaseAt guards are safe no-ops
+      await releaseGiftCardDeliveryLease(null, "cs_edit_active", "1-1", leaseClaim.leaseAt);
+      await releaseGiftCardDeliveryLease(env.STATE_DB, "cs_edit_active", "1-1", 0);
+
+      // Mismatched leaseAt must NOT clear another worker's active lease
+      await releaseGiftCardDeliveryLease(
+        env.STATE_DB,
+        "cs_edit_active",
+        "1-1",
+        leaseClaim.leaseAt + 1
+      );
+      const stillLeased = await env.STATE_DB.prepare(
+        "SELECT sending_at FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ?"
+      )
+        .bind("cs_edit_active", "1-1")
+        .first();
+      eq(
+        stillLeased.sending_at,
+        leaseClaim.leaseAt,
+        "releaseGiftCardDeliveryLease ignores mismatched leaseAt"
+      );
+
+      // Matching leaseAt clears sending_at to NULL
+      await releaseGiftCardDeliveryLease(env.STATE_DB, "cs_edit_active", "1-1", leaseClaim.leaseAt);
+      const releasedRow = await env.STATE_DB.prepare(
+        "SELECT sending_at FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ?"
+      )
+        .bind("cs_edit_active", "1-1")
+        .first();
+      eq(
+        releasedRow.sending_at,
+        null,
+        "releaseGiftCardDeliveryLease clears sending_at for matching leaseAt"
+      );
+    }
+
+    // Route tests: POST /api/orders/gift-card-resend releases send lease on Resend throw & non-2xx
+    {
+      let mode = "throw";
+      await withMockFetch(
+        {
+          onResend: () => {
+            if (mode === "throw") throw new Error("resend socket reset");
+            if (mode === "non-ok") return jsonResponse({ error: "resend_503" }, 503);
+            return jsonResponse({ id: "em_recovered" }, 200);
+          }
+        },
+        async () => {
+          const sendEarly = () =>
+            worker.fetch(
+              new Request(`${SITE}/api/orders/gift-card-resend`, {
+                method: "POST",
+                headers: {
+                  Origin: SITE,
+                  "Content-Type": "application/json",
+                  Authorization: `Bearer ${claimToken}`,
+                  "CF-Connecting-IP": freshIp()
+                },
+                body: JSON.stringify({
+                  session_id: "cs_edit_active",
+                  unit_key: "1-1",
+                  confirm_early_send: true
+                })
+              }),
+              env,
+              ctx
+            );
+
+          // 1) Resend throws -> 502 and lease released immediately
+          mode = "throw";
+          const throwRes = await sendEarly();
+          eq(throwRes.status, 502, "gift-card-resend returns 502 when Resend throws");
+          const afterThrowRow = await env.STATE_DB.prepare(
+            "SELECT sending_at, status FROM gift_card_deliveries WHERE session_id = 'cs_edit_active' AND unit_key = '1-1'"
+          ).first();
+          eq(afterThrowRow.sending_at, null, "Resend throw releases send lease immediately");
+          eq(afterThrowRow.status, "scheduled", "Resend throw leaves delivery status scheduled");
+
+          // 2) Resend returns non-OK (503) -> 502 and lease released immediately
+          mode = "non-ok";
+          const nonOkRes = await sendEarly();
+          eq(nonOkRes.status, 502, "gift-card-resend returns 502 when Resend returns non-OK");
+          const afterNonOkRow = await env.STATE_DB.prepare(
+            "SELECT sending_at, status FROM gift_card_deliveries WHERE session_id = 'cs_edit_active' AND unit_key = '1-1'"
+          ).first();
+          eq(afterNonOkRow.sending_at, null, "Resend non-OK releases send lease immediately");
+          eq(afterNonOkRow.status, "scheduled", "Resend non-OK leaves delivery status scheduled");
+
+          // 3) Because the lease was released, an immediate edit still succeeds (not 409)
+          const postReleaseEdit = await postUpdate({
+            session_id: "cs_edit_active",
+            unit_key: "1-1",
+            recipient_email: "synced-friend@example.com",
+            personal_message: "Retry ready"
+          });
+          eq(
+            postReleaseEdit.status,
+            200,
+            "released lease allows immediate follow-up edit without waiting for lease expiry"
+          );
+        }
+      );
+    }
 
     // 7c. Blocked statuses & parent order states return 409
     const blockedTargets = [

@@ -7513,6 +7513,155 @@
         "cart.optReward"
       ],
       "note": "active cart options summary chip for one applied loyalty reward"
+    },
+    {
+      "key": "cart.editBox",
+      "text": "Edit box",
+      "source": "assets/js/cart-composite.js",
+      "verify": [
+        "Edit box"
+      ],
+      "note": "custom box edit button inside the cart drawer"
+    },
+    {
+      "key": "events.countdownDay",
+      "text": "Day",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Day\""
+      ],
+      "note": "standalone countdown unit label in the events page banner"
+    },
+    {
+      "key": "events.countdownDays",
+      "text": "Days",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Days\""
+      ],
+      "note": "standalone countdown unit label in the events page banner"
+    },
+    {
+      "key": "events.countdownHour",
+      "text": "Hour",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Hour\""
+      ],
+      "note": "standalone countdown unit label in the events page banner"
+    },
+    {
+      "key": "events.countdownHours",
+      "text": "Hours",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Hours\""
+      ],
+      "note": "standalone countdown unit label in the events page banner"
+    },
+    {
+      "key": "events.countdownMin",
+      "text": "Min",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Min\""
+      ],
+      "note": "standalone countdown unit label in the events page banner"
+    },
+    {
+      "key": "events.countdownMins",
+      "text": "Mins",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Mins\""
+      ],
+      "note": "standalone countdown unit label in the events page banner"
+    },
+    {
+      "key": "events.untilPopUp",
+      "text": "until pop-up",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "countdown-caption\">until ",
+        "\"pop-up\""
+      ],
+      "note": "events banner countdown caption assembled from until + nextKindWord"
+    },
+    {
+      "key": "events.untilWorkshop",
+      "text": "until workshop",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "countdown-caption\">until ",
+        "\"workshop\""
+      ],
+      "note": "events banner countdown caption assembled from until + nextKindWord"
+    },
+    {
+      "key": "reviews.helpfulPrefix",
+      "text": "Helpful (",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "Helpful ("
+      ],
+      "note": "helpful vote button prefix text node rendered by reviews-engine.js"
+    },
+    {
+      "key": "ugc.shopBackroadSoak",
+      "text": "Shop Backroad Recovery Epsom Salt Soak",
+      "source": "assets/js/ugc-feed.js",
+      "verify": [
+        "ugc-product-link\">Shop "
+      ],
+      "note": "featured UGC CTA link text assembled from Shop + productName in social-feed.json"
+    },
+    {
+      "key": "ugc.shopLavenderShea",
+      "text": "Shop Lavender Shea Body Butter",
+      "source": "assets/js/ugc-feed.js",
+      "verify": [
+        "ugc-product-link\">Shop "
+      ],
+      "note": "featured UGC CTA link text assembled from Shop + productName in social-feed.json"
+    },
+    {
+      "key": "ugc.shopSleepSalve",
+      "text": "Shop Hush Y'all Magnesium Arnica Sleep Salve",
+      "source": "assets/js/ugc-feed.js",
+      "verify": [
+        "ugc-product-link\">Shop "
+      ],
+      "note": "featured UGC CTA link text assembled from Shop + productName in social-feed.json"
+    },
+    {
+      "key": "ugc.viewBackroadSoak",
+      "text": "View Backroad Recovery Epsom Salt Soak in shop",
+      "source": "assets/js/ugc-feed.js",
+      "verify": [
+        "aria-label=\"View ",
+        " in shop\""
+      ],
+      "note": "featured UGC product tag aria-label assembled from View + productName + in shop"
+    },
+    {
+      "key": "ugc.viewLavenderShea",
+      "text": "View Lavender Shea Body Butter in shop",
+      "source": "assets/js/ugc-feed.js",
+      "verify": [
+        "aria-label=\"View ",
+        " in shop\""
+      ],
+      "note": "featured UGC product tag aria-label assembled from View + productName + in shop"
+    },
+    {
+      "key": "ugc.viewSleepSalve",
+      "text": "View Hush Y'all Magnesium Arnica Sleep Salve in shop",
+      "source": "assets/js/ugc-feed.js",
+      "verify": [
+        "aria-label=\"View ",
+        " in shop\""
+      ],
+      "note": "featured UGC product tag aria-label assembled from View + productName + in shop"
     }
   ]
 }
