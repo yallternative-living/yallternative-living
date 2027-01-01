@@ -231,6 +231,57 @@
     return label + " \u00b7 from " + start;
   }
 
+  /* Returns the Eastern-time pre-market pickup cutoff timestamp in ms,
+     anchored to evt.date (first day for multi-day events), or null for
+     dateless standing markets. When pickupCutoffHours is set (finite >= 0),
+     counts back from eventStartMs(evt); otherwise defaults to 6:00 PM ET
+     the calendar evening before evt.date. */
+  function pickupCutoffMs(evt) {
+    var day = extractEventIsoDay(evt && evt.date);
+    if (!day) return null;
+    var h = evt && evt.pickupCutoffHours;
+    if (h !== undefined && h !== null && h !== "" && typeof h !== "boolean") {
+      var hrs = Number(h);
+      if (isFinite(hrs) && hrs >= 0) {
+        var start = eventStartMs(evt);
+        if (isFinite(start)) return start - hrs * 36e5;
+      }
+    }
+    var p = day.split("-");
+    var prevIso = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]) - 1))
+      .toISOString()
+      .slice(0, 10);
+    return eventStartMs({ date: prevIso, dateLabel: "6pm" });
+  }
+
+  function isPickupCutoffPassed(evt, nowMs) {
+    var cutoff = pickupCutoffMs(evt);
+    if (cutoff === null) return false;
+    var now = typeof nowMs === "number" && isFinite(nowMs) ? nowMs : Date.now();
+    return now >= cutoff;
+  }
+
+  function formatPickupCutoff(evt, lang) {
+    var cutoff = pickupCutoffMs(evt);
+    if (cutoff === null) return "";
+    try {
+      return (
+        new Intl.DateTimeFormat(lang || "en", {
+          timeZone: "America/New_York",
+          weekday: "short",
+          month: "short",
+          day: "numeric",
+          hour: "numeric",
+          minute: "2-digit"
+        })
+          .format(new Date(cutoff))
+          .replace(/:00(?=\s|$)/, "") + " ET"
+      );
+    } catch {
+      return "";
+    }
+  }
+
   var api = {
     labelClockMinutes: labelClockMinutes,
     labelStartClock: labelStartClock,
@@ -241,7 +292,10 @@
     eventEndMs: eventEndMs,
     eventIsOver: eventIsOver,
     eventStartTimeLabel: eventStartTimeLabel,
-    eventDateLabelWithTime: eventDateLabelWithTime
+    eventDateLabelWithTime: eventDateLabelWithTime,
+    pickupCutoffMs: pickupCutoffMs,
+    isPickupCutoffPassed: isPickupCutoffPassed,
+    formatPickupCutoff: formatPickupCutoff
   };
 
   if (root) root.YL_EVENT_TIME_UTILS = api;

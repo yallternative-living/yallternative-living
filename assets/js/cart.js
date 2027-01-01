@@ -868,6 +868,7 @@
       pickupLabelFor,
       pickupOptionText,
       pickupDetailFor,
+      upcomingPickupEvents,
       money,
       getVolumePricingRules,
       itemMatchesRule,
@@ -993,10 +994,11 @@
     return day ? name + ", " + day : name;
   }
 
-  /* The two facts the short option leaves out: when (the CMS's own date
-     line, which carries the weekday and the hours) and where. */
+  /* The facts the short option leaves out: when (the CMS's own date
+     line, which carries the weekday and the hours), where, and the
+     pre-market pickup cutoff deadline. */
   function pickupDetailFor(evt) {
-    if (!evt) return { when: "", where: "" };
+    if (!evt) return { when: "", where: "", cutoff: "" };
     var place = [];
     if (evt.venue) place.push(String(evt.venue));
     place.push(String(evt.location || "Landrum, SC"));
@@ -1006,23 +1008,33 @@
     if (evt.ticketUrl || isNum(evt.price)) {
       where = tr("tpl.ticketHolders", { place: where }, where + ". Ticket holders only.");
     }
-    return { when: String(evt.dateLabel || ""), where: where };
+    var fmt = root.YL_EVENT_TIME_UTILS?.formatPickupCutoff;
+    var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en";
+    var rawCutoff = isFn(fmt) ? fmt(evt, lang) : "";
+    var cutoff = rawCutoff ? "Order by " + rawCutoff : "";
+    return { when: String(evt.dateLabel || ""), where: where, cutoff: cutoff };
   }
 
-  var upcomingPickupEvents = () => {
+  function upcomingPickupEvents(nowMs) {
     var list = calendarUpcoming() || [];
     if (!list.length) return [];
     var today = todayInEasternCart();
+    var cutoffCheck = root.YL_EVENT_TIME_UTILS?.isPickupCutoffPassed;
     return list.filter((evt) => {
       if (!evt) return false;
       // Over once its own hours say so, not at midnight (main.js or lazy event-time-utils).
       var isOver = root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver;
-      if (isFn(isOver) && isOver(evt)) return false;
+      if (isFn(isOver) && isOver(evt, nowMs)) return false;
       var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return true;
-      return lastDay >= today;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(lastDay) && lastDay < today) return false;
+      if (isFn(cutoffCheck)) return !cutoffCheck(evt, nowMs);
+      // Fallback before event-time-utils loads: require first day > today so
+      // same-day / mid-weekend markets are never offered for pickup.
+      var firstDay = String(evt.date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDay)) return true;
+      return firstDay > today;
     });
-  };
+  }
 
   /* Map a deep-link value (event id, event name, or the full label) to the
      canonical pickup label of an UPCOMING market, or null. */
@@ -1304,7 +1316,7 @@
 
   var ensureEventsLoaded = () => {
     var needEv = !calendarUpcoming(),
-      needTime = !isFn(root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver);
+      needTime = !isFn(root.YL_EVENT_TIME_UTILS?.isPickupCutoffPassed);
     if (!needEv && !needTime) return Promise.resolve(root.YL_EVENTS);
     return Promise.all([
       needEv

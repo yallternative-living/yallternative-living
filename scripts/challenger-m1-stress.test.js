@@ -551,26 +551,24 @@ async function testWorkerAdversarial() {
       "Billing address is still required so Stripe can rate the order"
     );
 
-    // A label that is not on the calendar at all is ignored outright.
+    // A label that is not on the calendar at all is rejected with HTTP 409
+    // instead of silently falling back to a $10 shipped order.
     const resForged = await executeWorkerCheckout({
       items: [{ id: "lavender-soak", qty: 1 }],
       pickup_market: "Fake Market — Whenever (Portland, OR)"
     });
+    eq(resForged.status, 409, "A forged market label is rejected with HTTP 409");
     eq(
-      resForged.sessionParams.get("metadata[pickup_market]"),
-      null,
-      "A forged market label is never recorded as a pickup"
+      resForged.body && resForged.body.errorCode,
+      "pickup_market_unavailable",
+      "Forged market label returns errorCode=pickup_market_unavailable"
     );
     eq(
-      resForged.sessionParams.get("metadata[pickup_market_rejected]"),
-      "true",
-      "A forged market label is flagged as rejected"
+      resForged.body && resForged.body.reason,
+      "unknown_market",
+      "Forged market label returns reason=unknown_market"
     );
-    eq(
-      resForged.sessionParams.get("shipping_address_collection[allowed_countries][0]"),
-      "US",
-      "A forged market label falls back to the ordinary shipped flow"
-    );
+    eq(resForged.sessionParams, null, "No Stripe session is created for a forged market label");
   }
 }
 

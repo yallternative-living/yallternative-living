@@ -727,34 +727,26 @@ async function runWorkerCheckoutTests() {
     );
   }
 
-  // Test 5b: An invented pickup label is ignored (it used to waive shipping
-  // on any order that merely sent the field, tax on or off).
+  // Test 5b: An invented pickup label returns HTTP 409 pickup_market_unavailable
+  // instead of silently adding $10 shipping.
   {
     const result = await executeCheckout({
       items: [{ id: "lavender-soak", qty: 1 }],
       pickup_market: "Totally Made Up Market — Someday (Nowhere, SC)"
     });
 
+    eq(result.status, 409, "Unknown pickup label returns HTTP 409");
     eq(
-      result.sessionParams.get("metadata[pickup_market]"),
-      null,
-      "Unknown pickup label is never recorded as a real market"
+      result.data && result.data.errorCode,
+      "pickup_market_unavailable",
+      "Unknown pickup label returns errorCode=pickup_market_unavailable"
     );
     eq(
-      result.sessionParams.get("metadata[pickup_market_rejected]"),
-      "true",
-      "Unknown pickup label is flagged with pickup_market_rejected"
+      result.data && result.data.reason,
+      "unknown_market",
+      "Unknown pickup label returns reason=unknown_market"
     );
-    eq(
-      result.sessionParams.get("shipping_options[0][shipping_rate_data][fixed_amount][amount]"),
-      "1000",
-      "Unknown pickup label still pays the $10 flat shipping rate"
-    );
-    eq(
-      result.sessionParams.get("shipping_address_collection[allowed_countries][0]"),
-      "US",
-      "Unknown pickup label still collects a shipping address"
-    );
+    eq(result.sessionParams, null, "Unknown pickup label does not create a Stripe session");
   }
 
   // Test 5b: a pick-up needs something to hand over. A market ticked on an
@@ -3441,34 +3433,30 @@ async function runWorkerCheckoutTests() {
       "ticket, ledger bound: the session holds 3 spots"
     );
 
-    /* A pickup is only ever at something still on the calendar (red team,
-       2026-10-09): `workshops` keeps every class ever listed and `upcoming`
-       keeps a market until someone moves it, so a label for a date long
-       gone used to waive shipping on a shipped order. */
+    /* A pickup is only ever at something still on the calendar AND before its
+       Eastern-time pre-market cutoff. Closed/past pickup labels return HTTP 409
+       with errorCode="pickup_market_unavailable" and reason="cutoff_passed". */
     {
-      const { findPickupEvent, pickupLabelFor } = checkoutInternals;
+      const { findPickupEvent, lookupPickupEvent, pickupCutoffMs, pickupLabelFor } =
+        checkoutInternals;
       const oldLabel = pickupLabelFor(mockEvents.workshops.find((w) => w.name === "Old Class"));
       const potionsLabel = pickupLabelFor(mockEvents.workshops[0]);
       const pastPickup = await executeCheckout(
         { items: [{ id: "lavender-soak", qty: 1 }], pickup_market: oldLabel },
         await withLedger()
       );
-      eq(pastPickup.status, 200, "pickup at a 2020 workshop: the order still goes through...");
+      eq(pastPickup.status, 409, "pickup at a 2020 workshop returns HTTP 409");
       eq(
-        pastPickup.sessionParams.get("metadata[pickup_market]"),
-        null,
-        "...but is NOT recorded as a pickup"
+        pastPickup.data && pastPickup.data.errorCode,
+        "pickup_market_unavailable",
+        "past workshop pickup returns errorCode=pickup_market_unavailable"
       );
       eq(
-        pastPickup.sessionParams.get("metadata[pickup_market_rejected]"),
-        "true",
-        "...the stale label is flagged as rejected"
+        pastPickup.data && pastPickup.data.reason,
+        "cutoff_passed",
+        "past workshop pickup returns reason=cutoff_passed"
       );
-      eq(
-        pastPickup.sessionParams.get("shipping_address_collection[allowed_countries][0]"),
-        "US",
-        "...and the order ships: the address form is back"
-      );
+      eq(pastPickup.sessionParams, null, "past workshop pickup does not create a Stripe session");
       const livePickup = await executeCheckout(
         { items: [{ id: "lavender-soak", qty: 1 }], pickup_market: potionsLabel },
         await withLedger()
@@ -3490,6 +3478,19 @@ async function runWorkerCheckoutTests() {
             location: "Landrum, SC"
           },
           { name: "Today Market", date: "2026-10-09", dateLabel: "Oct 9", location: "Landrum, SC" },
+          {
+            name: "Tomorrow Market",
+            date: "2026-10-10",
+            dateLabel: "Oct 10, 11am-3pm",
+            location: "Landrum, SC"
+          },
+          {
+            name: "Early Cutoff Market",
+            date: "2026-10-10",
+            dateLabel: "Oct 10, 11am-3pm",
+            pickupCutoffHours: 24,
+            location: "Landrum, SC"
+          },
           { name: "Standing Market", dateLabel: "Saturdays", location: "Landrum, SC" }
         ],
         workshops: [
@@ -3501,14 +3502,53 @@ async function runWorkerCheckoutTests() {
           }
         ]
       };
-      const today = "2026-10-09";
+      const today = "2026-10-09"; // noon ET on Oct 9
       const found = (evt) =>
         findPickupEvent(calendar, pickupLabelFor(evt), today) ? evt.name : null;
       eq(
         [...calendar.upcoming, ...calendar.workshops].map(found),
-        [null, "Weekend Fair", "Today Market", "Standing Market", null],
-        "findPickupEvent: a past market or workshop is refused; a multi-day one through its " +
-          "last day, today's, and a dateless standing market are accepted"
+        [null, null, null, "Tomorrow Market", null, "Standing Market", null],
+        "findPickupEvent: enforces default evening-before Eastern cutoff, anchors multi-day to first day, honors pickupCutoffHours, and keeps dateless standing markets open"
+      );
+
+      // Exact Eastern timestamp boundary around 6:00 PM EDT on Oct 9 for Tomorrow Market (Oct 10)
+      const tomorrowEvt = calendar.upcoming.find((e) => e.name === "Tomorrow Market");
+      const tomorrowLabel = pickupLabelFor(tomorrowEvt);
+      eq(
+        pickupCutoffMs(tomorrowEvt),
+        Date.parse("2026-10-09T18:00:00-04:00"),
+        "default pickupCutoffMs is 6:00 PM Eastern the evening before evt.date"
+      );
+      eq(
+        lookupPickupEvent(calendar, tomorrowLabel, Date.parse("2026-10-09T17:59:59-04:00")).ok,
+        true,
+        "pickup is open 1 second before the 6 PM ET cutoff"
+      );
+      eq(
+        lookupPickupEvent(calendar, tomorrowLabel, Date.parse("2026-10-09T18:00:00-04:00")),
+        { ok: false, reason: "cutoff_passed", event: tomorrowEvt },
+        "pickup closes at exactly 6 PM ET with reason=cutoff_passed"
+      );
+      // Custom pickupCutoffHours: 24h before 11am EDT Oct 10 = 11am EDT Oct 9
+      const earlyEvt = calendar.upcoming.find((e) => e.name === "Early Cutoff Market");
+      eq(
+        pickupCutoffMs(earlyEvt),
+        Date.parse("2026-10-09T11:00:00-04:00"),
+        "pickupCutoffHours counts back from event start time in Eastern time"
+      );
+      eq(
+        lookupPickupEvent(
+          calendar,
+          pickupLabelFor(earlyEvt),
+          Date.parse("2026-10-09T10:59:59-04:00")
+        ).ok,
+        true,
+        "custom pickupCutoffHours is open before deadline"
+      );
+      eq(
+        lookupPickupEvent(calendar, "No Such Market — Ever (Nowhere, SC)", today),
+        { ok: false, reason: "unknown_market", event: null },
+        "unrecognized label returns reason=unknown_market"
       );
     }
 
@@ -5742,7 +5782,7 @@ async function runWorkerCheckoutTests() {
           },
           body: JSON.stringify({
             items: [{ id: "lavender-soak", qty: 1 }],
-            pickupMarket: "Test Market — May 10, 2030"
+            pickupMarket: "Test Market — May 10, 2030 (Landrum, SC)"
           })
         }),
         {

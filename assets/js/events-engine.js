@@ -1754,12 +1754,33 @@
        "Reserve / Pick Up", calendar or RSVP buttons and no directions --
        every one of those used to be rendered for past dates too, offering
        pickup at a booth that had already been packed up. */
-      var actionsHtml = isPast
+      var nowMs = opts && typeof opts.nowMs === "number" ? opts.nowMs : undefined;
+      var pickupClosed =
+        !isPast &&
+        typeof eventTimeUtils.isPickupCutoffPassed === "function" &&
+        eventTimeUtils.isPickupCutoffPassed(ev, nowMs);
+      var lang =
+        (typeof window !== "undefined" && window.YL_TRANSLATOR?.getCurrentLanguage?.()) || "en";
+      var cutoffLabel =
+        !isPast && typeof eventTimeUtils.formatPickupCutoff === "function"
+          ? eventTimeUtils.formatPickupCutoff(ev, lang)
+          : "";
+      var pickupCutoffHtml = isPast
         ? ""
-        : '<div class="event-actions-row">' +
-          '<div class="event-cta-main">' +
-          ticket.cta +
-          '<a class="btn ' +
+        : pickupClosed
+          ? '<p class="event-goodtoknow event-pickup-cutoff">' +
+            (ev.kind === "workshop"
+              ? "Pre-order pickup for this event has closed."
+              : "Pre-order pickup for this market has closed — shop in person at the booth!") +
+            "</p>"
+          : cutoffLabel
+            ? '<p class="event-goodtoknow event-pickup-cutoff">Pre-order pickup closes ' +
+              attrEsc(cutoffLabel) +
+              "</p>"
+            : "";
+      var pickupCtaHtml = pickupClosed
+        ? ""
+        : '<a class="btn ' +
           (ticket.cta ? "btn-outline" : "btn-primary") +
           ' btn-sm btn-block" href="shop.html?pickup_market=' +
           pickupParam +
@@ -1773,7 +1794,13 @@
           (ev.kind === "workshop"
             ? "Order Ahead / Pick Up Here"
             : "Reserve / Pick Up at This Booth") +
-          "</a>" +
+          "</a>";
+      var actionsHtml = isPast
+        ? ""
+        : '<div class="event-actions-row">' +
+          '<div class="event-cta-main">' +
+          ticket.cta +
+          pickupCtaHtml +
           (safeUrl(ev.url)
             ? '<a class="btn btn-outline btn-sm btn-block" href="' +
               attrEsc(safeUrl(ev.url)) +
@@ -1867,6 +1894,7 @@
         (note ? '<p class="event-desc">' + attrEsc(note) + "</p>" : "") +
         (isWorkshop && !isPast ? workshopDetailsHTML(ev) : "") +
         ticket.info +
+        pickupCutoffHtml +
         actionsHtml +
         "</div>" +
         "</article>"

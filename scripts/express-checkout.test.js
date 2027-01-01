@@ -271,8 +271,8 @@ async function run() {
         const resPickup = await worker.fetch(reqPickup, env, { waitUntil() {} });
         assert.strictEqual(
           resPickup.status,
-          400,
-          "rejects unvalidated market pickup without US shipping address"
+          409,
+          "rejects unvalidated market pickup with HTTP 409"
         );
       } finally {
         global.fetch = origFetch;
@@ -2971,7 +2971,7 @@ async function run() {
         assert.strictEqual(resNonUs.status, 400);
         assert.strictEqual(dataNonUs.errorCode, "express_us_shipping_only");
 
-        // Unknown market pickup falls back to shipping and requires a US shipping address
+        // Unknown market pickup is rejected with HTTP 409 pickup_market_unavailable
         const resPickup = await worker.fetch(
           new Request(`${SITE}/api/express-checkout`, {
             method: "POST",
@@ -2986,8 +2986,26 @@ async function run() {
           { waitUntil() {} }
         );
         const dataPickup = await resPickup.json();
-        assert.strictEqual(resPickup.status, 400);
-        assert.strictEqual(dataPickup.errorCode, "express_shipping_address_required");
+        assert.strictEqual(resPickup.status, 409);
+        assert.strictEqual(dataPickup.errorCode, "pickup_market_unavailable");
+        assert.strictEqual(dataPickup.reason, "unknown_market");
+
+        // Standard shipped physical order without US shipping address requires address
+        const resNoAddr = await worker.fetch(
+          new Request(`${SITE}/api/express-checkout`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Origin: SITE },
+            body: JSON.stringify({
+              action: "create",
+              items: [{ id: sampleProduct.id, qty: 1 }]
+            })
+          }),
+          env,
+          { waitUntil() {} }
+        );
+        const dataNoAddr = await resNoAddr.json();
+        assert.strictEqual(resNoAddr.status, 400);
+        assert.strictEqual(dataNoAddr.errorCode, "express_shipping_address_required");
 
         // Missing digital billing tax address
         const resBillingTax = await worker.fetch(
@@ -5451,7 +5469,8 @@ async function run() {
           "uses billing address_source on fallback"
         );
 
-        // 3. Expired or unknown pickupMarket: does NOT waive shipping, sets pickup_market_rejected
+        // 3. Expired or unknown pickupMarket: returns HTTP 409 pickup_market_unavailable
+        //    instead of silently charging $10 shipping.
         stripeCalls.length = 0;
         const resExpiredQuote = await worker.fetch(
           new Request(`${SITE}/api/express-checkout`, {
@@ -5468,11 +5487,16 @@ async function run() {
           { waitUntil() {} }
         );
         const dataExpiredQuote = await resExpiredQuote.json();
-        assert.strictEqual(resExpiredQuote.status, 200);
+        assert.strictEqual(resExpiredQuote.status, 409);
         assert.strictEqual(
-          dataExpiredQuote.shippingCents,
-          1000,
-          "expired pickup market does not waive $10 shipping"
+          dataExpiredQuote.errorCode,
+          "pickup_market_unavailable",
+          "expired pickup market returns pickup_market_unavailable"
+        );
+        assert.strictEqual(
+          dataExpiredQuote.reason,
+          "cutoff_passed",
+          "expired pickup market reports reason=cutoff_passed"
         );
 
         stripeCalls.length = 0;
@@ -5491,22 +5515,22 @@ async function run() {
           { waitUntil() {} }
         );
         const dataInvalidCreate = await resInvalidCreate.json();
-        assert.strictEqual(resInvalidCreate.status, 200);
+        assert.strictEqual(resInvalidCreate.status, 409);
         assert.strictEqual(
-          dataInvalidCreate.shippingCents,
-          1000,
-          "unknown pickup falls back to $10 shipped order"
+          dataInvalidCreate.errorCode,
+          "pickup_market_unavailable",
+          "unknown pickup market returns pickup_market_unavailable"
+        );
+        assert.strictEqual(
+          dataInvalidCreate.reason,
+          "unknown_market",
+          "unknown pickup market reports reason=unknown_market"
         );
         const piCall3 = stripeCalls.find((c) => c.path === "/payment_intents");
         assert.strictEqual(
-          piCall3.params.get("metadata[pickup_market_rejected]"),
-          "true",
-          "flags rejected pickup in PaymentIntent metadata"
-        );
-        assert.strictEqual(
-          piCall3.params.get("metadata[pickup_market]"),
-          null,
-          "does not store unvalidated pickup_market"
+          piCall3,
+          undefined,
+          "does not create a PaymentIntent when pickup market is unavailable"
         );
       } finally {
         global.fetch = origFetch;

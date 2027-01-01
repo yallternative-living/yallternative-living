@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **53 active backend endpoints** (`/checkout` plus the 52 entries in `ROUTES`
+all **54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -57,6 +57,7 @@ live behind the same router:
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
+| `POST /api/fulfillment/claim`          | `{id, status, resolution_note?, session_id?}` -> transitions an open order claim (`under_review`, `approved`, `resolved`, `closed`, or `rejected`) in `order_claims` and emails the buyer via Resend (suppressing hard-bounced addresses and gift-recipient claims; same GitHub token check + limiter) |
 | `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
 | `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |
 | `POST /api/quiz-routine-email`        | emails a shopper's allergen-safe Apothecary Quiz routine using server-authoritative catalog items, Turnstile, honest honeypot, dual rate limits, and D1 suppression (`workers/routes/quiz-routine.js`) |
@@ -222,7 +223,7 @@ trigger unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 53 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 54 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.
@@ -727,7 +728,10 @@ Stripe Dashboard. Subject: `New order $30 -- 1× <first line> +N more`.
 - **What it prints where.** The address is the one Checkout collected for
   shipping and nothing else, an all-gift-card order has none and is marked
   `Digital delivery -- no shipping`, never the card's billing address. A
-  `pickup_market_rejected` flag from `checkout.js` is called out. Every line
+  legacy `pickup_market_rejected` flag from older `checkout.js` sessions is
+  still called out (current `checkout.js` rejects closed or unknown pickup
+  markets with HTTP 409 `pickup_market_unavailable` instead of silently
+  switching to shipping). Every line
   of a gift message is quoted in the plain-text body, and a buyer name is kept
   to one line, so neither can pose as the real Ship-to block.
 - **Off** when `site.enableOrderEmails` is `false` ("Email me each order as

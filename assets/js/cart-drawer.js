@@ -1339,6 +1339,9 @@
             "</span> " +
             '<span class="yl-cart-pickup-where">' +
             escapeHtml(pickupDetail.where) +
+            "</span> " +
+            '<span class="yl-cart-pickup-cutoff">' +
+            escapeHtml(pickupDetail.cutoff || "") +
             "</span>" +
             "</p>" +
             "</div>" +
@@ -2125,8 +2128,10 @@
         var detail = ctx.pickupDetailFor(chosen);
         var whenEl = footQuery(".yl-cart-pickup-when");
         var whereEl = footQuery(".yl-cart-pickup-where");
+        var cutoffEl = footQuery(".yl-cart-pickup-cutoff");
         if (whenEl) whenEl.textContent = detail.when;
         if (whereEl) whereEl.textContent = detail.where;
+        if (cutoffEl) cutoffEl.textContent = detail.cutoff || "";
         if (state.isPickup) syncCartExpressCheckout();
         announce("Pick-up market set to " + state.pickupMarket + ".");
       });

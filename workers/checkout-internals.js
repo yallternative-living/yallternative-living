@@ -304,22 +304,152 @@ export async function isTaxEnabled(env, ctx) {
  * the state is read off the tail of the "City, ST" location string, since
  * markets aren't always in SC (past events include Flat Rock, NC).
  */
-// Is this label a market that's actually on the calendar? This is the single
-// gate on whether an order is treated as a pickup at all -- it runs on every
-// checkout, tax on or off (an unvalidated label used to waive shipping on any
-// order that merely sent the field). Returns the calendar event, or null.
-export function findPickupEvent(events, pickupMarket, todayStr = easternToday()) {
-  if (!events || !pickupMarket || typeof pickupMarket !== "string") return null;
-  // Workshops are on the calendar too (the events page and cart.js list them
-  // with the markets), and an order can be picked up at one.
-  const upcoming = (Array.isArray(events.upcoming) ? events.upcoming : []).concat(
+const DEFAULT_PICKUP_CUTOFF_HOUR = 18;
+
+function easternOffsetForDate(dateObj) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/New_York",
+      timeZoneName: "shortOffset"
+    }).formatToParts(dateObj);
+    const tzPart = parts.find((p) => p.type === "timeZoneName");
+    const m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(tzPart ? tzPart.value : "");
+    if (!m) return null;
+    return `${m[1]}${m[2].padStart(2, "0")}:${m[3] || "00"}`;
+  } catch {
+    return null;
+  }
+}
+
+function extractEventIsoDay(rawDate) {
+  const str = typeof rawDate === "string" ? rawDate.trim() : "";
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(str);
+  if (!m) return "";
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const day = Number(m[3]);
+  if (mo < 1 || mo > 12 || day < 1) return "";
+  const maxDay =
+    mo === 2 ? (y % 4 || (!(y % 100) && y % 400) ? 28 : 29) : 30 + ((mo + (mo > 7 ? 1 : 0)) & 1);
+  if (day > maxDay) return "";
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+function parseStartClockForCutoff(label) {
+  const text = String(label || "");
+  const m =
+    /(?:^|[^\d:])(?:\b(?:12\s*)?(noon|midnight)\b|(\d{1,2})(?::([0-5]\d))?(?!\d)\s*(?:([ap])\.?\s?m(?![a-z])\.?|([ap])(?![a-z])|(?:\s*(?:-|–|—|to)\s*\d{1,2}(?::[0-5]\d)?\s*([ap])\.?\s?m?)))/i.exec(
+      text
+    );
+  if (!m) return { hour: 9, minute: 0 };
+  if (m[1]) return { hour: m[1].toLowerCase() === "noon" ? 12 : 0, minute: 0 };
+  const h = parseInt(m[2], 10);
+  const min = m[3] ? parseInt(m[3], 10) : 0;
+  const mer = (m[4] || m[5] || m[6] || "").toLowerCase();
+  if (!mer || h < 1 || h > 12) return { hour: 9, minute: 0 };
+  return { hour: (h % 12) + (mer === "p" ? 12 : 0), minute: min };
+}
+
+function easternWallTimeMs(isoDay, hour, minute = 0) {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDay);
+  if (!parts) return NaN;
+  const y = Number(parts[1]);
+  const m = Number(parts[2]);
+  const d = Number(parts[3]);
+  const offset = easternOffsetForDate(new Date(Date.UTC(y, m - 1, d, 12))) || "-05:00";
+  return Date.parse(
+    `${isoDay}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00${offset}`
+  );
+}
+
+/**
+ * Returns the Eastern-time pre-market pickup cutoff timestamp in ms, anchored
+ * to `evt.date` (the first day for multi-day events), or `null` for dateless
+ * standing markets.
+ */
+export function pickupCutoffMs(evt) {
+  const day = extractEventIsoDay(evt && evt.date);
+  if (!day) return null;
+  const rawHours = evt && evt.pickupCutoffHours;
+  if (
+    rawHours !== undefined &&
+    rawHours !== null &&
+    rawHours !== "" &&
+    typeof rawHours !== "boolean"
+  ) {
+    const hrs = Number(rawHours);
+    if (Number.isFinite(hrs) && hrs >= 0) {
+      let startMs;
+      if (/T\d{2}:\d{2}/.test(String(evt.date))) {
+        startMs = Date.parse(evt.date);
+      } else {
+        const clk = parseStartClockForCutoff(evt && evt.dateLabel);
+        startMs = easternWallTimeMs(day, clk.hour, clk.minute);
+      }
+      if (Number.isFinite(startMs)) return startMs - hrs * 3600000;
+    }
+  }
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  const prev = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]) - 1));
+  const prevIso = `${String(prev.getUTCFullYear()).padStart(4, "0")}-${String(prev.getUTCMonth() + 1).padStart(2, "0")}-${String(prev.getUTCDate()).padStart(2, "0")}`;
+  return easternWallTimeMs(prevIso, DEFAULT_PICKUP_CUTOFF_HOUR, 0);
+}
+
+function resolveCutoffClock(nowOrToday) {
+  if (nowOrToday instanceof Date) {
+    const ms = nowOrToday.getTime();
+    return { nowMs: ms, todayStr: easternToday(nowOrToday) };
+  }
+  if (typeof nowOrToday === "number" && Number.isFinite(nowOrToday)) {
+    return { nowMs: nowOrToday, todayStr: easternToday(new Date(nowOrToday)) };
+  }
+  if (typeof nowOrToday === "string" && /^\d{4}-\d{2}-\d{2}$/.test(nowOrToday)) {
+    return { nowMs: easternWallTimeMs(nowOrToday, 12, 0), todayStr: nowOrToday };
+  }
+  const now = new Date();
+  return { nowMs: now.getTime(), todayStr: easternToday(now) };
+}
+
+/**
+ * Resolves a submitted pickup market label against the calendar and enforces
+ * the Eastern-time pre-market pickup cutoff.
+ *
+ * Returns `{ ok: true, event }` when pickup is open, or
+ * `{ ok: false, reason: "cutoff_passed" | "unknown_market", event }`.
+ */
+export function lookupPickupEvent(events, pickupMarket, nowOrToday) {
+  if (!events || !pickupMarket || typeof pickupMarket !== "string") {
+    return { ok: false, reason: "unknown_market", event: null };
+  }
+  const { nowMs, todayStr } = resolveCutoffClock(nowOrToday);
+  const active = (Array.isArray(events.upcoming) ? events.upcoming : []).concat(
     Array.isArray(events.workshops) ? events.workshops : []
   );
-  return (
-    upcoming.find(
-      (e) => e && isStillOnCalendar(e, todayStr) && pickupLabelFor(e) === pickupMarket
-    ) || null
-  );
+  const matchedActive = active.find((e) => e && pickupLabelFor(e) === pickupMarket) || null;
+  if (matchedActive) {
+    if (!isStillOnCalendar(matchedActive, todayStr)) {
+      return { ok: false, reason: "cutoff_passed", event: matchedActive };
+    }
+    const cutoff = pickupCutoffMs(matchedActive);
+    if (cutoff !== null && nowMs >= cutoff) {
+      return { ok: false, reason: "cutoff_passed", event: matchedActive };
+    }
+    return { ok: true, event: matchedActive };
+  }
+  const past = Array.isArray(events.past) ? events.past : [];
+  const matchedPast = past.find((e) => e && pickupLabelFor(e) === pickupMarket) || null;
+  if (matchedPast) {
+    return { ok: false, reason: "cutoff_passed", event: matchedPast };
+  }
+  return { ok: false, reason: "unknown_market", event: null };
+}
+
+// Is this label a market that's actually on the calendar and before its
+// pre-market pickup cutoff? This is the single gate on whether an order is
+// treated as a pickup at all -- it runs on every checkout, tax on or off.
+export function findPickupEvent(events, pickupMarket, nowOrToday) {
+  const res = lookupPickupEvent(events, pickupMarket, nowOrToday);
+  return res.ok ? res.event : null;
 }
 
 /**

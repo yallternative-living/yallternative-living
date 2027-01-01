@@ -2055,14 +2055,14 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v28Upgraded = await applyMigrations(v26Db);
-  eq(v28Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v30");
-  eq(SCHEMA_VERSION, 30, "SCHEMA_VERSION is 30");
+  const v31Upgraded = await applyMigrations(v26Db);
+  eq(v31Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v31");
+  eq(SCHEMA_VERSION, 31, "SCHEMA_VERSION is 31");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v30 migration is idempotent on re-run"
+    "v31 migration is idempotent on re-run"
   );
 
   // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage
@@ -2138,6 +2138,14 @@ async function testMigrations() {
     explainBday.includes("email_queue_kind_email_created") && !/\bSCAN\s+q\b/i.test(explainBday),
     `birthdaysOn uses email_queue_kind_email_created without scanning q: ${explainBday}`
   );
+
+  // Verify v31 order_claims columns exist
+  const claimCols = (
+    (await v26Db.prepare("PRAGMA table_info(order_claims)").all()).results || []
+  ).map((c) => c.name);
+  for (const col of ["resolution_note", "is_gift_recipient"]) {
+    assert(claimCols.includes(col), `v31 order_claims table includes ${col}`);
+  }
 
   // Verify all 7 new orders columns exist
   const ordersCols = ((await v26Db.prepare("PRAGMA table_info(orders)").all()).results || []).map(

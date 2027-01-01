@@ -1517,6 +1517,16 @@ singletons:
               hint: "Needed if customers can pick up orders here: sales tax depends on where the order is received, and this ZIP is how the right amount is worked out. Leave blank and pickup orders use the customer's home address, which may be slightly off."
             }
           - {
+              name: pickupCutoffHours,
+              label: "Pickup cutoff (hours before start)",
+              widget: number,
+              value_type: int,
+              min: 0,
+              max: 168,
+              required: false,
+              hint: "Optional override for when pre-order booth pickup closes (hours before event start in Eastern time). Leave blank for the default 6 PM ET cutoff the evening before the first day."
+            }
+          - {
               name: type,
               label: "Type",
               widget: string,
@@ -1666,6 +1676,16 @@ singletons:
               required: false,
               pattern: ["^$|^[0-9]{5}$", "Enter a 5-digit ZIP code, or leave blank."],
               hint: "Lets shoppers pick up online orders at the workshop, with the right sales tax."
+            }
+          - {
+              name: pickupCutoffHours,
+              label: "Pickup cutoff (hours before start)",
+              widget: number,
+              value_type: int,
+              min: 0,
+              max: 168,
+              required: false,
+              hint: "Optional override for when pre-order pickup closes (hours before start in Eastern time). Leave blank for the default 6 PM ET cutoff the evening before."
             }
           - {
               name: emoji,
