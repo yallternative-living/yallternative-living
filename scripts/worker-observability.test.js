@@ -20,7 +20,8 @@ const path = require("path");
 const {
   collectingCtx,
   createIpGenerator,
-  createWorkerEnvFactory
+  createWorkerEnvFactory,
+  withFrozenNow
 } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
@@ -939,24 +940,27 @@ async function testClientReportRoute() {
     eq(getReportRes.status, 405, "GET /api/client-report returns 405");
 
     // 3f. Rate limit (>30/min per IP -> 429)
+    // Pin Date.now() so the 31-request burst cannot straddle a 60s fixed-window boundary.
     const spamIp = freshIp();
     let lastStatus = 204;
-    for (let i = 0; i < 31; i++) {
-      const r = await worker.fetch(
-        new Request(`${SITE}/api/client-report`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Origin: SITE,
-            "X-Forwarded-For": spamIp
-          },
-          body: JSON.stringify({ kind: "vital", name: "INP", value: 80 })
-        }),
-        env,
-        collectingCtx()
-      );
-      lastStatus = r.status;
-    }
+    await withFrozenNow(1_760_000_000_000, async () => {
+      for (let i = 0; i < 31; i++) {
+        const r = await worker.fetch(
+          new Request(`${SITE}/api/client-report`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Origin: SITE,
+              "X-Forwarded-For": spamIp
+            },
+            body: JSON.stringify({ kind: "vital", name: "INP", value: 80 })
+          }),
+          env,
+          collectingCtx()
+        );
+        lastStatus = r.status;
+      }
+    });
     eq(lastStatus, 429, "31st client-report from the same IP within 60s returns 429");
   } finally {
     console.log = origLog;
