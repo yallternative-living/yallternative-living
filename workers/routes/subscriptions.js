@@ -23,16 +23,21 @@ import { retentionConfig } from "./retention-emails.js";
 import {
   CUSTOM_BOX_ID,
   GIFT_CARD_ID,
+  STRIPE_MIN_CHARGE_CENTS,
   SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT,
   SUBSCRIBE_INTERVALS,
+  assertBundleMembersAvailable,
+  bundleMapOf,
   computeSubscriptionUnitCents,
   findEntry,
   findVariantOption,
   isSubscribableProduct,
   loadCatalog,
   resolveBundlePriceDollars,
+  resolveBundleVariantChoices,
   resolveCustomBoxCents,
-  resolveFreeShippingThresholdCents
+  resolveFreeShippingThresholdCents,
+  unavailableDetails
 } from "../checkout-internals.js";
 
 export const SUBSCRIBE_CHECKOUT_RATE_LIMIT = { limit: 10, period: 60 };
@@ -164,14 +169,45 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
     if (!entry) throw new ClientError("Unknown item in cart.", 400);
 
     const isBundle = Boolean(
-      entry.kind === "bundle" || Array.isArray(entry.items) || id.startsWith("bundle-")
+      entry.kind === "bundle" ||
+      Array.isArray(entry.items) ||
+      id.startsWith("bundle-") ||
+      bundleMapOf(catalog).has(entry.id)
     );
     if (isBundle) {
       if (isSub) {
         throw new ClientError("Bundles are not eligible for Subscribe & Save.", 400);
       }
-      const dollars = resolveBundlePriceDollars(catalog, entry, raw.bundleVariants);
-      const unitCents = Math.max(50, Math.round((Number(dollars) || 0) * 100));
+      if (entry.comingSoon) {
+        throw new ClientError(`Not available yet: ${entry.name || id}`, 400, {
+          ...unavailableDetails({ id, reason: "coming_soon" }),
+          errorCode: "item_coming_soon",
+          errorParams: { item: String(entry.name || id) }
+        });
+      }
+      if (entry.inStock === false) {
+        throw new ClientError(`Sold out: ${entry.name || id}`, 400, {
+          ...unavailableDetails({ id, reason: "sold_out" }),
+          errorCode: "item_sold_out",
+          errorParams: { item: String(entry.name || id) }
+        });
+      }
+      assertBundleMembersAvailable(catalog, entry, id, liveCounts);
+      const bundleChoices = resolveBundleVariantChoices(catalog, entry, raw.bundleVariants, id);
+      const dollars = resolveBundlePriceDollars(catalog, entry, bundleChoices);
+      if (dollars === null || !Number.isFinite(dollars) || !(dollars > 0)) {
+        throw new ClientError(`Product not purchasable: ${id}`, 400, {
+          errorCode: "product_not_purchasable",
+          errorParams: { item: String(id) }
+        });
+      }
+      const unitCents = Math.round(dollars * 100);
+      if (unitCents < STRIPE_MIN_CHARGE_CENTS) {
+        throw new ClientError(`Product not purchasable: ${id}`, 400, {
+          errorCode: "product_not_purchasable",
+          errorParams: { item: String(id) }
+        });
+      }
       const bName = String(entry.name || id);
       stripeLines.push({ name: bName, unitCents, qty, productId: id, kind: "bundle" });
       metaItems.push({ id, n: bName.slice(0, 80), q: qty, a: unitCents, v: "", k: "bundle" });

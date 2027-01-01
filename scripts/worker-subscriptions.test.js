@@ -1645,6 +1645,263 @@ async function run() {
     }
   });
 
+  await test("mixed-cart subscribe checkout validates bundle variants, availability, and pricing server-side", async () => {
+    resetSchemaMemo();
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+    );
+    const nextIp = createIpGenerator(210);
+    const captured = [];
+    const catalog = {
+      shop: { freeShippingThreshold: 75 },
+      products: [
+        {
+          id: "miracle-balm",
+          name: "Miracle Balm",
+          category: "salves",
+          price: 20,
+          stock: 10
+        },
+        {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 20,
+          stock: 10
+        },
+        {
+          id: "hand-scrub",
+          name: "Hand Scrub",
+          category: "body",
+          price: 15,
+          stock: 10
+        },
+        {
+          id: "bug-spray",
+          name: "Bug Spray",
+          category: "body",
+          price: 12,
+          stock: 10
+        },
+        {
+          id: "shea-butter",
+          name: "Shea Butter",
+          category: "body",
+          price: 18,
+          stock: 10,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "4 oz", priceDelta: 0 },
+              { label: "8 oz", priceDelta: 6 },
+              { label: "16 oz", priceDelta: 12, soldOut: true }
+            ]
+          }
+        },
+        {
+          id: "sold-out-soak",
+          name: "Sold Out Soak",
+          category: "soaks",
+          price: 16,
+          inStock: false
+        },
+        {
+          id: "d1-zero-salve",
+          name: "D1 Zero Salve",
+          category: "salves",
+          price: 16,
+          stock: 5
+        }
+      ],
+      bundles: [
+        {
+          id: "starter-self-care-set",
+          name: "Grit & Grace Starter Set",
+          productIds: ["frankincense-salve", "hand-scrub", "bug-spray"],
+          discountPercent: 10,
+          price: 40
+        },
+        {
+          id: "night-ritual-set",
+          name: "Backwoods Burnout Recovery Kit",
+          productIds: ["miracle-balm", "shea-butter"],
+          discountPercent: 10,
+          price: 34
+        },
+        {
+          id: "unavailable-member-set",
+          name: "Unavailable Member Set",
+          productIds: ["miracle-balm", "sold-out-soak"],
+          price: 30
+        },
+        {
+          id: "d1-soldout-set",
+          name: "D1 Soldout Set",
+          productIds: ["miracle-balm", "d1-zero-salve"],
+          price: 30
+        },
+        {
+          id: "broken-empty-set",
+          name: "Broken Empty Set",
+          productIds: [],
+          price: 30
+        }
+      ]
+    };
+
+    // Seed D1 inventory with 0 on_hand for d1-zero-salve
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("d1-zero-salve", 0, 0, 5, Date.now())
+      .run();
+
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("api.stripe.com/v1/checkout/sessions")) {
+        captured.push(new URLSearchParams(String(init.body)));
+        return new Response(
+          JSON.stringify({
+            id: `cs_bundle_${captured.length}`,
+            url: `https://checkout.stripe.com/c/pay/cs_bundle_${captured.length}`
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postMixed = (items) =>
+      handleSubscribeCheckout(
+        new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+          body: JSON.stringify({ items, subscribeInterval: "every-30-days" })
+        }),
+        env,
+        "https://yallternativeliving.com",
+        null
+      );
+
+    try {
+      // 1. Negative client-supplied bundleVariants priceDelta on a no-variant bundle
+      //    must NOT lower unit_amount to 50 cents; must charge exact catalog price (4000 cents).
+      const resNoVar = await postMixed([
+        { id: "miracle-balm", qty: 1, subscribe: true },
+        { id: "bundle-starter-self-care-set", qty: 1, bundleVariants: [{ priceDelta: -9999 }] }
+      ]);
+      assert.strictEqual(resNoVar.status, 200);
+      const params1 = captured[captured.length - 1];
+      assert.strictEqual(params1.get("line_items[1][price_data][unit_amount]"), "4000");
+
+      // 2. Negative client-supplied array bundleVariants on a variant-bearing bundle fails closed (400).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-night-ritual-set", qty: 1, bundleVariants: [{ priceDelta: -9999 }] }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_missing_choice"
+      );
+
+      // 3. Valid catalog bundleVariants map computes server-side priceDelta ($34 + $6 = $40 -> 4000 cents).
+      const resValidVar = await postMixed([
+        { id: "miracle-balm", qty: 1, subscribe: true },
+        { id: "bundle-night-ritual-set", qty: 1, bundleVariants: { "shea-butter": "8 oz" } }
+      ]);
+      assert.strictEqual(resValidVar.status, 200);
+      const params2 = captured[captured.length - 1];
+      assert.strictEqual(params2.get("line_items[1][price_data][unit_amount]"), "4000");
+
+      // 4. Sold-out bundle variant option fails closed with 400 (bundle_member_sold_out).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-night-ritual-set", qty: 1, bundleVariants: { "shea-butter": "16 oz" } }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_member_sold_out"
+      );
+
+      // 5. Unknown variant label fails closed with 400 (bundle_unavailable_choice).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            {
+              id: "bundle-night-ritual-set",
+              qty: 1,
+              bundleVariants: { "shea-butter": "99 oz" }
+            }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_unavailable_choice"
+      );
+
+      // 6. Unknown member key in bundleVariants fails closed with 400 (bundle_invalid_choice).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            {
+              id: "bundle-night-ritual-set",
+              qty: 1,
+              bundleVariants: { "shea-butter": "4 oz", "fake-member": "x" }
+            }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_invalid_choice"
+      );
+
+      // 7. Bundle with a statically sold-out member fails closed with 400 (bundle_member_unavailable).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-unavailable-member-set", qty: 1 }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_member_unavailable"
+      );
+
+      // 8. Bundle with a live D1 out-of-stock member fails closed with 400 (bundle_member_unavailable).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-d1-soldout-set", qty: 1 }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "bundle_member_unavailable"
+      );
+
+      // 9. Bundle with empty/unpriceable productIds fails closed with 400 (never clamped to 50 cents).
+      await assert.rejects(
+        () =>
+          postMixed([
+            { id: "miracle-balm", qty: 1, subscribe: true },
+            { id: "bundle-broken-empty-set", qty: 1 }
+          ]),
+        (err) =>
+          err.status === 400 && err.details && err.details.errorCode === "product_not_purchasable"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

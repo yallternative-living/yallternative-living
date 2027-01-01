@@ -537,6 +537,160 @@ export function hasVariantOptions(entry) {
 }
 
 /**
+ * Which members of a gift set are sold in sizes/scents/blends, and therefore
+ * need a choice from the shopper before the set can be packed.
+ *
+ * Derived from the bundle's own productIds against the live catalog -- the
+ * bundle records carry no variant slot of their own, and the client derives
+ * the identical list in main.js's bundleVariantMembers(). A product that
+ * grows an option starts being required here on the next catalog fetch,
+ * with no data migration and nothing for the client to assert.
+ */
+export function bundleVariantMembers(catalog, bundle) {
+  if (!bundle || !Array.isArray(bundle.productIds)) return [];
+  const productMap = productMapOf(catalog);
+  const members = [];
+  for (const id of bundle.productIds) {
+    const p = productMap.get(id);
+    if (!hasVariantOptions(p)) continue;
+    members.push({ productId: id, product: p });
+  }
+  return members;
+}
+
+/**
+ * Validate the per-member choices a gift-set line arrived with.
+ *
+ * Until the 2026-09-02 live audit a gift set checked out as `{id, qty}` with
+ * no variant field anywhere in the payload, and this Worker never asked:
+ * $45 was taken for a Pride Set containing a tee (4 sizes) and an oil
+ * (3 scents), and the order carried neither. Every choice is now matched
+ * against the catalog's real option list -- an unknown label, a sold-out
+ * one, or a missing one is a 400 the cart drawer surfaces, never a silent
+ * fallback to "the first size".
+ *
+ * Returns [{productId, productName, variantName, label, priceDelta}] using
+ * the CATALOG's spelling of every label, which is what reaches Stripe.
+ */
+export function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
+  const members = bundleVariantMembers(catalog, bundle);
+  if (!members.length) return [];
+  const choices =
+    rawChoices && typeof rawChoices === "object" && !Array.isArray(rawChoices) ? rawChoices : {};
+  const setName = bundle.name || bundle.id;
+
+  // A choice naming something that is not a variant-bearing member of THIS
+  // set is a tampered or stale payload, not a harmless extra.
+  const memberIds = new Set(members.map((m) => m.productId));
+  for (const key of Object.keys(choices)) {
+    if (!memberIds.has(key)) {
+      throw new ClientError(`"${key}" is not part of the ${setName}.`, 400, {
+        errorCode: "bundle_invalid_choice",
+        errorParams: { key: String(key), set: String(setName) }
+      });
+    }
+  }
+
+  const resolved = [];
+  for (const m of members) {
+    const variantName = (m.product.variants && m.product.variants.name) || "Option";
+    const requested = choices[m.productId];
+    if (requested === undefined || requested === null || requested === "") {
+      throw new ClientError(
+        `Please choose a ${variantName.toLowerCase()} for the ${m.product.name} in the ${setName}.`,
+        400,
+        {
+          errorCode: "bundle_missing_choice",
+          errorParams: {
+            variant: variantName.toLowerCase(),
+            product: String(m.product.name),
+            set: String(setName)
+          }
+        }
+      );
+    }
+    const opt = findVariantOption(m.product, requested);
+    if (!opt) {
+      throw new ClientError(
+        `That ${variantName.toLowerCase()} isn't available for the ${m.product.name} in the ${setName}.`,
+        400,
+        {
+          errorCode: "bundle_unavailable_choice",
+          errorParams: {
+            variant: variantName.toLowerCase(),
+            product: String(m.product.name),
+            set: String(setName)
+          }
+        }
+      );
+    }
+    if (opt.soldOut) {
+      throw new ClientError(
+        `${m.product.name} (${opt.label}) is sold out, so the ${setName} can't be made up that way.`,
+        400,
+        {
+          ...unavailableDetails({
+            id: lineId || bundle.id,
+            variant: opt.label,
+            reason: "sold_out",
+            member: m.productId
+          }),
+          errorCode: "bundle_member_sold_out",
+          errorParams: {
+            product: String(m.product.name),
+            variant: String(opt.label),
+            set: String(setName)
+          }
+        }
+      );
+    }
+    resolved.push({
+      productId: m.productId,
+      productName: m.product.name,
+      variantName,
+      label: opt.label,
+      priceDelta: typeof opt.priceDelta === "number" ? opt.priceDelta : 0
+    });
+  }
+  return resolved;
+}
+
+/**
+ * A gift set is only sellable when every one of its members is. Until the
+ * 2026-09-08 audit only the bundle's OWN `inStock` was checked, so a member
+ * that had sold out as a standalone product could still be sold inside a set
+ * (the member's variant options were checked; the member itself was not).
+ * Throws the same ClientError a sold-out variant does, naming the member and
+ * the set, so the drawer can show it -- fail closed, never take money for a
+ * set that cannot be made up.
+ */
+export function assertBundleMembersAvailable(catalog, bundle, lineId, availability) {
+  if (!bundle || !Array.isArray(bundle.productIds)) return;
+  const productMap = productMapOf(catalog);
+  const live = availability instanceof Map ? availability : null;
+  const setName = bundle.name || bundle.id;
+  for (const id of bundle.productIds) {
+    const p = productMap.get(id);
+    const reason = unavailableReasonOf(p, live);
+    if (!reason) continue;
+    const memberName = (p && p.name) || id;
+    throw new ClientError(
+      `${reason}: ${memberName}, so the ${setName} can't be made up right now.`,
+      400,
+      {
+        ...unavailableDetails({
+          id: lineId || bundle.id,
+          reason: "member_unavailable",
+          member: id
+        }),
+        errorCode: "bundle_member_unavailable",
+        errorParams: { product: String(memberName), set: String(setName) }
+      }
+    );
+  }
+}
+
+/**
  * The members of a build-your-own box that are sold in sizes/scents/blends,
  * with all valid catalog options eligible. Each chosen option's catalog
  * priceDelta is folded into the box subtotal before the box discount in

@@ -5304,7 +5304,7 @@
     {
       "key": "tpl.err_bundle_invalid_choice",
       "text": "\"{key}\" is not part of the {set}.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_invalid_choice"
       ]
@@ -5312,7 +5312,7 @@
     {
       "key": "tpl.err_bundle_member_sold_out",
       "text": "{product} ({variant}) is sold out, so the {set} can't be made up that way.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_member_sold_out"
       ]
@@ -5320,7 +5320,7 @@
     {
       "key": "tpl.err_bundle_member_unavailable",
       "text": "{product} is unavailable, so the {set} can't be made up right now.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_member_unavailable"
       ]
@@ -5328,7 +5328,7 @@
     {
       "key": "tpl.err_bundle_missing_choice",
       "text": "Please choose a {variant} for the {product} in the {set}.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_missing_choice"
       ]
@@ -5336,7 +5336,7 @@
     {
       "key": "tpl.err_bundle_unavailable_choice",
       "text": "That {variant} isn't available for the {product} in the {set}.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "bundle_unavailable_choice"
       ]
