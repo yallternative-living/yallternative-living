@@ -2826,6 +2826,173 @@ async function runAllSuites() {
     }
   );
 
+  await suite(
+    "16. batch_70_localization_parity: Batch 70 strings translate to Spanish and restore cleanly",
+    async () => {
+      const fs = require("fs");
+      const path = require("path");
+      const enDoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "../assets/data/locales/en.json"), "utf8")
+      );
+      const esDoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "../assets/data/locales/es.json"), "utf8")
+      );
+
+      const batch70Keys = [
+        // Allergen conflict banner & shop clear button
+        "allergen.clearSavedPreferences",
+        "allergen.matchesSensitivities",
+        "allergen.formulaIncludes",
+        "allergen.treeNutsAlmondOil",
+        "allergen.whichIsAvoidList",
+        "allergen.whichAreAvoidList",
+        "allergen.browseAlternatives",
+        // Orders subscriptions portal
+        "orders.subStatusActive",
+        "orders.subStatusPaused",
+        "orders.subStatusPastDue",
+        "orders.subStatusCanceled",
+        "orders.subStatusEndingSoon",
+        "orders.subSkipNext",
+        "orders.subConfirmSkip",
+        "orders.subKeepDate",
+        "orders.subPortalHint",
+        "orders.subUpdatingCadence",
+        "orders.subUpdateError",
+        "orders.subSkippingNext",
+        "orders.subNextSkipped",
+        // Orders filter bar, empty state, and review link
+        "orders.filterProcessing",
+        "orders.filterCancelledRefunded",
+        "orders.leaveReview",
+        "orders.searchLabel",
+        "orders.searchPlaceholder",
+        "orders.filterByStatusAria",
+        "orders.updatingOrders",
+        "orders.noMatchingOrders",
+        "orders.emptyFilterPrompt",
+        "orders.resetFilters",
+        // Saved wishlist drawer and cart saved-for-later
+        "wish.linkCopiedStatus",
+        "wish.linkSelectedCopy",
+        "cart.moveAllToBag",
+        // Miracle Balm ingredient glossary labels
+        "pdp.glossary.name.beeswaxCeraAlba",
+        "pdp.glossary.name.sheaButterButyrospermumParkii",
+        "pdp.glossary.name.calendulaInfusedOilCalendulaOfficinalis"
+      ];
+
+      assert.strictEqual(batch70Keys.length, 36, "Batch 70 must cover all 36 locale keys");
+
+      for (const key of batch70Keys) {
+        const enVal = enDoc.phrases[key];
+        const esVal = esDoc.phrases[key];
+        assert.ok(enVal && enVal.trim(), `en.json must define Batch 70 key: ${key}`);
+        assert.ok(esVal && esVal.trim(), `es.json must define Batch 70 key: ${key}`);
+        assert.notStrictEqual(
+          esVal,
+          enVal,
+          `Spanish translation must differ from English for Batch 70 key: ${key}`
+        );
+      }
+
+      const batch70StandardTextKeys = batch70Keys.filter(
+        (k) =>
+          k !== "allergen.formulaIncludes" &&
+          k !== "orders.searchPlaceholder" &&
+          k !== "orders.filterByStatusAria"
+      );
+
+      const container = new MockElement("div");
+      const textEls = batch70StandardTextKeys.map((key) => {
+        const el = new MockElement("span");
+        el.textContent = enDoc.phrases[key];
+        container.appendChild(el);
+        return { key, en: enDoc.phrases[key], es: esDoc.phrases[key], el };
+      });
+
+      // Trailing-space fragment as emitted by allergen-profile.js ("This formula includes ")
+      const trailingSpaceEl = new MockElement("p");
+      const trailingSpaceNode = new MockTextNode(enDoc.phrases["allergen.formulaIncludes"] + " ");
+      trailingSpaceEl.appendChild(trailingSpaceNode);
+      container.appendChild(trailingSpaceEl);
+
+      // Search input placeholder as emitted by orders-filters.js
+      const searchInput = new MockElement("input");
+      searchInput.setAttribute("placeholder", enDoc.phrases["orders.searchPlaceholder"]);
+      container.appendChild(searchInput);
+
+      // Filter group aria-label as emitted by orders-filters.js
+      const pillsWrap = new MockElement("div");
+      pillsWrap.setAttribute("role", "group");
+      pillsWrap.setAttribute("aria-label", enDoc.phrases["orders.filterByStatusAria"]);
+      container.appendChild(pillsWrap);
+
+      mockDocument.body.appendChild(container);
+
+      const prevWinLocales = mockWindow.YL_LOCALES;
+      const prevGlobalLocales = global.YL_LOCALES;
+      const jsonLocales = { en: enDoc, es: esDoc };
+      mockWindow.YL_LOCALES = jsonLocales;
+      global.YL_LOCALES = jsonLocales;
+      translator._resetInternalState();
+
+      try {
+        translator.translateTree(container, "es");
+        for (const { key, es, el } of textEls) {
+          assert.strictEqual(
+            el.textContent,
+            es,
+            `Batch 70 text node should translate to Spanish: ${key}`
+          );
+        }
+        assert.strictEqual(
+          trailingSpaceNode.nodeValue,
+          esDoc.phrases["allergen.formulaIncludes"] + " ",
+          "allergen.formulaIncludes should translate while preserving trailing space"
+        );
+        assert.strictEqual(
+          searchInput.getAttribute("placeholder"),
+          esDoc.phrases["orders.searchPlaceholder"],
+          "orders.searchPlaceholder should translate to Spanish"
+        );
+        assert.strictEqual(
+          pillsWrap.getAttribute("aria-label"),
+          esDoc.phrases["orders.filterByStatusAria"],
+          "orders.filterByStatusAria should translate to Spanish"
+        );
+
+        translator.translateTree(container, "en");
+        for (const { key, en, el } of textEls) {
+          assert.strictEqual(
+            el.textContent,
+            en,
+            `Batch 70 text node should restore to English: ${key}`
+          );
+        }
+        assert.strictEqual(
+          trailingSpaceNode.nodeValue,
+          enDoc.phrases["allergen.formulaIncludes"] + " ",
+          "allergen.formulaIncludes should restore to English with trailing space intact"
+        );
+        assert.strictEqual(
+          searchInput.getAttribute("placeholder"),
+          enDoc.phrases["orders.searchPlaceholder"],
+          "orders.searchPlaceholder should restore to English"
+        );
+        assert.strictEqual(
+          pillsWrap.getAttribute("aria-label"),
+          enDoc.phrases["orders.filterByStatusAria"],
+          "orders.filterByStatusAria should restore to English"
+        );
+      } finally {
+        mockWindow.YL_LOCALES = prevWinLocales;
+        global.YL_LOCALES = prevGlobalLocales;
+        translator._resetInternalState();
+      }
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");
