@@ -143,7 +143,7 @@ async function seedGiftOrder(
 }
 
 async function main() {
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/orders.js")).default;
   const { applyMigrations, resetSchemaMemo, SCHEMA_VERSION } =
     await import("../workers/migrations-runner.js");
   const { signGiftReceiptToken, verifyGiftReceiptToken, giftReceiptLink } =

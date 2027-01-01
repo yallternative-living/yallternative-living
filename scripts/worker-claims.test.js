@@ -174,7 +174,7 @@ function claimPost(formData, token, extraHeaders = {}) {
 }
 
 async function main() {
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/orders.js")).default;
   const { verifyToken } = await import("../workers/state/magic-link.js");
   const { detectImageMime } = await import("../workers/routes/claims.js");
   const { SCHEMA_VERSION } = await import("../workers/state/migrations.js");

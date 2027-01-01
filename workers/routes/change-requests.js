@@ -41,72 +41,15 @@ import {
   renderQuoteWell
 } from "./email-shell.js";
 import { runOrderSelfService } from "./order-self-service.js";
+import { US_STATE_CODES } from "./us-states.js";
+
+export { US_STATE_CODES };
 
 export const CHANGE_REQUEST_IP_RATE_LIMIT = { limit: 5, period: 600 };
 export const CHANGE_REQUEST_EMAIL_RATE_LIMIT = { limit: 5, period: 3600 };
 
 const MAX_NOTES_LENGTH = 1000;
 const MAX_FIELD_LENGTH = 160;
-
-/** 50 US states + DC + US territories accepted for domestic shipping. */
-export const US_STATE_CODES = new Set([
-  "AL",
-  "AK",
-  "AZ",
-  "AR",
-  "CA",
-  "CO",
-  "CT",
-  "DE",
-  "DC",
-  "FL",
-  "GA",
-  "HI",
-  "ID",
-  "IL",
-  "IN",
-  "IA",
-  "KS",
-  "KY",
-  "LA",
-  "ME",
-  "MD",
-  "MA",
-  "MI",
-  "MN",
-  "MS",
-  "MO",
-  "MT",
-  "NE",
-  "NV",
-  "NH",
-  "NJ",
-  "NM",
-  "NY",
-  "NC",
-  "ND",
-  "OH",
-  "OK",
-  "OR",
-  "PA",
-  "PR",
-  "RI",
-  "SC",
-  "SD",
-  "TN",
-  "TX",
-  "UT",
-  "VT",
-  "VA",
-  "WA",
-  "WV",
-  "WI",
-  "WY",
-  "VI",
-  "GU",
-  "AS",
-  "MP"
-]);
 
 const REQUEST_TYPE_LABELS = {
   cancel_order: "Cancel order",

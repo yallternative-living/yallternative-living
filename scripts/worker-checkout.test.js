@@ -1831,6 +1831,7 @@ async function runWorkerCheckoutTests() {
      Test 21: POST /api/order-summary -- settled totals for thank-you.html
      ========================================================== */
   {
+    const worker = (await import("../workers/orders.js")).default;
     const SENSITIVE = {
       customer_details: { email: "shopper@example.com", name: "Pat Shopper" },
       customer_email: "shopper@example.com",

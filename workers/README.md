@@ -8,11 +8,16 @@
 > design trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md).
 
-`checkout.js` is the live backend for **the entire money path**. The on-site
-cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`
-in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
-live behind the same router:
+`checkout.js` (`yallternative-checkout`, `workers/wrangler.toml`) and `orders.js`
+(`yallternative-orders`, `workers/wrangler.orders.toml`) are the live backends for
+**the entire money path and post-purchase customer portal**. The on-site cart
+(`assets/js/cart.js`) POSTs to `yallternative-checkout` and gets back a Stripe
+Checkout URL, while `yallternative-orders` isolates customer order history,
+order lookup, gift receipts, claims, change requests, gift-card self-service,
+and subscription management on explicit zone routes. Together, all
+**54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`
+across `workers/checkout.js` and `workers/orders.js`, including the handlers
+migrated from Netlify Functions) live under `/api/*`:
 
 | Route                                 | What it does                                                                        |
 | ------------------------------------- | ----------------------------------------------------------------------------------- |
@@ -151,7 +156,22 @@ which method is best for _Steven doing it_, not about avoiding a
 terminal for someone who was never going to run these commands
 regardless.
 
-**`.github/workflows/deploy.yml` (GitHub Actions + `cloudflare/wrangler-action`) is the active automated production deploy path for this repo.** After `QA checks` passes on `main`, it deploys `yallternative-checkout` (`workers/`, whenever `workers/` changed since live `_version.txt`, after running the D1 schema check), `yallternative-site` (root `wrangler.toml`), and `yallternative-cms-auth` (`cms-auth/`, whenever `cms-auth/` changed), then verifies live `_version.txt`, `sw.js`, minified CSS, and `/api/health`. Option B (Wrangler CLI / `npm run deploy:worker`) remains the manual/local fallback, and Option A (Cloudflare Workers Builds) is documented below only as an optional dashboard-only alternative — not the configured path.
+**`.github/workflows/deploy.yml` (GitHub Actions + `cloudflare/wrangler-action`) is the active automated production deploy path for this repo.** After `QA checks` passes on `main`, it deploys `yallternative-checkout` (`workers/wrangler.toml`) and then `yallternative-orders` (`workers/wrangler.orders.toml`, whenever `workers/` changed since live `_version.txt`, after running the D1 schema check), `yallternative-site` (root `wrangler.toml`), and `yallternative-cms-auth` (`cms-auth/`, whenever `cms-auth/` changed), then verifies live `_version.txt`, `sw.js`, minified CSS, and `/api/health`. Option B (Wrangler CLI / `npm run deploy:worker`) remains the manual/local fallback, and Option A (Cloudflare Workers Builds) is documented below only as an optional dashboard-only alternative — not the configured path.
+
+### Orders Portal Worker (`yallternative-orders`)
+
+To keep `yallternative-checkout` well below its gzip-9 bundle budget, all post-purchase customer portal and self-service routes run in a dedicated Worker (`workers/orders.js`, configured in `workers/wrangler.orders.toml`):
+
+- **Explicit Cloudflare zone routes** (taking precedence over `yallternativeliving.com/api/*` on `yallternative-checkout`):
+  - `yallternativeliving.com/api/orders`
+  - `yallternativeliving.com/api/orders/*` (`/request-link`, `/request-code`, `/verify-code`, `/receipt-totals`, `/email-preferences`, `/restock-cancel`, `/claims`, `/change-request`, `/gift-card-resend`, `/gift-card-update`, `/subscriptions`, `/subscriptions/:id/skip`, `/subscriptions/:id/cadence`, `/billing-portal`)
+  - `yallternativeliving.com/api/order-status`
+  - `yallternativeliving.com/api/order-summary`
+  - `yallternativeliving.com/api/gift-receipt`
+  - `yallternativeliving.com/api/subscribe-checkout`
+- **Bindings**: binds `STATE_DB` (`yallternative-state`) directly and binds `GIFT_CARD_LEDGER` and `RATE_LIMIT_COUNTER` via cross-Worker `script_name = "yallternative-checkout"` references. Always deploy `yallternative-checkout` before `yallternative-orders` because `yallternative-checkout` owns and exports the Durable Object classes.
+- **Required secrets** (set via `npx wrangler secret put NAME --config wrangler.orders.toml` from `workers/`): `STRIPE_SECRET_KEY`, `RESEND_API_KEY`, `MAGIC_LINK_SECRET`, and `TURNSTILE_SECRET_KEY`.
+- **`[vars]`**: `SITE_ORIGIN`, `ORDER_NOTIFY_EMAIL`, `TURNSTILE_HOSTNAMES`, `LOYALTY_REDEEM_THRESHOLD`, and `LOYALTY_REWARD_CENTS` (with `workers_dev = false`, `preview_urls = false`, `minify = true`, and `compatibility_flags = ["global_fetch_strictly_public"]`).
 
 ### Option B, Wrangler CLI (fallback: well-tested, long track record)
 

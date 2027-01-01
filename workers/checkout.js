@@ -11,8 +11,6 @@
  *   POST /api/promo-preview          preview a promo code        (routes/promo-preview.js)
  *   POST /api/stripe-webhook         Stripe events               (routes/stripe-webhook.js)
  *   POST /api/square-webhook         Square POS events           (routes/square-webhook.js)
- *   POST /api/order-status           look up a real order        (routes/order-status.js)
- *   POST /api/order-summary          thank-you page summary      (routes/order-summary.js)
  *   POST /api/restock                "tell me when it's back"    (routes/restock.js)
  *   POST /api/contact                contact page inquiry        (routes/contact.js)
  *   POST /api/review                 customer review submission  (routes/contact.js)
@@ -28,13 +26,6 @@
  *   POST /api/birthday-club          store an MM/DD birthday
  *   GET/POST /api/birthday-club/confirm  confirm a birthday change
  *   POST /api/loyalty-balance        read a points balance (token required)
- *   POST /api/orders/request-link    email a one-time order-history link (routes/orders.js)
- *   GET  /api/orders?token=          the orders behind that link, once
- *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
- *   POST /api/orders/change-request  pre-fulfillment cancel / address edit (routes/change-requests.js)
- *   POST /api/orders/gift-card-resend self-serve gift card resend / send-now (routes/gift-card-deliveries.js)
- *   POST /api/orders/gift-card-update self-serve gift card recipient/schedule/message editor (routes/gift-card-deliveries.js)
- *   POST /api/orders/email-preferences self-serve email topic preferences (routes/orders.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
@@ -249,8 +240,6 @@ import {
   welcomeCodeOwnerHasOrdered
 } from "./routes/promo-preview.js";
 import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
-import { handleOrderStatus } from "./routes/order-status.js";
-import { handleOrderSummary } from "./routes/order-summary.js";
 import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
 import { handleContact, handleReview } from "./routes/contact.js";
 import {
@@ -259,7 +248,6 @@ import {
 } from "./routes/review-helpfulness.js";
 import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
-import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
 import {
   MAX_WORKSHOP_SEATS_PER_ORDER,
@@ -270,22 +258,8 @@ import {
   validateWorkshopAttendees
 } from "./state/workshop-attendees.js";
 import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
-import {
-  handleOrderReceiptTotals,
-  handleOrdersEmailPreferences,
-  handleOrdersRestockCancel,
-  handleOrdersList,
-  handleOrdersRequestCode,
-  handleOrdersRequestLink,
-  handleOrdersVerifyCode
-} from "./routes/orders.js";
-import { handleOrderClaim } from "./routes/claims.js";
-import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
-import {
-  handleGiftCardResend,
-  handleGiftCardUpdate,
-  runScheduledGiftCardDeliveries
-} from "./routes/gift-card-deliveries.js";
+import { US_STATE_CODES } from "./routes/us-states.js";
+import { runScheduledGiftCardDeliveries } from "./routes/gift-card-deliveries.js";
 import {
   DEFAULT_GIFT_CARD_THEME,
   validateGiftCardDeliverOn,
@@ -308,13 +282,6 @@ import {
   handleProductQuestionPost,
   handleProductQuestionsGet
 } from "./routes/product-questions.js";
-import {
-  handleOrdersBillingPortal,
-  handleOrdersSubscriptionCadence,
-  handleOrdersSubscriptionSkip,
-  handleOrdersSubscriptionsGet,
-  handleSubscribeCheckout
-} from "./routes/subscriptions.js";
 import { handleClientReport } from "./routes/client-report.js";
 import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
 import {
@@ -1410,8 +1377,6 @@ const ROUTES = {
   // authenticated by Square's signature like the Stripe route above; answers
   // 404 until SQUARE_WEBHOOK_SIGNATURE_KEY is set.
   "/square-webhook": handleSquareWebhook,
-  "/order-status": handleOrderStatus,
-  "/order-summary": handleOrderSummary,
   "/restock": handleRestock,
   "/contact": handleContact,
   "/review": handleReview,
@@ -1422,7 +1387,6 @@ const ROUTES = {
   // that page must never produce.
   "/safety-report": handleSafetyReport,
   "/gift-note": handleGiftNote,
-  "/gift-receipt": handleGiftReceipt,
   // Live stock for tracked products (routes/inventory.js). GET, like the
   // gift note; the shop reads it once per page load and falls back to the
   // static catalog when it does not answer.
@@ -1441,19 +1405,9 @@ const ROUTES = {
   "/loyalty-balance": handleLoyaltyBalance,
   "/loyalty/redeem": handleLoyaltyRedeem,
   "/referral": handleReferralIssue,
-  // The passwordless order history (routes/orders.js). Same STATE_DB +
-  // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.
-  "/orders/request-link": handleOrdersRequestLink,
-  "/orders/request-code": handleOrdersRequestCode,
-  "/orders/verify-code": handleOrdersVerifyCode,
-  "/orders": handleOrdersList,
-  "/orders/receipt-totals": handleOrderReceiptTotals,
-  "/orders/email-preferences": handleOrdersEmailPreferences,
-  "/orders/restock-cancel": handleOrdersRestockCancel,
-  "/orders/claims": handleOrderClaim,
-  "/orders/change-request": handleOrderChangeRequest,
-  "/orders/gift-card-resend": handleGiftCardResend,
-  "/orders/gift-card-update": handleGiftCardUpdate,
+  // Customer order portal routes (/orders, /orders/*, /order-status,
+  // /order-summary, /gift-receipt, /subscribe-checkout) live in
+  // workers/orders.js (`yallternative-orders`).
   // All fulfilment routes are listed here even though several are GET-only
   // (and /fulfillment/inventory handles both GET and POST) and are dispatched
   // by their own branches below. The router's `known` check is
@@ -1473,9 +1427,6 @@ const ROUTES = {
   "/product-questions": handleProductQuestionPost,
   "/fulfillment/questions": handleAdminQuestionsGet,
   "/fulfillment/questions/moderate": handleAdminQuestionModerate,
-  "/subscribe-checkout": handleSubscribeCheckout,
-  "/orders/subscriptions": handleOrdersSubscriptionsGet,
-  "/orders/billing-portal": handleOrdersBillingPortal,
   // Observability & live edge feeds
   "/health": handleHealth,
   "/client-report": handleClientReport,
@@ -3809,8 +3760,7 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
-    const subActionMatch = /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence)$/.exec(route);
-    const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
+    const known = route === "/checkout" || Object.hasOwn(ROUTES, route);
 
     if (request.method === "OPTIONS") {
       // Preflight for a route that does not exist still gets a CORS answer;
@@ -3831,16 +3781,6 @@ export default {
         return json({ error: "Something went wrong." }, 500, origin, env);
       }
     }
-    // GET /gift-receipt: price-free gift receipt summary for a recipient
-    // holding a signed gift_receipt HMAC token (routes/gift-receipt.js).
-    if (route === "/gift-receipt" && request.method === "GET") {
-      try {
-        return await handleGiftReceipt(request, env, origin, ctx);
-      } catch (err) {
-        console.error("gift-receipt failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
-      }
-    }
     // GET /inventory: live stock counts (routes/inventory.js). Public and
     // read-only, so the origin check below is not needed for it either.
     if (route === "/inventory" && request.method === "GET") {
@@ -3849,17 +3789,6 @@ export default {
       } catch (err) {
         console.error("inventory failed:", err && err.stack ? err.stack : err);
         return json({ error: "Live stock is unavailable." }, 503, origin, env);
-      }
-    }
-    // GET /orders: the order history behind a one-time link
-    // (routes/orders.js). The token is the credential; the origin check
-    // below is for POSTs from a browser, which this is not.
-    if (route === "/orders" && request.method === "GET") {
-      try {
-        return await handleOrdersList(request, env, origin, ctx);
-      } catch (err) {
-        console.error("orders failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
       }
     }
     // GET /unfulfilled-orders and /fulfillment/orders: listing orders for admin
@@ -3915,14 +3844,6 @@ export default {
       } catch (err) {
         console.error("fulfillment questions GET failed:", err && err.stack ? err.stack : err);
         return json({ error: "Failed to load questions." }, 500, origin, env);
-      }
-    }
-    if (route === "/orders/subscriptions" && request.method === "GET") {
-      try {
-        return await handleOrdersSubscriptionsGet(request, env, origin);
-      } catch (err) {
-        console.error("orders subscriptions GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Failed to load subscriptions." }, 500, origin, env);
       }
     }
     if (route === "/reviews/helpfulness" && request.method === "GET") {
@@ -3996,9 +3917,6 @@ export default {
     // Note: /inventory intentionally allows POST via ROUTES (see
     // worker-inventory.test.js) and /gift-note stays unchanged.
     const GET_ONLY_ROUTES = new Set([
-      "/orders",
-      "/orders/subscriptions",
-      "/gift-receipt",
       "/unfulfilled-orders",
       "/fulfillment/orders",
       "/fulfillment/questions",
@@ -4022,17 +3940,6 @@ export default {
     if (route === "/checkout") return handleCheckout(request, env, ctx, origin);
 
     try {
-      if (subActionMatch) {
-        let subId = "";
-        try {
-          subId = decodeURIComponent(subActionMatch[1]);
-        } catch {
-          return json({ error: "Subscription not found." }, 404, origin, env);
-        }
-        return subActionMatch[2] === "skip"
-          ? await handleOrdersSubscriptionSkip(request, env, origin, subId)
-          : await handleOrdersSubscriptionCadence(request, env, origin, subId);
-      }
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {
       if (err instanceof ClientError) {

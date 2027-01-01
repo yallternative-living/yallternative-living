@@ -171,7 +171,17 @@ async function makeEnv(overrides = {}) {
 }
 
 async function run() {
-  const worker = (await import("../workers/checkout.js")).default;
+  const checkoutWorker = (await import("../workers/checkout.js")).default;
+  const ordersWorker = (await import("../workers/orders.js")).default;
+  const worker = {
+    fetch(request, env, ctx) {
+      const p = new URL(request.url).pathname;
+      if (/^\/(?:api\/)?orders(?:\/|$)/.test(p)) {
+        return ordersWorker.fetch(request, env, ctx);
+      }
+      return checkoutWorker.fetch(request, env, ctx);
+    }
+  };
   const { attributeReferralForOrder, revokeReferralForOrder } =
     await import("../workers/routes/referrals.js");
   const { drainEmailQueue } = await import("../workers/routes/retention-emails.js");

@@ -2710,8 +2710,9 @@ function post(path, body, headers = {}) {
 const noCtx = { waitUntil: () => {} };
 
 async function testRouter() {
-  console.log("\n9. Router (workers/checkout.js entrypoint)");
+  console.log("\n9. Router (workers/checkout.js + workers/orders.js entrypoints)");
   const worker = (await import("../workers/checkout.js")).default;
+  const ordersWorker = (await import("../workers/orders.js")).default;
   const { routeOf } = await import("../workers/checkout-internals.js");
   const env = await makeRouteEnv();
 
@@ -2764,7 +2765,7 @@ async function testRouter() {
   eq(wrongMethod.status, 405, "GET on a POST-only route is a 405");
 
   const hostile = await worker.fetch(
-    post("/api/order-status", {}, { Origin: "https://evil.example" }),
+    post("/api/restock", {}, { Origin: "https://evil.example" }),
     env,
     noCtx
   );
@@ -2774,6 +2775,23 @@ async function testRouter() {
     "https://yallternativeliving.com",
     "...and the refusal does not echo the attacker's origin back"
   );
+
+  // Verify yallternative-orders router parity (OPTIONS, 404, 405, 403) and checkout 404 on moved routes
+  const moved404 = await worker.fetch(post("/api/order-status", {}), env, noCtx);
+  eq(moved404.status, 404, "checkout.js returns 404 for moved /api/order-status route");
+
+  const orders404 = await ordersWorker.fetch(post("/api/nope", {}), env, noCtx);
+  eq(orders404.status, 404, "orders.js returns 404 for unknown route");
+
+  const ordersGetOnly405 = await ordersWorker.fetch(post("/api/orders", {}), env, noCtx);
+  eq(ordersGetOnly405.status, 405, "orders.js returns 405 for POST on GET-only /api/orders");
+
+  const ordersHostile = await ordersWorker.fetch(
+    post("/api/order-status", {}, { Origin: "https://evil.example" }),
+    env,
+    noCtx
+  );
+  eq(ordersHostile.status, 403, "orders.js refuses cross-site Origin with 403");
 }
 
 /* ==========================================================================
@@ -3890,7 +3908,7 @@ async function testWebhookRoute() {
 
 async function testOrderStatusRoute() {
   console.log("\n12. POST /api/order-status");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/orders.js")).default;
   const env = await makeRouteEnv();
 
   const session = {

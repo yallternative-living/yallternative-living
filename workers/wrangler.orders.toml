@@ -1,0 +1,109 @@
+# Cloudflare Worker config for the customer orders portal & self-service backend.
+#
+# Deployed automatically after `QA checks` passes on `main` via
+# `.github/workflows/deploy.yml` (immediately after `yallternative-checkout`,
+# which owns the shared Durable Object classes), and locally via
+# `npm run deploy:worker` (or `npx wrangler deploy --config wrangler.orders.toml`
+# from `workers/`).
+#
+# Nothing secret lives here, and nothing secret ever should. Set these Secrets
+# in the Cloudflare dashboard (Settings -> Variables and Secrets) or via
+# `npx wrangler secret put NAME --config wrangler.orders.toml`:
+#   - STRIPE_SECRET_KEY      (order-status, order-summary, receipt-totals, subscriptions, billing-portal)
+#   - RESEND_API_KEY         (magic-link, 6-digit code, claims, change requests, gift-card resend)
+#   - MAGIC_LINK_SECRET      (HMAC signing for orders links, orders-session, gift receipts)
+#   - TURNSTILE_SECRET_KEY   (bot verification on request-link / request-code)
+
+name = "yallternative-orders"
+account_id = "82a609d5472582e7e8da06e7396002d0"
+main = "orders.js"
+compatibility_date = "2026-01-01"
+# Required so same-zone fetches to https://yallternativeliving.com/assets/data/*.json
+# go out through the public edge and hit `yallternative-site` instead of failing
+# with Cloudflare Error 1042.
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+
+# Explicit zone routes take precedence over `yallternativeliving.com/api/*` on
+# `yallternative-checkout`.
+routes = [
+  { pattern = "yallternativeliving.com/api/orders", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/orders/*", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/order-status", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/order-summary", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/gift-receipt", zone_name = "yallternativeliving.com" },
+  { pattern = "yallternativeliving.com/api/subscribe-checkout", zone_name = "yallternativeliving.com" }
+]
+
+# workers_dev: OFF in production so traffic arrives only via the zone routes above.
+workers_dev = false
+
+# preview_urls: OFF. Do not expose extra internet-facing copies with live secrets bound.
+preview_urls = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.2
+
+[vars]
+SITE_ORIGIN = "https://yallternativeliving.com"
+ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
+TURNSTILE_HOSTNAMES = "yallternativeliving.com,www.yallternativeliving.com"
+LOYALTY_REDEEM_THRESHOLD = "100"
+LOYALTY_REWARD_CENTS = "500"
+
+# Shared Durable Objects owned and exported by `yallternative-checkout`.
+# Deploy `yallternative-checkout` before `yallternative-orders`.
+[[durable_objects.bindings]]
+name = "GIFT_CARD_LEDGER"
+class_name = "GiftCardLedger"
+script_name = "yallternative-checkout"
+
+[[durable_objects.bindings]]
+name = "RATE_LIMIT_COUNTER"
+class_name = "RateLimitCounter"
+script_name = "yallternative-checkout"
+
+# Direct binding to the shared D1 state database.
+[[d1_databases]]
+binding = "STATE_DB"
+database_name = "yallternative-state"
+database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"
+
+# ===========================================================================
+# STAGING -- `npx wrangler deploy --config wrangler.orders.toml --env staging`
+# ===========================================================================
+[env.staging]
+name = "yallternative-orders-staging"
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+workers_dev = true
+preview_urls = false
+
+[env.staging.observability]
+enabled = true
+
+[env.staging.vars]
+SITE_ORIGIN = "https://yallternative-site-staging.y-allternative-living.workers.dev"
+ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
+TURNSTILE_HOSTNAMES = "yallternative-site-staging.y-allternative-living.workers.dev"
+LOYALTY_REDEEM_THRESHOLD = "100"
+LOYALTY_REWARD_CENTS = "500"
+
+[[env.staging.durable_objects.bindings]]
+name = "GIFT_CARD_LEDGER"
+class_name = "GiftCardLedger"
+script_name = "yallternative-checkout-staging"
+
+[[env.staging.durable_objects.bindings]]
+name = "RATE_LIMIT_COUNTER"
+class_name = "RateLimitCounter"
+script_name = "yallternative-checkout-staging"

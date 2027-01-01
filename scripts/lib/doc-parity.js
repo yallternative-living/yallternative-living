@@ -433,35 +433,59 @@ function extractYamlChildKeys(yaml, rootKey) {
 }
 
 /**
- * 1. Worker HTTP route parity: `workers/checkout.js` (`ROUTES` + `/checkout`) vs `workers/README.md`.
+ * 1. Worker HTTP route parity: `workers/checkout.js` + `workers/orders.js` (`ROUTES` + `/checkout`) vs `workers/README.md`.
  */
 function checkWorkerRouteParity(root, { ok, fail }) {
   const srcPath = "workers/checkout.js";
+  const ordersPath = "workers/orders.js";
   const docPath = "workers/README.md";
   const src = readRel(root, srcPath, { fail });
+  const ordersSrc = readRel(root, ordersPath, { fail });
   const doc = readRel(root, docPath, { fail });
-  if (src === null || doc === null) return;
+  if (src === null || ordersSrc === null || doc === null) return;
 
-  const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(src);
-  if (!routesMatch) {
-    fail("Worker route parity", `could not locate \`const ROUTES = { ... }\` in ${srcPath}`);
+  const extractRoutes = (code, label) => {
+    const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(code);
+    if (!routesMatch) {
+      fail("Worker route parity", `could not locate \`const ROUTES = { ... }\` in ${label}`);
+      return null;
+    }
+    const block = extractBalancedBlock(
+      code,
+      routesMatch.index + routesMatch[0].length - 1,
+      "{",
+      "}"
+    );
+    if (!block) {
+      fail("Worker route parity", `could not parse balanced ROUTES object in ${label}`);
+      return null;
+    }
+    const cleanBlock = stripJsComments(block);
+    const routes = new Set();
+    const keyRe = /["'](\/[^"']+)["']\s*:/g;
+    let m;
+    while ((m = keyRe.exec(cleanBlock)) !== null) {
+      routes.add(m[1]);
+    }
+    return routes;
+  };
+
+  const checkoutRoutes = extractRoutes(src, srcPath);
+  const ordersRoutes = extractRoutes(ordersSrc, ordersPath);
+  if (!checkoutRoutes || !ordersRoutes) return;
+
+  const overlap = [...ordersRoutes].filter((r) => checkoutRoutes.has(r)).sort();
+  if (overlap.length) {
+    fail(
+      `Worker route parity (${srcPath} + ${ordersPath})`,
+      `duplicate route(s) registered in both Workers: ${overlap.map((r) => "/api" + r).join(", ")}`
+    );
     return;
   }
-  const block = extractBalancedBlock(src, routesMatch.index + routesMatch[0].length - 1, "{", "}");
-  if (!block) {
-    fail("Worker route parity", `could not parse balanced ROUTES object in ${srcPath}`);
-    return;
-  }
 
-  const cleanBlock = stripJsComments(block);
-  const liveRoutes = new Set();
+  const liveRoutes = new Set([...checkoutRoutes, ...ordersRoutes]);
   if (/["']\/checkout["']/.test(src)) {
     liveRoutes.add("/checkout");
-  }
-  const keyRe = /["'](\/[^"']+)["']\s*:/g;
-  let m;
-  while ((m = keyRe.exec(cleanBlock)) !== null) {
-    liveRoutes.add(m[1]);
   }
 
   if (liveRoutes.size === 0) {
@@ -5776,23 +5800,39 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
 
   // --- Non-vacuous source extraction guards ---
 
-  // 1) Endpoint count & cron steps from workers/checkout.js
+  // 1) Endpoint count & cron steps from workers/checkout.js + workers/orders.js
+  const ordersWorkerPath = "workers/orders.js";
+  const ordersWorkerSrc = readRel(root, ordersWorkerPath, { fail });
+  if (ordersWorkerSrc === null) return;
   const routesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(checkoutSrc);
   const routesBlock = routesMatch
     ? extractBalancedBlock(checkoutSrc, routesMatch.index + routesMatch[0].length - 1, "{", "}")
     : null;
-  if (!routesBlock) {
+  const ordersRoutesMatch = /\bconst\s+ROUTES\s*=\s*\{/.exec(ordersWorkerSrc);
+  const ordersRoutesBlock = ordersRoutesMatch
+    ? extractBalancedBlock(
+        ordersWorkerSrc,
+        ordersRoutesMatch.index + ordersRoutesMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (!routesBlock || !ordersRoutesBlock) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
-      `could not extract ROUTES object from ${checkoutPath}`
+      `could not extract ROUTES object from ${!routesBlock ? checkoutPath : ordersWorkerPath}`
     );
     return;
   }
   const cleanRoutes = stripJsComments(routesBlock);
+  const cleanOrdersRoutes = stripJsComments(ordersRoutesBlock);
   const routeKeys = [];
   const routeKeyRe = /["'](\/[^"']+)["']\s*:/g;
   let m;
   while ((m = routeKeyRe.exec(cleanRoutes)) !== null) {
+    routeKeys.push(m[1]);
+  }
+  while ((m = routeKeyRe.exec(cleanOrdersRoutes)) !== null) {
     routeKeys.push(m[1]);
   }
   const hasCheckoutEndpoint = /["']\/checkout["']/.test(checkoutSrc);

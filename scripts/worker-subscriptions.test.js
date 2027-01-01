@@ -797,7 +797,7 @@ async function run() {
 
   await test("router dispatch via worker.fetch() covers OPTIONS, /api/* normalization, 405, 403, ClientError mapping, and happy paths", async () => {
     resetSchemaMemo();
-    const { default: worker } = await import("../workers/checkout.js");
+    const { default: worker } = await import("../workers/orders.js");
     const secret = "test-magic-link-secret-0123456789";
     const siteOrigin = "https://yallternativeliving.com";
     const evilOrigin = "https://evil.example";
@@ -1000,7 +1000,7 @@ async function run() {
 
   await test("skip and cadence routes enforce auth, ownership, status, Stripe payloads, D1 persistence, and Origin allowlist", async () => {
     resetSchemaMemo();
-    const { default: worker } = await import("../workers/checkout.js");
+    const { default: worker } = await import("../workers/orders.js");
     const { upsertSubscription } = await import("../workers/state/subscriptions.js");
     const secret = "test-magic-link-secret-0123456789";
     const siteOrigin = "https://yallternativeliving.com";

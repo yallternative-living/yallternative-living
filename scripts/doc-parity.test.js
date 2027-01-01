@@ -144,6 +144,7 @@ console.log("\n2. Negative drift detection across all 9 contracts");
 test("detects undocumented route added to ROUTES in workers/checkout.js", () => {
   withTempDir((dir) => {
     const checkoutPath = copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/orders.js");
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
@@ -3273,6 +3274,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
 test("Worker runtime contract parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
   const fixtureFiles = [
     "workers/checkout.js",
+    "workers/orders.js",
     "workers/routes/retention.js",
     "workers/routes/retention-emails.js",
     "workers/routes/orders.js",
@@ -6284,6 +6286,7 @@ test("checkWorkerRuntimeContractParity dynamically detects an 8th exported handl
   withTempDir((dir) => {
     [
       "workers/checkout.js",
+      "workers/orders.js",
       "workers/routes/http.js",
       "workers/routes/retention.js",
       "workers/routes/retention-emails.js",

@@ -192,7 +192,17 @@ function postChange(body, { token, ip, origin = SITE } = {}) {
 }
 
 async function run() {
-  const worker = (await import("../workers/checkout.js")).default;
+  const checkoutWorker = (await import("../workers/checkout.js")).default;
+  const ordersWorker = (await import("../workers/orders.js")).default;
+  const worker = {
+    fetch(request, env, ctx) {
+      const p = new URL(request.url).pathname;
+      if (/^\/(?:api\/)?orders(?:\/|$)/.test(p)) {
+        return ordersWorker.fetch(request, env, ctx);
+      }
+      return checkoutWorker.fetch(request, env, ctx);
+    }
+  };
   const noCtx = { waitUntil() {} };
 
   /* 1. Schema version & table presence */

@@ -27,6 +27,27 @@ const {
 
 const ROOT = path.join(__dirname, "..");
 
+async function loadSplitWorker() {
+  const checkoutWorker = (await import("../workers/checkout.js")).default;
+  const ordersWorker = (await import("../workers/orders.js")).default;
+  return {
+    fetch(request, env, ctx) {
+      const p = new URL(request.url).pathname;
+      if (
+        /^\/(?:api\/)?(?:orders(?:\/|$)|order-status(?:\/|$)|order-summary(?:\/|$)|gift-receipt(?:\/|$)|subscribe-checkout(?:\/|$))/.test(
+          p
+        )
+      ) {
+        return ordersWorker.fetch(request, env, ctx);
+      }
+      return checkoutWorker.fetch(request, env, ctx);
+    },
+    scheduled(event, env, ctx) {
+      return checkoutWorker.scheduled(event, env, ctx);
+    }
+  };
+}
+
 let passed = 0;
 let failed = 0;
 
@@ -559,7 +580,7 @@ async function testOrdersState() {
 
 async function testCheckoutAndWebhook() {
   console.log("\n3. Checkout metadata and webhook persistence");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const { listOrders } = await import("../workers/state/orders.js");
   const { hashEmail } = await import("../workers/state/retention.js");
   const env = await makeEnv();
@@ -846,7 +867,7 @@ async function testCheckoutAndWebhook() {
 
 async function testRequestLink() {
   console.log("\n4. POST /api/orders/request-link");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const routes = await import("../workers/routes/orders.js");
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { suppressEmail } = await import("../workers/state/retention.js");
@@ -1062,7 +1083,7 @@ async function testRequestLink() {
 
 async function testList() {
   console.log("\n5. GET /api/orders");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const routes = await import("../workers/routes/orders.js");
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
@@ -1575,7 +1596,7 @@ async function testOrderStatusClaimTokenAndEnrichment() {
   console.log(
     "\n5b. POST /api/order-status (claim token, D1 item enrichment, claims, changeRequests)"
   );
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { recordClaim } = await import("../workers/state/claims.js");
   const { hashEmail } = await import("../workers/state/retention.js");
@@ -2088,7 +2109,7 @@ async function testOrderStatusClaimTokenAndEnrichment() {
 
 async function testExpressPaymentIntentPostPurchase() {
   console.log("\n5c. Express Checkout pi_... order-status lookup & ship-notice");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const ship = await import("../workers/routes/ship-notice.js");
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { recordOrder } = await import("../workers/state/retention.js");
@@ -2506,7 +2527,7 @@ async function testRound3OrderAndHttpGuards() {
     fulfillDigitalOrderIfAllGiftCardsSent
   } = await import("../workers/state/gift-card-deliveries.js");
   const { hashEmail, unsubscribeToken } = await import("../workers/state/retention.js");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
 
   const env = await makeEnv();
   const db = env.STATE_DB;
@@ -2758,7 +2779,7 @@ async function testKitChoiceMetadataAndReorderability() {
   console.log(
     "\n5d. Kit choice metadata (yl_bundle_variants, yl_box_product_ids) & reorderability"
   );
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const { recordOrderRow, listOrders, normalizeLineItems } =
     await import("../workers/state/orders.js");
   const { hashEmail } = await import("../workers/state/retention.js");
@@ -2996,7 +3017,7 @@ async function testKitChoiceMetadataAndReorderability() {
 
 async function testInlineOrderCodeFlow() {
   console.log("\n3b. POST /api/orders/request-code and POST /api/orders/verify-code");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
   const routes = await import("../workers/routes/orders.js");
   const { verifyToken } = await import("../workers/state/magic-link.js");
   const { recordOrderRow } = await import("../workers/state/orders.js");
@@ -3475,7 +3496,7 @@ async function testOrdersEmailPreferences() {
   console.log(
     "\n5e. Orders portal email preferences (GET /api/orders & POST /api/orders/email-preferences)"
   );
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
   const { hashEmail, isSuppressed, recordOrder, suppressEmail, suppressionReason } =
     await import("../workers/state/retention.js");
@@ -3935,7 +3956,7 @@ async function testOrdersEmailPreferences() {
 
 async function testOrdersRestockWaitlists() {
   console.log("\n5f. Orders portal waitlists (D1 index, enrichment, scoped cancel, rate limits)");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   const { applyMigrations } = await import("../workers/migrations-runner.js");
   const {
@@ -4273,7 +4294,7 @@ async function testOrderReceiptTotals() {
   console.log(
     "\n5g. POST /api/orders/receipt-totals (auth, ownership, backfill, errors, rate limits)"
   );
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = await loadSplitWorker();
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   const { applyMigrations } = await import("../workers/migrations-runner.js");
   const { backfillOrderTotals, findOrderForEmailHash, recordOrderRow } =

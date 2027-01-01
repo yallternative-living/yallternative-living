@@ -592,6 +592,33 @@ console.log("\n2. Cloudflare Workers config invariants (wrangler.toml + workers/
     /pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(workerWrangler),
     "workers/wrangler.toml declares yallternativeliving.com/api/* route"
   );
+
+  const ordersWrangler = fs.readFileSync(path.join(ROOT, "workers/wrangler.orders.toml"), "utf8");
+  assert(
+    /compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"/.test(ordersWrangler),
+    'workers/wrangler.orders.toml enables compatibility_flags = ["global_fetch_strictly_public"]'
+  );
+  assert(
+    /^\s*workers_dev\s*=\s*false\b/m.test(ordersWrangler),
+    "workers/wrangler.orders.toml sets workers_dev = false"
+  );
+  assert(
+    /^\s*preview_urls\s*=\s*false\b/m.test(ordersWrangler),
+    "workers/wrangler.orders.toml sets preview_urls = false"
+  );
+  for (const pat of [
+    "yallternativeliving.com/api/orders",
+    "yallternativeliving.com/api/orders/*",
+    "yallternativeliving.com/api/order-status",
+    "yallternativeliving.com/api/order-summary",
+    "yallternativeliving.com/api/gift-receipt",
+    "yallternativeliving.com/api/subscribe-checkout"
+  ]) {
+    assert(
+      ordersWrangler.includes(`pattern = "${pat}"`),
+      `workers/wrangler.orders.toml declares ${pat} route`
+    );
+  }
 }
 
 /* ---------- 3) .github/ workflow & action hygiene ---------- */
@@ -1433,15 +1460,15 @@ function bumpPatchSemver(version) {
   // Negative unit test 2: drifting WRANGLER_VERSION (site #1: scripts/deploy-site.js) reports package.json + all 4 workflow steps
   const bumpedVersion = bumpPatchSemver(WRANGLER_VERSION);
   const bumpedRes = checkWranglerVersionParity(ROOT, bumpedVersion, {
-    minWorkflowSteps: 3,
+    minWorkflowSteps: 4,
     requiredWorkflows: EXPECTED_WRANGLER_WORKFLOWS
   });
   assert(
     !bumpedRes.ok &&
       bumpedRes.errors.some((e) => e.includes("package.json") && e.includes("preview:cf")) &&
       EXPECTED_WRANGLER_WORKFLOWS.every((f) => bumpedRes.errors.some((e) => e.includes(f))) &&
-      bumpedRes.errors.length === 4,
-    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 3 workflow steps",
+      bumpedRes.errors.length === 5,
+    "bumping WRANGLER_VERSION without updating downstream sites reports package.json and all 4 workflow steps",
     `got ${bumpedRes.errors.length} error(s): ${bumpedRes.errors.join("; ")}`
   );
 

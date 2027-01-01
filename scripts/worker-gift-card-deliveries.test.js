@@ -18,6 +18,27 @@ const {
   signStripeWebhook
 } = require("./lib/worker-test-env.js");
 
+async function loadSplitWorker() {
+  const checkoutWorker = (await import("../workers/checkout.js")).default;
+  const ordersWorker = (await import("../workers/orders.js")).default;
+  return {
+    fetch(request, env, ctx) {
+      const p = new URL(request.url).pathname;
+      if (
+        /^\/(?:api\/)?(?:orders(?:\/|$)|order-status(?:\/|$)|order-summary(?:\/|$)|gift-receipt(?:\/|$)|subscribe-checkout(?:\/|$))/.test(
+          p
+        )
+      ) {
+        return ordersWorker.fetch(request, env, ctx);
+      }
+      return checkoutWorker.fetch(request, env, ctx);
+    },
+    scheduled(event, env, ctx) {
+      return checkoutWorker.scheduled(event, env, ctx);
+    }
+  };
+}
+
 let passed = 0;
 let failed = 0;
 
@@ -214,7 +235,7 @@ async function testDateParsingAndValidation() {
 
 async function testCheckoutMetadata() {
   console.log("\n2. POST /api/checkout gift_card_N_deliver_on metadata");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
   const env = await makeEnv();
   const ctx = { waitUntil: (p) => Promise.resolve(p) };
   const targetDate = futureIsoDate(30);
@@ -308,7 +329,7 @@ async function testCheckoutMetadata() {
 
 async function testWebhookCronOrdersAndResend() {
   console.log("\n3. Webhook issuance, hourly cron, suppression bypass, GET /api/orders & Resend");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
   const { deriveGiftCardCode, parseGiftCardDeliverOn } =
     await import("../workers/routes/gift-cards.js");
   const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
@@ -734,7 +755,7 @@ async function testRedTeamRefundAndPiResend() {
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { hashEmail } = await import("../workers/state/retention.js");
   const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
 
   const env = await makeEnv();
   const ctx = { waitUntil: () => {} };
@@ -952,7 +973,7 @@ async function testEligibilityHelperAndConflictStates() {
   const { hashEmail } = await import("../workers/state/retention.js");
   const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
   const { ORDERS_TOKEN_PURPOSE } = await import("../workers/routes/orders.js");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
 
   // Direct unit checks of shared helper
   eq(
@@ -1192,7 +1213,7 @@ async function testEligibilityHelperAndConflictStates() {
 
 async function testSelfServeGiftCardUpdate() {
   console.log("\n7. Self-serve gift card recipient, schedule, and message editor");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
   const { deriveGiftCardCode, parseGiftCardDeliverOn } =
     await import("../workers/routes/gift-cards.js");
   const { ORDERS_TOKEN_PURPOSE } = await import("../workers/routes/orders.js");
@@ -1710,7 +1731,7 @@ async function testSelfServeGiftCardUpdate() {
 
 async function testSqlGuardsAndRouteLookupResponses() {
   console.log("\n8. SQL mutation guards (stale lock, lease, blocked orders) & 400/404/503 routes");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
   const {
     claimGiftCardDeliveryForSend,
     GIFT_CARD_SEND_LEASE_MS,
@@ -1972,7 +1993,7 @@ async function testSqlGuardsAndRouteLookupResponses() {
 
 async function testGiftCardThemesEndToEnd() {
   console.log("\n9. Occasion themes: checkout metadata, D1 persistence, cron & resend emails");
-  const { default: worker } = await import("../workers/checkout.js");
+  const worker = await loadSplitWorker();
   const { parseGiftCardDeliverOn } = await import("../workers/routes/gift-cards.js");
   const { runScheduledGiftCardDeliveries } =
     await import("../workers/routes/gift-card-deliveries.js");
