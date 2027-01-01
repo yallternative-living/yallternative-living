@@ -98,7 +98,11 @@ async function assertReal(page, label) {
 (async () => {
   console.log("Starting scroll-reveal regression gate...\n");
   const server = await startStaticServer({ root: ROOT, port: PORT });
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [/\/assets\/js\/main\.js(?:$|\?)/]
+    }
+  });
 
   try {
     /* ---- 1. The original bug: main.js never arrives at all ----

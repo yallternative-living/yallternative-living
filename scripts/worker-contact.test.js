@@ -857,6 +857,115 @@ async function run() {
           !resendCalls[0].body.html.includes("<script>"),
         "invalid orderRef is dropped silently without HTML injection"
       );
+
+      // 14. POST /api/contact order_ref forwarding, alias, escaping, length cap, and empty omission
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const orderRefRes = await worker.fetch(
+        makeFormRequest(
+          "/api/contact",
+          {
+            topic: "general",
+            name: "Devon",
+            _replyto: "devon@example.com",
+            order_ref: "YL-2026-889",
+            message: "Can I update my shipping address?"
+          },
+          { ip: "198.51.100.66" }
+        ),
+        baseEnv()
+      );
+      eq(orderRefRes.status, 200, "contact with order_ref returns 200");
+      eq(resendCalls.length, 2, "contact with order_ref sends notification + confirmation");
+      ok(
+        resendCalls[0].body.text.includes("Order Reference: YL-2026-889") &&
+          resendCalls[0].body.html.includes("Order Reference") &&
+          resendCalls[0].body.html.includes("YL-2026-889"),
+        "contact notification includes Order Reference row in text and HTML"
+      );
+      ok(
+        !resendCalls[1].body.text.includes("YL-2026-889") &&
+          !resendCalls[1].body.html.includes("YL-2026-889"),
+        "customer confirmation never echoes order_ref"
+      );
+
+      // 14b. Alias field name `order` is also accepted
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const orderAliasRes = await worker.fetch(
+        makeFormRequest(
+          "/api/contact",
+          {
+            name: "Sloane",
+            _replyto: "sloane@example.com",
+            order: "YL-ALIAS-42",
+            message: "Checking tracking status."
+          },
+          { ip: "198.51.100.67" }
+        ),
+        baseEnv()
+      );
+      eq(orderAliasRes.status, 200, "contact with order alias returns 200");
+      ok(
+        resendCalls[0].body.text.includes("Order Reference: YL-ALIAS-42") &&
+          resendCalls[0].body.html.includes("YL-ALIAS-42"),
+        "contact notification accepts `order` alias for Order Reference"
+      );
+
+      // 14c. Hostile order_ref is HTML-escaped, single-lined, and bounded in length
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const hostileRef = `<img src=x onerror=alert(1)>\r\n${"X".repeat(100)}`;
+      const escapedRes = await worker.fetch(
+        makeFormRequest(
+          "/api/contact",
+          {
+            name: "Quinn",
+            _replyto: "quinn@example.com",
+            order_ref: hostileRef,
+            message: "Testing order ref escaping."
+          },
+          { ip: "198.51.100.68" }
+        ),
+        baseEnv()
+      );
+      eq(escapedRes.status, 200, "contact with hostile order_ref still succeeds safely");
+      ok(
+        resendCalls[0].body.html.includes("&lt;img src=x onerror=alert(1)&gt;") &&
+          !resendCalls[0].body.html.includes("<img src=x"),
+        "hostile order_ref is HTML-escaped in notification email"
+      );
+      const orderRefLine = resendCalls[0].body.text
+        .split("\n")
+        .find((line) => line.startsWith("Order Reference: "));
+      ok(
+        Boolean(orderRefLine) && orderRefLine.slice("Order Reference: ".length).length <= 64,
+        "order_ref is collapsed to one line and bounded to MAX_ORDER_REF (64 chars)"
+      );
+      ok(
+        !resendCalls[1].body.html.includes("onerror") &&
+          !resendCalls[1].body.text.includes("onerror"),
+        "hostile order_ref is never echoed in customer confirmation"
+      );
+
+      // 14d. Blank / whitespace-only order_ref omits the Order Reference row
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const blankRefRes = await worker.fetch(
+        makeFormRequest(
+          "/api/contact",
+          {
+            name: "Avery",
+            _replyto: "avery@example.com",
+            order_ref: "   ",
+            message: "Just saying hello!"
+          },
+          { ip: "198.51.100.69" }
+        ),
+        baseEnv()
+      );
+      eq(blankRefRes.status, 200, "contact with blank order_ref returns 200");
+      ok(
+        !resendCalls[0].body.text.includes("Order Reference") &&
+          !resendCalls[0].body.html.includes("Order Reference"),
+        "blank order_ref omits Order Reference row from notification text and HTML"
+      );
     }
   } finally {
     global.fetch = originalFetch;

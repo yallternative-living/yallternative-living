@@ -166,7 +166,12 @@ async function runServiceWorkerOfflineTests() {
   const screenshotDir = process.env.SW_OFFLINE_SCREENSHOT_DIR || "";
   console.log(`Local loopback static server active at ${baseUrl}\n`);
 
-  const browser = await launchBrowser();
+  let offlineMode = false;
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: () => offlineMode
+    }
+  });
   const pageErrors = [];
   let passCount = 0;
 
@@ -303,6 +308,7 @@ async function runServiceWorkerOfflineTests() {
     );
 
     // 3. Enable CDP offline mode AND destroy the origin server so only Cache Storage can respond.
+    offlineMode = true;
     await page.setOfflineMode(true);
     await server.kill();
 

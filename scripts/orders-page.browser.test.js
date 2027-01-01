@@ -402,6 +402,15 @@ async function pageWith(browser, base, scenario) {
         .respond({ status: 200, contentType: "text/javascript; charset=utf-8", body: patched })
         .catch(() => {});
     }
+    if (pathname === "/assets/js/events-data.js" && scenario.events) {
+      return req
+        .respond({
+          status: 200,
+          contentType: "text/javascript; charset=utf-8",
+          body: `window.YL_EVENTS = ${JSON.stringify(scenario.events)};`
+        })
+        .catch(() => {});
+    }
     const local = pathname !== null || url.startsWith("data:");
     (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
@@ -447,7 +456,14 @@ async function main() {
   const base = `http://127.0.0.1:${server.address().port}`;
   console.log(`\n=== orders.html (${base}) ===\n`);
 
-  const browser = await launchBrowser();
+  const browser = await launchBrowser({
+    errorGuard: {
+      ignoreFailedRequests: [
+        /\/assets\/js\/orders-claim-drawer\.js(?:$|\?)/,
+        /\/assets\/js\/orders-gift-receipt\.js(?:$|\?)/
+      ]
+    }
+  });
 
   try {
     /* ------------------------------------------------------------ 1 + 2 */
@@ -4314,7 +4330,7 @@ async function main() {
               orderNumber: "GIFT7741",
               placedAt: 1757400000,
               status: "delivered",
-              trackingUrl: "",
+              trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
               isGiftOrder: true,
               hidePrices: true,
               items: [
@@ -4379,6 +4395,58 @@ async function main() {
         giftLazyErrors.length === 0,
       JSON.stringify({ giftPhotoErr, giftLazyErrors })
     );
+
+    await giftLazyPage.setViewport({
+      width: 1280,
+      height: 800,
+      isMobile: false,
+      hasTouch: false
+    });
+    const giftTrackDesktop = await giftLazyPage.evaluate(() => {
+      const a = document.querySelector(".gift-receipt-track-strip a");
+      const r = a ? a.getBoundingClientRect() : null;
+      return {
+        height: r ? Math.round(r.height * 10) / 10 : 0,
+        width: r ? Math.round(r.width * 10) / 10 : 0,
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    check(
+      "gift receipt tracking link retains compact desktop height at 1280x800",
+      giftTrackDesktop.height > 0 && giftTrackDesktop.height < 44 && giftTrackDesktop.overflow <= 0,
+      JSON.stringify(giftTrackDesktop)
+    );
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 }
+    ]) {
+      await giftLazyPage.setViewport({
+        width: vp.width,
+        height: vp.height,
+        isMobile: true,
+        hasTouch: true
+      });
+      await waitFor(giftLazyPage, () => {
+        const a = document.querySelector(".gift-receipt-track-strip a");
+        return a && a.getBoundingClientRect().height > 0;
+      });
+      const giftTrackMobile = await giftLazyPage.evaluate(() => {
+        const a = document.querySelector(".gift-receipt-track-strip a");
+        const r = a ? a.getBoundingClientRect() : null;
+        return {
+          height: r ? Math.round(r.height * 10) / 10 : 0,
+          width: r ? Math.round(r.width * 10) / 10 : 0,
+          overflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      check(
+        `gift receipt tracking link meets >= 44x44px touch target with 0px overflow at ${vp.width}x${vp.height}`,
+        giftTrackMobile.height >= 44 &&
+          giftTrackMobile.width >= 44 &&
+          giftTrackMobile.overflow <= 0,
+        JSON.stringify({ vp, giftTrackMobile })
+      );
+    }
     await giftLazyContext.close();
 
     /* ------------------------------------------------------------ 14 */
@@ -4392,6 +4460,7 @@ async function main() {
           currency: "usd",
           status: "processing",
           delivery: "workshop",
+          workshopIds: ["workshop-salve"],
           allowedChangeActions: ["transfer_seat", "cancel_order"],
           trackingUrl: "",
           items: [
@@ -4417,6 +4486,22 @@ async function main() {
 
     const mobileWorkshop = await pageWith(browser, base, {
       list: { status: 200, body: WORKSHOP_TRANSFER_ORDERS },
+      events: {
+        workshops: [
+          {
+            id: "workshop-salve",
+            kind: "workshop",
+            name: "Herbal Salve Workshop",
+            dateLabel: "Oct 18 · 2:00 PM",
+            venue: "Old Mill Studio",
+            address: "114 W Main St",
+            location: "San Marcos, TX",
+            zip: "78666"
+          }
+        ],
+        upcoming: [],
+        past: []
+      },
       changeRequest: ({ body }) => {
         const parsedBody = JSON.parse(body || "{}");
         return {
@@ -4613,7 +4698,103 @@ async function main() {
       mobileWorkshop.pageErrors.length === 0,
       mobileWorkshop.pageErrors.join(" | ")
     );
+
+    for (const vp of [
+      { width: 390, height: 844 },
+      { width: 320, height: 568 }
+    ]) {
+      await mobileWorkshop.page.setViewport({
+        width: vp.width,
+        height: vp.height,
+        isMobile: true,
+        hasTouch: true
+      });
+      const workshopLinksMobile = await mobileWorkshop.page.evaluate(() => {
+        const links = Array.from(document.querySelectorAll(".yl-workshop-links a"));
+        const rects = links.map((a) => {
+          const r = a.getBoundingClientRect();
+          return {
+            text: a.textContent.trim(),
+            left: Math.round(r.left * 10) / 10,
+            right: Math.round(r.right * 10) / 10,
+            top: Math.round(r.top * 10) / 10,
+            width: Math.round(r.width * 10) / 10,
+            height: Math.round(r.height * 10) / 10
+          };
+        });
+        const gap = rects.length >= 2 ? Math.round((rects[1].left - rects[0].right) * 10) / 10 : -1;
+        return {
+          rects,
+          gap,
+          overflow: document.documentElement.scrollWidth - window.innerWidth
+        };
+      });
+      check(
+        `workshop direction links meet >= 44x44px touch targets with >= 8px gap and 0px overflow at ${vp.width}x${vp.height}`,
+        workshopLinksMobile.rects.length === 2 &&
+          workshopLinksMobile.rects.every((r) => r.height >= 44 && r.width >= 44) &&
+          workshopLinksMobile.gap >= 8 &&
+          workshopLinksMobile.overflow <= 0,
+        JSON.stringify({ vp, workshopLinksMobile })
+      );
+    }
+
     await mobileWorkshop.context.close();
+
+    const desktopWorkshop = await pageWith(browser, base, {
+      list: { status: 200, body: WORKSHOP_TRANSFER_ORDERS },
+      events: {
+        workshops: [
+          {
+            id: "workshop-salve",
+            kind: "workshop",
+            name: "Herbal Salve Workshop",
+            dateLabel: "Oct 18 · 2:00 PM",
+            venue: "Old Mill Studio",
+            address: "114 W Main St",
+            location: "San Marcos, TX",
+            zip: "78666"
+          }
+        ],
+        upcoming: [],
+        past: []
+      }
+    });
+    await desktopWorkshop.page.setViewport({
+      width: 1280,
+      height: 800,
+      isMobile: false,
+      hasTouch: false
+    });
+    await desktopWorkshop.page.goto(`${base}/orders.html?token=v1.workshop-desktop.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(
+      desktopWorkshop.page,
+      () => document.querySelectorAll(".yl-workshop-links a").length === 2
+    );
+    const workshopLinksDesktop = await desktopWorkshop.page.evaluate(() => {
+      const links = Array.from(document.querySelectorAll(".yl-workshop-links a"));
+      return {
+        rects: links.map((a) => {
+          const r = a.getBoundingClientRect();
+          return {
+            text: a.textContent.trim(),
+            width: Math.round(r.width * 10) / 10,
+            height: Math.round(r.height * 10) / 10
+          };
+        }),
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    check(
+      "workshop direction links retain compact desktop height at 1280x800",
+      workshopLinksDesktop.rects.length === 2 &&
+        workshopLinksDesktop.rects.every((r) => r.height > 0 && r.height < 44) &&
+        workshopLinksDesktop.overflow <= 0,
+      JSON.stringify(workshopLinksDesktop)
+    );
+    await desktopWorkshop.context.close();
 
     /* ------------------------------------------------------------ Tracking copy button touch target */
     console.log(
@@ -5700,6 +5881,377 @@ async function main() {
       lazyCssScenario.pageErrors.join(" | ")
     );
     await lazyCssScenario.context.close();
+
+    /* ------------------------------------------------------------ 25 */
+    console.log(
+      "\nScenario 25: per-item Buy again, product links, Sold out + Notify me & skipped-items summary"
+    );
+    const soldOutProduct = catalog.products.find(
+      (p) => p.inStock === false && p.id !== "gift-card"
+    );
+    const testBundle =
+      (catalog.bundles || []).find(
+        (b) =>
+          Array.isArray(b.productIds) &&
+          b.productIds.some((pid) => {
+            const mp = catalog.products.find((p) => p.id === pid);
+            return (
+              mp && mp.variants && Array.isArray(mp.variants.options) && mp.variants.options.length
+            );
+          })
+      ) || null;
+    const bundleFirstMember =
+      testBundle &&
+      testBundle.productIds
+        .map((pid) => catalog.products.find((p) => p.id === pid))
+        .find(
+          (mp) =>
+            mp && mp.variants && Array.isArray(mp.variants.options) && mp.variants.options.length
+        );
+    const soldOutVariantLabel = "Nonexistent Sold Out Variant";
+    const buyAgainOrder = {
+      sessionId: "cs_test_buy_again_24",
+      placedAt: 1760600000,
+      amountTotalCents: 11200,
+      currency: "usd",
+      status: "delivered",
+      items: [
+        {
+          name: `${variantProduct.name} (${liveOption.label})`,
+          quantity: 1,
+          unitCents: Math.round(variantProduct.price * 100),
+          productId: variantProduct.id,
+          variant: liveOption.label,
+          kind: "product",
+          reorderable: true
+        },
+        {
+          name: plainProduct.name,
+          quantity: 2,
+          unitCents: Math.round(plainProduct.price * 100),
+          productId: plainProduct.id,
+          variant: "",
+          kind: "product",
+          reorderable: true
+        },
+        {
+          name: `${variantProduct.name} (${soldOutVariantLabel})`,
+          quantity: 1,
+          unitCents: Math.round(variantProduct.price * 100),
+          productId: variantProduct.id,
+          variant: soldOutVariantLabel,
+          kind: "product",
+          reorderable: true
+        },
+        ...(soldOutProduct
+          ? [
+              {
+                name: soldOutProduct.name,
+                quantity: 1,
+                unitCents: Math.round(soldOutProduct.price * 100),
+                productId: soldOutProduct.id,
+                variant: "",
+                kind: "product",
+                reorderable: true
+              }
+            ]
+          : []),
+        ...(testBundle && bundleFirstMember
+          ? [
+              {
+                name: testBundle.name,
+                quantity: 1,
+                unitCents: Math.round(testBundle.price * 100),
+                productId: testBundle.id,
+                variant: "",
+                kind: "bundle",
+                reorderable: true,
+                bundleVariants: { [bundleFirstMember.id]: "Unavailable Bundle Option" }
+              }
+            ]
+          : []),
+        {
+          name: "Digital Gift Card ($25.00)",
+          quantity: 1,
+          unitCents: 2500,
+          productId: "gift-card",
+          variant: "Preset $25",
+          kind: "gift-card",
+          reorderable: false
+        }
+      ]
+    };
+
+    const buyAgainScenario = await pageWith(browser, base, {
+      list: { status: 200, body: { orders: [buyAgainOrder] } }
+    });
+    const restockAssetRequests = [];
+    buyAgainScenario.page.on("response", (res) => {
+      const url = res.url();
+      if (url.includes("restock-modal")) {
+        restockAssetRequests.push({ url, status: res.status() });
+      }
+    });
+
+    await buyAgainScenario.page.goto(`${base}/orders.html?token=valid-buy-again-token`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(buyAgainScenario.page, () =>
+      Boolean(document.querySelector(".orders-buy-again-btn"))
+    );
+
+    // 24.1 Product links, Buy again buttons, and Sold out + Notify me rows
+    const rowInspection = await buyAgainScenario.page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll(".orders-item"));
+      return {
+        restockLoadedBeforeClick: performance
+          .getEntriesByType("resource")
+          .some((e) => e.name.includes("restock-modal")),
+        rows: rows.map((row) => {
+          const link = row.querySelector("a.orders-item-link");
+          const buyBtn = row.querySelector(".orders-buy-again-btn");
+          const soldBadge = row.querySelector(".orders-item-stock-badge");
+          const notifyBtn = row.querySelector(".orders-notify-btn.yl-notify-toggle");
+          return {
+            text: row.textContent.trim(),
+            linkHref: link ? link.getAttribute("href") : null,
+            linkText: link ? link.textContent.trim() : null,
+            hasBuyAgain: Boolean(buyBtn),
+            buyAgainText: buyBtn ? buyBtn.textContent.trim() : null,
+            soldBadgeText: soldBadge ? soldBadge.textContent.trim() : null,
+            hasNotifyBtn: Boolean(notifyBtn),
+            notifyProductId: notifyBtn ? notifyBtn.getAttribute("data-notify-for") : null,
+            notifyVariant: notifyBtn ? notifyBtn.getAttribute("data-notify-variant") : null
+          };
+        })
+      };
+    });
+
+    check(
+      "restock-modal assets are not eagerly downloaded on orders.html before Notify me click",
+      !rowInspection.restockLoadedBeforeClick && restockAssetRequests.length === 0,
+      JSON.stringify({ rowInspection, restockAssetRequests })
+    );
+    check(
+      "reorderable catalog lines render /products/<id>.html links while non-reorderable gift card stays plain text",
+      rowInspection.rows[0].linkHref === `/products/${variantProduct.id}.html` &&
+        rowInspection.rows[1].linkHref === `/products/${plainProduct.id}.html` &&
+        rowInspection.rows[rowInspection.rows.length - 1].linkHref === null,
+      JSON.stringify(rowInspection.rows)
+    );
+    check(
+      "in-stock reorderable rows show Buy again while unavailable variant row shows Sold out + Notify me",
+      rowInspection.rows[0].hasBuyAgain &&
+        rowInspection.rows[1].hasBuyAgain &&
+        !rowInspection.rows[2].hasBuyAgain &&
+        rowInspection.rows[2].soldBadgeText === "Sold out" &&
+        rowInspection.rows[2].hasNotifyBtn &&
+        rowInspection.rows[2].notifyProductId === variantProduct.id &&
+        rowInspection.rows[2].notifyVariant === soldOutVariantLabel,
+      JSON.stringify(rowInspection.rows.slice(0, 3))
+    );
+
+    // 24.2 Clicking per-item Buy again adds only that item with live catalog pricing and opens cart drawer
+    await buyAgainScenario.page.click(".orders-item:first-child .orders-buy-again-btn");
+    const singleBuyState = await waitFor(buyAgainScenario.page, () => {
+      const items = window.YLCart ? window.YLCart.items() : [];
+      const drawer = document.getElementById("yl-cart-drawer");
+      const open = Boolean(
+        drawer &&
+        (drawer.matches(":popover-open") ||
+          drawer.getAttribute("data-open") === "true" ||
+          drawer.classList.contains("open"))
+      );
+      if (items.length !== 1 || !open) return null;
+      return {
+        items,
+        drawerOpen: open
+      };
+    });
+    const expectedLivePrice =
+      variantProduct.price +
+      (typeof liveOption.priceDelta === "number" ? liveOption.priceDelta : 0);
+    check(
+      "clicking per-item Buy again adds only that line with live price & variant and opens cart drawer",
+      Boolean(
+        singleBuyState &&
+        singleBuyState.items.length === 1 &&
+        singleBuyState.items[0].id === variantProduct.id &&
+        singleBuyState.items[0].variantLabel === liveOption.label &&
+        Math.abs(singleBuyState.items[0].price - expectedLivePrice) < 0.001 &&
+        singleBuyState.drawerOpen
+      ),
+      JSON.stringify({ singleBuyState, expectedLivePrice })
+    );
+
+    // Close cart drawer & clear cart before testing Notify me modal
+    await buyAgainScenario.page.evaluate(() => {
+      if (window.YLCart) {
+        if (typeof window.YLCart.close === "function") window.YLCart.close();
+        window.YLCart.clear();
+      }
+    });
+
+    // 24.3 Clicking row Notify me lazy-loads restock-modal and opens dialog prefilled with product + variant
+    await buyAgainScenario.page.click(".orders-item .orders-notify-btn.yl-notify-toggle");
+    const modalPrefill = await waitFor(buyAgainScenario.page, () => {
+      const dlg = document.getElementById("restock-alert-modal");
+      if (!dlg || !dlg.open) return null;
+      const pid = document.getElementById("restockProductId");
+      const pname = document.getElementById("restockProductNameInput");
+      const pvar = document.getElementById("restockVariantInput");
+      const heading = document.getElementById("restockProductName");
+      return {
+        open: dlg.open,
+        productId: pid ? pid.value : null,
+        productNameInput: pname ? pname.value : null,
+        variantInput: pvar ? pvar.value : null,
+        headingText: heading ? heading.textContent.trim() : null,
+        restockScriptLoaded: performance
+          .getEntriesByType("resource")
+          .some((e) => e.name.includes("restock-modal.js"))
+      };
+    });
+    check(
+      "clicking row Notify me lazy-loads restock-modal and prefills product ID, name, and variant",
+      Boolean(
+        modalPrefill &&
+        modalPrefill.open &&
+        modalPrefill.productId === variantProduct.id &&
+        modalPrefill.variantInput === soldOutVariantLabel &&
+        modalPrefill.restockScriptLoaded
+      ),
+      JSON.stringify({ modalPrefill, restockAssetRequests })
+    );
+    await buyAgainScenario.page.evaluate(() => {
+      const dlg = document.getElementById("restock-alert-modal");
+      if (dlg && dlg.open) dlg.close();
+    });
+
+    // 24.4 Whole-order Reorder renders named skipped-items summary banner
+    await buyAgainScenario.page.click(
+      '.orders-reorder-btn[data-session-id="cs_test_buy_again_24"]'
+    );
+    const bannerState = await waitFor(buyAgainScenario.page, () => {
+      const note = document.querySelector(".orders-reorder-note.is-partial");
+      if (!note) return null;
+      const summary = note.querySelector(".orders-reorder-summary");
+      const items = Array.from(note.querySelectorAll(".orders-skipped-item")).map((li) => {
+        const link = li.querySelector("a");
+        const notify = li.querySelector(".yl-notify-toggle");
+        return {
+          text: li.textContent.trim(),
+          linkHref: link ? link.getAttribute("href") : null,
+          isRebuildLink: Boolean(link && link.classList.contains("orders-rebuild-link")),
+          hasNotify: Boolean(notify),
+          notifyProductId: notify ? notify.getAttribute("data-notify-for") : null,
+          notifyVariant: notify ? notify.getAttribute("data-notify-variant") : null
+        };
+      });
+      return {
+        summaryText: summary ? summary.textContent.trim() : "",
+        items,
+        cartIds: window.YLCart ? window.YLCart.items().map((i) => i.id) : []
+      };
+    });
+    check(
+      "whole-order Reorder adds in-stock items and renders named skipped-items summary banner",
+      Boolean(
+        bannerState &&
+        bannerState.cartIds.includes(variantProduct.id) &&
+        bannerState.cartIds.includes(plainProduct.id) &&
+        /added to your cart\./i.test(bannerState.summaryText) &&
+        bannerState.items.some(
+          (it) =>
+            it.text.includes(variantProduct.name) &&
+            it.linkHref === `/products/${variantProduct.id}.html` &&
+            it.hasNotify &&
+            it.notifyVariant === soldOutVariantLabel
+        ) &&
+        (!testBundle ||
+          !bundleFirstMember ||
+          bannerState.items.some(
+            (it) =>
+              it.text.includes(testBundle.name) &&
+              it.text.includes(bundleFirstMember.name) &&
+              it.linkHref === "shop.html" &&
+              it.isRebuildLink
+          ))
+      ),
+      JSON.stringify(bannerState)
+    );
+
+    // 24.5 Print media hides per-item Buy again, Notify me, Sold out badge, and skipped-items banner
+    await buyAgainScenario.page.emulateMediaType("print");
+    const printHideState = await buyAgainScenario.page.evaluate(() => {
+      const disp = (sel) => {
+        const el = document.querySelector(sel);
+        return el ? window.getComputedStyle(el).display : null;
+      };
+      return {
+        buyAgain: disp(".orders-buy-again-btn"),
+        notify: disp(".orders-notify-btn"),
+        soldBadge: disp(".orders-item-stock-badge"),
+        reorderNote: disp(".orders-reorder-note")
+      };
+    });
+    await buyAgainScenario.page.emulateMediaType("screen");
+    check(
+      "print media hides Buy again, Notify me, Sold out badge, and skipped-items summary banner",
+      printHideState.buyAgain === "none" &&
+        printHideState.notify === "none" &&
+        printHideState.soldBadge === "none" &&
+        printHideState.reorderNote === "none",
+      JSON.stringify(printHideState)
+    );
+    check(
+      "no uncaught page errors during desktop Buy again & skipped-items summary scenario",
+      buyAgainScenario.pageErrors.length === 0,
+      buyAgainScenario.pageErrors.join(" | ")
+    );
+    await buyAgainScenario.context.close();
+
+    // 24.6 Mobile 390x844 touch targets (>= 44px) and zero horizontal overflow
+    const mobileBuyAgain = await pageWith(browser, base, {
+      mobile: "iphone",
+      list: { status: 200, body: { orders: [buyAgainOrder] } }
+    });
+    await mobileBuyAgain.page.goto(`${base}/orders.html?token=valid-mobile-buy-again-token`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(mobileBuyAgain.page, () =>
+      Boolean(document.querySelector(".orders-buy-again-btn"))
+    );
+    await mobileBuyAgain.page.click('.orders-reorder-btn[data-session-id="cs_test_buy_again_24"]');
+    await waitFor(mobileBuyAgain.page, () =>
+      Boolean(document.querySelector(".orders-reorder-note.is-partial"))
+    );
+    await mobileBuyAgain.page.evaluate(() => {
+      if (window.YLCart && typeof window.YLCart.close === "function") {
+        window.YLCart.close();
+      }
+    });
+    const mobileBuyOverflow = await measureHorizontalOverflow(mobileBuyAgain.page);
+    const mobileBuyTouch = await inspectTouchControls(
+      mobileBuyAgain.page,
+      [
+        ".orders-buy-again-btn",
+        ".orders-notify-btn",
+        ".orders-item-link",
+        ".orders-skipped-item .orders-notify-btn"
+      ],
+      { minHeight: 44, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] Buy again, Notify me, product links, and skipped banner fit with zero overflow and >= 44px touch targets",
+      !mobileBuyOverflow.hasOverflow && mobileBuyTouch.ok && mobileBuyAgain.pageErrors.length === 0,
+      JSON.stringify({
+        mobileBuyOverflow,
+        mobileBuyTouch: mobileBuyTouch.results,
+        pageErrors: mobileBuyAgain.pageErrors
+      })
+    );
+    await mobileBuyAgain.context.close();
 
     // -----------------------------------------------------------------------
     // Scenario 24: Per-item review links + server search, status filters, &

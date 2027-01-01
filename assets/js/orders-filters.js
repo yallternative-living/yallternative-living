@@ -129,20 +129,70 @@
         tr("orders.noLines", "The line items for this order are on its status page.")
       );
     }
+    var rowStates = [];
+    if (isFn(helpers.cartLinesFor)) helpers.cartLinesFor(order, rowStates);
     var list = el("ul", "orders-items");
     var seenR = typeof Set === "function" ? new Set() : null;
     for (var i = 0; i < items.length; i++) {
       var line = items[i] || {};
+      var itemName = String(line.name == null ? "Item" : line.name);
       var qty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
+      var res = rowStates[i] || {};
       var li = el("li", "orders-item");
-      li.appendChild(
-        el("span", "orders-item-name", String(line.name == null ? "Item" : line.name))
-      );
+      var main = el("div", "orders-item-main");
+      var titleRow = el("div", "orders-item-title-row");
+      var prodHref =
+        line.reorderable && res.entry && isFn(helpers.safeProductHref)
+          ? helpers.safeProductHref(res.entry.id)
+          : "";
+      if (prodHref) {
+        var nameLink = el("a", "orders-item-name orders-item-link", itemName);
+        nameLink.setAttribute("href", prodHref);
+        titleRow.appendChild(nameLink);
+      } else {
+        titleRow.appendChild(el("span", "orders-item-name", itemName));
+      }
+      if (!res.ok && res.detail && res.detail.canNotify) {
+        titleRow.appendChild(
+          el(
+            "span",
+            "orders-item-stock-badge",
+            res.detail.reason === "coming_soon"
+              ? tr("orders.comingSoon", "Coming soon")
+              : tr("orders.soldOut", "Sold out")
+          )
+        );
+      }
+      main.appendChild(titleRow);
       var unit = money(line.unitCents, order.currency);
       var qtySpan = el("span", "orders-item-qty");
       qtySpan.appendChild(el("span", "orders-item-qty-count", "× " + qty));
       if (unit) qtySpan.appendChild(el("span", "orders-item-unit-price", " · " + unit + " each"));
-      li.appendChild(qtySpan);
+      main.appendChild(qtySpan);
+      li.appendChild(main);
+      if (res.ok && res.cartLine && isFn(helpers.mkBtn)) {
+        var buyBtn = helpers.mkBtn(
+          "btn btn-outline btn-sm orders-buy-again-btn",
+          tr("orders.buyAgain", "Buy again"),
+          ((cl) => () => {
+            if (root.YLCart && isFn(root.YLCart.addItem)) root.YLCart.addItem(cl);
+          })(res.cartLine)
+        );
+        if (isFn(helpers.label)) {
+          helpers.label(
+            buyBtn,
+            tr("orders.buyAgainAria", { item: itemName }, "Buy again: " + itemName)
+          );
+        }
+        li.appendChild(buyBtn);
+      } else if (
+        res.detail &&
+        res.detail.canNotify &&
+        res.detail.productId &&
+        isFn(helpers.makeNotifyBtn)
+      ) {
+        li.appendChild(helpers.makeNotifyBtn(res.detail, itemName));
+      }
       appendItemReviewLinks(li, order, line, seenR, helpers);
       list.appendChild(li);
     }

@@ -149,12 +149,10 @@
 }
 .preset-grid {
   display: grid;
-  /* minmax(0, 1fr): a bare `1fr` track keeps an implicit min-content floor,
-     so the one unbreakable word in "Personnalisé" / "カスタム" forced that
-     column wider and squeezed "$25" down to 42.8px in es/fr/ja at <=768px
-     (audit M4). minmax(0, 1fr) removes the floor so all five columns stay
-     equal and the long label wraps or shrinks instead. */
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  /* Give the fifth track ("Custom" / "Personalizado") enough room to stay on
+     one 44px line at desktop widths while keeping the four numeric buttons
+     well above the 44px touch-target floor; <=768px drops to 3 equal tracks. */
+  grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.35fr);
   gap: 8px;
 }
 .preset-btn {
@@ -162,13 +160,6 @@
   border: 1px solid var(--control-border);
   color: var(--paper);
   border-radius: var(--radius);
-  /* 4px horizontal was tight enough that "Custom" (54.8px unwrapped) missed
-     its 54px content box (64px column - padding - the 1px border each
-     side) by 0.8px and broke mid-word into "Custo"/"m" the moment M4's
-     minmax(0, 1fr) let the column shrink to match its siblings, instead of
-     the old auto-widened floor. 2px gives EN "Custom" room to stay on one
-     line while still letting a longer translation (es "Personalizado", fr
-     "Personnalisé", ja "カスタム") wrap without clipping. */
   padding: 10px 2px;
   font-weight: 600;
   font-size: 0.92rem;
@@ -176,7 +167,7 @@
   transition: all 0.15s ease;
   min-width: 0;
   min-height: var(--touch-target-min, 44px);
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
   text-align: center;
 }
 .preset-btn:hover {
@@ -349,6 +340,9 @@
   }
   .preset-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .preset-btn {
+    overflow-wrap: anywhere;
   }
   .gift-fields-grid {
     grid-template-columns: 1fr;

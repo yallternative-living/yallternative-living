@@ -12,14 +12,22 @@
   width: 100%;
   text-align: center;
 }
-.event-directions-links .event-map-link {
+.event-directions-links .event-map-link,
+.thank-you-loyalty-link,
+.thank-you-pickup-fallback a,
+.thank-you-support-callout a {
   color: var(--whiskey);
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.event-directions-links .event-map-link {
   transition: color 0.15s ease;
 }
 .event-directions-links .event-map-link:hover,
-.event-directions-links .event-map-link:focus-visible {
+.event-directions-links .event-map-link:focus-visible,
+.thank-you-loyalty-link:hover,
+.thank-you-loyalty-link:focus-visible,
+.thank-you-support-callout a:hover {
   color: var(--paper);
 }
 @media (pointer: coarse) {
@@ -82,12 +90,15 @@
   text-align: left;
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
 }
-.thank-you-card-header {
+.thank-you-card-header,
+.thank-you-amount-row,
+.thank-you-session-row,
+.thank-you-loyalty-row,
+.thank-you-referral-meta-row,
+.thank-you-timeline {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--hide);
 }
 .receipt-status-badge {
   display: inline-flex;
@@ -120,9 +131,11 @@
   font-weight: 500;
 }
 
+.thank-you-card-header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hide);
+}
 .thank-you-amount-row {
-  display: flex;
-  justify-content: space-between;
   align-items: flex-end;
   flex-wrap: wrap;
   gap: 12px 16px;
@@ -179,15 +192,13 @@
 .thank-you-loyalty-row,
 .thank-you-pickup,
 .thank-you-workshop,
+.thank-you-referral-input,
 .thank-you-cross-sell article {
   background: var(--ink-1);
   border: 1px solid var(--hide);
   border-radius: 8px;
 }
 .thank-you-session-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
   font-size: 0.8rem;
@@ -210,7 +221,7 @@
 .session-code,
 .thank-you-referral-input,
 .thank-you-referral-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: ui-monospace, monospace;
 }
 .session-code {
   color: var(--whiskey);
@@ -219,9 +230,6 @@
   word-break: break-all;
 }
 .thank-you-loyalty-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
   padding: 10px 14px;
@@ -234,15 +242,8 @@
   font-weight: 600;
 }
 .thank-you-loyalty-link {
-  color: var(--whiskey);
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
   white-space: nowrap;
-}
-.thank-you-loyalty-link:hover,
-.thank-you-loyalty-link:focus-visible {
-  color: var(--paper);
 }
 .thank-you-retry {
   display: flex;
@@ -254,7 +255,8 @@
   color: var(--paper-dim);
 }
 .thank-you-retry .btn,
-.thank-you-referral-share-btn {
+.thank-you-referral-share-btn,
+.thank-you-cross-sell .btn {
   min-height: 44px;
 }
 .thank-you-referral-card,
@@ -297,7 +299,6 @@
 }
 .thank-you-cross-sell .btn {
   margin-top: auto;
-  min-height: 44px;
 }
 .thank-you-referral-grid {
   display: grid;
@@ -342,9 +343,6 @@
   min-width: 0;
   min-height: 44px;
   padding: 10px 12px;
-  border: 1px solid var(--hide);
-  border-radius: 8px;
-  background: var(--ink-1);
   color: var(--paper);
   font-size: 0.82rem;
 }
@@ -358,10 +356,7 @@
   padding: 10px 16px;
 }
 .thank-you-referral-meta-row {
-  display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
   gap: 10px 14px;
 }
 .thank-you-referral-fallback,
@@ -410,7 +405,9 @@
   transition: all 0.2s ease;
   flex-shrink: 0;
 }
-.btn-copy-ref:hover {
+.btn-copy-ref:hover,
+.pickup-calendar-pills .event-cal-btn:hover,
+.pickup-calendar-pills .event-cal-btn:focus-visible {
   border-color: var(--whiskey);
   color: var(--whiskey);
   background: var(--ink-3);
@@ -501,28 +498,14 @@
   text-decoration: none;
   transition: all 0.2s ease;
 }
-.pickup-calendar-pills .event-cal-btn:hover,
-.pickup-calendar-pills .event-cal-btn:focus-visible {
-  border-color: var(--whiskey);
-  color: var(--whiskey);
-  background: var(--ink-3);
-}
 .thank-you-pickup-fallback {
   margin: 0 0 18px;
   font-size: 0.85rem;
   color: var(--paper-dim);
 }
-.thank-you-pickup-fallback a {
-  color: var(--whiskey);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 
 /* Timeline Tracker inside Receipt Card */
 .thank-you-timeline {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   padding-top: 20px;
   border-top: 1px solid var(--hide);
   gap: 8px;
@@ -648,13 +631,6 @@
   margin: 0;
   line-height: 1.5;
   text-wrap: balance;
-}
-.thank-you-support-callout a {
-  color: var(--whiskey);
-  text-decoration: underline;
-}
-.thank-you-support-callout a:hover {
-  color: var(--paper);
 }
 
 @media (max-width: 600px) {

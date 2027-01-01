@@ -40,7 +40,9 @@ const PHONE_TALL = {
   deviceScaleFactor: 1
 };
 
-const { check, finish } = createCheckRunner("pdp-buy-box-sweep.browser.test.js");
+const { check, finish, recordBrowserErrors } = createCheckRunner(
+  "pdp-buy-box-sweep.browser.test.js"
+);
 
 async function run() {
   const pages = fs
@@ -64,7 +66,11 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await launchBrowser();
+    browser = await launchBrowser({
+      errorGuard: {
+        ignoreFailedRequests: [/\/sw\.js(?:$|\?)/]
+      }
+    });
 
     /* ---- 1-3: 3 clean cold-load pooled passes (PHONE, PHONE_TALL, DESKTOP) ---- */
     const phoneFails = {
@@ -313,7 +319,10 @@ async function run() {
       phoneFails.crumb.join("; ")
     );
   } finally {
-    if (browser) await browser.close();
+    if (browser) {
+      recordBrowserErrors(browser);
+      await browser.close();
+    }
     await new Promise((resolve) => server.close(resolve));
   }
 
