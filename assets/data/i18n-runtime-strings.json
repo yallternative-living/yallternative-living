@@ -1022,7 +1022,7 @@
     {
       "key": "cart.promoPlaceholder",
       "text": "Promo code",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Promo code"
       ]
@@ -1046,7 +1046,7 @@
     {
       "key": "cart.promoRemoved",
       "text": "Promo code removed",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-promo.js",
       "verify": [
         "Promo code removed"
       ]
@@ -1063,7 +1063,7 @@
     {
       "key": "cart.attendeesLoadFailed",
       "text": "Could not load attendee details. Please try again.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout-flow.js",
       "verify": [
         "Could not load attendee details. Please try again."
       ]
@@ -1071,7 +1071,7 @@
     {
       "key": "cart.promoUnavailable",
       "text": "Codes can't be checked right now. Try again in a moment.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-promo.js",
       "verify": [
         "Codes can't be checked right now. Try again in a moment."
       ]
@@ -1087,7 +1087,7 @@
     {
       "key": "cart.redirecting",
       "text": "Redirecting…",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout-flow.js",
       "verify": [
         "cart.redirecting"
       ],
@@ -1096,7 +1096,7 @@
     {
       "key": "cart.remove",
       "text": "Remove",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Remove"
       ]
@@ -1171,7 +1171,7 @@
     {
       "key": "cart.startingCheckout",
       "text": "Starting checkout…",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout-flow.js",
       "verify": [
         "cart.startingCheckout"
       ],
@@ -5786,7 +5786,7 @@
     {
       "key": "tpl.promoApplied",
       "text": "Promo code {code} applied ({amount} off)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-promo.js",
       "verify": [
         "tpl.promoApplied"
       ],
@@ -6267,7 +6267,7 @@
     {
       "key": "tpl.ticketHolders",
       "text": "{place}. Ticket holders only.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-pickup.js",
       "verify": [
         "tpl.ticketHolders"
       ],

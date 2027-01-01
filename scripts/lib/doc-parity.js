@@ -1090,6 +1090,8 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/cart-drawer.js",
     "assets/js/shared-cart.js",
     "assets/js/cart-checkout.js",
+    "assets/js/cart-promo.js",
+    "assets/js/cart-rewards.js",
     "assets/js/buy-now.js",
     "assets/js/events-engine.js",
     "assets/js/shop-filters.js",
