@@ -497,11 +497,11 @@
       <div class="pdp-ingredients-block">
         <h2 class="pdp-section-title">Materials</h2>
         <ul class="pdp-ingredients-list">
-          <li>Black Lava Salt</li>
-          <li>Pink Himalayan Salt</li>
-          <li>Glass</li>
-          <li>Metal</li>
-          <li>Wax</li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Black Lava Salt</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Black Lava Salt">What it is</summary><p class="ing-glossary-note">Mineral sea salt blended with activated charcoal for color and texture in bath and ritual blends.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Pink Himalayan Salt</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Pink Himalayan Salt">What it is</summary><p class="ing-glossary-note">Pink mineral sea salt used in soaks for color, texture, and mineral bath feel.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Glass</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Glass">What it is</summary><p class="ing-glossary-note">Clear vessel material used for keepsake spell bottles.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Metal</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Metal">What it is</summary><p class="ing-glossary-note">Hardware components such as clasp rings and fittings on keychains and bottles.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Wax</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Wax">What it is</summary><p class="ing-glossary-note">Sealing wax used on the outside of keepsake spell bottles.</p></details></li>
         </ul>
         <p class="pdp-ingredients-note"><small>Note: Exact salt/herb blend varies by the option you choose above.</small></p>
       </div>
@@ -600,6 +600,23 @@
           </div>
         </form>
       </div>
+    </section>
+    <section class="pdp-qa" id="pdpQa" data-product-id="protection-keychain" aria-labelledby="pdpQaHeading">
+      <div class="pdp-qa-head">
+        <h2 id="pdpQaHeading">Questions &amp; Answers</h2>
+        <button type="button" class="btn btn-outline btn-sm" id="pdpQaToggleBtn" aria-expanded="false" aria-controls="pdpQaForm">Ask a Question</button>
+      </div>
+      <ul class="pdp-qa-list" id="pdpQaList">
+      </ul>
+      <form class="pdp-qa-form" id="pdpQaForm" data-turnstile-action="product_question" hidden>
+        <div class="field"><label for="qa_name">Your name</label><input type="text" id="qa_name" name="askerName" required maxlength="80" autocomplete="name"></div>
+        <div class="field"><label for="qa_email">Email <small class="muted">(optional, never published — get notified when answered)</small></label><input type="email" id="qa_email" name="askerEmail" autocomplete="email"></div>
+        <div class="field"><label for="qa_question">Your question</label><textarea id="qa_question" name="question" rows="3" required minlength="10" maxlength="800" placeholder="Ask about scent, texture, or ingredients..."></textarea></div>
+        <div class="form-hp" aria-hidden="true" inert><label for="qa_website">Leave blank</label><input type="text" id="qa_website" name="qa_website" tabindex="-1" autocomplete="off"></div>
+        <div class="yl-turnstile-slot"></div>
+        <button type="submit" class="btn btn-primary btn-sm">Submit question</button>
+        <p class="muted" id="pdpQaStatus" role="status" aria-live="polite" hidden></p>
+      </form>
     </section>
     <section class="pdp-bundles-section section-tight" id="pdpBundlesSection" aria-labelledby="pdpBundlesHeading">
       <div class="pdp-bundles-header">

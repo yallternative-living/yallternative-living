@@ -29,7 +29,9 @@ export const TURNSTILE_ACTIONS = Object.freeze({
   RESTOCK_ALERT: "restock_alert",
   MARKET_ALERT: "market_alert",
   ORDER_LINK: "order_link",
-  ORDER_CODE: "order_code"
+  ORDER_CODE: "order_code",
+  QUIZ_ROUTINE: "quiz_routine",
+  PRODUCT_QUESTION: "product_question"
 });
 
 const ACTION_RE = /^[A-Za-z0-9_-]{1,32}$/;

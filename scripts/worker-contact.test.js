@@ -812,7 +812,53 @@ async function run() {
         "review moderation email includes optional Variant row in text and HTML"
       );
 
-      // 13. POST /api/contact order_ref forwarding, alias, escaping, length cap, and empty omission
+      // 13. POST /api/review sanitizes optional orderRef and drops invalid refs
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const refReviewRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Sam",
+            _replyto: "sam@example.com",
+            product: "Sleep Salve",
+            orderRef: "a1b2c3d4",
+            rating: "5",
+            review: "Really lovely salve texture."
+          },
+          { ip: "198.51.100.64" }
+        ),
+        baseEnv()
+      );
+      eq(refReviewRes.status, 200, "review with orderRef returns 200");
+      ok(
+        resendCalls[0].body.text.includes("Order Ref: #A1B2C3D4") &&
+          resendCalls[0].body.html.includes("#A1B2C3D4"),
+        "review moderation email includes sanitized #XXXXXXXX Order Ref row"
+      );
+
+      mockResend([{ status: 200 }, { status: 200 }]);
+      await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Pat",
+            _replyto: "pat@example.com",
+            product: "Sleep Salve",
+            orderRef: "<script>alert(1)</script>",
+            rating: "4",
+            review: "Nice subtle scent."
+          },
+          { ip: "198.51.100.65" }
+        ),
+        baseEnv()
+      );
+      ok(
+        !resendCalls[0].body.text.includes("Order Ref:") &&
+          !resendCalls[0].body.html.includes("<script>"),
+        "invalid orderRef is dropped silently without HTML injection"
+      );
+
+      // 14. POST /api/contact order_ref forwarding, alias, escaping, length cap, and empty omission
       mockResend([{ status: 200 }, { status: 200 }]);
       const orderRefRes = await worker.fetch(
         makeFormRequest(
@@ -824,7 +870,7 @@ async function run() {
             order_ref: "YL-2026-889",
             message: "Can I update my shipping address?"
           },
-          { ip: "198.51.100.64" }
+          { ip: "198.51.100.66" }
         ),
         baseEnv()
       );
@@ -842,7 +888,7 @@ async function run() {
         "customer confirmation never echoes order_ref"
       );
 
-      // 13b. Alias field name `order` is also accepted
+      // 14b. Alias field name `order` is also accepted
       mockResend([{ status: 200 }, { status: 200 }]);
       const orderAliasRes = await worker.fetch(
         makeFormRequest(
@@ -853,7 +899,7 @@ async function run() {
             order: "YL-ALIAS-42",
             message: "Checking tracking status."
           },
-          { ip: "198.51.100.65" }
+          { ip: "198.51.100.67" }
         ),
         baseEnv()
       );
@@ -864,7 +910,7 @@ async function run() {
         "contact notification accepts `order` alias for Order Reference"
       );
 
-      // 13c. Hostile order_ref is HTML-escaped, single-lined, and bounded in length
+      // 14c. Hostile order_ref is HTML-escaped, single-lined, and bounded in length
       mockResend([{ status: 200 }, { status: 200 }]);
       const hostileRef = `<img src=x onerror=alert(1)>\r\n${"X".repeat(100)}`;
       const escapedRes = await worker.fetch(
@@ -876,7 +922,7 @@ async function run() {
             order_ref: hostileRef,
             message: "Testing order ref escaping."
           },
-          { ip: "198.51.100.66" }
+          { ip: "198.51.100.68" }
         ),
         baseEnv()
       );
@@ -899,7 +945,7 @@ async function run() {
         "hostile order_ref is never echoed in customer confirmation"
       );
 
-      // 13d. Blank / whitespace-only order_ref omits the Order Reference row
+      // 14d. Blank / whitespace-only order_ref omits the Order Reference row
       mockResend([{ status: 200 }, { status: 200 }]);
       const blankRefRes = await worker.fetch(
         makeFormRequest(
@@ -910,7 +956,7 @@ async function run() {
             order_ref: "   ",
             message: "Just saying hello!"
           },
-          { ip: "198.51.100.67" }
+          { ip: "198.51.100.69" }
         ),
         baseEnv()
       );

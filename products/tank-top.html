@@ -613,6 +613,23 @@
         </form>
       </div>
     </section>
+    <section class="pdp-qa" id="pdpQa" data-product-id="tank-top" aria-labelledby="pdpQaHeading">
+      <div class="pdp-qa-head">
+        <h2 id="pdpQaHeading">Questions &amp; Answers</h2>
+        <button type="button" class="btn btn-outline btn-sm" id="pdpQaToggleBtn" aria-expanded="false" aria-controls="pdpQaForm">Ask a Question</button>
+      </div>
+      <ul class="pdp-qa-list" id="pdpQaList">
+      </ul>
+      <form class="pdp-qa-form" id="pdpQaForm" data-turnstile-action="product_question" hidden>
+        <div class="field"><label for="qa_name">Your name</label><input type="text" id="qa_name" name="askerName" required maxlength="80" autocomplete="name"></div>
+        <div class="field"><label for="qa_email">Email <small class="muted">(optional, never published — get notified when answered)</small></label><input type="email" id="qa_email" name="askerEmail" autocomplete="email"></div>
+        <div class="field"><label for="qa_question">Your question</label><textarea id="qa_question" name="question" rows="3" required minlength="10" maxlength="800" placeholder="Ask about scent, texture, or ingredients..."></textarea></div>
+        <div class="form-hp" aria-hidden="true" inert><label for="qa_website">Leave blank</label><input type="text" id="qa_website" name="qa_website" tabindex="-1" autocomplete="off"></div>
+        <div class="yl-turnstile-slot"></div>
+        <button type="submit" class="btn btn-primary btn-sm">Submit question</button>
+        <p class="muted" id="pdpQaStatus" role="status" aria-live="polite" hidden></p>
+      </form>
+    </section>
     <section class="pdp-related section-tight" aria-labelledby="pdpRelatedHeading">
       <div class="section-head">
         <h2 id="pdpRelatedHeading">You might also like</h2>

@@ -142,11 +142,11 @@ export function buildNotificationEmail(
     email,
     product,
     variant = "",
+    orderRef = "",
     rating,
     message,
     photoCount = 0,
     topic = "",
-    orderRef = "",
     organization = "",
     quantity = "",
     targetDate = "",
@@ -178,6 +178,7 @@ export function buildNotificationEmail(
       ? [
           ["Product", product || "General / whole shop", false],
           ["Variant", variant, false],
+          ["Order Ref", orderRef, false],
           ["Rating", ratingDisplay, false],
           ...(photoCount > 0
             ? [
@@ -401,10 +402,19 @@ async function handleSubmission(kind, request, env, origin) {
   );
   const product = pickField(data, ["product", "productName", "productId"], MAX_PRODUCT);
   const variant = kind === "review" ? pickField(data, ["variant"], 100) : "";
+  const rawReviewOrderRef =
+    kind === "review" ? pickField(data, ["orderRef", "order_ref", "order"], 32) : "";
+  const reviewOrderRefMatch = /^#?([A-Za-z0-9]{8})$/.exec(rawReviewOrderRef.trim());
+  const orderRef =
+    kind === "review"
+      ? reviewOrderRefMatch
+        ? `#${reviewOrderRefMatch[1].toUpperCase()}`
+        : ""
+      : kind === "contact"
+        ? pickField(data, ["order_ref", "order", "orderRef"], MAX_ORDER_REF)
+        : "";
   const rating = pickField(data, ["rating"], 20);
   const topic = kind === "contact" ? normalizeContactTopic(pickField(data, ["topic"], 40)) : "";
-  const orderRef =
-    kind === "contact" ? pickField(data, ["order_ref", "order", "orderRef"], MAX_ORDER_REF) : "";
   const organization = kind === "contact" ? pickField(data, ["organization"], 200) : "";
   const quantity = kind === "contact" ? pickField(data, ["quantity"], 100) : "";
   const targetDate = kind === "contact" ? pickField(data, ["target_date", "targetDate"], 100) : "";
@@ -528,11 +538,11 @@ async function handleSubmission(kind, request, env, origin) {
     email,
     product,
     variant,
+    orderRef,
     rating,
     message,
     photoCount: attachments.length,
     topic,
-    orderRef,
     organization,
     quantity,
     targetDate,
