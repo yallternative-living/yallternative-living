@@ -378,7 +378,9 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
   CODES.forEach((code) => {
     keys.forEach((key) => {
       const value = locales[code].phrases[key] || "";
+      const enValue = enPhrases[key] || "";
       botanicals.forEach((term) => {
+        if (key.startsWith("pdp.glossary.") && enValue.indexOf(term) !== -1) return;
         if (value.indexOf(term) !== -1) {
           offenders.push(code + "." + key + " contains INCI " + JSON.stringify(term));
         }

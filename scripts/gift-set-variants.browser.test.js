@@ -329,7 +329,12 @@ async function run() {
 
         // The drawer shows them (inline composite variant pickers for multi-option
         // members and/or .yl-cart-line-contents for static members).
-        await sleep(300);
+        await page
+          .waitForSelector(
+            ".yl-cart-item .yl-cart-line-contents, .yl-cart-item .yl-cart-composite-select",
+            { timeout: 5000 }
+          )
+          .catch(() => {});
         const drawerDisplay = await page.evaluate(() => {
           const lineEl = document.querySelector(".yl-cart-item");
           if (!lineEl) return null;
@@ -566,7 +571,9 @@ async function run() {
         return true;
       });
       check(`[${vp.name}] discovered two live buyable products for Undo`, seededUndo);
-      await sleep(300);
+      await page
+        .waitForSelector('.yl-cart-remove[data-cart-action="remove"]', { timeout: 5000 })
+        .catch(() => {});
 
       const before = await page.evaluate(() => window.YLCart.count());
       check(`[${vp.name}] two lines are in the cart to start`, before === 2, String(before));
