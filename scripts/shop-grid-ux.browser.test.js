@@ -125,32 +125,56 @@ async function waitForSheetState(page, isOpen, timeout = 1500) {
       (wantOpen) => {
         const sheet = document.getElementById("shopFilterSheet");
         if (!sheet || sheet.open !== wantOpen) return false;
-        if (!wantOpen && document.body.classList.contains("shop-sheet-open")) return false;
+        const cs = getComputedStyle(sheet);
+        if (wantOpen) {
+          if (
+            cs.display === "none" ||
+            cs.opacity !== "1" ||
+            (cs.transform !== "none" && cs.transform !== "matrix(1, 0, 0, 1, 0, 0)")
+          ) {
+            return false;
+          }
+        } else {
+          if (document.body.classList.contains("shop-sheet-open")) return false;
+          if (cs.display !== "none") return false;
+        }
+        const isActiveFiniteAnim = (anim) => {
+          if (!anim || (anim.playState !== "running" && anim.playState !== "pending")) {
+            return false;
+          }
+          const timing =
+            anim.effect && typeof anim.effect.getComputedTiming === "function"
+              ? anim.effect.getComputedTiming()
+              : null;
+          return !(timing && timing.iterations === Infinity);
+        };
+        if (typeof sheet.getAnimations === "function") {
+          if (sheet.getAnimations({ subtree: true }).some(isActiveFiniteAnim)) {
+            return false;
+          }
+        }
+        if (typeof document.getAnimations === "function") {
+          for (const anim of document.getAnimations()) {
+            if (!isActiveFiniteAnim(anim)) continue;
+            const target = anim.effect && anim.effect.target;
+            const isBackdrop =
+              anim.effect &&
+              anim.effect.pseudoElement === "::backdrop" &&
+              (!target || target === sheet);
+            if (isBackdrop || (target && (target === sheet || sheet.contains(target)))) {
+              return false;
+            }
+          }
+        }
         return true;
       },
       { timeout },
       isOpen
     )
     .catch(() => {});
-  await page.evaluate(async (maxWait) => {
-    const sheet = document.getElementById("shopFilterSheet");
-    if (sheet && typeof sheet.getAnimations === "function") {
-      const finite = sheet
-        .getAnimations()
-        .filter((a) => a.effect?.getComputedTiming?.().iterations !== Infinity);
-      if (finite.length) {
-        let timerId;
-        await Promise.race([
-          Promise.allSettled(finite.map((a) => a.finished)),
-          new Promise((r) => {
-            timerId = setTimeout(r, maxWait);
-          })
-        ]);
-        if (timerId !== undefined) clearTimeout(timerId);
-      }
-    }
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  }, timeout);
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+  );
 }
 
 function readGridSnapshot(page) {
@@ -3250,6 +3274,7 @@ async function runSection15(browser, base) {
       const snap = await readGridSnapshot(mob);
       await mob.click(`#shopFilterSheet #filterRow .filter-pill[data-filter="${mobTarget.cid}"]`);
       await waitForGridUpdate(mob, snap, 1000);
+      await waitForSheetState(mob, true);
 
       const mobState = await mob.evaluate((zTier) => {
         const sheet = document.getElementById("shopFilterSheet");
