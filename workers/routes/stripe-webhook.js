@@ -118,7 +118,8 @@ import { loadEvents, loadSiteSettings, normalizeLoyaltyConfig } from "../state/s
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
 import { ensureSchema } from "../state/migrations.js";
-import { ASYNC_PAYMENT_HOLD_MS } from "../state/inventory.js";
+import { ASYNC_PAYMENT_HOLD_MS, availableCounts } from "../state/inventory.js";
+import { updateSubscriptionStatus, upsertSubscription } from "../state/subscriptions.js";
 import {
   commitInventoryForSession,
   holdForDelayedPayment,
@@ -3022,6 +3023,43 @@ export async function processStripeEvent(event, env, ctx) {
       }
       return outcome;
     }
+    if (session.mode === "subscription" && session.subscription) {
+      if (env.STATE_DB) {
+        try {
+          await ensureSchema(env.STATE_DB);
+          const email = buyerEmailOf(session);
+          const emailHash = email ? await hashEmail(email) : "";
+          const md = session.metadata || {};
+          await upsertSubscription(env.STATE_DB, {
+            subscriptionId:
+              typeof session.subscription === "string"
+                ? session.subscription
+                : session.subscription.id,
+            customerId:
+              typeof session.customer === "string"
+                ? session.customer
+                : (session.customer && session.customer.id) || "",
+            emailHash,
+            status: "active",
+            productId: md.yl_product_id || "",
+            productName: md.yl_product_name || "",
+            variantLabel: md.yl_variant_label || "",
+            quantity: Number(md.yl_quantity) || 1,
+            intervalKey: md.yl_interval_key || "every-30-days",
+            unitAmountCents: Number(md.yl_unit_amount_cents) || 0
+          });
+          outcome.subscription = { recorded: true };
+        } catch (err) {
+          failures.push(`subscription: ${err && err.message}`);
+        }
+      }
+      if (failures.length) {
+        const error = new Error(failures.join("; "));
+        error.partial = outcome;
+        throw error;
+      }
+      return outcome;
+    }
     const res = await fulfillPaidSession(session, env, ctx, outcome, failures);
     if (res && res.halted) return outcome;
   } else if (event.type === "payment_intent.succeeded") {
@@ -3203,6 +3241,123 @@ export async function processStripeEvent(event, env, ctx) {
       outcome.paymentFailed = await handlePaymentIntentFailed(event.data.object || {}, env, ctx);
     } catch (err) {
       failures.push(`payment-failed: ${err && err.message}`);
+    }
+  } else if (
+    event.type === "customer.subscription.created" ||
+    event.type === "customer.subscription.updated" ||
+    event.type === "customer.subscription.deleted"
+  ) {
+    const sub = event.data.object || {};
+    if (env.STATE_DB && sub.id) {
+      try {
+        await ensureSchema(env.STATE_DB);
+        const custId =
+          typeof sub.customer === "string" ? sub.customer : (sub.customer && sub.customer.id) || "";
+        let email = (sub.customer && typeof sub.customer === "object" && sub.customer.email) || "";
+        if (!email && custId && env.STRIPE_SECRET_KEY) {
+          const cust = await stripeGet(env, `/customers/${encodeURIComponent(custId)}`).catch(
+            () => null
+          );
+          if (cust && cust.email) email = cust.email;
+        }
+        const md = sub.metadata || {};
+        const item = sub.items && Array.isArray(sub.items.data) ? sub.items.data[0] : null;
+        await upsertSubscription(env.STATE_DB, {
+          subscriptionId: sub.id,
+          customerId: custId,
+          emailHash: email ? await hashEmail(email) : "",
+          status:
+            event.type === "customer.subscription.deleted" ? "canceled" : sub.status || "active",
+          productId: md.yl_product_id || "",
+          productName: md.yl_product_name || "",
+          variantLabel: md.yl_variant_label || "",
+          quantity: Number(md.yl_quantity || (item && item.quantity)) || 1,
+          intervalKey: md.yl_interval_key || "every-30-days",
+          unitAmountCents:
+            Number(md.yl_unit_amount_cents || (item && item.price && item.price.unit_amount)) || 0,
+          currentPeriodEnd: sub.current_period_end ? Number(sub.current_period_end) * 1000 : null,
+          cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end)
+        });
+        outcome.subscription = { id: sub.id, status: sub.status || "canceled" };
+      } catch (err) {
+        failures.push(`subscription-sync: ${err && err.message}`);
+      }
+    }
+  } else if (event.type === "invoice.paid") {
+    const inv = event.data.object || {};
+    const subId =
+      typeof inv.subscription === "string"
+        ? inv.subscription
+        : (inv.subscription && inv.subscription.id) || "";
+    if (subId && inv.billing_reason === "subscription_cycle") {
+      try {
+        const line = inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data[0] : null;
+        const periodEnd =
+          line && line.period && line.period.end ? Number(line.period.end) * 1000 : undefined;
+        const md =
+          (inv.subscription_details && inv.subscription_details.metadata) ||
+          (line && line.metadata) ||
+          {};
+        if (env.STATE_DB) {
+          await ensureSchema(env.STATE_DB);
+          await updateSubscriptionStatus(env.STATE_DB, subId, {
+            status: "active",
+            ...(periodEnd !== undefined ? { currentPeriodEnd: periodEnd } : {})
+          });
+          if (md.yl_product_id) {
+            const counts = await availableCounts(env.STATE_DB, [md.yl_product_id]).catch(
+              () => null
+            );
+            const left = counts && counts.get ? counts.get(md.yl_product_id) : null;
+            const qty = Number(md.yl_quantity) || 1;
+            if (typeof left === "number" && left < qty) {
+              alertOwner(env, ctx, {
+                key: "subscription:low-stock",
+                subject: `Low stock for subscription renewal (${md.yl_product_id})`,
+                details: { subscriptionId: subId, productId: md.yl_product_id, qty, left }
+              });
+            }
+          }
+        }
+        alertOwner(env, ctx, {
+          key: "subscription:renewal",
+          subject: `Subscription renewed: ${md.yl_product_name || md.yl_product_id || subId}`,
+          details: {
+            subscriptionId: subId,
+            productId: md.yl_product_id || "",
+            invoiceId: inv.id || ""
+          }
+        });
+        outcome.subscriptionRenewal = { subscriptionId: subId };
+      } catch (err) {
+        failures.push(`invoice-paid: ${err && err.message}`);
+      }
+    } else {
+      outcome.ignored = true;
+    }
+  } else if (event.type === "invoice.payment_failed") {
+    const inv = event.data.object || {};
+    const subId =
+      typeof inv.subscription === "string"
+        ? inv.subscription
+        : (inv.subscription && inv.subscription.id) || "";
+    if (subId) {
+      try {
+        if (env.STATE_DB) {
+          await ensureSchema(env.STATE_DB);
+          await updateSubscriptionStatus(env.STATE_DB, subId, { status: "past_due" });
+        }
+        alertOwner(env, ctx, {
+          key: "subscription:payment-failed",
+          subject: `Subscription renewal payment failed (${subId})`,
+          details: { subscriptionId: subId, invoiceId: inv.id || "" }
+        });
+        outcome.subscriptionPaymentFailed = { subscriptionId: subId };
+      } catch (err) {
+        failures.push(`invoice-payment-failed: ${err && err.message}`);
+      }
+    } else {
+      outcome.ignored = true;
     }
   } else {
     outcome.ignored = true;

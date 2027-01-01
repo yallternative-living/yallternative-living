@@ -1088,7 +1088,9 @@ async function main() {
       assert(pending.length > 0, "the hourly cron ran");
       const afterCron = await jobs();
       assert(
-        JSON.stringify(afterCron.filter((j) => j !== "retention-sweeps")) === kept,
+        JSON.stringify(
+          afterCron.filter((j) => j !== "retention-sweeps" && j !== "birthday-club")
+        ) === kept,
         "...and its known-token sweep deleted the expired remembered row"
       );
       assert(

@@ -1594,6 +1594,12 @@
         return m;
       })
       .catch(() => null);
+    loadModule("cart-saved", "YL_CART_SAVED")
+      .then((m) => {
+        if (m && isDrawerOpen()) render();
+        return m;
+      })
+      .catch(() => null);
     ensureProductDetailsLoaded();
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),

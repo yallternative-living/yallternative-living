@@ -206,8 +206,8 @@ async function testHealthRoute() {
       body.checks,
       {
         d1: "ok",
-        d1Version: 29,
-        requiredVersion: 29,
+        d1Version: 31,
+        requiredVersion: 31,
         durableObjects: true,
         botCheck: "off"
       },
@@ -296,7 +296,7 @@ async function testHealthRoute() {
     eq(behindBody.ok, false, "schema_behind sets ok: false");
     eq(behindBody.checks.d1, "schema_behind", "reports checks.d1: schema_behind");
     eq(behindBody.checks.d1Version, 27, "reports checks.d1Version");
-    eq(behindBody.checks.requiredVersion, 29, "reports checks.requiredVersion");
+    eq(behindBody.checks.requiredVersion, 31, "reports checks.requiredVersion");
     assert(
       loggedErrors.some((msg) => {
         try {
