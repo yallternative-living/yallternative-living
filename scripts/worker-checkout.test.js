@@ -5601,6 +5601,168 @@ async function runWorkerCheckoutTests() {
     }
   }
 
+  // Batch 57: loadCatalog fetches products.json and events.json concurrently, and
+  // pickup checkout reuses catalog.events without a second events.json fetch.
+  {
+    const internals = await import("../workers/checkout-internals.js");
+    const started = [];
+    let releaseProducts;
+    let releaseEvents;
+    const productsGate = new Promise((r) => {
+      releaseProducts = r;
+    });
+    const eventsGate = new Promise((r) => {
+      releaseEvents = r;
+    });
+    const origFetch = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        started.push("products");
+        if (started.includes("events")) {
+          releaseProducts();
+          releaseEvents();
+        }
+        await productsGate;
+        return new Response(JSON.stringify(mockCatalog), {
+          status: 200,
+          headers: { "Content-Type": "application/json", Date: new Date().toUTCString() }
+        });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        started.push("events");
+        if (started.includes("products")) {
+          releaseProducts();
+          releaseEvents();
+        }
+        await eventsGate;
+        return new Response(
+          JSON.stringify({
+            upcoming: [
+              {
+                id: "mkt-1",
+                name: "Test Market",
+                date: "2030-05-10",
+                dateLabel: "May 10, 2030",
+                location: "Landrum, SC",
+                zip: "29356"
+              }
+            ],
+            workshops: []
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json", Date: new Date().toUTCString() }
+          }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    };
+    try {
+      const cat = await Promise.race([
+        internals.loadCatalog({ SITE_ORIGIN: "https://example.test" }, null),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("loadCatalog awaited sequentially")), 1000)
+        )
+      ]);
+      eq(
+        Object.prototype.propertyIsEnumerable.call(cat, "events"),
+        false,
+        "loadCatalog attaches events as non-enumerable"
+      );
+      eq(
+        Array.isArray(cat.events && cat.events.upcoming),
+        true,
+        "loadCatalog exposes preloaded events.upcoming"
+      );
+    } finally {
+      global.fetch = origFetch;
+    }
+
+    let eventsFetches = 0;
+    let taxChecks = 0;
+    let catalogDone = false;
+    let taxStartedWhileCatalogPending = false;
+    const origFetch2 = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        await new Promise((r) => setTimeout(r, 25));
+        catalogDone = true;
+        return new Response(JSON.stringify(mockCatalog), {
+          status: 200,
+          headers: { "Content-Type": "application/json", Date: new Date().toUTCString() }
+        });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        eventsFetches++;
+        return new Response(
+          JSON.stringify({
+            upcoming: [
+              {
+                id: "mkt-1",
+                name: "Test Market",
+                date: "2030-05-10",
+                dateLabel: "May 10, 2030",
+                location: "Landrum, SC",
+                zip: "29356"
+              }
+            ],
+            workshops: []
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json", Date: new Date().toUTCString() }
+          }
+        );
+      }
+      if (s.includes("/v1/tax/settings")) {
+        taxChecks++;
+        if (!catalogDone) taxStartedWhileCatalogPending = true;
+        return new Response(JSON.stringify({ status: "pending" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (s.includes("/v1/checkout/sessions") && init && init.method === "POST") {
+        return new Response(
+          JSON.stringify({ id: "cs_parallel_1", url: "https://checkout.stripe.com/c/pay/cs_p1" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return origFetch2(url, init);
+    };
+    try {
+      const pickupRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [{ id: "lavender-soak", qty: 1 }],
+            pickupMarket: "Test Market — May 10, 2030"
+          })
+        }),
+        {
+          SITE_ORIGIN: "https://yallternativeliving.com",
+          STRIPE_SECRET_KEY: "sk_test_parallel"
+        },
+        { waitUntil: () => {} }
+      );
+      eq(pickupRes.status, 200, "parallel pickup checkout succeeds");
+      eq(eventsFetches, 1, "pickup checkout fetches events.json only once");
+      assert(taxChecks >= 1, "pickup checkout probes Stripe tax settings");
+      assert(
+        taxStartedWhileCatalogPending,
+        "handleCheckout starts isTaxEnabled concurrently with loadCatalog"
+      );
+    } finally {
+      global.fetch = origFetch2;
+    }
+  }
+
   console.log(`\nworker-checkout.test.js: ${passed} passed, ${failed} failed`);
   if (require.main === module) {
     process.exit(failed ? 1 : 0);

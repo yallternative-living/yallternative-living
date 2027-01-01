@@ -2209,3 +2209,8 @@ a.pdp-ritual-item-name:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
 }
+
+#pdpQaToggleBtn::before,
+#pdpQaToggleBtn::after {
+  display: none;
+}

@@ -2056,13 +2056,87 @@ async function testMigrations() {
 
   resetSchemaMemo();
   const v28Upgraded = await applyMigrations(v26Db);
-  eq(v28Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v28");
-  eq(SCHEMA_VERSION, 28, "SCHEMA_VERSION is 28");
+  eq(v28Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v30");
+  eq(SCHEMA_VERSION, 30, "SCHEMA_VERSION is 30");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v28 migration is idempotent on re-run"
+    "v30 migration is idempotent on re-run"
+  );
+
+  // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage
+  const osIndexes = (
+    (
+      await v26Db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'order_signals'"
+        )
+        .all()
+    ).results || []
+  ).map((r) => r.name);
+  assert(
+    osIndexes.includes("order_signals_email_hash_placed"),
+    "v29 adds order_signals_email_hash_placed index"
+  );
+  const eqIndexes = (
+    (
+      await v26Db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'email_queue'")
+        .all()
+    ).results || []
+  ).map((r) => r.name);
+  assert(
+    eqIndexes.includes("email_queue_kind_email_created"),
+    "v29 adds email_queue_kind_email_created index"
+  );
+  const explainOne = (
+    (
+      await v26Db
+        .prepare(
+          "EXPLAIN QUERY PLAN SELECT email FROM order_signals WHERE email_hash = ? ORDER BY placed_at DESC LIMIT 1"
+        )
+        .bind("hash_v26")
+        .all()
+    ).results || []
+  )
+    .map((r) => String(r.detail || ""))
+    .join(" ");
+  assert(
+    explainOne.includes("order_signals_email_hash_placed") && !/TEMP B-TREE/i.test(explainOne),
+    `emailForHash uses order_signals_email_hash_placed without temp sort: ${explainOne}`
+  );
+  const explainMany = (
+    (
+      await v26Db
+        .prepare(
+          "EXPLAIN QUERY PLAN SELECT email_hash, email, placed_at FROM order_signals WHERE email_hash IN (?, ?) ORDER BY placed_at DESC"
+        )
+        .bind("h1", "h2")
+        .all()
+    ).results || []
+  )
+    .map((r) => String(r.detail || ""))
+    .join(" ");
+  assert(
+    explainMany.includes("order_signals_email_hash_placed"),
+    `emailsForHashes uses order_signals_email_hash_placed: ${explainMany}`
+  );
+  const explainBday = (
+    (
+      await v26Db
+        .prepare(
+          "EXPLAIN QUERY PLAN SELECT b.email, b.month_day FROM birthday_club b WHERE b.month_day = ? AND NOT EXISTS (SELECT 1 FROM email_queue q WHERE q.kind = 'birthday' AND q.email = b.email AND q.created_at >= ?) LIMIT 500"
+        )
+        .bind("06-14", 0)
+        .all()
+    ).results || []
+  )
+    .map((r) => String(r.detail || ""))
+    .join(" ");
+  assert(
+    explainBday.includes("email_queue_kind_email_created") && !/\bSCAN\s+q\b/i.test(explainBday),
+    `birthdaysOn uses email_queue_kind_email_created without scanning q: ${explainBday}`
   );
 
   // Verify all 7 new orders columns exist
@@ -5028,6 +5102,65 @@ async function testSharedStripeOrderHelpers() {
   await testAtomicPromoRedemption(makeDb);
   await testStateDocsSync();
   resetSchemaMemo();
+
+  // Verify loadProductIndex fetches products.json and events.json concurrently
+  {
+    const { loadProductIndex } = await import("../workers/state/site-data.js");
+    const started = [];
+    let releaseProducts;
+    let releaseEvents;
+    const productsGate = new Promise((r) => {
+      releaseProducts = r;
+    });
+    const eventsGate = new Promise((r) => {
+      releaseEvents = r;
+    });
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        started.push("products");
+        if (started.includes("events")) {
+          releaseProducts();
+          releaseEvents();
+        }
+        await productsGate;
+        return new Response(JSON.stringify({ products: [{ id: "p1", name: "P1", price: 10 }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json", Date: new Date().toUTCString() }
+        });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        started.push("events");
+        if (started.includes("products")) {
+          releaseProducts();
+          releaseEvents();
+        }
+        await eventsGate;
+        return new Response(JSON.stringify({ upcoming: [], workshops: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json", Date: new Date().toUTCString() }
+        });
+      }
+      return new Response("{}", { status: 404 });
+    };
+    try {
+      const idx = await Promise.race([
+        loadProductIndex({ SITE_ORIGIN: "https://example.test" }, null),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("loadProductIndex awaited sequentially")), 1000)
+        )
+      ]);
+      eq(idx.has("p1"), true, "concurrent loadProductIndex loads products");
+      eq(
+        Boolean(idx.ticketsUnavailable),
+        false,
+        "concurrent loadProductIndex marks tickets available when events load"
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  }
 
   console.log(`\nworker-state.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);

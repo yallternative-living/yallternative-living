@@ -176,6 +176,13 @@ per-transaction fee.
      evidence deadline)
    - `charge.dispute.closed` (updates the order status with the final dispute
      outcome and alerts you)
+   - `customer.subscription.created` (records new Subscribe-and-Save plans)
+   - `customer.subscription.updated` (updates plan status and renewal date)
+   - `customer.subscription.deleted` (marks canceled Subscribe-and-Save plans)
+   - `invoice.paid` (advances renewal dates and sends stock heads-up alerts)
+   - `invoice.payment_failed` (marks plans `past_due` and alerts you)
+
+   Also enable **Customer Portal** in Stripe Dashboard (**Settings → Billing → Customer portal**) so subscribers can pause, update payment methods, or cancel from `orders.html`.
 
    (You will not find a `payment_intent.updated` event: Stripe has none. The
    "your order is on its way" email is sent by the Worker's hourly check when

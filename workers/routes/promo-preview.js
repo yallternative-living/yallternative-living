@@ -144,7 +144,7 @@ export async function findPromotionCode(env, code) {
   if (!clean) return undefined;
   const list = await stripeGet(
     env,
-    `/promotion_codes?code=${encodeURIComponent(clean)}&active=true&limit=1`
+    `/promotion_codes?code=${encodeURIComponent(clean)}&active=true&limit=1&expand[]=data.coupon`
   );
   if (!list || !Array.isArray(list.data)) return null;
   const found = list.data.find(
@@ -182,9 +182,8 @@ export async function welcomeCodeOwnerHasOrdered(env, promotionCode) {
   if (!hashes.length) return false;
   try {
     await ensureSchema(env.STATE_DB);
-    for (const hash of hashes) {
-      if (await hasOrders(env.STATE_DB, hash)) return true;
-    }
+    const results = await Promise.all(hashes.map((hash) => hasOrders(env.STATE_DB, hash)));
+    return results.some(Boolean);
   } catch (err) {
     console.error("promo: could not read order history for a welcome code:", err && err.message);
   }
@@ -334,13 +333,14 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   const code = normalizePromoCode(rawCode);
   if (!code) return json(miss("malformed"), 200, origin, env);
 
-  const site = await loadSiteSettings(env, ctx);
+  const [site, limit] = await Promise.all([
+    loadSiteSettings(env, ctx),
+    checkRateLimit(env, `promo-preview:${clientIp(request)}`, {
+      ...PROMO_PREVIEW_RATE_LIMIT,
+      failOpen: true
+    })
+  ]);
   if (site.enablePromoCodes === false) return json(miss("disabled"), 200, origin, env);
-
-  const limit = await checkRateLimit(env, `promo-preview:${clientIp(request)}`, {
-    ...PROMO_PREVIEW_RATE_LIMIT,
-    failOpen: true
-  });
   if (!limit.success) return json(miss("rate_limited"), 429, origin, env);
 
   if (!env.STRIPE_SECRET_KEY) {

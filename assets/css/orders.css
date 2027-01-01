@@ -835,6 +835,125 @@
   white-space: nowrap;
 }
 
+.orders-item-review-wrap {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin-top: 2px;
+}
+
+.orders-item-review-link {
+  color: var(--whiskey);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.orders-item-review-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.orders-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.orders-toolbar[hidden] {
+  display: none;
+}
+
+.orders-search-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.orders-search-input {
+  flex: 1 1 240px;
+  min-height: 44px;
+  padding: 10px 14px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  color: var(--paper);
+  font-size: 0.95rem;
+}
+
+.orders-search-input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+  border-color: var(--whiskey);
+}
+
+.orders-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.orders-status-pill {
+  min-height: 44px;
+}
+
+.orders-result-summary {
+  margin: 0;
+  font-size: 0.88rem;
+}
+
+.orders-filter-empty {
+  text-align: center;
+  padding: 20px 16px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  margin-bottom: 16px;
+}
+
+.orders-filter-empty p {
+  margin: 0 0 10px;
+}
+
+.orders-pagination {
+  display: flex;
+  justify-content: center;
+  margin: 18px 0 8px;
+}
+
+.orders-pagination[hidden] {
+  display: none;
+}
+
+.orders-load-more-btn {
+  min-height: 44px;
+  min-width: 180px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .orders-item-review-link {
+    min-height: var(--touch-target-min, 44px);
+    padding: 4px 0;
+  }
+  .orders-search-input {
+    font-size: 16px;
+  }
+}
+
+@media (forced-colors: active) {
+  .orders-search-input,
+  .orders-filter-empty {
+    border: 1px solid CanvasText;
+  }
+}
+
 .orders-total {
   margin: 0 0 14px;
   font-weight: 700;
