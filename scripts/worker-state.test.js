@@ -85,7 +85,7 @@ const { makeD1, makeDurableCtx, makeNamespace } = require("./lib/d1-emulator.js"
 async function testGiftCardLedger() {
   console.log("\n1. GiftCardLedger (Durable Object, SQLite)");
   const mod = await import("../workers/state/gift-card-ledger.js");
-  const { GiftCardLedger, LedgerError, normalizeCode, RESERVATION_TTL_MS } = mod;
+  const { GiftCardLedger, LedgerError, giftCardLedger, normalizeCode, RESERVATION_TTL_MS } = mod;
 
   eq(normalizeCode(" yall-gift50 "), "YALL-GIFT50", "normalizeCode upper-cases and trims");
   await throwsAsync(
@@ -544,6 +544,93 @@ async function testGiftCardLedger() {
       global.fetch = origFetch;
     }
   }
+
+  /* 5) GiftCardLedger.extend(): default 14d TTL, 30d cap, monotonic expiry,
+        alarm rescheduling, no-op on missing/non-active holds, and RPC wrapper */
+  {
+    const extCtx = makeDurableCtx();
+    const extCard = new GiftCardLedger(extCtx, {});
+    await extCard.issue({ code: "YALL-EXTEND01", initialCents: 6000 });
+
+    await throwsAsync(
+      () => extCard.extend({}),
+      "invalid_session",
+      "extend() rejects missing sessionId"
+    );
+
+    const missing = await extCard.extend({ sessionId: "cs_missing_ext" });
+    eq(missing, { extended: false, reason: "not_found" }, "extend() returns not_found when absent");
+
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const t0 = 1_750_000_000_000;
+    await withFrozenNow(t0, async () => {
+      await extCard.reserve({ sessionId: "cs_ext_active", cents: 2000 });
+      const initialAlarm = extCtx._alarm.at;
+      const setsBefore = extCtx._alarm.sets;
+
+      // Default 14-day TTL when ttlMs is omitted
+      const defaultRes = await extCard.extend({ sessionId: "cs_ext_active" });
+      eq(defaultRes.extended, true, "extend() extends an active hold with default TTL");
+      eq(defaultRes.cents, 2000, "extend() reports the held cents");
+      eq(defaultRes.expiresAt, t0 + 14 * DAY_MS, "extend() defaults to a 14-day TTL");
+      assert(extCtx._alarm.sets > setsBefore, "extend() reschedules the DO alarm");
+      eq(extCtx._alarm.at, t0 + 14 * DAY_MS, "extend() moves the alarm to the extended expiry");
+      assert(extCtx._alarm.at > initialAlarm, "extended alarm is later than the 24h hold alarm");
+
+      // Monotonicity: a shorter TTL must not shrink an existing longer expiry
+      const shorterRes = await extCard.extend({
+        sessionId: "cs_ext_active",
+        ttlMs: 2 * DAY_MS
+      });
+      eq(shorterRes.extended, true, "extend() succeeds monotonically for shorter ttlMs");
+      eq(
+        shorterRes.expiresAt,
+        t0 + 14 * DAY_MS,
+        "extend() never shortens an existing longer expiry"
+      );
+
+      // 30-day cap: ttlMs > 30 days is clamped to 30 days
+      const cappedRes = await extCard.extend({
+        sessionId: "cs_ext_active",
+        ttlMs: 90 * DAY_MS
+      });
+      eq(cappedRes.extended, true, "extend() clamps oversized ttlMs");
+      eq(cappedRes.expiresAt, t0 + 30 * DAY_MS, "extend() caps ttlMs at 30 days");
+      eq(extCtx._alarm.at, t0 + 30 * DAY_MS, "alarm updates to the 30-day capped expiry");
+
+      // Non-active holds (committed and released) return extended: false with row.state
+      await extCard.commit({ sessionId: "cs_ext_active", spentCents: 2000 });
+      const committedRes = await extCard.extend({ sessionId: "cs_ext_active" });
+      eq(
+        committedRes,
+        { extended: false, reason: "committed" },
+        "extend() is a no-op on a committed reservation"
+      );
+
+      await extCard.reserve({ sessionId: "cs_ext_released", cents: 1000 });
+      await extCard.release({ sessionId: "cs_ext_released", reason: "test_release" });
+      const releasedRes = await extCard.extend({ sessionId: "cs_ext_released" });
+      eq(
+        releasedRes,
+        { extended: false, reason: "released" },
+        "extend() is a no-op on a released reservation"
+      );
+    });
+    eq((await extCard.audit()).ok, true, "audit() passes after extend() lifecycle");
+
+    // RPC client wrapper: giftCardLedger(env, code).extend(...)
+    const rpcEnv = { GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger) };
+    const rpcCard = giftCardLedger(rpcEnv, "YALL-EXTRPC01");
+    await rpcCard.issue({ initialCents: 4000 });
+    await withFrozenNow(t0, async () => {
+      await rpcCard.reserve({ sessionId: "cs_rpc_ext", cents: 1500 });
+      const rpcRes = await rpcCard.extend({ sessionId: "cs_rpc_ext", ttlMs: 14 * DAY_MS });
+      eq(rpcRes.extended, true, "giftCardLedger().extend() RPC wrapper extends active hold");
+      eq(rpcRes.expiresAt, t0 + 14 * DAY_MS, "RPC extend() returns the extended expiresAt");
+      eq(rpcRes.cents, 1500, "RPC extend() returns the reserved cents");
+    });
+    eq((await rpcCard.audit()).ok, true, "RPC extend() preserves ledger audit integrity");
+  }
 }
 
 /* ==========================================================================
@@ -870,6 +957,54 @@ async function testRateLimit() {
   eq(nextWindow.success, true, "the counter resets in the next fixed window");
   eq(nextWindow.remaining, 1, "the new window starts from one hit");
   assert(counterCtx._alarm.sets > 0, "the counter arms an alarm so idle keys evict themselves");
+
+  // RateLimitCounter.alarm(): deletes expired windows, keeps active windows,
+  // and calls storage.deleteAll() only when zero windows remain.
+  {
+    const alarmCtx = makeDurableCtx();
+    let deleteAllCalls = 0;
+    const origDeleteAll = alarmCtx.storage.deleteAll.bind(alarmCtx.storage);
+    alarmCtx.storage.deleteAll = async () => {
+      deleteAllCalls++;
+      return origDeleteAll();
+    };
+    const alarmCounter = new RateLimitCounter(alarmCtx, {});
+    const windowBase = 1_700_000_040_000; // exact 60s boundary (divisible by 60_000)
+
+    // Seed an expired window and an active/future window in SQLite storage
+    alarmCtx.storage.sql.exec(
+      "INSERT INTO windows (window_start, hits) VALUES (?, 2), (?, 1)",
+      windowBase - 60_000,
+      windowBase
+    );
+
+    await withFrozenNow(windowBase, async () => {
+      await alarmCounter.alarm();
+    });
+    const remainingRows = alarmCtx.storage.sql
+      .exec("SELECT window_start, hits FROM windows ORDER BY window_start")
+      .toArray();
+    eq(
+      remainingRows,
+      [{ window_start: windowBase, hits: 1 }],
+      "RateLimitCounter.alarm() deletes expired windows while preserving active windows"
+    );
+    eq(
+      deleteAllCalls,
+      0,
+      "RateLimitCounter.alarm() does NOT call deleteAll() while active windows remain"
+    );
+
+    // Advance past the remaining window: alarm deletes it and evicts storage via deleteAll()
+    await withFrozenNow(windowBase + 60_000, async () => {
+      await alarmCounter.alarm();
+    });
+    const afterAllExpired = alarmCtx.storage.sql
+      .exec("SELECT COUNT(*) AS n FROM windows")
+      .toArray()[0].n;
+    eq(afterAllExpired, 0, "RateLimitCounter.alarm() removes all expired windows");
+    eq(deleteAllCalls, 1, "RateLimitCounter.alarm() calls deleteAll() when zero windows remain");
+  }
 
   eq(
     await checkRateLimit({}, "1.1.1.1", { limit: 1, period: 60 }),
@@ -3415,6 +3550,128 @@ async function testWebhookRoute() {
     assert(
       Array.isArray(outcome.issued) && outcome.issued.length === 0,
       "issuePurchasedCards returns [] when session is unpaid"
+    );
+    eq(
+      outcome.giftCardHold && outcome.giftCardHold.extended,
+      true,
+      "unpaid single-card session extends the gift-card hold"
+    );
+    eq(
+      outcome.giftCardHold && outcome.giftCardHold.cents,
+      2000,
+      "unpaid single-card hold extension reports reserved cents"
+    );
+    assert(
+      outcome.giftCardHold &&
+        outcome.giftCardHold.expiresAt >= Date.now() + 13 * 24 * 60 * 60 * 1000,
+      "unpaid single-card hold expiry is extended to ~14 days"
+    );
+
+    // Multi-card unpaid session: extends every gift card in gift_card_redemptions
+    const multiUnpaidEnv = await makeRouteEnv();
+    const mc1 = "YALL-UNPD-0001-AAAA";
+    const mc2 = "YALL-UNPD-0002-BBBB";
+    await giftCardLedger(multiUnpaidEnv, mc1).issue({
+      initialCents: 3000,
+      recipientEmail: "holder1@example.com",
+      source: "test"
+    });
+    await giftCardLedger(multiUnpaidEnv, mc2).issue({
+      initialCents: 4000,
+      recipientEmail: "holder2@example.com",
+      source: "test"
+    });
+    await giftCardLedger(multiUnpaidEnv, mc1).reserve({
+      sessionId: "cs_unpaid_multi",
+      cents: 1200
+    });
+    await giftCardLedger(multiUnpaidEnv, mc2).reserve({
+      sessionId: "cs_unpaid_multi",
+      cents: 1800
+    });
+    const multiUnpaidEvent = {
+      id: "evt_unpaid_multi",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_unpaid_multi",
+          payment_status: "unpaid",
+          customer_details: { email: "buyer@example.com" },
+          metadata: {
+            gift_card_redemptions: JSON.stringify([
+              { c: mc1, a: 1200, g: 1200, s: 0 },
+              { c: mc2, a: 1800, g: 1800, s: 0 }
+            ]),
+            gift_card_amount_applied_cents: "3000"
+          }
+        }
+      }
+    };
+    const multiOutcome = await processStripeEvent(multiUnpaidEvent, multiUnpaidEnv, noCtx);
+    assert(
+      Array.isArray(multiOutcome.giftCardHolds) && multiOutcome.giftCardHolds.length === 2,
+      "unpaid multi-card session populates giftCardHolds for every redeemed card"
+    );
+    eq(
+      multiOutcome.giftCardHolds.map((h) => [h.extended, h.cents]),
+      [
+        [true, 1200],
+        [true, 1800]
+      ],
+      "unpaid multi-card session extends each card's hold"
+    );
+    eq(
+      multiOutcome.giftCardHold,
+      multiOutcome.giftCardHolds[0],
+      "unpaid multi-card session mirrors first hold in outcome.giftCardHold"
+    );
+
+    // Error propagation: when giftCardLedger().extend() throws, processStripeEvent
+    // rethrows a gift-card-hold error carrying error.partial with prior outcome.
+    const failingLedgerEnv = await makeRouteEnv({
+      GIFT_CARD_LEDGER: {
+        idFromName: (name) => ({ name }),
+        get: () => ({
+          fetch: async () => {
+            throw new Error("DO storage offline");
+          }
+        })
+      }
+    });
+    let caughtExtendErr = null;
+    try {
+      await processStripeEvent(
+        {
+          id: "evt_unpaid_fail",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: "cs_unpaid_fail",
+              payment_status: "unpaid",
+              customer_details: { email: "buyer@example.com" },
+              metadata: {
+                gift_card_redeemed_code: "YALL-FAIL-0001-XXXX",
+                gift_card_amount_applied_cents: "1000"
+              }
+            }
+          }
+        },
+        failingLedgerEnv,
+        noCtx
+      );
+    } catch (err) {
+      caughtExtendErr = err;
+    }
+    assert(Boolean(caughtExtendErr), "unpaid session rethrows when giftCardLedger.extend throws");
+    assert(
+      caughtExtendErr && /^gift-card-hold:.*DO storage offline/.test(caughtExtendErr.message || ""),
+      "thrown error is prefixed with gift-card-hold: and preserves cause message"
+    );
+    assert(
+      caughtExtendErr &&
+        caughtExtendErr.partial &&
+        caughtExtendErr.partial.deferred === "payment-status-unpaid",
+      "thrown error attaches error.partial containing the partial webhook outcome"
     );
   }
 
