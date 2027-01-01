@@ -89,7 +89,11 @@ async function run() {
         /\/assets\/js\/cart-checkout\.js(?:$|\?)/,
         /\/assets\/js\/cart-milestones\.js(?:$|\?)/,
         /\/assets\/js\/cart-drawer\.js(?:$|\?)/,
-        /\/assets\/js\/products-details-data\.js(?:$|\?)/
+        /\/assets\/js\/products-details-data\.js(?:$|\?)/,
+        /\/assets\/js\/cart-ops\.js(?:$|\?)/,
+        /\/assets\/js\/mobile-nav\.js(?:$|\?)/,
+        /\/assets\/js\/newsletter-signup\.js(?:$|\?)/,
+        /\/assets\/js\/promo-banner\.js(?:$|\?)/
       ]
     }
   });
@@ -677,6 +681,11 @@ async function run() {
             return !!(opt && opt.getAttribute("aria-expanded") === "false");
           });
           if (optionsCollapsed) {
+            await page.evaluate(() => {
+              document
+                .querySelector(".yl-cart-options-toggle")
+                ?.scrollIntoView?.({ block: "center" });
+            });
             await page.click(".yl-cart-options-toggle");
           }
           await page.evaluate(() => {
