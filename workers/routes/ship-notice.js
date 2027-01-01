@@ -516,6 +516,9 @@ export async function emailSessionFulfillmentNotice(args, env, ctx, now = Date.n
       const orderRow = await findOrderBySessionId(db, sessionId);
       if (orderRow) {
         if (orderRow.delivery) deliveryKind = orderRow.delivery;
+        if (typeof orderRow.pickupMarket === "string" && orderRow.pickupMarket.trim()) {
+          pickupMarket = orderRow.pickupMarket.trim();
+        }
         if (orderRow.emailHash) {
           const d1Email = await emailForHash(db, orderRow.emailHash);
           if (typeof d1Email === "string" && d1Email.trim()) to = d1Email.trim();
@@ -526,15 +529,16 @@ export async function emailSessionFulfillmentNotice(args, env, ctx, now = Date.n
     }
   }
 
-  const needsSession =
-    !to || !deliveryKind || (kind === PICKUP_READY && !pickupMarket) || deliveryKind === "pickup";
+  const needsSession = !to || !deliveryKind || (kind === PICKUP_READY && !pickupMarket);
   if (needsSession && env && env.STRIPE_SECRET_KEY) {
     try {
       const session = await stripeGet(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`);
       if (session && typeof session === "object") {
         if (!to) to = buyerEmailOf(session);
         if (!deliveryKind) deliveryKind = deliveryKindOf(session);
-        pickupMarket = String((session.metadata && session.metadata.pickup_market) || "").trim();
+        if (!pickupMarket) {
+          pickupMarket = String((session.metadata && session.metadata.pickup_market) || "").trim();
+        }
       }
     } catch (err) {
       console.warn("ship-notice: could not look up Checkout Session:", err && err.message);
