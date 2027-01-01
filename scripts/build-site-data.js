@@ -98,6 +98,7 @@ const {
   getMatchingVolumeRule,
   getUnitPricing
 } = require("../assets/js/product-card-utils.js");
+const scentAlternatives = require("../assets/js/scent-alternatives.js");
 /* Shared variant-attribute mapper used by both this static build and the
    live Cloudflare Worker feed (workers/routes/live-feeds.js). */
 const {
@@ -10643,7 +10644,7 @@ function renderPdpGiftCardBalanceHtml() {
   );
 }
 
-function renderPdpPurchaseHtml(p, categoryLabel) {
+function renderPdpPurchaseHtml(p, categoryLabel, opts) {
   if (p.id === "yallternative-gift-card") {
     return (
       '        <div class="gift-card-controls pdp-gc" id="giftCardConfigurator">\n' +
@@ -10745,6 +10746,10 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
     );
   }
   if (isSoldOut(p)) {
+    const alts = scentAlternatives.findInStockAlternatives(p, opts && opts.products, { limit: 3 });
+    const altsHtml = scentAlternatives.renderAlternativesShelfHtml(p, alts, {
+      categoryLabelMap: opts && opts.categoryLabelMap
+    });
     return (
       '        <div class="pdp-actions">\n' +
       '          <button type="button" class="btn btn-primary btn-lg pdp-cta-btn yl-notify-toggle" data-notify-for="' +
@@ -10752,7 +10757,8 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '">Notify me when it is back</button>\n' +
       pdpCompareBtn +
       "        </div>\n" +
-      '        <p class="pdp-express muted">Sold out for now. Small batches come back around; we will email you when this one does.</p>\n'
+      '        <p class="pdp-express muted">Sold out for now. Small batches come back around; we will email you when this one does.</p>\n' +
+      (altsHtml ? "        " + altsHtml + "\n" : "")
     );
   }
   const subCats = new Set(["salves", "soaks", "body", "ritual"]);
@@ -11815,6 +11821,7 @@ function renderRestockModalHtml() {
     '    <div id="restockSuccessMessage" class="restock-success-state" aria-live="polite" hidden>\n' +
     "      <p><strong>You&rsquo;re on the list.</strong></p>\n" +
     '      <p class="muted">We\'ll drop an email in your inbox the second this batch lands.</p>\n' +
+    '      <div id="restockAlternatives" class="restock-alternatives" hidden></div>\n' +
     '      <button type="button" class="btn btn-outline btn-sm" id="restockDoneBtn">Close</button>\n' +
     "    </div>\n" +
     "  </dialog>\n"
@@ -12275,6 +12282,9 @@ function renderProductPdpHtml(
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    (!product.comingSoon && isSoldOut(product)
+      ? '  <link rel="stylesheet" href="/assets/css/pdp-alternatives.css">\n'
+      : "") +
     '  <link rel="stylesheet" href="/assets/css/reviews.css">\n' +
     (product.id === "yallternative-gift-card"
       ? '  <link rel="stylesheet" href="/assets/css/gift-card.css">\n'
@@ -12352,7 +12362,10 @@ function renderProductPdpHtml(
        badge is filled in by main.js, so it also sits below the buttons:
        nothing a script adds can move the control a thumb is heading for. */
     (product.comingSoon ? "" : renderVariantControlHtml(product)) +
-    renderPdpPurchaseHtml(product, categoryLabel) +
+    renderPdpPurchaseHtml(product, categoryLabel, {
+      products: c.products,
+      categoryLabelMap: categoryLabelMap
+    }) +
     '        <div class="pdp-dispatch" id="pdpDispatch"></div>\n' +
     bundleJumpHtml +
     '        <p class="pdp-blurb">' +

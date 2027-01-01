@@ -2936,6 +2936,17 @@
   })();
   if (shopTools) shopTools.initCustomBox();
 
+  function loadScentAlts() {
+    return Promise.all([
+      loadLazyModule("scent-alternatives", "YL_SCENT_ALTS"),
+      ensureProductDetailsLoaded().catch(function () {
+        return null;
+      })
+    ]).then(function (res) {
+      return res[0] || null;
+    });
+  }
+
   /* ---------- Restock / Launch Alert Modal (lazy-loaded assets/js/restock-modal.js) ---------- */
   var restockModal = null;
   var pendingRestockReqId = 0;
@@ -2973,7 +2984,8 @@
               showFormFallback: showFormFallback,
               waitForFormTurnstile: waitForFormTurnstile,
               resetFormTurnstile: resetFormTurnstile,
-              callFetchWithTimeoutJson: callFetchWithTimeoutJson
+              callFetchWithTimeoutJson: callFetchWithTimeoutJson,
+              loadScentAlts: loadScentAlts
             });
           }
           if (restockModal && reqId === pendingRestockReqId) {
@@ -5688,6 +5700,7 @@
       getProductMap: getProductMap,
       i18nTr: i18nTr,
       isVariantElSoldOut: isVariantElSoldOut,
+      loadScentAlts: loadScentAlts,
       lowStockBadgeHTML: lowStockBadgeHTML,
       loyaltyPointsForPrice: loyaltyPointsForPrice,
       markOptionSoldOut: markOptionSoldOut,

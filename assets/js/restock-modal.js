@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview On-demand Restock / Launch Alert Modal controller.
  * Extracted from assets/js/main.js so initial page loads skip downloading the
@@ -17,8 +17,40 @@
     var waitForFormTurnstile = deps.waitForFormTurnstile;
     var resetFormTurnstile = deps.resetFormTurnstile;
     var callFetchWithTimeoutJson = deps.callFetchWithTimeoutJson;
+    var loadScentAlts = deps.loadScentAlts;
 
     var state = null;
+
+    function getAltsMod() {
+      return (
+        (root && root.YL_SCENT_ALTS) ||
+        (typeof module !== "undefined" && module.exports && typeof require === "function"
+          ? require("./scent-alternatives.js")
+          : null)
+      );
+    }
+
+    function resetAlts(s) {
+      var el = byId("restockAlternatives");
+      if (el) {
+        el.innerHTML = "";
+        el.hidden = true;
+      }
+      if (s) s.altsSeq = (s.altsSeq || 0) + 1;
+    }
+
+    function populateAlts(s, id) {
+      if (!s.successMsg || !id) return;
+      var seq = (s.altsSeq = (s.altsSeq || 0) + 1);
+      var run = function (mod) {
+        if (seq !== s.altsSeq || !mod) return;
+        var map = getProductMap();
+        mod.renderModalAlternatives(s.successMsg, map.get(id), map, { rootAbsImage: rootAbsImage });
+      };
+      var mod = getAltsMod();
+      if (mod) run(mod);
+      else if (loadScentAlts) loadScentAlts().then(run, function () {});
+    }
 
     function bindRestockState(s) {
       if (!s.form) {
@@ -96,6 +128,7 @@
         s.errorSpan.hidden = true;
       }
       if (s.successMsg) s.successMsg.hidden = true;
+      resetAlts(s);
       if (s.submitBtn) {
         s.submitBtn.disabled = false;
         var btnSpan = s.submitBtn.querySelector("span");
@@ -284,6 +317,9 @@
             resetFormTurnstile(s.form);
             s.form.hidden = true;
             if (s.successMsg) s.successMsg.hidden = false;
+            var prodIdInput = byId("restockProductId");
+            var confirmedId = prodIdInput ? prodIdInput.value : "";
+            populateAlts(s, confirmedId);
             focusElementFallback(
               [byId("restockDoneBtn"), s.successMsg, byId("closeRestockModalBtn")],
               true
@@ -293,9 +329,8 @@
                the endpoint isn't configured (handled by the early return above
                this fetch). */
             if (typeof window.plausible === "function") {
-              var prodIdInput = byId("restockProductId");
               window.plausible("Restock Alert", {
-                props: { product: prodIdInput ? prodIdInput.value : "unknown" }
+                props: { product: confirmedId || "unknown" }
               });
             }
           } else {

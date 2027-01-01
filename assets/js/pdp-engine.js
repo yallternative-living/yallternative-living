@@ -20,6 +20,12 @@
       ? require("./product-card-utils.js")
       : null);
 
+  var getScentAlts = () =>
+    (root && root.YL_SCENT_ALTS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./scent-alternatives.js")
+      : null);
+
   var makePdpEngine = (S) => {
     S = S || {};
     var {
@@ -40,6 +46,7 @@
       getProductMap,
       i18nTr,
       isVariantElSoldOut,
+      loadScentAlts,
       lowStockBadgeHTML,
       loyaltyPointsForPrice,
       markOptionSoldOut,
@@ -89,6 +96,51 @@
         isBundleAvailable,
         syncBundleCardOptions
       });
+    }
+
+    var altMountSeq = 0;
+
+    function clearPdpAlternatives() {
+      altMountSeq++;
+      var shelf = byId("pdpAlternativesShelf");
+      if (shelf) shelf.remove();
+    }
+
+    function getBuyableSiblingVariants() {
+      var list = [];
+      qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach((r) => {
+        if (!r.disabled && !isVariantElSoldOut(r) && r.value) list.push(r.value);
+      });
+      return list;
+    }
+
+    function selectSiblingVariant(label) {
+      var radio = [...qsa('.pdp-details .pdp-variant-group input[type="radio"]')].find(
+        (r) => r.value === label && !r.disabled && !isVariantElSoldOut(r)
+      );
+      if (!radio) return;
+      radio.checked = true;
+      radio.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    function syncPdpAlternatives(product, siblingVariants) {
+      if (!product || product.comingSoon) return clearPdpAlternatives();
+      var seq = ++altMountSeq;
+      var runMount = (mod) => {
+        if (seq !== altMountSeq || !mod) return;
+        mod.mountPdpAlternatives(product, getProductMap(), {
+          rootAbsImage: rootAbsImage,
+          siblingVariants: siblingVariants || [],
+          onSelectVariant: selectSiblingVariant
+        });
+      };
+      var mod = getScentAlts();
+      if (mod) return runMount(mod);
+      if (typeof loadScentAlts === "function") {
+        loadScentAlts()
+          .then(runMount)
+          .catch(() => {});
+      }
     }
 
     function setI18nText(el, key, fb) {
@@ -156,9 +208,11 @@
           stickyAdd && stickyAdd.nextSibling
         );
         if (stickyNotify) setI18nText(stickyNotify, "pdp.notifyMe", "Notify Me");
+        syncPdpAlternatives(id ? getProductMap().get(id) : null, getBuyableSiblingVariants());
       } else {
         if (notifyBtn) notifyBtn.hidden = true;
         if (stickyNotify) stickyNotify.hidden = true;
+        clearPdpAlternatives();
       }
       if (pdpCtaRewatch) pdpCtaRewatch();
     }
@@ -227,6 +281,7 @@
         qsa(".pdp-express, .pdp-details .stock-badge.sold-out").forEach((el) => {
           el.remove();
         });
+        clearPdpAlternatives();
         buttons = qsa(btnSel);
       }
       if (p.stock <= 0) {
@@ -258,10 +313,12 @@
           setI18nText(notify, "pdp.notifyBack", "Notify me when it is back");
           buyNow.parentNode.replaceChild(notify, buyNow);
         }
+        syncPdpAlternatives(p, []);
       } else if (left <= 0) {
         var checkedSold = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
         syncPdpVariantActions(checkedSold ? checkedSold.value : "", true);
       } else {
+        clearPdpAlternatives();
         /* Two numbers, kept apart on purpose. The LINE's cap is the shelf:
          what the cart may hold of this product (or this size), the same
          number a shop card, a reload (cart.js sanitizeStoredItems) and the

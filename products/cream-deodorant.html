@@ -40,6 +40,7 @@
   <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->
   <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">
   <link rel="stylesheet" href="/assets/css/pdp.css">
+  <link rel="stylesheet" href="/assets/css/pdp-alternatives.css">
   <link rel="stylesheet" href="/assets/css/reviews.css">
   <link rel="stylesheet" href="/assets/css/print.css" media="print">
   <script>
@@ -224,6 +225,7 @@
           <button type="button" class="card-compare-btn pdp-compare-btn" data-id="cream-deodorant" data-compare-id="cream-deodorant" aria-pressed="false" aria-label="Compare Feral but FRESH Cream Deodorant"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>Compare</span></button>
         </div>
         <p class="pdp-express muted">Sold out for now. Small batches come back around; we will email you when this one does.</p>
+        <section class="pdp-alts" id="pdpAlternativesShelf" aria-labelledby="pdpAltsHeading"><h2 class="pdp-alts-heading" id="pdpAltsHeading">In-stock alternatives in Herbal &amp; Woodsy</h2><div class="pdp-alts-list"><a class="pdp-alt-row" href="/products/bug-spray.html" data-alt-id="bug-spray"><span class="pdp-alt-left"><img class="pdp-alt-thumb" src="/assets/img/bug-spray.jpg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="pdp-alt-info"><span class="pdp-alt-name">Bug Off B*tch Natural Bug Spray</span><span class="pdp-alt-meta">Body &amp; Skin · Herbal &amp; Woodsy</span></span></span><span class="pdp-alt-right"><span class="pdp-alt-price">$12</span><span class="pdp-alt-stock">In stock</span><svg class="pdp-alt-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></span></a><a class="pdp-alt-row" href="/products/frankincense-salve.html" data-alt-id="frankincense-salve"><span class="pdp-alt-left"><img class="pdp-alt-thumb" src="/assets/img/frankincense-salve.jpg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="pdp-alt-info"><span class="pdp-alt-name">Y&#39;all Heal Now Miracle Frankincense Salve</span><span class="pdp-alt-meta">Salves &amp; Balms · Herbal &amp; Woodsy</span></span></span><span class="pdp-alt-right"><span class="pdp-alt-price">$14–$20</span><span class="pdp-alt-stock">In stock</span><svg class="pdp-alt-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></span></a><a class="pdp-alt-row" href="/products/backroad-soak.html" data-alt-id="backroad-soak"><span class="pdp-alt-left"><img class="pdp-alt-thumb" src="/assets/img/backroad-soak.jpg" alt="" width="48" height="48" loading="lazy" decoding="async"><span class="pdp-alt-info"><span class="pdp-alt-name">Backroad Recovery Epsom Salt Soak</span><span class="pdp-alt-meta">Soaks · Herbal &amp; Woodsy</span></span></span><span class="pdp-alt-right"><span class="pdp-alt-price">$10–$18</span><span class="pdp-alt-stock">In stock</span><svg class="pdp-alt-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg></span></a></div></section>
         <div class="pdp-dispatch" id="pdpDispatch"></div>
         <p class="pdp-blurb">A rich, aluminum-free cream deodorant that melts on contact and dries down smooth and non-greasy. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.</p>
         <ul class="pdp-trust" aria-label="Shipping, returns and checkout">
@@ -496,6 +498,7 @@
     <div id="restockSuccessMessage" class="restock-success-state" aria-live="polite" hidden>
       <p><strong>You&rsquo;re on the list.</strong></p>
       <p class="muted">We'll drop an email in your inbox the second this batch lands.</p>
+      <div id="restockAlternatives" class="restock-alternatives" hidden></div>
       <button type="button" class="btn btn-outline btn-sm" id="restockDoneBtn">Close</button>
     </div>
   </dialog>
