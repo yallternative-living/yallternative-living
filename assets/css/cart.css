@@ -377,7 +377,6 @@
   flex-direction: column;
   gap: 4px;
   overflow-wrap: break-word;
-  word-break: break-word;
 }
 .yl-cart-title-row {
   display: flex;
@@ -391,7 +390,6 @@
   line-height: 1.35;
   color: var(--paper);
   overflow-wrap: break-word;
-  word-break: break-word;
 }
 .yl-cart-recipient {
   font-size: 0.75rem;
@@ -399,7 +397,6 @@
   display: block;
   margin-top: 2px;
   overflow-wrap: break-word;
-  word-break: break-word;
 }
 .yl-cart-deliver,
 .yl-cart-recipient-edit {

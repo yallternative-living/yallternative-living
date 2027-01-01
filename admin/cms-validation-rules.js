@@ -5196,6 +5196,7 @@
     reviews: true,
     journal: true,
     quiz: true,
+    wholesale: true,
     socialFeed: true,
     products: true,
     product: true
@@ -5333,7 +5334,7 @@
 
   /**
    * Unified entry-point for Sveltia CMS preSave validation.
-   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "socialFeed"
+   * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "wholesale" | "socialFeed"
    * @param {Object} data - Plain JS entry data object
    * @param {Object} [context] - Optional cross-file context ({ products, productsById, draftProductsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
