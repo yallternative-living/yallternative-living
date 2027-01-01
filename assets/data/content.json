@@ -10,6 +10,11 @@
       "link": "shop.html",
       "accent": "default"
     },
+    "welcomeOffer": {
+      "enabled": true,
+      "pillLabel": "Get 10% Off",
+      "announcementLabel": "Get 10% Off"
+    },
     "seasonalNotice": {
       "enabled": false,
       "text": "🌿 Autumn Foraging Hiatus: Orders placed after Oct 15 will ship Nov 1.",

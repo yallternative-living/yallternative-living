@@ -12,6 +12,7 @@
     var callFetchWithTimeoutJson = deps.callFetchWithTimeoutJson;
     var showFormFallback = deps.showFormFallback;
     var focusConfirmation = deps.focusConfirmation;
+    var onSubscribed = typeof deps.onSubscribed === "function" ? deps.onSubscribed : null;
     var HELLO_EMAIL = "hello@yallternativeliving.com";
 
     function handleSubmit(form, hp) {
@@ -124,6 +125,7 @@
             }
             focusConfirmation(confirmEl);
           }
+          if (onSubscribed) onSubscribed(data, form);
         })
         .catch(function () {
           restoreButton();

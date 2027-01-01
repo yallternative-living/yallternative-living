@@ -344,6 +344,13 @@ function projectClientCatalog(catalog) {
           if (pk === "originalPrice" && p[pk] === null) return;
           proj[pk] = p[pk];
         });
+        if (
+          p.scentProfile &&
+          typeof p.scentProfile.intensity === "string" &&
+          p.scentProfile.intensity.trim()
+        ) {
+          proj.intensity = p.scentProfile.intensity.trim();
+        }
         return proj;
       });
     } else {
@@ -3754,7 +3761,10 @@ function umamiPreconnectHtml() {
    Cloudflare Worker automation settings stay out of the core JS bundle. */
 const RUNTIME_CONTENT_SITE_KEYS = [
   "announcement",
+  "welcomeOffer",
   "seasonalNotice",
+  "newsletterTitle",
+  "newsletterSubtext",
   "social",
   "welcomeCode",
   "enablePromoCodes",
@@ -6547,6 +6557,28 @@ function buildSiteData() {
         "</div>"
       );
     }
+    function intensityBadgeHtml(p) {
+      const intensity =
+        (typeof p.intensity === "string" && p.intensity.trim()) ||
+        (p.scentProfile &&
+          typeof p.scentProfile.intensity === "string" &&
+          p.scentProfile.intensity.trim()) ||
+        "";
+      if (!intensity) return "";
+      return (
+        '<span class="card-intensity-badge" data-intensity="' +
+        escapeHtml(intensity) +
+        '">Scent: ' +
+        escapeHtml(intensity) +
+        "</span>"
+      );
+    }
+    function cardRatingRowHtml(p) {
+      const rating = ratingHtml(p);
+      const badge = intensityBadgeHtml(p);
+      if (!rating && !badge) return "";
+      return '<div class="card-rating-row">' + rating + badge + "</div>";
+    }
     function tagPillsHtml(p) {
       const tags = (p.tags || []).filter(function (t) {
         return t !== "bestseller";
@@ -6853,7 +6885,7 @@ function buildSiteData() {
           '.html">' +
           escapeHtml(p.name) +
           "</a></h3>\n" +
-          (ratingHtml(p) ? "            " + ratingHtml(p) + "\n" : "") +
+          (cardRatingRowHtml(p) ? "            " + cardRatingRowHtml(p) + "\n" : "") +
           '            <p class="card-blurb">' +
           escapeHtml(p.blurb || "") +
           "</p>\n" +
