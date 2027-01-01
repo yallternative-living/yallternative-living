@@ -89,8 +89,8 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS promo_redemptions (session_id TEXT NOT NULL, promo_id TEXT NOT NULL, coupon_id TEXT, code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, promo_id))`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
-  // v14 / v21: pre-fulfillment cancel, address edit & seat transfer requests (see workers/schema.sql)
-  `CREATE TABLE IF NOT EXISTS order_change_requests (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')), status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  // v14 / v21 / v33: pre-fulfillment cancel, address edit & seat transfer requests (see workers/schema.sql)
+  `CREATE TABLE IF NOT EXISTS order_change_requests (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')), status TEXT NOT NULL DEFAULT 'pending', resolution_note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`,
@@ -156,7 +156,8 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE order_claims ADD COLUMN resolution_note TEXT NOT NULL DEFAULT ''`,
   `ALTER TABLE order_claims ADD COLUMN is_gift_recipient INTEGER NOT NULL DEFAULT 0`,
-  `ALTER TABLE gift_card_deliveries ADD COLUMN theme TEXT NOT NULL DEFAULT 'classic'`
+  `ALTER TABLE gift_card_deliveries ADD COLUMN theme TEXT NOT NULL DEFAULT 'classic'`,
+  `ALTER TABLE order_change_requests ADD COLUMN resolution_note TEXT NOT NULL DEFAULT ''`
 ];
 
 function isDuplicateColumn(err) {

@@ -286,6 +286,7 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
         reference,
         orderRef,
         validated,
+        prepared,
         isGiftRecipient
       });
       try {

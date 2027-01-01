@@ -390,6 +390,13 @@
       var tagRow = byId("tagFilterRow");
       var allergenRow = byId("allergenFilterRow");
       var inStockBtn = byId("inStockToggleBtn");
+      var ap = window.YL_ALLERGEN_PROFILE?.bindShop?.(
+        allergenRow,
+        state,
+        syncAttrButtons,
+        () => render(),
+        () => renderFromUser()
+      );
       if (attrWrap && siteCfg.enableAllergenFilters === false) attrWrap.hidden = true;
       function syncBtns(root, attr, list) {
         if (!root) return;
@@ -402,6 +409,7 @@
       function syncAttrButtons() {
         syncBtns(tagRow, "data-tag", state.tags);
         syncBtns(allergenRow, "data-exclude-allergen", state.excl);
+        ap?.syncClear();
         if (inStockBtn) {
           inStockBtn.classList.toggle("active", state.inStock);
           inStockBtn.setAttribute("aria-pressed", state.inStock ? "true" : "false");
@@ -1804,8 +1812,10 @@
           scentSelect.dispatchEvent(new Event("change"));
         } else if (kind === "tag" || kind === "allergen" || kind === "instock") {
           if (kind === "tag") toggleListValue(state.tags, value);
-          else if (kind === "allergen") toggleListValue(state.excl, value);
-          else state.inStock = false;
+          else if (kind === "allergen") {
+            toggleListValue(state.excl, value);
+            ap?.save();
+          } else state.inStock = false;
           syncAttrButtons();
           renderFromUser();
         } else if (kind === "q") {
@@ -1859,6 +1869,7 @@
           var b = e.target.closest("[data-exclude-allergen]");
           if (!b) return;
           toggleListValue(state.excl, b.getAttribute("data-exclude-allergen"));
+          ap?.save();
           syncAttrButtons();
           renderFromUser();
         });
@@ -1915,6 +1926,7 @@
 
       function handleResetFilters() {
         clearFilters();
+        ap?.save();
         renderFromUser();
       }
 
@@ -2209,7 +2221,11 @@
             });
           };
           readListParam("tags", tagRow, "data-tag", state.tags);
-          readListParam("exclude", allergenRow, "data-exclude-allergen", state.excl);
+          if (searchParams.has("exclude")) {
+            readListParam("exclude", allergenRow, "data-exclude-allergen", state.excl);
+          } else {
+            ap?.hydrate();
+          }
           if (searchParams.get("inStock") === "1") state.inStock = true;
           syncAttrButtons();
           /* ?q= is also the SearchAction target index.html's WebSite JSON-LD
@@ -2225,6 +2241,7 @@
         }
       }
       readUrlFilters();
+      ap?.watch();
 
       /* Reads #salves / #sleep-and-calm style hashes into the filters. Run on
        load and again on hashchange: the footer's category links on shop.html
