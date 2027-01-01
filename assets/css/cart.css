@@ -1646,10 +1646,29 @@
 .yl-cart-saved-name {
   font-weight: 600;
   font-size: 0.85rem;
+  color: inherit;
+  text-decoration: none;
+}
+a.yl-cart-saved-name:hover {
+  color: var(--whiskey);
+  text-decoration: underline;
 }
 .yl-cart-saved-meta {
   font-size: var(--font-size-micro);
   color: var(--paper-dim);
+}
+.yl-cart-saved-oos {
+  font-size: var(--font-size-micro);
+  color: var(--whiskey);
+  line-height: 1.3;
+}
+[data-cart-action="move-all-saved"] {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 6px;
+  background: var(--whiskey);
+  color: var(--ink);
+  border-color: var(--whiskey);
 }
 .yl-cart-saved-actions {
   display: flex;

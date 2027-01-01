@@ -1742,11 +1742,12 @@ main._resetState();
     "populated wish drawer renders saved item row"
   );
   assert(
-    wishBodyEl.innerHTML.includes("Size: 1 oz") &&
+    wishBodyEl.innerHTML.includes("wish-variant-select") &&
+      wishBodyEl.innerHTML.includes('<option value="1 oz" selected>') &&
       wishBodyEl.innerHTML.includes("$14") &&
       wishBodyEl.innerHTML.includes('data-item-custom1-value="1 oz"') &&
       wishBodyEl.innerHTML.includes('data-variant="1 oz"'),
-    "populated wish drawer renders saved variant label, adjusted price, variant Add to Cart, and data-variant on Remove"
+    "populated wish drawer renders inline variant selector, adjusted price, variant Add to Cart, and data-variant on Remove"
   );
 
   // Removing the last saved item hides .wish-drawer-foot again.

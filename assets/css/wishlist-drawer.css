@@ -103,7 +103,16 @@
     font-family: var(--font-body);
     font-size: 0.92rem;
     font-weight: 700;
-    margin: 0 0 4px;
+    margin: 0 0 2px;
+  }
+  & .wish-item-link {
+    color: var(--paper);
+    text-decoration: none;
+    &:hover,
+    &:focus-visible {
+      color: var(--whiskey);
+      text-decoration: underline;
+    }
   }
   & .wish-item-variant {
     font-size: 0.8rem;
@@ -112,6 +121,40 @@
   & .price {
     font-size: 0.95rem;
   }
+}
+
+.wish-variant-field {
+  display: block;
+  margin-top: 6px;
+}
+.wish-variant-label {
+  display: block;
+  font-size: var(--font-size-micro);
+  color: var(--paper-dim);
+  margin-bottom: 2px;
+}
+.wish-variant-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 32px 6px 10px;
+  font-size: 0.84rem;
+  font-family: inherit;
+  color: var(--paper);
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  appearance: none;
+  cursor: pointer;
+  &:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+}
+.wish-oos-note {
+  margin: 4px 0 0;
+  font-size: var(--font-size-micro);
+  line-height: 1.35;
+  color: var(--whiskey);
 }
 
 /* Three controls -- "Coming Soon", "Notify Me When Back in Stock" and
@@ -293,7 +336,23 @@
   }
   .wish-item {
     gap: 12px;
-    padding: 12px 0;
+    padding: 10px 0;
+  }
+  .wish-variant-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .wish-variant-label {
+    margin: 0;
+    flex-shrink: 0;
+  }
+  .wish-variant-field .yl-select-wrap-block {
+    flex: 1;
+  }
+  .wish-item-actions {
+    margin-top: 6px;
   }
 }
 
