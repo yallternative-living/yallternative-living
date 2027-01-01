@@ -144,7 +144,6 @@
 }
 .amount-group .amount-val {
   font-size: 2.2rem;
-  font-weight: 400;
   font-family: var(--font-display);
   color: var(--paper);
   font-variant-numeric: tabular-nums;
@@ -176,15 +175,21 @@
   font-weight: 500;
 }
 
+.thank-you-session-row,
+.thank-you-loyalty-row,
+.thank-you-pickup,
+.thank-you-workshop,
+.thank-you-cross-sell article {
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+}
 .thank-you-session-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  background: var(--ink-1);
-  border: 1px solid var(--hide);
-  border-radius: 8px;
   font-size: 0.8rem;
   margin-bottom: 20px;
 }
@@ -202,14 +207,16 @@
   color: var(--paper-dim);
   font-weight: 700;
 }
-.session-code {
+.session-code,
+.thank-you-referral-input,
+.thank-you-referral-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.session-code {
   color: var(--whiskey);
   font-size: 0.8rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 360px;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 .thank-you-loyalty-row {
   display: flex;
@@ -218,15 +225,9 @@
   flex-wrap: wrap;
   gap: 8px 12px;
   padding: 10px 14px;
-  background: var(--ink-1);
-  border: 1px solid var(--hide);
-  border-radius: 8px;
   font-size: 0.85rem;
   margin-bottom: 20px;
   text-align: left;
-}
-.thank-you-loyalty-row[hidden] {
-  display: none;
 }
 .thank-you-loyalty-earned {
   color: var(--paper);
@@ -252,13 +253,12 @@
   max-width: 46ch;
   color: var(--paper-dim);
 }
-.thank-you-retry[hidden] {
-  display: none;
-}
-.thank-you-retry .btn {
+.thank-you-retry .btn,
+.thank-you-referral-share-btn {
   min-height: 44px;
 }
-.thank-you-referral-card {
+.thank-you-referral-card,
+.thank-you-cross-sell {
   background: var(--ink-2);
   border: 1px solid var(--hide);
   border-top: 2px solid var(--whiskey);
@@ -268,6 +268,36 @@
   margin: 0 auto 30px;
   text-align: left;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.thank-you-cross-sell-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 18px;
+}
+.thank-you-cross-sell article {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  min-width: 0;
+}
+.thank-you-cross-sell img {
+  width: 100%;
+  aspect-ratio: 4/3;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.thank-you-cross-sell a {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--paper);
+  text-decoration: none;
+  line-height: 1.3;
+}
+.thank-you-cross-sell .btn {
+  margin-top: auto;
+  min-height: 44px;
 }
 .thank-you-referral-grid {
   display: grid;
@@ -316,7 +346,6 @@
   border-radius: 8px;
   background: var(--ink-1);
   color: var(--paper);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.82rem;
 }
 .thank-you-referral-input:focus {
@@ -335,16 +364,13 @@
   justify-content: space-between;
   gap: 10px 14px;
 }
-.thank-you-referral-share-btn {
-  min-height: 44px;
-}
-.thank-you-referral-fallback {
+.thank-you-referral-fallback,
+.thank-you-cross-sell article p {
   margin: 0;
   font-size: 0.82rem;
   color: var(--paper-dim);
 }
 .thank-you-referral-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   color: var(--paper);
   font-weight: 600;
 }
@@ -354,12 +380,14 @@
   }
 }
 @media (max-width: 720px) {
-  .thank-you-referral-card {
+  .thank-you-referral-card,
+  .thank-you-cross-sell {
     padding: 22px 20px;
   }
-  .thank-you-referral-grid {
+  .thank-you-referral-grid,
+  .thank-you-cross-sell-grid {
     grid-template-columns: 1fr;
-    gap: 18px;
+    gap: 14px;
   }
   .thank-you-referral-input-row {
     flex-direction: column;
@@ -391,9 +419,6 @@
 .thank-you-pickup,
 .thank-you-workshop {
   padding: 16px 18px;
-  background: var(--ink-1);
-  border: 1px solid var(--hide);
-  border-radius: 8px;
   margin-bottom: 20px;
   text-align: left;
 }
@@ -474,7 +499,7 @@
   font-size: 0.78rem;
   font-weight: 600;
   text-decoration: none;
-  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+  transition: all 0.2s ease;
 }
 .pickup-calendar-pills .event-cal-btn:hover,
 .pickup-calendar-pills .event-cal-btn:focus-visible {
@@ -580,7 +605,9 @@
   font-weight: 500;
   transition: color 0.2s ease;
 }
-.thank-you-home-link:hover {
+.thank-you-home-link:hover,
+.thank-you-cross-sell a:hover,
+.thank-you-cross-sell a:focus-visible {
   color: var(--whiskey);
   text-decoration: underline;
 }
@@ -670,6 +697,9 @@
     width: 100%;
     justify-content: center;
   }
+  .review-prompt-card {
+    padding: 32px 20px;
+  }
 }
 
 /* thank-you.html: the receipt card and badge ship [hidden] but keep their
@@ -683,16 +713,6 @@
 }
 .thank-you-card.is-pending .receipt-status-badge {
   opacity: 0.75;
-}
-/* The reference is the one string a shopper may have to read aloud: never
-   cut it with an ellipsis (verify-D M-7). */
-.session-code {
-  max-width: none;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-  word-break: break-all;
 }
 
 /* =============== POST-PURCHASE REVIEW PROMPT =============== */
@@ -735,10 +755,4 @@
   line-height: 1.6;
   max-width: 560px;
   margin: 0 auto 28px;
-}
-
-@media (max-width: 600px) {
-  .review-prompt-card {
-    padding: 32px 20px;
-  }
 }
