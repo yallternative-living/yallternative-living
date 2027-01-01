@@ -4123,6 +4123,17 @@
   if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
     var pendingSearchReq = null;
     var dispatchSearch = function (action) {
+      if (action && action.open) {
+        var m = byId("global-search-modal");
+        if (m && window.YL_UTILS && typeof window.YL_UTILS.hydrateDialog === "function") {
+          window.YL_UTILS.hydrateDialog(m);
+        }
+      }
+      if (searchBootstrap) {
+        pendingSearchReq = null;
+        searchBootstrap.triggerLazySearch(action);
+        return;
+      }
       pendingSearchReq = action;
       ensureSearchBootstrapLoaded()
         .then(function (b) {
@@ -4178,8 +4189,9 @@
       var isCmdK = (isMac ? e.metaKey : e.ctrlKey) && (e.key === "k" || e.key === "K");
       if (isCmdK) {
         e.preventDefault();
-        var wantOpen = pendingSearchReq ? !pendingSearchReq.open : true;
-        var focusEl = (pendingSearchReq && pendingSearchReq.focusEl) || document.activeElement;
+        var cur = pendingSearchReq || (searchBootstrap && searchBootstrap.getPending());
+        var wantOpen = cur ? !cur.open : true;
+        var focusEl = (cur && cur.focusEl) || document.activeElement;
         dispatchSearch({ open: wantOpen, focusEl: focusEl, recordChip: false });
       }
     });

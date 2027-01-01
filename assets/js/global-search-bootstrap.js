@@ -289,6 +289,9 @@
       isModalReady: function () {
         return globalSearchModalReady;
       },
+      getPending: function () {
+        return pendingSearchAction;
+      },
       cancelPending: function () {
         pendingSearchAction = null;
       },
