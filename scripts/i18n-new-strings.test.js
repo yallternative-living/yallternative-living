@@ -179,7 +179,7 @@ const cases = [
   ["A string only cart.js ever renders", "runtime-manifest", "a declared runtime string"],
   ["Enlarge photo of " + firstProduct.name, "tpl-template", "a filled tpl.* template"],
   [firstProduct.name, "catalog-atom", "a product name"],
-  ["Shea Butter", "catalog-atom", "an ingredient token"],
+  ["Shea Butter (Butyrospermum parkii)", "catalog-atom", "an ingredient token"],
   [
     ": " + firstProduct.variants.options[0].label,
     "catalog-atom",
@@ -531,6 +531,102 @@ const extractorSrc = fs.readFileSync(path.join(ROOT, "scripts/extract-i18n-strin
 assert(
   extractorSrc.indexOf('node.tagName === "IMG" && node.hasAttribute("alt")') !== -1,
   "extract-i18n-strings.js collects img[alt] attributes in inPageCollect()"
+);
+
+// ---------------------------------------------------------------------------
+// 10. Regression pins for the 8 synced static phrase groups & brand glossary.
+// ---------------------------------------------------------------------------
+const esDoc = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/locales/es.json"), "utf8"));
+const syncedGroupKeys = [
+  // Group 1: policies.html drifted sections (12 text nodes)
+  "auto.ordersOfOrMore.d10607",
+  "policies.glanceExchangesPrefix",
+  "policies.glanceBrokenPrefix",
+  "policies.glanceBrokenSuffix",
+  "policies.addressCancelPrefix",
+  "policies.addressCancelMid",
+  "policies.addressCancelSuffix",
+  "policies.exchangePrefix",
+  "policies.exchangeMid",
+  "policies.damagedPrefix",
+  "policies.damagedMid",
+  "policies.damagedSuffix",
+  // Group 2: privacy.html Cloudflare Workers disclosure
+  "auto.runsOurCheckoutInventory.a1c2ca",
+  // Group 3: shop.html Apothecary Quiz heading + Step 4 allergens
+  "quiz.modalTitle",
+  "quiz.step4",
+  "quiz.step4Subtitle",
+  "quiz.allergenNone",
+  "quiz.allergenNoneDesc",
+  "quiz.allergenTreeNuts",
+  "quiz.allergenTreeNutsDesc",
+  "quiz.allergenBeeswaxDesc",
+  "quiz.allergenBakingSodaDesc",
+  "quiz.allergenEssentialOilsDesc",
+  "quiz.allergenLanolinDesc",
+  "quiz.allergenSlsDesc",
+  // Group 4: events.html Bookish Market pill + 6 active descriptions
+  "events.catBookishMarket",
+  "events.descOdditiesTarot",
+  "events.descQueerMarket",
+  "events.descTwoDayExpo",
+  "events.descFolEve",
+  "events.descAuthorsMakers",
+  "events.descBooth611",
+  // Group 5: Digital Gift Card singular + title
+  "gift.digitalGiftCard",
+  "gift.digitalGiftCardPageTitle",
+  // Group 6 & 7: sleep-salve scent pyramid notes + plain-English ingredients
+  "pdp.scentSleepTop",
+  "pdp.scentSleepHeart",
+  "pdp.scentSleepBase",
+  "pdp.ingredientSheaButter",
+  "pdp.ingredientCoconutOil",
+  "pdp.ingredientArnica",
+  "pdp.ingredientSweetAlmondOil",
+  "pdp.ingredientMagnesium",
+  "pdp.ingredientVitaminE",
+  "pdp.ingredientPolysorbate80",
+  "pdp.ingredientOptiphen",
+  "pdp.ingredientEssentialOilsSleep",
+  // Group 8: parenthetical variant benefit descriptors
+  "pdp.variantBlackLavaHimalayan",
+  "pdp.variantBlackLavaRosemary",
+  "pdp.variantBlackLavaMyrrh"
+];
+syncedGroupKeys.forEach(function (k) {
+  assert(
+    typeof enDoc.phrases[k] === "string" && enDoc.phrases[k].length > 0,
+    "synced key present in en.json: " + k
+  );
+  assert(
+    typeof esDoc.phrases[k] === "string" &&
+      esDoc.phrases[k].length > 0 &&
+      esDoc.phrases[k] !== enDoc.phrases[k],
+    "synced key translated in es.json: " + k
+  );
+});
+assert(
+  enDoc.phrases["auto.ordersOfOrMore.d10607"].indexOf("free-shipping line in the cart") !== -1,
+  "auto.ordersOfOrMore.d10607 includes the free-shipping cart subtotal sentence"
+);
+assert(
+  enDoc.phrases["auto.runsOurCheckoutInventory.a1c2ca"].indexOf("hosts this website and runs") ===
+    0,
+  "auto.runsOurCheckoutInventory.a1c2ca starts with updated Cloudflare Workers hosting disclosure"
+);
+assert(
+  glossary.protectedTerms.indexOf("Not Today, Satan Spell Bottle") !== -1,
+  "brand-glossary.json protectedTerms protects Not Today, Satan Spell Bottle with comma"
+);
+assert(
+  glossary.categories.products.indexOf("Not Today, Satan Spell Bottle") !== -1,
+  "brand-glossary.json categories.products protects Not Today, Satan Spell Bottle with comma"
+);
+assert(
+  glossary.protectedTerms.indexOf("Not Today Satan Spell Bottle") === -1,
+  "brand-glossary.json no longer carries comma-less Not Today Satan Spell Bottle"
 );
 
 console.log("\n" + passed + " passed, " + failed + " failed");

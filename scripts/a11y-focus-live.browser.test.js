@@ -1691,7 +1691,7 @@ async function run() {
         }
       }
 
-      // 13c. Orders damage-claim drawer body at 768x1024 and 1280x800 (dark & light)
+      // 13c. Orders damage-claim drawer body at 768x1024, 1024x900, 1280x800, and 1440x900 (dark & light)
       const mockOrdersForFocus = {
         orders: [
           {
@@ -1731,7 +1731,9 @@ async function run() {
 
       for (const vp of [
         { name: "768x1024", width: 768, height: 1024 },
-        { name: "1280x800", width: 1280, height: 800 }
+        { name: "1024x900", width: 1024, height: 900 },
+        { name: "1280x800", width: 1280, height: 800 },
+        { name: "1440x900", width: 1440, height: 900 }
       ]) {
         for (const theme of focusThemes) {
           const ctx = await openThemedContext(vp.width, vp.height, theme);
@@ -1776,7 +1778,8 @@ async function run() {
                 const body = document.querySelector("#ordersClaimDialog .orders-claim-body");
                 if (!el || !body || !body.contains(el)) return { inBody: false };
                 let key = null;
-                if (el.id === "ordersClaimPhotos") key = "ordersClaimPhotos";
+                if (el.id === "ordersClaimNotes") key = "ordersClaimNotes";
+                else if (el.id === "ordersClaimPhotos") key = "ordersClaimPhotos";
                 else if (el.id === "ordersClaimSubmitBtn") key = "ordersClaimSubmitBtn";
                 else if (
                   el.tagName === "BUTTON" &&
@@ -1818,8 +1821,18 @@ async function run() {
                 ) {
                   await p.screenshot({ path: "/tmp/a11y-focus-orders-claim-1280-dark.png" });
                 }
+                if (
+                  process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+                  vp.name === "1440x900" &&
+                  ctrlState.key === "ordersClaimNotes"
+                ) {
+                  await p.screenshot({
+                    path: `/tmp/a11y-focus-orders-claim-notes-1440-${theme}.png`
+                  });
+                }
               }
               if (
+                measuredControls.ordersClaimNotes &&
                 measuredControls.ordersClaimPhotos &&
                 measuredControls.ordersClaimSubmitBtn &&
                 measuredControls.ordersClaimCancel
@@ -1827,7 +1840,12 @@ async function run() {
                 break;
               }
             }
-            const requiredKeys = ["ordersClaimPhotos", "ordersClaimSubmitBtn", "ordersClaimCancel"];
+            const requiredKeys = [
+              "ordersClaimNotes",
+              "ordersClaimPhotos",
+              "ordersClaimSubmitBtn",
+              "ordersClaimCancel"
+            ];
             const allUnclipped = requiredKeys.every((k) => {
               const c = measuredControls[k];
               return (
@@ -1839,7 +1857,7 @@ async function run() {
               );
             });
             check(
-              `Orders claim drawer (${vp.name} ${theme}): #ordersClaimPhotos, #ordersClaimSubmitBtn, and Cancel have 0px bottom/top focus clipping`,
+              `Orders claim drawer (${vp.name} ${theme}): #ordersClaimNotes, #ordersClaimPhotos, #ordersClaimSubmitBtn, and Cancel have 0px bottom/top focus clipping`,
               allUnclipped,
               JSON.stringify(measuredControls)
             );
@@ -1942,6 +1960,128 @@ async function run() {
           } finally {
             await ctx.close();
           }
+        }
+      }
+
+      // 13e. Product Comparison modal final ACTION row focus clipping at 1440x900 (dark & light)
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(1440, 900, theme);
+        const p = await ctx.newPage();
+        try {
+          await p.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
+          await p.waitForFunction(
+            () => document.querySelectorAll("#shopGrid .card-compare-btn").length >= 3,
+            null,
+            { timeout: 15000 }
+          );
+          await p.evaluate(() => {
+            const cards = Array.from(document.querySelectorAll("#shopGrid .card[data-id]")).filter(
+              (c) => !!c.querySelector(".card-compare-btn")
+            );
+            const withVariant = cards.filter((c) => !!c.querySelector(".card-variant-select"));
+            const withoutVariant = cards.filter((c) => !c.querySelector(".card-variant-select"));
+            const ordered = [...withVariant, ...withoutVariant].slice(0, 3);
+            for (const card of ordered) {
+              card.querySelector(".card-compare-btn").click();
+            }
+          });
+          await p.waitForSelector(".yl-compare-open-btn", { state: "visible", timeout: 10000 });
+          await p.click(".yl-compare-open-btn");
+          await p.waitForSelector("#ylCompareModal[open] .yl-compare-actions", {
+            state: "visible",
+            timeout: 10000
+          });
+          await p.waitForFunction(
+            () => {
+              const actions = document.querySelectorAll(
+                "#ylCompareModalBody tbody tr:last-child .yl-compare-actions a, #ylCompareModalBody tbody tr:last-child .yl-compare-actions button"
+              );
+              const modal = document.getElementById("ylCompareModal");
+              const animating =
+                modal &&
+                typeof modal.getAnimations === "function" &&
+                modal.getAnimations({ subtree: true }).some((a) => a.playState === "running");
+              return actions.length > 0 && !animating;
+            },
+            { timeout: 5000 }
+          );
+
+          const actionCount = await p.evaluate(
+            () =>
+              document.querySelectorAll(
+                "#ylCompareModalBody tbody tr:last-child .yl-compare-actions a, #ylCompareModalBody tbody tr:last-child .yl-compare-actions button"
+              ).length
+          );
+
+          const measuredActions = [];
+          const seenIndexes = new Set();
+          for (let step = 0; step < 60; step++) {
+            await p.keyboard.press("Tab");
+            const actionState = await p.evaluate(() => {
+              const el = document.activeElement;
+              const body = document.getElementById("ylCompareModalBody");
+              if (!el || !body || !body.contains(el)) return { inActionRow: false };
+              const actionEls = Array.from(
+                body.querySelectorAll(
+                  "tbody tr:last-child .yl-compare-actions a, tbody tr:last-child .yl-compare-actions button"
+                )
+              );
+              const idx = actionEls.indexOf(el);
+              if (idx === -1) return { inActionRow: false };
+              const style = getComputedStyle(el);
+              const bStyle = getComputedStyle(body);
+              const outlineWidth = parseFloat(style.outlineWidth) || 0;
+              const outlineOffset = parseFloat(style.outlineOffset) || 0;
+              const outwardReach = outlineOffset + outlineWidth;
+              const elRect = el.getBoundingClientRect();
+              const bRect = body.getBoundingClientRect();
+              const clipTop = bRect.top + (parseFloat(bStyle.borderTopWidth) || 0);
+              const clipBottom = bRect.bottom - (parseFloat(bStyle.borderBottomWidth) || 0);
+              const outTop = elRect.top - outwardReach;
+              const outBottom = elRect.bottom + outwardReach;
+              return {
+                inActionRow: true,
+                idx,
+                text: (el.textContent || "").trim(),
+                focusVisible: el.matches(":focus-visible"),
+                outlineStyle: style.outlineStyle,
+                topClipPx: Math.max(0, Math.round((clipTop - outTop) * 10) / 10),
+                bottomClipPx: Math.max(0, Math.round((outBottom - clipBottom) * 10) / 10),
+                scrollTop: Math.round(body.scrollTop * 10) / 10
+              };
+            });
+            if (actionState.inActionRow && !seenIndexes.has(actionState.idx)) {
+              seenIndexes.add(actionState.idx);
+              measuredActions.push(actionState);
+              if (
+                process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+                seenIndexes.size === actionCount
+              ) {
+                await p.screenshot({
+                  path: `/tmp/a11y-focus-compare-modal-1440-${theme}.png`
+                });
+              }
+              if (seenIndexes.size >= actionCount) break;
+            }
+          }
+
+          const allActionsUnclipped =
+            actionCount >= 2 &&
+            measuredActions.length === actionCount &&
+            measuredActions.every(
+              (a) =>
+                a.focusVisible &&
+                a.outlineStyle !== "none" &&
+                a.bottomClipPx <= 0.5 &&
+                a.topClipPx <= 0.5
+            );
+          check(
+            `Compare modal (1440x900 ${theme}): final ACTION row buttons have 0px bottom/top focus clipping`,
+            allActionsUnclipped,
+            JSON.stringify({ actionCount, measuredActions })
+          );
+        } finally {
+          await ctx.close();
         }
       }
     }
