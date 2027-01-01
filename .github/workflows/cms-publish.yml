@@ -905,9 +905,11 @@ jobs:
                 node scripts/cms-compile.js --base-head "$BASE_HEAD" &&
                   node scripts/smoke-test.js &&
                   npm run test:perf &&
-                  npm test
+                  npm test &&
+                  node scripts/a11y-check.js &&
+                  node scripts/text-layout-check.js
               ); then
-                echo "::error title=CMS replay verification failed::Replaying CMS batch onto updated origin/main (${BASE_HEAD}) failed compile, smoke, perf, or unit/QA gates; left cms/* branches intact for the next run."
+                echo "::error title=CMS replay verification failed::Replaying CMS batch onto updated origin/main (${BASE_HEAD}) failed compile, smoke, perf, unit/QA, accessibility, or text-layout gates; left cms/* branches intact for the next run."
                 exit 1
               fi
             done
