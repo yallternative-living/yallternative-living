@@ -1076,20 +1076,36 @@
     </div>
     
     <div class="gift-card-widget" id="giftCardPurchasePanel" role="tabpanel" aria-labelledby="tabPurchaseGiftCard">
-      <!-- Visual Preview Card -->
-      <div class="gift-card-preview" id="giftCardPreview">
+      <!-- Live Visual Preview Card -->
+      <div class="gift-card-preview" id="giftCardPreview" data-theme="classic">
         <span class="sr-only"><!--YL:shop.giftCardImageAlt--><!--/YL:shop.giftCardImageAlt--></span>
-        <!-- Amount only. A boxed "DIGITAL GIFT CARD" label used to sit
-             beside it, over the artwork's wordmark -- redundant under the
-             section heading and overlapping the logo (2026-09-03). -->
         <div class="card-brand-top">
+          <div class="gc-preview-head">
+            <span class="gc-theme-badge" id="giftCardThemeLabel">Classic Edition</span>
+            <span class="gc-brand-name">Y&#39;allternative Living</span>
+          </div>
           <div class="card-amount-large" id="giftCardAmountDisplay" aria-live="polite">$25</div>
         </div>
+        <p class="gc-preview-msg" id="giftCardPreviewMessage">&ldquo;A thoughtful gift from Y&#39;allternative Living.&rdquo;</p>
+        <p class="gc-preview-meta">To: <strong id="giftCardPreviewRecipient">friend@example.com</strong> &middot; From: <strong id="giftCardPreviewSender">You</strong> &middot; Sends <strong id="giftCardPreviewDate">Right away</strong></p>
       </div>
-      <p class="muted gift-terms-note" style="font-size: 0.8rem; margin: 10px 0 0;">Emailed within minutes. Never expires, no fees. Redeemable for merchandise on this site; not redeemable for cash except where state law requires. <a href="/terms.html#gift-cards">Gift card terms</a>.</p>
+      <p class="muted gift-terms-note" style="font-size: 0.8rem; margin: 10px 0 0;">Live preview updates as you personalize. Emailed within minutes. Never expires, no fees. Redeemable for merchandise on this site; not redeemable for cash except where state law requires. <a href="/terms.html#gift-cards">Gift card terms</a>.</p>
 
       <!-- Form controls -->
       <div class="gift-card-controls">
+        <div class="gift-theme-section">
+          <fieldset class="gift-amount-fieldset">
+            <legend class="gift-section-label">Select Occasion Theme</legend>
+            <div class="theme-swatch-grid">
+              <button type="button" class="theme-swatch active" aria-pressed="true" data-theme="classic" data-theme-label="Classic" data-theme-edition="Classic Edition"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg><span>Classic</span></button>
+              <button type="button" class="theme-swatch" aria-pressed="false" data-theme="birthday" data-theme-label="Birthday" data-theme-edition="Birthday Edition"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M12 7v4"/><path d="M12 3h.01"/></svg><span>Birthday</span></button>
+              <button type="button" class="theme-swatch" aria-pressed="false" data-theme="thank-you" data-theme-label="Thank You" data-theme-edition="Thank You Edition"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg><span>Thank You</span></button>
+              <button type="button" class="theme-swatch" aria-pressed="false" data-theme="self-care" data-theme-label="Self-Care" data-theme-edition="Self-Care Edition"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg><span>Self-Care</span></button>
+              <button type="button" class="theme-swatch" aria-pressed="false" data-theme="holiday" data-theme-label="Holiday" data-theme-edition="Holiday Edition"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><path d="m4.93 4.93 14.14 14.14"/><path d="m19.07 4.93-14.14 14.14"/></svg><span>Holiday</span></button>
+            </div>
+          </fieldset>
+        </div>
+
         <div class="gift-amount-section">
           <fieldset class="gift-amount-fieldset">
             <legend class="gift-section-label">Select Card Amount</legend>
@@ -1167,7 +1183,10 @@
             data-item-custom4-value=""
             data-item-custom5-name="Send On"
             data-item-custom5-required="false"
-            data-item-custom5-value="">
+            data-item-custom5-value=""
+            data-item-custom6-name="Occasion Theme"
+            data-item-custom6-required="false"
+            data-item-custom6-value="classic">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:inline-block; vertical-align:middle; margin-right:6px;"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>
             <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>
           </button>

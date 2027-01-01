@@ -306,6 +306,79 @@ function formatDeliverOnReadable(deliverOn) {
   }).format(new Date(parsed.deliverAtMs));
 }
 
+export const DEFAULT_GIFT_CARD_THEME = "classic";
+
+/** Canonical occasion themes; kept in sync with assets/data/gift-card-themes.json. */
+export const GIFT_CARD_THEMES = Object.freeze({
+  classic: Object.freeze({
+    slug: "classic",
+    label: "Classic",
+    editionLabel: "Classic Edition",
+    styleToken: "classic",
+    emailAccent: "#7f4a13",
+    emailHeading: "You've received a gift",
+    emailSubject: "You received a {amount} Y'allternative Living gift card!"
+  }),
+  birthday: Object.freeze({
+    slug: "birthday",
+    label: "Birthday",
+    editionLabel: "Birthday Edition",
+    styleToken: "birthday",
+    emailAccent: "#9a4a1c",
+    emailHeading: "Happy Birthday! You've received a gift",
+    emailSubject: "Happy Birthday! You received a {amount} Y'allternative Living gift card!"
+  }),
+  "thank-you": Object.freeze({
+    slug: "thank-you",
+    label: "Thank You",
+    editionLabel: "Thank You Edition",
+    styleToken: "thank-you",
+    emailAccent: "#8f3b49",
+    emailHeading: "A little thank-you gift for you",
+    emailSubject: "Thank you! You received a {amount} Y'allternative Living gift card!"
+  }),
+  "self-care": Object.freeze({
+    slug: "self-care",
+    label: "Self-Care",
+    editionLabel: "Self-Care Edition",
+    styleToken: "self-care",
+    emailAccent: "#3f6349",
+    emailHeading: "Time for a little self-care",
+    emailSubject: "A self-care treat: you received a {amount} Y'allternative Living gift card!"
+  }),
+  holiday: Object.freeze({
+    slug: "holiday",
+    label: "Holiday",
+    editionLabel: "Holiday Edition",
+    styleToken: "holiday",
+    emailAccent: "#6d3f5b",
+    emailHeading: "Warm holiday wishes and a gift for you",
+    emailSubject: "Happy Holidays! You received a {amount} Y'allternative Living gift card!"
+  })
+});
+
+export function normalizeGiftCardTheme(raw) {
+  const slug = String(raw == null ? "" : raw)
+    .trim()
+    .toLowerCase();
+  return Object.hasOwn(GIFT_CARD_THEMES, slug) ? slug : DEFAULT_GIFT_CARD_THEME;
+}
+
+export function validateGiftCardTheme(raw) {
+  const slug = String(raw == null ? "" : raw)
+    .trim()
+    .toLowerCase();
+  if (!slug) return { valid: true, theme: DEFAULT_GIFT_CARD_THEME };
+  if (!Object.hasOwn(GIFT_CARD_THEMES, slug)) {
+    return { valid: false, theme: DEFAULT_GIFT_CARD_THEME, error: "Invalid gift card theme." };
+  }
+  return { valid: true, theme: slug };
+}
+
+export function giftCardThemeMeta(theme) {
+  return GIFT_CARD_THEMES[normalizeGiftCardTheme(theme)];
+}
+
 export function giftCardUnitsFrom(metadata) {
   const meta = metadata || {};
   const lines = Object.keys(meta)
@@ -322,6 +395,7 @@ export function giftCardUnitsFrom(metadata) {
     const parsedQty = parseInt(meta[`${prefix}_qty`], 10);
     const qty = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
     const parsedDeliverOn = parseGiftCardDeliverOn(meta[`${prefix}_deliver_on`]);
+    const theme = normalizeGiftCardTheme(meta[`${prefix}_theme`]);
     for (let q = 1; q <= qty; q++) {
       units.push({
         unitKey: `${n}-${q}`,
@@ -329,6 +403,7 @@ export function giftCardUnitsFrom(metadata) {
         recipientEmail: meta[`${prefix}_recipient`],
         senderName: meta[`${prefix}_sender`],
         personalMessage: meta[`${prefix}_message`],
+        theme,
         deliverOn: parsedDeliverOn ? parsedDeliverOn.deliverOn : null,
         deliverAtMs: parsedDeliverOn ? parsedDeliverOn.deliverAtMs : null
       });
@@ -392,11 +467,25 @@ export async function sendEmail(env, message, idempotencyKey) {
 }
 
 /** The card itself, to the person it was bought for. */
-export function recipientEmailBody(code, amountCents, senderName, personalMessage, shopNote) {
+export function recipientEmailBody(
+  code,
+  amountCents,
+  senderName,
+  personalMessage,
+  shopNote,
+  theme
+) {
   const amount = (amountCents / 100).toFixed(2);
   const safeSender = senderName ? escapeHtml(senderName) : "Someone special";
   const note = typeof shopNote === "string" ? shopNote.trim() : "";
+  const themeMeta = giftCardThemeMeta(theme);
+  const accentBanner =
+    `<p style="margin:0 0 14px;">` +
+    `<span style="display:inline-block;padding:4px 10px;border-radius:999px;border:1px solid ${escapeHtml(themeMeta.emailAccent)};color:${escapeHtml(themeMeta.emailAccent)};font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;">` +
+    `${escapeHtml(themeMeta.editionLabel)}` +
+    `</span></p>`;
   const bodyHtml =
+    accentBanner +
     emailP(
       `<strong>${safeSender}</strong> sent you a <strong>$${escapeHtml(amount)}</strong> gift card to Y&#39;allternative Living.`
     ) +
@@ -417,7 +506,7 @@ export function recipientEmailBody(code, amountCents, senderName, personalMessag
     );
   const html = renderEmailShell({
     preheader: `${senderName || "Someone special"} sent you a $${amount} Y'allternative Living gift card.`,
-    heading: "You've received a gift",
+    heading: themeMeta.emailHeading,
     bodyHtml
   });
   const text =
@@ -428,7 +517,7 @@ export function recipientEmailBody(code, amountCents, senderName, personalMessag
     `Unused balances carry over automatically across purchases.\n\n` +
     `Enter this code at checkout on https://yallternativeliving.com to redeem your gift card.`;
   return {
-    subject: `You received a $${amount} Y'allternative Living gift card!`,
+    subject: themeMeta.emailSubject.replace("{amount}", `$${amount}`),
     html,
     text
   };

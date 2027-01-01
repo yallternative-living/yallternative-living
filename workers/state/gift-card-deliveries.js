@@ -24,7 +24,7 @@ export const MAX_DELIVERY_ATTEMPTS = 5;
 export const GIFT_CARD_SEND_LEASE_MS = 5 * 60 * 1000;
 
 const BUYER_DELIVERY_COLUMNS =
-  "session_id, unit_key, amount_cents, recipient_email, sender_name, personal_message, deliver_on, deliver_at, status, sent_at, resend_count, last_resent_at";
+  "session_id, unit_key, amount_cents, recipient_email, sender_name, personal_message, theme, deliver_on, deliver_at, status, sent_at, resend_count, last_resent_at";
 
 const FULL_DELIVERY_COLUMNS = `${BUYER_DELIVERY_COLUMNS}, buyer_email_hash, attempts, sending_at, edit_version, created_at, updated_at`;
 
@@ -42,6 +42,7 @@ function mapDeliveryRow(row) {
     recipientEmail: row.recipient_email,
     senderName: row.sender_name || "",
     personalMessage: row.personal_message || "",
+    theme: row.theme || "classic",
     deliverOn: row.deliver_on || null,
     deliverAt: Number(row.deliver_at) || 0,
     status: row.status,
@@ -205,6 +206,7 @@ export function serializeGiftCardDelivery(row, context = {}) {
     senderName: (row.sender_name != null ? row.sender_name : row.senderName) || "",
     personalMessage:
       (row.personal_message != null ? row.personal_message : row.personalMessage) || "",
+    theme: (row.theme != null ? row.theme : row.giftTheme) || "classic",
     deliverOn: (row.deliver_on != null ? row.deliver_on : row.deliverOn) || null,
     deliverAt: toEpochSeconds(row.deliver_at != null ? row.deliver_at : row.deliverAt),
     status: row.status || "scheduled",
@@ -248,12 +250,13 @@ export async function recordGiftCardDelivery(db, entry, now = Date.now()) {
         : now
       : null;
 
+  const theme = text(e.theme, 32).trim().toLowerCase() || "classic";
   const res = await db
     .prepare(
       "INSERT OR IGNORE INTO gift_card_deliveries (session_id, unit_key, buyer_email_hash, " +
-        "amount_cents, recipient_email, sender_name, personal_message, deliver_on, deliver_at, " +
+        "amount_cents, recipient_email, sender_name, personal_message, theme, deliver_on, deliver_at, " +
         "status, attempts, sent_at, resend_count, last_resent_at, created_at, updated_at) VALUES " +
-        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, NULL, ?, ?)"
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, NULL, ?, ?)"
     )
     .bind(
       sessionId,
@@ -263,6 +266,7 @@ export async function recordGiftCardDelivery(db, entry, now = Date.now()) {
       recipientEmail,
       text(e.senderName, 200).trim(),
       text(e.personalMessage, 1000).trim(),
+      theme,
       deliverOn,
       deliverAt,
       status,

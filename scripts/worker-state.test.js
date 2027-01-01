@@ -1615,7 +1615,8 @@ async function testMigrations() {
     .replace(/CREATE TABLE IF NOT EXISTS subscriptions[\s\S]*?;\s*/m, "")
     .replace(/^CREATE INDEX IF NOT EXISTS subscriptions_.*$/gm, "")
     .replace(/^\s*resolution_note\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+'',?\s*$/gm, "")
-    .replace(/^\s*is_gift_recipient\s+INTEGER\s+NOT\s+NULL\s+DEFAULT\s+0,?\s*$/gm, "");
+    .replace(/^\s*is_gift_recipient\s+INTEGER\s+NOT\s+NULL\s+DEFAULT\s+0,?\s*$/gm, "")
+    .replace(/^\s*theme\s+TEXT\s+NOT\s+NULL\s+DEFAULT\s+'classic',?\s*$/gm, "");
   const upgradedSchemaDb = new DatabaseSync(":memory:");
   upgradedSchemaDb.exec(v28BaselineSql);
   for (let v = 29; v <= SCHEMA_VERSION; v++) {
@@ -2128,15 +2129,19 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v31Upgraded = await applyMigrations(v26Db);
-  eq(v31Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v31");
-  eq(SCHEMA_VERSION, 31, "SCHEMA_VERSION is 31");
+  const v32Upgraded = await applyMigrations(v26Db);
+  eq(v32Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v32");
+  eq(SCHEMA_VERSION, 32, "SCHEMA_VERSION is 32");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v31 migration is idempotent on re-run"
+    "v32 migration is idempotent on re-run"
   );
+  const gcdCols = (
+    (await v26Db.prepare("PRAGMA table_info(gift_card_deliveries)").all()).results || []
+  ).map((c) => c.name);
+  assert(gcdCols.includes("theme"), "v32 migration adds theme column to gift_card_deliveries");
 
   // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage
   const osIndexes = (

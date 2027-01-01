@@ -1398,6 +1398,163 @@ async function run() {
       );
       await page.close();
     }
+
+    // ---- Occasion Themes & Live Card Preview (shop modal + PDP, desktop + mobile) ----
+    const THEME_TARGETS = [
+      {
+        label: "shop modal (desktop 1280px)",
+        route: "/shop.html#gift-cards",
+        width: 1280,
+        modal: true
+      },
+      {
+        label: "shop modal (mobile 375px)",
+        route: "/shop.html#gift-cards",
+        width: 375,
+        modal: true
+      },
+      { label: "PDP (desktop 1280px)", route: giftCardRoute, width: 1280, modal: false },
+      { label: "PDP (mobile 375px)", route: giftCardRoute, width: 375, modal: false }
+    ];
+    const EXPECTED_THEMES = [
+      { slug: "classic", edition: "Classic Edition" },
+      { slug: "birthday", edition: "Birthday Edition" },
+      { slug: "thank-you", edition: "Thank You Edition" },
+      { slug: "self-care", edition: "Self-Care Edition" },
+      { slug: "holiday", edition: "Holiday Edition" }
+    ];
+
+    for (const target of THEME_TARGETS) {
+      const page = await browser.newPage();
+      const pageErrors = [];
+      page.on("pageerror", (e) => pageErrors.push(e.message));
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.removeItem("yl-lang");
+          localStorage.removeItem("yl-cart-v1");
+        } catch {
+          /* ignore */
+        }
+      });
+      await page.setViewport({ width: target.width, height: 1000, deviceScaleFactor: 1 });
+      await page.goto(base + target.route, { waitUntil: "networkidle2", timeout: 45000 });
+      if (target.modal) {
+        await page.waitForSelector("#giftCardModal[open]", { timeout: 5000 });
+      } else {
+        await page.waitForSelector("#giftCardPreview", { timeout: 5000 });
+      }
+
+      // Click through all 5 themes and verify live preview + button custom6 + zero overflow
+      for (const theme of EXPECTED_THEMES) {
+        const res = await page.evaluate((slug) => {
+          const sw = document.querySelector(`.theme-swatch[data-theme="${slug}"]`);
+          if (!sw) return { found: false };
+          sw.click();
+          const preview = document.getElementById("giftCardPreview");
+          const label = document.getElementById("giftCardThemeLabel");
+          const btn = document.getElementById("addGiftCardBtn");
+          return {
+            found: true,
+            previewTheme: preview ? preview.getAttribute("data-theme") : "",
+            editionText: label ? label.textContent.trim() : "",
+            pressed: sw.getAttribute("aria-pressed"),
+            custom6: btn ? btn.getAttribute("data-item-custom6-value") : "",
+            docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
+          };
+        }, theme.slug);
+
+        check(
+          `Themes (${target.label}): selecting '${theme.slug}' updates preview, badge, custom6, with zero overflow`,
+          res.found &&
+            res.previewTheme === theme.slug &&
+            res.editionText.toLowerCase() === theme.edition.toLowerCase() &&
+            res.pressed === "true" &&
+            res.custom6 === theme.slug &&
+            !res.docOverflow,
+          JSON.stringify(res)
+        );
+      }
+
+      // Select Birthday theme, type fields, verify live preview mirrors inputs in real time
+      const liveRes = await page.evaluate(() => {
+        const bday = document.querySelector('.theme-swatch[data-theme="birthday"]');
+        if (bday) bday.click();
+        const preset50 = document.querySelector('.preset-btn[data-amount="50"]');
+        if (preset50) preset50.click();
+        const setVal = (id, val, ev) => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          el.value = val;
+          el.dispatchEvent(new Event(ev || "input", { bubbles: true }));
+        };
+        setVal("giftRecipientEmail", "birthday-friend@example.com");
+        setVal("giftSenderName", "Morgan");
+        setVal("giftMessage", "Hope your day is wonderful!");
+        setVal("giftDeliverOn", "2027-06-15", "change");
+        const amtEl =
+          document.getElementById("giftCardPreviewAmount") ||
+          document.getElementById("giftCardAmountDisplay");
+        return {
+          amount: amtEl ? amtEl.textContent.trim() : "",
+          recipient: (
+            document.getElementById("giftCardPreviewRecipient") || {}
+          ).textContent?.trim(),
+          sender: (document.getElementById("giftCardPreviewSender") || {}).textContent?.trim(),
+          message: (document.getElementById("giftCardPreviewMessage") || {}).textContent?.trim(),
+          date: (document.getElementById("giftCardPreviewDate") || {}).textContent?.trim(),
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
+        };
+      });
+
+      check(
+        `Live preview (${target.label}): mirrors amount, recipient, sender, message, and send date with zero overflow`,
+        liveRes.amount === "$50" &&
+          liveRes.recipient === "birthday-friend@example.com" &&
+          liveRes.sender === "Morgan" &&
+          liveRes.message.includes("Hope your day is wonderful!") &&
+          /Jun 15, 2027/.test(liveRes.date) &&
+          !liveRes.docOverflow,
+        JSON.stringify(liveRes)
+      );
+
+      // On PDP desktop, add to cart and confirm cart drawer displays Theme: Birthday and stores giftTheme
+      if (!target.modal && target.width === 1280) {
+        await clickAddGiftCardSettled(page);
+        await page
+          .waitForFunction(
+            () => {
+              const drawer = document.getElementById("yl-cart-drawer");
+              return (
+                drawer && (drawer.matches(":popover-open") || drawer.classList.contains("open"))
+              );
+            },
+            { timeout: 5000 }
+          )
+          .catch(() => {});
+        const cartCheck = await page.evaluate(() => {
+          const drawerText = (document.getElementById("yl-cart-drawer") || {}).textContent || "";
+          const raw = localStorage.getItem("yl-cart-v1");
+          const parsed = raw ? JSON.parse(raw) : [];
+          const stored = Array.isArray(parsed) ? parsed : parsed.items || [];
+          return {
+            hasThemeLabel: /Theme:\s*Birthday/i.test(drawerText),
+            storedTheme: stored[0] ? stored[0].giftTheme : null
+          };
+        });
+        check(
+          `Cart persistence (${target.label}): cart drawer shows Theme: Birthday and stores giftTheme='birthday'`,
+          cartCheck.hasThemeLabel && cartCheck.storedTheme === "birthday",
+          JSON.stringify(cartCheck)
+        );
+      }
+
+      check(
+        `Themes (${target.label}): zero uncaught page errors`,
+        pageErrors.length === 0,
+        pageErrors.join("; ")
+      );
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await fixtureServer.close();

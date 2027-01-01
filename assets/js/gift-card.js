@@ -46,9 +46,17 @@
     giftCardInitialized = true;
 
     var presetBtns = document.querySelectorAll(".preset-btn");
+    var themeSwatches = document.querySelectorAll(".theme-swatch");
     var customAmountGroup = document.getElementById("customAmountGroup");
     var customGiftAmount = document.getElementById("customGiftAmount");
     var giftCardAmountDisplay = document.getElementById("giftCardAmountDisplay");
+    var giftCardPreview = document.getElementById("giftCardPreview");
+    var giftCardThemeLabel = document.getElementById("giftCardThemeLabel");
+    var giftCardPreviewAmount = document.getElementById("giftCardPreviewAmount");
+    var giftCardPreviewMessage = document.getElementById("giftCardPreviewMessage");
+    var giftCardPreviewRecipient = document.getElementById("giftCardPreviewRecipient");
+    var giftCardPreviewSender = document.getElementById("giftCardPreviewSender");
+    var giftCardPreviewDate = document.getElementById("giftCardPreviewDate");
     var addGiftCardBtn = document.getElementById("addGiftCardBtn");
     var giftRecipientEmail = document.getElementById("giftRecipientEmail");
     var giftSenderName = document.getElementById("giftSenderName");
@@ -593,9 +601,113 @@
       renderGiftButtonText(resolvedAmount);
     })();
 
+    var selectedGiftTheme = "classic";
+    var GIFT_THEME_EDITIONS = {
+      classic: "Classic Edition",
+      birthday: "Birthday Edition",
+      "thank-you": "Thank You Edition",
+      "self-care": "Self-Care Edition",
+      holiday: "Holiday Edition"
+    };
+
+    function formatPreviewDate(raw) {
+      var val = String(raw || "").trim();
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+      if (!m) return "Right away";
+      var dt = new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)));
+      try {
+        return dt.toLocaleDateString("en-US", {
+          timeZone: "UTC",
+          month: "short",
+          day: "numeric",
+          year: "numeric"
+        });
+      } catch (err) {
+        return val;
+      }
+    }
+
+    function applyGiftTheme(slug, editionLabel) {
+      var nextSlug = String(slug || "classic")
+        .trim()
+        .toLowerCase();
+      if (!Object.prototype.hasOwnProperty.call(GIFT_THEME_EDITIONS, nextSlug)) {
+        nextSlug = "classic";
+      }
+      selectedGiftTheme = nextSlug;
+      if (giftCardPreview && typeof giftCardPreview.setAttribute === "function") {
+        giftCardPreview.setAttribute("data-theme", nextSlug);
+      }
+      if (giftCardThemeLabel) {
+        giftCardThemeLabel.textContent =
+          editionLabel || GIFT_THEME_EDITIONS[nextSlug] || "Classic Edition";
+      }
+      addGiftCardBtn.setAttribute("data-item-custom6-name", "Occasion Theme");
+      addGiftCardBtn.setAttribute("data-item-custom6-value", nextSlug);
+    }
+
+    function syncGiftCardPreview() {
+      if (giftCardPreviewRecipient) {
+        var recipientVal = giftRecipientEmail ? giftRecipientEmail.value.trim() : "";
+        giftCardPreviewRecipient.textContent = recipientVal || "friend@example.com";
+      }
+      if (giftCardPreviewSender) {
+        var senderVal = giftSenderName ? giftSenderName.value.trim() : "";
+        giftCardPreviewSender.textContent = senderVal || "You";
+      }
+      if (giftCardPreviewMessage) {
+        var msgVal = giftMessage ? giftMessage.value.trim() : "";
+        giftCardPreviewMessage.textContent = msgVal
+          ? "\u201c" + msgVal + "\u201d"
+          : "\u201cA thoughtful gift from Y'allternative Living.\u201d";
+      }
+      if (giftCardPreviewDate) {
+        var dateVal = giftDeliverOn ? giftDeliverOn.value.trim() : "";
+        giftCardPreviewDate.textContent = formatPreviewDate(dateVal);
+      }
+    }
+
+    if (themeSwatches && themeSwatches.length) {
+      var initialSwatch = null;
+      for (var tIdx = 0; tIdx < themeSwatches.length; tIdx++) {
+        if (themeSwatches[tIdx].classList.contains("active")) {
+          initialSwatch = themeSwatches[tIdx];
+          break;
+        }
+      }
+      if (initialSwatch) {
+        applyGiftTheme(
+          initialSwatch.getAttribute("data-theme"),
+          initialSwatch.getAttribute("data-theme-edition")
+        );
+      } else {
+        applyGiftTheme("classic");
+      }
+      themeSwatches.forEach(function (swatch) {
+        swatch.addEventListener("click", function () {
+          themeSwatches.forEach(function (s) {
+            s.classList.remove("active");
+            s.setAttribute("aria-pressed", "false");
+          });
+          swatch.classList.add("active");
+          swatch.setAttribute("aria-pressed", "true");
+          applyGiftTheme(
+            swatch.getAttribute("data-theme"),
+            swatch.getAttribute("data-theme-edition")
+          );
+        });
+      });
+    } else {
+      applyGiftTheme(addGiftCardBtn.getAttribute("data-item-custom6-value") || "classic");
+    }
+    syncGiftCardPreview();
+
     function applyGiftAmountUi(finalAmount) {
       if (giftCardAmountDisplay) {
         giftCardAmountDisplay.textContent = "$" + finalAmount;
+      }
+      if (giftCardPreviewAmount) {
+        giftCardPreviewAmount.textContent = "$" + finalAmount;
       }
       renderGiftPointsBadge(finalAmount);
       var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
@@ -718,6 +830,7 @@
         if (err) err.hidden = true;
         giftRecipientEmail.removeAttribute("aria-invalid");
         addGiftCardBtn.setAttribute("data-item-custom2-value", giftRecipientEmail.value.trim());
+        syncGiftCardPreview();
       });
     }
     if (giftSenderName) {
@@ -726,11 +839,13 @@
         if (err) err.hidden = true;
         giftSenderName.removeAttribute("aria-invalid");
         addGiftCardBtn.setAttribute("data-item-custom3-value", giftSenderName.value.trim());
+        syncGiftCardPreview();
       });
     }
     if (giftMessage) {
       giftMessage.addEventListener("input", function () {
         addGiftCardBtn.setAttribute("data-item-custom4-value", giftMessage.value.trim());
+        syncGiftCardPreview();
       });
     }
 
@@ -790,6 +905,7 @@
         if (err) err.hidden = true;
         giftDeliverOn.removeAttribute("aria-invalid");
         addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
+        syncGiftCardPreview();
       };
       giftDeliverOn.addEventListener("input", syncDeliverOn);
       giftDeliverOn.addEventListener("change", syncDeliverOn);
@@ -809,6 +925,8 @@
       if (giftDeliverOn) {
         addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
       }
+      addGiftCardBtn.setAttribute("data-item-custom6-name", "Occasion Theme");
+      addGiftCardBtn.setAttribute("data-item-custom6-value", selectedGiftTheme);
 
       var emailError = document.getElementById("giftRecipientEmailError");
       if (giftRecipientEmail && !recipientEmailOk(giftRecipientEmail.value)) {

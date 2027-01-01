@@ -81,6 +81,7 @@
           if (it.giftSenderName) o.giftSenderName = it.giftSenderName;
           if (it.giftMessage) o.giftMessage = it.giftMessage;
           if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
+          if (it.giftTheme) o.giftTheme = it.giftTheme;
         }
         if (String(it.id).startsWith(TICKET_ID_PREFIX)) {
           var am = getAttMod();

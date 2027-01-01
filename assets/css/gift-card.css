@@ -44,81 +44,82 @@
   align-items: start;
 }
 .gift-card-preview {
+  --gc-a: #d69b5c;
+  --gc-b: #1b1512;
   aspect-ratio: 1.586;
-  background: var(--ink) url("../img/gift-card.png") no-repeat center center / cover;
-  border: 1.5px solid #d69b5c;
-  border-radius: 16px;
-  /* % padding, plus container-type below: both resolve against this box's
-     own width, and because the aspect-ratio above is locked, a fraction of
-     the width is also a fixed fraction of the height at every size --
-     unlike the fixed 16px/18px this replaces, which was fine at the
-     ~340px+ preview widths it was written for but ate into the artwork's
-     empty top band once the preview shrank under ~260px wide (audit M1). */
-  padding: 2.5% 4%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.1), transparent 65%), var(--gc-b);
+  border: 1.5px solid var(--gc-a);
+  border-radius: var(--radius-large);
+  padding: 3% 4%;
   container-type: inline-size;
+  justify-content: space-between;
+  gap: 2cqi;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+}
+.gift-card-preview,
+.gc-preview-head,
+.theme-swatch,
+.gift-card-controls,
+.gift-card-controls .field {
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
+}
+.gift-card-preview,
+.gc-preview-msg,
+.gc-preview-meta {
   color: #f3ead9;
-  position: relative;
+}
+.gc-preview-msg {
   overflow: hidden;
-  box-shadow:
-    0 16px 36px rgba(0, 0, 0, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
-.gift-card-preview::after {
-  content: "";
-  position: absolute;
-  top: -50%;
-  right: -50%;
-  width: 100%;
-  height: 100%;
-  background: radial-gradient(circle, rgba(214, 155, 92, 0.1) 0%, transparent 70%);
-  pointer-events: none;
+.gift-card-preview[data-theme="birthday"] { --gc-a: #ffb874; --gc-b: #261812; }
+.gift-card-preview[data-theme="thank-you"] { --gc-a: #f1a4ab; --gc-b: #241619; }
+.gift-card-preview[data-theme="self-care"] { --gc-a: #9ec4a4; --gc-b: #151f18; }
+.gift-card-preview[data-theme="holiday"] { --gc-a: #d8b4e2; --gc-b: #1e1524; }
+.card-brand-top { display: flex; justify-content: space-between; align-items: start; gap: 2cqi; }
+.gc-theme-badge,
+.gc-preview-meta {
+  font-size: max(var(--font-size-micro), 2.5cqi);
 }
-/* Only the amount chip lives here now, pinned to the top-right corner where
-   a card's value is printed; the boxed "DIGITAL GIFT CARD" label that used
-   to share the row overlapped the artwork's wordmark and repeated the
-   section heading. */
-.card-brand-top {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  width: 100%;
-  z-index: 2;
+.gc-theme-badge,
+.card-amount-large {
+  font-weight: 600;
+  color: var(--gc-a);
+}
+.gc-brand-name,
+.card-amount-large,
+.gc-preview-msg {
+  font-family: var(--font-display);
+}
+.gc-brand-name,
+.card-amount-large {
+  font-size: max(var(--font-size-micro), 4.3cqi);
 }
 .card-amount-large {
-  /* cqi: a % of the preview's own width via the container-type set on
-     .gift-card-preview above. A fixed 1.35rem/29.6px-tall chip 16px off
-     the corner was already 9px into the artwork's "Y'ALLTERNATIVE" wordmark
-     arc (which starts at 26.5% of the card's height -- measured with sharp
-     against assets/img/gift-card.png, 1024x646) once the preview dropped
-     under ~260px wide, and the overlap only grew as the card kept shrinking
-     (audit M1). Scaling with the card instead of the viewport keeps the
-     chip's footprint the same ~15-19% of the card's height at every size
-     from a stacked-mobile 208px preview up past a two-column 620px one, well
-     clear of the 26.5% line with margin to spare.  */
-  font-size: max(var(--font-size-micro), 5cqi);
-  font-weight: 400;
-  font-family: var(--font-display);
-  color: #d69b5c;
-  background: rgba(18, 14, 11, 0.88);
-  border: 1px solid rgba(214, 155, 92, 0.45);
-  padding: 1.1cqi 4cqi;
-  border-radius: 6px;
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
-  margin: 0;
-  z-index: 2;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--gc-a);
+  padding: 1cqi 3cqi;
+  border-radius: 999px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
+.gc-preview-msg {
+  margin: 0;
+  padding: 2cqi 3cqi;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: var(--radius);
+  font-size: max(var(--font-size-micro), 3.3cqi);
+  max-height: 3em;
+}
+.gc-preview-meta {
+  margin: 0;
+  padding-top: 2cqi;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.theme-swatch-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 
 /* Controls */
 .gift-card-controls {
-  display: flex;
-  flex-direction: column;
   gap: 16px;
   text-align: left;
 }
@@ -156,6 +157,7 @@
   grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.35fr);
   gap: 8px;
 }
+.theme-swatch,
 .preset-btn {
   background: var(--ink-3);
   border: 1px solid var(--control-border);
@@ -171,10 +173,24 @@
   overflow-wrap: normal;
   text-align: center;
 }
+.theme-swatch {
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 4px;
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+}
+.theme-swatch:hover,
+.theme-swatch.active,
 .preset-btn:hover {
   border-color: var(--whiskey);
   color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.1);
+}
+.theme-swatch.active,
+.pdp-layout-gc .theme-swatch.active {
+  color: var(--paper);
 }
 .preset-btn.active {
   background: var(--whiskey);
@@ -182,15 +198,21 @@
   color: var(--ink);
   box-shadow: 0 2px 10px oklch(from var(--whiskey) l c h / 0.35);
 }
+.pdp-layout-gc .theme-swatch,
+.pdp-layout-gc .preset-btn {
+  background: var(--ink);
+}
 .pdp-layout-gc .preset-btn {
   border-radius: 999px;
-  background: var(--ink);
 }
 .pdp-layout-gc .preset-btn.active {
   background: var(--rose-dim);
   border-color: var(--rose-dim);
   color: #fff;
   box-shadow: none;
+}
+.pdp-layout-gc .theme-swatch.active {
+  border-color: var(--rose-dim);
 }
 
 .custom-input-wrap {
@@ -233,22 +255,20 @@
   font-weight: 700;
   pointer-events: none;
 }
-.custom-amount-input-wrap input {
-  padding: 10px 14px 10px 26px;
-  min-height: var(--touch-target-min, 44px);
+.custom-amount-input-wrap input,
+.gift-card-controls .field input,
+.gift-card-controls .field textarea {
+  width: 100%;
   background: var(--ink-2);
   border: 1px solid var(--control-border);
   color: var(--paper);
   border-radius: var(--radius);
+}
+.custom-amount-input-wrap input {
+  padding: 10px 14px 10px 26px;
+  min-height: var(--touch-target-min, 44px);
   font-size: 1rem;
   font-weight: 600;
-  width: 100%;
-}
-.custom-amount-input-wrap input:focus-visible {
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-  border-color: var(--whiskey);
-  box-shadow: var(--focus-ring-shadow);
 }
 
 .gift-fields-grid {
@@ -257,8 +277,6 @@
   gap: 14px;
 }
 .gift-card-controls .field {
-  display: flex;
-  flex-direction: column;
   gap: 6px;
 }
 .gift-card-controls .field label {
@@ -276,12 +294,7 @@
 }
 .gift-card-controls .field input,
 .gift-card-controls .field textarea {
-  width: 100%;
   padding: 10px 14px;
-  background: var(--ink-2);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius);
-  color: var(--paper);
   font-size: 0.9rem;
   font-family: inherit;
   transition:
@@ -291,6 +304,7 @@
 .gift-card-controls .field input {
   min-height: var(--touch-target-min, 44px);
 }
+.custom-amount-input-wrap input:focus-visible,
 .gift-card-controls .field input:focus-visible,
 .gift-card-controls .field textarea:focus-visible {
   outline: 2px solid transparent;
@@ -352,6 +366,7 @@
 }
 
 @media (max-width: 600px) {
+  .theme-swatch-grid,
   .preset-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -367,6 +382,7 @@
 }
 
 @media (forced-colors: active) {
+  .theme-swatch,
   .preset-btn {
     border: 1px solid ButtonText;
     background: ButtonFace;
@@ -374,6 +390,7 @@
     box-shadow: none;
   }
 
+  .theme-swatch.active,
   .preset-btn.active {
     forced-color-adjust: none;
     background-color: Highlight;

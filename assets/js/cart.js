@@ -1867,6 +1867,7 @@
       item.giftSenderName = d.itemCustom3Value || "";
       item.giftMessage = d.itemCustom4Value || "";
       item.giftDeliverOn = d.itemCustom5Value || "";
+      item.giftTheme = d.itemCustom6Value || "classic";
       item.maxQty = 1; // 1 card per line item ensures recipient isolation
     }
     applyOptionStock(item);

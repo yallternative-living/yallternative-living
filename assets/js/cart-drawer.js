@@ -867,6 +867,19 @@
             it.id === GIFT_CARD_ID && it.giftDeliverOn
               ? dispatch.giftDeliverHtml(it.giftDeliverOn, key, idx, todayEt, escapeHtml)
               : "";
+          var themeLabels = {
+            classic: "Classic",
+            birthday: "Birthday",
+            "thank-you": "Thank You",
+            "self-care": "Self-Care",
+            holiday: "Holiday"
+          };
+          var themeHTML =
+            it.id === GIFT_CARD_ID && it.giftTheme && themeLabels[it.giftTheme]
+              ? '<span class="yl-cart-variant yl-cart-theme">' +
+                escapeHtml("Theme: " + themeLabels[it.giftTheme]) +
+                "</span>"
+              : "";
 
           var prod = catalogEntry(it.id);
           var productHref = comp.bundleHref || "";
@@ -966,6 +979,7 @@
             "</button>" +
             "</div>" +
             variantHTML +
+            themeHTML +
             (lineContents
               ? '<span class="yl-cart-variant yl-cart-line-contents">' +
                 escapeHtml(lineContents) +

@@ -10483,7 +10483,56 @@ function starsHtml(value) {
   return s;
 }
 
+const GIFT_CARD_THEME_ICONS = {
+  classic:
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>',
+  birthday:
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/><path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/><path d="M2 21h20"/><path d="M12 7v4"/><path d="M12 3h.01"/></svg>',
+  "thank-you":
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>',
+  "self-care":
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>',
+  holiday:
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="2" x2="12" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><path d="m4.93 4.93 14.14 14.14"/><path d="m19.07 4.93-14.14 14.14"/></svg>'
+};
+
+function loadGiftCardThemes() {
+  const filePath = path.join(ROOT, "assets", "data", "gift-card-themes.json");
+  const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  const themes = Array.isArray(raw && raw.themes) ? raw.themes : [];
+  const defaultTheme = (raw && raw.defaultTheme) || (themes[0] && themes[0].slug) || "classic";
+  return { defaultTheme, themes };
+}
+
 function renderPdpGalleryHtml(p, manifest) {
+  if (p && p.id === "yallternative-gift-card") {
+    const cfg = loadGiftCardThemes();
+    const def = cfg.themes.find((t) => t.slug === cfg.defaultTheme) ||
+      cfg.themes[0] || {
+        slug: "classic",
+        editionLabel: "Classic Edition"
+      };
+    return (
+      '      <div class="pdp-gallery" data-product-id="yallternative-gift-card">\n' +
+      '        <div class="gift-card-preview" id="giftCardPreview" data-theme="' +
+      escapeHtml(def.slug) +
+      '">\n' +
+      '          <div class="card-brand-top">\n' +
+      '            <div class="gc-preview-head">\n' +
+      '              <span class="gc-theme-badge" id="giftCardThemeLabel">' +
+      escapeHtml(def.editionLabel || "Classic Edition") +
+      "</span>\n" +
+      '              <span class="gc-brand-name">Y&#39;allternative Living</span>\n' +
+      "            </div>\n" +
+      '            <div class="card-amount-large" id="giftCardPreviewAmount">$25</div>\n' +
+      "          </div>\n" +
+      '          <p class="gc-preview-msg" id="giftCardPreviewMessage">&ldquo;A thoughtful gift from Y&#39;allternative Living.&rdquo;</p>\n' +
+      '          <p class="gc-preview-meta">To: <strong id="giftCardPreviewRecipient">friend@example.com</strong> &middot; From: <strong id="giftCardPreviewSender">You</strong> &middot; Sends <strong id="giftCardPreviewDate">Right away</strong></p>\n' +
+      "        </div>\n" +
+      '        <p class="muted" style="font-size: 0.82rem; margin: 10px 0 0; text-align: center;">Live preview updates as you personalize.</p>\n' +
+      "      </div>\n"
+    );
+  }
   const mainAlt = (p.imageAlt && String(p.imageAlt).trim()) || p.name;
   const galleryItems = [];
   if (p.image) {
@@ -10645,8 +10694,38 @@ function renderPdpGiftCardBalanceHtml() {
 
 function renderPdpPurchaseHtml(p, categoryLabel) {
   if (p.id === "yallternative-gift-card") {
+    const cfg = loadGiftCardThemes();
+    const themeButtons = cfg.themes
+      .map((t) => {
+        const isDef = t.slug === cfg.defaultTheme;
+        const icon = GIFT_CARD_THEME_ICONS[t.slug] || GIFT_CARD_THEME_ICONS.classic;
+        return (
+          '              <button type="button" class="theme-swatch' +
+          (isDef ? " active" : "") +
+          '" aria-pressed="' +
+          (isDef ? "true" : "false") +
+          '" data-theme="' +
+          escapeHtml(t.slug) +
+          '" data-theme-label="' +
+          escapeHtml(t.label) +
+          '" data-theme-edition="' +
+          escapeHtml(t.editionLabel || t.label + " Edition") +
+          '">' +
+          icon +
+          "<span>" +
+          escapeHtml(t.label) +
+          "</span></button>"
+        );
+      })
+      .join("\n");
     return (
       '        <div class="gift-card-controls pdp-gc" id="giftCardConfigurator">\n' +
+      '          <div class="gift-theme-section">\n' +
+      '            <span class="gift-section-label" id="giftThemeLabel">Select Occasion Theme</span>\n' +
+      '            <div class="theme-swatch-grid" role="group" aria-labelledby="giftThemeLabel">\n' +
+      themeButtons +
+      "\n            </div>\n" +
+      "          </div>\n" +
       '          <div class="gift-amount-section">\n' +
       '            <span class="gift-section-label" id="giftAmountLabel">Select Card Amount</span>\n' +
       '            <div class="preset-grid" role="group" aria-labelledby="giftAmountLabel">\n' +
@@ -10715,7 +10794,12 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '            data-item-custom4-value=""\n' +
       '            data-item-custom5-name="Send On"\n' +
       '            data-item-custom5-required="false"\n' +
-      '            data-item-custom5-value="">\n' +
+      '            data-item-custom5-value=""\n' +
+      '            data-item-custom6-name="Occasion Theme"\n' +
+      '            data-item-custom6-required="false"\n' +
+      '            data-item-custom6-value="' +
+      escapeHtml(cfg.defaultTheme) +
+      '">\n' +
       '            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="pdp-gift-btn-icon"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></svg>\n' +
       '            <span id="addGiftCardBtnText">Add $25 Gift Card to Cart</span>\n' +
       "          </button>\n" +

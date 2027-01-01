@@ -169,7 +169,8 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
         row.amountCents,
         row.senderName,
         row.personalMessage,
-        shopGiftNote
+        shopGiftNote,
+        row.theme
       );
       const res = await sendEmail(
         env,
@@ -407,7 +408,8 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
         delivery.amountCents,
         delivery.senderName,
         delivery.personalMessage,
-        shopGiftNote
+        shopGiftNote,
+        delivery.theme
       );
 
       const idempotencyKey = isEarlyOrRetrySend

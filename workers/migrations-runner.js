@@ -97,8 +97,8 @@ export const SCHEMA_STATEMENTS = [
   `CREATE UNIQUE INDEX IF NOT EXISTS order_change_requests_active_unique ON order_change_requests (session_id) WHERE status NOT IN ('resolved', 'closed', 'rejected', 'completed')`,
   // v16: per-topic email preferences (see workers/schema.sql and workers/state/retention.js)
   `CREATE TABLE IF NOT EXISTS email_topic_preferences (email TEXT NOT NULL, topic TEXT NOT NULL CHECK (topic IN ('lifecycle','restock','market','birthday')), subscribed INTEGER NOT NULL CHECK (subscribed IN (0, 1)), updated_at INTEGER NOT NULL, PRIMARY KEY (email, topic))`,
-  // v17: scheduled gift card delivery queue & self-serve resend tracking (see workers/schema.sql)
-  `CREATE TABLE IF NOT EXISTS gift_card_deliveries (session_id TEXT NOT NULL, unit_key TEXT NOT NULL, buyer_email_hash TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK (amount_cents > 0), recipient_email TEXT NOT NULL, sender_name TEXT NOT NULL DEFAULT '', personal_message TEXT NOT NULL DEFAULT '', deliver_on TEXT, deliver_at INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')), attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, sending_at INTEGER, edit_version INTEGER NOT NULL DEFAULT 0, resend_count INTEGER NOT NULL DEFAULT 0, last_resent_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, unit_key))`,
+  // v17 / v32: scheduled gift card delivery queue & self-serve resend tracking (see workers/schema.sql)
+  `CREATE TABLE IF NOT EXISTS gift_card_deliveries (session_id TEXT NOT NULL, unit_key TEXT NOT NULL, buyer_email_hash TEXT NOT NULL, amount_cents INTEGER NOT NULL CHECK (amount_cents > 0), recipient_email TEXT NOT NULL, sender_name TEXT NOT NULL DEFAULT '', personal_message TEXT NOT NULL DEFAULT '', theme TEXT NOT NULL DEFAULT 'classic', deliver_on TEXT, deliver_at INTEGER NOT NULL, status TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')), attempts INTEGER NOT NULL DEFAULT 0, sent_at INTEGER, sending_at INTEGER, edit_version INTEGER NOT NULL DEFAULT 0, resend_count INTEGER NOT NULL DEFAULT 0, last_resent_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, unit_key))`,
   `CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at)`,
   `CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id)`,
   // v19: Give-$5/Get-$5 referral program (see workers/schema.sql and workers/state/referrals.js)
@@ -155,7 +155,8 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE gift_card_deliveries ADD COLUMN sending_at INTEGER`,
   `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE order_claims ADD COLUMN resolution_note TEXT NOT NULL DEFAULT ''`,
-  `ALTER TABLE order_claims ADD COLUMN is_gift_recipient INTEGER NOT NULL DEFAULT 0`
+  `ALTER TABLE order_claims ADD COLUMN is_gift_recipient INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE gift_card_deliveries ADD COLUMN theme TEXT NOT NULL DEFAULT 'classic'`
 ];
 
 function isDuplicateColumn(err) {

@@ -286,7 +286,11 @@ import {
   handleGiftCardUpdate,
   runScheduledGiftCardDeliveries
 } from "./routes/gift-card-deliveries.js";
-import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
+import {
+  DEFAULT_GIFT_CARD_THEME,
+  validateGiftCardDeliverOn,
+  validateGiftCardTheme
+} from "./routes/gift-cards.js";
 import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
@@ -1221,6 +1225,21 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         // immediate gift cards do not consume an extra Stripe metadata key.
         if (deliverCheck.isFuture) {
           metadata[`${prefix}_deliver_on`] = deliverCheck.deliverOn;
+        }
+      }
+      const rawTheme = item.giftTheme !== undefined ? item.giftTheme : item.gift_theme;
+      if (rawTheme !== undefined && rawTheme !== null && String(rawTheme).trim() !== "") {
+        const themeCheck = validateGiftCardTheme(rawTheme);
+        if (!themeCheck || !themeCheck.valid) {
+          throw new ClientError(
+            (themeCheck && themeCheck.error) || "Invalid gift card theme.",
+            400
+          );
+        }
+        // Omit `${prefix}_theme` for the default classic theme so multi-card
+        // orders stay safely under Stripe's 50-key session metadata cap.
+        if (themeCheck.theme !== DEFAULT_GIFT_CARD_THEME) {
+          metadata[`${prefix}_theme`] = themeCheck.theme;
         }
       }
     }

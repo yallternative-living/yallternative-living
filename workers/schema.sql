@@ -628,6 +628,7 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
   recipient_email  TEXT NOT NULL,
   sender_name      TEXT NOT NULL DEFAULT '',
   personal_message TEXT NOT NULL DEFAULT '',
+  theme            TEXT NOT NULL DEFAULT 'classic',
   deliver_on       TEXT,
   deliver_at       INTEGER NOT NULL,
   status           TEXT NOT NULL CHECK (status IN ('scheduled','sent','failed','cancelled')),

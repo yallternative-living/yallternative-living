@@ -1970,6 +1970,222 @@ async function testSqlGuardsAndRouteLookupResponses() {
   });
 }
 
+async function testGiftCardThemesEndToEnd() {
+  console.log("\n9. Occasion themes: checkout metadata, D1 persistence, cron & resend emails");
+  const { default: worker } = await import("../workers/checkout.js");
+  const { parseGiftCardDeliverOn } = await import("../workers/routes/gift-cards.js");
+  const { runScheduledGiftCardDeliveries } =
+    await import("../workers/routes/gift-card-deliveries.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+
+  const env = await makeEnv();
+  const pending = [];
+  const ctx = { waitUntil: (p) => pending.push(Promise.resolve(p)) };
+
+  // 1. Checkout: non-classic writes metadata[gift_card_1_theme]; classic omits metadata[gift_card_2_theme]; invalid returns 400
+  await withMockFetch({}, async ({ stripeSessions }) => {
+    const okRes = await worker.fetch(
+      new Request(`${SITE}/api/checkout`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              id: "yallternative-gift-card",
+              variant: "Preset $50",
+              qty: 1,
+              giftRecipientEmail: "bday@example.com",
+              giftSenderName: "Alex",
+              giftTheme: "birthday"
+            },
+            {
+              id: "yallternative-gift-card",
+              variant: "Preset $25",
+              qty: 1,
+              giftRecipientEmail: "classic@example.com",
+              giftSenderName: "Alex",
+              giftTheme: "classic"
+            }
+          ]
+        })
+      }),
+      env,
+      ctx
+    );
+    eq(okRes.status, 200, "checkout accepts valid occasion themes");
+    eq(
+      stripeSessions[0].get("metadata[gift_card_1_theme]"),
+      "birthday",
+      "non-classic gift card writes metadata[gift_card_1_theme]"
+    );
+    eq(
+      stripeSessions[0].get("metadata[gift_card_2_theme]"),
+      null,
+      "classic gift card omits metadata[gift_card_2_theme] to save Stripe metadata keys"
+    );
+
+    const badRes = await worker.fetch(
+      new Request(`${SITE}/api/checkout`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              id: "yallternative-gift-card",
+              variant: "Preset $25",
+              qty: 1,
+              giftRecipientEmail: "bad@example.com",
+              giftTheme: "not-a-real-theme"
+            }
+          ]
+        })
+      }),
+      env,
+      ctx
+    );
+    eq(badRes.status, 400, "checkout rejects invalid giftTheme slug with HTTP 400");
+  });
+
+  // 2. Webhook -> D1 theme persistence -> immediate Holiday email -> cron Birthday email -> resend Birthday email
+  const futureDate = futureIsoDate(10);
+  const futureDeliverAt = parseGiftCardDeliverOn(futureDate).deliverAtMs;
+  const sessionId = "cs_test_gctheme1";
+  const buyerEmail = "theme-buyer@example.com";
+  const webhookEvent = {
+    id: "evt_gc_theme_1",
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: sessionId,
+        payment_status: "paid",
+        amount_total: 7500,
+        currency: "usd",
+        customer_details: { email: buyerEmail, name: "Alex" },
+        metadata: {
+          gift_card_1_amount_cents: "5000",
+          gift_card_1_recipient: "bday-sched@example.com",
+          gift_card_1_sender: "Alex",
+          gift_card_1_message: "Happy birthday!",
+          gift_card_1_deliver_on: futureDate,
+          gift_card_1_theme: "birthday",
+          gift_card_2_amount_cents: "2500",
+          gift_card_2_recipient: "holiday-now@example.com",
+          gift_card_2_sender: "Alex",
+          gift_card_2_message: "Warm wishes!",
+          gift_card_2_theme: "holiday"
+        }
+      }
+    }
+  };
+
+  const payloadStr = JSON.stringify(webhookEvent);
+  await withMockFetch({}, async ({ sentEmails }) => {
+    const whRes = await worker.fetch(
+      new Request(`${SITE}/api/stripe-webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Stripe-Signature": signStripeWebhook(payloadStr, WEBHOOK_SECRET)
+        },
+        body: payloadStr
+      }),
+      env,
+      ctx
+    );
+    eq(whRes.status, 200, "themed gift card webhook succeeds");
+    await Promise.all(pending.splice(0));
+
+    // Verify D1 stored both themes
+    const row1 = await env.STATE_DB.prepare(
+      "SELECT theme, status FROM gift_card_deliveries WHERE session_id = ? AND unit_key = '1-1'"
+    )
+      .bind(sessionId)
+      .first();
+    const row2 = await env.STATE_DB.prepare(
+      "SELECT theme, status FROM gift_card_deliveries WHERE session_id = ? AND unit_key = '2-1'"
+    )
+      .bind(sessionId)
+      .first();
+    eq(row1.theme, "birthday", "D1 persists theme='birthday' for scheduled gift card");
+    eq(row1.status, "scheduled", "scheduled birthday gift card starts as scheduled");
+    eq(row2.theme, "holiday", "D1 persists theme='holiday' for immediate gift card");
+    eq(row2.status, "sent", "immediate holiday gift card is sent right away");
+
+    // Verify immediate email used Holiday subject & heading
+    const holidayMail = sentEmails.find((e) => e.body.to === "holiday-now@example.com");
+    assert(Boolean(holidayMail), "immediate holiday gift card email was sent");
+    eq(
+      holidayMail.body.subject,
+      "Happy Holidays! You received a $25.00 Y'allternative Living gift card!",
+      "immediate email uses holiday occasion subject"
+    );
+    assert(
+      holidayMail.body.html.includes("Warm holiday wishes and a gift for you"),
+      "immediate email HTML includes holiday heading"
+    );
+
+    // Run cron at due time -> scheduled Birthday email
+    await runScheduledGiftCardDeliveries(env, ctx, futureDeliverAt + 1000);
+    await Promise.all(pending.splice(0));
+    const bdayMail = sentEmails.find((e) => e.body.to === "bday-sched@example.com");
+    assert(Boolean(bdayMail), "cron sent scheduled birthday gift card email");
+    eq(
+      bdayMail.body.subject,
+      "Happy Birthday! You received a $50.00 Y'allternative Living gift card!",
+      "cron email uses birthday occasion subject"
+    );
+    assert(
+      bdayMail.body.html.includes("Happy Birthday!"),
+      "cron email HTML includes birthday heading"
+    );
+
+    // Resend preserves birthday theme
+    const buyerHash = await hashEmail(buyerEmail);
+    const token = await signToken(SIGNING_SECRET, {
+      subject: await sealSubject(SIGNING_SECRET, buyerHash),
+      purpose: "order_claim",
+      ttlSeconds: 3600
+    });
+    // Clear sent_at cooldown so resend is allowed immediately
+    await env.STATE_DB.prepare(
+      "UPDATE gift_card_deliveries SET sent_at = ? WHERE session_id = ? AND unit_key = '1-1'"
+    )
+      .bind(Date.now() - 2 * 60 * 60 * 1000, sessionId)
+      .run();
+    const resendRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/gift-card-resend`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token.token}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ session_id: sessionId, unit_key: "1-1" })
+      }),
+      env,
+      ctx
+    );
+    eq(resendRes.status, 200, "buyer resend of themed gift card succeeds");
+    const bdayEmails = sentEmails.filter((e) => e.body.to === "bday-sched@example.com");
+    eq(bdayEmails.length, 2, "resend dispatched second email to birthday recipient");
+    eq(
+      bdayEmails[1].body.subject,
+      "Happy Birthday! You received a $50.00 Y'allternative Living gift card!",
+      "resent email preserves birthday occasion subject"
+    );
+  });
+}
+
 (async () => {
   await testDateParsingAndValidation();
   await testCheckoutMetadata();
@@ -1979,6 +2195,7 @@ async function testSqlGuardsAndRouteLookupResponses() {
   await testEligibilityHelperAndConflictStates();
   await testSelfServeGiftCardUpdate();
   await testSqlGuardsAndRouteLookupResponses();
+  await testGiftCardThemesEndToEnd();
   console.log(`\nworker-gift-card-deliveries.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

@@ -1859,6 +1859,7 @@ async function issuePurchasedCards(session, env, ctx) {
       recipientEmail,
       senderName: unit.senderName || "",
       personalMessage: unit.personalMessage || "",
+      theme: unit.theme || "classic",
       ...extra
     });
 
@@ -1885,7 +1886,8 @@ async function issuePurchasedCards(session, env, ctx) {
         unit.amountCents,
         unit.senderName,
         unit.personalMessage,
-        shopGiftNote
+        shopGiftNote,
+        unit.theme
       );
       const delivery = await sendEmail(
         env,
