@@ -13261,94 +13261,6 @@ function journalPagesToPrune(existingFiles, posts, enabled) {
 }
 
 /**
- * Static product card HTML shared by shop.html (#shopGrid) and index.html
- * (#featuredGrid). Pass `{ eager: false }` on index.html so featured cards
- * stay lazy-loaded and do not compete with the homepage hero image for LCP.
- */
-function renderStaticProductCardHtml(p, manifest, categoryLabelMap, opts) {
-  const options = opts || {};
-  const eager = Boolean(options.eager);
-  const range = variantPriceRange(p);
-  const priceText =
-    range.low === range.high
-      ? formatMoney(range.low)
-      : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
-  const catLabel = (categoryLabelMap && categoryLabelMap[p.category]) || p.category || "";
-  const badge = p.comingSoon
-    ? '<span class="stock-badge coming-soon">Coming Soon</span>'
-    : isSoldOut(p)
-      ? '<span class="stock-badge sold-out">Sold Out</span>'
-      : "";
-  const mediaHtml = pictureFromManifest(p.image, manifest, {
-    alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
-    width: 600,
-    height: 510,
-    loading: eager ? "eager" : "lazy",
-    fetchpriority: eager ? "high" : undefined,
-    sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-  });
-  const altImg = Array.isArray(p.images)
-    ? p.images.map(productImageSrc).find(function (im) {
-        return im && im !== p.image;
-      })
-    : null;
-  const altMediaHtml = altImg
-    ? pictureFromManifest(altImg, manifest, {
-        alt: "",
-        width: 600,
-        height: 510,
-        loading: "lazy",
-        className: "card-media-alt",
-        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-      })
-    : "";
-  const compareBtnHtml =
-    p.id !== "yallternative-gift-card"
-      ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
-        escapeHtml(p.id) +
-        '" aria-pressed="false" aria-label="' +
-        escapeHtml("Compare " + p.name) +
-        '">Compare</button>\n'
-      : "";
-  return (
-    '        <article class="card" data-id="' +
-    escapeHtml(p.id) +
-    '" data-category="' +
-    escapeHtml(p.category || "") +
-    '">\n' +
-    '          <div class="card-media"><a class="card-media-link" href="products/' +
-    escapeHtml(p.id) +
-    '.html" tabindex="-1" aria-hidden="true">' +
-    mediaHtml +
-    altMediaHtml +
-    "</a></div>\n" +
-    '          <div class="card-body">\n' +
-    '            <span class="card-cat">' +
-    escapeHtml(catLabel) +
-    "</span>\n" +
-    '            <h3><a class="card-title-link" href="products/' +
-    escapeHtml(p.id) +
-    '.html">' +
-    escapeHtml(p.name) +
-    "</a></h3>\n" +
-    '            <p class="card-blurb">' +
-    escapeHtml(p.blurb || "") +
-    "</p>\n" +
-    (badge ? "            " + badge + "\n" : "") +
-    '            <div class="card-foot">\n' +
-    '              <div class="card-foot-row">\n' +
-    '                <span class="price">' +
-    priceText +
-    "</span>\n" +
-    compareBtnHtml +
-    "              </div>\n" +
-    "            </div>\n" +
-    "          </div>\n" +
-    "        </article>"
-  );
-}
-
-/**
  * Render one static .bundle-card article shared by shop.html (#bundlesList)
  * and eligible product pages (#pdpBundlesSection), matching bundlesHTML() and
  * the delegated .bundle-variant-select / .bundle-add-btn listeners in main.js.
@@ -14722,7 +14634,6 @@ if (typeof module !== "undefined" && module.exports) {
     CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
-    renderStaticProductCardHtml: renderStaticProductCardHtml,
     normalizeLoyaltyConfig: normalizeLoyaltyConfig,
     renderShopLoyaltyCalloutHtml: renderShopLoyaltyCalloutHtml,
     renderBundleCardHtml: renderBundleCardHtml,
