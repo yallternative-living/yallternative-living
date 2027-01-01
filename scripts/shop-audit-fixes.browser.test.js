@@ -181,13 +181,13 @@ async function run() {
         if (sec) sec.scrollIntoView({ behavior: "instant", block: "center" });
       });
       await page
-        .waitForSelector('#customBoxCard input[name="custom_box_items"]', { timeout: 5000 })
+        .waitForSelector("#customBoxCard .custom-box-inc[data-product-id]", { timeout: 5000 })
         .catch(() => {});
       const ids = ["shimmer-oil", "shea-butter", "miracle-balm"];
       const present = await page.evaluate((want) => {
         const card = document.getElementById("customBoxCard");
         const boxes = want.map((id) =>
-          Boolean(card && card.querySelector('input[name="custom_box_items"][value="' + id + '"]'))
+          Boolean(card && card.querySelector('.custom-box-inc[data-product-id="' + id + '"]'))
         );
         return { card: Boolean(card), boxes };
       }, ids);
@@ -198,7 +198,7 @@ async function run() {
         JSON.stringify(present.boxes)
       );
       for (const id of ids) {
-        await clickCentered(page, `#customBoxCard input[value="${id}"]`);
+        await clickCentered(page, `#customBoxCard .custom-box-inc[data-product-id="${id}"]`);
       }
       const picker = await page.evaluate(() => {
         const grp = document.querySelector(

@@ -90,9 +90,7 @@ async function run() {
 
   const browser = await launchBrowser();
   try {
-    console.log(
-      "\n1. Mobile 375x812 sticky footer, rounded-square checkboxes, and validation scroll"
-    );
+    console.log("\n1. Mobile 375x812 sticky footer, quantity steppers, and validation scroll");
     for (const theme of ["dark", "light"]) {
       const vp = {
         name: `375x812-${theme}`,
@@ -107,23 +105,21 @@ async function run() {
           const sec = document.getElementById("custom-box-section");
           const foot = document.querySelector("#customBoxCard .custom-box-foot");
           const addBtn = document.getElementById("customBoxAdd");
-          const cbs = Array.from(
-            document.querySelectorAll(
-              '#customBoxCard input[type="checkbox"][name="custom_box_items"]'
-            )
+          const incs = Array.from(document.querySelectorAll("#customBoxCard .custom-box-inc"));
+          const stepBtns = Array.from(
+            document.querySelectorAll("#customBoxCard .custom-box-step-btn")
           );
-          const badges = Array.from(
-            document.querySelectorAll("#customBoxCard .custom-box-check-badge")
-          );
-          const radii = badges.map((b) => parseFloat(getComputedStyle(b).borderTopLeftRadius));
+          const minStepSize = stepBtns.reduce((min, b) => {
+            const r = b.getBoundingClientRect();
+            return Math.min(min, r.width, r.height);
+          }, Infinity);
           const secCs = sec ? getComputedStyle(sec) : null;
           const footCs = foot ? getComputedStyle(foot) : null;
           return {
             hasSection: !!sec && !sec.hidden,
             contain: secCs ? secCs.contain : "",
-            cbCount: cbs.length,
-            badgeCount: badges.length,
-            radii,
+            incCount: incs.length,
+            minStepSize,
             footPos: footCs ? footCs.position : "",
             footZ: footCs ? footCs.zIndex : "",
             footBg: footCs ? footCs.backgroundColor : "",
@@ -135,8 +131,8 @@ async function run() {
         });
 
         check(
-          `[${vp.name}] #custom-box-section renders with eligible checkboxes`,
-          initState.hasSection && initState.cbCount >= 3
+          `[${vp.name}] #custom-box-section renders with eligible quantity steppers`,
+          initState.hasSection && initState.incCount >= 3
         );
         check(
           `[${vp.name}] #custom-box-section preserves contain: layout style`,
@@ -144,9 +140,9 @@ async function run() {
           `contain=${initState.contain}`
         );
         check(
-          `[${vp.name}] every unchecked .custom-box-check-badge is a rounded square (4-6px radius, not circle)`,
-          initState.badgeCount > 0 && initState.radii.every((r) => r >= 4 && r <= 6),
-          `radii=${initState.radii.slice(0, 4).join(",")}`
+          `[${vp.name}] every .custom-box-step-btn meets >= 44x44px touch target`,
+          initState.minStepSize >= 44,
+          `minStepSize=${Math.round(initState.minStepSize)}px`
         );
         check(
           `[${vp.name}] .custom-box-foot uses position: sticky with z-index: 85`,
@@ -192,7 +188,7 @@ async function run() {
           `height=${Math.round(midMetrics.footHeight)}px`
         );
 
-        // Pick 3 items (including one with multi-option variants) and verify live updates + focus preservation + checked square badge
+        // Pick 3 items (including one with multi-option variants) and verify live updates + focus preservation
         const pickRes = await page.evaluate(() => {
           const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
           const multiIds = new Set(
@@ -206,37 +202,28 @@ async function run() {
               )
               .map((p) => p.id)
           );
-          const getCbs = () =>
-            Array.from(
-              document.querySelectorAll(
-                '#customBoxCard input[type="checkbox"][name="custom_box_items"]'
-              )
-            );
-          const firstMulti = getCbs().find((cb) => multiIds.has(cb.value));
-          const others = getCbs()
-            .filter((cb) => !firstMulti || cb.value !== firstMulti.value)
+          const getIncs = () =>
+            Array.from(document.querySelectorAll("#customBoxCard .custom-box-inc"));
+          const firstMulti = getIncs().find((b) => multiIds.has(b.dataset.productId));
+          const others = getIncs()
+            .filter((b) => !firstMulti || b.dataset.productId !== firstMulti.dataset.productId)
             .slice(0, 2);
-          const toPick = [firstMulti, ...others].filter(Boolean).map((cb) => cb.value);
+          const toPick = [firstMulti, ...others].filter(Boolean).map((b) => b.dataset.productId);
 
           let focusPreserved = true;
           for (const id of toPick) {
-            const cb = document.querySelector(
-              `#customBoxCard input[type="checkbox"][value="${CSS.escape(id)}"]`
+            const btn = document.querySelector(
+              `#customBoxCard .custom-box-inc[data-product-id="${CSS.escape(id)}"]`
             );
-            if (!cb) return { ok: false, reason: "missing cb " + id };
-            cb.click();
-            if (!document.activeElement || document.activeElement.value !== id) {
+            if (!btn) return { ok: false, reason: "missing inc " + id };
+            btn.click();
+            if (!document.activeElement || document.activeElement.dataset.productId !== id) {
               focusPreserved = false;
             }
           }
 
-          const checkedBadges = Array.from(
-            document.querySelectorAll(
-              "#customBoxCard .custom-box-option.is-chosen .custom-box-check-badge"
-            )
-          );
-          const checkedRadii = checkedBadges.map((b) =>
-            parseFloat(getComputedStyle(b).borderTopLeftRadius)
+          const chosenOpts = Array.from(
+            document.querySelectorAll("#customBoxCard .custom-box-option.is-chosen")
           );
           const foot = document.querySelector("#customBoxCard .custom-box-foot");
           const fr = foot.getBoundingClientRect();
@@ -248,7 +235,7 @@ async function run() {
             pickedCount: toPick.length,
             hasMulti: !!firstMulti,
             focusPreserved,
-            checkedRadii,
+            chosenCount: chosenOpts.length,
             footHeight: fr.height,
             footBottom: fr.bottom,
             vh: window.innerHeight,
@@ -264,13 +251,13 @@ async function run() {
           pickRes.ok && pickRes.pickedCount === 3 && pickRes.hasMulti
         );
         check(
-          `[${vp.name}] keyboard focus stays on toggled checkbox after each pick`,
+          `[${vp.name}] keyboard focus stays on stepper after each pick`,
           pickRes.focusPreserved
         );
         check(
-          `[${vp.name}] checked .custom-box-check-badge remains rounded square (4-6px radius)`,
-          pickRes.checkedRadii.length === 3 && pickRes.checkedRadii.every((r) => r >= 4 && r <= 6),
-          `radii=${pickRes.checkedRadii.join(",")}`
+          `[${vp.name}] chosen options receive .is-chosen highlight`,
+          pickRes.chosenCount === 3,
+          `chosen=${pickRes.chosenCount}`
         );
         check(
           `[${vp.name}] sticky footer updates live count, discount status, and enables #customBoxAdd`,
@@ -370,12 +357,15 @@ async function run() {
       const { context, page } = await openPage(browser, base, vp, theme);
       try {
         const res = await page.evaluate(() => {
-          const cbs = Array.from(
-            document.querySelectorAll(
-              '#customBoxCard input[type="checkbox"][name="custom_box_items"]'
-            )
-          ).slice(0, 3);
-          for (const cb of cbs) cb.click();
+          const ids = Array.from(document.querySelectorAll("#customBoxCard .custom-box-inc"))
+            .slice(0, 3)
+            .map((b) => b.dataset.productId);
+          for (const id of ids) {
+            const btn = document.querySelector(
+              `#customBoxCard .custom-box-inc[data-product-id="${CSS.escape(id)}"]`
+            );
+            if (btn) btn.click();
+          }
           const sec = document.getElementById("custom-box-section");
           const r = sec.getBoundingClientRect();
           window.scrollTo({ top: window.scrollY + r.top + r.height * 0.3, behavior: "instant" });
@@ -411,7 +401,7 @@ async function run() {
       }
     }
 
-    console.log("\n3. Desktop 1280x800 preserves static footer and rounded-square checkboxes");
+    console.log("\n3. Desktop 1280x800 preserves static footer and stepper touch targets");
     {
       const vp = {
         name: "1280x800-dark",
@@ -425,15 +415,18 @@ async function run() {
         const res = await page.evaluate(() => {
           const foot = document.querySelector("#customBoxCard .custom-box-foot");
           const tracker = document.querySelector("#customBoxCard .custom-box-tracker");
-          const badges = Array.from(
-            document.querySelectorAll("#customBoxCard .custom-box-check-badge")
+          const stepBtns = Array.from(
+            document.querySelectorAll("#customBoxCard .custom-box-step-btn")
           );
-          const radii = badges.map((b) => parseFloat(getComputedStyle(b).borderTopLeftRadius));
+          const minStepSize = stepBtns.reduce((min, b) => {
+            const r = b.getBoundingClientRect();
+            return Math.min(min, r.width, r.height);
+          }, Infinity);
           const footPos = foot ? getComputedStyle(foot).position : "";
           return {
             footPos,
             hasTracker: !!tracker && tracker.getBoundingClientRect().height > 0,
-            radii
+            minStepSize
           };
         });
         check(
@@ -443,13 +436,21 @@ async function run() {
         );
         check(`[${vp.name}] desktop .custom-box-tracker stays visible`, res.hasTracker);
         check(
-          `[${vp.name}] desktop .custom-box-check-badge uses rounded-square radius`,
-          res.radii.length > 0 && res.radii.every((r) => r >= 4 && r <= 6),
-          `radii=${res.radii.slice(0, 4).join(",")}`
+          `[${vp.name}] desktop .custom-box-step-btn meets >= 44x44px touch target`,
+          res.minStepSize >= 44,
+          `minStepSize=${Math.round(res.minStepSize)}px`
         );
 
         if (CAPTURE_SCREENSHOTS) {
           await page.evaluate(() => {
+            const incs = Array.from(document.querySelectorAll("#customBoxCard .custom-box-inc"));
+            const ids = incs.slice(0, 2).map((b) => b.dataset.productId);
+            for (const id of [ids[0], ids[0], ids[1]]) {
+              const b = document.querySelector(
+                `#customBoxCard .custom-box-inc[data-product-id="${CSS.escape(id)}"]`
+              );
+              if (b) b.click();
+            }
             const sec = document.getElementById("custom-box-section");
             if (sec) sec.scrollIntoView({ behavior: "instant", block: "start" });
           });
@@ -493,9 +494,9 @@ async function run() {
           if (!active || !card || !card.contains(active)) {
             return { insideCard: false, tag: active ? active.tagName : null, id: active?.id || "" };
           }
-          const isCheckbox = active.matches('.custom-box-option input[type="checkbox"]');
+          const isStepBtn = active.matches(".custom-box-option .custom-box-step-btn");
           const isRadio = active.matches('.custom-box-choice-group input[type="radio"]');
-          if (!isCheckbox && !isRadio) {
+          if (!isStepBtn && !isRadio) {
             return {
               insideCard: true,
               isBoxInput: false,
@@ -559,8 +560,10 @@ async function run() {
           return {
             insideCard: true,
             isBoxInput: true,
-            kind: isCheckbox ? "checkbox" : "radio",
-            id: active.id || `${active.name}:${active.value}`,
+            kind: isStepBtn ? "stepper" : "radio",
+            id: isStepBtn
+              ? `${active.dataset.action}:${active.dataset.productId}`
+              : active.id || `${active.name}:${active.value}`,
             scrollMarginBottom,
             htmlScrollPaddingBottom,
             visualTop: Math.round(visualRect.top),
@@ -577,20 +580,20 @@ async function run() {
           };
         });
 
-      const firstCbSelector = '#customBoxCard input[type="checkbox"][name="custom_box_items"]';
-      const totalCheckboxes = await page.evaluate(
+      const firstStepSelector = "#customBoxCard .custom-box-step-btn:not(:disabled)";
+      const totalStepBtns = await page.evaluate(
         (sel) => document.querySelectorAll(sel).length,
-        firstCbSelector
+        firstStepSelector
       );
-      await page.focus(firstCbSelector);
+      await page.focus(firstStepSelector);
       await sleep(50);
 
       const forwardVisited = [];
       const forwardObscured = [];
       let capturedShot = false;
 
-      // Forward Tab sweep across all checkboxes and radio groups
-      for (let step = 0; step < 60; step++) {
+      // Forward Tab sweep across all enabled steppers and radio groups
+      for (let step = 0; step < 80; step++) {
         const info = await inspectActive();
         if (!info.insideCard) break;
         if (info.isBoxInput) {
@@ -606,7 +609,7 @@ async function run() {
           if (
             capturePath &&
             !capturedShot &&
-            forwardVisited.length === Math.min(8, totalCheckboxes)
+            forwardVisited.length === Math.min(8, totalStepBtns)
           ) {
             await page.screenshot({ path: capturePath });
             capturedShot = true;
@@ -634,17 +637,17 @@ async function run() {
               }
             }
           }
-        } else if (info.id === "customBoxAdd") {
+        } else if (info.id === "customBoxAdd" || info.id === "customBoxShare") {
           break;
         }
         await page.keyboard.press("Tab");
         await sleep(30);
       }
 
-      // Backward Shift+Tab sweep back to the first checkbox
+      // Backward Shift+Tab sweep back to the first stepper
       const backwardVisited = [];
       const backwardObscured = [];
-      for (let step = 0; step < 60; step++) {
+      for (let step = 0; step < 80; step++) {
         await page.keyboard.down("Shift");
         await page.keyboard.press("Tab");
         await page.keyboard.up("Shift");
@@ -672,17 +675,17 @@ async function run() {
       );
 
       check(
-        `[${label}] forward Tab visits all ${totalCheckboxes} checkboxes`,
-        forwardVisited.filter((v) => v.kind === "checkbox").length === totalCheckboxes,
-        `visited=${forwardVisited.filter((v) => v.kind === "checkbox").length}/${totalCheckboxes}`
+        `[${label}] forward Tab visits all ${totalStepBtns} enabled stepper buttons`,
+        forwardVisited.filter((v) => v.kind === "stepper").length === totalStepBtns,
+        `visited=${forwardVisited.filter((v) => v.kind === "stepper").length}/${totalStepBtns}`
       );
       check(
-        `[${label}] all visited Custom Box inputs compute scroll-margin-bottom >= 140px`,
-        allVisited.length >= totalCheckboxes && minMargin >= 140,
+        `[${label}] all visited Custom Box controls compute scroll-margin-bottom >= 140px`,
+        allVisited.length >= totalStepBtns && minMargin >= 140,
         `minScrollMarginBottom=${minMargin}px count=${allVisited.length}`
       );
       check(
-        `[${label}] forward Tab leaves zero obscured Custom Box inputs`,
+        `[${label}] forward Tab leaves zero obscured Custom Box controls`,
         forwardObscured.length === 0,
         forwardObscured
           .slice(0, 3)
@@ -693,8 +696,8 @@ async function run() {
           .join("; ")
       );
       check(
-        `[${label}] backward Shift+Tab visits inputs with zero obscured controls`,
-        backwardVisited.length >= totalCheckboxes && backwardObscured.length === 0,
+        `[${label}] backward Shift+Tab visits controls with zero obscured controls`,
+        backwardVisited.length >= totalStepBtns && backwardObscured.length === 0,
         `visited=${backwardVisited.length} obscured=${backwardObscured
           .slice(0, 3)
           .map(
@@ -727,20 +730,18 @@ async function run() {
               )
               .map((p) => p.id)
           );
-          const cbs = Array.from(
-            document.querySelectorAll(
-              '#customBoxCard input[type="checkbox"][name="custom_box_items"]'
-            )
-          );
-          const firstMulti = cbs.find((cb) => multiIds.has(cb.value));
-          const others = cbs
-            .filter((cb) => !firstMulti || cb.value !== firstMulti.value)
+          const incs = Array.from(document.querySelectorAll("#customBoxCard .custom-box-inc"));
+          const firstMulti = incs.find((b) => multiIds.has(b.dataset.productId));
+          const others = incs
+            .filter((b) => !firstMulti || b.dataset.productId !== firstMulti.dataset.productId)
             .slice(0, 2);
-          for (const id of [firstMulti, ...others].filter(Boolean).map((cb) => cb.value)) {
-            const cb = document.querySelector(
-              `#customBoxCard input[type="checkbox"][value="${CSS.escape(id)}"]`
+          for (const id of [firstMulti, ...others]
+            .filter(Boolean)
+            .map((b) => b.dataset.productId)) {
+            const btn = document.querySelector(
+              `#customBoxCard .custom-box-inc[data-product-id="${CSS.escape(id)}"]`
             );
-            if (cb) cb.click();
+            if (btn) btn.click();
           }
           return document.querySelectorAll(
             '#customBoxCard .custom-box-choice-group input[type="radio"]:not(:disabled)'
@@ -817,17 +818,14 @@ async function run() {
         const { context, page } = await openPage(browser, base, vp, theme, lang);
         try {
           const editState = await page.evaluate(() => {
-            const cbs = Array.from(
-              document.querySelectorAll(
-                '#customBoxCard input[type="checkbox"][name="custom_box_items"]'
-              )
-            ).slice(0, 3);
-            const ids = cbs.map((cb) => cb.value);
+            const ids = Array.from(document.querySelectorAll("#customBoxCard .custom-box-inc"))
+              .slice(0, 3)
+              .map((b) => b.dataset.productId);
             for (const id of ids) {
-              const cb = document.querySelector(
-                `#customBoxCard input[type="checkbox"][value="${CSS.escape(id)}"]`
+              const btn = document.querySelector(
+                `#customBoxCard .custom-box-inc[data-product-id="${CSS.escape(id)}"]`
               );
-              if (cb && !cb.checked) cb.click();
+              if (btn) btn.click();
             }
             const groups = Array.from(
               document.querySelectorAll("#customBoxCard .custom-box-choice-group")
@@ -971,14 +969,16 @@ async function run() {
           const foot = document.querySelector("#customBoxCard .custom-box-foot");
           const footCs = foot ? getComputedStyle(foot) : null;
           const opt = document.querySelector("#customBoxCard .custom-box-option");
-          const cb = document.querySelector(
-            '#customBoxCard .custom-box-option input[type="checkbox"]'
+          const stepBtn = document.querySelector(
+            "#customBoxCard .custom-box-option .custom-box-step-btn"
           );
           return {
             footPos: footCs ? footCs.position : "",
             footShadow: footCs ? footCs.boxShadow : "",
             optScrollMarginBottom: opt ? parseFloat(getComputedStyle(opt).scrollMarginBottom) : -1,
-            cbScrollMarginBottom: cb ? parseFloat(getComputedStyle(cb).scrollMarginBottom) : -1,
+            stepScrollMarginBottom: stepBtn
+              ? parseFloat(getComputedStyle(stepBtn).scrollMarginBottom)
+              : -1,
             scrollWidth: document.documentElement.scrollWidth,
             innerWidth: window.innerWidth
           };
@@ -989,14 +989,164 @@ async function run() {
           `position=${res.footPos} shadow=${res.footShadow}`
         );
         check(
-          `[${vp.name}] Custom Box option and checkbox reset scroll-margin-bottom to 0px on short landscape`,
-          res.optScrollMarginBottom === 0 && res.cbScrollMarginBottom === 0,
-          `opt=${res.optScrollMarginBottom}px cb=${res.cbScrollMarginBottom}px`
+          `[${vp.name}] Custom Box option and stepper reset scroll-margin-bottom to 0px on short landscape`,
+          res.optScrollMarginBottom === 0 && res.stepScrollMarginBottom === 0,
+          `opt=${res.optScrollMarginBottom}px step=${res.stepScrollMarginBottom}px`
         );
         check(
           `[${vp.name}] zero horizontal overflow on 667x375 landscape`,
           res.scrollWidth <= res.innerWidth,
           `scrollWidth=${res.scrollWidth} innerWidth=${res.innerWidth}`
+        );
+      } finally {
+        await context.close();
+      }
+    }
+
+    console.log(
+      "\n7. Draft reload persistence, duplicate SKU steppers, multi-item ?box= sharing, and edit mode"
+    );
+    {
+      const vp = {
+        name: "375x812-draft-share",
+        width: 375,
+        height: 812,
+        isMobile: true,
+        hasTouch: true
+      };
+      const { context, page } = await openPage(browser, base, vp, "dark");
+      try {
+        const picked = await page.evaluate(() => {
+          const incs = Array.from(document.querySelectorAll("#customBoxCard .custom-box-inc"));
+          const id1 = incs[0]?.dataset.productId;
+          const id2 = incs[1]?.dataset.productId;
+          const clickInc = (id) =>
+            document
+              .querySelector(`#customBoxCard .custom-box-inc[data-product-id="${CSS.escape(id)}"]`)
+              ?.click();
+          clickInc(id1);
+          clickInc(id1);
+          clickInc(id2);
+          document.querySelectorAll("#customBoxCard .custom-box-choice-group").forEach((g) => {
+            g.querySelector('input[type="radio"]:not(:disabled)')?.click();
+          });
+          return {
+            id1,
+            id2,
+            qty1: document.querySelector(
+              `#customBoxCard .custom-box-option[data-product-id="${CSS.escape(id1)}"] .custom-box-qty`
+            )?.textContent,
+            tracker:
+              document.querySelector("#customBoxCard .custom-box-tracker")?.textContent || "",
+            draftRaw: localStorage.getItem("yl_custom_box_draft")
+          };
+        });
+        check(
+          `[${vp.name}] stepping duplicate SKU reaches qty 2 and renders ×2 tracker pill`,
+          picked.qty1 === "2" && picked.tracker.includes("\u00d72") && Boolean(picked.draftRaw),
+          JSON.stringify(picked)
+        );
+
+        // Reload page and verify draft restoration + Clear box cue
+        await page.reload({ waitUntil: "networkidle2", timeout: 45000 });
+        await page.evaluate(() => {
+          document.getElementById("custom-box-section")?.scrollIntoView({ behavior: "instant" });
+        });
+        await page.waitForSelector("#customBoxCard .custom-box-draft-cue", { timeout: 10000 });
+        const restored = await page.evaluate((id1) => {
+          window.__copiedShareUrl = "";
+          Object.defineProperty(navigator, "clipboard", {
+            value: {
+              writeText: (txt) => {
+                window.__copiedShareUrl = txt;
+                return Promise.resolve();
+              }
+            },
+            configurable: true
+          });
+          document.getElementById("customBoxShare")?.click();
+          return {
+            cueText: document.querySelector("#customBoxCard .custom-box-draft-cue")?.textContent,
+            qty1: document.querySelector(
+              `#customBoxCard .custom-box-option[data-product-id="${CSS.escape(id1)}"] .custom-box-qty`
+            )?.textContent
+          };
+        }, picked.id1);
+        await page.waitForFunction(
+          () => {
+            const st = document.querySelector(
+              '#customBoxCard .custom-box-share-status[role="status"]'
+            );
+            return Boolean(st && !st.hidden && st.textContent.trim().length > 0);
+          },
+          { timeout: 5000 }
+        );
+        const shareRes = await page.evaluate(() => ({
+          copied: window.__copiedShareUrl || "",
+          statusText:
+            document.querySelector('#customBoxCard .custom-box-share-status[role="status"]')
+              ?.textContent || ""
+        }));
+        check(
+          `[${vp.name}] reload restores duplicate draft with Draft restored · Clear box cue`,
+          restored.qty1 === "2" &&
+            restored.cueText.includes("Draft restored") &&
+            restored.cueText.includes("Clear box"),
+          JSON.stringify(restored)
+        );
+        check(
+          `[${vp.name}] Share this box copies multi-item ?box= URL and announces role=status`,
+          shareRes.copied.includes("?box=") && /copied/i.test(shareRes.statusText),
+          JSON.stringify(shareRes)
+        );
+
+        // Clear box empties draft
+        await page.click("#customBoxClear");
+        await page.waitForFunction(() => localStorage.getItem("yl_custom_box_draft") === null, {
+          timeout: 5000
+        });
+        const afterClear = await page.evaluate(() => ({
+          draft: localStorage.getItem("yl_custom_box_draft"),
+          addDisabled: document.getElementById("customBoxAdd")?.disabled
+        }));
+        check(
+          `[${vp.name}] Clear box resets builder and clears yl_custom_box_draft`,
+          afterClear.draft === null && afterClear.addDisabled === true,
+          JSON.stringify(afterClear)
+        );
+
+        // Visit copied ?box= URL in fresh page and verify multi-item hydration + edit mode with duplicate SKUs
+        await page.goto(shareRes.copied, { waitUntil: "networkidle2", timeout: 45000 });
+        await page.waitForSelector("#customBoxCard .custom-box-option.is-chosen", {
+          timeout: 10000
+        });
+        const sharedHydrated = await page.evaluate((id1) => {
+          const qty1 = document.querySelector(
+            `#customBoxCard .custom-box-option[data-product-id="${CSS.escape(id1)}"] .custom-box-qty`
+          )?.textContent;
+          document.getElementById("customBoxAdd")?.click();
+          const cart = window.YLCart;
+          cart?.close?.();
+          const box = cart?.items?.().find((it) => it?.id === "custom-box");
+          const key = box ? cart.lineKey(box) : "";
+          if (key) window.dispatchEvent(new CustomEvent("yl-edit-custom-box", { detail: { key } }));
+          const editQty1 = document.querySelector(
+            `#customBoxCard .custom-box-option[data-product-id="${CSS.escape(id1)}"] .custom-box-qty`
+          )?.textContent;
+          return {
+            qty1,
+            cartIds: box ? box.boxProductIds : [],
+            editQty1,
+            draftAfterAdd: localStorage.getItem("yl_custom_box_draft")
+          };
+        }, picked.id1);
+        check(
+          `[${vp.name}] shared ?box= URL hydrates duplicate SKUs and edit mode preserves them`,
+          sharedHydrated.qty1 === "2" &&
+            sharedHydrated.cartIds.filter((x) => x === picked.id1).length === 2 &&
+            sharedHydrated.editQty1 === "2" &&
+            sharedHydrated.draftAfterAdd === null,
+          JSON.stringify(sharedHydrated)
         );
       } finally {
         await context.close();

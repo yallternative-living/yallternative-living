@@ -259,7 +259,7 @@ async function run() {
           if (sec) sec.scrollIntoView({ behavior: "instant", block: "center" });
         });
         await page
-          .waitForSelector('#custom-box-section .custom-box-options input[type="checkbox"]', {
+          .waitForSelector("#custom-box-section .custom-box-options .custom-box-inc", {
             timeout: 5000
           })
           .catch(() => {});
@@ -279,12 +279,14 @@ async function run() {
               })
               .map((p) => p.id)
           );
-          const checkboxes = Array.from(
-            section.querySelectorAll('.custom-box-options input[type="checkbox"]:not(:disabled)')
+          const incBtns = Array.from(
+            section.querySelectorAll(".custom-box-options .custom-box-inc:not(:disabled)")
           );
-          const target = checkboxes.find((cb) => multiOptionIds.has(cb.value));
+          const target = incBtns.find((btn) =>
+            multiOptionIds.has(btn.getAttribute("data-product-id"))
+          );
           if (!target) return false;
-          if (!target.checked) target.click();
+          target.click();
           return section.querySelectorAll(".custom-box-choice-group").length > 0;
         });
         await sleep(150);

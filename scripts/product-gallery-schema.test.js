@@ -298,11 +298,20 @@ runWithDomMocks(function () {
 
   // Select obj-gallery-prod to test slot visualizer (width: 20)
   pictureCalls.length = 0;
-  var mockCb = { value: "obj-gallery-prod", checked: true };
-  card.trigger("change", {
+  var mockStep = {
+    dataset: { productId: "obj-gallery-prod", action: "inc" },
+    getAttribute: function (attr) {
+      return attr === "data-product-id"
+        ? "obj-gallery-prod"
+        : attr === "data-action"
+          ? "inc"
+          : null;
+    }
+  };
+  card.trigger("click", {
     target: {
       closest: function (sel) {
-        return sel === 'input[type="checkbox"]' ? mockCb : null;
+        return sel === ".custom-box-step-btn" ? mockStep : null;
       }
     }
   });
@@ -467,11 +476,17 @@ runWithDomMocks(function () {
   );
 
   function triggerBoxCheckbox(id, checked) {
-    const cb = { value: id, checked: checked };
-    vCard.trigger("change", {
+    const action = checked ? "inc" : "dec";
+    const step = {
+      dataset: { productId: id, action: action },
+      getAttribute: function (attr) {
+        return attr === "data-product-id" ? id : attr === "data-action" ? action : null;
+      }
+    };
+    vCard.trigger("click", {
       target: {
         closest: function (sel) {
-          return sel === 'input[type="checkbox"]' ? cb : null;
+          return sel === ".custom-box-step-btn" ? step : null;
         }
       }
     });
@@ -481,6 +496,7 @@ runWithDomMocks(function () {
     const radio = {
       checked: true,
       value: value,
+      dataset: { productId: pid },
       getAttribute: function (attr) {
         return attr === "data-product-id" ? pid : null;
       },
