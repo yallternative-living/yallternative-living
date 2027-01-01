@@ -5480,6 +5480,149 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
         foundFailure = true;
       }
     }
+
+    // Customer Reviews tags parity: skinType ("Skin type") and scentFeel ("Scent strength")
+    // in admin/config.yml must be documented by their human labels in admin/help.html and
+    // docs/EDITING-GUIDE.md without leaking raw YAML key names.
+    const reviewTagSpecs = [
+      { key: "skinType", expectedOptions: ["Dry", "Normal", "Sensitive", "Oily/Combo"] },
+      { key: "scentFeel", expectedOptions: ["Subtle", "Balanced", "Bold"] }
+    ];
+    for (const { key, expectedOptions } of reviewTagSpecs) {
+      const keyMatch = new RegExp(`\\bname:\\s*${key}\\b`).exec(adminConfigSrc);
+      const openIdx = keyMatch ? adminConfigSrc.lastIndexOf("{", keyMatch.index) : -1;
+      const block = openIdx !== -1 ? extractBalancedBlock(adminConfigSrc, openIdx, "{", "}") : null;
+      const labelMatch = block ? /\blabel:\s*"([^"]+)"/.exec(block) : null;
+      const label = labelMatch ? labelMatch[1] : "";
+      const hasAllOptions =
+        Boolean(block) && expectedOptions.every((opt) => block.includes(`"${opt}"`));
+
+      if (!label || !hasAllOptions) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+          `could not verify Customer Reviews ${key} select field and options (${expectedOptions.join(", ")}) in ${adminConfigPath}`
+        );
+        foundFailure = true;
+      } else {
+        if (!helpBoldLabels.has(label)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+            `${helpHtmlPath} must document <b>${label}</b>`
+          );
+          foundFailure = true;
+        }
+        if (!editingGuideSrc.includes(label)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+            `${editingGuidePath} must document "${label}"`
+          );
+          foundFailure = true;
+        }
+        const rawKeyRe = new RegExp(`\\b${key}\\b`);
+        if (rawKeyRe.test(helpVisibleText)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+            `raw YAML key "${key}" must not be exposed in ${helpHtmlPath}`
+          );
+          foundFailure = true;
+        }
+        if (rawKeyRe.test(editorFacingGuide)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+            `raw YAML key "${key}" must not be exposed in editor-facing prose in ${editingGuidePath}`
+          );
+          foundFailure = true;
+        }
+      }
+    }
+
+    // Site Settings welcomeOffer parity: welcomeOffer object and its child fields
+    // (enabled, pillLabel, announcementLabel) in admin/config.yml must be documented
+    // by their human labels in admin/help.html and docs/EDITING-GUIDE.md without
+    // leaking the raw YAML key name.
+    const welcomeOfferStartIdx = configLines.findIndex((line) =>
+      /^\s*-\s+name:\s*welcomeOffer\b/.test(line)
+    );
+    let welcomeOfferText = "";
+    if (welcomeOfferStartIdx !== -1) {
+      const welcomeOfferIndent = configLines[welcomeOfferStartIdx].match(/^(\s*)/)[1].length;
+      const welcomeOfferLines = [configLines[welcomeOfferStartIdx]];
+      for (let i = welcomeOfferStartIdx + 1; i < configLines.length; i++) {
+        const line = configLines[i];
+        if (line.trim() === "" || /^\s*#/.test(line)) {
+          welcomeOfferLines.push(line);
+          continue;
+        }
+        const indent = line.match(/^(\s*)/)[1].length;
+        if (indent <= welcomeOfferIndent) break;
+        welcomeOfferLines.push(line);
+      }
+      welcomeOfferText = welcomeOfferLines.join("\n");
+    }
+
+    const welcomeParentLabelMatch = welcomeOfferText
+      ? /^\s*label:\s*"([^"]+)"/m.exec(welcomeOfferText)
+      : null;
+    const welcomeParentLabel = welcomeParentLabelMatch ? welcomeParentLabelMatch[1] : "";
+    const welcomeChildLabels = {};
+    for (const childKey of ["enabled", "pillLabel", "announcementLabel"]) {
+      const childMatch = new RegExp(`\\bname:\\s*${childKey}\\b`).exec(welcomeOfferText);
+      const childOpenIdx = childMatch ? welcomeOfferText.lastIndexOf("{", childMatch.index) : -1;
+      const childBlock =
+        childOpenIdx !== -1 ? extractBalancedBlock(welcomeOfferText, childOpenIdx, "{", "}") : null;
+      const childLabelMatch = childBlock ? /\blabel:\s*"([^"]+)"/.exec(childBlock) : null;
+      welcomeChildLabels[childKey] = childLabelMatch ? childLabelMatch[1] : "";
+    }
+
+    if (
+      !welcomeParentLabel ||
+      !welcomeChildLabels.enabled ||
+      !welcomeChildLabels.pillLabel ||
+      !welcomeChildLabels.announcementLabel
+    ) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+        `could not verify site.welcomeOffer ("Welcome 10% Off Offer (Pill & Banner Trigger)") and its enabled/pillLabel/announcementLabel fields in ${adminConfigPath}`
+      );
+      foundFailure = true;
+    } else {
+      const welcomeLabels = [
+        welcomeParentLabel,
+        welcomeChildLabels.enabled,
+        welcomeChildLabels.pillLabel,
+        welcomeChildLabels.announcementLabel
+      ];
+      for (const wLabel of welcomeLabels) {
+        if (!helpBoldLabels.has(wLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+            `${helpHtmlPath} must document <b>${wLabel}</b>`
+          );
+          foundFailure = true;
+        }
+        if (!editingGuideSrc.includes(wLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+            `${editingGuidePath} must document "${wLabel}"`
+          );
+          foundFailure = true;
+        }
+      }
+      if (/\bwelcomeOffer\b/.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+          `raw YAML key "welcomeOffer" must not be exposed in ${helpHtmlPath}`
+        );
+        foundFailure = true;
+      }
+      if (/\bwelcomeOffer\b/.test(editorFacingGuide)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+          `raw YAML key "welcomeOffer" must not be exposed in editor-facing prose in ${editingGuidePath}`
+        );
+        foundFailure = true;
+      }
+    }
   }
 
   // Sveltia CMS 5.26+ create-button label & Products filter wording drift checks

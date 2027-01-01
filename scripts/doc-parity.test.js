@@ -3022,6 +3022,116 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
           "#### A. Pop-Up Markets & Pride Events (Markets & Pop-Ups)\nSet pickupCutoffHours here."
         ),
       expectedToken: "pickupCutoffHours"
+    },
+    {
+      name: "omitted Skin type in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Skin type</b>", "<b>Skin profile</b>"),
+      expectedToken: "Skin type"
+    },
+    {
+      name: "omitted Scent strength in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Scent strength</b>", "<b>Aroma level</b>"),
+      expectedToken: "Scent strength"
+    },
+    {
+      name: "omitted Skin type in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Skin type/g, "Skin profile"),
+      expectedToken: "Skin type"
+    },
+    {
+      name: "omitted Scent strength in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Scent strength/g, "Aroma level"),
+      expectedToken: "Scent strength"
+    },
+    {
+      name: "leaked raw YAML key skinType in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Reviews and the Journal</h2>",
+          "<h2>Reviews and the Journal</h2><p>Set skinType on the review.</p>"
+        ),
+      expectedToken: "skinType"
+    },
+    {
+      name: "leaked raw YAML key scentFeel in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### B. Publishing Customer Reviews (Customer Reviews)",
+          "#### B. Publishing Customer Reviews (Customer Reviews)\nSet scentFeel here."
+        ),
+      expectedToken: "scentFeel"
+    },
+    {
+      name: "omitted Welcome 10% Off Offer (Pill & Banner Trigger) in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<b>Welcome 10% Off Offer (Pill &amp; Banner Trigger)</b>",
+          "<b>Welcome Discount Controls</b>"
+        ),
+      expectedToken: "Welcome 10% Off Offer (Pill & Banner Trigger)"
+    },
+    {
+      name: "omitted Show welcome offer triggers in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace("<b>Show welcome offer triggers</b>", "<b>Enable promo pill</b>"),
+      expectedToken: "Show welcome offer triggers"
+    },
+    {
+      name: "omitted Floating pill label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Floating pill label</b>", "<b>Corner pill text</b>"),
+      expectedToken: "Floating pill label"
+    },
+    {
+      name: "omitted Announcement bar trigger label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace("<b>Announcement bar trigger label</b>", "<b>Top bar button text</b>"),
+      expectedToken: "Announcement bar trigger label"
+    },
+    {
+      name: "omitted Welcome 10% Off Offer (Pill & Banner Trigger) in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          /Welcome 10% Off Offer \(Pill & Banner Trigger\)/g,
+          "Welcome Discount Controls"
+        ),
+      expectedToken: "Welcome 10% Off Offer (Pill & Banner Trigger)"
+    },
+    {
+      name: "omitted Announcement bar trigger label in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Announcement bar trigger label/g, "Top bar button text"),
+      expectedToken: "Announcement bar trigger label"
+    },
+    {
+      name: "leaked raw YAML key welcomeOffer in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Words and photos</h2>",
+          "<h2>Words and photos</h2><p>Edit welcomeOffer in Site Settings.</p>"
+        ),
+      expectedToken: "welcomeOffer"
+    },
+    {
+      name: "leaked raw YAML key welcomeOffer in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### E. Site Settings (Site Settings)",
+          "#### E. Site Settings (Site Settings)\nEdit welcomeOffer here."
+        ),
+      expectedToken: "welcomeOffer"
     }
   ];
 
@@ -3130,6 +3240,24 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/config.yml",
       mutate: (src) => src.replace(/name: pickupCutoffHours/g, "name: removedCutoff"),
       expectedToken: "pickupCutoffHours"
+    },
+    {
+      name: "removed skinType from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace(/name: skinType/g, "name: removedSkinType"),
+      expectedToken: "skinType"
+    },
+    {
+      name: "removed scentFeel from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace(/name: scentFeel/g, "name: removedScentFeel"),
+      expectedToken: "scentFeel"
+    },
+    {
+      name: "removed welcomeOffer from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: welcomeOffer", "- name: removedWelcomeOffer"),
+      expectedToken: "welcomeOffer"
     }
   ];
 
