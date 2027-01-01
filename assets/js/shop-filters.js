@@ -1784,7 +1784,7 @@
         [row, "data-filter", "filter", ".filter-pill", "category"],
         [concernRow, "data-concern", "concern", ".concern-pill", "concern"],
         [priceRow, "data-price", "price", ".concern-pill[data-price]", "price"],
-        [intensityRow, "data-intensity", "intensity", ".concern-pill[data-intensity]", "intensity"]
+        [intensityRow, "data-intensity", "intensity", ".intensity-pill", "intensity"]
       ];
 
       function clearOneFilter(kind, value) {

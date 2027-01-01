@@ -85,15 +85,15 @@ function buildShopMarkup(extraTagButtonsHtml = "", bundlesListInnerHtml = "") {
         <div class="shop-toolbar">
           <div id="filterRow" class="filter-row"></div>
         </div>
-        <div class="shop-intensity-bar" id="intensityFilterWrap">
-          <span class="shop-sheet-label attr-filter-label" id="intensityFilterLabel">Scent Intensity</span>
-          <div id="intensityFilterRow" class="filter-row concern-filter-row" role="group" aria-labelledby="intensityFilterLabel">
-            <button class="concern-pill active" type="button" data-intensity="all" aria-pressed="true">All Intensities</button>
-            <button class="concern-pill" type="button" data-intensity="Unscented" aria-pressed="false">Unscented</button>
-            <button class="concern-pill" type="button" data-intensity="Subtle" aria-pressed="false">Subtle</button>
-            <button class="concern-pill" type="button" data-intensity="Medium" aria-pressed="false">Medium</button>
-            <button class="concern-pill" type="button" data-intensity="Strong" aria-pressed="false">Strong</button>
-          </div>
+      </div>
+      <div class="shop-intensity-bar" id="intensityFilterWrap">
+        <span class="shop-sheet-label attr-filter-label" id="intensityFilterLabel">Scent Intensity</span>
+        <div id="intensityFilterRow" class="filter-row concern-filter-row" role="group" aria-labelledby="intensityFilterLabel">
+          <button class="intensity-pill active" type="button" data-intensity="all" aria-pressed="true">All Intensities</button>
+          <button class="intensity-pill" type="button" data-intensity="Unscented" aria-pressed="false">Unscented</button>
+          <button class="intensity-pill" type="button" data-intensity="Subtle" aria-pressed="false">Subtle</button>
+          <button class="intensity-pill" type="button" data-intensity="Medium" aria-pressed="false">Medium</button>
+          <button class="intensity-pill" type="button" data-intensity="Strong" aria-pressed="false">Strong</button>
         </div>
       </div>
 

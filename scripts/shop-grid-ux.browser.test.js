@@ -2562,7 +2562,8 @@ async function runSection13(browser, base) {
   try {
     const initial = await page.evaluate(() => {
       const row = document.getElementById("intensityFilterRow");
-      const pills = row ? Array.from(row.querySelectorAll(".concern-pill[data-intensity]")) : [];
+      const wrap = document.getElementById("intensityFilterWrap");
+      const pills = row ? Array.from(row.querySelectorAll(".intensity-pill[data-intensity]")) : [];
       const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
       const tierCounts = {};
       let withIntensity = 0;
@@ -2594,7 +2595,7 @@ async function runSection13(browser, base) {
         pressed: pills
           .filter((b) => b.getAttribute("aria-pressed") === "true")
           .map((b) => b.getAttribute("data-intensity")),
-        inControls: !!(row && row.closest("#shopControls")),
+        visibleBar: !!(wrap && wrap.contains(row) && getComputedStyle(wrap).display !== "none"),
         tierCounts,
         withIntensity,
         withoutIntensity,
@@ -2602,8 +2603,8 @@ async function runSection13(browser, base) {
       };
     });
     check(
-      "desktop renders all five intensity pills in #shopControls with All Intensities active",
-      initial.inControls &&
+      "desktop renders all five intensity pills in #intensityFilterWrap with All Intensities active",
+      initial.visibleBar &&
         JSON.stringify(initial.values) ===
           JSON.stringify(["all", "Unscented", "Subtle", "Medium", "Strong"]) &&
         JSON.stringify(initial.pressed) === JSON.stringify(["all"]),
@@ -2711,7 +2712,7 @@ async function runSection13(browser, base) {
     const mobileSheet = await phonePage.evaluate(() => {
       const row = document.getElementById("intensityFilterRow");
       const slot = document.getElementById("shopSheetIntensitySlot");
-      const pills = row ? Array.from(row.querySelectorAll(".concern-pill[data-intensity]")) : [];
+      const pills = row ? Array.from(row.querySelectorAll(".intensity-pill[data-intensity]")) : [];
       const minHeight = pills.reduce(
         (min, b) => Math.min(min, Math.round(b.getBoundingClientRect().height)),
         Infinity

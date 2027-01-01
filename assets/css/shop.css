@@ -136,15 +136,6 @@
         font-size: 0.75rem;
       }
     }
-    & .shop-intensity-bar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px 10px;
-      width: 100%;
-      padding-top: 8px;
-      border-top: 1px solid var(--hide);
-    }
     & .shop-sort select {
       padding: 7px 30px 7px 12px;
       font-size: 0.85rem;
@@ -203,7 +194,8 @@
   max-width: 100%;
 }
 
-.concern-pill {
+.concern-pill,
+.intensity-pill {
   position: relative;
   border: 1px solid var(--control-border);
   background: var(--ink-2);
@@ -594,6 +586,12 @@ dialog.shop-filter-sheet[open]::backdrop {
   .shop-sheet-group-sort {
     display: none;
   }
+  .shop-intensity-bar {
+    display: flex;
+    margin: -4px 0 14px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hide);
+  }
 }
 .shop-sheet-label {
   margin: 0 0 10px;
@@ -618,7 +616,7 @@ dialog.shop-filter-sheet[open]::backdrop {
 @media (max-width: 1024px), (pointer: coarse) {
   .shop-sheet-group .filter-pill,
   .shop-sheet-group .concern-pill,
-  #intensityFilterRow .concern-pill {
+  .intensity-pill {
     min-width: 44px;
     min-height: 44px;
     display: inline-flex;
