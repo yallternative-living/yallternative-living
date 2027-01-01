@@ -112,6 +112,9 @@ const mockCatalog = {
 };
 
 const mockContent = { site: { loyaltyPointsPerDollar: 2, welcomeCode: "YALL10" } };
+const mockPreferenceCopy = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/email-preference-copy.json"), "utf8")
+);
 
 /** A unique client IP per request, so one test's rate limit is not another's. */
 const freshIp = createIpGenerator("203.0.113");
@@ -141,7 +144,8 @@ async function withMocks(fn, options = {}) {
     sessionBodies: [],
     sessionLookups: [],
     kit: [],
-    kitForm: []
+    kitForm: [],
+    preferenceCopy: 0
   };
   let promoSeq = 0;
   global.fetch = async (url, opts) => {
@@ -166,6 +170,21 @@ async function withMocks(fn, options = {}) {
         ok: true,
         clone: () => ({ body: null }),
         json: async () => options.events || { events: [] }
+      };
+    }
+    if (u.includes("email-preference-copy.json")) {
+      calls.preferenceCopy += 1;
+      if (options.preferenceCopyThrows) {
+        throw new Error("simulated preference copy network failure");
+      }
+      if (options.preferenceCopyFails) {
+        return { ok: false, status: 503, clone: () => ({ body: null }), json: async () => ({}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        clone: () => ({ body: null }),
+        json: async () => options.preferenceCopy || mockPreferenceCopy
       };
     }
     if (u.includes("api.stripe.com/v1/promotion_codes")) {
@@ -6153,6 +6172,117 @@ async function testPreferenceCenterHardening() {
     assertPreferenceHtml(esErrPost, esErrHtml, "es", "POST 500 Spanish");
     assert(esErrHtml.includes("Algo salió mal"), "Spanish 500 heading rendered");
   });
+
+  // --- 5. Isolate cache + fallback when email-preference-copy.json fails ---
+  const { resetPreferenceCopyCache } = await import("../workers/state/site-data.js");
+  resetPreferenceCopyCache();
+  await withMocks(async (calls) => {
+    const firstRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    eq(firstRes.status, 200, "GET /api/unsubscribe succeeds on cold preference-copy cache");
+    const secondRes = await worker.fetch(
+      new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+        method: "GET"
+      }),
+      env,
+      noCtx
+    );
+    eq(secondRes.status, 200, "second GET /api/unsubscribe succeeds from isolate cache");
+    eq(
+      calls.preferenceCopy,
+      1,
+      "loadPreferenceCopy caches email-preference-copy.json in isolate memory"
+    );
+  });
+
+  resetPreferenceCopyCache();
+  await withMocks(
+    async () => {
+      const fbGet = await worker.fetch(
+        new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+          method: "GET"
+        }),
+        env,
+        noCtx
+      );
+      eq(fbGet.status, 200, "GET /api/unsubscribe degrades cleanly when copy JSON returns 503");
+      const fbGetHtml = await fbGet.text();
+      assertPreferenceHtml(fbGet, fbGetHtml, "en", "GET 503 copy fallback");
+      assert(
+        fbGetHtml.includes("Email preferences") &&
+          fbGetHtml.includes('name="topics" value="lifecycle"') &&
+          fbGetHtml.includes('name="topics" value="restock"') &&
+          fbGetHtml.includes('name="topics" value="market"') &&
+          fbGetHtml.includes('name="topics" value="birthday"') &&
+          fbGetHtml.includes('name="action" value="save"') &&
+          fbGetHtml.includes('name="action" value="unsubscribe_all"'),
+        "fallback preference form renders all 4 topic checkboxes and both submit actions"
+      );
+
+      const fbSave = await worker.fetch(
+        new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "text/html",
+            "X-Forwarded-For": freshIp()
+          },
+          body: "action=save&topics=restock"
+        }),
+        env,
+        noCtx
+      );
+      eq(fbSave.status, 200, "POST /api/unsubscribe HTML succeeds under fallback copy");
+      const fbSaveHtml = await fbSave.text();
+      assert(
+        fbSaveHtml.includes("Preferences saved") && fbSaveHtml.includes("Back-in-stock alerts"),
+        "fallback POST save renders confirmation and saved topic label"
+      );
+
+      const fbErr = await worker.fetch(
+        new Request(`${SITE}/api/unsubscribe?t=invalid-token`, { method: "GET" }),
+        env,
+        noCtx
+      );
+      eq(fbErr.status, 400, "GET 400 error page degrades cleanly under fallback copy");
+      const fbErrHtml = await fbErr.text();
+      assert(
+        fbErrHtml.includes("hello@yallternativeliving.com"),
+        "fallback 400 error page includes support email"
+      );
+    },
+    { preferenceCopyFails: true }
+  );
+
+  resetPreferenceCopyCache();
+  await withMocks(
+    async () => {
+      const fbThrow = await worker.fetch(
+        new Request(`${SITE}/api/unsubscribe?t=${encodeURIComponent(activeToken)}&lang=es`, {
+          method: "GET"
+        }),
+        env
+      );
+      eq(
+        fbThrow.status,
+        200,
+        "GET /api/unsubscribe degrades cleanly when copy JSON fetch throws and ctx is omitted"
+      );
+      const fbThrowHtml = await fbThrow.text();
+      assert(
+        fbThrowHtml.includes("Email preferences") &&
+          fbThrowHtml.includes('name="topics" value="lifecycle"'),
+        "thrown fetch falls back to compact English dictionary without throwing"
+      );
+    },
+    { preferenceCopyThrows: true }
+  );
+  resetPreferenceCopyCache();
 }
 
 (async () => {

@@ -1,16 +1,15 @@
-/* global module */
+/* global module, require */
 /** @fileoverview Shared cart URL parser (?cart=), loaded only on shop.html. */
 ((root) => {
   "use strict";
 
   var isArr = Array.isArray,
-    discPrice = (sum, pct) => Math.round(sum * (1 - (+pct || 0) / 100) * 100) / 100;
-
-  var optionDelta = (p, label) => {
-    var opts = label && p?.variants?.options;
-    var opt = isArr(opts) ? opts.find((o) => o && !o.soldOut && o.label === label) : null;
-    return typeof opt?.priceDelta == "number" ? opt.priceDelta : 0;
-  };
+    cardUtils = () =>
+      (typeof root?.YL_CARD_UTILS?.optionDelta == "function" && root.YL_CARD_UTILS) ||
+      (typeof root?.YL_UTILS?.optionDelta == "function" && root.YL_UTILS) ||
+      (typeof require == "function" ? require("./product-card-utils.js") : {}),
+    discPrice = (sum, pct) => cardUtils().discPrice(sum, pct),
+    optionDelta = (p, label) => cardUtils().optionDelta(p, label);
 
   /* Reads a shared cart link (?cart=) for cart.js, which owns the helpers. */
   var sharedCart = ({

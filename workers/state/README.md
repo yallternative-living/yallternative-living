@@ -24,7 +24,7 @@ Object SQLite are emulated on `node:sqlite`).
 
 | Module | Backing store | Responsibility |
 | --- | --- | --- |
-| `analytics-sends.js` | D1 (`analytics_sends`) | Permanent per-session claim preventing duplicate Umami revenue reporting |
+| `analytics-sends.js` | D1 (`analytics_sends`) | Per-session claim (90-day retention) preventing duplicate Umami revenue reporting |
 | `change-requests.js` | D1 (`order_change_requests`) | Non-PII pre-fulfillment cancel, shipping-address edit, and workshop seat transfer requests (`YL-CR-...`) |
 | `claims.js` | D1 (`order_claims`) | Self-serve damaged, wrong-item, and exchange claims (`YL-RC-...`) |
 | `crypto.js` | Stateless (WebCrypto) | Shared HMAC-SHA-256, constant-time comparison, and hex/base64url helpers |
@@ -451,8 +451,9 @@ reporting.
 - **Key exports:** `ORDER_PAID`, `claimAnalyticsSend`, `releaseAnalyticsSend`,
   `getAnalyticsSend`, `sweepAnalyticsSends`.
 - **Contract:** Claimed **before** the Umami POST and never released once
-  attempted (only released if `UMAMI_WEBSITE_ID` was unset), preventing webhook
-  retries from double-counting revenue.
+  attempted (only released when `outcome.reason === "no-fetch"`, i.e., when the
+  request provably never left), preventing webhook retries from double-counting
+  revenue.
 
 ## `order-emails.js` — D1, transactional order email dedupe
 
@@ -540,3 +541,40 @@ sync, `/api/inventory`) to read `products.json`, `content.json`, and
   `loadPointsPerDollar`, `loadEvents`.
 - **Contract:** Degrades gracefully to empty indexes or documented defaults on
   fetch errors so a static-origin blip never blocks webhooks or cron jobs.
+
+## `referrals.js` — D1, Give-$5/Get-$5 buyer referrals
+
+Owns `referral_codes` (one stable friend Stripe Promotion Code per canonical
+buyer email) and `referral_attributions` (one row per qualifying referred order,
+keyed on `referred_session_id` for webhook idempotency).
+
+- **Key exports:** `getReferralCodeByCanonical`, `getReferralCodeByPromoId`,
+  `saveReferralCode`, `getReferralAttribution`, `hasReferredCanonical`,
+  `saveReferralAttribution`, `hasPriorBuyerOrder`,
+  `markReferralAttributionRevoked`, `getReferralStats`,
+  `listActiveReferralRewards`, `markReferralRewardRedeemed`,
+  `getReferralAttributionByRewardPromoId`.
+- **Contract:** Enforces first-order eligibility via `hasPriorBuyerOrder` and
+  `hasReferredCanonical`, links each referred order to the referrer's minted
+  reward promotion code and queued email, and supports full-refund/dispute
+  revocation via `markReferralAttributionRevoked`.
+
+## `workshop-attendees.js` — D1, per-seat workshop attendee roster
+
+Owns `workshop_attendees` keyed by `(session_id, workshop_id, seat_index)` so
+multi-seat workshop bookings never overflow Stripe Checkout's 500-character
+metadata limit.
+
+- **Key exports:** `MAX_ATTENDEE_NAME_LEN` (`160`), `MAX_ATTENDEE_EMAIL_LEN`
+  (`160`), `MAX_ATTENDEE_ALLERGY_LEN` (`300`), `MAX_WORKSHOP_SEATS_PER_ORDER`
+  (`20`), `PENDING_ATTENDEE_TTL_MS` (35m), `ATTENDEE_PII_RETENTION_DAYS` (`30`),
+  `validateWorkshopAttendees`, `savePendingAttendees`,
+  `commitAttendeesForSession`, `extendPendingAttendees`,
+  `releaseAttendeesForSession`, `cancelAttendeesForSession`,
+  `getAttendeesForSession`, `getConfirmedAttendeesForWorkshop`,
+  `sweepExpiredPendingAttendees`, `purgePastWorkshopAttendeePii`.
+- **Contract:** Inserts `'pending'` rows at checkout creation, commits them to
+  `'confirmed'` on `checkout.session.completed` (populating Seat 1 from buyer
+  details when `use_buyer = 1`), releases `'pending'` rows on expiry or hourly
+  sweep, scrubs PII on full refund (`'cancelled'`), and purges rows 30 days
+  after `workshop_date` passes via `purgePastWorkshopAttendeePii`.
