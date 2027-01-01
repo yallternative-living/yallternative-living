@@ -1725,7 +1725,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   line-height: 1.45;
   color: var(--fw-ink);
   overflow-wrap: anywhere;
-  word-break: break-word;
 }
 
 .fulfillment-workspace .order-claim-note-field {

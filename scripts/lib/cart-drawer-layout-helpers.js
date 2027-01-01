@@ -46,6 +46,13 @@ const path = require("path");
 const { launchBrowser } = require("./puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("../serve.js");
 const { resolvePoolConcurrency, createBufferedSuiteReporter } = require("./browser-test-pool.js");
+const {
+  waitForDomState,
+  waitForAnimations,
+  waitForAnimationFrames,
+  waitForScrollSettled,
+  waitForIntentionalCooldown
+} = require("./browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "../..");
 const CONCURRENCY = resolvePoolConcurrency();
@@ -196,7 +203,16 @@ async function openCartPage(browser, base, width, height) {
 /* Everything step 1-4 asserts, measured in the page. */
 async function measure(page) {
   return page.evaluate(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const nextFrames = (count = 2) =>
+      new Promise((resolve) => {
+        let remaining = count;
+        const step = () => {
+          remaining -= 1;
+          if (remaining <= 0) resolve();
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      });
     const drawer = document.getElementById("yl-cart-drawer");
     const foot = document.getElementById("yl-cart-foot");
     const items = document.getElementById("yl-cart-items");
@@ -282,7 +298,7 @@ async function measure(page) {
       optionsPanel.hidden === true;
     if (optionsToggle && optionsToggle.getAttribute("aria-expanded") === "false") {
       optionsToggle.click();
-      await sleep(80);
+      await nextFrames(2);
     }
 
     const freshLines = Array.from(items.querySelectorAll(".yl-cart-line"));
@@ -295,7 +311,7 @@ async function measure(page) {
     targets.push(["checkout", freshDock && freshDock.querySelector(".yl-cart-checkout")]);
     for (const [k, box] of targets) {
       box.scrollIntoView({ behavior: "instant", block: "nearest" });
-      await sleep(60);
+      await nextFrames(2);
       const b = box.getBoundingClientRect();
       const probeY = b.top + Math.min(b.height / 2, 12);
       const probeX = b.left + Math.min(b.width / 2, 40);
@@ -316,8 +332,6 @@ async function measure(page) {
    it was found -- real gestures, real focus, a real back/forward cache --
    and asserts its subject exists before asserting anything about it.
    ================================================================== */
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* The stand-in for Stripe's hosted page (see the fake Worker in run()). */
 const MOCK_STRIPE = "/faq.html?mock-stripe=1";
@@ -501,7 +515,16 @@ async function testPhoneSingleScroller(browser, base) {
       const tag = `${w}x${h}, ${count} line${count === 1 ? "" : "s"}`;
       const page = await openCatalogueCart(browser, base, w, h, { count, pick: "any" });
       const m = await page.evaluate(async () => {
-        const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+        const nextFrames = (count = 2) =>
+          new Promise((resolve) => {
+            let remaining = count;
+            const step = () => {
+              remaining -= 1;
+              if (remaining <= 0) resolve();
+              else requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          });
         const drawer = document.getElementById("yl-cart-drawer");
         const head = drawer && drawer.querySelector(".yl-cart-head");
         const items = document.getElementById("yl-cart-items");
@@ -529,7 +552,7 @@ async function testPhoneSingleScroller(browser, base) {
         const clipped = [];
         for (let i = 0; i < lines.length; i++) {
           lines[i].scrollIntoView({ behavior: "instant", block: "nearest" });
-          await pause(40);
+          await nextFrames(2);
           const b = lines[i].getBoundingClientRect();
           const dockTop = dock.getBoundingClientRect().top;
           if (b.top < headBottom - 0.5 || b.bottom > dockTop + 0.5) {
@@ -537,11 +560,11 @@ async function testPhoneSingleScroller(browser, base) {
           }
         }
         drawer.scrollTop = drawer.scrollHeight;
-        await pause(80);
+        await nextFrames(2);
         const nb = note.getBoundingClientRect();
         const lastReachable = nb.bottom <= dock.getBoundingClientRect().top + 0.5;
         drawer.scrollTop = 0;
-        await pause(80);
+        await nextFrames(2);
         const top = (sel) => {
           const el = drawer.querySelector(sel);
           return el ? Math.round(el.getBoundingClientRect().top) : null;
@@ -712,7 +735,7 @@ async function testDesktopSingleScroller(browser, base) {
       optsToggleStates.reOpened.hidden === false,
     JSON.stringify(optsToggleStates)
   );
-  await sleep(150);
+  await waitForAnimationFrames(page, 2);
   await page.focus("#yl-cart-drawer .yl-cart-close");
   const focusViolations = [];
   const checkActive = async (dir, step) => {
@@ -741,14 +764,14 @@ async function testDesktopSingleScroller(browser, base) {
   };
   for (let i = 0; i < 24; i++) {
     await page.keyboard.press("Tab");
-    await sleep(25);
+    await waitForAnimationFrames(page, 1);
     await checkActive("fwd", i);
   }
   for (let i = 0; i < 24; i++) {
     await page.keyboard.down("Shift");
     await page.keyboard.press("Tab");
     await page.keyboard.up("Shift");
-    await sleep(25);
+    await waitForAnimationFrames(page, 1);
     await checkActive("rev", i);
   }
   check(
@@ -762,7 +785,21 @@ async function testDesktopSingleScroller(browser, base) {
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "200%";
   });
-  await sleep(250);
+  await waitForDomState(
+    page,
+    () => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+      if (!drawer || !dock) return false;
+      const dockVar = parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0;
+      return (
+        drawer.hasAttribute("data-yl-dock-tall") &&
+        getComputedStyle(dock).position === "static" &&
+        Math.abs(dock.offsetHeight - dockVar) <= 2
+      );
+    },
+    { timeout: 3000 }
+  ).catch(() => {});
   const zoomed = await page.evaluate(() => {
     const drawer = document.getElementById("yl-cart-drawer");
     const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
@@ -786,7 +823,21 @@ async function testDesktopSingleScroller(browser, base) {
     document.documentElement.style.fontSize = "";
   });
   await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
-  await sleep(250);
+  await waitForDomState(
+    page,
+    () => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+      if (!drawer || !dock) return false;
+      const dockVar = parseFloat(drawer.style.getPropertyValue("--yl-cart-dock-h")) || 0;
+      return (
+        !drawer.hasAttribute("data-yl-dock-tall") &&
+        getComputedStyle(dock).position === "sticky" &&
+        Math.abs(dock.offsetHeight - dockVar) <= 2
+      );
+    },
+    { timeout: 3000 }
+  ).catch(() => {});
   const restored = await page.evaluate(() => {
     const drawer = document.getElementById("yl-cart-drawer");
     const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
@@ -820,23 +871,56 @@ async function testControlsAndPickup(browser, base) {
       const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
       if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
     });
-    await sleep(100);
-    for (const sel of [
-      "#yl-cart-foot .yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)",
-      "#yl-cart-foot .yl-cart-promo-toggle"
+    await waitForDomState(
+      page,
+      () =>
+        document
+          .querySelector("#yl-cart-foot .yl-cart-options-toggle")
+          ?.getAttribute("aria-expanded") === "true",
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(page, 2);
+    for (const [sel, inputSel] of [
+      [
+        "#yl-cart-foot .yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)",
+        "#yl-cart-giftcard-input"
+      ],
+      ["#yl-cart-foot .yl-cart-promo-toggle", "#yl-cart-promo-input"]
     ]) {
       await page.evaluate((s) => {
         const el = document.querySelector(s);
         if (el) el.click();
       }, sel);
-      await sleep(120);
+      await waitForDomState(
+        page,
+        (targetSel) => {
+          const input = document.querySelector(targetSel);
+          return Boolean(input && input.getBoundingClientRect().height > 0);
+        },
+        { arg: inputSel, timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 1);
     }
-    for (const sel of ["#yl-cart-pickup-checkbox", "#yl-cart-giftorder-checkbox"]) {
+    for (const [sel, revealedSel] of [
+      ["#yl-cart-pickup-checkbox", "#yl-cart-pickup-select"],
+      ["#yl-cart-giftorder-checkbox", "#yl-cart-giftmessage-input"]
+    ]) {
       await page.evaluate((s) => {
         const el = document.querySelector(s);
         if (el && !el.checked) el.click();
       }, sel);
-      await sleep(120);
+      await waitForDomState(
+        page,
+        ({ boxSel, targetSel }) => {
+          const box = document.querySelector(boxSel);
+          const revealed = document.querySelector(targetSel);
+          return Boolean(
+            box && box.checked && revealed && revealed.getBoundingClientRect().height > 0
+          );
+        },
+        { arg: { boxSel: sel, targetSel: revealedSel }, timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(page, 1);
     }
     const m = await page.evaluate(() => {
       const drawer = document.getElementById("yl-cart-drawer");
@@ -974,7 +1058,13 @@ async function testControlsAndPickup(browser, base) {
           FIXTURE_MARKETS[1].location +
           ")"
       );
-      await sleep(150);
+      await waitForDomState(
+        page,
+        () =>
+          document.querySelector("#yl-cart-pickup-detail .yl-cart-pickup-when")?.textContent ===
+          "April 11, 2099 · Saturday, 10am to 4pm",
+        { timeout: 3000 }
+      ).catch(() => {});
       const after = await page.evaluate(() => {
         const part = (cls) => {
           const el = document.querySelector("#yl-cart-pickup-detail " + cls);
@@ -1026,7 +1116,7 @@ async function testScrollLock(browser, base) {
       await send("touchStart", y);
       for (let moved = 20; moved <= 500; moved += 20) {
         await send("touchMove", y - moved);
-        await sleep(12);
+        await waitForAnimationFrames(page, 1);
       }
       await send("touchEnd");
     };
@@ -1043,12 +1133,23 @@ async function testScrollLock(browser, base) {
     /* Positive control first: with the drawer shut the same gesture must
        move the page, or the assertions below would pass on a dead gesture. */
     await page.evaluate(() => window.YLCart.close());
-    await sleep(500);
+    await waitForDomState(
+      page,
+      () => !document.getElementById("yl-cart-drawer").matches(":popover-open"),
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimations(page, "#yl-cart-drawer");
     await page.evaluate(() => window.scrollTo(0, 600));
-    await sleep(200);
+    await waitForDomState(page, () => Math.round(window.scrollY) === 600, { timeout: 3000 }).catch(
+      () => {}
+    );
+    await waitForScrollSettled(page, { stableFrames: 2 });
     const start = await state();
     await drag(Math.round(w / 3), Math.round(h / 2));
-    await sleep(300);
+    await waitForDomState(page, () => Math.round(window.scrollY) > 800, { timeout: 3000 }).catch(
+      () => {}
+    );
+    await waitForScrollSettled(page, { stableFrames: 2 });
     const moved = await state();
     check(
       `${tag}: control: the page is long enough to scroll and the gesture moves it (${start.y} -> ${moved.y})`,
@@ -1058,7 +1159,12 @@ async function testScrollLock(browser, base) {
       window.scrollTo(0, 600);
       window.YLCart.open();
     });
-    await sleep(800);
+    await waitForDomState(
+      page,
+      () => document.getElementById("yl-cart-drawer").matches(":popover-open"),
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForDrawerSettled(page);
     const opened = await state();
     const spots =
       source === "touch"
@@ -1075,11 +1181,11 @@ async function testScrollLock(browser, base) {
     const after = [];
     for (const [name, x, y] of spots) {
       await drag(x, y);
-      await sleep(250);
+      await waitForScrollSettled(page, { stableFrames: 3 });
       /* Twice over the scrolling parts: the second gesture starts with that
          box already at its end, which is when a scroll chains outward. */
       await drag(x, y);
-      await sleep(250);
+      await waitForScrollSettled(page, { stableFrames: 3 });
       after.push([name, (await state()).y]);
     }
     const closing = await state();
@@ -1090,9 +1196,17 @@ async function testScrollLock(browser, base) {
       JSON.stringify(after)
     );
     await page.evaluate(() => window.YLCart.close());
-    await sleep(500);
+    await waitForDomState(
+      page,
+      () => !document.getElementById("yl-cart-drawer").matches(":popover-open"),
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimations(page, "#yl-cart-drawer");
     await drag(Math.round(w / 3), Math.round(h / 2));
-    await sleep(300);
+    await waitForDomState(page, () => Math.round(window.scrollY) > 800, { timeout: 3000 }).catch(
+      () => {}
+    );
+    await waitForScrollSettled(page, { stableFrames: 2 });
     const released = await state();
     check(
       `${tag}: closing the drawer gives the page its scroll back (${closing.y} -> ${released.y})`,
@@ -1115,13 +1229,20 @@ async function testScrollbarGutter(base) {
       const tag = classic ? "1200x800, classic scrollbar" : "1200x800, no scrollbar";
       const page = await openCatalogueCart(browser, base, 1200, 800, { count: 2 });
       await page.evaluate(() => window.YLCart.close());
-      await sleep(500);
+      await waitForDomState(
+        page,
+        () =>
+          !document.getElementById("yl-cart-drawer").matches(":popover-open") &&
+          getComputedStyle(document.documentElement).overflowY !== "hidden",
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimations(page, "#yl-cart-drawer");
       await page.addStyleTag({
         content: classic
           ? "html::-webkit-scrollbar{width:16px;background:#888}html::-webkit-scrollbar-thumb{background:#444}"
           : "html::-webkit-scrollbar{display:none}"
       });
-      await sleep(150);
+      await waitForAnimationFrames(page, 2);
       /* Where the page's own boxes sit: the body, the header and the main
          column, by their left and right edges. (documentElement.clientWidth
          is no use here: it reports the full window once the scrollbar is
@@ -1155,7 +1276,14 @@ async function testScrollbarGutter(base) {
         JSON.stringify(before)
       );
       await page.evaluate(() => window.YLCart.open());
-      await sleep(800);
+      await waitForDomState(
+        page,
+        () =>
+          document.getElementById("yl-cart-drawer").matches(":popover-open") &&
+          getComputedStyle(document.documentElement).overflowY === "hidden",
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForDrawerSettled(page);
       const open = await read();
       check(
         `${tag}: the open drawer locks <html> (overflow ${open.overflow})`,
@@ -1171,7 +1299,14 @@ async function testScrollbarGutter(base) {
         open.flagged === classic
       );
       await page.evaluate(() => window.YLCart.close());
-      await sleep(500);
+      await waitForDomState(
+        page,
+        () =>
+          !document.getElementById("yl-cart-drawer").matches(":popover-open") &&
+          getComputedStyle(document.documentElement).overflowY !== "hidden",
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimations(page, "#yl-cart-drawer");
       const closed = await read();
       check(
         `${tag}: closing puts the page back exactly`,
@@ -1186,7 +1321,14 @@ async function testScrollbarGutter(base) {
             "html[data-yl-scroll-gutter]{scrollbar-gutter:auto !important;padding-right:0 !important}"
         });
         await page.evaluate(() => window.YLCart.open());
-        await sleep(800);
+        await waitForDomState(
+          page,
+          () =>
+            document.getElementById("yl-cart-drawer").matches(":popover-open") &&
+            getComputedStyle(document.documentElement).overflowY === "hidden",
+          { timeout: 3000 }
+        ).catch(() => {});
+        await waitForDrawerSettled(page);
         const unkept = await read();
         check(
           `${tag}: control: without the kept gutter the page would widen by the scrollbar (body right ${before.edges.body[1]} -> ${unkept.edges.body[1]})`,
@@ -1234,7 +1376,12 @@ async function testFocusAndUndo(browser, base) {
     typeof firstKey === "string" && firstKey.length > 0
   );
   await page.keyboard.press("Enter");
-  await sleep(200);
+  await waitForDomState(
+    page,
+    () => document.querySelector("#yl-cart-items .yl-cart-qty-val")?.textContent.trim() === "2",
+    { timeout: 3000 }
+  ).catch(() => {});
+  await waitForAnimationFrames(page, 2);
   let s = await where();
   check(
     `${tag}: after "+" focus is on the same line's "+" (was <body>)`,
@@ -1253,7 +1400,12 @@ async function testFocusAndUndo(browser, base) {
     if (dec) dec.focus();
   }, firstKey);
   await page.keyboard.press("Enter");
-  await sleep(200);
+  await waitForDomState(
+    page,
+    () => document.querySelector("#yl-cart-items .yl-cart-qty-val")?.textContent.trim() === "1",
+    { timeout: 3000 }
+  ).catch(() => {});
+  await waitForAnimationFrames(page, 2);
   s = await where();
   check(
     `${tag}: after "-" focus is on the same line's "-"`,
@@ -1275,7 +1427,12 @@ async function testFocusAndUndo(browser, base) {
   }, firstKey);
   check(`${tag}: the first line has a remove button to focus`, !!removedName);
   await page.keyboard.press("Enter");
-  await sleep(250);
+  await waitForDomState(
+    page,
+    () => document.activeElement?.getAttribute?.("data-cart-action") === "undo",
+    { timeout: 3000 }
+  ).catch(() => {});
+  await waitForAnimationFrames(page, 2);
   s = await where();
   check(
     `${tag}: after remove focus is on Undo (was <body>)`,
@@ -1320,18 +1477,28 @@ async function testFocusAndUndo(browser, base) {
       u.w >= 44 && u.h >= 44 && u.borderStyle === "solid" && u.transparent
     );
     /* The notice's clock is 8s. Focus is on Undo for all of it. */
-    await sleep(8600);
+    await waitForIntentionalCooldown(
+      8600,
+      "cart Undo notice 8s auto-dismiss timer must pause while Undo has focus"
+    );
     check(`${tag}: Undo is still there after 8.6s with focus on it`, !!(await undo()));
     /* Focus leaves, the pointer arrives: still someone on it. */
     await page.mouse.move(u.x, u.y);
     await page.evaluate(() => document.querySelector("#yl-cart-foot .yl-cart-checkout").focus());
-    await sleep(3600);
+    await waitForIntentionalCooldown(
+      3600,
+      "cart Undo notice auto-dismiss timer must pause while pointer hovers over Undo"
+    );
     check(
       `${tag}: ...and still there with the pointer over it and focus elsewhere`,
       !!(await undo())
     );
     await page.mouse.move(40, 40);
-    await sleep(3600);
+    await waitForDomState(
+      page,
+      () => !document.querySelector("#yl-cart-foot .yl-cart-undo-notice"),
+      { timeout: 6000 }
+    ).catch(() => {});
     check(`${tag}: ...and gone once nobody is on it`, (await undo()) === null);
   }
   /* Undo itself: the line comes back and focus lands on it. */
@@ -1343,9 +1510,18 @@ async function testFocusAndUndo(browser, base) {
   });
   check(`${tag}: a line is left to remove and bring back`, !!secondKey);
   await page.keyboard.press("Enter");
-  await sleep(250);
+  await waitForDomState(
+    page,
+    () => document.activeElement?.getAttribute?.("data-cart-action") === "undo",
+    { timeout: 3000 }
+  ).catch(() => {});
   await page.keyboard.press("Enter");
-  await sleep(300);
+  await waitForDomState(
+    page,
+    () => document.querySelectorAll("#yl-cart-items .yl-cart-qty-val").length === 1,
+    { timeout: 3000 }
+  ).catch(() => {});
+  await waitForAnimationFrames(page, 2);
   s = await where();
   check(
     `${tag}: Undo restores the line and puts focus on it`,
@@ -1378,14 +1554,29 @@ async function testCheckoutFailure(browser, base) {
     return;
   }
   await page.tap("#yl-cart-foot .yl-cart-checkout");
-  await sleep(200);
+  await waitForDomState(
+    page,
+    () => {
+      const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+      return Boolean(btn && btn.textContent.trim() === "Starting checkout…" && btn.disabled);
+    },
+    { timeout: 3000 }
+  ).catch(() => {});
   const waiting = await checkoutState(page);
   check(
     `${tag}: while the Worker is asked, the button says "Starting checkout…", not "Redirecting…"`,
     waiting.label === "Starting checkout…" && waiting.disabled === true,
     JSON.stringify(waiting)
   );
-  await sleep(900);
+  await waitForDomState(
+    page,
+    () => {
+      const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+      const err = document.querySelector("#yl-cart-foot .yl-cart-error");
+      return Boolean(btn && btn.textContent.trim() === "Checkout" && !btn.disabled && err);
+    },
+    { timeout: 4000 }
+  ).catch(() => {});
   const failed = await checkoutState(page);
   check(
     `${tag}: a 500 gives the button back`,
@@ -1413,7 +1604,17 @@ async function testCheckoutFailure(browser, base) {
      above a button that says it is trying again. */
   mode = "hang";
   await page.tap("#yl-cart-foot .yl-cart-checkout");
-  await sleep(300);
+  await waitForDomState(
+    page,
+    () => {
+      const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+      const err = document.querySelector("#yl-cart-foot .yl-cart-error");
+      return Boolean(
+        btn && btn.textContent.trim() === "Starting checkout…" && btn.disabled && !err
+      );
+    },
+    { timeout: 3000 }
+  ).catch(() => {});
   const retry = await checkoutState(page);
   check(
     `${tag}: a retry clears the last attempt's error while it waits`,
@@ -1431,7 +1632,15 @@ async function testCheckoutFailure(browser, base) {
   });
   const off0 = await checkoutState(offline);
   await offline.tap("#yl-cart-foot .yl-cart-checkout");
-  await sleep(700);
+  await waitForDomState(
+    offline,
+    () => {
+      const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+      const err = document.querySelector("#yl-cart-foot .yl-cart-error");
+      return Boolean(btn && btn.textContent.trim() === "Checkout" && !btn.disabled && err);
+    },
+    { timeout: 4000 }
+  ).catch(() => {});
   const off = await checkoutState(offline);
   check(
     `${tag}: offline, the error says so and names the fix`,
@@ -1455,7 +1664,14 @@ async function testCheckoutFailure(browser, base) {
       /\/api\/checkout$/.test(url) ? { status: 200, body: { url: "#stay-here" }, delay: 300 } : null
   });
   await going.tap("#yl-cart-foot .yl-cart-checkout");
-  await sleep(150);
+  await waitForDomState(
+    going,
+    () => {
+      const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+      return Boolean(btn && btn.textContent.trim() === "Starting checkout…" && btn.disabled);
+    },
+    { timeout: 3000 }
+  ).catch(() => {});
   const asked = await checkoutState(going);
   await going
     .waitForFunction(
@@ -1481,7 +1697,7 @@ async function testCheckoutFailure(browser, base) {
   await going.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false }));
   });
-  await sleep(100);
+  await waitForAnimationFrames(going, 2);
   const fresh = await checkoutState(going);
   check(
     `${tag}: an ordinary pageshow (not a restore) leaves the redirect alone`,
@@ -1490,7 +1706,14 @@ async function testCheckoutFailure(browser, base) {
   await going.evaluate(() => {
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
   });
-  await sleep(150);
+  await waitForDomState(
+    going,
+    () => {
+      const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+      return Boolean(btn && btn.textContent.trim() === "Checkout" && !btn.disabled);
+    },
+    { timeout: 3000 }
+  ).catch(() => {});
   const back = await checkoutState(going);
   check(
     `${tag}: a page restored from the back/forward cache gets Checkout back`,
@@ -1581,9 +1804,33 @@ async function testBackFromStripe(base) {
       page.url() === base + MOCK_STRIPE,
       page.url()
     );
-    await sleep(400);
+    await waitForAnimationFrames(page, 2);
     await page.goBack({ waitUntil: "load", timeout: 20000 }).catch(() => {});
-    await sleep(900);
+    await waitForDomState(
+      page,
+      () => {
+        const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+        if (
+          location.pathname !== "/index.html" ||
+          window.__lastPageshowPersisted !== true ||
+          !btn ||
+          btn.textContent.trim() !== "Checkout" ||
+          btn.disabled
+        ) {
+          return false;
+        }
+        /* After a Chromium bfcache restore of a :popover-open top-layer drawer,
+           DOM state is ready immediately, while the compositor hit-test tree can
+           still route taps through to <html> for ~250-300ms. Wait until the
+           Checkout button actually receives hit-testing at its center point. */
+        const r = btn.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return Boolean(hit && (hit === btn || btn.contains(hit)));
+      },
+      { timeout: 5000 }
+    ).catch(() => {});
+    await waitForDrawerSettled(page);
     const restored = await page.evaluate(() => {
       const drawer = document.getElementById("yl-cart-drawer");
       return {
@@ -1640,7 +1887,7 @@ async function testUpsells(browser, base) {
     const first = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
     if (first) first.scrollIntoView({ behavior: "instant", block: "center" });
   });
-  await sleep(250);
+  await waitForScrollSettled(page, { selector: "#yl-cart-drawer", stableFrames: 2 });
   const cards = () =>
     page.evaluate(() =>
       Array.from(document.querySelectorAll("#yl-cart-foot .yl-cart-upsell-item")).map((el) => ({
@@ -1683,7 +1930,20 @@ async function testUpsells(browser, base) {
   });
   const target = before[0].id;
   await page.touchscreen.tap(point.x, point.y);
-  await sleep(120);
+  await waitForDomState(
+    page,
+    (id) => {
+      const first = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
+      return Boolean(
+        first &&
+        first.getAttribute("data-upsell-add") === id &&
+        first.classList.contains("is-added") &&
+        first.getAttribute("aria-disabled") === "true"
+      );
+    },
+    { arg: target, timeout: 3000 }
+  ).catch(() => {});
+  await waitForAnimationFrames(page, 1);
   const held = await cards();
   const h1 = await under(point.x, point.y);
   check(
@@ -1706,14 +1966,19 @@ async function testUpsells(browser, base) {
   );
   /* The second half of a double tap, same spot. */
   await page.touchscreen.tap(point.x, point.y);
-  await sleep(120);
+  await waitForAnimationFrames(page, 2);
   const h2 = await under(point.x, point.y);
   check(
     `${tag}: a second tap on the same spot adds nothing (it used to buy the next product)`,
     h2.ids.length === 3 && JSON.stringify(h2.ids) === JSON.stringify(h1.ids),
     JSON.stringify(h2.ids)
   );
-  await sleep(1100);
+  await waitForDomState(
+    page,
+    () => Array.isArray(window.__scrollBehaviors) && window.__scrollBehaviors.length >= 1,
+    { timeout: 3000 }
+  ).catch(() => {});
+  await waitForScrollSettled(page, { selector: "#yl-cart-drawer", stableFrames: 3, timeout: 3000 });
   const shown = await page.evaluate((id) => {
     const rm = Array.from(
       document.querySelectorAll('#yl-cart-items [data-cart-action="remove"]')
@@ -1740,7 +2005,15 @@ async function testUpsells(browser, base) {
     !!shown && shown.behaviors.length === 1 && shown.behaviors[0] === "smooth",
     JSON.stringify(shown && shown.behaviors)
   );
-  await sleep(1000);
+  await waitForDomState(
+    page,
+    (id) => {
+      const first = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
+      return Boolean(first && first.getAttribute("data-upsell-add") !== id);
+    },
+    { arg: target, timeout: 4000 }
+  ).catch(() => {});
+  await waitForAnimationFrames(page, 2);
   const released = await cards();
   const focusAfter = await page.evaluate(() => {
     const a = document.activeElement;
@@ -1783,7 +2056,11 @@ async function testUpsells(browser, base) {
     const first = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
     if (first) first.click();
   });
-  await sleep(1000);
+  await waitForDomState(
+    calm,
+    () => Array.isArray(window.__scrollBehaviors) && window.__scrollBehaviors.length >= 1,
+    { timeout: 3000 }
+  ).catch(() => {});
   const calmSeen = await calm.evaluate(() => window.__scrollBehaviors.slice());
   check(
     `${tag}: with prefers-reduced-motion the reveal does not animate`,
@@ -1936,7 +2213,7 @@ async function testUpsells(browser, base) {
       const track = document.querySelector("#yl-cart-foot .yl-cart-upsell-track");
       if (track) track.scrollIntoView({ behavior: "instant", block: "center" });
     });
-    await sleep(150);
+    await waitForScrollSettled(fadePage, { selector: "#yl-cart-drawer", stableFrames: 2 });
 
     const multi = await measureUpsellFade(fadePage);
     check(
@@ -1967,7 +2244,7 @@ async function testUpsells(browser, base) {
     await fadePage.evaluate(() => {
       document.documentElement.setAttribute("data-theme", "light");
     });
-    await sleep(50);
+    await waitForAnimationFrames(fadePage, 2);
     const multiLight = await measureUpsellFade(fadePage);
     check(
       `${vp}: light theme preserves multi-variant upsell fade geometry`,
@@ -2003,7 +2280,14 @@ async function testUpsells(browser, base) {
       }
       window.YLCart.open();
     });
-    await sleep(150);
+    await waitForDomState(
+      fadePage,
+      () =>
+        document.querySelectorAll("#yl-cart-foot .yl-cart-upsell-variant").length === 0 &&
+        document.querySelectorAll("#yl-cart-foot .yl-cart-upsell-wrap").length > 0,
+      { timeout: 3000 }
+    ).catch(() => {});
+    await waitForAnimationFrames(fadePage, 2);
 
     const single = await measureUpsellFade(fadePage);
     check(
@@ -2072,7 +2356,7 @@ async function testFreeGiftLine(browser, base) {
       if (!inc || inc.disabled) break;
       inc.click();
       n++;
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => requestAnimationFrame(r));
     }
     return n;
   });
@@ -2159,7 +2443,7 @@ async function testFreeGiftLine(browser, base) {
       if (!inc || inc.disabled) break;
       inc.click();
       n++;
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => requestAnimationFrame(r));
     }
   });
   const desktopGiftSelectWraps = await desk.evaluate(() => {
@@ -2238,7 +2522,12 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     };
   });
   check(`${tag}: catalog products loaded`, !setup.missing);
-  await sleep(400);
+  await waitForDomState(
+    page,
+    () => document.querySelectorAll("#yl-cart-drawer select.yl-cart-variant-select").length === 3,
+    { timeout: 3000 }
+  ).catch(() => {});
+  await waitForDrawerSettled(page);
 
   const initial = await page.evaluate(() => {
     const drawer = document.getElementById("yl-cart-drawer");
@@ -2891,13 +3180,22 @@ async function runRerenderCheck(browser, base, w, h, name, sel, revealed) {
   try {
     const r = await page.evaluate(
       async (sel, revealed) => {
-        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const nextFrames = (count = 2) =>
+          new Promise((resolve) => {
+            let remaining = count;
+            const step = () => {
+              remaining -= 1;
+              if (remaining <= 0) resolve();
+              else requestAnimationFrame(step);
+            };
+            requestAnimationFrame(step);
+          });
         const drawer = document.getElementById("yl-cart-drawer");
         const regionOf = () => document.querySelector("#yl-cart-foot .yl-cart-foot-scroll");
         const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
         if (toggle && toggle.getAttribute("aria-expanded") === "false") {
           toggle.click();
-          await sleep(120);
+          await nextFrames(2);
         }
         const region = regionOf();
         const box = document.querySelector(sel);
@@ -2912,10 +3210,10 @@ async function runRerenderCheck(browser, base, w, h, name, sel, revealed) {
           el().getBoundingClientRect().top -
           el().clientHeight / 3;
         el().scrollTop = Math.max(0, target);
-        await sleep(150);
+        await nextFrames(2);
         const before = Math.round(el().scrollTop);
         label.click();
-        await sleep(400);
+        await nextFrames(3);
         const after = Math.round(el().scrollTop);
         const now = document.querySelector(sel);
         const shown = document.querySelector(revealed);

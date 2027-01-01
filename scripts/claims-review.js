@@ -175,6 +175,33 @@ const FILE_SOURCES = [
       { pattern: "reviews[].text", kind: "customer review", isReview: true },
       { pattern: "reviews[].ownerReply", kind: "your reply" }
     ]
+  },
+  {
+    file: "assets/data/wholesale.json",
+    fields: [
+      { pattern: "eyebrow", kind: "wholesale copy" },
+      { pattern: "heroTitle", kind: "wholesale heading" },
+      { pattern: "heroIntro", kind: "wholesale intro" },
+      { pattern: "termsTitle", kind: "wholesale heading" },
+      { pattern: "openingMinimum", kind: "wholesale terms" },
+      { pattern: "reorderMinimum", kind: "wholesale terms" },
+      { pattern: "wholesaleMargin", kind: "wholesale terms" },
+      { pattern: "marginTiers[].tier", kind: "wholesale tier" },
+      { pattern: "marginTiers[].margin", kind: "wholesale tier" },
+      { pattern: "leadTime", kind: "wholesale terms" },
+      { pattern: "testerPolicy", kind: "wholesale terms" },
+      { pattern: "shippingTerms", kind: "wholesale terms" },
+      { pattern: "responseTime", kind: "wholesale terms" },
+      { pattern: "bestsellersEyebrow", kind: "wholesale copy" },
+      { pattern: "bestsellersTitle", kind: "wholesale heading" },
+      { pattern: "featuredProducts[].casePack", kind: "wholesale case pack" },
+      { pattern: "formEyebrow", kind: "wholesale copy" },
+      { pattern: "formTitle", kind: "wholesale heading" },
+      { pattern: "formIntro", kind: "wholesale form copy" },
+      { pattern: "supportEyebrow", kind: "wholesale copy" },
+      { pattern: "supportTitle", kind: "wholesale heading" },
+      { pattern: "supportIntro", kind: "wholesale support copy" }
+    ]
   }
 ];
 

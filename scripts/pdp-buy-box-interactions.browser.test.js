@@ -24,7 +24,8 @@ const {
   productRoute,
   resolveProductPricing,
   selectVariantProduct,
-  selectApparelProduct
+  selectApparelProduct,
+  selectGiftCardProduct
 } = require("./lib/fixture-static-server.js");
 const {
   ROOT,
@@ -85,6 +86,7 @@ async function run() {
   const openApparelPromoRoute = productRoute(openApparel, "?promo=WELCOME10");
   const posDeltaProduct = selectVariantProduct(catalog, { hasPositivePriceDelta: true });
   const posDeltaRoute = productRoute(posDeltaProduct);
+  const giftCardRoute = productRoute(selectGiftCardProduct(catalog));
   let browser;
   try {
     browser = await launchBrowser({
@@ -1531,7 +1533,7 @@ async function run() {
             `position=${salveSticky}`
           );
 
-          await page.goto(base + "/products/yallternative-gift-card.html", {
+          await page.goto(base + giftCardRoute, {
             waitUntil: "networkidle0"
           });
           const gcCheck = await page.evaluate(() => {
