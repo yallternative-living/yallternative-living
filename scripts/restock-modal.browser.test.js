@@ -74,6 +74,7 @@ async function run() {
   const page = await context.newPage();
 
   let restockScriptRequests = 0;
+  let restockCssRequests = 0;
   let restockApiRequests = [];
   let apiMode = "success";
   let pendingApiGate = null;
@@ -90,6 +91,10 @@ async function run() {
     }
     if (pathname === "/assets/js/restock-modal.js") {
       restockScriptRequests++;
+      return route.continue();
+    }
+    if (pathname === "/assets/css/restock-modal.css") {
+      restockCssRequests++;
       return route.continue();
     }
     if (pathname === "/api/restock" && req.method() === "POST") {
@@ -161,6 +166,11 @@ async function run() {
           0,
           "restock-modal.js should not load before clicking .yl-notify-toggle"
         );
+        assert.strictEqual(
+          restockCssRequests,
+          0,
+          "restock-modal.css should not load before clicking .yl-notify-toggle"
+        );
 
         await page.click("#test-notify-1");
         await page.waitForFunction(() => {
@@ -173,15 +183,29 @@ async function run() {
           1,
           "restock-modal.js should lazy-load once on first toggle click"
         );
+        assert.strictEqual(
+          restockCssRequests,
+          1,
+          "restock-modal.css should lazy-load once on first toggle click"
+        );
 
-        const opened = await page.evaluate(() => ({
-          title: document.getElementById("restockProductName")?.textContent || "",
-          badge: document.getElementById("restockProductBadge")?.textContent || "",
-          imgSrc: document.getElementById("restockProductImg")?.getAttribute("src") || ""
-        }));
+        const opened = await page.evaluate(() => {
+          const modal = document.getElementById("restock-alert-modal");
+          return {
+            title: document.getElementById("restockProductName")?.textContent || "",
+            badge: document.getElementById("restockProductBadge")?.textContent || "",
+            imgSrc: document.getElementById("restockProductImg")?.getAttribute("src") || "",
+            maxWidth: modal ? window.getComputedStyle(modal).maxWidth : ""
+          };
+        });
         assert.strictEqual(opened.title, "Mobile Test Salve (2 oz)");
         assert.strictEqual(opened.badge, "Sold Out");
         assert.ok(opened.imgSrc.includes("/assets/img/logo.png"));
+        assert.strictEqual(
+          opened.maxWidth,
+          "540px",
+          "restock-modal.css should apply max-width: 540px to dialog.restock-alert-modal"
+        );
       }
     );
 

@@ -314,10 +314,11 @@ function selectedStock(p) {
 
 /* Pure, non-mutating projection of the canonical catalog for window.YL_PRODUCTS.
    Omits build-only keys (top-level faq, product etsyUrl and ritualTitle, empty
-   description, null originalPrice) and lazy-loaded details (usageGuide and
-   scentProfile, emitted separately in assets/js/products-details-data.js) so
-   later build steps still read the full CATALOG while every storefront page
-   ships a smaller core JS bundle. */
+   description, null originalPrice) and lazy-loaded fields (usageGuide,
+   scentProfile, and pairsWith emitted in assets/js/products-details-data.js;
+   keywords emitted in assets/js/search-data.js) so later build steps still
+   read the full CATALOG while every storefront page ships a smaller core JS
+   bundle. */
 function projectClientCatalog(catalog) {
   if (!catalog || typeof catalog !== "object") return catalog;
   const out = {};
@@ -332,7 +333,9 @@ function projectClientCatalog(catalog) {
             pk === "etsyUrl" ||
             pk === "ritualTitle" ||
             pk === "usageGuide" ||
-            pk === "scentProfile"
+            pk === "scentProfile" ||
+            pk === "keywords" ||
+            pk === "pairsWith"
           ) {
             return;
           }
@@ -349,9 +352,10 @@ function projectClientCatalog(catalog) {
   return out;
 }
 
-/* Pure, non-mutating projection of lazy product details (scentProfile and
-   usageGuide.storage) keyed by product id for window.YL_PRODUCT_DETAILS.
-   Omits products that have neither field so the companion script stays small. */
+/* Pure, non-mutating projection of lazy product details (scentProfile,
+   usageGuide.storage, and pairsWith) keyed by product id for
+   window.YL_PRODUCT_DETAILS. Omits products that have none of these fields
+   so the companion script stays small. */
 function projectProductDetails(catalog) {
   const out = {};
   if (!catalog || typeof catalog !== "object" || !Array.isArray(catalog.products)) return out;
@@ -367,6 +371,9 @@ function projectProductDetails(catalog) {
       p.usageGuide.storage.length > 0
     ) {
       entry.storage = p.usageGuide.storage;
+    }
+    if (Array.isArray(p.pairsWith) && p.pairsWith.length > 0) {
+      entry.pairsWith = p.pairsWith.slice();
     }
     if (Object.keys(entry).length > 0) {
       out[p.id] = entry;
@@ -2661,6 +2668,32 @@ function assertEventDateRanges(events) {
   }
 }
 
+function isPastWorkshopEvent(ev) {
+  if (!ev || typeof ev !== "object") return false;
+  if (ev.kind === "workshop") return true;
+  if (typeof ev.ticketId === "string" && ev.ticketId.trim()) return true;
+  if (typeof ev.type === "string" && ev.type.trim().toLowerCase() === "workshop") return true;
+  return false;
+}
+
+function splitEventsForClient(events) {
+  const src = events && typeof events === "object" ? events : {};
+  const allPast = Array.isArray(src.past) ? src.past : [];
+  const pastWorkshops = [];
+  const pastMarkets = [];
+  allPast.forEach(function (ev) {
+    if (isPastWorkshopEvent(ev)) {
+      pastWorkshops.push(ev);
+    } else {
+      pastMarkets.push(ev);
+    }
+  });
+  return {
+    coreEvents: Object.assign({}, src, { past: pastWorkshops }),
+    pastMarkets: pastMarkets
+  };
+}
+
 function mergeWorkshopsIntoUpcoming(events) {
   if (!events || typeof events !== "object") return events;
   assertEventDateRanges(events);
@@ -4182,13 +4215,14 @@ function buildSiteData() {
   writeFile("assets/js/products-data.js", productsDataJs);
 
   /* ---------- 1a) assets/js/products-details-data.js ----------
-   Lazy companion script holding scentProfile (read only by product-compare.js)
-   and usageGuide.storage (read only by webmcp-tools.js) keyed by product id.
-   Loaded on demand via <script> tag for file:// compatibility without inflating
-   the core products-data.js payload on every page. */
+   Lazy companion script holding scentProfile (read only by product-compare.js),
+   usageGuide.storage (read only by webmcp-tools.js), and pairsWith (read only
+   by cart-drawer.js) keyed by product id. Loaded on demand via <script> tag
+   for file:// compatibility without inflating the core products-data.js payload
+   on every page. */
   const productsDetailsDataJs =
     "/**\n" +
-    " * @fileoverview Auto-generated lazy product details (scentProfile and storage).\n" +
+    " * @fileoverview Auto-generated lazy product details (scentProfile, storage, and pairsWith).\n" +
     " * Loaded on demand into global variable YL_PRODUCT_DETAILS.\n" +
     " * Do not hand-edit this file.\n" +
     " * @const {!Object}\n" +
@@ -4198,22 +4232,58 @@ function buildSiteData() {
     ";\n";
   writeFile("assets/js/products-details-data.js", productsDetailsDataJs);
 
-  /* ---------- 1b) assets/js/events-data.js ----------
+  /* ---------- 1b) assets/js/events-data.js & assets/js/events-past-data.js ----------
    window.YL_EVENTS wrapper around assets/data/events.json (the canonical,
-   CMS-edited source for markets/Pride dates). Pages load this generated file
-   directly. Never hand-edit it -- edit events.json (by hand, or via /admin)
-   and re-run this script. */
+   CMS-edited source for markets/Pride dates). Core pages load events-data.js
+   with upcoming events and past workshops only; archived non-workshop markets
+   live in assets/js/events-past-data.js, loaded by events.html and lazy-loaded
+   by global search, which merges entries into window.YL_EVENTS.past without
+   duplicates. Never hand-edit either file -- edit events.json (by hand, or via
+   /admin) and re-run this script. */
+  const splitEvents = splitEventsForClient(EVENTS);
   const eventsDataJs =
     "/**\n" +
     " * @fileoverview Auto-generated events and markets appearances data.\n" +
-    " * Wrap of assets/data/events.json into a global variable YL_EVENTS.\n" +
+    " * Wrap of assets/data/events.json (upcoming events and past workshops)\n" +
+    " * into a global variable YL_EVENTS.\n" +
     " * Do not hand-edit this file.\n" +
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_EVENTS = " +
-    JSON.stringify(EVENTS, null, 2) +
+    JSON.stringify(splitEvents.coreEvents, null, 2) +
     ";\n";
   writeFile("assets/js/events-data.js", eventsDataJs);
+
+  const eventsPastDataJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated archived non-workshop markets data.\n" +
+    " * Loaded on events.html and lazy-loaded by global search to merge archived\n" +
+    " * market appearances into window.YL_EVENTS.past without duplicates.\n" +
+    " * Do not hand-edit this file.\n" +
+    " */\n" +
+    "(function (list) {\n" +
+    "  window.YL_EVENTS_PAST = list;\n" +
+    "  var ev = (window.YL_EVENTS = window.YL_EVENTS || { upcoming: [], workshops: [], past: [] });\n" +
+    "  var past = Array.isArray(ev.past) ? ev.past : (ev.past = []);\n" +
+    "  var seen = Object.create(null);\n" +
+    "  var keyOf = function (item) {\n" +
+    '    return item && (item.id || (item.name || "") + "|" + (item.date || ""));\n' +
+    "  };\n" +
+    "  for (var i = 0; i < past.length; i++) {\n" +
+    "    var existingKey = keyOf(past[i]);\n" +
+    "    if (existingKey) seen[existingKey] = 1;\n" +
+    "  }\n" +
+    "  for (var j = 0; j < list.length; j++) {\n" +
+    "    var item = list[j];\n" +
+    "    var key = keyOf(item);\n" +
+    "    if (!item || (key && seen[key])) continue;\n" +
+    "    if (key) seen[key] = 1;\n" +
+    "    past.push(item);\n" +
+    "  }\n" +
+    "})(" +
+    JSON.stringify(splitEvents.pastMarkets, null, 2) +
+    ");\n";
+  writeFile("assets/js/events-past-data.js", eventsPastDataJs);
 
   /* ---------- 1c) assets/js/site-reviews-data.js ----------
    window.YL_SITE_REVIEWS wrapper around assets/data/site-reviews.json (the
@@ -4394,32 +4464,186 @@ function buildSiteData() {
     "})();\n";
   writeFile("assets/js/locales-data.js", localesDataJs);
 
+  const enDoc = LOCALES.en;
+  const enAllKeys = Object.keys((enDoc && enDoc.phrases) || {});
+  const enKeySet = new Set(enAllKeys);
+  const referencedJsKeys = new Set();
+  const jsDirAbs = path.join(ROOT, "assets/js");
+  if (fs.existsSync(jsDirAbs)) {
+    const keyTokenRe = /[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_-]+)+/g;
+    fs.readdirSync(jsDirAbs)
+      .filter(function (f) {
+        return f.endsWith(".js") && !f.endsWith("-data.js") && f !== "image-manifest.js";
+      })
+      .sort()
+      .forEach(function (f) {
+        const src = fs.readFileSync(path.join(jsDirAbs, f), "utf8");
+        let m;
+        while ((m = keyTokenRe.exec(src)) !== null) {
+          if (enKeySet.has(m[0])) referencedJsKeys.add(m[0]);
+        }
+      });
+  }
+  const eagerEnKeys = [];
+  const indexEnKeys = [];
+  enAllKeys.forEach(function (k) {
+    if (k.indexOf("tpl.") === 0 || referencedJsKeys.has(k)) {
+      eagerEnKeys.push(k);
+    } else {
+      indexEnKeys.push(k);
+    }
+  });
+  const orderedLocaleKeys = eagerEnKeys.concat(indexEnKeys);
+
+  const eagerEnPhrases = {};
+  eagerEnKeys.forEach(function (k) {
+    eagerEnPhrases[k] = enDoc.phrases[k];
+  });
+  const indexEnPhrases = {};
+  indexEnKeys.forEach(function (k) {
+    indexEnPhrases[k] = enDoc.phrases[k];
+  });
+
+  const enLocaleJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated en runtime dictionary (eager subset of assets/data/locales/en.json).\n" +
+    " * Static HTML reverse-lookup keys live in assets/js/locales/en-index.js and load on demand.\n" +
+    " * Registers itself into window.YL_LOCALES. Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "/* global module, require */\n" +
+    "(function () {\n" +
+    "  var LOCALE = " +
+    JSON.stringify({ meta: enDoc.meta, phrases: eagerEnPhrases }, null, 2) +
+    ";\n\n" +
+    "  if (typeof window !== 'undefined') {\n" +
+    "    window.YL_LOCALES = window.YL_LOCALES || {};\n" +
+    "    var existing = window.YL_LOCALES['en'];\n" +
+    "    LOCALE._hasEager = true;\n" +
+    "    LOCALE._isPartialEager = true;\n" +
+    "    if (existing && existing._indexPhrases) {\n" +
+    "      LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);\n" +
+    "      LOCALE._indexPhrases = existing._indexPhrases;\n" +
+    "      LOCALE._hasFullIndex = true;\n" +
+    "    }\n" +
+    "    window.YL_LOCALES['en'] = LOCALE;\n" +
+    "  }\n\n" +
+    "  if (typeof module !== 'undefined' && module.exports) {\n" +
+    "    var fullPhrases = Object.assign({}, LOCALE.phrases);\n" +
+    "    try {\n" +
+    "      var idx = require('./en-index.js');\n" +
+    "      if (idx && idx.phrases) Object.assign(fullPhrases, idx.phrases);\n" +
+    "    } catch {\n" +
+    "      // Fall back to eager phrases if en-index.js is unavailable.\n" +
+    "    }\n" +
+    "    module.exports = {\n" +
+    "      meta: LOCALE.meta,\n" +
+    "      phrases: fullPhrases,\n" +
+    "      _eagerPhrases: LOCALE.phrases,\n" +
+    "      _hasFullIndex: true\n" +
+    "    };\n" +
+    "  }\n" +
+    "})();\n";
+  writeFile("assets/js/locales/en.js", enLocaleJs);
+
+  const enIndexJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated en static HTML reverse-lookup index (lazy subset of assets/data/locales/en.json).\n" +
+    " * Loaded on demand by assets/js/translator.js before non-English translation.\n" +
+    " * Merges into window.YL_LOCALES.en. Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "/* global module */\n" +
+    "(function () {\n" +
+    "  var PHRASES = " +
+    JSON.stringify(indexEnPhrases, null, 2) +
+    ";\n\n" +
+    "  if (typeof window !== 'undefined') {\n" +
+    "    window.YL_LOCALES = window.YL_LOCALES || {};\n" +
+    "    window.YL_LOCALES['en'] = window.YL_LOCALES['en'] || {\n" +
+    "      meta: " +
+    JSON.stringify(enDoc.meta) +
+    ",\n" +
+    "      phrases: {}\n" +
+    "    };\n" +
+    "    window.YL_LOCALES['en']._indexPhrases = PHRASES;\n" +
+    "    if (window.YL_LOCALES['en']._hasEager) {\n" +
+    "      var target = window.YL_LOCALES['en'].phrases;\n" +
+    "      for (var k in PHRASES) {\n" +
+    "        if (\n" +
+    "          Object.prototype.hasOwnProperty.call(PHRASES, k) &&\n" +
+    "          !Object.prototype.hasOwnProperty.call(target, k)\n" +
+    "        ) {\n" +
+    "          target[k] = PHRASES[k];\n" +
+    "        }\n" +
+    "      }\n" +
+    "      window.YL_LOCALES['en']._hasFullIndex = true;\n" +
+    "    }\n" +
+    "  }\n\n" +
+    "  if (typeof module !== 'undefined' && module.exports) {\n" +
+    "    module.exports = { phrases: PHRASES };\n" +
+    "  }\n" +
+    "})();\n";
+  writeFile("assets/js/locales/en-index.js", enIndexJs);
+
   SUPPORTED_LOCALES.forEach(function (code) {
+    if (code === "en") return;
     const doc = LOCALES[code];
+    const values = orderedLocaleKeys.map(function (k) {
+      return doc.phrases[k];
+    });
     const localeJs =
       "/**\n" +
       " * @fileoverview Auto-generated " +
       code +
-      " dictionary. Wrap of assets/data/locales/" +
+      " dictionary (value-array encoded). Wrap of assets/data/locales/" +
       code +
       ".json.\n" +
-      " * Loaded on demand by assets/js/translator.js; registers itself into\n" +
-      " * window.YL_LOCALES. Do not hand-edit this file.\n" +
+      " * Loaded on demand by assets/js/translator.js; hydrates against the combined\n" +
+      " * key order of en.js + en-index.js into window.YL_LOCALES. Do not hand-edit this file.\n" +
       " * @const {!Object}\n" +
       " */\n" +
-      "/* global module */\n" +
+      "/* global module, require */\n" +
       "(function () {\n" +
-      "  var LOCALE = " +
-      JSON.stringify(doc, null, 2) +
+      "  var META = " +
+      JSON.stringify(doc.meta, null, 2) +
+      ";\n" +
+      "  var VALUES = " +
+      JSON.stringify(values, null, 2) +
       ";\n\n" +
+      "  function hydrate(keys) {\n" +
+      "    var phrases = {};\n" +
+      "    for (var i = 0; i < keys.length && i < VALUES.length; i++) {\n" +
+      "      phrases[keys[i]] = VALUES[i];\n" +
+      "    }\n" +
+      "    return { meta: META, phrases: phrases };\n" +
+      "  }\n\n" +
       "  if (typeof window !== 'undefined') {\n" +
       "    window.YL_LOCALES = window.YL_LOCALES || {};\n" +
-      "    window.YL_LOCALES[" +
+      "    var en = window.YL_LOCALES['en'];\n" +
+      "    if (en && en._hasFullIndex && en.phrases) {\n" +
+      "      window.YL_LOCALES[" +
       JSON.stringify(code) +
-      "] = LOCALE;\n" +
+      "] = hydrate(Object.keys(en.phrases));\n" +
+      "    } else {\n" +
+      "      window.YL_LOCALES[" +
+      JSON.stringify(code) +
+      "] = { meta: META, values: VALUES, _hydrate: hydrate };\n" +
+      "    }\n" +
       "  }\n\n" +
       "  if (typeof module !== 'undefined' && module.exports) {\n" +
-      "    module.exports = LOCALE;\n" +
+      "    var enDoc = require('./en.js');\n" +
+      "    var enIndexDoc = require('./en-index.js');\n" +
+      "    var keys = Object.keys((enDoc && enDoc._eagerPhrases) || (enDoc && enDoc.phrases) || {});\n" +
+      "    if (enIndexDoc && enIndexDoc.phrases) {\n" +
+      "      var seen = Object.create(null);\n" +
+      "      for (var i = 0; i < keys.length; i++) seen[keys[i]] = true;\n" +
+      "      var idxKeys = Object.keys(enIndexDoc.phrases);\n" +
+      "      for (var j = 0; j < idxKeys.length; j++) {\n" +
+      "        if (!seen[idxKeys[j]]) keys.push(idxKeys[j]);\n" +
+      "      }\n" +
+      "    }\n" +
+      "    module.exports = hydrate(keys);\n" +
       "  }\n" +
       "})();\n";
     writeFile("assets/js/locales/" + code + ".js", localeJs);
@@ -4441,13 +4665,7 @@ function buildSiteData() {
       overlay.ingredientsLabel = ingLabel;
     }
     const mergedKw = mergeEnrichedKeywords(p.keywords, []);
-    const baseKw = Array.isArray(p.keywords) ? p.keywords : [];
-    if (
-      mergedKw.length !== baseKw.length ||
-      mergedKw.some(function (k, i) {
-        return k !== baseKw[i];
-      })
-    ) {
+    if (mergedKw.length) {
       overlay.keywords = mergedKw;
     }
     const expectedCatLabel = CATEGORY_LABEL[p.category] || p.category || "Apothecary";
@@ -11873,6 +12091,7 @@ function renderProductPdpHtml(
     (product.id === "yallternative-gift-card"
       ? '  <link rel="stylesheet" href="/assets/css/gift-card.css">\n'
       : "") +
+    '  <link rel="stylesheet" href="/assets/css/print.css" media="print">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -11995,7 +12214,6 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/event-time-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
@@ -12935,6 +13153,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/journal.css">\n' +
+    '  <link rel="stylesheet" href="/assets/css/print.css" media="print">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -13000,7 +13219,6 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/products-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
-    '  <script src="/assets/js/event-time-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
@@ -14526,6 +14744,8 @@ if (typeof module !== "undefined" && module.exports) {
     RUNTIME_QUIZ_KEYS: RUNTIME_QUIZ_KEYS,
     projectRuntimeContent: projectRuntimeContent,
     projectRuntimeQuiz: projectRuntimeQuiz,
+    isPastWorkshopEvent: isPastWorkshopEvent,
+    splitEventsForClient: splitEventsForClient,
     buildSiteData: buildSiteData
   };
 }

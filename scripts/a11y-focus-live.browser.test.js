@@ -1096,11 +1096,14 @@ async function run() {
       });
       await mobilePage.reload({ waitUntil: "networkidle" });
       await mobilePage.waitForFunction(
-        () =>
-          document.querySelector('label[for="mobileLangSelect"]')?.textContent.trim() === "Idioma"
+        () => window.YL_TRANSLATOR && window.YL_TRANSLATOR.getCurrentLanguage() === "es"
       );
       await mobilePage.click(".nav-toggle");
       await mobilePage.waitForSelector(".nav-links.open");
+      await mobilePage.waitForFunction(
+        () =>
+          document.querySelector('label[for="mobileLangSelect"]')?.textContent.trim() === "Idioma"
+      );
 
       const esState = await mobilePage.evaluate(() => {
         const nav = document.querySelector("ul.nav-links");

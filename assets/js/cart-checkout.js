@@ -450,8 +450,8 @@
     var state = c.state;
     var hasTicket = state.items.some((it) => it && String(it.id).startsWith(TICKET_ID_PREFIX));
     if (
-      c.invalidGiftDeliver(state.items) ||
-      c.invalidGiftRecipient(state.items) ||
+      c.invalidGiftDeliver?.(state.items) ||
+      c.invalidGiftRecipient?.(state.items) ||
       (hasTicket && !getAttMod()) ||
       c.invalidTicketAttendee?.(state.items)
     ) {
@@ -504,11 +504,11 @@
     var state = ctx.state;
     if (!state.items.length) return;
     if (ctx.isCheckoutBusy()) return;
-    var badGift = ctx.invalidGiftDeliver(state.items) || ctx.invalidGiftRecipient(state.items);
+    var badGift = ctx.invalidGiftDeliver?.(state.items) || ctx.invalidGiftRecipient?.(state.items);
     if (badGift) {
       ctx.render();
       ctx.showCheckoutError(badGift.error);
-      var badAct = ctx.invalidGiftDeliver(state.items) ? "deliver-date" : "recipient-email";
+      var badAct = ctx.invalidGiftDeliver?.(state.items) ? "deliver-date" : "recipient-email";
       var badIn = ctx.lineControl(badGift.key, badAct);
       ctx.revealInDrawer(badIn);
       ctx.focusQuietly(badIn);

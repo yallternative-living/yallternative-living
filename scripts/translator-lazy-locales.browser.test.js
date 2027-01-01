@@ -197,8 +197,8 @@ async function main() {
 
       const sorted = localeRequests.slice().sort();
       check(
-        "exactly es and en were fetched -- en by the page, es by the switch",
-        sorted.length === 2 && sorted[0] === "en" && sorted[1] === "es",
+        "exactly en, en-index, and es were fetched -- en by the page, en-index + es by the switch",
+        sorted.length === 3 && sorted[0] === "en" && sorted[1] === "en-index" && sorted[2] === "es",
         JSON.stringify(localeRequests)
       );
 
@@ -209,7 +209,7 @@ async function main() {
       await sleep(300);
       check(
         "a second switch to the same language re-fetches nothing",
-        localeRequests.length === 2,
+        localeRequests.length === 3,
         JSON.stringify(localeRequests)
       );
 

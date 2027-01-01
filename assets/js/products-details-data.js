@@ -1,5 +1,5 @@
 /**
- * @fileoverview Auto-generated lazy product details (scentProfile and storage).
+ * @fileoverview Auto-generated lazy product details (scentProfile, storage, and pairsWith).
  * Loaded on demand into global variable YL_PRODUCT_DETAILS.
  * Do not hand-edit this file.
  * @const {!Object}
@@ -13,7 +13,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Store cool, dry, and out of direct sun or heat. Shelf life: 6–12 months."
+    "storage": "Store cool, dry, and out of direct sun or heat. Shelf life: 6–12 months.",
+    "pairsWith": [
+      "hand-scrub",
+      "miracle-balm"
+    ]
   },
   "backroad-soak": {
     "scentProfile": {
@@ -23,7 +27,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Strong",
       "intensityScore": 4
     },
-    "storage": "Keep sealed tight in a cool, dry place. Shelf life: 12 months."
+    "storage": "Keep sealed tight in a cool, dry place. Shelf life: 12 months.",
+    "pairsWith": [
+      "frankincense-salve",
+      "hand-scrub"
+    ]
   },
   "tank-top": {
     "storage": "Machine wash cold with like colors. Tumble dry low or hang dry."
@@ -39,7 +47,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Unscented",
       "intensityScore": 0
     },
-    "storage": "Store cool and dry, away from heat. Shelf life: 12 months."
+    "storage": "Store cool and dry, away from heat. Shelf life: 12 months.",
+    "pairsWith": [
+      "shea-butter",
+      "lavender-soak"
+    ]
   },
   "sleep-salve": {
     "scentProfile": {
@@ -49,7 +61,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Store cool and dry, away from heat. Shelf life: 6–12 months."
+    "storage": "Store cool and dry, away from heat. Shelf life: 6–12 months.",
+    "pairsWith": [
+      "lavender-soak",
+      "shea-butter"
+    ]
   },
   "beard-salve": {
     "scentProfile": {
@@ -59,7 +75,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Strong",
       "intensityScore": 4
     },
-    "storage": "Store cool and dry with the lid sealed tight. Shelf life: 6–12 months."
+    "storage": "Store cool and dry with the lid sealed tight. Shelf life: 6–12 months.",
+    "pairsWith": [
+      "hand-scrub",
+      "frankincense-salve"
+    ]
   },
   "cream-deodorant": {
     "scentProfile": {
@@ -69,7 +89,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Keep cool; the butters soften in summer heat and firm back up when chilled. Shelf life: 12 months."
+    "storage": "Keep cool; the butters soften in summer heat and firm back up when chilled. Shelf life: 12 months.",
+    "pairsWith": [
+      "hand-scrub",
+      "frankincense-salve"
+    ]
   },
   "shimmer-oil": {
     "scentProfile": {
@@ -79,7 +103,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Store upright at room temperature, out of direct sun. Shelf life: 12 months."
+    "storage": "Store upright at room temperature, out of direct sun. Shelf life: 12 months.",
+    "pairsWith": [
+      "whipped-body-butter",
+      "sugar-scrub"
+    ]
   },
   "shea-butter": {
     "scentProfile": {
@@ -89,7 +117,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Store below 80°F (27°C) to prevent melting. Shelf life: 6–12 months."
+    "storage": "Store below 80°F (27°C) to prevent melting. Shelf life: 6–12 months.",
+    "pairsWith": [
+      "sugar-scrub",
+      "sleep-salve"
+    ]
   },
   "hand-scrub": {
     "scentProfile": {
@@ -99,7 +131,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Strong",
       "intensityScore": 4
     },
-    "storage": "Keep the lid closed to keep water out. Shelf life: 6–12 months."
+    "storage": "Keep the lid closed to keep water out. Shelf life: 6–12 months.",
+    "pairsWith": [
+      "frankincense-salve",
+      "beard-salve"
+    ]
   },
   "lavender-soak": {
     "scentProfile": {
@@ -109,10 +145,18 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Keep pouch sealed tight and dry to prevent clumping. Shelf life: 12 months."
+    "storage": "Keep pouch sealed tight and dry to prevent clumping. Shelf life: 12 months.",
+    "pairsWith": [
+      "sleep-salve",
+      "bath-tea"
+    ]
   },
   "protection-keychain": {
-    "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
+    "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
+    "pairsWith": [
+      "bug-spray",
+      "cleansing-spray"
+    ]
   },
   "bug-spray": {
     "scentProfile": {
@@ -122,7 +166,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Strong",
       "intensityScore": 4
     },
-    "storage": "Store cool, out of direct sun and car heat. Shelf life: 12 months."
+    "storage": "Store cool, out of direct sun and car heat. Shelf life: 12 months.",
+    "pairsWith": [
+      "protection-keychain",
+      "backroad-soak"
+    ]
   },
   "sugar-scrub": {
     "scentProfile": {
@@ -132,7 +180,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Keep tightly sealed and water-free. Shelf life: 6–12 months."
+    "storage": "Keep tightly sealed and water-free. Shelf life: 6–12 months.",
+    "pairsWith": [
+      "whipped-body-butter",
+      "bath-tea"
+    ]
   },
   "whipped-body-butter": {
     "scentProfile": {
@@ -142,7 +194,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Store cool and dark, away from heat vents or sun. Shelf life: 6–12 months."
+    "storage": "Store cool and dark, away from heat vents or sun. Shelf life: 6–12 months.",
+    "pairsWith": [
+      "sugar-scrub",
+      "shimmer-oil"
+    ]
   },
   "cleansing-spray": {
     "scentProfile": {
@@ -152,7 +208,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Subtle",
       "intensityScore": 2
     },
-    "storage": "Store upright, cool, and shaded. Shelf life: 12 months."
+    "storage": "Store upright, cool, and shaded. Shelf life: 12 months.",
+    "pairsWith": [
+      "porch-sweep-spray",
+      "protection-keychain"
+    ]
   },
   "bath-tea": {
     "scentProfile": {
@@ -162,7 +222,11 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Subtle",
       "intensityScore": 2
     },
-    "storage": "Keep unused bags dry and airtight. Shelf life: 12 months. Compost spent bags after 2–3 uses."
+    "storage": "Keep unused bags dry and airtight. Shelf life: 12 months. Compost spent bags after 2–3 uses.",
+    "pairsWith": [
+      "lavender-soak",
+      "miracle-balm"
+    ]
   },
   "porch-sweep-spray": {
     "scentProfile": {
@@ -172,13 +236,25 @@ window.YL_PRODUCT_DETAILS = {
       "intensity": "Medium",
       "intensityScore": 3
     },
-    "storage": "Store at room temperature, out of direct sun. Shelf life: 12 months."
+    "storage": "Store at room temperature, out of direct sun. Shelf life: 12 months.",
+    "pairsWith": [
+      "cleansing-spray",
+      "bug-spray"
+    ]
   },
   "not-today-satan-spell-bottle": {
-    "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
+    "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
+    "pairsWith": [
+      "protection-keychain",
+      "porch-sweep-spray"
+    ]
   },
   "hot-unbothered-spell-bottle": {
-    "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
+    "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial.",
+    "pairsWith": [
+      "protection-keychain",
+      "shimmer-oil"
+    ]
   },
   "yallternative-gift-card": {
     "storage": "Sent straight to their inbox. Save or print the code so you've got it handy."

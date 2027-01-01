@@ -849,17 +849,32 @@ const INTERACTIVE_STATES = [
        other rule still runs on this state. */
     skipPageRules: ["landmark-one-main", "page-has-heading-one"],
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       var toggle = assertPresent(".nav-toggle", "the mobile nav toggle");
       if (!document.querySelector(".nav-links.open")) toggle.click();
+      /* mobile-nav.js is lazy-loaded on first .nav-toggle tap; wait for the
+         drawer to open and mount its secondary links before asserting. */
+      var deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        if (
+          document.querySelector(".nav-links.open") &&
+          document.querySelector(".nav-secondary-heading") &&
+          document.querySelectorAll(".nav-secondary a").length >= 3
+        ) {
+          break;
+        }
+        await new Promise(function (r) { setTimeout(r, 25); });
+      }
       assertPresent(".nav-links.open", "the nav panel, open");
-      /* main.js appends these three and their "More" heading at init. The
-         heading is the element whose light-theme contrast failed; asserting it
-         is what stops this scan going green over a drawer that no longer has
-         it. */
+      /* mobile-nav.js appends these three and their "More" heading on first
+         open. The heading is the element whose light-theme contrast failed;
+         asserting it is what stops this scan going green over a drawer that no
+         longer has it. */
       assertPresent(".nav-secondary-heading", "the nav drawer's More heading");
       assertAll(".nav-secondary a", 3, "secondary nav links");
       return "nav open";
+      })();
     `
   },
   {

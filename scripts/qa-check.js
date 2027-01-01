@@ -6375,7 +6375,7 @@ async function runFullQa() {
         // stock), so a product whose every partner is unbuyable (or has no
         // pairsWith configured) renders no section at all -- and must not:
         // "Add All" used to add one.
-        var buyablePartners = (p.pairsWith || []).filter(function (pairedId) {
+        var buyablePartners = (canonicalProd.pairsWith || []).filter(function (pairedId) {
           var q = PRODUCTS.find(function (cand) {
             return cand && cand.id === pairedId;
           });
@@ -6392,7 +6392,7 @@ async function runFullQa() {
                 ": PDP renders no ritual section (" +
                 (selfUnbuyable
                   ? "the product itself is not on sale"
-                  : !Array.isArray(p.pairsWith) || p.pairsWith.length === 0
+                  : !Array.isArray(canonicalProd.pairsWith) || canonicalProd.pairsWith.length === 0
                     ? "no pairsWith configured"
                     : "every partner is unbuyable") +
                 ")"

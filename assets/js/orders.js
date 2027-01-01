@@ -2400,11 +2400,13 @@
   }
 
   function loadOrderModule(name, globalName) {
+    var cssFn = win()?.YL_LOAD_LAZY_STYLESHEET;
+    var cssP = isFn(cssFn) ? cssFn("/assets/css/orders-panels.css") : null;
     var cached = getMod(name, globalName);
-    if (cached) return Promise.resolve(cached);
+    if (cached) return cssP ? cssP.then(() => cached) : Promise.resolve(cached);
     return (modLoads[name] =
       modLoads[name] ||
-      utils.loadModule(name, globalName).then(
+      Promise.all([utils.loadModule(name, globalName), cssP]).then(
         () => {
           var inst = getMod(name, globalName);
           if (inst) return inst;

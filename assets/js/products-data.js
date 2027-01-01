@@ -66,21 +66,7 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "sore-muscles"
       ],
-      "inStock": true,
-      "keywords": [
-        "dry skin",
-        "chapped hands",
-        "wind-chapped",
-        "herbal balm",
-        "cuticles",
-        "frankincense",
-        "rosemary",
-        "woodsy"
-      ],
-      "pairsWith": [
-        "hand-scrub",
-        "miracle-balm"
-      ]
+      "inStock": true
     },
     {
       "id": "backroad-soak",
@@ -141,21 +127,7 @@ window.YL_PRODUCTS = {
         "sore-muscles",
         "sleep-relaxation"
       ],
-      "inStock": true,
-      "keywords": [
-        "post-hike",
-        "tired legs",
-        "post workout",
-        "after the gym",
-        "epsom salts",
-        "rosemary",
-        "peppermint",
-        "tension bath"
-      ],
-      "pairsWith": [
-        "frankincense-salve",
-        "hand-scrub"
-      ]
+      "inStock": true
     },
     {
       "id": "tank-top",
@@ -204,20 +176,7 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "inStock": true,
-      "keywords": [
-        "apparel",
-        "shirt",
-        "tank",
-        "racerback",
-        "cotton",
-        "clothing",
-        "queer",
-        "goth",
-        "rainbow",
-        "stag",
-        "summer"
-      ]
+      "inStock": true
     },
     {
       "id": "unisex-tshirt",
@@ -266,21 +225,7 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "inStock": true,
-      "keywords": [
-        "apparel",
-        "shirt",
-        "tshirt",
-        "t-shirt",
-        "tee",
-        "cotton",
-        "clothing",
-        "queer",
-        "goth",
-        "rainbow",
-        "stag",
-        "wear"
-      ]
+      "inStock": true
     },
     {
       "id": "miracle-balm",
@@ -316,20 +261,7 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
-      "inStock": true,
-      "keywords": [
-        "unscented",
-        "sensitive skin",
-        "family safe",
-        "lips",
-        "cuticles",
-        "calendula",
-        "lanolin"
-      ],
-      "pairsWith": [
-        "shea-butter",
-        "lavender-soak"
-      ]
+      "inStock": true
     },
     {
       "id": "sleep-salve",
@@ -371,21 +303,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation",
         "sore-muscles"
-      ],
-      "keywords": [
-        "sleep",
-        "bedtime",
-        "magnesium",
-        "arnica",
-        "calm",
-        "relax",
-        "nighttime",
-        "lavender",
-        "cedarwood"
-      ],
-      "pairsWith": [
-        "lavender-soak",
-        "shea-butter"
       ]
     },
     {
@@ -421,25 +338,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "dry-skin",
         "daily-glow"
-      ],
-      "keywords": [
-        "beard",
-        "mustache",
-        "facial hair",
-        "grooming",
-        "stubble",
-        "barber",
-        "woodsy",
-        "woods",
-        "cedarwood",
-        "bourbon",
-        "conditioning",
-        "coarse hair",
-        "softening"
-      ],
-      "pairsWith": [
-        "hand-scrub",
-        "frankincense-salve"
       ]
     },
     {
@@ -479,22 +377,7 @@ window.YL_PRODUCTS = {
       "concerns": [
         "daily-glow"
       ],
-      "inStock": true,
-      "keywords": [
-        "deodorant",
-        "cream deodorant",
-        "aluminum free",
-        "natural deodorant",
-        "baking soda",
-        "underarm",
-        "feral but fresh",
-        "lavender cedarwood",
-        "fresh"
-      ],
-      "pairsWith": [
-        "hand-scrub",
-        "frankincense-salve"
-      ]
+      "inStock": true
     },
     {
       "id": "shimmer-oil",
@@ -558,24 +441,7 @@ window.YL_PRODUCTS = {
       "concerns": [
         "daily-glow"
       ],
-      "inStock": true,
-      "keywords": [
-        "glow",
-        "shimmer",
-        "glitter",
-        "sparkle",
-        "radiance",
-        "body oil",
-        "bronze",
-        "festival",
-        "summer glow",
-        "highlighter",
-        "golden hour"
-      ],
-      "pairsWith": [
-        "whipped-body-butter",
-        "sugar-scrub"
-      ]
+      "inStock": true
     },
     {
       "id": "shea-butter",
@@ -631,23 +497,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation",
         "dry-skin"
-      ],
-      "keywords": [
-        "dry skin",
-        "flaky",
-        "dry patches",
-        "intense moisture",
-        "body butter",
-        "shea",
-        "lavender",
-        "rough heels",
-        "chapped",
-        "hydration",
-        "soothing"
-      ],
-      "pairsWith": [
-        "sugar-scrub",
-        "sleep-salve"
       ]
     },
     {
@@ -699,22 +548,7 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "sore-muscles"
       ],
-      "inStock": true,
-      "keywords": [
-        "hand scrub",
-        "exfoliator",
-        "rough hands",
-        "bourbon vanilla",
-        "dead skin",
-        "soft hands",
-        "gardener hands",
-        "cane sugar",
-        "smoothing"
-      ],
-      "pairsWith": [
-        "frankincense-salve",
-        "beard-salve"
-      ]
+      "inStock": true
     },
     {
       "id": "lavender-soak",
@@ -767,21 +601,7 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "sore-muscles"
       ],
-      "inStock": true,
-      "keywords": [
-        "bath soak",
-        "epsom salts",
-        "relaxation",
-        "sleep",
-        "calming bath",
-        "lavender",
-        "mineral soak",
-        "evening unwind"
-      ],
-      "pairsWith": [
-        "sleep-salve",
-        "bath-tea"
-      ]
+      "inStock": true
     },
     {
       "id": "protection-keychain",
@@ -836,23 +656,7 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "inStock": true,
-      "keywords": [
-        "protection",
-        "amulet",
-        "talisman",
-        "warding",
-        "energy clearing",
-        "alt gothic",
-        "witchy",
-        "potion bottle",
-        "keychain",
-        "good vibes"
-      ],
-      "pairsWith": [
-        "bug-spray",
-        "cleansing-spray"
-      ]
+      "inStock": true
     },
     {
       "id": "bug-spray",
@@ -893,25 +697,7 @@ window.YL_PRODUCTS = {
       "concerns": [
         "outdoor-defense"
       ],
-      "inStock": true,
-      "keywords": [
-        "bug spray",
-        "mosquito repellent",
-        "ticks",
-        "gnats",
-        "flies",
-        "insect defense",
-        "plant based",
-        "camping",
-        "hiking",
-        "outdoors",
-        "trail",
-        "bites"
-      ],
-      "pairsWith": [
-        "protection-keychain",
-        "backroad-soak"
-      ]
+      "inStock": true
     },
     {
       "id": "sugar-scrub",
@@ -944,21 +730,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "dry-skin",
         "daily-glow"
-      ],
-      "keywords": [
-        "sugar scrub",
-        "body exfoliator",
-        "rainbow scrub",
-        "smooth skin",
-        "pride",
-        "cane sugar",
-        "dry skin",
-        "polishing",
-        "softening"
-      ],
-      "pairsWith": [
-        "whipped-body-butter",
-        "bath-tea"
       ],
       "estimatedBatchDate": "To be announced"
     },
@@ -995,20 +766,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "dry-skin",
         "daily-glow"
-      ],
-      "keywords": [
-        "body butter",
-        "whipped butter",
-        "rainbow",
-        "pride",
-        "dry skin",
-        "deep hydration",
-        "fluffy moisturizer",
-        "soft skin"
-      ],
-      "pairsWith": [
-        "sugar-scrub",
-        "shimmer-oil"
       ],
       "estimatedBatchDate": "To be announced"
     },
@@ -1050,21 +807,6 @@ window.YL_PRODUCTS = {
       ],
       "concerns": [
         "sleep-relaxation"
-      ],
-      "keywords": [
-        "cleansing spray",
-        "smudge spray",
-        "smoke-free",
-        "energy clearing",
-        "room mist",
-        "appalachian rain",
-        "aura cleanse",
-        "sacred space",
-        "negative energy"
-      ],
-      "pairsWith": [
-        "porch-sweep-spray",
-        "protection-keychain"
       ],
       "estimatedBatchDate": "To be announced"
     },
@@ -1110,21 +852,6 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "dry-skin"
       ],
-      "keywords": [
-        "bath tea",
-        "tub tea",
-        "botanical steep",
-        "herbal bath",
-        "moonlit meadow",
-        "flower petals",
-        "soothing soak",
-        "spa bath",
-        "relaxation"
-      ],
-      "pairsWith": [
-        "lavender-soak",
-        "miracle-balm"
-      ],
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1153,20 +880,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation"
       ],
-      "keywords": [
-        "porch sweep",
-        "banishing mist",
-        "home protection",
-        "clearing spray",
-        "negative vibes",
-        "room freshener",
-        "herbal mist",
-        "house blessing"
-      ],
-      "pairsWith": [
-        "cleansing-spray",
-        "bug-spray"
-      ],
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1190,22 +903,6 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "keywords": [
-        "spell bottle",
-        "spell jar",
-        "intention bottle",
-        "keychain",
-        "necklace",
-        "spellwork",
-        "protection",
-        "banishing",
-        "boundaries",
-        "alt gothic"
-      ],
-      "pairsWith": [
-        "protection-keychain",
-        "porch-sweep-spray"
-      ],
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1231,24 +928,6 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "keywords": [
-        "spell bottle",
-        "spell jar",
-        "intention bottle",
-        "keychain",
-        "necklace",
-        "spellwork",
-        "attraction",
-        "confidence",
-        "self love",
-        "sensuality",
-        "lust",
-        "alt gothic"
-      ],
-      "pairsWith": [
-        "protection-keychain",
-        "shimmer-oil"
-      ],
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1295,17 +974,7 @@ window.YL_PRODUCTS = {
       ],
       "allergens": [],
       "concerns": [],
-      "inStock": true,
-      "keywords": [
-        "gift card",
-        "voucher",
-        "present",
-        "digital gift",
-        "birthday gift",
-        "care package",
-        "gift certificate",
-        "discount voucher"
-      ]
+      "inStock": true
     }
   ],
   "volumePricing": [

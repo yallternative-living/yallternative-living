@@ -6934,20 +6934,24 @@ assert(
     }
 
     // ------------------------------------------------------------------
-    // Lazy-loaded events-data.js for cart drawer & active pickup validation
+    // Lazy-loaded events-data.js + event-time-utils.js for cart drawer & active pickup validation
     // ------------------------------------------------------------------
     {
       const origEvents = mockWindow.YL_EVENTS;
+      const origEventTimeUtils = mockWindow.YL_EVENT_TIME_UTILS;
+      const origEventOver = mockWindow.YL_EVENT_OVER;
       const origHead = mockDocument.head;
       const origCreate = mockDocument.createElement;
       const origDocQs = mockDocument.querySelector;
       const appendedScripts = [];
+      const eventTimeUtilsMod = require(path.join(__dirname, "../assets/js/event-time-utils.js"));
       try {
-        // Settle any pending events-data script appended by an earlier test without an onload/onerror hook
-        (mockDocument.body.children || []).forEach((el) => {
+        // Settle any pending events-data or event-time-utils scripts appended by an earlier test
+        (mockDocument.body.children || []).slice().forEach((el) => {
           if (
             el &&
-            el.src === "/assets/js/events-data.js?v=2.0" &&
+            (el.src === "/assets/js/events-data.js?v=2.0" ||
+              el.src === "/assets/js/event-time-utils.js?v=2.0") &&
             typeof el.onerror === "function"
           ) {
             el.onerror(new Error("reset"));
@@ -6955,13 +6959,29 @@ assert(
         });
         await new Promise((r) => setTimeout(r, 0));
         delete mockWindow.YL_EVENTS;
+        delete mockWindow.YL_EVENT_TIME_UTILS;
+        delete mockWindow.YL_EVENT_OVER;
         mockDocument.head = {
           querySelector: () => null,
           appendChild: (el) => {
             appendedScripts.push(el);
             if (el.src === "/assets/js/events-data.js?v=2.0") {
               queueMicrotask(() => {
-                mockWindow.YL_EVENTS = { upcoming: [] };
+                mockWindow.YL_EVENTS = {
+                  upcoming: [
+                    {
+                      id: "ended-past-market",
+                      name: "Expired Market",
+                      date: "2020-01-01",
+                      dateLabel: "Jan 1 · 10am–4pm"
+                    }
+                  ]
+                };
+                if (typeof el.onload === "function") el.onload();
+              });
+            } else if (el.src === "/assets/js/event-time-utils.js?v=2.0") {
+              queueMicrotask(() => {
+                mockWindow.YL_EVENT_TIME_UTILS = eventTimeUtilsMod;
                 if (typeof el.onload === "function") el.onload();
               });
             }
@@ -6975,7 +6995,7 @@ assert(
           return el;
         };
 
-        // 1. Persisted isPickup=true on a non-event page lazy-loads events-data.js and clears expired pickup in memory without mutating storage on passive load
+        // 1. Persisted isPickup=true on a non-event page lazy-loads events-data.js and event-time-utils.js in parallel and clears expired pickup in memory without mutating storage on passive load
         storage.clear();
         storage.set("yl_cart_is_pickup", "true");
         storage.set("yl_cart_pickup_market", "Expired Market — Jan 1");
@@ -6984,6 +7004,10 @@ assert(
         assert(
           appendedScripts.some((s) => s.src === "/assets/js/events-data.js?v=2.0"),
           "init() with persisted isPickup=true lazy-loads /assets/js/events-data.js?v=2.0"
+        );
+        assert(
+          appendedScripts.some((s) => s.src === "/assets/js/event-time-utils.js?v=2.0"),
+          "init() with persisted isPickup=true lazy-loads /assets/js/event-time-utils.js?v=2.0"
         );
         eq(
           storage.get("yl_cart_is_pickup"),
@@ -7002,14 +7026,19 @@ assert(
           "expired pickup market cleared in memory and persisted on next cart save"
         );
 
-        // 2. whenDrawerReady() lazy-loads events-data.js?v=2.0 when YL_EVENTS is absent and handles network failure gracefully
+        // 2. whenDrawerReady() lazy-loads events-data.js?v=2.0 and event-time-utils.js?v=2.0 when absent and handles network failure gracefully
         delete mockWindow.YL_EVENTS;
+        delete mockWindow.YL_EVENT_TIME_UTILS;
+        delete mockWindow.YL_EVENT_OVER;
         appendedScripts.length = 0;
         mockDocument.head = {
           querySelector: () => null,
           appendChild: (el) => {
             appendedScripts.push(el);
-            if (el.src === "/assets/js/events-data.js?v=2.0") {
+            if (
+              el.src === "/assets/js/events-data.js?v=2.0" ||
+              el.src === "/assets/js/event-time-utils.js?v=2.0"
+            ) {
               if (typeof el.onerror === "function") el.onerror(new Error("offline"));
             }
             return el;
@@ -7021,9 +7050,17 @@ assert(
           appendedScripts.some((s) => s.src === "/assets/js/events-data.js?v=2.0"),
           "whenDrawerReady() attempts to lazy-load /assets/js/events-data.js?v=2.0"
         );
+        assert(
+          appendedScripts.some((s) => s.src === "/assets/js/event-time-utils.js?v=2.0"),
+          "whenDrawerReady() attempts to lazy-load /assets/js/event-time-utils.js?v=2.0"
+        );
       } finally {
         if (origEvents === undefined) delete mockWindow.YL_EVENTS;
         else mockWindow.YL_EVENTS = origEvents;
+        if (origEventTimeUtils === undefined) delete mockWindow.YL_EVENT_TIME_UTILS;
+        else mockWindow.YL_EVENT_TIME_UTILS = origEventTimeUtils;
+        if (origEventOver === undefined) delete mockWindow.YL_EVENT_OVER;
+        else mockWindow.YL_EVENT_OVER = origEventOver;
         mockDocument.head = origHead;
         mockDocument.createElement = origCreate;
         mockDocument.querySelector = origDocQs;

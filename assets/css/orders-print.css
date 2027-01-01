@@ -1,0 +1,128 @@
+/* =====================================================================
+   ORDERS PRINT RECEIPT (@media print)
+   Loaded via <link rel="stylesheet" href="assets/css/orders-print.css" media="print">
+   on orders.html so screen rendering never blocks on print rules.
+   Apply crisp black-on-white receipt styling unconditionally for browser
+   printing, and isolate the active card when data-print-active="true".
+   ===================================================================== */
+
+@media print {
+  .orders-claim-dialog,
+  .orders-claim-btn,
+  .orders-change-btn,
+  .orders-claim-badges,
+  .yl-compare-bar,
+  dialog.yl-compare-modal,
+  .orders-loyalty,
+  .orders-referral,
+  .orders-email-prefs,
+  .orders-actions,
+  .orders-reorder-note {
+    display: none !important;
+  }
+
+  .orders-list-heading {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(:is(.orders-card, .order-status-result)[data-print-active="true"]) {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  body:has(:is(.orders-card, .order-status-result)[data-print-active="true"])
+    :is(
+      .site-header,
+      .site-footer,
+      .announcement-bar,
+      .order-status-header,
+      .order-lookup-card,
+      .orders-list-heading,
+      .orders-card:not([data-print-active="true"]),
+      .order-status-result:not([data-print-active="true"])
+    ) {
+    display: none !important;
+  }
+
+  .orders-card,
+  .order-status-result {
+    background: #ffffff !important;
+    color: #000000 !important;
+    border: 1px solid #333333 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    padding: 20pt !important;
+    break-inside: avoid;
+  }
+
+  .orders-card[data-print-active="true"],
+  .order-status-result[data-print-active="true"] {
+    display: block !important;
+    margin: 0 !important;
+  }
+
+  .orders-card *,
+  .order-status-result * {
+    background: transparent !important;
+    color: #000000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .orders-card .orders-item,
+  .order-status-result .orders-item,
+  .orders-card .orders-totals,
+  .order-status-result .orders-totals,
+  .orders-card .orders-totals-row-total,
+  .order-status-result .orders-totals-row-total {
+    border-top-color: #cccccc !important;
+  }
+
+  .orders-totals {
+    break-inside: avoid;
+  }
+
+  .orders-card[data-print-gift="true"] .orders-item-unit-price,
+  .orders-card[data-print-gift="true"] .orders-total,
+  .orders-card[data-print-gift="true"] .orders-totals,
+  .orders-card[data-print-gift="true"] .orders-totals-legacy,
+  .orders-card[data-print-gift="true"] .orders-gift-cards,
+  .order-status-result[data-print-gift="true"] .order-status-total,
+  .order-status-result[data-print-gift="true"] .orders-totals,
+  .no-print,
+  .gift-receipt-claim-panel,
+  .yl-copy-btn,
+  .yl-track-btn,
+  .orders-gift-resend-btn,
+  .orders-gift-edit-btn,
+  .orders-gift-edit-form,
+  .orders-gift-confirm {
+    display: none !important;
+  }
+
+  .yl-stepper-wrap,
+  .yl-carrier-card,
+  .yl-fulfillment-banner {
+    border-color: #666666 !important;
+    break-inside: avoid;
+  }
+
+  .yl-stepper-track {
+    background: #cccccc !important;
+  }
+
+  .yl-stepper-fill {
+    background: #000000 !important;
+  }
+
+  .yl-fulfillment-stepper.thank-you-timeline .timeline-marker {
+    background: #ffffff !important;
+    border: 1.5px solid #000000 !important;
+  }
+
+  .orders-status,
+  .yl-carrier-badge {
+    border: 1px solid #000000 !important;
+  }
+}

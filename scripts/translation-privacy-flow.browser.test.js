@@ -476,6 +476,8 @@ async function runChallenger2Tests() {
         () => window.YL_TRANSLATOR && window.YL_TRANSLATOR.getCurrentLanguage() === "es",
         { timeout: 10000 }
       );
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector("#mobileLangSelect", { visible: true, timeout: 5000 });
       const mobileUrlLangState = await mobilePage.evaluate(() => ({
         htmlLang: document.documentElement.getAttribute("lang"),
         selectVal: document.getElementById("mobileLangSelect")
