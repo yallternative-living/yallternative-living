@@ -3812,21 +3812,21 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       expectedTokens: ["workers/state/orders.js", "workers/state/README.md", "bundleVariants"]
     },
     {
-      name: "stale 12 hourly/cadence jobs count in workers/README.md",
+      name: "stale 13 hourly/cadence jobs count in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs",
-          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs"
+          "9 daily-gated maintenance sweeps plus 14 hourly/cadence jobs",
+          "9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "13 hourly/cadence jobs"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "14 hourly/cadence jobs"]
     },
     {
       name: "stale section 2e cron order in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`workshop reminders`, and `reaction export` run after it.",
+          "Six more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`pickup reminders`, `workshop reminders`, and `reaction export` run after it.",
           "Four more jobs the hourly cron runs (`scheduled` in `checkout.js`, after the\norder digest)."
         ),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "order digest"]
@@ -4322,6 +4322,7 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
     "assets/css/styles.css",
     "sw.js",
     "workers/checkout.js",
+    "workers/checkout-internals.js",
     "admin/config.yml",
     "docs/DEVELOPMENT.md",
     "docs/SELF-HOSTING-FONTS.md",
@@ -4397,7 +4398,7 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
       file: "docs/DEVELOPMENT.md",
       mutate: (s) =>
         s.replace(
-          "(inline `1000` cents assigned to `shippingCents`\n  in `workers/checkout.js`)",
+          "(`FLAT_SHIPPING_CENTS = 1000` assigned to `shippingCents`\n  in `workers/checkout.js`, exported from `workers/checkout-internals.js`)",
           "(`flatShippingRateCents = 1000` in\n  `workers/checkout.js`)"
         ),
       expectedTokens: ["workers/checkout.js", "flatShippingRateCents", "docs/DEVELOPMENT.md"]
@@ -4503,11 +4504,11 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
       expectedToken: "sw.js"
     },
     {
-      name: "missing inline shippingCents literal in workers/checkout.js",
+      name: "missing shippingCents flat-rate expression in workers/checkout.js",
       file: "workers/checkout.js",
       mutate: (s) =>
         s.replace(
-          /const shippingCents =\s+hasPhysicalItems && !isPickup && !qualifiesForFreeShipping \? 1000 : 0;/,
+          /const shippingCents =\s+hasPhysicalItems && !isPickup && !qualifiesForFreeShipping \? FLAT_SHIPPING_CENTS : 0;/,
           "const shippingCents = computeShipping();"
         ),
       expectedToken: "workers/checkout.js"
@@ -7249,16 +7250,16 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
       fs
         .readFileSync(p, "utf8")
         .replace(
-          "(22 steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs)",
-          "(21 steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs)"
+          "(23 steps: 9 daily-gated maintenance sweeps plus 14 hourly/cadence jobs)",
+          "(22 steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs)"
         ),
       "utf8"
     );
     const c = makeCollector();
     docParity.checkWorkerRuntimeContractParity(dir, c);
     assert.ok(
-      c.fails.some((f) => f.includes("docs/STATE-LAYER.md") && f.includes("22 steps")),
-      "expected stale 21 steps failure in STATE-LAYER.md: " + c.fails.join("; ")
+      c.fails.some((f) => f.includes("docs/STATE-LAYER.md") && f.includes("23 steps")),
+      "expected stale 22 steps failure in STATE-LAYER.md: " + c.fails.join("; ")
     );
   });
   withTempDir((dir) => {

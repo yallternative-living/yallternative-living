@@ -653,6 +653,16 @@
        never let them stand next to "Not confirmed yet" / "couldn't confirm
        this order". */
     var securePillEl = document.getElementById("thankYouSecurePill");
+    var subCardEl = document.getElementById("thankYouSubscriptionCard");
+    var subTitleEl = document.getElementById("thankYouSubTitle");
+    var subManageLinkEl = document.getElementById("thankYouSubManageLink");
+    var subCadenceLabelEl = document.getElementById("thankYouSubCadenceLabel");
+    var subCadenceValEl = document.getElementById("thankYouSubCadenceVal");
+    var subRenewalLabelEl = document.getElementById("thankYouSubRenewalLabel");
+    var subRenewalValEl = document.getElementById("thankYouSubRenewalVal");
+    var subSavingsLabelEl = document.getElementById("thankYouSubSavingsLabel");
+    var subSavingsValEl = document.getElementById("thankYouSubSavingsVal");
+    var subNoteEl = document.getElementById("thankYouSubNote");
     var loyaltyRowEl = document.getElementById("thankYouLoyaltyRow");
     var loyaltyEarnedEl = document.getElementById("thankYouLoyaltyEarned");
     var timelineEl = document.getElementById("thankYouTimeline");
@@ -816,6 +826,82 @@
     var confirmedState = null;
     var orderConfirmed = false;
     var summaryPending = false;
+
+    function hideSubscriptionCard() {
+      if (subCardEl) subCardEl.hidden = true;
+    }
+
+    function cadenceTextFor(sub) {
+      if (!sub) return "";
+      if (sub.intervalKey === "every-60-days") {
+        return tr("thankYou.subCadence60", null, "Every 60 days");
+      }
+      if (sub.intervalKey === "every-90-days") {
+        return tr("thankYou.subCadence90", null, "Every 90 days");
+      }
+      if (sub.intervalKey === "every-30-days") {
+        return tr("thankYou.subCadence30", null, "Every 30 days");
+      }
+      return String(sub.cadenceLabel || "");
+    }
+
+    function renderSubscriptionCard(sub) {
+      if (!subCardEl || !sub || sub.isSubscription !== true) {
+        hideSubscriptionCard();
+        return;
+      }
+      if (subTitleEl) {
+        subTitleEl.textContent = tr("thankYou.subActiveTitle", null, "Subscribe & Save Active");
+      }
+      if (subManageLinkEl) {
+        subManageLinkEl.textContent = tr(
+          "thankYou.subManageLink",
+          null,
+          "Manage subscription \u2192"
+        );
+        var href =
+          typeof sub.managePath === "string" && sub.managePath === "/orders.html"
+            ? "orders.html"
+            : "orders.html";
+        subManageLinkEl.setAttribute("href", href);
+      }
+      if (subCadenceLabelEl) {
+        subCadenceLabelEl.textContent = tr("thankYou.subCadenceLabel", null, "Cadence");
+      }
+      if (subCadenceValEl) {
+        subCadenceValEl.textContent = cadenceTextFor(sub);
+      }
+      if (subRenewalLabelEl) {
+        subRenewalLabelEl.textContent = tr("thankYou.subNextRenewalLabel", null, "Next renewal");
+      }
+      if (subRenewalValEl) {
+        var renewalDate = sub.nextRenewalAt ? new Date(sub.nextRenewalAt) : null;
+        subRenewalValEl.textContent =
+          renewalDate && !isNaN(renewalDate.getTime()) ? dayOf(renewalDate, true) : "\u2014";
+      }
+      if (subSavingsLabelEl) {
+        subSavingsLabelEl.textContent = tr("thankYou.subSavingsLabel", null, "Savings");
+      }
+      if (subSavingsValEl) {
+        var pct = Number(sub.discountPercent);
+        subSavingsValEl.textContent =
+          isFinite(pct) && pct > 0
+            ? tr(
+                "tpl.thankYouSubSavings",
+                { percent: String(Math.round(pct)) },
+                Math.round(pct) + "% off"
+              )
+            : "\u2014";
+      }
+      if (subNoteEl) {
+        subNoteEl.textContent = tr(
+          "thankYou.subAutoRenewNote",
+          null,
+          "Renews automatically unless skipped, paused, or canceled anytime on Your Orders."
+        );
+      }
+      subCardEl.hidden = false;
+    }
 
     function renderLoyaltyEarned(loyaltyCfg, earnedPts) {
       if (!loyaltyRowEl) return;
@@ -1254,6 +1340,7 @@
       if (securePillEl) securePillEl.hidden = true;
       if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
+      hideSubscriptionCard();
       hidePickupCard();
       hideReferralCard();
       if (timelineStep1SubEl) timelineStep1SubEl.textContent = "Awaiting confirmation";
@@ -1353,6 +1440,7 @@
       if (securePillEl) securePillEl.hidden = true;
       if (loyaltyRowEl) loyaltyRowEl.hidden = true;
       if (timelineEl) timelineEl.hidden = true;
+      hideSubscriptionCard();
       hidePickupCard();
       hideReferralCard();
       /* Hidden only when focus is elsewhere: hiding or natively disabling the
@@ -1555,7 +1643,28 @@
             summaryPending = false;
             cancelPendingSummary();
 
-            if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed \u00b7 Receipt Issued";
+            var subscription =
+              summary.isSubscription === true
+                ? {
+                    isSubscription: true,
+                    intervalKey: String(summary.intervalKey || ""),
+                    cadenceLabel: String(summary.cadenceLabel || ""),
+                    discountPercent: Number(summary.discountPercent) || 0,
+                    nextRenewalAt: summary.nextRenewalAt || null,
+                    managePath:
+                      typeof summary.managePath === "string" ? summary.managePath : "/orders.html"
+                  }
+                : null;
+            if (eyebrowEl) {
+              eyebrowEl.textContent = subscription
+                ? tr(
+                    "thankYou.eyebrowSubscription",
+                    null,
+                    "Order Confirmed \u00b7 Subscribe & Save Active"
+                  )
+                : "Order Confirmed \u00b7 Receipt Issued";
+            }
+            renderSubscriptionCard(subscription);
             if (badgeText) badgeText.textContent = "Payment Received";
             if (cardEl) cardEl.classList.remove("is-pending");
             if (securePillEl) securePillEl.hidden = false;
@@ -1677,6 +1786,7 @@
               kind: kind,
               covered: covered,
               isBuyNow: isBuyNow,
+              subscription: subscription,
               savedPickupMarket: savedPickupMarket,
               savedWorkshopIds: savedWorkshopIds,
               savedPurchasedIds: savedPurchasedIds,
@@ -1830,6 +1940,14 @@
             hasWorkshop
           );
         }
+        renderSubscriptionCard(confirmedState.subscription);
+        if (eyebrowEl && confirmedState.subscription) {
+          eyebrowEl.textContent = tr(
+            "thankYou.eyebrowSubscription",
+            null,
+            "Order Confirmed \u00b7 Subscribe & Save Active"
+          );
+        }
         renderLoyaltyEarned(confirmedState.loyaltyCfg, confirmedState.earnedPts);
         renderCrossSellRail(
           confirmedState.savedPurchasedIds,
@@ -1846,7 +1964,7 @@
     /* Today until the order itself says when it was placed. */
     var dateEl = document.getElementById("thankYouDate");
     if (dateEl) dateEl.textContent = dayOf(new Date());
-    function dayOf(d) {
+    function dayOf(d, utc) {
       var spanish = false;
       try {
         var lang =
@@ -1859,11 +1977,13 @@
       } catch {
         /* Storage refused: English, like the rest of the page. */
       }
-      return d.toLocaleDateString(spanish ? "es" : "en-US", {
+      var opts = {
         month: "short",
         day: "numeric",
         year: "numeric"
-      });
+      };
+      if (utc) opts.timeZone = "UTC";
+      return d.toLocaleDateString(spanish ? "es" : "en-US", opts);
     }
 
     /* The digital gift-certificate renderer that used to live here read a

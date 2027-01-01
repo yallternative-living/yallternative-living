@@ -183,6 +183,28 @@
           Your workshop seat is reserved. Check your confirmation email for venue details, or view upcoming workshops on the <a href="events.html">Events page</a>.
         </p>
 
+        <div class="thank-you-pickup thank-you-sub" id="thankYouSubscriptionCard" hidden>
+          <header>
+            <h2 class="pickup-card-name" id="thankYouSubTitle" data-i18n="thankYou.subActiveTitle">Subscribe &amp; Save Active</h2>
+            <a class="thank-you-loyalty-link" id="thankYouSubManageLink" href="orders.html" data-i18n="thankYou.subManageLink">Manage subscription &rarr;</a>
+          </header>
+          <div class="thank-you-cross-sell-grid">
+            <div>
+              <span class="timeline-sub" id="thankYouSubCadenceLabel" data-i18n="thankYou.subCadenceLabel">Cadence</span>
+              <strong id="thankYouSubCadenceVal"></strong>
+            </div>
+            <div>
+              <span class="timeline-sub" id="thankYouSubRenewalLabel" data-i18n="thankYou.subNextRenewalLabel">Next renewal</span>
+              <strong id="thankYouSubRenewalVal"></strong>
+            </div>
+            <div>
+              <span class="timeline-sub" id="thankYouSubSavingsLabel" data-i18n="thankYou.subSavingsLabel">Savings</span>
+              <strong id="thankYouSubSavingsVal"></strong>
+            </div>
+          </div>
+          <p class="thank-you-referral-fallback" id="thankYouSubNote" data-i18n="thankYou.subAutoRenewNote">Renews automatically unless skipped, paused, or canceled anytime on Your Orders.</p>
+        </div>
+
         <div class="thank-you-loyalty-row" id="thankYouLoyaltyRow" hidden>
           <span class="thank-you-loyalty-earned" id="thankYouLoyaltyEarned"></span>
           <a class="thank-you-loyalty-link" id="thankYouLoyaltyLink" href="orders.html">Check balance</a>

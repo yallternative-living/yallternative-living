@@ -78,7 +78,7 @@ import {
   pendingRestockCountsFor,
   pendingRestockSignups
 } from "../state/restock-signups.js";
-import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
+import { claimDaily, getJobState, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { ensureSchema } from "../state/migrations.js";
 import { enableEmailTopic, hashEmail } from "../state/retention.js";
 import { sendMarketingEmail } from "./retention-emails.js";
@@ -96,6 +96,16 @@ export const DEFAULT_RESTOCK_INTRO =
 /** The `job_state` key and the New York hour the daily low-stock note runs at. */
 export const LOW_STOCK_JOB = "low-stock";
 export const LOW_STOCK_HOUR = 8;
+
+/**
+ * Inventory-aware FIFO wave defaults for counted products and workshops.
+ * Each wave notifies at most `min(RESTOCK_BATCH_LIMIT, max(1, stock * 2))`
+ * shoppers, then waits `RESTOCK_WAVE_COOLDOWN_MS` before sending the next wave
+ * if units are still available.
+ */
+export const RESTOCK_WAVE_MULTIPLIER = 2;
+export const RESTOCK_WAVE_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+export const RESTOCK_LOW_STOCK_NOTE_LIMIT = 5;
 
 /** A product id, as the catalogue spells them: `sleep-salve`, `tank-top`. */
 const PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
@@ -165,20 +175,56 @@ export function findProduct(index, candidates) {
 export { findVariantOption };
 
 /**
+ * Exact live numeric stock for a specific `(product, variant)` pair, or `null`
+ * when the item is buyable and does not track numeric stock. Returns `0` when
+ * the product or variant is not buyable (`comingSoon`, `inStock: false`,
+ * unknown variant, `soldOut`, or zero units).
+ */
+export function variantStockLevel(entry, variant, liveCounts) {
+  if (!entry || entry.comingSoon || entry.inStock === false) return 0;
+  const wanted = cleanSingleLine(variant);
+  if (!wanted) return stockLevel(entry, liveCounts);
+  const opt = findVariantOption(entry, wanted);
+  if (!opt || opt.soldOut === true) return 0;
+  if (isOptionCounted(entry)) {
+    return optionStock(entry, opt, liveCounts);
+  }
+  return stockLevel(entry, liveCounts);
+}
+
+/**
  * Is a specific variant (or the whole product when `variant` is empty) buyable
  * right now?
  */
 export function isVariantInStock(entry, variant, liveCounts) {
-  const wanted = cleanSingleLine(variant);
-  if (!wanted) return isInStock(entry, liveCounts);
-  if (!entry || entry.comingSoon || entry.inStock === false) return false;
-  const opt = findVariantOption(entry, wanted);
-  if (!opt || opt.soldOut === true) return false;
-  if (isOptionCounted(entry)) {
-    return optionStock(entry, opt, liveCounts) > 0;
-  }
-  const count = stockLevel(entry, liveCounts);
+  const count = variantStockLevel(entry, variant, liveCounts);
   return count === null || count > 0;
+}
+
+/** `job_state` key for a `(productId, variant)` wave cooldown timestamp. */
+export function restockWaveJobKey(productId, variant = "") {
+  const cleanVariant = cleanSingleLine(variant);
+  return cleanVariant
+    ? `restock-wave:${productId}::${optionKey(cleanVariant)}`
+    : `restock-wave:${productId}`;
+}
+
+/**
+ * Maximum successful alert emails allowed in one wave for a `(product, variant)`,
+ * bounded by the remaining tick `budget` and `RESTOCK_BATCH_LIMIT`.
+ * Uncounted items (`stockCount === null`) fall back to the full remaining budget.
+ */
+export function restockWaveLimit(stockCount, budget = RESTOCK_BATCH_LIMIT) {
+  const remaining = Math.min(RESTOCK_BATCH_LIMIT, Math.max(0, Math.floor(Number(budget) || 0)));
+  if (remaining <= 0) return 0;
+  if (stockCount === null) return remaining;
+  const count = Number(stockCount);
+  if (!Number.isFinite(count) || count <= 0) return 0;
+  const wave = Math.min(
+    RESTOCK_BATCH_LIMIT,
+    Math.max(1, Math.floor(count) * RESTOCK_WAVE_MULTIPLIER)
+  );
+  return Math.min(remaining, wave);
 }
 
 /**
@@ -186,22 +232,31 @@ export function isVariantInStock(entry, variant, liveCounts) {
  * the CMS, so the owner can rewrite the pitch without a deploy; everything
  * around it is fixed, because the product name and the link have to be right.
  */
-export function restockAlertEmail(product, intro, siteOrigin, variant = "") {
+export function restockAlertEmail(product, intro, siteOrigin, variant = "", stockCount = null) {
   const cleanVariant = cleanSingleLine(variant);
   const baseName = (product && product.name) || "the thing you asked about";
   const name = cleanVariant ? `${baseName} (${cleanVariant})` : baseName;
   const isTicket = Boolean(product && product.isTicket);
   const lead = cleanSingleLine(intro) || DEFAULT_RESTOCK_INTRO;
+  const available =
+    stockCount !== null && Number.isFinite(Number(stockCount)) && Number(stockCount) > 0
+      ? Math.floor(Number(stockCount))
+      : null;
+  const showLowStock = available !== null && available <= RESTOCK_LOW_STOCK_NOTE_LIMIT;
   if (isTicket) {
     const workshopId =
       (product && product.workshopId) ||
       String((product && product.id) || "").replace(/^ticket-/, "");
     const url = `${siteOrigin}/events.html#${encodeURIComponent(workshopId)}`;
+    const lowStockNote = showLowStock
+      ? `Only ${available} ${available === 1 ? "seat is" : "seats are"} currently open at Y'allternative Living, and spots are first come, first served.`
+      : "";
     const bodyHtml =
       emailP(escapeHtml(lead)) +
       emailP(
         "You joined the waitlist for this workshop, and a spot just opened up. Seats are limited, so grab yours while it is open."
       ) +
+      (lowStockNote ? emailP(escapeHtml(lowStockNote)) : "") +
       renderEmailButton(url, "Claim a spot") +
       emailP(
         "If you have already moved on, no hard feelings — this is the only email you get about it.",
@@ -215,17 +270,22 @@ export function restockAlertEmail(product, intro, siteOrigin, variant = "") {
     const text =
       `${name} has open seats.\n\n${lead}\n\n` +
       "You joined the waitlist for this workshop, and a spot just opened up. " +
+      (lowStockNote ? `${lowStockNote}\n\n` : "") +
       `Seats are limited, so grab yours while it is open:\n\n${url}\n\n` +
       "This is the only email you get about it.";
     return { subject: `Spot open: ${name}`, html, text };
   }
   const baseUrl = `${siteOrigin}/products/${(product && product.id) || ""}.html`;
   const url = cleanVariant ? `${baseUrl}?variant=${encodeURIComponent(cleanVariant)}` : baseUrl;
+  const lowStockNote = showLowStock
+    ? `Only ${available} ${available === 1 ? "is" : "are"} currently in stock at the shop, available first come, first served.`
+    : "";
   const bodyHtml =
     emailP(escapeHtml(lead)) +
     emailP(
       "You asked us to tell you when it turned up again, so here we are. Everything is made in small batches, so this is not a huge pile."
     ) +
+    (lowStockNote ? emailP(escapeHtml(lowStockNote)) : "") +
     renderEmailButton(url, "Take a look") +
     emailP(
       "If you have already moved on, no hard feelings — this is the only email you get about it.",
@@ -239,6 +299,7 @@ export function restockAlertEmail(product, intro, siteOrigin, variant = "") {
   const text =
     `${name} is back.\n\n${lead}\n\n` +
     "You asked us to tell you when it turned up again, so here we are. " +
+    (lowStockNote ? `${lowStockNote}\n\n` : "") +
     `Small batches, so it is not a huge pile:\n\n${url}\n\n` +
     "This is the only email you get about it.";
   return { subject: `Back in stock: ${name}`, html, text };
@@ -604,16 +665,39 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
     if (budget <= 0) break;
     const product = index.get(row.productId);
     const variant = cleanSingleLine(row.variant);
-    if (!product || !isVariantInStock(product, variant, liveCounts)) continue;
+    const stockCount = variantStockLevel(product, variant, liveCounts);
+    if (!product || (stockCount !== null && stockCount <= 0)) continue;
 
+    const isCounted = stockCount !== null;
+    const waveJobKey = isCounted ? restockWaveJobKey(row.productId, variant) : "";
+    if (isCounted) {
+      const lastWaveRaw = await getJobState(db, waveJobKey);
+      const lastWaveAt = Number(lastWaveRaw);
+      if (
+        Number.isFinite(lastWaveAt) &&
+        lastWaveAt > 0 &&
+        now - lastWaveAt < RESTOCK_WAVE_COOLDOWN_MS
+      ) {
+        continue;
+      }
+    }
+
+    const waveLimit = restockWaveLimit(stockCount, budget);
+    if (waveLimit <= 0) continue;
+
+    // Fetch up to the remaining tick budget in FIFO order so suppressed or
+    // bounced rows can be closed without consuming wave slots for valid shoppers.
     const signups = await pendingRestockSignups(db, row.productId, budget, variant);
     if (!signups.length) continue;
     products.push(variant ? `${row.productId}:${variant}` : row.productId);
 
-    const message = restockAlertEmail(product, intro, siteOrigin, variant);
+    const message = restockAlertEmail(product, intro, siteOrigin, variant, stockCount);
     const variantSlug = variant ? `-${optionKey(variant)}` : "";
+    let waveSent = 0;
+    let waveFailed = 0;
     for (const signup of signups) {
       if (budget <= 0) break;
+      if (isCounted && waveSent + waveFailed >= waveLimit) break;
       budget -= 1;
       let result;
       try {
@@ -633,14 +717,23 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
       }
       if (result && result.ok) {
         sent += 1;
+        waveSent += 1;
         await markRestockNotified(db, signup.id, now);
       } else if (result && result.skipped) {
-        // Suppressed or unmailable. Terminal, not a failure: close the row.
+        // Suppressed or unmailable. Terminal, not a failure: close the row
+        // without consuming a wave slot so the next valid shopper is not blocked.
         skipped += 1;
         await markRestockNotified(db, signup.id, now);
       } else {
         failed += 1;
+        waveFailed += 1;
       }
+    }
+
+    // Record the cooldown only when at least one email succeeded so
+    // suppressed-only waves or transient Resend outages do not stall the queue.
+    if (isCounted && waveSent > 0) {
+      await setJobState(db, waveJobKey, String(Math.round(now)), now);
     }
   }
 

@@ -1545,6 +1545,418 @@ async function testWorkshopWaitlistFlow() {
   );
 }
 
+async function testInventoryAwareFifoWaves() {
+  console.log("\n9. Inventory-aware FIFO wave batching, cooldowns, and low-stock copy");
+  const mod = await import("../workers/routes/restock.js");
+  const { addRestockSignup } = await import("../workers/state/restock-signups.js");
+  const { suppressEmail } = await import("../workers/state/retention.js");
+  const { setJobState } = await import("../workers/state/job-state.js");
+
+  const HOUR_MS = 60 * 60 * 1000;
+
+  // --- 9a. Helper contracts -------------------------------------------------
+  eq(mod.RESTOCK_WAVE_MULTIPLIER, 2, "default wave multiplier is 2");
+  eq(mod.RESTOCK_WAVE_COOLDOWN_MS, 4 * HOUR_MS, "default wave cooldown is 4 hours");
+  eq(mod.restockWaveJobKey("tank-top"), "restock-wave:tank-top", "product wave job key");
+  eq(
+    mod.restockWaveJobKey("tank-top", "2 oz"),
+    "restock-wave:tank-top::2-oz",
+    "variant wave job key uses optionKey"
+  );
+
+  eq(mod.restockWaveLimit(1, 50), 2, "1 unit -> wave of 2");
+  eq(mod.restockWaveLimit(2, 50), 4, "2 units -> wave of 4");
+  eq(mod.restockWaveLimit(3, 50), 6, "3 units -> wave of 6");
+  eq(mod.restockWaveLimit(30, 50), 50, "wave capped at RESTOCK_BATCH_LIMIT (50)");
+  eq(mod.restockWaveLimit(3, 4), 4, "wave capped by remaining tick budget");
+  eq(mod.restockWaveLimit(0, 50), 0, "0 units -> wave of 0");
+  eq(mod.restockWaveLimit(null, 50), 50, "uncounted (null) falls back to RESTOCK_BATCH_LIMIT");
+  eq(mod.restockWaveLimit(null, 12), 12, "uncounted (null) respects remaining tick budget");
+
+  const optProduct = {
+    id: "salve",
+    name: "Salve",
+    inStock: true,
+    variants: {
+      name: "Size",
+      options: [
+        { label: "2oz", stock: 1, soldOut: false },
+        { label: "4oz", stock: 3, soldOut: false }
+      ]
+    }
+  };
+  eq(
+    mod.variantStockLevel(optProduct, "2oz", new Map([["salve::2oz", 2]])),
+    2,
+    "variantStockLevel returns live option count"
+  );
+  eq(
+    mod.variantStockLevel(
+      optProduct,
+      "",
+      new Map([
+        ["salve::2oz", 2],
+        ["salve::4oz", 1]
+      ])
+    ),
+    3,
+    "variantStockLevel sums live option counts when variant is empty"
+  );
+  eq(
+    mod.variantStockLevel({ id: "mto", name: "MTO" }, "", null),
+    null,
+    "variantStockLevel returns null for uncounted buyable products"
+  );
+  eq(
+    mod.variantStockLevel({ id: "soon", name: "Soon", stock: 5, comingSoon: true }, "", null),
+    0,
+    "variantStockLevel returns 0 for comingSoon"
+  );
+  eq(
+    mod.variantStockLevel({ id: "off", name: "Off", stock: 5, inStock: false }, "", null),
+    0,
+    "variantStockLevel returns 0 for inStock:false"
+  );
+
+  // --- 9b. Optional low-stock email copy ------------------------------------
+  const lowProd1 = mod.restockAlertEmail({ id: "tank-top", name: "Tank Top" }, INTRO, SITE, "", 1);
+  assert(
+    lowProd1.html.includes(
+      "Only 1 is currently in stock at the shop, available first come, first served."
+    ) &&
+      lowProd1.text.includes(
+        "Only 1 is currently in stock at the shop, available first come, first served."
+      ),
+    "product email reflects 1 remaining unit in neutral shop voice without promising a hold"
+  );
+  const lowProd3 = mod.restockAlertEmail({ id: "tank-top", name: "Tank Top" }, INTRO, SITE, "", 3);
+  assert(
+    lowProd3.text.includes(
+      "Only 3 are currently in stock at the shop, available first come, first served."
+    ),
+    "product email reflects plural low stock count"
+  );
+  const highProd = mod.restockAlertEmail({ id: "tank-top", name: "Tank Top" }, INTRO, SITE, "", 10);
+  assert(
+    !highProd.text.includes("currently in stock at the shop"),
+    "product email omits low-stock note when stock exceeds threshold"
+  );
+  const uncountedProd = mod.restockAlertEmail(
+    { id: "sleep-salve", name: "Sleep Salve" },
+    INTRO,
+    SITE,
+    "",
+    null
+  );
+  assert(
+    !uncountedProd.text.includes("currently in stock at the shop"),
+    "uncounted product email omits low-stock note"
+  );
+  const lowSeat1 = mod.restockAlertEmail(
+    { id: "ticket-salve-night", name: "Salve Night", isTicket: true, workshopId: "salve-night" },
+    INTRO,
+    SITE,
+    "",
+    1
+  );
+  assert(
+    lowSeat1.text.includes(
+      "Only 1 seat is currently open at Y'allternative Living, and spots are first come, first served."
+    ) &&
+      lowSeat1.html.includes("Only 1 seat is currently open at Y&#39;allternative Living") &&
+      !/small batch/i.test(lowSeat1.text),
+    "workshop email reflects 1 open seat in neutral voice without hold promises or small-batch wording"
+  );
+
+  // --- 9c. Counted product FIFO waves, cooldown gating, and depletion -------
+  await withMocks(async (calls) => {
+    const env = await makeEnv();
+    const pairs = [];
+    for (let i = 1; i <= 20; i += 1) {
+      pairs.push(["tank-top", `u${String(i).padStart(2, "0")}@example.com`]);
+    }
+    await seed(env, pairs, 1770000000000);
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+      .bind("tank-top", 2, 0, 2, 1, 1, 1)
+      .run();
+
+    // Tick 1: 2 live units -> 4 oldest signups in FIFO order, 16 remain pending.
+    const t1 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+    allLogLines.push(...t1.lines);
+    eq(t1.value.sent, 4, "2 live units sends exactly 4 emails (2 * WAVE_MULTIPLIER)");
+    eq(
+      calls.resend.map((c) => c.message.to),
+      ["u01@example.com", "u02@example.com", "u03@example.com", "u04@example.com"],
+      "wave 1 emails the 4 oldest signups in strict FIFO order"
+    );
+    assert(
+      calls.resend[0].message.text.includes("Only 2 are currently in stock at the shop"),
+      "wave 1 email reflects 2 remaining units"
+    );
+    eq(
+      rows(env, "SELECT id FROM restock_signups WHERE notified_at IS NULL").length,
+      16,
+      "16 signups remain un-notified (notified_at IS NULL)"
+    );
+    eq(
+      rows(env, "SELECT value FROM job_state WHERE job = ?", "restock-wave:tank-top"),
+      [{ value: String(NINE_AM_NY) }],
+      "cooldown timestamp is recorded in job_state"
+    );
+
+    // Tick 2 (+1h) and Tick 3 (+3h): inside 4-hour cooldown -> 0 sends even with positive stock.
+    const beforeCooldown = calls.resend.length;
+    const t2 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY + HOUR_MS));
+    const t3 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY + 3 * HOUR_MS));
+    allLogLines.push(...t2.lines, ...t3.lines);
+    eq(t2.value.sent, 0, "tick +1h inside cooldown sends 0 emails");
+    eq(t3.value.sent, 0, "tick +3h inside cooldown sends 0 emails");
+    eq(calls.resend.length, beforeCooldown, "no Resend calls during cooldown");
+
+    // Tick 4 (+4h): cooldown expired, 1 live unit left -> next 2 oldest signups.
+    await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 1 WHERE product_id = ?")
+      .bind("tank-top")
+      .run();
+    const t4 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY + 4 * HOUR_MS));
+    allLogLines.push(...t4.lines);
+    eq(t4.value.sent, 2, "after cooldown expires with 1 unit left, sends wave of 2");
+    eq(
+      calls.resend.slice(beforeCooldown).map((c) => c.message.to),
+      ["u05@example.com", "u06@example.com"],
+      "wave 2 emails the next 2 oldest signups in FIFO order"
+    );
+    eq(
+      rows(env, "SELECT id FROM restock_signups WHERE notified_at IS NULL").length,
+      14,
+      "14 signups remain queued"
+    );
+
+    // Stock depletes to 0 before next cooldown expires -> Tick 5 (+8h) sends 0 and keeps all 14 queued.
+    await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 0 WHERE product_id = ?")
+      .bind("tank-top")
+      .run();
+    const beforeDepleted = calls.resend.length;
+    const t5 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY + 8 * HOUR_MS));
+    allLogLines.push(...t5.lines);
+    eq(t5.value.sent, 0, "depleted stock sends 0 emails after cooldown expires");
+    eq(calls.resend.length, beforeDepleted, "no Resend calls when stock dropped to 0");
+    eq(
+      rows(env, "SELECT id FROM restock_signups WHERE notified_at IS NULL").length,
+      14,
+      "remaining 14 shoppers stay queued for the next restock"
+    );
+  });
+
+  // --- 9d. Single workshop seat reopening (1 seat, 15 signups -> 2 oldest) --
+  const workshopEvents = {
+    upcoming: [],
+    past: [],
+    workshops: [
+      {
+        id: "salve-workshop-2099-06-01",
+        name: "Salve Workshop",
+        date: "2099-06-01",
+        endDate: "2099-06-01",
+        price: 45,
+        spots: 10
+      }
+    ]
+  };
+  await withMocks(
+    async (calls) => {
+      const env = await makeEnv();
+      const ticketId = "ticket-salve-workshop-2099-06-01";
+      const pairs = [];
+      for (let i = 1; i <= 15; i += 1) {
+        pairs.push([ticketId, `seat${String(i).padStart(2, "0")}@example.com`]);
+      }
+      await seed(env, pairs, 1770000000000);
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      )
+        .bind(ticketId, 1, 0, 10, 1, 1, 1)
+        .run();
+
+      const t1 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+      allLogLines.push(...t1.lines);
+      eq(t1.value.sent, 2, "1 reopened workshop seat notifies only the 2 oldest signups");
+      eq(
+        calls.resend.map((c) => c.message.to),
+        ["seat01@example.com", "seat02@example.com"],
+        "workshop wave respects FIFO order"
+      );
+      eq(
+        rows(env, "SELECT id FROM restock_signups WHERE notified_at IS NULL").length,
+        13,
+        "other 13 workshop waitlist signups stay queued"
+      );
+    },
+    { events: workshopEvents }
+  );
+
+  // --- 9e. Per-variant independent cooldowns --------------------------------
+  const variantCatalog = {
+    products: [
+      {
+        id: "tank-top",
+        name: "Y'all Tank Top",
+        category: "apparel",
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0, soldOut: false, stock: 1 },
+            { label: "M", priceDelta: 0, soldOut: false, stock: 2 }
+          ]
+        }
+      }
+    ],
+    bundles: [],
+    shop: { freeShippingThreshold: 40 }
+  };
+  await withMocks(
+    async (calls) => {
+      const env = await makeEnv();
+      for (let i = 1; i <= 4; i += 1) {
+        await addRestockSignup(
+          env.STATE_DB,
+          { productId: "tank-top", variant: "S", email: `s${i}@example.com` },
+          1770000000000 + i
+        );
+      }
+      for (let i = 1; i <= 6; i += 1) {
+        await addRestockSignup(
+          env.STATE_DB,
+          { productId: "tank-top", variant: "M", email: `m${i}@example.com` },
+          1770000000100 + i
+        );
+      }
+      // Put variant S in cooldown; variant M should still send its wave.
+      await setJobState(
+        env.STATE_DB,
+        "restock-wave:tank-top::s",
+        String(NINE_AM_NY - HOUR_MS),
+        NINE_AM_NY - HOUR_MS
+      );
+      const t1 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+      allLogLines.push(...t1.lines);
+      eq(t1.value.sent, 4, "variant S cooldown does not block variant M wave (2 units -> 4)");
+      eq(
+        calls.resend.map((c) => c.message.to),
+        ["m1@example.com", "m2@example.com", "m3@example.com", "m4@example.com"],
+        "variant M sends its 4 oldest signups while variant S stays cooled down"
+      );
+    },
+    { catalog: variantCatalog }
+  );
+
+  // --- 9f. Suppressed/bounced rows do not consume wave slots or stall queue -
+  await withMocks(async (calls) => {
+    const env = await makeEnv();
+    await suppressEmail(env.STATE_DB, "sup1@example.com", "unsubscribe");
+    await suppressEmail(env.STATE_DB, "bounce1@example.com", "bounce");
+    await seed(
+      env,
+      [
+        ["tank-top", "sup1@example.com"],
+        ["tank-top", "bounce1@example.com"],
+        ["tank-top", "v1@example.com"],
+        ["tank-top", "v2@example.com"],
+        ["tank-top", "v3@example.com"],
+        ["tank-top", "v4@example.com"],
+        ["tank-top", "v5@example.com"],
+        ["tank-top", "v6@example.com"]
+      ],
+      1770000000000
+    );
+    const t1 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+    allLogLines.push(...t1.lines);
+    eq(t1.value.skipped, 2, "suppressed and bounced rows are skipped and closed");
+    eq(t1.value.sent, 4, "and do not consume wave slots -- all 4 valid shoppers still send");
+    eq(
+      calls.resend.map((c) => c.message.to),
+      ["v1@example.com", "v2@example.com", "v3@example.com", "v4@example.com"],
+      "exact 4 oldest valid shoppers receive wave 1"
+    );
+    eq(
+      rows(
+        env,
+        "SELECT email FROM restock_signups WHERE notified_at IS NULL ORDER BY created_at"
+      ).map((r) => r.email),
+      ["v5@example.com", "v6@example.com"],
+      "v5 and v6 remain pending while suppressed rows are closed"
+    );
+  });
+
+  // Suppressed-only wave does NOT record a cooldown timestamp.
+  await withMocks(async (calls) => {
+    const env = await makeEnv();
+    await suppressEmail(env.STATE_DB, "only-sup@example.com", "unsubscribe");
+    await seed(env, [["tank-top", "only-sup@example.com"]], 1770000000000);
+    const t1 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+    allLogLines.push(...t1.lines);
+    eq(t1.value.sent, 0, "suppressed-only wave sends 0 emails");
+    eq(t1.value.skipped, 1, "and skips 1");
+    eq(
+      rows(env, "SELECT job FROM job_state WHERE job = ?", "restock-wave:tank-top"),
+      [],
+      "suppressed-only wave does NOT record a cooldown in job_state"
+    );
+    // A valid shopper who signs up next hour is emailed immediately without waiting 4 hours.
+    await seed(env, [["tank-top", "fresh@example.com"]], 1770000001000);
+    const t2 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY + HOUR_MS));
+    allLogLines.push(...t2.lines);
+    eq(t2.value.sent, 1, "valid shopper on next tick is not stalled by suppressed-only tick");
+    eq(calls.resend[0].message.to, "fresh@example.com", "and receives the alert");
+  });
+
+  // Transient Resend failure does NOT record a cooldown timestamp.
+  await withMocks(
+    async () => {
+      const env = await makeEnv();
+      const pairs = [];
+      for (let i = 1; i <= 10; i += 1) pairs.push(["tank-top", `fail${i}@example.com`]);
+      await seed(env, pairs, 1770000000000);
+      const t1 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+      allLogLines.push(...t1.lines);
+      eq(t1.value.sent, 0, "transient Resend outage sends 0 emails");
+      eq(t1.value.failed, 4, "stops attempting after wave limit (4)");
+      eq(
+        rows(env, "SELECT job FROM job_state WHERE job = ?", "restock-wave:tank-top"),
+        [],
+        "transient failure does NOT record a cooldown in job_state"
+      );
+      eq(
+        rows(env, "SELECT id FROM restock_signups WHERE notified_at IS NULL").length,
+        10,
+        "all 10 signups remain pending for retry"
+      );
+    },
+    { resendFails: true }
+  );
+
+  // --- 9g. Uncounted fallback writes no cooldown and drains 50/tick ---------
+  await withMocks(async () => {
+    const env = await makeEnv();
+    const pairs = [];
+    for (let i = 1; i <= 55; i += 1) pairs.push(["sleep-salve", `mto${i}@example.com`]);
+    await seed(env, pairs, 1770000000000);
+    const t1 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY));
+    allLogLines.push(...t1.lines);
+    eq(t1.value.sent, 50, "uncounted item drains full RESTOCK_BATCH_LIMIT (50) on tick 1");
+    eq(
+      rows(env, "SELECT job FROM job_state WHERE job LIKE 'restock-wave:%'"),
+      [],
+      "uncounted item does not write a wave cooldown key"
+    );
+    const t2 = await withConsole(() => mod.runRestockAlerts(env, noCtx, NINE_AM_NY + HOUR_MS));
+    allLogLines.push(...t2.lines);
+    eq(t2.value.sent, 5, "uncounted item drains remaining 5 immediately on next tick");
+  });
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -1558,6 +1970,7 @@ async function testWorkshopWaitlistFlow() {
   await testLowStockUsesLiveInventory();
   await testVariantRestockFlow();
   await testWorkshopWaitlistFlow();
+  await testInventoryAwareFifoWaves();
   testNoPiiInLogs();
   await testCronWiring();
 
