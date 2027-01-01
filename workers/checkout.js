@@ -286,7 +286,11 @@ import {
   handleGiftCardUpdate,
   runScheduledGiftCardDeliveries
 } from "./routes/gift-card-deliveries.js";
-import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
+import {
+  DEFAULT_GIFT_CARD_THEME,
+  validateGiftCardDeliverOn,
+  validateGiftCardTheme
+} from "./routes/gift-cards.js";
 import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
@@ -306,6 +310,8 @@ import {
 } from "./routes/product-questions.js";
 import {
   handleOrdersBillingPortal,
+  handleOrdersSubscriptionCadence,
+  handleOrdersSubscriptionSkip,
   handleOrdersSubscriptionsGet,
   handleSubscribeCheckout
 } from "./routes/subscriptions.js";
@@ -1221,6 +1227,21 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
         // immediate gift cards do not consume an extra Stripe metadata key.
         if (deliverCheck.isFuture) {
           metadata[`${prefix}_deliver_on`] = deliverCheck.deliverOn;
+        }
+      }
+      const rawTheme = item.giftTheme !== undefined ? item.giftTheme : item.gift_theme;
+      if (rawTheme !== undefined && rawTheme !== null && String(rawTheme).trim() !== "") {
+        const themeCheck = validateGiftCardTheme(rawTheme);
+        if (!themeCheck || !themeCheck.valid) {
+          throw new ClientError(
+            (themeCheck && themeCheck.error) || "Invalid gift card theme.",
+            400
+          );
+        }
+        // Omit `${prefix}_theme` for the default classic theme so multi-card
+        // orders stay safely under Stripe's 50-key session metadata cap.
+        if (themeCheck.theme !== DEFAULT_GIFT_CARD_THEME) {
+          metadata[`${prefix}_theme`] = themeCheck.theme;
         }
       }
     }
@@ -3788,7 +3809,8 @@ export default {
   async fetch(request, env, ctx) {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
-    const known = route === "/checkout" || Object.hasOwn(ROUTES, route);
+    const subActionMatch = /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence)$/.exec(route);
+    const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
 
     if (request.method === "OPTIONS") {
       // Preflight for a route that does not exist still gets a CORS answer;
@@ -4000,6 +4022,17 @@ export default {
     if (route === "/checkout") return handleCheckout(request, env, ctx, origin);
 
     try {
+      if (subActionMatch) {
+        let subId = "";
+        try {
+          subId = decodeURIComponent(subActionMatch[1]);
+        } catch {
+          return json({ error: "Subscription not found." }, 404, origin, env);
+        }
+        return subActionMatch[2] === "skip"
+          ? await handleOrdersSubscriptionSkip(request, env, origin, subId)
+          : await handleOrdersSubscriptionCadence(request, env, origin, subId);
+      }
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {
       if (err instanceof ClientError) {

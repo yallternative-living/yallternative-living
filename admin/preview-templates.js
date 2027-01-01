@@ -3329,7 +3329,7 @@
       });
   }
 
-  function renderEventCard(ev, idx, kind, getAsset, autoArchivedFrom) {
+  function renderEventCard(ev, idx, kind, getAsset, autoArchivedFrom, nowMs) {
     var emoji = safeString(ev.emoji);
     var name = safeString(ev.name, "Untitled Event");
     var dateLabel = formatPreviewEventDateLabel(ev);
@@ -3452,6 +3452,29 @@
       ticketCtaEl = hSpan("btn btn-primary btn-sm cms-preview-inert-btn", "More Info / RSVP");
     }
 
+    var pickupCutoffEl = null;
+    if (kind !== "past" && sharedEventTimeUtils) {
+      var pickupClosed =
+        typeof sharedEventTimeUtils.isPickupCutoffPassed === "function" &&
+        sharedEventTimeUtils.isPickupCutoffPassed(ev, nowMs);
+      if (pickupClosed) {
+        pickupCutoffEl = hP(
+          "cms-event-pickup-cutoff is-closed",
+          kind === "workshop"
+            ? "Pre-order pickup for this event has closed."
+            : "Pre-order pickup for this market has closed — shop in person at the booth!"
+        );
+      } else {
+        var cutoffLabel =
+          typeof sharedEventTimeUtils.formatPickupCutoff === "function"
+            ? sharedEventTimeUtils.formatPickupCutoff(ev, "en")
+            : "";
+        if (cutoffLabel) {
+          pickupCutoffEl = hP("cms-event-pickup-cutoff", "Pre-order pickup closes " + cutoffLabel);
+        }
+      }
+    }
+
     return h(
       "article",
       { className: "cms-event-card" + (kind === "past" ? " is-past" : ""), key: idx },
@@ -3479,6 +3502,7 @@
         : null,
       goodToKnow ? hP("cms-muted-note", goodToKnow) : null,
       ticketNoticeEl,
+      pickupCutoffEl,
       ticketCtaEl,
       ticketDiagnosticEl,
       autoArchivedNoteEl,
@@ -3562,7 +3586,7 @@
                   ? hDiv(
                       "cms-card-grid",
                       upcoming.map(function (ev, idx) {
-                        return renderEventCard(ev, idx, "upcoming", getAsset);
+                        return renderEventCard(ev, idx, "upcoming", getAsset, null, nowMs);
                       })
                     )
                   : hP(
@@ -3581,7 +3605,7 @@
                 hDiv(
                   "cms-card-grid",
                   workshops.map(function (ev, idx) {
-                    return renderEventCard(ev, idx, "workshop", getAsset);
+                    return renderEventCard(ev, idx, "workshop", getAsset, null, nowMs);
                   })
                 )
               )
@@ -5668,6 +5692,155 @@
   });
 
   // =========================================================================
+  // 7b. WholesalePreview (assets/data/wholesale.json)
+  // =========================================================================
+
+  var WholesalePreview = createPreviewClass({
+    render: function () {
+      var data = resolveEntryData(this.props);
+      var tiers = Array.isArray(data.marginTiers) ? data.marginTiers : [];
+      var featured = Array.isArray(data.featuredProducts) ? data.featuredProducts : [];
+      var shippingTerms = safeString(data.shippingTerms, "");
+      var responseTime = safeString(data.responseTime, "");
+      var wholesaleEmail = safeString(data.wholesaleEmail, "");
+      var terms = [
+        ["Opening Order Minimum", safeString(data.openingMinimum, "")],
+        ["Reorder Minimum", safeString(data.reorderMinimum, "")],
+        ["Wholesale Margin", safeString(data.wholesaleMargin, "")],
+        ["Small-Batch Lead Time", safeString(data.leadTime, "")],
+        ["Testers & Display", safeString(data.testerPolicy, "")],
+        ["US Shipping Terms", shippingTerms],
+        ["Inquiry Response Time", responseTime],
+        ["Wholesale Email", wholesaleEmail]
+      ].filter(function (row) {
+        return row[1];
+      });
+      var validTiers = tiers.filter(function (t) {
+        return t && (safeString(t.tier, "") || safeString(t.margin, ""));
+      });
+      var validFeatured = featured.filter(function (f) {
+        return f && safeString(f.id, "");
+      });
+      var formEyebrow = safeString(data.formEyebrow, "New Account Inquiry");
+      var formTitle = safeString(data.formTitle, "Apply for a Stockist Account");
+      var formIntro = safeString(data.formIntro, "");
+      var supportEyebrow = safeString(data.supportEyebrow, "Apothecary Desk");
+      var supportTitle = safeString(data.supportTitle, "Direct Wholesale Support");
+      var supportIntro = safeString(data.supportIntro, "");
+
+      return renderPreviewShell(
+        this,
+        "Wholesale & Stockists Preview",
+        hDiv(
+          "cms-singleton-preview",
+          renderSectionCard(
+            {
+              eyebrow: safeString(data.eyebrow, "Stockist Partnership"),
+              title: safeString(data.heroTitle, "Stock Y'allternative Living in Your Shop")
+            },
+            safeString(data.heroIntro, "")
+              ? hP("cms-section-copy", safeString(data.heroIntro, ""))
+              : null,
+            h(
+              "h3",
+              { className: "cms-sub-heading" },
+              safeString(data.termsTitle, "Wholesale Program Terms")
+            ),
+            terms.length
+              ? hDiv(
+                  "cms-kv-list",
+                  terms.map(function (row, idx) {
+                    return hDiv(
+                      { className: "cms-kv-row", key: "term-" + idx },
+                      hSpan("cms-kv-label", row[0]),
+                      hSpan("cms-kv-value", row[1])
+                    );
+                  })
+                )
+              : hP("cms-muted-note", "No wholesale terms configured yet."),
+            validTiers.length
+              ? hDiv(
+                  "cms-wholesale-tiers",
+                  h("h4", { className: "cms-sub-heading" }, "Volume Margin Tiers"),
+                  hDiv(
+                    "cms-kv-list",
+                    validTiers.map(function (t, idx) {
+                      return hDiv(
+                        { className: "cms-kv-row", key: "tier-" + idx },
+                        hSpan("cms-kv-label", safeString(t.tier, "Tier " + (idx + 1))),
+                        hSpan("cms-kv-value", safeString(t.margin, ""))
+                      );
+                    })
+                  )
+                )
+              : null
+          ),
+          renderSectionCard(
+            {
+              eyebrow: safeString(data.bestsellersEyebrow, "Shelf Staples"),
+              title: safeString(data.bestsellersTitle, "Wholesale-Ready Bestsellers")
+            },
+            validFeatured.length
+              ? hDiv(
+                  "cms-kv-list",
+                  validFeatured.map(function (f, idx) {
+                    var prodId = safeString(f.id, "");
+                    var prod = resolveProductById(prodId);
+                    var prodName =
+                      prod && safeString(prod.name, "") ? safeString(prod.name, "") : prodId;
+                    var msrp =
+                      prod && typeof prod.price === "number" && isFinite(prod.price)
+                        ? " · MSRP $" + prod.price
+                        : "";
+                    var casePack = safeString(f.casePack, "6-pack");
+                    return hDiv(
+                      { className: "cms-kv-row", key: "featured-" + idx },
+                      hSpan("cms-kv-label", prodName),
+                      hSpan("cms-kv-value", casePack + msrp)
+                    );
+                  })
+                )
+              : hP("cms-muted-note", "No featured wholesale SKUs selected yet.")
+          ),
+          renderSectionCard(
+            {
+              eyebrow: formEyebrow,
+              title: formTitle
+            },
+            formIntro ? hP("cms-section-copy", formIntro) : null
+          ),
+          renderSectionCard(
+            {
+              eyebrow: supportEyebrow,
+              title: supportTitle
+            },
+            supportIntro ? hP("cms-section-copy", supportIntro) : null,
+            wholesaleEmail || responseTime
+              ? hDiv(
+                  "cms-kv-list",
+                  wholesaleEmail
+                    ? hDiv(
+                        { className: "cms-kv-row", key: "support-email" },
+                        hSpan("cms-kv-label", "Wholesale Email"),
+                        hSpan("cms-kv-value", wholesaleEmail)
+                      )
+                    : null,
+                  responseTime
+                    ? hDiv(
+                        { className: "cms-kv-row", key: "support-response" },
+                        hSpan("cms-kv-label", "Response Time"),
+                        hSpan("cms-kv-value", responseTime)
+                      )
+                    : null
+                )
+              : null
+          )
+        )
+      );
+    }
+  });
+
+  // =========================================================================
   // Registration & Exports
   // =========================================================================
 
@@ -5679,6 +5852,7 @@
     reviews: ReviewsPreview,
     content: ContentPreview,
     quiz: QuizPreview,
+    wholesale: WholesalePreview,
     socialFeed: SocialFeedPreview
   };
 
@@ -5704,6 +5878,7 @@
       ReviewsPreview: ReviewsPreview,
       ContentPreview: ContentPreview,
       QuizPreview: QuizPreview,
+      WholesalePreview: WholesalePreview,
       SocialFeedPreview: SocialFeedPreview,
       ALL_PREVIEWS: ALL_PREVIEWS,
       CATEGORY_MAP: CATEGORY_MAP,

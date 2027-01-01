@@ -71,18 +71,18 @@
     };
     var isWholesaleTopic = (t) => t === "wholesale" || t === "custom";
     var getContactFallbackEmail = (form) => {
-      var sel = form?.querySelector?.('select[name="topic"], #topic');
+      var sel = form?.querySelector?.('select[name="topic"], input[name="topic"], #topic');
       return sel && isWholesaleTopic(normalizeContactTopic(sel.value))
         ? WHOLESALE_EMAIL
         : HELLO_EMAIL;
     };
     function syncContactTopic(form, searchStr) {
-      var sel = form?.querySelector?.('select[name="topic"], #topic');
+      var sel = form?.querySelector?.('select[name="topic"], input[name="topic"], #topic');
       if (!form?.querySelector) return "general";
-      if (searchStr) {
+      if (searchStr && sel && sel.tagName === "SELECT") {
         try {
           var rt = new URLSearchParams(searchStr).get("topic");
-          if (rt && sel) sel.value = normalizeContactTopic(rt);
+          if (rt) sel.value = normalizeContactTopic(rt);
         } catch {
           // Ignore malformed query string
         }

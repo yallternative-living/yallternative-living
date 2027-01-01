@@ -7248,6 +7248,183 @@ assert(
         ["ALT-5A9K"],
         "rejecting a stacked loyalty reward removes ONLY the matching code"
       );
+
+      // Inline Subscribe & Save + Mixed-Cart Checkout
+      const cartSub = require("../assets/js/cart-subscribe.js");
+      assert(
+        cartSub.isSubscribableItem({ id: "salve-1", category: "salves", price: 24 }),
+        "salves item is subscribable"
+      );
+      assert(
+        cartSub.isSubscribableItem({ id: "soak-1", category: "soaks", price: 16 }),
+        "soaks item is subscribable"
+      );
+      assert(
+        !cartSub.isSubscribableItem({ id: "tee-1", category: "merch", price: 28 }),
+        "merch item is not subscribable"
+      );
+      assert(
+        !cartSub.isSubscribableItem({
+          id: "gc-1",
+          category: "salves",
+          isGiftCard: true,
+          price: 50
+        }),
+        "gift card is not subscribable"
+      );
+      assert(
+        !cartSub.isSubscribableItem({
+          id: "salve-2",
+          category: "salves",
+          soldOut: true,
+          price: 24
+        }),
+        "sold-out item is not subscribable"
+      );
+      eq(cartSub.computeUnitDollars(24), 21.6, "10% off $24 is $21.60");
+      eq(cartSub.computeUnitDollars(0.4), 0.5, "minimum subscription unit price is $0.50");
+      eq(cartSub.normalizeInterval("every-60-days"), "every-60-days", "valid cadence preserved");
+      eq(
+        cartSub.normalizeInterval("every-999-days"),
+        "every-30-days",
+        "invalid cadence falls back to every-30-days"
+      );
+      const pickupConflict = cartSub.subscriptionConflict({ isPickup: true, items: [] });
+      eq(pickupConflict.blocked, true, "pickup conflict blocks subscription");
+      eq(pickupConflict.hasPickup, true, "pickup conflict flags hasPickup");
+      const gcConflict = cartSub.subscriptionConflict({
+        isPickup: false,
+        items: [{ id: "yallternative-gift-card" }]
+      });
+      eq(gcConflict.blocked, true, "gift card conflict blocks subscription");
+      eq(gcConflict.hasGiftCard, true, "gift card conflict flags hasGiftCard");
+      eq(
+        cartSub.subscriptionSavings([
+          { price: 24, qty: 1, subscribe: true },
+          { price: 28, qty: 1, subscribe: false }
+        ]),
+        2.4,
+        "subscriptionSavings computes 10% savings across subscribed lines only"
+      );
+
+      // toCheckoutPayload serializes subscribe flag and subscribeInterval when subscribed
+      const subPayload = cartCheckout.toCheckoutPayload(
+        [
+          { id: "salve-1", qty: 1, subscribe: true },
+          { id: "tee-1", qty: 1 }
+        ],
+        "",
+        [],
+        false,
+        "",
+        "",
+        null,
+        null,
+        "",
+        [],
+        "every-60-days"
+      );
+      eq(subPayload.items[0].subscribe, true, "subscribed line includes subscribe: true");
+      eq(subPayload.items[1].subscribe, undefined, "one-time line omits subscribe property");
+      eq(
+        subPayload.subscribeInterval,
+        "every-60-days",
+        "mixed-cart payload includes subscribeInterval"
+      );
+      eq(subPayload.intervalKey, "every-60-days", "mixed-cart payload includes intervalKey");
+
+      const oneTimePayload = cartCheckout.toCheckoutPayload(
+        [{ id: "tee-1", qty: 1 }],
+        "",
+        [],
+        false,
+        "",
+        "",
+        null,
+        null,
+        "",
+        [],
+        "every-60-days"
+      );
+      eq(
+        oneTimePayload.subscribeInterval,
+        undefined,
+        "one-time-only payload omits subscribeInterval"
+      );
+
+      // cart.js state persistence & pricing with subscribed lines
+      storage.clear();
+      mockWindow.YL_CATALOG = [
+        { id: "salve-1", name: "Healing Salve", category: "salves", price: 24, stock: 5 },
+        { id: "soak-1", name: "Epsom Soak", category: "soaks", price: 16, stock: 5 },
+        {
+          id: "yallternative-gift-card",
+          name: "Gift Card",
+          category: "gift-cards",
+          isGiftCard: true,
+          price: 50,
+          stock: 99
+        }
+      ];
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          v: 1,
+          items: [
+            {
+              id: "salve-1",
+              name: "Healing Salve",
+              category: "salves",
+              price: 24,
+              qty: 1,
+              subscribe: true
+            },
+            {
+              id: "soak-1",
+              name: "Epsom Soak",
+              category: "soaks",
+              price: 16,
+              qty: 1,
+              subscribe: false
+            }
+          ],
+          subscribeInterval: "every-90-days",
+          pickup: false
+        })
+      );
+      YLCart.init({ force: true });
+      const subFootHTML = drawerFootHTML();
+      assert(
+        subFootHTML.includes("$37.60"),
+        "cart drawer subtotal applies 10% discount to subscribed line ($21.60 + $16 = $37.60)"
+      );
+      const savedAfterReload = JSON.parse(storage.get("yl-cart-v1"));
+      eq(
+        savedAfterReload.subscribeInterval,
+        "every-90-days",
+        "subscribeInterval persists in yl-cart-v1"
+      );
+      eq(
+        savedAfterReload.items[0].subscribe,
+        true,
+        "line subscribe boolean persists in yl-cart-v1"
+      );
+
+      // Adding a gift card clears subscribe on existing items
+      YLCart.add({
+        id: "yallternative-gift-card",
+        name: "Gift Card",
+        category: "gift-cards",
+        isGiftCard: true,
+        price: 50
+      });
+      const savedAfterGc = JSON.parse(storage.get("yl-cart-v1"));
+      eq(
+        savedAfterGc.items.some((it) => it.subscribe),
+        false,
+        "adding a gift card clears subscribe on existing lines"
+      );
+
       storage.clear();
       YLCart.init({ force: true });
     }

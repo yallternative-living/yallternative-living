@@ -5342,6 +5342,144 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
         foundFailure = true;
       }
     }
+
+    // Order Claims parity: action buttons, status pills, resolution note, and gift-recipient
+    // email rule from admin/fulfillment.js must appear in admin/help.html and docs/EDITING-GUIDE.md.
+    const claimActionsBlock = /CLAIM_ACTION_BUTTONS\s*=\s*\[([\s\S]*?)\];/.exec(fulfillmentSrc);
+    const claimActionLabels = claimActionsBlock
+      ? [...claimActionsBlock[1].matchAll(/\blabel\s*:\s*["']([^"']+)["']/g)].map((m) => m[1])
+      : [];
+    const claimStatusBlock = /CLAIM_STATUS_LABELS_MAP\s*=\s*\{([\s\S]*?)\};/.exec(fulfillmentSrc);
+    const claimStatusLabels = claimStatusBlock
+      ? [...claimStatusBlock[1].matchAll(/:\s*["']([^"']+)["']/g)].map((m) => m[1])
+      : [];
+
+    if (
+      claimActionLabels.length === 0 ||
+      claimStatusLabels.length === 0 ||
+      !fulfillmentSrc.includes("Resolution note")
+    ) {
+      fail(
+        `Editor docs hidden-key & drift guard (${fulfillmentPath})`,
+        `could not extract CLAIM_ACTION_BUTTONS, CLAIM_STATUS_LABELS_MAP, and Resolution note from ${fulfillmentPath}`
+      );
+      foundFailure = true;
+    } else {
+      for (const reqLabel of [
+        "Order Claim",
+        "Resolution note",
+        ...claimActionLabels,
+        ...claimStatusLabels
+      ]) {
+        if (!helpBoldLabels.has(reqLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${helpHtmlPath})`,
+            `${helpHtmlPath} must document Order Claims control/status <b>${reqLabel}</b>`
+          );
+          foundFailure = true;
+        }
+        if (!editingGuideSrc.includes(reqLabel)) {
+          fail(
+            `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${editingGuidePath})`,
+            `${editingGuidePath} must document Order Claims control/status "${reqLabel}"`
+          );
+          foundFailure = true;
+        }
+      }
+      const giftNoEmailRe = /gift-recipient[\s\S]{0,60}no buyer email/i;
+      if (!giftNoEmailRe.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must note that gift-recipient claims send no buyer email`
+        );
+        foundFailure = true;
+      }
+      if (!giftNoEmailRe.test(editingGuideSrc)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentPath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must note that gift-recipient claims send no buyer email`
+        );
+        foundFailure = true;
+      }
+    }
+
+    // Pickup cutoff parity: pickupCutoffHours in admin/config.yml (Upcoming pop-ups &
+    // Workshops & classes) must be documented by its human label in admin/help.html and
+    // docs/EDITING-GUIDE.md without leaking the raw YAML key name.
+    const pickupCutoffBlocks = [];
+    const pickupKeyRe = /\bname:\s*pickupCutoffHours\b/g;
+    let pickupMatch;
+    while ((pickupMatch = pickupKeyRe.exec(adminConfigSrc)) !== null) {
+      const openIdx = adminConfigSrc.lastIndexOf("{", pickupMatch.index);
+      if (openIdx !== -1) {
+        const block = extractBalancedBlock(adminConfigSrc, openIdx, "{", "}");
+        if (block) pickupCutoffBlocks.push(block);
+      }
+    }
+    const pickupLabelMatch =
+      pickupCutoffBlocks.length > 0 ? /\blabel:\s*"([^"]+)"/.exec(pickupCutoffBlocks[0]) : null;
+    const pickupLabel = pickupLabelMatch ? pickupLabelMatch[1] : "";
+    const pickupRangeValid =
+      pickupCutoffBlocks.length >= 2 &&
+      pickupCutoffBlocks.every(
+        (b) =>
+          b.includes(`label: "${pickupLabel}"`) &&
+          /\bmin:\s*0\b/.test(b) &&
+          /\bmax:\s*168\b/.test(b)
+      );
+
+    if (!pickupLabel || !pickupRangeValid) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+        `could not verify pickupCutoffHours ("Pickup cutoff (hours before start)", 0-168) on both Upcoming pop-ups and Workshops & classes in ${adminConfigPath}`
+      );
+      foundFailure = true;
+    } else {
+      if (!helpBoldLabels.has(pickupLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must document <b>${pickupLabel}</b>`
+        );
+        foundFailure = true;
+      }
+      if (!editingGuideSrc.includes(pickupLabel)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must document "${pickupLabel}"`
+        );
+        foundFailure = true;
+      }
+      const cutoffHoursRe = /\b0\b[\s\S]{0,16}\b168\b[\s\S]{0,40}Eastern Time/i;
+      const cutoffFallbackRe = /6\s*PM\s*ET[\s\S]{0,40}evening before/i;
+      if (!cutoffHoursRe.test(helpVisibleText) || !cutoffFallbackRe.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+          `${helpHtmlPath} must document 0 to 168 hours in Eastern Time and the 6 PM ET evening-before default for "${pickupLabel}"`
+        );
+        foundFailure = true;
+      }
+      if (!cutoffHoursRe.test(editingGuideSrc) || !cutoffFallbackRe.test(editingGuideSrc)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+          `${editingGuidePath} must document 0 to 168 hours in Eastern Time and the 6 PM ET evening-before default for "${pickupLabel}"`
+        );
+        foundFailure = true;
+      }
+      if (/\bpickupCutoffHours\b/.test(helpVisibleText)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+          `raw YAML key "pickupCutoffHours" must not be exposed in ${helpHtmlPath}`
+        );
+        foundFailure = true;
+      }
+      if (/\bpickupCutoffHours\b/.test(editorFacingGuide)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+          `raw YAML key "pickupCutoffHours" must not be exposed in editor-facing prose in ${editingGuidePath}`
+        );
+        foundFailure = true;
+      }
+    }
   }
 
   // Sveltia CMS 5.26+ create-button label & Products filter wording drift checks

@@ -1,0 +1,50 @@
+{
+  "eyebrow": "Stockist Partnership",
+  "heroTitle": "Stock Y'allternative Living in Your Shop",
+  "heroIntro": "Handmade small-batch botanical salves and mineral soaks, poured by hand in Landrum, South Carolina for independent boutiques, apothecaries, and curated general stores.",
+  "termsTitle": "Wholesale Program Terms",
+  "openingMinimum": "$200",
+  "reorderMinimum": "$100",
+  "wholesaleMargin": "50% off MSRP",
+  "marginTiers": [
+    {
+      "tier": "$200–$400",
+      "margin": "50% off MSRP"
+    },
+    {
+      "tier": "$400–$750",
+      "margin": "50% off MSRP + priority batch scheduling"
+    },
+    {
+      "tier": "$750+",
+      "margin": "52% off MSRP + complimentary testers"
+    }
+  ],
+  "leadTime": "5 to 7 business days",
+  "testerPolicy": "1 free tester per 6-unit case",
+  "shippingTerms": "Orders ship from Landrum, SC via UPS Ground or USPS Priority. Flat-rate and calculated carrier rates are confirmed on the wholesale invoice.",
+  "responseTime": "Y'allternative Living replies to stockist inquiries within two business days.",
+  "wholesaleEmail": "wholesale@yallternativeliving.com",
+  "bestsellersEyebrow": "Shelf Staples",
+  "bestsellersTitle": "Wholesale-Ready Bestsellers",
+  "featuredProducts": [
+    {
+      "id": "frankincense-salve",
+      "casePack": "6-pack"
+    },
+    {
+      "id": "backroad-soak",
+      "casePack": "6-pack"
+    },
+    {
+      "id": "sleep-salve",
+      "casePack": "6-pack"
+    }
+  ],
+  "formEyebrow": "New Account Inquiry",
+  "formTitle": "Apply for a Stockist Account",
+  "formIntro": "Share a few details about the shop below. Y'allternative Living replies with the current wholesale line sheet, case-pack pricing, and seasonal availability.",
+  "supportEyebrow": "Apothecary Desk",
+  "supportTitle": "Direct Wholesale Support",
+  "supportIntro": "Prefer to reach out directly? The Landrum studio handles all stockist accounts in-house."
+}

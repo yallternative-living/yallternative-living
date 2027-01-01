@@ -1775,9 +1775,29 @@
         cardError.textContent = "";
         cardError.hidden = true;
       }
+      var activeEl = document.activeElement;
+      var shouldRestoreFocus =
+        !activeEl ||
+        activeEl === document.body ||
+        activeEl === document.documentElement ||
+        (typeof item.contains === "function" && item.contains(activeEl));
       var nextEl = buildClaimRowElement(order, nextClaim, sessionId, cardError);
       if (item.parentNode) {
         item.parentNode.replaceChild(nextEl, item);
+        if (shouldRestoreFocus) {
+          var nextFocusTarget = nextEl.querySelector(".order-claim-btn:not([disabled])");
+          if (!nextFocusTarget) {
+            nextFocusTarget =
+              nextEl.querySelector(".order-claim-status-pill") ||
+              nextEl.querySelector(".order-claim-ref");
+            if (nextFocusTarget && !nextFocusTarget.hasAttribute("tabindex")) {
+              nextFocusTarget.setAttribute("tabindex", "-1");
+            }
+          }
+          if (nextFocusTarget && typeof nextFocusTarget.focus === "function") {
+            nextFocusTarget.focus();
+          }
+        }
       }
       var nextLabel = CLAIM_STATUS_LABELS_MAP[nextClaim.status] || nextClaim.status;
       setLiveMessage(
@@ -1870,8 +1890,9 @@
           })
           .catch(function (err) {
             if (renderSeq !== fetchSeq || !readGitHubToken()) return;
-            if (err && err.status === 409 && err.payload && err.payload.claim) {
-              replaceWithUpdatedClaim(err.payload.claim, true);
+            var conflictPayload = (err && (err.data || err.payload)) || null;
+            if (err && err.status === 409 && conflictPayload && conflictPayload.claim) {
+              replaceWithUpdatedClaim(conflictPayload.claim, true);
               return;
             }
             if (confirmWrap) confirmWrap.hidden = true;

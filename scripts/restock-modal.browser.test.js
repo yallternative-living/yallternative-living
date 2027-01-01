@@ -397,6 +397,118 @@ async function run() {
         );
       }
     );
+
+    await checkAsync(
+      "confirmed restock submit displays buyable scent-matched alternatives above Close and resets on reopen",
+      async () => {
+        await page.click("#closeRestockModalBtn");
+        await page.waitForFunction(() => {
+          const modal = document.getElementById("restock-alert-modal");
+          return Boolean(modal && !modal.open && !modal.hasAttribute("open"));
+        });
+
+        await page.evaluate(() => {
+          if (window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.products)) {
+            window.YL_PRODUCTS.products.push(
+              {
+                id: "fx-modal-soldout",
+                name: "Fixture Modal Deo",
+                category: "fx-test-cat",
+                price: 15,
+                stock: 0,
+                inStock: true,
+                image: "assets/img/logo.png",
+                scent: "Fixture Cedar Mint"
+              },
+              {
+                id: "fx-modal-alt-1",
+                name: "Fixture Cedar Spray",
+                category: "fx-test-cat",
+                price: 12,
+                stock: 7,
+                inStock: true,
+                image: "assets/img/logo.png",
+                scent: "Fixture Cedar Mint"
+              },
+              {
+                id: "fx-modal-alt-soon",
+                name: "Fixture Cedar Soon",
+                category: "fx-test-cat",
+                price: 14,
+                stock: 5,
+                comingSoon: true,
+                inStock: true,
+                image: "assets/img/logo.png",
+                scent: "Fixture Cedar Mint"
+              }
+            );
+          }
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.id = "test-notify-alts";
+          btn.className = "yl-notify-toggle";
+          btn.textContent = "Notify Fixture Deo";
+          btn.setAttribute("data-notify-for", "fx-modal-soldout");
+          document.getElementById("restock-mobile-test-triggers").appendChild(btn);
+        });
+
+        apiMode = "success";
+        pendingApiGate = null;
+        await page.click("#test-notify-alts");
+        await page.waitForFunction(() => {
+          const modal = document.getElementById("restock-alert-modal");
+          return Boolean(modal && (modal.open || modal.hasAttribute("open")));
+        });
+        await page.fill("#restock-email-input", "alts-shopper@example.com");
+        await page.click("#restockSubmitBtn");
+
+        await page.waitForFunction(() => {
+          const el = document.getElementById("restockAlternatives");
+          return Boolean(el && !el.hidden && el.querySelectorAll("a.pdp-alt-row").length > 0);
+        });
+
+        const modalAlts = await page.evaluate(() => {
+          const el = document.getElementById("restockAlternatives");
+          const doneBtn = document.getElementById("restockDoneBtn");
+          const rows = [...el.querySelectorAll("a.pdp-alt-row")];
+          return {
+            ids: rows.map((a) => a.getAttribute("data-alt-id")),
+            hrefs: rows.map((a) => a.getAttribute("href")),
+            aboveClose: Boolean(
+              el &&
+              doneBtn &&
+              el.getBoundingClientRect().bottom <= doneBtn.getBoundingClientRect().top + 2
+            )
+          };
+        });
+        const expectedAltId = "fx-modal-alt-1";
+        assert.deepStrictEqual(
+          modalAlts.ids,
+          [expectedAltId],
+          "modal confirmation must list only buyable scent-matched alternatives"
+        );
+        assert.strictEqual(modalAlts.hrefs[0], `/products/${expectedAltId}.html`);
+        assert.strictEqual(
+          modalAlts.aboveClose,
+          true,
+          "alternatives must appear above #restockDoneBtn"
+        );
+
+        // Reopen resets #restockAlternatives
+        await page.click("#restockDoneBtn");
+        await page.click("#test-notify-2");
+        await page.waitForFunction(() => {
+          const modal = document.getElementById("restock-alert-modal");
+          return Boolean(modal && (modal.open || modal.hasAttribute("open")));
+        });
+        const afterReopen = await page.evaluate(() => {
+          const el = document.getElementById("restockAlternatives");
+          return { hidden: el ? el.hidden : true, html: el ? el.innerHTML : "" };
+        });
+        assert.strictEqual(afterReopen.hidden, true, "reopen must hide #restockAlternatives");
+        assert.strictEqual(afterReopen.html, "", "reopen must clear #restockAlternatives");
+      }
+    );
   } finally {
     await context.close();
     await browser.close();

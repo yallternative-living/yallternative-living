@@ -112,6 +112,22 @@ function createGiftCardHarness(opts = {}) {
   const preset100 = makeEl("preset100", { "data-amount": "100", "aria-pressed": "false" });
   const customPresetBtn = makeEl("customPresetBtn", { "aria-pressed": "false" });
   const presetBtns = [preset25, preset50, preset100, customPresetBtn];
+  const themeSwatches = [
+    ["classic", "Classic", "CLASSIC EDITION", true],
+    ["birthday", "Birthday", "BIRTHDAY EDITION", false],
+    ["thank-you", "Thank You", "THANK YOU EDITION", false],
+    ["self-care", "Self-Care", "SELF-CARE EDITION", false],
+    ["holiday", "Holiday", "HOLIDAY EDITION", false]
+  ].map(([slug, label, edition, active]) => {
+    const sw = makeEl(`themeSwatch_${slug}`, {
+      "data-theme": slug,
+      "data-theme-label": label,
+      "data-theme-edition": edition,
+      "aria-pressed": active ? "true" : "false"
+    });
+    if (active) sw.classList.add("active");
+    return sw;
+  });
 
   const els = {
     customPresetBtn,
@@ -119,6 +135,13 @@ function createGiftCardHarness(opts = {}) {
     customGiftAmount: makeEl("customGiftAmount"),
     customGiftAmountNote: makeEl("customGiftAmountNote"),
     giftCardAmountDisplay: makeEl("giftCardAmountDisplay"),
+    giftCardPreview: makeEl("giftCardPreview", { "data-theme": "classic" }),
+    giftCardThemeLabel: makeEl("giftCardThemeLabel"),
+    giftCardPreviewAmount: makeEl("giftCardPreviewAmount"),
+    giftCardPreviewMessage: makeEl("giftCardPreviewMessage"),
+    giftCardPreviewRecipient: makeEl("giftCardPreviewRecipient"),
+    giftCardPreviewSender: makeEl("giftCardPreviewSender"),
+    giftCardPreviewDate: makeEl("giftCardPreviewDate"),
     addGiftCardBtn: makeEl("addGiftCardBtn"),
     addGiftCardBtnText: makeEl("addGiftCardBtnText"),
     giftRecipientEmail: makeEl("giftRecipientEmail"),
@@ -177,7 +200,9 @@ function createGiftCardHarness(opts = {}) {
   const docListeners = {};
   const document = {
     querySelectorAll(sel) {
-      return sel === ".preset-btn" ? presetBtns : [];
+      if (sel === ".preset-btn") return presetBtns;
+      if (sel === ".theme-swatch") return themeSwatches;
+      return [];
     },
     querySelector(sel) {
       if (sel === "#pdpStickyBar .pdp-sticky-price") return stickyPrice;
@@ -280,6 +305,7 @@ function createGiftCardHarness(opts = {}) {
   return {
     els,
     presetBtns: { preset25, preset50, preset100, customPresetBtn },
+    themeSwatches,
     stickyPrice,
     pointsBadge,
     document,
@@ -1223,6 +1249,139 @@ async function run() {
       await retryOpen;
       eq(m.modal.open, true, "retry after fallback error opens modal on onload");
       eq(m.appendedLinks.length, 1, "successful retry leaves <link> attached in head");
+    }
+  }
+
+  // =========================================================================
+  // 7. Occasion themes, live card preview, XSS safety, cart persistence & parity
+  // =========================================================================
+  {
+    const h = createGiftCardHarness();
+    const bySlug = Object.fromEntries(
+      h.themeSwatches.map((sw) => [sw.getAttribute("data-theme"), sw])
+    );
+
+    // Default theme on boot
+    eq(h.els.giftCardPreview.getAttribute("data-theme"), "classic", "default theme is classic");
+    eq(
+      h.els.addGiftCardBtn.getAttribute("data-item-custom6-name"),
+      "Occasion Theme",
+      "boot writes data-item-custom6-name='Occasion Theme'"
+    );
+    eq(
+      h.els.addGiftCardBtn.getAttribute("data-item-custom6-value"),
+      "classic",
+      "boot writes data-item-custom6-value='classic'"
+    );
+
+    // Clicking each theme swatch updates preview, aria-pressed, and custom6 attribute
+    for (const [slug, edition] of [
+      ["birthday", "BIRTHDAY EDITION"],
+      ["thank-you", "THANK YOU EDITION"],
+      ["self-care", "SELF-CARE EDITION"],
+      ["holiday", "HOLIDAY EDITION"],
+      ["classic", "CLASSIC EDITION"]
+    ]) {
+      bySlug[slug].click();
+      eq(
+        h.els.giftCardPreview.getAttribute("data-theme"),
+        slug,
+        `clicking ${slug} updates #giftCardPreview data-theme`
+      );
+      eq(
+        h.els.giftCardThemeLabel.textContent,
+        edition,
+        `clicking ${slug} updates #giftCardThemeLabel`
+      );
+      eq(
+        bySlug[slug].getAttribute("aria-pressed"),
+        "true",
+        `clicking ${slug} sets aria-pressed='true'`
+      );
+      eq(
+        h.els.addGiftCardBtn.getAttribute("data-item-custom6-value"),
+        slug,
+        `clicking ${slug} writes data-item-custom6-value`
+      );
+    }
+
+    // Amount updates both #giftCardAmountDisplay and #giftCardPreviewAmount
+    h.presetBtns.preset100.click();
+    eq(h.els.giftCardAmountDisplay.textContent, "$100", "preset100 updates amount display");
+    eq(h.els.giftCardPreviewAmount.textContent, "$100", "preset100 updates preview amount");
+
+    // Live preview mirrors recipient, sender, message, and send date via textContent (XSS-safe)
+    const xss = '<img src=x onerror="alert(1)">';
+    h.els.giftRecipientEmail.value = "friend@example.com";
+    h.els.giftRecipientEmail.dispatch("input");
+    h.els.giftSenderName.value = xss;
+    h.els.giftSenderName.dispatch("input");
+    h.els.giftMessage.value = xss;
+    h.els.giftMessage.dispatch("input");
+    h.els.giftDeliverOn.value = "2026-10-31";
+    h.els.giftDeliverOn.dispatch("change");
+
+    eq(
+      h.els.giftCardPreviewRecipient.textContent,
+      "friend@example.com",
+      "live preview mirrors recipient email"
+    );
+    eq(h.els.giftCardPreviewSender.textContent, xss, "live preview sets sender via textContent");
+    eq(
+      h.els.giftCardPreviewMessage.textContent,
+      `\u201c${xss}\u201d`,
+      "live preview wraps message in quotes via textContent"
+    );
+    check(
+      "live preview formats scheduled send date",
+      /Oct 31, 2026/.test(h.els.giftCardPreviewDate.textContent),
+      h.els.giftCardPreviewDate.textContent
+    );
+
+    // Clearing deliver date falls back to Right away
+    h.els.giftDeliverOn.value = "";
+    h.els.giftDeliverOn.dispatch("change");
+    eq(
+      h.els.giftCardPreviewDate.textContent,
+      "Right away",
+      "blank deliverOn shows Right away in preview"
+    );
+
+    // Cart persistence: assets/js/cart.js preserves giftTheme in list and checkout payload
+    let cartItems = [];
+    cartItems = cart.addToList(cartItems, {
+      id: "yallternative-gift-card",
+      name: "Y'allternative Gift Card",
+      price: 50,
+      variant: "Preset $50",
+      giftRecipient: "friend@example.com",
+      giftSender: "Alex",
+      giftMessage: "Happy birthday!",
+      giftTheme: "birthday"
+    });
+    eq(cartItems[0].giftTheme, "birthday", "cart.addToList preserves giftTheme");
+    const checkoutPayload = cart.toCheckoutPayload(cartItems);
+    eq(
+      checkoutPayload.items[0].giftTheme,
+      "birthday",
+      "cart.toCheckoutPayload forwards giftTheme to checkout"
+    );
+
+    // Parity between assets/data/gift-card-themes.json and workers/routes/gift-cards.js
+    const themesJson = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets", "data", "gift-card-themes.json"), "utf8")
+    );
+    const { GIFT_CARD_THEMES } = await import("../workers/routes/gift-cards.js");
+    eq(themesJson.themes.length, 5, "gift-card-themes.json defines 5 occasion themes");
+    for (const t of themesJson.themes) {
+      const workerTheme = GIFT_CARD_THEMES[t.slug];
+      check(`worker GIFT_CARD_THEMES includes slug '${t.slug}'`, Boolean(workerTheme));
+      if (workerTheme) {
+        eq(workerTheme.label, t.label, `${t.slug} label matches JSON`);
+        eq(workerTheme.emailHeading, t.emailHeading, `${t.slug} emailHeading matches JSON`);
+        eq(workerTheme.emailSubject, t.emailSubject, `${t.slug} emailSubject matches JSON`);
+        eq(workerTheme.emailAccent, t.emailAccent, `${t.slug} emailAccent matches JSON`);
+      }
     }
   }
 
