@@ -97,6 +97,7 @@ import { pendingRestockCounts } from "../state/restock-signups.js";
 import {
   findActiveChangeRequest,
   listOpenChangeRequestsBySessions,
+  MAX_CHANGE_RESOLUTION_NOTE_LENGTH,
   RESOLVABLE_CHANGE_REQUEST_STATUSES,
   resolveChangeRequest
 } from "../state/change-requests.js";
@@ -952,17 +953,104 @@ function buildHoldConflictResponse(activeHold, origin, env) {
   );
 }
 
+const CHANGE_REQUEST_STATUS_EMAIL_LABELS = {
+  resolved: "Resolved",
+  rejected: "Declined"
+};
+
+const CHANGE_REQUEST_TYPE_EMAIL_LABELS = {
+  cancel_order: "Cancel order",
+  edit_address: "Address update",
+  transfer_seat: "Seat transfer"
+};
+
+function serializeFulfillmentChangeRequest(req) {
+  return {
+    id: req.id,
+    session_id: req.sessionId,
+    request_type: req.requestType,
+    status: req.status,
+    resolution_note: req.resolutionNote || "",
+    created_at: req.createdAt,
+    updated_at: req.updatedAt
+  };
+}
+
+function changeRequestStatusUpdateEmail(req, siteOrigin) {
+  const statusLabel = CHANGE_REQUEST_STATUS_EMAIL_LABELS[req.status] || req.status;
+  const typeLabel = CHANGE_REQUEST_TYPE_EMAIL_LABELS[req.requestType] || "Change request";
+  const orderRef = shortOrderRef(req.sessionId);
+  const ordersUrl = `${siteOrigin || "https://yallternativeliving.com"}/orders.html`;
+  const note = req.resolutionNote || "";
+
+  const summaryLine =
+    req.status === "rejected"
+      ? `Y'allternative Living reviewed change request ${req.id} and marked it as declined.`
+      : `Y'allternative Living marked change request ${req.id} as resolved.`;
+
+  const rows = [
+    ["Request reference", req.id],
+    ...(orderRef ? [["Order", `#${orderRef}`]] : []),
+    ["Request type", typeLabel],
+    ["Status", statusLabel]
+  ];
+
+  const noteHtml = note
+    ? '<div class="yl-well" style="margin:18px 0;padding:14px 16px;background-color:#f4ecdc;border:1px solid #d8cbb4;border-radius:4px;">' +
+      '<div class="yl-subheading" style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#7f4a13;margin-bottom:6px;">Note from the shop</div>' +
+      `<p class="yl-body" style="margin:0;font-size:14px;line-height:1.55;color:#221a14;">${escapeHtml(note)}</p>` +
+      "</div>"
+    : "";
+
+  const bodyHtml =
+    emailP(summaryLine) +
+    renderKeyValueTable(rows) +
+    noteHtml +
+    renderEmailButton(ordersUrl, "View your orders") +
+    emailP(
+      `Questions about this update? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${req.id}.`
+    ) +
+    '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
+
+  const html = renderEmailShell({
+    preheader: `Change request ${req.id}: ${statusLabel}`,
+    heading: `Change request update: ${statusLabel}`,
+    bodyHtml
+  });
+
+  const text =
+    `${summaryLine}\n\n` +
+    `Request reference: ${req.id}\n` +
+    (orderRef ? `Order: #${orderRef}\n` : "") +
+    `Request type: ${typeLabel}\n` +
+    `Status: ${statusLabel}\n` +
+    (note ? `\nNote from the shop:\n${note}\n` : "") +
+    `\nView your orders: ${ordersUrl}\n\n` +
+    `Questions? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${req.id}.\n\n` +
+    "— Y'allternative Living, Landrum, SC\n";
+
+  return {
+    subject: `Change request update (${req.id}): ${statusLabel}`,
+    html,
+    text
+  };
+}
+
 /**
  * POST /api/fulfillment/change-request
  * Admin hold-resolution endpoint: closes an open pre-fulfillment change
  * request in `order_change_requests` by updating `status` to `resolved` or
- * `rejected` and recording `updated_at`. Protected with the same GitHub
- * push-permission gate and audit log as all other fulfillment routes.
+ * `rejected`, optionally recording a non-PII staff `resolution_note` (max 500
+ * chars), recording `updated_at`, and emailing the buyer via Resend.
+ * Protected with the same GitHub push-permission gate and audit log as all
+ * other fulfillment routes.
  */
 export async function handleResolveChangeRequest(request, env, origin) {
   const { refused, login } = await gate(request, env, origin);
   if (refused) return refused;
   if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
+
+  await ensureSchema(env.STATE_DB);
 
   const body = await readJson(request, "Invalid JSON");
   const rawId =
@@ -987,9 +1075,26 @@ export async function handleResolveChangeRequest(request, env, origin) {
     throw new ClientError("session_id is not a valid Stripe order id.");
   }
 
+  let resolutionNote;
+  const rawNoteInput =
+    body.resolution_note !== undefined ? body.resolution_note : body.resolutionNote;
+  if (rawNoteInput !== undefined && rawNoteInput !== null) {
+    if (typeof rawNoteInput !== "string") {
+      throw new ClientError("resolution_note must be a string.");
+    }
+    const cleanedNote = cleanText(rawNoteInput, MAX_CHANGE_RESOLUTION_NOTE_LENGTH + 1);
+    if (cleanedNote.length > MAX_CHANGE_RESOLUTION_NOTE_LENGTH) {
+      throw new ClientError(
+        `resolution_note must be ${MAX_CHANGE_RESOLUTION_NOTE_LENGTH} characters or fewer.`
+      );
+    }
+    resolutionNote = cleanedNote;
+  }
+
   const result = await resolveChangeRequest(env.STATE_DB, {
     id: rawId,
     status: rawStatus,
+    resolutionNote,
     sessionId: rawSessionId || undefined
   });
 
@@ -1002,14 +1107,7 @@ export async function handleResolveChangeRequest(request, env, origin) {
         {
           error: `Change request ${result.request.id} is already ${result.request.status}.`,
           code: "already_closed",
-          change_request: {
-            id: result.request.id,
-            session_id: result.request.sessionId,
-            request_type: result.request.requestType,
-            status: result.request.status,
-            created_at: result.request.createdAt,
-            updated_at: result.request.updatedAt
-          }
+          change_request: serializeFulfillmentChangeRequest(result.request)
         },
         409,
         origin,
@@ -1032,20 +1130,66 @@ export async function handleResolveChangeRequest(request, env, origin) {
       );
     });
   }
+
+  let emailSent = false;
+  let emailSkippedReason = null;
+
+  if (!env.RESEND_API_KEY) {
+    emailSkippedReason = "resend_unconfigured";
+  } else if (!updated.emailHash) {
+    emailSkippedReason = "no_email";
+  } else {
+    const emailMap = await emailsForHashes(env.STATE_DB, [updated.emailHash]);
+    const buyerEmail = emailMap.get(updated.emailHash) || "";
+    if (!buyerEmail) {
+      emailSkippedReason = "no_email";
+    } else {
+      const suppressed = await suppressionReason(env.STATE_DB, buyerEmail);
+      if (suppressed === "bounce" || suppressed === "invalid") {
+        emailSkippedReason = "suppressed";
+      } else {
+        const { siteOrigin } = retentionConfig(env);
+        const mail = changeRequestStatusUpdateEmail(updated, siteOrigin);
+        const idempotencyKey = `change-request-status-${updated.id}-${updated.status}`;
+        try {
+          const delivery = await sendEmail(
+            env,
+            {
+              from: fromAddress(env),
+              to: buyerEmail,
+              reply_to: CANONICAL_ORDERS_EMAIL,
+              ...mail
+            },
+            idempotencyKey
+          );
+          if (delivery && delivery.ok) {
+            emailSent = true;
+          } else {
+            emailSkippedReason = "resend_refused";
+            console.error(
+              `fulfillment: change request status email refused for ${updated.id} (${delivery ? delivery.status : "unknown"})`
+            );
+          }
+        } catch (err) {
+          emailSkippedReason = "resend_error";
+          console.error(
+            `fulfillment: change request status email failed for ${updated.id}:`,
+            err && err.message
+          );
+        }
+      }
+    }
+  }
+
   console.log(
     `fulfillment: ${login || "(unknown login)"} set change request ${updated.id} (${updated.sessionId}) to ${updated.status}`
   );
   return json(
     {
       ok: true,
-      change_request: {
-        id: updated.id,
-        session_id: updated.sessionId,
-        request_type: updated.requestType,
-        status: updated.status,
-        created_at: updated.createdAt,
-        updated_at: updated.updatedAt
-      }
+      change_request: serializeFulfillmentChangeRequest(updated),
+      email_sent: emailSent,
+      ...(emailSkippedReason ? { email_skipped_reason: emailSkippedReason } : {})
     },
     200,
     origin,

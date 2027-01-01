@@ -1192,6 +1192,131 @@ async function testSavedForLaterSection(env) {
     assert(!!maxBtn && maxBtn.disabled === true, "roomFor === 0 disables Move to bag");
     clearDrawers();
 
+    // PDP title links, inline variant swap + deduplication, OOS recovery, and Move all to bag
+    const firstOpt = variantProd.variants.options[0];
+    const prevProducts = win.YL_PRODUCTS;
+    try {
+      const clonedCatalog = structuredClone(fixtureProducts);
+      const clonedVar = clonedCatalog.products.find((p) => p.id === variantProd.id);
+      clonedVar.variants.options[0].stock = 0;
+      clonedVar.variants.options[1].stock = 5;
+      win.YL_PRODUCTS = clonedCatalog;
+
+      const oosOpts = {
+        optionCounted: (p) =>
+          Boolean(p?.variants?.options?.some((o) => typeof o?.stock === "number")),
+        isOptionSoldOut: (o) => Boolean(o && (o.inStock === false || o.stock === 0))
+      };
+
+      // Seed sold-out variant first to verify PDP link + OOS recovery prompt + inline swap
+      win.localStorage.setItem(
+        "yl-wishlist",
+        JSON.stringify([{ id: variantProd.id, variantLabel: firstOpt.label }])
+      );
+      const swapHarness = createDrawerHarness(env, {
+        state: { items: [], savedOpen: true },
+        ...oosOpts
+      });
+      swapHarness.drawerApi.openDrawer();
+      const swapDrawer = swapHarness.drawerApi.getDrawer();
+      const titleLink = swapDrawer.querySelector("a.yl-cart-saved-name");
+      assert(
+        !!titleLink && titleLink.getAttribute("href") === `/products/${variantProd.id}.html`,
+        "Saved item title renders as link to /products/<id>.html"
+      );
+      const oosNote = swapDrawer.querySelector(".yl-cart-saved-oos");
+      assert(!!oosNote, "Sold-out saved variant with in-stock alternative renders OOS prompt");
+      const varSel = swapDrawer.querySelector(
+        `select[data-cart-action="saved-variant"][data-id="${variantProd.id}"]`
+      );
+      assert(
+        !!varSel && !varSel.disabled,
+        "Inline variant select remains enabled for OOS recovery"
+      );
+      const oosMoveBtn = swapDrawer.querySelector(
+        `[data-cart-action="move-saved"][data-id="${variantProd.id}"]`
+      );
+      assert(!!oosMoveBtn && oosMoveBtn.disabled === true, "Sold-out variant disables Move to bag");
+
+      // Swap to in-stock secondOpt -> updates localStorage, clears OOS prompt, enables Move to bag
+      varSel.value = secondOpt.label;
+      varSel.dispatchEvent(new win.Event("change", { bubbles: true }));
+      const afterSwap = JSON.parse(win.localStorage.getItem("yl-wishlist"));
+      eq(afterSwap.length, 1, "Variant swap keeps 1 entry in localStorage");
+      eq(afterSwap[0].variantLabel, secondOpt.label, "Variant swap persists new variantLabel");
+      assert(
+        !swapDrawer.querySelector(".yl-cart-saved-oos"),
+        "OOS prompt clears after swapping to in-stock variant"
+      );
+      const recoveredMoveBtn = swapDrawer.querySelector(
+        `[data-cart-action="move-saved"][data-id="${variantProd.id}"]`
+      );
+      assert(
+        !!recoveredMoveBtn && !recoveredMoveBtn.disabled,
+        "Move to bag enables after swapping to in-stock variant"
+      );
+      assert(
+        swapHarness.calls.announce.some((m) => m.includes(secondOpt.label)),
+        "Variant swap announces updated option"
+      );
+
+      // Deduplication: swapping firstOpt to secondOpt when secondOpt is already saved collapses to 1
+      win.localStorage.setItem(
+        "yl-wishlist",
+        JSON.stringify([
+          { id: variantProd.id, variantLabel: firstOpt.label },
+          { id: variantProd.id, variantLabel: secondOpt.label }
+        ])
+      );
+      swapHarness.drawerApi.render();
+      const firstSel = swapDrawer.querySelector(
+        `select[data-cart-action="saved-variant"][data-id="${variantProd.id}"][data-variant="${firstOpt.label}"]`
+      );
+      assert(!!firstSel, "First duplicate variant select renders");
+      firstSel.value = secondOpt.label;
+      firstSel.dispatchEvent(new win.Event("change", { bubbles: true }));
+      const afterDedup = JSON.parse(win.localStorage.getItem("yl-wishlist"));
+      eq(afterDedup.length, 1, "Variant swap deduplicates matching (id, variantLabel) entries");
+      eq(afterDedup[0].variantLabel, secondOpt.label, "Deduplicated entry keeps target variant");
+      clearDrawers();
+
+      // Move all to bag: moves in-stock items, leaves sold-out item in saved, announces counts
+      win.localStorage.setItem(
+        "yl-wishlist",
+        JSON.stringify([
+          { id: plainProd.id, variantLabel: "" },
+          { id: variantProd.id, variantLabel: secondOpt.label },
+          { id: variantProd.id, variantLabel: firstOpt.label }
+        ])
+      );
+      const bulkHarness = createDrawerHarness(env, {
+        state: { items: [], savedOpen: true },
+        ...oosOpts
+      });
+      bulkHarness.drawerApi.openDrawer();
+      const bulkDrawer = bulkHarness.drawerApi.getDrawer();
+      const moveAllBtn = bulkDrawer.querySelector('[data-cart-action="move-all-saved"]');
+      assert(!!moveAllBtn, "Move all to bag button renders when eligible saved items exist");
+      moveAllBtn.click();
+      eq(bulkHarness.state.items.length, 2, "Move all to bag adds both in-stock saved items");
+      const remainingSaved = JSON.parse(win.localStorage.getItem("yl-wishlist"));
+      eq(remainingSaved.length, 1, "Sold-out saved item remains in localStorage after Move all");
+      eq(
+        remainingSaved[0].variantLabel,
+        firstOpt.label,
+        "Remaining saved item is the sold-out variant"
+      );
+      assert(
+        bulkHarness.calls.announce.some(
+          (m) => m.includes("Moved 2 to bag") && m.includes("1 sold out skipped")
+        ),
+        "Move all to bag announces moved and skipped counts"
+      );
+      clearDrawers();
+    } finally {
+      win.YL_PRODUCTS = prevProducts;
+    }
+
     // localStorage throwing errors fails gracefully without crashing
     Object.defineProperty(win, "localStorage", {
       configurable: true,

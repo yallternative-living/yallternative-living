@@ -1237,6 +1237,12 @@ async function main() {
       exchangePolicy.text
     );
 
+    // Select an available replacement variant if the checked item is multi-variant
+    const variantBtn = await claimPage.page.$(
+      ".orders-claim-variant-group:not([hidden]) .orders-claim-variant-btn:not(:disabled)"
+    );
+    if (variantBtn) await variantBtn.click();
+
     // Submit exchange claim
     await claimPage.page.click("#ordersClaimSubmitBtn");
     const refShown = await waitFor(claimPage.page, () => {
@@ -1779,6 +1785,126 @@ async function main() {
     );
     await stalePage.context.close();
 
+    // Closed change-request outcome cards (Resolved & Declined) with shop notes in dark & light themes
+    const OUTCOME_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_test_resolved_a1b2c3d4",
+          created: 1798675200,
+          amountTotal: 4800,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          delivery: "shipping",
+          items: [
+            { name: "Tallow & Honey Balm", quantity: 1 },
+            { name: "Cedar & Clove Soap Bar", quantity: 2 }
+          ],
+          claims: [],
+          changeRequests: [
+            {
+              id: "YL-CR-7K4M-9P2Q",
+              sessionId: "cs_test_resolved_a1b2c3d4",
+              requestType: "edit_address",
+              status: "resolved",
+              resolutionNote:
+                "Updated your shipping address to 412 Pine St, Landrum, SC before packing. Your parcel goes out tomorrow.",
+              createdAt: 1798761600,
+              updatedAt: 1798804800
+            }
+          ],
+          allowedChangeActions: ["cancel_order", "edit_address"],
+          changeRequestEligible: true
+        },
+        {
+          sessionId: "cs_test_declined_e9f01234",
+          created: 1798761600,
+          amountTotal: 3600,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          delivery: "shipping",
+          items: [{ name: "Small-Batch Botanical Salve", quantity: 1 }],
+          claims: [],
+          changeRequests: [
+            {
+              id: "YL-CR-3N8R-5W1X",
+              sessionId: "cs_test_declined_e9f01234",
+              requestType: "cancel_order",
+              status: "rejected",
+              resolutionNote:
+                "Your order is already packed for carrier pickup. Once it arrives, you can request an exchange or return here.",
+              createdAt: 1798761600,
+              updatedAt: 1798804800
+            }
+          ],
+          allowedChangeActions: ["cancel_order", "edit_address"],
+          changeRequestEligible: true
+        }
+      ],
+      loyalty: null,
+      claimToken: "v1.mock-outcome-claim-token.sig",
+      claimTokenExpiresAt: Math.floor(Date.now() / 1000) + 1800,
+      sessionToken: "v1.mock-outcome-session-token.sig"
+    };
+    const outcomePage = await pageWith(browser, base, {
+      list: () => ({ status: 200, body: OUTCOME_ORDERS })
+    });
+    await outcomePage.page.goto(`${base}/orders.html?token=v1.outcome-history.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(outcomePage.page, () => document.querySelectorAll(".orders-card").length === 2);
+    const outcomeState = await outcomePage.page.evaluate(() => {
+      const readTheme = () => {
+        const cards = [...document.querySelectorAll(".orders-card")];
+        return cards.map((card) => {
+          const badge = card.querySelector(".orders-change-badge");
+          const pill = badge ? badge.querySelector(".orders-claim-status-pill") : null;
+          const note = badge ? badge.querySelector(".orders-claim-note") : null;
+          const btn = card.querySelector(".orders-change-btn");
+          return {
+            statusAttr: badge ? badge.getAttribute("data-change-status") : "",
+            typeAttr: badge ? badge.getAttribute("data-change-type") : "",
+            text: badge ? badge.textContent.trim() : "",
+            pillText: pill ? pill.textContent.trim() : "",
+            pillBg: pill ? getComputedStyle(pill).backgroundColor : "",
+            pillColor: pill ? getComputedStyle(pill).color : "",
+            noteText: note ? note.textContent.trim() : "",
+            btnExists: !!btn,
+            btnDisabled: !!(btn && btn.disabled)
+          };
+        });
+      };
+      document.documentElement.setAttribute("data-theme", "dark");
+      const dark = readTheme();
+      document.documentElement.setAttribute("data-theme", "light");
+      const light = readTheme();
+      document.documentElement.removeAttribute("data-theme");
+      return { dark, light };
+    });
+    check(
+      "closed change-request cards render Resolved and Declined pills, updated dates, notes, and keep change button enabled",
+      outcomeState.dark.length === 2 &&
+        outcomeState.dark[0].statusAttr === "resolved" &&
+        /YL-CR-7K4M-9P2Q/.test(outcomeState.dark[0].text) &&
+        /Address update/.test(outcomeState.dark[0].text) &&
+        /Resolved\s*·\s*Updated/.test(outcomeState.dark[0].pillText) &&
+        /Updated your shipping address/.test(outcomeState.dark[0].noteText) &&
+        outcomeState.dark[0].btnExists === true &&
+        outcomeState.dark[0].btnDisabled === false &&
+        outcomeState.dark[1].statusAttr === "rejected" &&
+        /YL-CR-3N8R-5W1X/.test(outcomeState.dark[1].text) &&
+        /Cancel order/.test(outcomeState.dark[1].text) &&
+        /Declined\s*·\s*Updated/.test(outcomeState.dark[1].pillText) &&
+        /already packed for carrier pickup/.test(outcomeState.dark[1].noteText) &&
+        outcomeState.dark[1].btnExists === true &&
+        outcomeState.dark[1].btnDisabled === false &&
+        outcomeState.dark[0].pillBg !== outcomeState.light[0].pillBg &&
+        outcomeState.dark[1].pillBg !== outcomeState.light[1].pillBg,
+      JSON.stringify(outcomeState)
+    );
+    await outcomePage.context.close();
+
     /* ------------------------------------------------------------ 9 */
     console.log(
       "\nScenario 9: single-order lookup (orders.html?session_id=...) change requests, badges, and shipped state"
@@ -2050,9 +2176,11 @@ async function main() {
       return badges.length === 2 ? badges : null;
     });
     check(
-      "single-order lookup displays Pending cancellation badge alongside claim badges on reload",
+      "single-order lookup displays Cancel order Pending badge alongside claim badges on reload",
       Array.isArray(holdBadges) &&
-        holdBadges.some((t) => /YL-CR-HOLD-9999/.test(t) && /Pending cancellation/i.test(t)) &&
+        holdBadges.some(
+          (t) => /YL-CR-HOLD-9999/.test(t) && /Cancel order/i.test(t) && /Pending/i.test(t)
+        ) &&
         holdBadges.some((t) => /YL-RC-7777-8888/.test(t)),
       JSON.stringify(holdBadges)
     );
@@ -5406,6 +5534,10 @@ async function main() {
     );
     await mobileFlow.page.select("#ordersClaimType", "exchange");
     await mobileFlow.page.click('#ordersClaimItems input[type="checkbox"]');
+    const mobVariantBtn = await mobileFlow.page.$(
+      ".orders-claim-variant-group:not([hidden]) .orders-claim-variant-btn:not(:disabled)"
+    );
+    if (mobVariantBtn) await mobVariantBtn.click();
     await mobileFlow.page.click("#ordersClaimSubmitBtn");
     await waitFor(mobileFlow.page, () => {
       const dlg = document.getElementById("ordersClaimDialog");

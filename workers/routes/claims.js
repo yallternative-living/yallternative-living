@@ -22,6 +22,8 @@
 import { ClientError, cleanText, escapeHtml, readJson } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
 import { normalizeEmail } from "../state/retention.js";
+import { loadProductIndex } from "../state/site-data.js";
+import { findVariantOption, normalizeVariantLabel, optionsOf } from "../state/stock-units.js";
 import {
   CLAIM_RESOLUTIONS,
   CLAIM_TYPES,
@@ -146,8 +148,12 @@ async function validateAndEncodePhotos(files, claimType) {
 
 /**
  * Validates selected line items against the order's stored `line_items_json`.
+ * For `exchange` claims, validates `requestedVariant` against the product
+ * catalog when the product defines multiple selectable options.
  */
-function validateSelectedItems(rawItems, orderItems) {
+function validateSelectedItems(rawItems, orderItems, options = {}) {
+  const claimType = options && options.claimType ? options.claimType : "";
+  const productIndex = options && options.productIndex instanceof Map ? options.productIndex : null;
   let parsed = rawItems;
   if (typeof rawItems === "string") {
     try {
@@ -215,17 +221,75 @@ function validateSelectedItems(rawItems, orderItems) {
       );
     }
 
+    let requestedVariant = "";
+    if (claimType === "exchange") {
+      const rawRequested = cleanText(
+        entry.requestedVariant !== undefined ? entry.requestedVariant : entry.requested_variant,
+        80
+      );
+      const orderedVariantNorm = normalizeVariantLabel(orderedLine.variant);
+      const catalogEntry =
+        productIndex && orderedLine.productId ? productIndex.get(orderedLine.productId) : null;
+      const catalogOptions = catalogEntry ? optionsOf(catalogEntry) : [];
+
+      if (catalogEntry && catalogOptions.length > 1) {
+        if (!rawRequested) {
+          throw new ClientError(`Please choose a replacement option for ${orderedLine.name}.`, 400);
+        }
+        const matchedOpt = findVariantOption(catalogEntry, rawRequested);
+        if (!matchedOpt) {
+          throw new ClientError(
+            `"${rawRequested}" is not a valid replacement option for ${orderedLine.name}.`,
+            400
+          );
+        }
+        if (orderedVariantNorm && normalizeVariantLabel(matchedOpt.label) === orderedVariantNorm) {
+          throw new ClientError(
+            `Please choose a different replacement option than ${orderedLine.variant} for ${orderedLine.name}.`,
+            400
+          );
+        }
+        requestedVariant = matchedOpt.label;
+      } else if (catalogEntry && rawRequested) {
+        throw new ClientError(
+          `${orderedLine.name} does not have selectable replacement options.`,
+          400
+        );
+      } else if (rawRequested) {
+        if (orderedVariantNorm && normalizeVariantLabel(rawRequested) === orderedVariantNorm) {
+          throw new ClientError(
+            `Please choose a different replacement option than ${orderedLine.variant} for ${orderedLine.name}.`,
+            400
+          );
+        }
+        requestedVariant = rawRequested;
+      }
+    }
+
     matchedIndices.add(matchIdx);
     validated.push({
       name: orderedLine.name,
       quantity: qty,
       productId: orderedLine.productId || "",
       variant: orderedLine.variant || "",
+      ...(requestedVariant ? { requestedVariant } : {}),
       unitCents: orderedLine.unitCents || 0
     });
   }
 
   return validated;
+}
+
+function formatClaimItemHtml(item) {
+  const ordered = item.variant ? ` (${escapeHtml(item.variant)})` : "";
+  const replacement = item.requestedVariant ? ` &rarr; ${escapeHtml(item.requestedVariant)}` : "";
+  return `<li>${escapeHtml(item.name)}${ordered}${replacement} &times; ${escapeHtml(String(item.quantity))}</li>`;
+}
+
+function formatClaimItemText(item) {
+  const ordered = item.variant ? ` (${item.variant})` : "";
+  const replacement = item.requestedVariant ? ` -> ${item.requestedVariant}` : "";
+  return `- ${item.name}${ordered}${replacement} x ${item.quantity}`;
 }
 
 /** Builds the owner notification email (sent to ORDER_NOTIFY_EMAIL with attachments). */
@@ -271,17 +335,7 @@ export function ownerClaimEmailBody({
   const itemsHtml =
     '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;margin-bottom:16px;">' +
     renderEmailSectionLabel("Selected items") +
-    renderEmailList(
-      items
-        .map(
-          (item) =>
-            `<li>${escapeHtml(item.name)}${item.variant ? ` (${escapeHtml(item.variant)})` : ""} &times; ${escapeHtml(String(item.quantity))}</li>`
-        )
-        .join(""),
-      "0",
-      14,
-      18
-    ) +
+    renderEmailList(items.map(formatClaimItemHtml).join(""), "0", 14, 18) +
     "</div>";
 
   const notesHtml = notes
@@ -299,9 +353,7 @@ export function ownerClaimEmailBody({
     footerHtml: "Self-serve order claim &middot; Y&#39;allternative Living, Landrum, SC"
   });
 
-  const itemsText = items
-    .map((item) => `- ${item.name}${item.variant ? ` (${item.variant})` : ""} x ${item.quantity}`)
-    .join("\n");
+  const itemsText = items.map(formatClaimItemText).join("\n");
 
   const text =
     `Order claim ${reference}\n\n` +
@@ -319,45 +371,65 @@ export function ownerClaimEmailBody({
 /**
  * Fixed-text confirmation email (never echoes raw user-supplied notes
  * so the endpoint cannot be abused as an email-content relay).
+ * For exchange claims with structured replacement variants, includes only
+ * server-validated catalog item and variant names.
  */
 export function buyerClaimConfirmationEmail(
   reference,
   orderRef,
   claimType,
-  isGiftRecipient = false
+  isGiftRecipient = false,
+  items = []
 ) {
   const typeLabel = CLAIM_TYPE_LABELS[claimType] || "Order claim";
   const orderLine = orderRef ? ` for order #${orderRef}` : "";
   const giftPrivacyLine = isGiftRecipient
     ? "Your gift giver will not be notified, and prices stay hidden."
     : "";
+  const exchangeItems =
+    claimType === "exchange" && Array.isArray(items)
+      ? items.filter((item) => item && item.requestedVariant)
+      : [];
+  const exchangeHtml = exchangeItems.length
+    ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;margin:16px 0;">' +
+      renderEmailSectionLabel("Requested exchange") +
+      renderEmailList(exchangeItems.map(formatClaimItemHtml).join(""), "0", 14, 18) +
+      "</div>"
+    : "";
+  const exchangeText = exchangeItems.length
+    ? `Requested exchange:\n${exchangeItems.map(formatClaimItemText).join("\n")}\n\n`
+    : "";
   const bodyHtml =
-    emailP(`We received your ${escapeHtml(typeLabel.toLowerCase())}${escapeHtml(orderLine)}.`) +
+    emailP(
+      `Y&#39;allternative Living received your ${escapeHtml(typeLabel.toLowerCase())}${escapeHtml(orderLine)}.`
+    ) +
     emailP(
       `Your claim reference number is <strong>${escapeHtml(reference)}</strong>. Keep it handy — you can reply to this email or write to ${escapeHtml(CANONICAL_ORDERS_EMAIL)} with that reference if you need to add anything.`
     ) +
+    exchangeHtml +
     (giftPrivacyLine ? emailP(escapeHtml(giftPrivacyLine)) : "") +
     emailP(
-      "A real person reviews every request and will follow up within 1–2 business days with next steps."
+      "A real person at the shop reviews every request and will follow up within 1–2 business days with next steps."
     ) +
     '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
 
   const html = renderEmailShell({
     preheader: `Claim received: ${reference}`,
-    heading: "We got your claim",
+    heading: "Your claim is on file",
     bodyHtml
   });
 
   const text =
-    `We received your ${typeLabel.toLowerCase()}${orderLine}.\n\n` +
+    `Y'allternative Living received your ${typeLabel.toLowerCase()}${orderLine}.\n\n` +
     `Your claim reference number is ${reference}. Keep it handy — you can reply to this email ` +
     `or write to ${CANONICAL_ORDERS_EMAIL} with that reference if you need to add anything.\n\n` +
+    exchangeText +
     (giftPrivacyLine ? `${giftPrivacyLine}\n\n` : "") +
-    "A real person reviews every request and will follow up within 1-2 business days with next steps.\n\n" +
+    "A real person at the shop reviews every request and will follow up within 1-2 business days with next steps.\n\n" +
     "— Y'allternative Living, Landrum, SC\n";
 
   return {
-    subject: `We got your claim (${reference})`,
+    subject: `Your claim is on file (${reference})`,
     html,
     text
   };
@@ -461,7 +533,12 @@ export async function handleOrderClaim(request, env, origin, ctx) {
         };
       }
 
-      const selectedItems = validateSelectedItems(validated.rawItems, order.items);
+      const productIndex =
+        validated.claimType === "exchange" ? await loadProductIndex(env, ctx) : null;
+      const selectedItems = validateSelectedItems(validated.rawItems, order.items, {
+        claimType: validated.claimType,
+        productIndex
+      });
       const attachments = await validateAndEncodePhotos(parsed.files, validated.claimType);
 
       const existing = await findActiveClaim(db, validated.sessionId, validated.claimType);
@@ -529,12 +606,13 @@ export async function handleOrderClaim(request, env, origin, ctx) {
         createdAt
       });
     },
-    buildBuyerEmail({ reference, orderRef, validated, isGiftRecipient }) {
+    buildBuyerEmail({ reference, orderRef, validated, prepared, isGiftRecipient }) {
       return buyerClaimConfirmationEmail(
         reference,
         orderRef,
         validated.claimType,
-        Boolean(isGiftRecipient)
+        Boolean(isGiftRecipient),
+        prepared && prepared.selectedItems
       );
     },
     sanitizeResponseRecord(record, { isGiftRecipient }) {

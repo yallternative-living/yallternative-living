@@ -2959,6 +2959,7 @@
     var gallery = dot.closest(".card-gallery");
     if (!gallery) return;
     var idx = dot.getAttribute("data-idx");
+    gallery.setAttribute("data-gallery-pinned", "true");
     var targetSlide = gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]');
     hydrateGallerySlide(gallery, targetSlide);
     gallery.querySelectorAll(".card-gallery-slide").forEach((slide) => {
@@ -3108,12 +3109,29 @@
       gallery.querySelector('.card-gallery-slide[data-idx="' + idx + '"]')
     );
   }
+  function supportsFineHover() {
+    return (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    );
+  }
   document.addEventListener("mouseover", (e) => {
-    var dot = e.target.closest(".card-gallery-dot");
+    var dot = e.target?.closest?.(".card-gallery-dot");
     if (dot) prefetchGallerySlide(dot);
+    if (!supportsFineHover()) return;
+    var gallery = e.target?.closest?.(".card-gallery");
+    if (gallery) {
+      hydrateGallerySlide(gallery, gallery.querySelector('.card-gallery-slide[data-idx="1"]'));
+    }
+  });
+  document.addEventListener("mouseout", (e) => {
+    var gallery = e.target?.closest?.(".card-gallery");
+    if (!gallery || !gallery.hasAttribute("data-gallery-pinned")) return;
+    if (e.relatedTarget && gallery.contains(e.relatedTarget)) return;
+    gallery.removeAttribute("data-gallery-pinned");
   });
   document.addEventListener("focusin", (e) => {
-    var dot = e.target.closest(".card-gallery-dot");
+    var dot = e.target?.closest?.(".card-gallery-dot");
     if (dot) prefetchGallerySlide(dot);
   });
 
