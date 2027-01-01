@@ -582,26 +582,43 @@ export async function handleOrdersSubscriptionCadence(request, env, origin, subs
     return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
   }
   const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
-  const item = live && live.items && Array.isArray(live.items.data) ? live.items.data[0] : null;
-  const itemId = item && item.id ? String(item.id) : "";
-  const productId =
-    item && item.price
-      ? typeof item.price.product === "string"
-        ? item.price.product
-        : (item.price.product && item.price.product.id) || ""
-      : "";
-  const unitAmount =
-    Number(sub.unitAmountCents) || (item && item.price && Number(item.price.unit_amount)) || 0;
-  if (!live || !itemId || !productId || unitAmount <= 0) {
+  const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
+  if (!live || !items.length) {
     return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
   }
   const params = new URLSearchParams();
-  params.append("items[0][id]", itemId);
-  params.append("items[0][price_data][currency]", "usd");
-  params.append("items[0][price_data][product]", productId);
-  params.append("items[0][price_data][unit_amount]", String(Math.round(unitAmount)));
-  params.append("items[0][price_data][recurring][interval]", spec.interval);
-  params.append("items[0][price_data][recurring][interval_count]", String(spec.intervalCount));
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const itemId = item && item.id ? String(item.id).trim() : "";
+    const productId =
+      item && item.price
+        ? typeof item.price.product === "string"
+          ? item.price.product.trim()
+          : String((item.price.product && item.price.product.id) || "").trim()
+        : "";
+    const currency =
+      (item &&
+        item.price &&
+        typeof item.price.currency === "string" &&
+        item.price.currency.trim().toLowerCase()) ||
+      "usd";
+    const rawUnitAmount = item && item.price ? item.price.unit_amount : undefined;
+    const hasLiveUnitAmount = rawUnitAmount !== undefined && rawUnitAmount !== null;
+    const unitAmount = hasLiveUnitAmount
+      ? Number(rawUnitAmount)
+      : items.length === 1
+        ? Number(sub.unitAmountCents)
+        : 0;
+    if (!itemId || !productId || !Number.isFinite(unitAmount) || unitAmount <= 0) {
+      return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
+    }
+    params.append(`items[${i}][id]`, itemId);
+    params.append(`items[${i}][price_data][currency]`, currency);
+    params.append(`items[${i}][price_data][product]`, productId);
+    params.append(`items[${i}][price_data][unit_amount]`, String(Math.round(unitAmount)));
+    params.append(`items[${i}][price_data][recurring][interval]`, spec.interval);
+    params.append(`items[${i}][price_data][recurring][interval_count]`, String(spec.intervalCount));
+  }
   params.append("proration_behavior", "none");
   params.append("metadata[yl_interval_key]", intervalKey);
   const updated = await stripePost(

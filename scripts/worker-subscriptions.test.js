@@ -1645,6 +1645,648 @@ async function run() {
     }
   });
 
+  await test("multi-item cadence updates preserve per-item prices and handle single-item fallback, no-ops, 502s, and resumes_at precedence", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-cadence-edge";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const ownerEmail = "multi@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, ownerHash),
+        scope: await sealText(secret, ownerEmail, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const startMs = Date.UTC(2027, 4, 10, 12, 0, 0);
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_multi_cad_1",
+      customerId: "cus_multi_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve + 1 more",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 4500, // combined bundle total (1800 + 2700)
+      currentPeriodEnd: startMs
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_single_fallback_1",
+      customerId: "cus_multi_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: startMs
+    });
+
+    let stripeGetHandler = null;
+    let stripePostHandler = null;
+    let stripeGets = 0;
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        stripeGets++;
+        return stripeGetHandler(s);
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push(params);
+        return stripePostHandler(s, params);
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postCadence = (subId, intervalKey) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${subId}/cadence`, {
+          method: "POST",
+          headers: {
+            Origin: siteOrigin,
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tokOwner}`
+          },
+          body: JSON.stringify({ intervalKey })
+        }),
+        env,
+        collectingCtx()
+      );
+
+    try {
+      // 1. Same-interval no-op returns 200 without calling Stripe
+      const noopRes = await postCadence("sub_multi_cad_1", "every-30-days");
+      assert.strictEqual(noopRes.status, 200);
+      const noopBody = await noopRes.json();
+      assert.strictEqual(noopBody.ok, true);
+      assert.strictEqual(noopBody.subscription.intervalKey, "every-30-days");
+      assert.strictEqual(stripeGets, 0);
+      assert.strictEqual(stripePosts.length, 0);
+
+      // 2. Two-item cadence update sends items[0] and items[1] with per-item unit_amount, product, currency
+      const periodEndSec = Math.floor(Date.UTC(2027, 6, 10, 12, 0, 0) / 1000);
+      const resumesAtSec = Math.floor(Date.UTC(2027, 7, 10, 12, 0, 0) / 1000);
+      stripeGetHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_multi_cad_1",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            items: {
+              data: [
+                {
+                  id: "si_salve_1",
+                  price: { product: "prod_salve", unit_amount: 1800, currency: "usd" }
+                },
+                {
+                  id: "si_soak_2",
+                  price: { product: { id: "prod_soak" }, unit_amount: 2700, currency: "usd" }
+                }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      stripePostHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_multi_cad_1",
+            status: "active",
+            current_period_end: periodEndSec,
+            pause_collection: { behavior: "void", resumes_at: resumesAtSec }
+          }),
+          { status: 200 }
+        );
+
+      const multiRes = await postCadence("sub_multi_cad_1", "every-60-days");
+      assert.strictEqual(multiRes.status, 200);
+      const multiBody = await multiRes.json();
+      assert.strictEqual(multiBody.ok, true);
+      assert.strictEqual(multiBody.subscription.intervalKey, "every-60-days");
+      // pause_collection.resumes_at takes precedence over earlier current_period_end
+      assert.strictEqual(multiBody.subscription.currentPeriodEnd, resumesAtSec * 1000);
+      assert.strictEqual(stripePosts.length, 1);
+
+      const p = stripePosts[0];
+      assert.strictEqual(p.get("items[0][id]"), "si_salve_1");
+      assert.strictEqual(p.get("items[0][price_data][currency]"), "usd");
+      assert.strictEqual(p.get("items[0][price_data][product]"), "prod_salve");
+      assert.strictEqual(p.get("items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(p.get("items[0][price_data][recurring][interval]"), "month");
+      assert.strictEqual(p.get("items[0][price_data][recurring][interval_count]"), "2");
+      assert.strictEqual(p.get("items[1][id]"), "si_soak_2");
+      assert.strictEqual(p.get("items[1][price_data][currency]"), "usd");
+      assert.strictEqual(p.get("items[1][price_data][product]"), "prod_soak");
+      assert.strictEqual(p.get("items[1][price_data][unit_amount]"), "2700");
+      assert.strictEqual(p.get("items[1][price_data][recurring][interval]"), "month");
+      assert.strictEqual(p.get("items[1][price_data][recurring][interval_count]"), "2");
+      assert.strictEqual(p.get("proration_behavior"), "none");
+      assert.strictEqual(p.get("metadata[yl_interval_key]"), "every-60-days");
+
+      const multiRow = await env.STATE_DB.prepare(
+        "SELECT interval_key, current_period_end FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_cad_1")
+        .first();
+      assert.strictEqual(multiRow.interval_key, "every-60-days");
+      assert.strictEqual(multiRow.current_period_end, resumesAtSec * 1000);
+
+      // 3. Single-item subscription falls back to sub.unitAmountCents when price.unit_amount is absent
+      stripePosts.length = 0;
+      stripeGetHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_single_fallback_1",
+            status: "active",
+            current_period_end: Math.floor(startMs / 1000),
+            items: {
+              data: [{ id: "si_only_1", price: { product: "prod_salve" } }]
+            }
+          }),
+          { status: 200 }
+        );
+      stripePostHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_single_fallback_1",
+            status: "active",
+            current_period_end: periodEndSec
+          }),
+          { status: 200 }
+        );
+      const fallbackRes = await postCadence("sub_single_fallback_1", "every-90-days");
+      assert.strictEqual(fallbackRes.status, 200);
+      assert.strictEqual(stripePosts.length, 1);
+      assert.strictEqual(stripePosts[0].get("items[0][price_data][unit_amount]"), "1800");
+      assert.strictEqual(stripePosts[0].get("items[0][price_data][currency]"), "usd");
+
+      // 4. Missing-field 502s perform no Stripe POST and no D1 write
+      const invalidPayloads = [
+        { id: "sub_multi_cad_1", items: { data: [] } },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [
+              { id: "si_ok", price: { product: "prod_salve", unit_amount: 1800 } },
+              { price: { product: "prod_soak", unit_amount: 2700 } }
+            ]
+          }
+        },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [
+              { id: "si_ok", price: { product: "prod_salve", unit_amount: 1800 } },
+              { id: "si_no_prod", price: { unit_amount: 2700 } }
+            ]
+          }
+        },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [
+              { id: "si_ok", price: { product: "prod_salve", unit_amount: 1800 } },
+              { id: "si_no_amt", price: { product: "prod_soak" } }
+            ]
+          }
+        },
+        {
+          id: "sub_multi_cad_1",
+          items: {
+            data: [{ id: "si_zero_amt", price: { product: "prod_salve", unit_amount: 0 } }]
+          }
+        }
+      ];
+      for (const payload of invalidPayloads) {
+        stripePosts.length = 0;
+        stripeGetHandler = () => new Response(JSON.stringify(payload), { status: 200 });
+        const badRes = await postCadence("sub_multi_cad_1", "every-90-days");
+        assert.strictEqual(badRes.status, 502);
+        assert.strictEqual(stripePosts.length, 0, "invalid item must not call stripePost");
+      }
+      const unchangedAfterInvalid = await env.STATE_DB.prepare(
+        "SELECT interval_key FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_cad_1")
+        .first();
+      assert.strictEqual(unchangedAfterInvalid.interval_key, "every-60-days");
+
+      // 5. Stripe POST failure returns 502 without mutating D1
+      stripePosts.length = 0;
+      stripeGetHandler = () =>
+        new Response(
+          JSON.stringify({
+            id: "sub_multi_cad_1",
+            items: {
+              data: [{ id: "si_salve_1", price: { product: "prod_salve", unit_amount: 1800 } }]
+            }
+          }),
+          { status: 200 }
+        );
+      stripePostHandler = () => new Response("upstream error", { status: 500 });
+      const postFailRes = await postCadence("sub_multi_cad_1", "every-90-days");
+      assert.strictEqual(postFailRes.status, 502);
+      assert.strictEqual(stripePosts.length, 1);
+      const unchangedAfterPostFail = await env.STATE_DB.prepare(
+        "SELECT interval_key FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_cad_1")
+        .first();
+      assert.strictEqual(unchangedAfterPostFail.interval_key, "every-60-days");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("skip month-end clamping, live Stripe fallback, 502, guard branches, and router URI decode 404", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-skip-edge";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const ownerEmail = "skipper@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const tokOwner = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, ownerHash),
+        scope: await sealText(secret, ownerEmail, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const jan31NonLeap = Date.UTC(2027, 0, 31, 12, 0, 0);
+    const jan31Leap = Date.UTC(2028, 0, 31, 12, 0, 0);
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_clamp_nonleap",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: jan31NonLeap
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_clamp_leap",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: jan31Leap
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_null_period",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: null
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_zero_period",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-60-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: 0
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_canceling_1",
+      customerId: "cus_skip_1",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: jan31NonLeap,
+      cancelAtPeriodEnd: true
+    });
+
+    let failSkipPost = false;
+    const liveFallbacks = new Map();
+    const stripeGets = [];
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        const id = s.split("/v1/subscriptions/")[1];
+        stripeGets.push(id);
+        const live = liveFallbacks.get(id);
+        return new Response(JSON.stringify(live || { id, status: "active" }), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push({ url: s, params });
+        if (failSkipPost) return new Response("upstream error", { status: 500 });
+        const id = s.split("/v1/subscriptions/")[1];
+        const resumesAt = Number(params.get("pause_collection[resumes_at]")) || null;
+        return new Response(
+          JSON.stringify({
+            id,
+            status: "active",
+            pause_collection: { behavior: "void", resumes_at: resumesAt }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const postSkip = (rawSubId, customEnv = env) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${rawSubId}/skip`, {
+          method: "POST",
+          headers: { Origin: siteOrigin, Authorization: `Bearer ${tokOwner}` }
+        }),
+        customEnv,
+        collectingCtx()
+      );
+
+    try {
+      // 1. Month-end clamping: Jan 31, 2027 -> Feb 28, 2027 (non-leap year)
+      const nonLeapRes = await postSkip("sub_clamp_nonleap");
+      assert.strictEqual(nonLeapRes.status, 200);
+      const nonLeapBody = await nonLeapRes.json();
+      assert.strictEqual(
+        nonLeapBody.subscription.currentPeriodEnd,
+        Date.UTC(2027, 1, 28, 12, 0, 0)
+      );
+
+      // 2. Month-end clamping: Jan 31, 2028 -> Feb 29, 2028 (leap year)
+      const leapRes = await postSkip("sub_clamp_leap");
+      assert.strictEqual(leapRes.status, 200);
+      const leapBody = await leapRes.json();
+      assert.strictEqual(leapBody.subscription.currentPeriodEnd, Date.UTC(2028, 1, 29, 12, 0, 0));
+
+      // 3. Live Stripe fallback when currentPeriodEnd is null (uses current_period_end)
+      const futurePeriodEndMs = Date.UTC(2030, 3, 15, 12, 0, 0); // Apr 15, 2030
+      liveFallbacks.set("sub_null_period", {
+        id: "sub_null_period",
+        current_period_end: Math.floor(futurePeriodEndMs / 1000)
+      });
+      const nullRes = await postSkip("sub_null_period");
+      assert.strictEqual(nullRes.status, 200);
+      const nullBody = await nullRes.json();
+      assert.ok(stripeGets.includes("sub_null_period"));
+      assert.strictEqual(nullBody.subscription.currentPeriodEnd, Date.UTC(2030, 4, 15, 12, 0, 0));
+
+      // 4. Live Stripe fallback when currentPeriodEnd is 0 (prefers later pause_collection.resumes_at)
+      const futureResumesMs = Date.UTC(2030, 5, 10, 12, 0, 0); // Jun 10, 2030
+      liveFallbacks.set("sub_zero_period", {
+        id: "sub_zero_period",
+        current_period_end: Math.floor(futurePeriodEndMs / 1000),
+        pause_collection: { behavior: "void", resumes_at: Math.floor(futureResumesMs / 1000) }
+      });
+      const zeroRes = await postSkip("sub_zero_period");
+      assert.strictEqual(zeroRes.status, 200);
+      const zeroBody = await zeroRes.json();
+      assert.ok(stripeGets.includes("sub_zero_period"));
+      assert.strictEqual(zeroBody.subscription.currentPeriodEnd, Date.UTC(2030, 7, 10, 12, 0, 0));
+
+      // 5. Skip Stripe POST 502 leaves D1 unchanged
+      failSkipPost = true;
+      const beforeFail = await env.STATE_DB.prepare(
+        "SELECT current_period_end FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_clamp_nonleap")
+        .first();
+      const skip502 = await postSkip("sub_clamp_nonleap");
+      assert.strictEqual(skip502.status, 502);
+      const afterFail = await env.STATE_DB.prepare(
+        "SELECT current_period_end FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_clamp_nonleap")
+        .first();
+      assert.strictEqual(afterFail.current_period_end, beforeFail.current_period_end);
+      failSkipPost = false;
+
+      // 6. Guard branches: missing STATE_DB -> 503, invalid SUB_ID_RE -> 404, cancelAtPeriodEnd -> 409
+      const noDb503 = await postSkip("sub_clamp_nonleap", { ...env, STATE_DB: undefined });
+      assert.strictEqual(noDb503.status, 503);
+
+      const badId404 = await postSkip("not_a_sub_id");
+      assert.strictEqual(badId404.status, 404);
+
+      const canceling409 = await postSkip("sub_canceling_1");
+      assert.strictEqual(canceling409.status, 409);
+
+      // 7. Router decodeURIComponent URIError catch -> 404
+      const malformedUri404 = await postSkip("%E0%A4%A");
+      assert.strictEqual(malformedUri404.status, 404);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("webhook edge cases: mixed-cart checkout.session.expired releases holds, derivedIntervalKey fallback, and malformed yl_subscribe_items fallback", async () => {
+    resetSchemaMemo();
+    const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+    resetAlertMemo();
+    const { reserveForCheckout } = await import("../workers/routes/inventory.js");
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_123",
+        ORDER_NOTIFY_EMAIL: "owner@example.com",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+
+    // Seed inventory and reserve holds for a mixed-cart subscription session
+    for (const [pid, stock] of [
+      ["sleep-salve", 5],
+      ["merch-tee", 4]
+    ]) {
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind(pid, stock, 0, stock, Date.now())
+        .run();
+    }
+    await reserveForCheckout(env, "cs_mixed_expired_1", [
+      { productId: "sleep-salve", qty: 2 },
+      { productId: "merch-tee", qty: 1 }
+    ]);
+
+    const alertSubjects = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        try {
+          const payload = JSON.parse(String((init && init.body) || "{}"));
+          if (payload.subject) alertSubjects.push(payload.subject);
+        } catch {
+          // ignore
+        }
+        return new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      // 1. checkout.session.expired releases mixed-cart inventory holds
+      const ctxExp = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_mixed_expired_1",
+          type: "checkout.session.expired",
+          data: {
+            object: {
+              id: "cs_mixed_expired_1",
+              mode: "subscription",
+              metadata: { yl_mixed_cart: "1" }
+            }
+          }
+        },
+        env,
+        ctxExp
+      );
+      await ctxExp.settle();
+
+      const salveAfterExp = await env.STATE_DB.prepare(
+        "SELECT on_hand, reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const merchAfterExp = await env.STATE_DB.prepare(
+        "SELECT on_hand, reserved FROM inventory WHERE product_id = ?"
+      )
+        .bind("merch-tee")
+        .first();
+      assert.strictEqual(salveAfterExp.on_hand, 5);
+      assert.strictEqual(salveAfterExp.reserved, 0);
+      assert.strictEqual(merchAfterExp.on_hand, 4);
+      assert.strictEqual(merchAfterExp.reserved, 0);
+
+      // 2. customer.subscription.updated derives intervalKey from recurring.interval_count when yl_interval_key is absent
+      for (const [count, expectedKey] of [
+        [2, "every-60-days"],
+        [3, "every-90-days"],
+        [1, "every-30-days"]
+      ]) {
+        await processStripeEvent(
+          {
+            id: `evt_sub_derived_${count}`,
+            type: "customer.subscription.updated",
+            data: {
+              object: {
+                id: "sub_derived_1",
+                customer: { id: "cus_derived_1", email: "derived@example.com" },
+                status: "active",
+                current_period_end: Math.floor(Date.UTC(2027, 6, 1, 12, 0, 0) / 1000),
+                metadata: { yl_product_id: "sleep-salve", yl_product_name: "Sleep Salve" },
+                items: {
+                  data: [
+                    {
+                      quantity: 1,
+                      price: {
+                        unit_amount: 1800,
+                        recurring: { interval: "month", interval_count: count }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          env,
+          null
+        );
+        const row = await env.STATE_DB.prepare(
+          "SELECT interval_key FROM subscriptions WHERE subscription_id = ?"
+        )
+          .bind("sub_derived_1")
+          .first();
+        assert.strictEqual(row.interval_key, expectedKey);
+      }
+
+      // 3. invoice.paid falls back to yl_product_id when yl_subscribe_items contains malformed JSON
+      await env.STATE_DB.prepare(
+        "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind("sleep-salve", 1, 0, 1, Date.now())
+        .run();
+      alertSubjects.length = 0;
+      const ctxInv = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_inv_bad_json_1",
+          type: "invoice.paid",
+          data: {
+            object: {
+              id: "in_bad_json_1",
+              subscription: "sub_derived_1",
+              billing_reason: "subscription_cycle",
+              subscription_details: {
+                metadata: {
+                  yl_product_id: "sleep-salve",
+                  yl_product_name: "Sleep Salve",
+                  yl_quantity: "2",
+                  yl_subscribe_items: "{malformed-json"
+                }
+              },
+              lines: { data: [{ period: { end: 1906000000 } }] }
+            }
+          }
+        },
+        env,
+        ctxInv
+      );
+      await ctxInv.settle();
+
+      assert.ok(
+        alertSubjects.some((s) => s.includes("sleep-salve")),
+        "malformed yl_subscribe_items must fall back to yl_product_id for low-stock alert"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }
