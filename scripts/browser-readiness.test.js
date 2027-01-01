@@ -23,6 +23,8 @@ const {
   waitForDialogState,
   waitForDialogOpen,
   waitForDialogClose,
+  waitForCartDrawerOpen,
+  waitForCartDrawerClosed,
   waitForScrollSettled,
   waitForAnimations,
   waitForFontsReady,
@@ -301,6 +303,274 @@ async function main() {
     assert.strictEqual(evaluated[3].arg, 1);
     assert.strictEqual(evaluated[4].arg, 2000);
     assert.strictEqual(evaluated[5].arg, 2);
+  });
+
+  await test("waitForCartDrawerOpen and waitForCartDrawerClosed support Playwright and Puppeteer pages and settle animations", async () => {
+    const pwWaitCalls = [];
+    const pwEvalCalls = [];
+    const pwPage = {
+      route: () => {},
+      waitForFunction: async (fn, arg, opts) => {
+        pwWaitCalls.push({ fn, arg, opts });
+        return true;
+      },
+      evaluate: async (fn, arg) => {
+        pwEvalCalls.push({ fn, arg });
+      }
+    };
+
+    await waitForCartDrawerOpen(pwPage, {
+      readySelector: ".yl-cart-checkout",
+      timeout: 6000
+    });
+    await waitForCartDrawerClosed(pwPage, { timeout: 2500 });
+
+    assert.strictEqual(pwWaitCalls.length, 2);
+    assert.deepStrictEqual(pwWaitCalls[0].arg, {
+      sel: "#yl-cart-drawer",
+      readySel: ".yl-cart-checkout"
+    });
+    assert.deepStrictEqual(pwWaitCalls[0].opts, { timeout: 6000, polling: "raf" });
+    assert.deepStrictEqual(pwWaitCalls[1].arg, { sel: "#yl-cart-drawer" });
+    assert.deepStrictEqual(pwWaitCalls[1].opts, { timeout: 2500, polling: "raf" });
+    assert.deepStrictEqual(pwEvalCalls[0].arg, { sel: "#yl-cart-drawer", maxMs: 3000 });
+    assert.strictEqual(pwEvalCalls[1].arg, 1);
+    assert.deepStrictEqual(pwEvalCalls[2].arg, { sel: "#yl-cart-drawer", maxMs: 2500 });
+    assert.strictEqual(pwEvalCalls[3].arg, 1);
+
+    const pupWaitCalls = [];
+    const pupEvalCalls = [];
+    const pupPage = {
+      setRequestInterception: () => {},
+      waitForFunction: async (fn, opts, arg) => {
+        pupWaitCalls.push({ fn, opts, arg });
+        return true;
+      },
+      evaluate: async (fn, arg) => {
+        pupEvalCalls.push({ fn, arg });
+      }
+    };
+
+    await waitForCartDrawerOpen(pupPage, { timeout: 4000 });
+    assert.strictEqual(pupWaitCalls.length, 1);
+    assert.deepStrictEqual(pupWaitCalls[0].opts, { timeout: 4000, polling: "raf" });
+    assert.deepStrictEqual(pupWaitCalls[0].arg, { sel: "#yl-cart-drawer", readySel: "" });
+    assert.deepStrictEqual(pupEvalCalls[0].arg, { sel: "#yl-cart-drawer", maxMs: 3000 });
+    assert.strictEqual(pupEvalCalls[1].arg, 1);
+  });
+
+  await test("waitForCartDrawerOpen predicate enforces open state, viewport bounds, readySelector, and settled animations", async () => {
+    let openPredicate = null;
+    const capturePage = {
+      route: () => {},
+      waitForFunction: async (fn) => {
+        openPredicate = fn;
+        return true;
+      },
+      evaluate: async () => {}
+    };
+    await waitForCartDrawerOpen(capturePage);
+    assert.strictEqual(typeof openPredicate, "function");
+
+    const runWithMockDom = ({
+      drawer,
+      clientWidth = 390,
+      docAnims = [],
+      readySel = "",
+      sel = "#yl-cart-drawer"
+    }) => {
+      const prevDocument = global.document;
+      const prevWindow = global.window;
+      global.document = {
+        documentElement: { clientWidth },
+        querySelector: (s) => (s === sel ? drawer : null),
+        getAnimations: () => docAnims
+      };
+      global.window = { innerWidth: clientWidth };
+      try {
+        return openPredicate({ sel, readySel });
+      } finally {
+        global.document = prevDocument;
+        global.window = prevWindow;
+      }
+    };
+
+    const makeDrawer = ({
+      popoverOpen = true,
+      dataOpen = null,
+      rect = { left: 0, right: 390, width: 390, height: 844 },
+      readyMatch = true,
+      anims = []
+    } = {}) => ({
+      matches: (s) => (s === ":popover-open" ? popoverOpen : false),
+      getAttribute: (name) => (name === "data-open" ? dataOpen : null),
+      querySelector: () => (readyMatch ? {} : null),
+      getBoundingClientRect: () => rect,
+      getAnimations: () => anims,
+      contains: () => false
+    });
+
+    const finiteRunning = {
+      playState: "running",
+      effect: { getComputedTiming: () => ({ endTime: 320 }) }
+    };
+    const infiniteRunning = {
+      playState: "running",
+      effect: { getComputedTiming: () => ({ endTime: Infinity }) }
+    };
+
+    // Settled :popover-open drawer passes (even with an infinite spinner animation)
+    assert.strictEqual(
+      runWithMockDom({ drawer: makeDrawer({ anims: [infiniteRunning] }), readySel: ".btn" }),
+      true
+    );
+    // Settled data-open="true" fallback passes
+    assert.strictEqual(
+      runWithMockDom({ drawer: makeDrawer({ popoverOpen: false, dataOpen: "true" }) }),
+      true
+    );
+    // Missing drawer or closed drawer fails
+    assert.strictEqual(runWithMockDom({ drawer: null }), false);
+    assert.strictEqual(
+      runWithMockDom({ drawer: makeDrawer({ popoverOpen: false, dataOpen: null }) }),
+      false
+    );
+    // Mid-slide off the right edge fails
+    assert.strictEqual(
+      runWithMockDom({
+        drawer: makeDrawer({ rect: { left: 180, right: 570, width: 390, height: 844 } })
+      }),
+      false
+    );
+    // Zero-dimension drawer fails
+    assert.strictEqual(
+      runWithMockDom({
+        drawer: makeDrawer({ rect: { left: 0, right: 0, width: 0, height: 0 } })
+      }),
+      false
+    );
+    // Missing readySelector fails
+    assert.strictEqual(
+      runWithMockDom({ drawer: makeDrawer({ readyMatch: false }), readySel: ".yl-cart-checkout" }),
+      false
+    );
+    // Running finite transition on drawer fails
+    assert.strictEqual(runWithMockDom({ drawer: makeDrawer({ anims: [finiteRunning] }) }), false);
+    // Running finite transition on ::backdrop fails
+    const settledDrawer = makeDrawer();
+    assert.strictEqual(
+      runWithMockDom({
+        drawer: settledDrawer,
+        docAnims: [
+          {
+            playState: "running",
+            effect: {
+              target: settledDrawer,
+              pseudoElement: "::backdrop",
+              getComputedTiming: () => ({ endTime: 320 })
+            }
+          }
+        ]
+      }),
+      false
+    );
+  });
+
+  await test("waitForCartDrawerClosed predicate enforces closed state, offscreen/hidden geometry, and settled animations", async () => {
+    let closedPredicate = null;
+    const capturePage = {
+      route: () => {},
+      waitForFunction: async (fn) => {
+        closedPredicate = fn;
+        return true;
+      },
+      evaluate: async () => {}
+    };
+    await waitForCartDrawerClosed(capturePage);
+    assert.strictEqual(typeof closedPredicate, "function");
+
+    const runWithMockDom = ({
+      drawer,
+      display = "flex",
+      clientWidth = 1280,
+      docAnims = [],
+      sel = "#yl-cart-drawer"
+    }) => {
+      const prevDocument = global.document;
+      const prevWindow = global.window;
+      const prevGetComputedStyle = global.getComputedStyle;
+      global.document = {
+        documentElement: { clientWidth },
+        querySelector: (s) => (s === sel ? drawer : null),
+        getAnimations: () => docAnims
+      };
+      global.window = { innerWidth: clientWidth };
+      global.getComputedStyle = () => ({ display });
+      try {
+        return closedPredicate({ sel });
+      } finally {
+        global.document = prevDocument;
+        global.window = prevWindow;
+        global.getComputedStyle = prevGetComputedStyle;
+      }
+    };
+
+    const makeDrawer = ({
+      popoverOpen = false,
+      dataOpen = null,
+      rect = { left: 1280, right: 1700, width: 420, height: 800 },
+      anims = []
+    } = {}) => ({
+      matches: (s) => (s === ":popover-open" ? popoverOpen : false),
+      getAttribute: (name) => (name === "data-open" ? dataOpen : null),
+      getBoundingClientRect: () => rect,
+      getAnimations: () => anims,
+      contains: () => false
+    });
+
+    // Absent drawer is considered closed
+    assert.strictEqual(runWithMockDom({ drawer: null }), true);
+    // Still :popover-open or data-open="true" fails
+    assert.strictEqual(runWithMockDom({ drawer: makeDrawer({ popoverOpen: true }) }), false);
+    assert.strictEqual(runWithMockDom({ drawer: makeDrawer({ dataOpen: "true" }) }), false);
+    // Still sliding off-screen fails
+    assert.strictEqual(
+      runWithMockDom({
+        drawer: makeDrawer({ rect: { left: 1000, right: 1420, width: 420, height: 800 } })
+      }),
+      false
+    );
+    // Fully off-screen passes
+    assert.strictEqual(runWithMockDom({ drawer: makeDrawer() }), true);
+    // Hidden via display: none passes
+    assert.strictEqual(
+      runWithMockDom({
+        drawer: makeDrawer({ rect: { left: 860, right: 1280, width: 420, height: 800 } }),
+        display: "none"
+      }),
+      true
+    );
+    // Zero-width passes
+    assert.strictEqual(
+      runWithMockDom({
+        drawer: makeDrawer({ rect: { left: 860, right: 860, width: 0, height: 800 } })
+      }),
+      true
+    );
+    // Running finite close transition fails
+    assert.strictEqual(
+      runWithMockDom({
+        drawer: makeDrawer({
+          anims: [
+            {
+              playState: "running",
+              effect: { getComputedTiming: () => ({ endTime: 320 }) }
+            }
+          ]
+        })
+      }),
+      false
+    );
   });
 
   await test("waitForIntentionalCooldown enforces non-empty reason and non-negative finite ms", async () => {
