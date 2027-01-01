@@ -537,6 +537,7 @@ function seedPublishDir(outDir) {
     const res = await checkLiveVersion({
       root: "/repo",
       sha: headSha,
+      githubRepository: "",
       fetchImpl: async () => new Response(liveSha + "\n", { status: 200 }),
       runStep: (_cmd, args) => {
         if (args[0] === "cat-file") {
