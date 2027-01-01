@@ -268,6 +268,128 @@ async function main() {
 
       await context.close();
     }
+
+    /* --------------------------------------------------------------
+       4. Partial chunk failure (en-index.js 500) fails closed and
+          recovers cleanly on retry without re-fetching es.js.
+       -------------------------------------------------------------- */
+    console.log(
+      "\nScenario 4: en-index.js HTTP 500 fails closed and retries cleanly without re-fetching es.js"
+    );
+    {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setBypassServiceWorker(true);
+      await page.setRequestInterception(true);
+
+      let failEnIndex = true;
+      const requestCounts = { en: 0, "en-index": 0, es: 0 };
+      page.on("request", (req) => {
+        const m = req.url().match(/\/assets\/js\/locales\/([a-z-]+)\.js/);
+        if (m && req.resourceType() === "script") {
+          const code = m[1];
+          requestCounts[code] = (requestCounts[code] || 0) + 1;
+          if (code === "en-index" && failEnIndex) {
+            req
+              .respond({
+                status: 500,
+                contentType: "text/plain",
+                body: "Simulated en-index failure"
+              })
+              .catch(() => {});
+            return;
+          }
+        }
+        req.continue().catch(() => {});
+      });
+
+      await page.goto(`${base}/`, { waitUntil: "networkidle2" });
+
+      const beforeNav = await readNav(page);
+      check(
+        "control: nav starts English before partial failure",
+        beforeNav.includes("Shop"),
+        JSON.stringify(beforeNav)
+      );
+
+      // First attempt: en-index.js returns 500 while en.js and es.js succeed.
+      const firstApplied = await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+      check(
+        "en-index.js was requested once and es.js loaded normally",
+        requestCounts["en-index"] === 1 && requestCounts.es === 1,
+        JSON.stringify(requestCounts)
+      );
+      check(
+        "setLanguage('es') returns 'en' when en-index.js fails",
+        firstApplied === "en",
+        String(firstApplied)
+      );
+
+      const navAfterFail = await readNav(page);
+      check(
+        "nav stays English after en-index.js failure",
+        navAfterFail.includes("Shop") && !navAfterFail.includes("Tienda"),
+        JSON.stringify(navAfterFail)
+      );
+
+      const failedState = await page.evaluate(() => {
+        const esLocale = window.YL_LOCALES && window.YL_LOCALES.es;
+        return {
+          badge: (document.querySelector(".lang-current-code") || {}).textContent || "",
+          hasValues: !!(esLocale && Array.isArray(esLocale.values) && esLocale.values.length > 0),
+          hasPhrases: !!(esLocale && esLocale.phrases)
+        };
+      });
+      check(
+        "header badge does not show ES after en-index.js failure",
+        failedState.badge.trim().toUpperCase() !== "ES",
+        JSON.stringify(failedState.badge)
+      );
+      check(
+        "window.YL_LOCALES.es keeps unhydrated values array without phrases",
+        failedState.hasValues === true && failedState.hasPhrases === false,
+        JSON.stringify(failedState)
+      );
+
+      // Allow HTTP 200 on the second en-index.js request and retry.
+      failEnIndex = false;
+      const retryApplied = await page.evaluate(() => window.YL_TRANSLATOR.setLanguage("es"));
+      check(
+        "setLanguage('es') returns 'es' on retry after en-index.js recovers",
+        retryApplied === "es",
+        String(retryApplied)
+      );
+
+      const navAfterRetry = await waitFor(async () => {
+        const labels = await readNav(page);
+        return labels.includes("Tienda") ? labels : null;
+      }, SETTLE_TIMEOUT_MS);
+      check(
+        "nav updates to Spanish after retry",
+        navAfterRetry !== null,
+        JSON.stringify(await readNav(page))
+      );
+      check(
+        "en-index.js retried once and es.js was not re-fetched",
+        requestCounts["en-index"] === 2 && requestCounts.es === 1,
+        JSON.stringify(requestCounts)
+      );
+
+      const hydratedState = await page.evaluate(() => {
+        const esLocale = window.YL_LOCALES && window.YL_LOCALES.es;
+        return {
+          hasPhrases: !!(esLocale && esLocale.phrases && Object.keys(esLocale.phrases).length > 0),
+          hasValues: !!(esLocale && Array.isArray(esLocale.values))
+        };
+      });
+      check(
+        "window.YL_LOCALES.es.phrases is hydrated after retry",
+        hydratedState.hasPhrases === true && hydratedState.hasValues === false,
+        JSON.stringify(hydratedState)
+      );
+
+      await context.close();
+    }
   } finally {
     await browser.close();
     server.close();

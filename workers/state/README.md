@@ -43,7 +43,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `referrals.js` | D1 (`referral_codes`, `referral_attributions`) | Give-$5/Get-$5 buyer referral codes, friend order attributions, reward tracking, and refund/dispute revocations |
 | `restock-signups.js` | D1 (`restock_signups`) | Per-product/variant back-in-stock signups and batched notification tracking |
 | `retention.js` | D1 (7 retention tables) | Order signals, delayed email queue, suppression list, per-topic preferences, contacts, birthday club, welcome codes |
-| `site-data.js` | Cached HTTP (`site-fetch.js`) | Non-money-path cached reads of `products.json`, `content.json`, `events.json`, and `site-reviews.json` |
+| `site-data.js` | Cached HTTP (`site-fetch.js`) | Non-money-path cached reads of `products.json`, `content.json`, `events.json`, `site-reviews.json`, and `email-preference-copy.json` |
 | `site-fetch.js` | Stateless (Fetch + CF cache) | 5-minute cached storefront JSON fetch with one 200ms retry on network/5xx blips |
 | `square-sync.js` | D1 (`square_sales`, `square_catalog`) | SKU-to-product mapping, crash-safe Square order claims, and pushed-count tracking |
 | `stock-units.js` | Stateless | Shared rule for product-wide vs per-option (`<id>::<option>`) stock unit IDs |
@@ -532,16 +532,19 @@ with Cloudflare 5-minute edge caching and one 200ms retry on network errors or
 ## `site-data.js` — cached HTTP, non-money-path catalog & settings
 
 Wraps `site-fetch.js` for non-money-path callers (retention, alerts, Square
-sync, `/api/inventory`) to read `products.json`, `content.json`, and
-`events.json` (including workshop tickets via `tickets.js`).
+sync, `/api/inventory`, `/api/reviews/helpfulness`, `/api/unsubscribe`) to read
+`products.json`, `content.json`, `events.json` (including workshop tickets via
+`tickets.js`), `site-reviews.json`, and `email-preference-copy.json`.
 
 - **Key exports:** `DEFAULT_POINTS_PER_DOLLAR` (`1`),
   `DEFAULT_LOYALTY_POINTS_NAME` (`"Alt-Points"`),
   `DEFAULT_LOYALTY_POINTS_SINGULAR` (`"Alt-Point"`),
   `DEFAULT_LOYALTY_BADGE_EMOJI` (`"★"`), `loadSiteJson`, `loadProductIndex`,
   `loadSiteSettings`, `normalizeLoyaltyConfig`, `loadLoyaltyConfig`,
-  `loadPointsPerDollar`, `loadEvents`.
-- **Contract:** Degrades gracefully to empty indexes or documented defaults on
+  `loadPointsPerDollar`, `loadEvents`, `loadReviewIndex`, `loadPreferenceCopy`,
+  `resetPreferenceCopyCache`.
+- **Contract:** Degrades gracefully to empty indexes, `null` (for
+  `loadReviewIndex` and `loadPreferenceCopy`), or documented defaults on
   fetch errors so a static-origin blip never blocks webhooks or cron jobs.
 
 ## `referrals.js` — D1, Give-$5/Get-$5 buyer referrals
