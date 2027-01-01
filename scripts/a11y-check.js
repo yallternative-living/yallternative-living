@@ -109,13 +109,14 @@ function collectPages() {
 }
 
 /* Phase-1 per-page best-practice skips. @sveltia/cms@5.26.2 is served locally
-   from node_modules/@sveltia/cms so its login shell <main> and <h1> always
-   mount, leaving only Sveltia's third-party .powered-by/shell nodes outside
-   an ARIA landmark (region). All WCAG 2.0/2.1/2.2 A/AA rules (including
-   meta-viewport, color-contrast, label, and aria-*) plus landmark-one-main and
+   from node_modules/@sveltia/cms so its login shell <h1> always mounts,
+   leaving only Sveltia's third-party login shell (<div role="none" class="main">
+   with no <main> landmark and .powered-by/shell nodes outside ARIA landmarks)
+   skipped via region and landmark-one-main. All WCAG 2.0/2.1/2.2 A/AA rules
+   (including meta-viewport, color-contrast, label, and aria-*) plus
    page-has-heading-one remain active on admin/index.html. */
 const PAGE_SKIP_RULES = {
-  "admin/index.html": ["region"]
+  "admin/index.html": ["region", "landmark-one-main"]
 };
 
 function isAllowedA11yUrl(rawUrl) {

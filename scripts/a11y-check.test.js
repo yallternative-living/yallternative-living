@@ -165,8 +165,8 @@ test("gotoPage throws when @sveltia/cms fails to mount on admin/index.html", asy
   assert.equal(gotoOptions.waitUntil, "domcontentloaded");
 });
 
-test("admin/index.html enforces landmark-one-main, page-has-heading-one, and 0 incomplete baseline", () => {
-  assert.deepEqual(PAGE_SKIP_RULES["admin/index.html"], ["region"]);
+test("admin/index.html enforces page-has-heading-one and 0 incomplete baseline while skipping Sveltia third-party shell landmarks", () => {
+  assert.deepEqual(PAGE_SKIP_RULES["admin/index.html"], ["region", "landmark-one-main"]);
   assert.equal(INCOMPLETE_BASELINE["admin/index.html [dark]"], 0);
   assert.equal(INCOMPLETE_BASELINE["admin/index.html [light]"], 0);
 });
