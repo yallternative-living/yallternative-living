@@ -457,6 +457,7 @@ CREATE TABLE IF NOT EXISTS orders (
   tracking_url      TEXT,
   shipped_at        TEXT,
   delivery          TEXT,
+  pickup_market     TEXT,
   is_gift_order     INTEGER NOT NULL DEFAULT 0,
   hide_prices       INTEGER NOT NULL DEFAULT 0,
   order_note        TEXT,
@@ -568,20 +569,21 @@ CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon
 -- cancel, shipping-address edit, and workshop seat transfer requests from
 -- /orders.html (workers/state/change-requests.js, workers/routes/change-requests.js).
 -- (v22 2026-12-26 adds 'transfer_seat' for workshop orders; v33 adds
--- resolution_note for optional non-PII staff resolution notes.)
+-- resolution_note for optional non-PII staff resolution notes; v34 adds
+-- 'reschedule_pickup' and 'convert_to_shipping' for local pickup orders.)
 --
 -- Stores ONLY non-PII request metadata (reference id, session_id, email_hash,
 -- request_type, status, resolution_note, timestamps). Raw customer names,
 -- street addresses, transferee details, raw email addresses, and customer
--- free-text notes are NEVER written here: replacement shipping addresses and
--- seat transfer details are delivered solely in the urgent Resend email to
--- ORDER_NOTIFY_EMAIL.
+-- free-text notes are NEVER written here: replacement shipping addresses,
+-- requested pickup market moves, and seat transfer details are delivered solely
+-- in the urgent Resend email to ORDER_NOTIFY_EMAIL.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS order_change_requests (
   id              TEXT PRIMARY KEY,
   session_id      TEXT NOT NULL,
   email_hash      TEXT NOT NULL,
-  request_type    TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
+  request_type    TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat','reschedule_pickup','convert_to_shipping')),
   status          TEXT NOT NULL DEFAULT 'pending',
   resolution_note TEXT NOT NULL DEFAULT '',
   created_at      INTEGER NOT NULL,

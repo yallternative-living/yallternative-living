@@ -2216,6 +2216,15 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.changeBtnPickupAria",
+      "text": "Manage pickup or cancel for order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.changeBtnPickupAria"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.changeBtnWorkshopAria",
       "text": "Manage seat or cancel for order {ref}",
       "source": "assets/js/orders.js",

@@ -24,6 +24,9 @@
 import { ClientError, cleanText, escapeHtml, readJson } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
 import { normalizeEmail } from "../state/retention.js";
+import { loadEvents } from "../state/site-data.js";
+import { lookupPickupEvent } from "../checkout-internals.js";
+import { pickupLabelFor } from "./stripe-webhook.js";
 import {
   CHANGE_REQUEST_TYPES,
   findActiveChangeRequest,
@@ -111,7 +114,9 @@ export const US_STATE_CODES = new Set([
 const REQUEST_TYPE_LABELS = {
   cancel_order: "Cancel order",
   edit_address: "Update shipping address",
-  transfer_seat: "Transfer workshop seat"
+  transfer_seat: "Transfer workshop seat",
+  reschedule_pickup: "Move pickup to another market",
+  convert_to_shipping: "Switch to US shipping"
 };
 
 const BAD_SESSION_MESSAGE =
@@ -217,6 +222,7 @@ function ownerChangeRequestEmailBody({
   requestType,
   address,
   attendee,
+  targetPickupMarket,
   notes,
   buyerEmail,
   createdAt
@@ -224,6 +230,8 @@ function ownerChangeRequestEmailBody({
   const orderRef = shortOrderRef(order.sessionId);
   const typeLabel = REQUEST_TYPE_LABELS[requestType] || requestType;
   const isTransfer = requestType === "transfer_seat";
+  const isReschedule = requestType === "reschedule_pickup";
+  const isConvertShip = requestType === "convert_to_shipping";
   const submitted = new Date(createdAt).toISOString().replace("T", " ").slice(0, 19) + " UTC";
   const orderTotal = money(order.amountTotalCents, order.currency);
 
@@ -238,7 +246,7 @@ function ownerChangeRequestEmailBody({
     : "<p style='margin:6px 0 0;'>No line items stored.</p>";
 
   const addressTextLines = [];
-  if (requestType === "edit_address" && address) {
+  if ((requestType === "edit_address" || isConvertShip) && address) {
     if (address.name) addressTextLines.push(address.name);
     addressTextLines.push(address.line1);
     if (address.line2) addressTextLines.push(address.line2);
@@ -254,9 +262,19 @@ function ownerChangeRequestEmailBody({
         `</div>`
       : "";
 
-  const addressHtml = emailOnlyBox(
-    "Requested replacement US shipping address (email-only, not stored in D1):",
-    addressTextLines
+  const addressBoxTitle = isConvertShip
+    ? "Requested US shipping address (email-only, not stored in D1):"
+    : "Requested replacement US shipping address (email-only, not stored in D1):";
+  const addressHtml = emailOnlyBox(addressBoxTitle, addressTextLines);
+
+  const pickupTextLines = [];
+  if (isReschedule && targetPickupMarket) {
+    if (order.pickupMarket) pickupTextLines.push(`Current market: ${order.pickupMarket}`);
+    pickupTextLines.push(`Requested market: ${targetPickupMarket}`);
+  }
+  const pickupHtml = emailOnlyBox(
+    "Requested pickup market move (email-only, not stored in D1):",
+    pickupTextLines
   );
 
   const attendeeTextLines = [];
@@ -279,7 +297,11 @@ function ownerChangeRequestEmailBody({
       ? "Action needed: Do NOT print a shipping label. Review this order in Stripe and the fulfillment queue to issue any refund (and restore any partial gift-card balance if applicable), then reply to the buyer."
       : isTransfer
         ? "Action needed: Update the workshop attendee roster to the new attendee listed above, then reply to the buyer to confirm the seat transfer."
-        : "Action needed: Hold packing until you update the shipping label to the corrected address above, then reply to the buyer to confirm.";
+        : isReschedule
+          ? "Action needed: Hold packing for the original market, move this order to the requested upcoming market above, and reply to the buyer to confirm."
+          : isConvertShip
+            ? "Action needed: Hold this order from market packing, send a shipping invoice for the US address above if shipping is due, and reply to the buyer to confirm."
+            : "Action needed: Hold packing until you update the shipping label to the corrected address above, then reply to the buyer to confirm.";
 
   const leadBanner = isTransfer
     ? `<strong>WORKSHOP SEAT TRANSFER:</strong> A buyer submitted a <strong>${escapeHtml(typeLabel.toLowerCase())}</strong> request for <strong>Order #${escapeHtml(orderRef || order.sessionId)}</strong>.`
@@ -289,6 +311,7 @@ function ownerChangeRequestEmailBody({
     ["Reference", reference],
     ["Request type", typeLabel],
     ["Order", `#${orderRef} (${order.sessionId})`],
+    ...(order.pickupMarket ? [["Current market", order.pickupMarket]] : []),
     ["Order total", orderTotal || "—"],
     ["Buyer email", buyerEmail || "(not on file in order_signals)"],
     ["Submitted", submitted]
@@ -297,6 +320,7 @@ function ownerChangeRequestEmailBody({
   const bodyHtml =
     emailP(leadBanner) +
     renderKeyValueTable(summaryRows, { width: 160, margin: "12px 0" }) +
+    pickupHtml +
     addressHtml +
     attendeeHtml +
     `<div style="margin:12px 0;"><strong>Order items:</strong>${itemsHtml}</div>` +
@@ -315,12 +339,15 @@ function ownerChangeRequestEmailBody({
     ...summaryRows.map(([label, value]) => `${label}: ${value}`),
     ""
   ];
-  if (addressTextLines.length > 0) {
+  if (pickupTextLines.length > 0) {
     textParts.push(
-      "Requested replacement US shipping address (email-only, not stored in D1):",
-      ...addressTextLines,
+      "Requested pickup market move (email-only, not stored in D1):",
+      ...pickupTextLines,
       ""
     );
+  }
+  if (addressTextLines.length > 0) {
+    textParts.push(addressBoxTitle, ...addressTextLines, "");
   }
   if (attendeeTextLines.length > 0) {
     textParts.push(
@@ -349,18 +376,25 @@ function buyerChangeRequestConfirmationEmail(
   orderRef,
   requestType,
   shippingAddress,
-  attendee
+  attendee,
+  targetPickupMarket
 ) {
   const isCancel = requestType === "cancel_order";
   const isTransfer = requestType === "transfer_seat";
+  const isReschedule = requestType === "reschedule_pickup";
+  const isConvertShip = requestType === "convert_to_shipping";
   const noun = isCancel
     ? "cancellation request"
     : isTransfer
       ? "seat transfer request"
-      : "shipping address update request";
+      : isReschedule
+        ? "pickup reschedule request"
+        : isConvertShip
+          ? "shipping switch request"
+          : "shipping address update request";
   const orderLine = orderRef ? ` for Order #${orderRef}` : "";
   const formattedAddress =
-    !isCancel && !isTransfer && shippingAddress
+    (requestType === "edit_address" || isConvertShip) && shippingAddress
       ? [
           shippingAddress.name,
           shippingAddress.line1,
@@ -370,16 +404,33 @@ function buyerChangeRequestConfirmationEmail(
       : [];
   const formattedAttendee =
     isTransfer && attendee ? [`New attendee: ${attendee.name}`, `Email: ${attendee.email}`] : [];
+  const formattedPickup =
+    isReschedule && targetPickupMarket ? [`Requested market: ${targetPickupMarket}`] : [];
   const nextSteps = isCancel
     ? "We have placed a hold flag on your order so it does not ship while we review your cancellation. A real person will follow up once your cancellation and any refund are processed."
     : isTransfer
       ? "Our team will update the workshop attendee roster and reply to confirm your seat transfer."
-      : "We have placed a hold flag on your order and sent your updated shipping address to our packing desk. A real person will update your label before it ships and reply to confirm.";
+      : isReschedule
+        ? "We have placed a hold flag on your order and alerted our packing desk right away. We will confirm your updated pickup market by email."
+        : isConvertShip
+          ? "We have placed a hold flag on your order and sent your US shipping address to our packing desk. We will follow up by email with any shipping invoice needed and confirm once your order is queued for US mail."
+          : "We have placed a hold flag on your order and sent your updated shipping address to our packing desk. A real person will update your label before it ships and reply to confirm.";
   const securityNote = isTransfer
     ? "If you did not request this seat transfer, reply to this email right away so we keep your original reservation."
-    : "If you did not request this address update, reply to this email right away so we keep your original shipping label.";
+    : isReschedule
+      ? "If you did not request this pickup move, reply to this email right away so we keep your original pickup market."
+      : "If you did not request this address update, reply to this email right away so we keep your original delivery details.";
 
-  const detailLines = formattedAttendee.length ? formattedAttendee : formattedAddress;
+  const detailLines = formattedAttendee.length
+    ? formattedAttendee
+    : formattedPickup.length
+      ? formattedPickup
+      : formattedAddress;
+  const detailHeading = isTransfer
+    ? "Requested seat transfer"
+    : isReschedule
+      ? "Requested pickup market"
+      : "Requested shipping address";
   const detailHtml = detailLines.length
     ? renderQuoteWell(detailLines.join("\n")) +
       emailP(`<strong>Not you?</strong> ${escapeHtml(securityNote)}`)
@@ -396,7 +447,11 @@ function buyerChangeRequestConfirmationEmail(
     ? "We got your cancellation request"
     : isTransfer
       ? "We got your seat transfer request"
-      : "We got your address update request";
+      : isReschedule
+        ? "We got your pickup reschedule request"
+        : isConvertShip
+          ? "We got your shipping switch request"
+          : "We got your address update request";
 
   const html = renderEmailShell({
     preheader: `Request received: ${reference}`,
@@ -405,7 +460,7 @@ function buyerChangeRequestConfirmationEmail(
   });
 
   const detailText = detailLines.length
-    ? `${isTransfer ? "Requested seat transfer" : "Requested shipping address"}:\n${detailLines.join("\n")}\n\n${securityNote}\n\n`
+    ? `${detailHeading}:\n${detailLines.join("\n")}\n\n${securityNote}\n\n`
     : "";
   const text =
     `We received your ${noun}${orderLine}.\n\n` +
@@ -454,7 +509,7 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
       const requestType = cleanText(fields.request_type || fields.requestType, 32).toLowerCase();
       if (!CHANGE_REQUEST_TYPES.includes(requestType)) {
         throw new ClientError(
-          "Please choose a valid request type (cancel_order, edit_address, or transfer_seat).",
+          "Please choose a valid request type (cancel_order, edit_address, transfer_seat, reschedule_pickup, or convert_to_shipping).",
           400
         );
       }
@@ -462,12 +517,24 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
       const notes = cleanText(fields.notes, MAX_NOTES_LENGTH);
       let shippingAddress = null;
       let attendee = null;
-      if (requestType === "edit_address") {
+      let targetPickupMarket = null;
+      if (requestType === "edit_address" || requestType === "convert_to_shipping") {
         const rawAddress =
           fields.shipping_address || fields.shippingAddress || fields.address || fields;
         shippingAddress = validateUsShippingAddress(rawAddress);
       } else if (requestType === "transfer_seat") {
         attendee = validateTransferAttendee(fields);
+      } else if (requestType === "reschedule_pickup") {
+        targetPickupMarket = cleanText(
+          fields.target_pickup_market ||
+            fields.targetPickupMarket ||
+            fields.pickup_market ||
+            fields.pickupMarket,
+          MAX_FIELD_LENGTH
+        );
+        if (!targetPickupMarket) {
+          throw new ClientError("Please choose an upcoming market for your pickup move.", 400);
+        }
       }
 
       return {
@@ -476,7 +543,8 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
         requestType,
         notes,
         shippingAddress,
-        attendee
+        attendee,
+        targetPickupMarket
       };
     },
     findOrder: findOrderForChangeRequest,
@@ -497,6 +565,20 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
               status: 409,
               body: {
                 error: "Seat transfers are only available for workshop orders."
+              }
+            }
+          };
+        }
+        if (
+          (validated.requestType === "reschedule_pickup" ||
+            validated.requestType === "convert_to_shipping") &&
+          order.delivery !== "pickup"
+        ) {
+          return {
+            conflict: {
+              status: 409,
+              body: {
+                error: "Pickup changes are only available for local market pickup orders."
               }
             }
           };
@@ -561,7 +643,41 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
         };
       }
 
-      return {};
+      let resolvedPickupMarket = validated.targetPickupMarket;
+      if (validated.requestType === "reschedule_pickup") {
+        const events = await loadEvents(env, ctx);
+        const lookup = lookupPickupEvent(events, validated.targetPickupMarket);
+        if (!lookup.ok) {
+          return {
+            conflict: {
+              status: 400,
+              body: {
+                error:
+                  lookup.reason === "cutoff_passed"
+                    ? "Pickup cutoff has passed for that market. Please choose another upcoming market."
+                    : "Please choose an active upcoming market from the schedule."
+              }
+            }
+          };
+        }
+        resolvedPickupMarket = pickupLabelFor(lookup.event) || validated.targetPickupMarket;
+        if (
+          order.pickupMarket &&
+          order.pickupMarket.trim().toLowerCase() === resolvedPickupMarket.trim().toLowerCase()
+        ) {
+          return {
+            conflict: {
+              status: 400,
+              body: {
+                error:
+                  "Your order is already scheduled for that market. Please choose a different upcoming market."
+              }
+            }
+          };
+        }
+      }
+
+      return { targetPickupMarket: resolvedPickupMarket };
     },
     generateReference: changeRequestReference,
     writeRecord(db, { reference, sessionId, emailHash, validated, now }) {
@@ -580,25 +696,28 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
     shouldSuppressEmails(validated) {
       return validated.requestType === "cancel_order";
     },
-    buildOwnerEmail({ reference, order, validated, buyerEmail, createdAt }) {
+    buildOwnerEmail({ reference, order, validated, prepared, buyerEmail, createdAt }) {
       return ownerChangeRequestEmailBody({
         reference,
         order,
         requestType: validated.requestType,
         address: validated.shippingAddress,
         attendee: validated.attendee,
+        targetPickupMarket:
+          (prepared && prepared.targetPickupMarket) || validated.targetPickupMarket,
         notes: validated.notes,
         buyerEmail,
         createdAt
       });
     },
-    buildBuyerEmail({ reference, orderRef, validated }) {
+    buildBuyerEmail({ reference, orderRef, validated, prepared }) {
       return buyerChangeRequestConfirmationEmail(
         reference,
         orderRef,
         validated.requestType,
         validated.shippingAddress,
-        validated.attendee
+        validated.attendee,
+        (prepared && prepared.targetPickupMarket) || validated.targetPickupMarket
       );
     }
   });

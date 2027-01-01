@@ -139,6 +139,17 @@ function normalizeShippedAt(value) {
   return clean || null;
 }
 
+export function normalizePickupMarket(value) {
+  if (typeof value !== "string") return null;
+  let out = "";
+  for (const ch of value.replace(/[\r\n\t]+/g, " ")) {
+    const code = ch.charCodeAt(0);
+    if (code >= 32 && code !== 127) out += ch;
+  }
+  const clean = out.trim().slice(0, 160);
+  return clean || null;
+}
+
 function nullableWhole(value) {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
@@ -458,6 +469,9 @@ export async function recordOrderRow(db, args, now = Date.now()) {
   const lines = normalizeLineItems(params.items);
   const shippedAt = normalizeShippedAt(params.shippedAt);
   const delivery = normalizeDelivery(params.delivery);
+  const pickupMarket = normalizePickupMarket(
+    params.pickupMarket !== undefined ? params.pickupMarket : params.pickup_market
+  );
   const isGiftOrder =
     params.isGiftOrder === true ||
     params.is_gift_order === true ||
@@ -496,8 +510,8 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       "INSERT OR IGNORE INTO orders (session_id, email_hash, payment_intent, created, " +
         "amount_total, amount_subtotal, amount_discount, discount_code, gift_card_applied, " +
         "amount_shipping, amount_tax, currency, status, line_items_json, tracking_url, " +
-        "shipped_at, delivery, is_gift_order, hide_prices, order_note, updated_at) VALUES (?, ?, " +
-        "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "shipped_at, delivery, pickup_market, is_gift_order, hide_prices, order_note, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(
       sessionId,
@@ -517,6 +531,7 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       text(params.trackingUrl, 500) || null,
       shippedAt,
       delivery,
+      pickupMarket,
       isGiftOrder,
       hidePrices,
       orderNote,
@@ -569,6 +584,17 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       .bind(orderNote, now, sessionId)
       .run();
     if ((fixNote && fixNote.meta && fixNote.meta.changes) === 1) {
+      repaired = true;
+    }
+  }
+  if (!recorded && pickupMarket) {
+    const fixPickup = await db
+      .prepare(
+        "UPDATE orders SET pickup_market = ?, updated_at = ? WHERE session_id = ? AND pickup_market IS NULL"
+      )
+      .bind(pickupMarket, now, sessionId)
+      .run();
+    if ((fixPickup && fixPickup.meta && fixPickup.meta.changes) === 1) {
       repaired = true;
     }
   }
@@ -850,7 +876,7 @@ export function shortOrderRef(sessionId) {
 const ORDER_COLUMNS =
   "session_id, email_hash, created, amount_total, amount_subtotal, amount_discount, " +
   "discount_code, gift_card_applied, amount_shipping, amount_tax, currency, status, " +
-  "line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices, order_note";
+  "line_items_json, tracking_url, shipped_at, delivery, pickup_market, is_gift_order, hide_prices, order_note";
 
 function mapOrderRow(row) {
   if (!row) return null;
@@ -878,6 +904,7 @@ function mapOrderRow(row) {
     trackingUrl: text(row.tracking_url, 500).trim() || null,
     shippedAt: row.shipped_at || null,
     delivery: normalizeDelivery(row.delivery),
+    pickupMarket: normalizePickupMarket(row.pickup_market),
     isGiftOrder: Boolean(row.is_gift_order),
     hidePrices: Boolean(row.hide_prices),
     orderNote: normalizeOrderNote(row.order_note),
@@ -970,7 +997,7 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
     .prepare(
       "SELECT session_id, created, amount_total, amount_subtotal, amount_discount, discount_code, " +
         "gift_card_applied, amount_shipping, amount_tax, currency, status, line_items_json, " +
-        "tracking_url, shipped_at, delivery, is_gift_order, hide_prices, order_note FROM orders " +
+        "tracking_url, shipped_at, delivery, pickup_market, is_gift_order, hide_prices, order_note FROM orders " +
         "WHERE email_hash = ? ORDER BY created DESC, session_id DESC LIMIT ?"
     )
     .bind(String(emailHash || ""), cap)
@@ -1005,6 +1032,7 @@ function mapListedOrder(row) {
     trackingUrl: row.tracking_url || null,
     shippedAt: row.shipped_at || null,
     delivery: normalizeDelivery(row.delivery),
+    pickupMarket: normalizePickupMarket(row.pickup_market),
     isGiftOrder: Boolean(row.is_gift_order),
     hidePrices: Boolean(row.hide_prices),
     orderNote: normalizeOrderNote(row.order_note),
@@ -1055,7 +1083,7 @@ export async function queryOrders(
       .prepare(
         "SELECT session_id, created, amount_total, amount_subtotal, amount_discount, discount_code, " +
           "gift_card_applied, amount_shipping, amount_tax, currency, status, line_items_json, " +
-          "tracking_url, shipped_at, delivery, is_gift_order, hide_prices, order_note FROM orders " +
+          "tracking_url, shipped_at, delivery, pickup_market, is_gift_order, hide_prices, order_note FROM orders " +
           `WHERE ${whereSql} ORDER BY created DESC, session_id DESC LIMIT ? OFFSET ?`
       )
       .bind(...binds, cap, off)

@@ -926,6 +926,8 @@ function describeChangeRequestHold(activeHold) {
   if (activeHold.requestType === "cancel_order") return "Cancellation requested";
   if (activeHold.requestType === "edit_address") return "Address update requested";
   if (activeHold.requestType === "transfer_seat") return "Seat transfer requested";
+  if (activeHold.requestType === "reschedule_pickup") return "Pickup reschedule requested";
+  if (activeHold.requestType === "convert_to_shipping") return "Switch to shipping requested";
   return "Change requested";
 }
 
@@ -961,7 +963,9 @@ const CHANGE_REQUEST_STATUS_EMAIL_LABELS = {
 const CHANGE_REQUEST_TYPE_EMAIL_LABELS = {
   cancel_order: "Cancel order",
   edit_address: "Address update",
-  transfer_seat: "Seat transfer"
+  transfer_seat: "Seat transfer",
+  reschedule_pickup: "Pickup reschedule",
+  convert_to_shipping: "Switch to US shipping"
 };
 
 function serializeFulfillmentChangeRequest(req) {

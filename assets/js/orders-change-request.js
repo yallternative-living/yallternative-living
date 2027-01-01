@@ -158,8 +158,50 @@
             return document.getElementById(CHANGE_TRANSFER_FIELD_IDS[key]);
           })
         )
+        .concat([document.getElementById("ordersChangePickupMarket")])
         .filter(Boolean);
       clearFieldErrorState(inputs, "ordersChangeError");
+    }
+
+    function upcomingPickupMarkets(currentMarket) {
+      var evts =
+        typeof window !== "undefined" &&
+        window.YL_EVENTS &&
+        Array.isArray(window.YL_EVENTS.upcoming)
+          ? window.YL_EVENTS.upcoming
+          : [];
+      var tu = typeof window !== "undefined" ? window.YL_EVENT_TIME_UTILS : null;
+      var todayIso =
+        tu && typeof tu.easternTodayIso === "function"
+          ? tu.easternTodayIso()
+          : new Date().toISOString().slice(0, 10);
+      var cur = String(currentMarket || "")
+        .trim()
+        .toLowerCase();
+      var out = [];
+      for (var i = 0; i < evts.length; i++) {
+        var ev = evts[i];
+        if (
+          !ev ||
+          ev.kind === "workshop" ||
+          ev.status === "cancelled" ||
+          ev.pickupAvailable === false
+        )
+          continue;
+        if (!ev.date || String(ev.date) < todayIso) continue;
+        if (tu && typeof tu.isPickupCutoffPassed === "function" && tu.isPickupCutoffPassed(ev))
+          continue;
+        var lbl =
+          String(ev.name || "").trim() +
+          " — " +
+          String(ev.dateLabel || ev.date || "").trim() +
+          (ev.location ? " (" + String(ev.location).trim() + ")" : "");
+        if (!lbl.trim()) continue;
+        if (cur && (lbl.toLowerCase() === cur || String(ev.id || "").toLowerCase() === cur))
+          continue;
+        out.push(lbl);
+      }
+      return out;
     }
 
     function validateTransferAttendeeDetailed(attendee) {
@@ -223,6 +265,14 @@
       typeSelect.name = "request_type";
       [
         ["transfer_seat", tr("orders.changeOptTransfer", null, "Transfer seat to someone else")],
+        [
+          "reschedule_pickup",
+          tr("orders.changeOptReschedule", null, "Move pickup to another market")
+        ],
+        [
+          "convert_to_shipping",
+          tr("orders.changeOptConvertShipping", null, "Switch to US shipping")
+        ],
         ["cancel_order", tr("orders.changeOptCancel", null, "Cancel order")],
         ["edit_address", tr("orders.changeOptAddress", null, "Update shipping address")]
       ].forEach(function (pair) {
@@ -238,18 +288,27 @@
       var policyBox = el("div", "orders-claim-policy");
       policyBox.id = "ordersChangePolicyNote";
       policyBox.setAttribute("role", "note");
-      policyBox.appendChild(
-        el(
-          "p",
-          "",
-          tr(
-            "orders.changePolicyNote",
-            null,
-            "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
-          )
-        )
-      );
+      var policyText = el("p", "", "");
+      policyText.id = "ordersChangePolicyText";
+      policyBox.appendChild(policyText);
       form.appendChild(policyBox);
+
+      /* Target upcoming market (only for reschedule_pickup) */
+      var pickupField = el("div", "orders-claim-field");
+      pickupField.id = "ordersChangePickupFields";
+      pickupField.hidden = true;
+      var pickupLabel = el(
+        "label",
+        "",
+        tr("orders.changePickupMarketLabel", null, "Select upcoming market")
+      );
+      pickupLabel.setAttribute("for", "ordersChangePickupMarket");
+      var pickupSelect = el("select", "");
+      pickupSelect.id = "ordersChangePickupMarket";
+      pickupSelect.name = "target_pickup_market";
+      pickupField.appendChild(pickupLabel);
+      pickupField.appendChild(pickupSelect);
+      form.appendChild(pickupField);
 
       /* New attendee details (only for workshop transfer_seat) */
       var transferFieldset = el("fieldset", "orders-claim-fieldset orders-change-transfer-fields");
@@ -298,13 +357,17 @@
       transferFieldset.appendChild(attendeeEmailF.wrap);
       form.appendChild(transferFieldset);
 
-      /* US shipping address fields (only for edit_address) */
+      /* US shipping address fields (for edit_address and convert_to_shipping) */
       var addrFieldset = el("fieldset", "orders-claim-fieldset orders-change-address-fields");
       addrFieldset.id = "ordersChangeAddressFields";
       addrFieldset.hidden = true;
-      addrFieldset.appendChild(
-        el("legend", "", tr("orders.changeAddressLegend", null, "Replacement US shipping address"))
+      var addrLegend = el(
+        "legend",
+        "",
+        tr("orders.changeAddressLegend", null, "Replacement US shipping address")
       );
+      addrLegend.id = "ordersChangeAddressLegend";
+      addrFieldset.appendChild(addrLegend);
 
       var nameF = makeTextField(
         "ordersChangeAddrName",
@@ -427,17 +490,17 @@
         clockSvg.appendChild(hands);
         workshopReminderNote.appendChild(clockSvg);
       }
-      workshopReminderNote.appendChild(
-        el(
-          "p",
-          "",
-          tr(
-            "orders.changeWorkshopReminderNote",
-            null,
-            "A 24-hour reminder email with venue directions is scheduled automatically."
-          )
+      var reminderNoteText = el(
+        "p",
+        "",
+        tr(
+          "orders.changeWorkshopReminderNote",
+          null,
+          "A 24-hour reminder email with venue directions is scheduled automatically."
         )
       );
+      reminderNoteText.id = "ordersChangeReminderNoteText";
+      workshopReminderNote.appendChild(reminderNoteText);
       form.appendChild(workshopReminderNote);
 
       shell.mount();
@@ -463,13 +526,55 @@
       stateSelect.addEventListener("change", function () {
         clearChangeFieldInvalid(stateSelect);
       });
+      pickupSelect.addEventListener("change", function () {
+        clearChangeFieldInvalid(pickupSelect);
+      });
 
       function syncAddressVisibility() {
-        addrFieldset.hidden = typeSelect.value !== "edit_address";
-        transferFieldset.hidden = typeSelect.value !== "transfer_seat";
+        var val = typeSelect.value;
+        var isWs = !!(activeChangeState && activeChangeState.isWorkshop);
+        addrFieldset.hidden = val !== "edit_address" && val !== "convert_to_shipping";
+        transferFieldset.hidden = val !== "transfer_seat";
+        pickupField.hidden = val !== "reschedule_pickup";
+        addrLegend.textContent =
+          val === "convert_to_shipping"
+            ? tr("orders.changeConvertAddressLegend", null, "US shipping address")
+            : tr("orders.changeAddressLegend", null, "Replacement US shipping address");
+        policyText.textContent =
+          val === "reschedule_pickup"
+            ? tr(
+                "orders.changePolicyReschedule",
+                null,
+                "Moving your pickup places a hold on your current market bin and alerts our packing desk to transfer your order to the new market date."
+              )
+            : val === "convert_to_shipping"
+              ? tr(
+                  "orders.changePolicyConvertShipping",
+                  null,
+                  "Switching to US shipping places a hold on your market pickup and alerts our packing desk. We'll follow up with any shipping difference before packing."
+                )
+              : tr(
+                  "orders.changePolicyNote",
+                  null,
+                  "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
+                );
+        workshopReminderNote.hidden = !isWs && val !== "reschedule_pickup";
+        reminderNoteText.textContent =
+          val === "reschedule_pickup"
+            ? tr(
+                "orders.changePickupReminderNote",
+                null,
+                "A 24-hour reminder email with market hours and directions is scheduled automatically."
+              )
+            : tr(
+                "orders.changeWorkshopReminderNote",
+                null,
+                "A 24-hour reminder email with venue directions is scheduled automatically."
+              );
         clearClaimError(errorBox);
         clearAllChangeAddressInvalid();
       }
+      dlg._syncChangeFields = syncAddressVisibility;
 
       typeSelect.addEventListener("change", syncAddressVisibility);
 
@@ -508,7 +613,7 @@
           notes: String(notesInput.value || "").trim()
         };
 
-        if (requestType === "edit_address") {
+        if (requestType === "edit_address" || requestType === "convert_to_shipping") {
           var addr = {
             name: String(nameF.input.value || "").trim(),
             line1: String(line1F.input.value || "").trim(),
@@ -524,6 +629,21 @@
             return;
           }
           payload.shipping_address = addr;
+        } else if (requestType === "reschedule_pickup") {
+          var targetMarket = String(pickupSelect.value || "").trim();
+          if (!targetMarket) {
+            showClaimError(
+              errorBox,
+              tr(
+                "orders.changeErrPickupMarket",
+                null,
+                "Please select an upcoming market for your pickup."
+              ),
+              { invalidTargets: pickupSelect }
+            );
+            return;
+          }
+          payload.target_pickup_market = targetMarket;
         } else if (requestType === "transfer_seat") {
           var transfer = {
             attendee_name: String(attendeeNameF.input.value || "").trim(),
@@ -636,7 +756,15 @@
           ? tr("orders.changeSavedCancel", null, "Your cancellation request is on file.")
           : requestType === "transfer_seat"
             ? tr("orders.changeSavedTransfer", null, "Your seat transfer request is on file.")
-            : tr("orders.changeSavedAddress", null, "Your address update request is on file.");
+            : requestType === "reschedule_pickup"
+              ? tr("orders.changeSavedReschedule", null, "Your pickup move request is on file.")
+              : requestType === "convert_to_shipping"
+                ? tr(
+                    "orders.changeSavedConvertShipping",
+                    null,
+                    "Your switch-to-shipping request is on file."
+                  )
+                : tr("orders.changeSavedAddress", null, "Your address update request is on file.");
       var savedDetail =
         requestType === "transfer_seat"
           ? emailed
@@ -695,10 +823,8 @@
       var typeLabelEl = document.getElementById("ordersChangeTypeLabel");
       var typeSelect = document.getElementById("ordersChangeType");
       var policyBox = document.getElementById("ordersChangePolicyNote");
-      var transferFieldset = document.getElementById("ordersChangeTransferFields");
       var attendeeNameInput = document.getElementById("ordersChangeAttendeeName");
       var attendeeEmailInput = document.getElementById("ordersChangeAttendeeEmail");
-      var addrFieldset = document.getElementById("ordersChangeAddressFields");
       var nameInput = document.getElementById("ordersChangeAddrName");
       var line1Input = document.getElementById("ordersChangeAddrLine1");
       var line2Input = document.getElementById("ordersChangeAddrLine2");
@@ -721,48 +847,84 @@
 
       var changeMeta = getChangeActionMeta(order, ref);
       var isWorkshop = !!changeMeta.isWorkshop;
+      var isPickup = !!changeMeta.isPickup;
       var hasTransfer = !!changeMeta.hasTransfer;
+      var hasReschedule = !!changeMeta.hasReschedule;
+      var hasConvert = !!changeMeta.hasConvert;
       var transferOnly = !!changeMeta.transferOnly;
       var cancelOnly = !!changeMeta.cancelOnly;
       var editAddressOnly = !!changeMeta.editAddressOnly;
+      activeChangeState.isWorkshop = isWorkshop;
       if (titleEl) titleEl.textContent = changeMeta.dialogTitle;
       if (typeLabelEl) {
         typeLabelEl.textContent = isWorkshop
           ? tr("orders.changeTypeLabelWorkshop", null, "What would you like to do?")
-          : tr("orders.changeTypeLabel", null, "What do you need before your order ships?");
+          : isPickup
+            ? tr("orders.changeTypeLabelPickup", null, "What do you need before market day?")
+            : tr("orders.changeTypeLabel", null, "What do you need before your order ships?");
       }
       if (typeField) typeField.hidden = cancelOnly || editAddressOnly || transferOnly;
 
       form.hidden = false;
       successBox.hidden = true;
-      var transferOpt = typeSelect.querySelector('option[value="transfer_seat"]');
-      var cancelOpt = typeSelect.querySelector('option[value="cancel_order"]');
-      var editAddrOpt = typeSelect.querySelector('option[value="edit_address"]');
       var allowCancel = changeMeta.actions.indexOf("cancel_order") !== -1;
       var allowEditAddr = changeMeta.actions.indexOf("edit_address") !== -1;
-      if (transferOpt) {
-        transferOpt.hidden = !hasTransfer;
-        transferOpt.disabled = !hasTransfer;
+      [
+        ["transfer_seat", hasTransfer],
+        ["reschedule_pickup", hasReschedule],
+        ["convert_to_shipping", hasConvert],
+        ["cancel_order", allowCancel],
+        ["edit_address", allowEditAddr]
+      ].forEach(function (entry) {
+        var opt = typeSelect.querySelector('option[value="' + entry[0] + '"]');
+        if (opt) {
+          opt.hidden = !entry[1];
+          opt.disabled = !entry[1];
+        }
+      });
+
+      var pickupSelectEl = document.getElementById("ordersChangePickupMarket");
+      if (pickupSelectEl) {
+        pickupSelectEl.textContent = "";
+        var markets = isPickup ? upcomingPickupMarkets(order.pickupMarket) : [];
+        if (markets.length) {
+          pickupSelectEl.disabled = false;
+          markets.forEach(function (lbl) {
+            var opt = el("option", "", lbl);
+            opt.value = lbl;
+            pickupSelectEl.appendChild(opt);
+          });
+        } else {
+          pickupSelectEl.disabled = true;
+          var emptyOpt = el(
+            "option",
+            "",
+            tr(
+              "orders.changeNoUpcomingMarkets",
+              null,
+              "No other upcoming markets are open for pickup right now."
+            )
+          );
+          emptyOpt.value = "";
+          pickupSelectEl.appendChild(emptyOpt);
+        }
       }
-      if (cancelOpt) {
-        cancelOpt.hidden = !allowCancel;
-        cancelOpt.disabled = !allowCancel;
+
+      if (policyBox) {
+        policyBox.hidden = isWorkshop;
+        policyBox.classList.toggle("orders-claim-policy-pickup", isPickup);
       }
-      if (editAddrOpt) {
-        editAddrOpt.hidden = !allowEditAddr;
-        editAddrOpt.disabled = !allowEditAddr;
-      }
-      if (policyBox) policyBox.hidden = isWorkshop;
       if (workshopHelper) workshopHelper.hidden = !isWorkshop;
-      if (workshopReminderNote) workshopReminderNote.hidden = !isWorkshop;
 
       typeSelect.value = hasTransfer
         ? "transfer_seat"
-        : editAddressOnly
-          ? "edit_address"
-          : "cancel_order";
-      if (transferFieldset) transferFieldset.hidden = !hasTransfer;
-      addrFieldset.hidden = !editAddressOnly;
+        : hasReschedule
+          ? "reschedule_pickup"
+          : hasConvert
+            ? "convert_to_shipping"
+            : editAddressOnly
+              ? "edit_address"
+              : "cancel_order";
       if (attendeeNameInput) attendeeNameInput.value = "";
       if (attendeeEmailInput) attendeeEmailInput.value = "";
       nameInput.value = "";
@@ -774,11 +936,21 @@
       notesInput.value = "";
       notesInput.placeholder = isWorkshop
         ? ""
-        : tr(
-            "orders.changeNotesPlaceholder",
-            null,
-            "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
-          );
+        : isPickup
+          ? tr(
+              "orders.changeNotesPickupPlaceholder",
+              null,
+              "Any special instructions for our packing desk..."
+            )
+          : tr(
+              "orders.changeNotesPlaceholder",
+              null,
+              "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
+            );
+      if (typeof dlg._syncChangeFields === "function") dlg._syncChangeFields();
+      if (workshopReminderNote && !isWorkshop && typeSelect.value !== "reschedule_pickup") {
+        workshopReminderNote.hidden = true;
+      }
       clearClaimError(errorBox);
       clearAllChangeAddressInvalid();
 

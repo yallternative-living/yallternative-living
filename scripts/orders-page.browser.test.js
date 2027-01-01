@@ -6645,6 +6645,215 @@ async function main() {
       s24.pageErrors.join(" | ")
     );
     await s24.context.close();
+
+    // Scenario 25: Pickup order card (scheduled market + 24h reminder notice) &
+    // Manage pickup or cancel drawer (reschedule_pickup + convert_to_shipping)
+    const currentPickupLabel = "Landrum Farmers Market — Saturday, May 9, 2099 (Landrum, SC)";
+    const nextPickupLabel = "Tryon Market — Saturday, May 16, 2099 (Tryon, NC)";
+    const PICKUP_EVENTS = {
+      upcoming: [
+        {
+          id: "landrum-2099-05-09",
+          name: "Landrum Farmers Market",
+          date: "2099-05-09",
+          dateLabel: "Saturday, May 9, 2099",
+          location: "Landrum, SC",
+          kind: "market",
+          status: "upcoming"
+        },
+        {
+          id: "tryon-2099-05-16",
+          name: "Tryon Market",
+          date: "2099-05-16",
+          dateLabel: "Saturday, May 16, 2099",
+          location: "Tryon, NC",
+          kind: "market",
+          status: "upcoming"
+        }
+      ]
+    };
+    const PICKUP_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_test_pickup_a1b2c3d4",
+          placedAt: 1798675200,
+          amountTotalCents: 3800,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          delivery: "pickup",
+          pickupMarket: currentPickupLabel,
+          allowedChangeActions: ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+          changeRequestEligible: true,
+          changeRequests: [],
+          claims: [],
+          items: [
+            {
+              name: "Cedar & Sage Soap",
+              quantity: 2,
+              unitCents: 1900,
+              productId: "cedar-soap",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_pickup_e5f6g7h8",
+          placedAt: 1798675100,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          delivery: "pickup",
+          pickupMarket: currentPickupLabel,
+          allowedChangeActions: ["reschedule_pickup", "convert_to_shipping", "cancel_order"],
+          changeRequestEligible: true,
+          changeRequests: [],
+          claims: [],
+          items: [
+            {
+              name: "Pine Resin Salve",
+              quantity: 1,
+              unitCents: 2400,
+              productId: "pine-salve",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      claims: [],
+      claimToken: "v1.mock-pickup-token.sig"
+    };
+    let pickupReqCount = 0;
+    const s25 = await pageWith(browser, base, {
+      events: PICKUP_EVENTS,
+      list: () => ({ status: 200, body: PICKUP_ORDERS }),
+      changeRequest: ({ body }) => {
+        pickupReqCount += 1;
+        const parsed = JSON.parse(body || "{}");
+        const ref = pickupReqCount === 1 ? "YL-CR-PICK-2501" : "YL-CR-PICK-2502";
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: ref,
+            emailed: true,
+            changeRequest: {
+              id: ref,
+              sessionId: parsed.session_id,
+              requestType: parsed.request_type,
+              status: "pending",
+              createdAt: 1798675300
+            }
+          }
+        };
+      }
+    });
+    await s25.page.goto(`${base}/orders.html?token=v1.pickup-s25.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(s25.page, () => document.querySelectorAll(".orders-card").length === 2);
+
+    const pickupCardInfo = await s25.page.evaluate(() => {
+      const card = document.querySelector(".orders-card:first-child");
+      return {
+        marketText: card?.querySelector(".yl-pickup-market")?.textContent?.trim() || "",
+        reminderText: card?.querySelector(".yl-pickup-reminder")?.textContent?.trim() || "",
+        btnText: card?.querySelector(".orders-change-btn")?.textContent?.trim() || ""
+      };
+    });
+    check(
+      "Scenario 25: pickup card renders scheduled market, 24h reminder notice, and Manage pickup or cancel button",
+      pickupCardInfo.marketText.includes(currentPickupLabel) &&
+        /24h reminder email scheduled/i.test(pickupCardInfo.reminderText) &&
+        /Manage pickup or cancel/i.test(pickupCardInfo.btnText),
+      JSON.stringify(pickupCardInfo)
+    );
+
+    await s25.page.click(".orders-card:first-child .orders-change-btn");
+    await waitFor(s25.page, () => Boolean(document.getElementById("ordersChangeDialog")?.open));
+    const drawerOpenInfo = await s25.page.evaluate(() => ({
+      title: document.getElementById("ordersChangeTitle")?.textContent?.trim() || "",
+      subtitle: document.getElementById("ordersChangeSubtitle")?.textContent?.trim() || "",
+      selectedType: document.getElementById("ordersChangeType")?.value || "",
+      pickupVisible: document.getElementById("ordersChangePickupFields")?.hidden === false,
+      addrHidden: document.getElementById("ordersChangeAddressFields")?.hidden === true,
+      reminderVisible:
+        document.getElementById("ordersChangeWorkshopReminderNote")?.hidden === false,
+      marketOpts: Array.from(document.querySelectorAll("#ordersChangePickupMarket option")).map(
+        (o) => o.value
+      )
+    }));
+    check(
+      "Scenario 25: Manage pickup drawer defaults to reschedule_pickup, excludes current market, and shows 24h notice",
+      /Manage pickup or cancel/i.test(drawerOpenInfo.title) &&
+        drawerOpenInfo.subtitle.includes(currentPickupLabel) &&
+        drawerOpenInfo.selectedType === "reschedule_pickup" &&
+        drawerOpenInfo.pickupVisible &&
+        drawerOpenInfo.addrHidden &&
+        drawerOpenInfo.reminderVisible &&
+        drawerOpenInfo.marketOpts.length === 1 &&
+        drawerOpenInfo.marketOpts[0] === nextPickupLabel,
+      JSON.stringify(drawerOpenInfo)
+    );
+
+    await s25.page.click("#ordersChangeSubmitBtn");
+    await waitFor(s25.page, () => document.getElementById("ordersChangeSuccess")?.hidden === false);
+    const reschedulePost = JSON.parse(s25.seen.changeRequests[0]?.body || "{}");
+    const postRescheduleCard = await s25.page.evaluate(() => ({
+      successText: document.getElementById("ordersChangeSuccess")?.textContent?.trim() || "",
+      badgeText:
+        document
+          .querySelector(".orders-card:first-child .orders-change-badge")
+          ?.textContent?.trim() || "",
+      btnDisabled: Boolean(
+        document.querySelector(".orders-card:first-child .orders-change-btn")?.disabled
+      )
+    }));
+    check(
+      "Scenario 25: reschedule_pickup posts target_pickup_market, shows YL-CR ref, and paints Move pickup badge",
+      reschedulePost.request_type === "reschedule_pickup" &&
+        reschedulePost.target_pickup_market === nextPickupLabel &&
+        postRescheduleCard.successText.includes("YL-CR-PICK-2501") &&
+        /Move pickup/i.test(postRescheduleCard.badgeText) &&
+        postRescheduleCard.btnDisabled,
+      JSON.stringify({ reschedulePost, postRescheduleCard })
+    );
+
+    await s25.page.click("#ordersChangeSuccess button");
+    await s25.page.click(".orders-card:nth-child(2) .orders-change-btn");
+    await waitFor(s25.page, () => Boolean(document.getElementById("ordersChangeDialog")?.open));
+    await s25.page.select("#ordersChangeType", "convert_to_shipping");
+    await s25.page.type("#ordersChangeAddrName", "Morgan Vale");
+    await s25.page.type("#ordersChangeAddrLine1", "789 Oak Ridge Rd");
+    await s25.page.type("#ordersChangeAddrCity", "Landrum");
+    await s25.page.select("#ordersChangeAddrState", "SC");
+    await s25.page.type("#ordersChangeAddrZip", "29356");
+    await s25.page.click("#ordersChangeSubmitBtn");
+    await waitFor(s25.page, () => document.getElementById("ordersChangeSuccess")?.hidden === false);
+    const convertPost = JSON.parse(s25.seen.changeRequests[1]?.body || "{}");
+    const postConvertBadge = await s25.page.evaluate(
+      () =>
+        document
+          .querySelector(".orders-card:nth-child(2) .orders-change-badge")
+          ?.textContent?.trim() || ""
+    );
+    check(
+      "Scenario 25: convert_to_shipping posts US shipping_address and paints Switch to shipping badge",
+      convertPost.request_type === "convert_to_shipping" &&
+        convertPost.shipping_address?.line1 === "789 Oak Ridge Rd" &&
+        convertPost.shipping_address?.postal_code === "29356" &&
+        /Switch to shipping/i.test(postConvertBadge),
+      JSON.stringify({ convertPost, postConvertBadge })
+    );
+    check(
+      "Scenario 25 has zero uncaught page errors",
+      s25.pageErrors.length === 0,
+      s25.pageErrors.join(" | ")
+    );
+    await s25.context.close();
   } finally {
     await browser.close();
     server.close();

@@ -10,7 +10,13 @@
 import { isNoSuchTable } from "./migrations.js";
 import { findOrderForEmailHash, text } from "./orders.js";
 
-export const CHANGE_REQUEST_TYPES = ["cancel_order", "edit_address", "transfer_seat"];
+export const CHANGE_REQUEST_TYPES = [
+  "cancel_order",
+  "edit_address",
+  "transfer_seat",
+  "reschedule_pickup",
+  "convert_to_shipping"
+];
 export const CLOSED_CHANGE_REQUEST_STATUSES = ["resolved", "closed", "rejected", "completed"];
 export const RESOLVABLE_CHANGE_REQUEST_STATUSES = ["resolved", "rejected"];
 export const MAX_CHANGE_RESOLUTION_NOTE_LENGTH = 500;
@@ -144,7 +150,12 @@ export function getAllowedChangeActions(order, context = {}) {
   if (delivery === "workshop") {
     return hasSentGiftCard ? ["transfer_seat"] : ["transfer_seat", "cancel_order"];
   }
-  if (delivery === "digital" || delivery === "pickup") {
+  if (delivery === "pickup") {
+    return hasSentGiftCard
+      ? ["reschedule_pickup", "convert_to_shipping"]
+      : ["reschedule_pickup", "convert_to_shipping", "cancel_order"];
+  }
+  if (delivery === "digital") {
     return hasSentGiftCard ? [] : ["cancel_order"];
   }
 

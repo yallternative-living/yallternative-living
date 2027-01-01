@@ -643,8 +643,8 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (22
-steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs):
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (23
+steps: 9 daily-gated maintenance sweeps plus 14 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
@@ -664,6 +664,7 @@ steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs):
 - `low-stock check` — daily (8am `America/New_York`) low-stock owner summary
 - `order digest` — daily owner pick-list digest
 - `market reminders` — daily day-before local market reminders
+- `pickup reminders` — daily day-before transactional pre-pickup reminders (`runPickupReminders`)
 - `workshop reminders` — daily day-before transactional pre-workshop reminders (`runWorkshopReminders`)
 - `reaction export` — monthly (1st of month) MoCRA `adverse_events` CSV export
 - `scheduled gift cards` — hourly transactional delivery of due `gift_card_deliveries` (`runScheduledGiftCardDeliveries`)
@@ -764,11 +765,11 @@ product's `variants`, the same file the shop pages render from, so the pick
 list cannot drift from the label. If it is unreachable the digest still goes out
 with the Stripe line names unexpanded, and the size question is simply not asked.
 
-### 2e. Restock alerts, low-stock notes, market reminders, workshop reminders and the monthly reaction export
+### 2e. Restock alerts, low-stock notes, market reminders, pickup reminders, workshop reminders and the monthly reaction export
 
-Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`
+Six more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`
 and `low-stock check` run before `order digest`, while `market reminders`,
-`workshop reminders`, and `reaction export` run after it. Like the digest, none of them is on the money path: each is gated
+`pickup reminders`, `workshop reminders`, and `reaction export` run after it. Like the digest, none of them is on the money path: each is gated
 by a switch in `assets/data/content.json` (`site.*`, editable under Site
 settings in `/admin`), each degrades to one logged line when its secrets are
 unset, and none can stop a checkout. The daily and monthly ones keep their "last

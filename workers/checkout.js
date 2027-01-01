@@ -357,6 +357,7 @@ import { sweepStaleHolds } from "./state/inventory.js";
 import { runShipNoticeSweep } from "./routes/ship-notice.js";
 import { runOrderDigest } from "./routes/order-digest.js";
 import { runWorkshopReminders } from "./routes/workshop-reminders.js";
+import { runPickupReminders } from "./routes/pickup-reminders.js";
 import { runReactionExport } from "./routes/reaction-export.js";
 import {
   MAX_GIFT_TEXT_LEN,
@@ -2765,6 +2766,7 @@ export default {
           "low-stock check": "daily",
           "order digest": "daily",
           "market reminders": "daily",
+          "pickup reminders": "daily",
           "workshop reminders": "daily",
           "reaction export": "monthly"
         };
@@ -2915,6 +2917,7 @@ export default {
           ["low-stock check", () => runLowStockCheck(env, ctx, now)],
           ["order digest", () => runOrderDigest(env, ctx)],
           ["market reminders", () => runMarketReminders(env, ctx)],
+          ["pickup reminders", () => runPickupReminders(env, ctx, now)],
           ["workshop reminders", () => runWorkshopReminders(env, ctx, now)],
           ["reaction export", () => runReactionExport(env, ctx)],
           ["scheduled gift cards", () => runScheduledGiftCardDeliveries(env, ctx, now)],

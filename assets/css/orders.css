@@ -502,6 +502,37 @@
   text-underline-offset: 2px;
 }
 
+.yl-pickup-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.yl-pickup-market {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--paper);
+}
+.yl-pickup-label {
+  color: var(--paper-dim);
+}
+.yl-pickup-reminder {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: var(--paper-dim);
+}
+.yl-pickup-reminder-icon {
+  flex-shrink: 0;
+  color: var(--whiskey);
+}
+
 .orders-referral,
 .orders-email-prefs,
 .orders-waitlists {

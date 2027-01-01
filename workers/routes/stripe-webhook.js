@@ -2275,6 +2275,7 @@ async function persistOrder(session, env) {
   const isGiftOrder = metadata.is_gift_order === "true";
   const hidePrices =
     metadata.hide_prices === "true" || (isGiftOrder && metadata.hide_prices !== "false");
+  const pickupMarket = delivery === "pickup" ? oneLine(metadata.pickup_market) || null : null;
   const totals = extractOrderTotals(session);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
@@ -2291,6 +2292,7 @@ async function persistOrder(session, env) {
     currency: typeof session.currency === "string" ? session.currency : "usd",
     status: isGiftCardOnly && !hasFutureScheduledGiftCard ? "fulfilled" : "processing",
     delivery,
+    pickupMarket,
     isGiftOrder,
     hidePrices,
     orderNote: metadata.order_note || null,

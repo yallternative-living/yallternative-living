@@ -9,7 +9,7 @@
 
 29 small ES modules that give the Worker the server-side state a static site
 plus Stripe cannot provide on their own: strongly consistent gift-card balances,
-exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 33` across 34 tables
+exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 34` across 34 tables
 in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
 sync, order history, claims and change requests, scheduled gift card deliveries,
 retention/automation tables, and resilient cached reads of the storefront's own
@@ -25,7 +25,7 @@ Object SQLite are emulated on `node:sqlite`).
 | Module | Backing store | Responsibility |
 | --- | --- | --- |
 | `analytics-sends.js` | D1 (`analytics_sends`) | Per-session claim (90-day retention) preventing duplicate Umami revenue reporting |
-| `change-requests.js` | D1 (`order_change_requests`) | Non-PII pre-fulfillment cancel, shipping-address edit, and workshop seat transfer requests (`YL-CR-...`) |
+| `change-requests.js` | D1 (`order_change_requests`) | Non-PII pre-fulfillment cancel, shipping-address edit, workshop seat transfer, and pickup reschedule/switch-to-shipping requests (`YL-CR-...`) |
 | `claims.js` | D1 (`order_claims`) | Self-serve damaged, wrong-item, and exchange claims (`YL-RC-...`) |
 | `crypto.js` | Stateless (WebCrypto) | Shared HMAC-SHA-256, constant-time comparison, and hex/base64url helpers |
 | `gift-card-deliveries.js` | D1 (`gift_card_deliveries`) | Scheduled digital gift card delivery queue and self-serve resend tracking (never stores plaintext codes) |
@@ -35,8 +35,8 @@ Object SQLite are emulated on `node:sqlite`).
 | `loyalty.js` | D1 (`loyalty_ledger`, `loyalty_rewards`) | Append-only Alt-Points ledger with atomic balance-checked debits and self-serve reward vault |
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
 | `merchant-variants.js` | Stateless | Shared Google Merchant Center and Schema.org variant-attribute mapper and `<g:id>` formatter |
-| `migrations.js` | D1 (`schema_version`) | Lightweight runtime schema version guard (`SCHEMA_VERSION = 33`, 34 tables; DDL applied at deploy time via `workers/schema.sql` / `workers/migrations-runner.js`) |
-| `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices, workshop reminders, subscription renewal/dunning notices) |
+| `migrations.js` | D1 (`schema_version`) | Lightweight runtime schema version guard (`SCHEMA_VERSION = 34`, 34 tables; DDL applied at deploy time via `workers/schema.sql` / `workers/migrations-runner.js`) |
+| `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices, pickup reminders, workshop reminders, subscription renewal/dunning notices) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
 | `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks D1 promo-code holds/commits for capped promo codes, gift-card stacking, and Express Checkout `pi_*` PaymentIntents (35m / 14d async holds) |
 | `rate-limit.js` | Rate Limiting binding / DO (`RateLimitCounter`) | Exact global DO fixed-window limiter with optional per-colo binding fast path |
@@ -280,7 +280,7 @@ not an enumeration oracle. **Rate-limit it by IP in the caller.**
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Verifies at isolate cold start that D1 has been migrated to `SCHEMA_VERSION = 33`
+Verifies at isolate cold start that D1 has been migrated to `SCHEMA_VERSION = 34`
 (34 tables in `workers/schema.sql`) using a single read-only
 `SELECT version FROM schema_version WHERE id = 1` query, then memoizes the
 result per isolate so subsequent requests execute zero queries. If the database

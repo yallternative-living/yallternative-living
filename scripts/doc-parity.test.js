@@ -3719,21 +3719,21 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       expectedTokens: ["workers/state/orders.js", "workers/state/README.md", "bundleVariants"]
     },
     {
-      name: "stale 12 hourly/cadence jobs count in workers/README.md",
+      name: "stale 13 hourly/cadence jobs count in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs",
-          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs"
+          "9 daily-gated maintenance sweeps plus 14 hourly/cadence jobs",
+          "9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "13 hourly/cadence jobs"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "14 hourly/cadence jobs"]
     },
     {
       name: "stale section 2e cron order in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`workshop reminders`, and `reaction export` run after it.",
+          "Six more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`pickup reminders`, `workshop reminders`, and `reaction export` run after it.",
           "Four more jobs the hourly cron runs (`scheduled` in `checkout.js`, after the\norder digest)."
         ),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "order digest"]

@@ -36,8 +36,27 @@ export const DEFAULT_SWEEP_DAYS = 90;
  */
 export const SHIP_NOTICE = "ship-notice";
 export const WORKSHOP_REMINDER = "workshop-reminder";
+export const PICKUP_REMINDER = "pickup-reminder";
 export const SUB_RENEWAL_NOTICE = "sub-renewal-notice";
 export const SUB_PAYMENT_FAILED = "sub-payment-failed";
+
+/**
+ * Builds the deterministic idempotency id for a `(session_id, market_id)`
+ * pickup reminder pair (`pickup-reminder:<session_id>:<market_id>`).
+ */
+export function pickupReminderSendId(sessionId, marketId) {
+  const sid = String(sessionId || "").trim();
+  const maxMidLen = Math.max(1, 254 - sid.length);
+  const mid = String(marketId || "")
+    .trim()
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxMidLen);
+  if (!sid || !mid) {
+    throw new TypeError("order-emails: sessionId and marketId are required.");
+  }
+  return `${sid}:${mid}`;
+}
 
 /**
  * Builds the deterministic idempotency id for a `(session_id, workshop_id)`
