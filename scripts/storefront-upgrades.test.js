@@ -575,6 +575,8 @@ async function run() {
         telemetry.resolveTurnstileAction({ id: "ordersRequestForm" }),
         "order_link"
       );
+      assert.strictEqual(telemetry.resolveTurnstileAction({ id: "quizEmailForm" }), "quiz_routine");
+      assert.strictEqual(telemetry.resolveTurnstileAction({ id: "pdpQaForm" }), "product_question");
       assert.strictEqual(
         telemetry.resolveTurnstileAction({ id: "safetyForm", className: "safety-form" }),
         ""

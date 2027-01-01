@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **46 active backend endpoints** (`/checkout` plus the 45 entries in `ROUTES`
+all **53 active backend endpoints** (`/checkout` plus the 52 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -59,6 +59,14 @@ live behind the same router:
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
 | `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
 | `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |
+| `POST /api/quiz-routine-email`        | emails a shopper's allergen-safe Apothecary Quiz routine using server-authoritative catalog items, Turnstile, honest honeypot, dual rate limits, and D1 suppression (`workers/routes/quiz-routine.js`) |
+| `GET /api/product-questions`          | public listing of published product-page Q&A items for `?product=<id>` (omits `asker_email`, `max-age=60`) (`workers/routes/product-questions.js`) |
+| `POST /api/product-questions`         | submits a pending product-page question with catalog check, Turnstile, honest honeypot, IP rate limit, and owner alert (`workers/routes/product-questions.js`) |
+| `GET /api/fulfillment/questions`      | admin Q&A moderation queue (`Authorization: Bearer <GitHub OAuth token>`, optional `?status=...`) (`workers/routes/product-questions.js`) |
+| `POST /api/fulfillment/questions/moderate` | admin publish/reject product question with optional answer; emails non-suppressed `asker_email` on publish (`workers/routes/product-questions.js`) |
+| `POST /api/subscribe-checkout`        | starts a Stripe Checkout Session (`mode=subscription`) for eligible consumables (`salves`, `soaks`, `body`, `ritual`) at 10% off with live stock check (`workers/routes/subscriptions.js`) |
+| `GET /api/orders/subscriptions`       | authenticated orders-session listing of the buyer's Subscribe-and-Save records (omits raw `customer_id`/`email_hash`) (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/billing-portal`     | authenticated orders-session Stripe Customer Portal launcher verifying `email_hash` customer ownership (`workers/routes/subscriptions.js`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
 | `GET /api/merchant-feed.xml`          | Google Merchant Center RSS 2.0 product feed with per-variant items and live D1 availability |
@@ -214,7 +222,7 @@ trigger unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 46 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 53 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.
@@ -318,12 +326,14 @@ Secret.
    Homepage URL `https://yallternativeliving.com`. Copy the **Client ID**,
    generate + copy a **Client Secret**. Set the **Authorization callback URL**
    after step 2 to `<this-Worker-URL>/callback`.
-2. **Deploy `cms-auth/`**, same two paths as checkout above:
-   - Workers Builds (dashboard): Workers & Pages → Create → Import a
-     repository → this repo, project root **`cms-auth`** (checkout's root
-     is `workers`; each Worker is its own Workers Builds project). Redeploys on
-     every push, no `wrangler deploy` by hand.
-   - Wrangler CLI: `cd cms-auth && wrangler deploy`.
+2. **Deploy `cms-auth/`**, same paths as checkout above:
+   - GitHub Actions (production path): `.github/workflows/deploy.yml`
+     automatically deploys `cms-auth/` via `cloudflare/wrangler-action` after
+     `QA checks` passes on `main` whenever `cms-auth/` changes.
+   - Wrangler CLI (one-time initial deploy or manual): `cd cms-auth && wrangler deploy`.
+   - Workers Builds (dashboard-only optional alternative): Workers & Pages →
+     Create → Import a repository → this repo, project root **`cms-auth`**
+     (keeping it outside `workers/` isolates its `wrangler.toml` from checkout).
 
    Either way, `wrangler deploy --dry-run` builds it clean first if you want to
    check. Cloudflare then shows the Worker URL, e.g.
@@ -372,8 +382,9 @@ npx wrangler d1 create yallternative-state
 ```
 
 Update `database_id` under `[[d1_databases]]` in `workers/wrangler.toml` in the
-same commit (Workers Builds runs `wrangler deploy` on every push to `main`, and
-a non-existent `database_id` fails deployment), then optionally pre-load the
+same commit (`.github/workflows/deploy.yml` runs `cloudflare/wrangler-action`
+when `workers/` changes on `main` after `QA checks`, and a non-existent
+`database_id` fails deployment), then optionally pre-load the
 schema:
 
 ```bash
@@ -783,13 +794,15 @@ Nothing low means no email. Goes to `ORDER_NOTIFY_EMAIL`, then
 **Market reminders** (`routes/market-alerts.js`, once a day at
 `site.automations.marketReminderHour`, default 9, America/New_York, job
 `market-reminders`). The events page's "Email me the next market date" form
-posts to `POST /api/market-alerts`: JSON from the fetch upgrade in `main.js`,
+posts to `POST /api/market-alerts`: JSON from the fetch upgrade in
+`assets/js/events-engine.js`,
 or a plain form post with JavaScript off, which is answered with a 303 back to
 `events.html?market-alerts=saved` (or `=error`), never with the address in
 the URL. The row in `market_alert_subscribers` holds the lower-cased address,
 when it arrived, and `consent_text`: the exact sentence the form showed, so
 every subscriber's record says what they were told (the route's `CONSENT_TEXT`
-and `main.js`'s `MARKET_ALERT_CONSENT` are asserted equal by the test). The
+and `assets/js/events-engine.js`'s `MARKET_ALERT_CONSENT`, re-exported on
+`main.js`'s test hooks, are asserted equal by the test). The
 job reads `assets/data/events.json`, the file the page renders from, and
 for every market starting TOMORROW sends each subscriber one reminder opening
 with `site.automations.marketReminderIntro`, keyed `market-<event id>-<hash>`.
@@ -859,6 +872,10 @@ logged only.
 | `routes/stripe-webhook.js` dispute   | `dispute:created:<dispute id>`  | A Stripe chargeback was opened (`charge.dispute.created`); the D1 order was marked `disputed` and pending retention emails were cancelled. |
 | `routes/stripe-webhook.js` dispute   | `dispute:closed:<dispute id>`   | A Stripe chargeback closed (`charge.dispute.closed`); reports the final outcome (`won`/`lost`) and updated D1 order status. |
 | `routes/stripe-webhook.js` payment   | `payment-failed:<failure tag>`  | A non-routine/systemic Stripe payment failure occurred (`payment_intent.payment_failed`; ordinary card declines do not alert). |
+| `routes/product-questions.js` Q&A    | `product-question:new`          | A shopper submitted a new pending product-page question awaiting moderation. |
+| `routes/stripe-webhook.js` subs      | `subscription:renewal`          | A Stripe Subscribe-and-Save renewal cycle invoice was paid (`invoice.paid`). |
+| `routes/stripe-webhook.js` subs      | `subscription:low-stock`        | Live D1 stock for a renewing subscription item is below the renewal quantity. |
+| `routes/stripe-webhook.js` subs      | `subscription:payment-failed`   | A Stripe subscription renewal invoice payment failed (`invoice.payment_failed`). |
 | `routes/inventory.js` sell-out       | `inventory-sold-out:<product id>` | The last available unit of a tracked product sold out on an online order. |
 | `routes/inventory.js` commit         | `inventory-late-commit:<session id>` | A paid order's hold had expired and its units were sold to another order before payment confirmation arrived (potential oversell). |
 | `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |
@@ -1125,7 +1142,17 @@ Subscribe to all **10 active events** handled by `processStripeEvent` in
   and tracking URL,
 - `charge.dispute.closed`, updates the D1 order status from the final dispute
   outcome (`disputed_lost` when lost, or restores `shipped`/`paid` when won) and
-  alerts the owner (`dispute:closed:<dispute id>`).
+  alerts the owner (`dispute:closed:<dispute id>`),
+- `customer.subscription.created`, syncs a new Stripe Subscribe-and-Save record
+  into D1 `subscriptions`,
+- `customer.subscription.updated`, updates subscription status, renewal date,
+  and cancellation flag in D1 `subscriptions`,
+- `customer.subscription.deleted`, marks the subscription `canceled` in D1,
+- `invoice.paid`, updates `current_period_end` on `subscription_cycle` renewals
+  and sends `subscription:renewal` (plus `subscription:low-stock` if live D1
+  stock is below renewal quantity),
+- `invoice.payment_failed`, marks the subscription `past_due` and sends
+  `subscription:payment-failed`.
 
 Note on `payment_intent.updated`: the "your order is on its way" email is NOT
 webhook-driven. Stripe has no `payment_intent.updated` event and fires nothing
@@ -1353,6 +1380,8 @@ What is still true and worth knowing:
 
 If you deploy either Worker on your own domain path (e.g. `/api/*`), no CSP
 change is needed (same origin). If you host Stripe Checkout redirects, Stripe
-handles its own page. If you embed the Turnstile widget, add
-`https://challenges.cloudflare.com` to `script-src` and `frame-src` in
-`scripts/build-security-headers.js`, then run `npm run build-security-headers`.
+handles its own page. If you embed the Turnstile widget, set
+`site.turnstileSiteKey` in `assets/data/content.json` and run
+`npm run build-security-headers` — `scripts/build-security-headers.js`
+automatically adds `https://challenges.cloudflare.com` to `script-src`,
+`frame-src`, and `connect-src` without manual CSP edits.

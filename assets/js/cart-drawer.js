@@ -34,6 +34,7 @@
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
   var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
   var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
+  var getSavedMod = () => root.YL_CART_SAVED || cjsReq("./cart-saved.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var cartMilestones = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js") || {};
   var getPromoMod = () => root.YL_PROMO_BANNER || cjsReq("./promo-banner.js");
@@ -238,6 +239,18 @@
             dec
               ? tr("cart.freeGiftDeclinedMsg", "Free salve removed from your order.")
               : tr("cart.freeGiftRestoredMsg", "Free salve added back to your order.")
+          );
+        } else if (action === "toggle-saved") {
+          state.savedOpen = !(typeof state.savedOpen === "boolean"
+            ? state.savedOpen
+            : !state.items.length);
+          render();
+          focusQuietly(drawer.querySelector('[data-cart-action="toggle-saved"]'));
+        } else if (action === "move-saved" || action === "remove-saved") {
+          actSaved(
+            btn.getAttribute("data-id") || "",
+            btn.getAttribute("data-variant") || "",
+            action === "move-saved"
           );
         } else if (action === "close") closeDrawer();
       });
@@ -773,7 +786,8 @@
           noticeBlockHTML(false) +
           '<p class="yl-cart-empty">Your cart is empty.</p>' +
           emptyActionsHTML +
-          "</div>";
+          "</div>" +
+          savedForLaterHTML(true);
         if (hasGC) bindGcRemove(itemsEl, ".yl-cart-empty-cta", true);
         footEl.innerHTML = state.undoItem
           ? '<div class="yl-cart-foot-scroll">' + undoNoticeHTML() + "</div>"
@@ -1847,40 +1861,21 @@
           .join("") +
         '<span class="yl-pay-trust-copy">Secure checkout via Stripe</span></div>';
 
-      var orderOptionsHTML =
-        '<div class="yl-cart-options-wrap' +
-        (optionsExpanded ? " is-open" : "") +
-        '">' +
-        '<button type="button" class="yl-cart-options-toggle" aria-expanded="' +
-        (optionsExpanded ? "true" : "false") +
-        '" aria-controls="yl-cart-options-panel">' +
-        '<span class="yl-cart-options-head">' +
-        '<span class="yl-cart-options-title">' +
-        escapeHtml(tr("cart.optionsTitle", "Order options & codes")) +
-        "</span>" +
-        '<span class="yl-cart-options-sub">' +
-        escapeHtml(tr("cart.optionsSub", "Gift card, promo, gift note, pickup, share")) +
-        "</span>" +
-        "</span>" +
-        (activeOpts.length
-          ? '<span class="yl-cart-options-badge">' + escapeHtml(activeOpts.join(" · ")) + "</span>"
-          : "") +
-        cartSvg("chevron", 14, "yl-cart-options-chevron") +
-        "</button>" +
-        '<div class="yl-cart-options-panel" id="yl-cart-options-panel"' +
-        (optionsExpanded ? "" : " hidden") +
-        ">" +
-        (codesHTML +
-          (hasPhysical ? pickupHTML : "") +
-          orderNoteHTML +
-          giftOrderHTML +
-          shareCartHTML) +
-        "</div>" +
-        "</div>";
+      var orderOptionsHTML = optToggle(
+        "",
+        optionsExpanded,
+        "yl-cart-options-panel",
+        tr("cart.optionsTitle", "Order options & codes"),
+        tr("cart.optionsSub", "Gift card, promo, gift note, pickup, share"),
+        activeOpts.join(" · "),
+        codesHTML + (hasPhysical ? pickupHTML : "") + orderNoteHTML + giftOrderHTML + shareCartHTML,
+        ""
+      );
 
       var scrollHTML =
         loyaltyHTML +
         orderOptionsHTML +
+        savedForLaterHTML(false) +
         volumeNudgesHTML +
         (deferUpsells ? '<div class="yl-cart-upsell-slot"></div>' : upsellHTML()) +
         '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
@@ -2027,7 +2022,12 @@
               render();
               restoreFooterFocus(".yl-cart-promo-input");
             },
-            () => {}
+            () => {
+              var msg =
+                "Couldn't load promo codes right now. Please check your connection and try again.";
+              announce(msg);
+              utils.showLazyLoadAlert?.(msg);
+            }
           );
         });
       }
@@ -2384,6 +2384,39 @@
         }
       }
     };
+
+    var optToggle = (cls, open, id, title, sub, badge, body, act) =>
+      `<div class="yl-cart-options-wrap${cls}${open ? " is-open" : ""}">` +
+      `<button type="button" class="yl-cart-options-toggle"${act} aria-expanded="${open}" aria-controls="${id}">` +
+      `<span class="yl-cart-options-head"><span class="yl-cart-options-title">${escapeHtml(title)}</span>` +
+      (sub ? `<span class="yl-cart-options-sub">${escapeHtml(sub)}</span>` : "") +
+      `</span>${badge ? `<span class="yl-cart-options-badge">${escapeHtml(badge)}</span>` : ""}` +
+      `${cartSvg("chevron", 14, "yl-cart-options-chevron")}</button>` +
+      `<div class="yl-cart-options-panel" id="${id}"${open ? "" : " hidden"}>${body}</div></div>`;
+    var savedCtx = () => ({
+      root,
+      state,
+      ctx,
+      drawer,
+      save,
+      render,
+      announce,
+      escapeHtml,
+      rootRelativeImage,
+      money,
+      tr,
+      getCartProductMap,
+      upsellOpts,
+      pickUpsellOpt,
+      upsellPrice,
+      optToggle,
+      lineKey,
+      lineControl,
+      focusQuietly
+    });
+    var savedForLaterHTML = (isEmpty) =>
+      getSavedMod()?.savedForLaterHTML?.(isEmpty, savedCtx()) || "";
+    var actSaved = (id, v, move) => getSavedMod()?.actSaved?.(id, v, move, savedCtx());
 
     var addUpsell = (id, chosenLabel) => {
       if (state.upsellHold?.[id]) return;

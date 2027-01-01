@@ -273,6 +273,20 @@
           <button type="button" class="wish-btn pdp-wish-btn" data-id="hand-scrub" aria-pressed="false" data-i18n-tpl-aria-label="tpl.saveForLater" data-i18n-vars="{&quot;product&quot;:&quot;Bourbon Vanilla Hand Scrub&quot;}" aria-label="Save Bourbon Vanilla Hand Scrub for later"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
           <button type="button" class="card-compare-btn pdp-compare-btn" data-id="hand-scrub" data-compare-id="hand-scrub" aria-pressed="false" aria-label="Compare Bourbon Vanilla Hand Scrub"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>Compare</span></button>
         </div>
+        <div class="pdp-subscribe-box" id="pdpSubscribeBox" data-product-id="hand-scrub" data-discount="10">
+          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span></label>
+          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>
+          <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>
+            <label for="pdpSubscribeInterval" class="sr-only">Delivery cadence</label>
+            <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">
+              <option value="every-30-days">Every 30 days</option>
+              <option value="every-60-days">Every 60 days</option>
+              <option value="every-90-days">Every 90 days</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Start Subscription</button>
+            <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>
+          </div>
+        </div>
         <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>
         <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>
         <div class="pdp-dispatch" id="pdpDispatch"></div>
@@ -323,17 +337,17 @@
         <h2 class="pdp-section-title">Ingredients</h2>
         <p class="muted pdp-ingredients-lead"><small>Listed in descending order of predominance, the way they appear on the label.</small></p>
         <ul class="pdp-ingredients-list">
-          <li>Pumice</li>
-          <li>Himalayan Pink Salt</li>
-          <li>Sugar</li>
-          <li>Epsom Salt</li>
-          <li>Pink Clay</li>
-          <li>Coconut Oil</li>
-          <li>Olive Oil</li>
-          <li>Vitamin E</li>
-          <li>Surfactant Blend (Water, Sodium Lauryl Sulfate, Sodium Laureth Sulfate, C10-16 Alkyldimethylamine Oxide, Alcohol Denat., Sodium Chloride, Phenoxyethanol, Methylisothiazolinone, Fragrance)</li>
-          <li>Bourbon Vanilla Fragrance</li>
-          <li>Preservative</li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Pumice</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Pumice">What it is</summary><p class="ing-glossary-note">Finely ground volcanic rock offering gritty mechanical exfoliation for tough-working hands.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Himalayan Pink Salt</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Himalayan Pink Salt">What it is</summary><p class="ing-glossary-note">Coarse pink mineral sea salt harvested from ancient deposits for bath soaks.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Sugar</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Sugar">What it is</summary><p class="ing-glossary-note">Water-soluble crystals that gently buff the skin before dissolving cleanly.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Epsom Salt</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Epsom Salt">What it is</summary><p class="ing-glossary-note">Mineral magnesium sulfate flakes that dissolve quickly in warm bathwater.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Pink Clay</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Pink Clay">What it is</summary><p class="ing-glossary-note">Gentle mineral clay that adds rose tint and silky slip to bath and body blends.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Coconut Oil</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Coconut Oil">What it is</summary><p class="ing-glossary-note">Solid-at-room-temp plant oil that melts on contact and provides rich slip.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Olive Oil</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Olive Oil">What it is</summary><p class="ing-glossary-note">Classic plant carrier oil offering rich, lasting glide in infused salves.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Vitamin E</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Vitamin E">What it is</summary><p class="ing-glossary-note">Oil-soluble antioxidant (tocopherol) added in small amounts to help keep carrier oils fresh.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Surfactant Blend (Water, Sodium Lauryl Sulfate, Sodium Laureth Sulfate, C10-16 Alkyldimethylamine Oxide, Alcohol Denat., Sodium Chloride, Phenoxyethanol, Methylisothiazolinone, Fragrance)</span><span class="ing-badge ing-badge--allergen" data-allergen="sls">SLS</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Surfactant Blend (Water, Sodium Lauryl Sulfate, Sodium Laureth Sulfate, C10-16 Alkyldimethylamine Oxide, Alcohol Denat., Sodium Chloride, Phenoxyethanol, Methylisothiazolinone, Fragrance)">What it is</summary><p class="ing-glossary-note">Foaming cleansing base (including SLS) that lifts dirt, oil, and grease during handwashing.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Bourbon Vanilla Fragrance</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Bourbon Vanilla Fragrance">What it is</summary><p class="ing-glossary-note">Warm, sweet skin-safe fragrance oil blend with vanilla notes.</p></details></li>
+          <li class="ing-item"><span class="ing-row"><span class="ing-name">Preservative</span></span><details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: Preservative">What it is</summary><p class="ing-glossary-note">Added in small amounts to keep water-containing formulas safe from microbial growth.</p></details></li>
         </ul>
         <p class="pdp-ingredients-note"><small>Note: Essential-oil free, but not a mild formula: the sudsing base brings sodium lauryl sulfate, denatured alcohol and methylisothiazolinone with it. If your skin is reactive, or you already know MI is one of yours, this is not the scrub for you.</small></p>
       </div>
@@ -455,6 +469,23 @@
           </div>
         </form>
       </div>
+    </section>
+    <section class="pdp-qa" id="pdpQa" data-product-id="hand-scrub" aria-labelledby="pdpQaHeading">
+      <div class="pdp-qa-head">
+        <h2 id="pdpQaHeading">Questions &amp; Answers</h2>
+        <button type="button" class="btn btn-outline btn-sm" id="pdpQaToggleBtn" aria-expanded="false" aria-controls="pdpQaForm">Ask a Question</button>
+      </div>
+      <ul class="pdp-qa-list" id="pdpQaList">
+      </ul>
+      <form class="pdp-qa-form" id="pdpQaForm" data-turnstile-action="product_question" hidden>
+        <div class="field"><label for="qa_name">Your name</label><input type="text" id="qa_name" name="askerName" required maxlength="80" autocomplete="name"></div>
+        <div class="field"><label for="qa_email">Email <small class="muted">(optional, never published — get notified when answered)</small></label><input type="email" id="qa_email" name="askerEmail" autocomplete="email"></div>
+        <div class="field"><label for="qa_question">Your question</label><textarea id="qa_question" name="question" rows="3" required minlength="10" maxlength="800" placeholder="Ask about scent, texture, or ingredients..."></textarea></div>
+        <div class="form-hp" aria-hidden="true" inert><label for="qa_website">Leave blank</label><input type="text" id="qa_website" name="qa_website" tabindex="-1" autocomplete="off"></div>
+        <div class="yl-turnstile-slot"></div>
+        <button type="submit" class="btn btn-primary btn-sm">Submit question</button>
+        <p class="muted" id="pdpQaStatus" role="status" aria-live="polite" hidden></p>
+      </form>
     </section>
     <section class="pdp-bundles-section section-tight" id="pdpBundlesSection" aria-labelledby="pdpBundlesHeading">
       <div class="pdp-bundles-header">

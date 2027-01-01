@@ -402,6 +402,93 @@ const ALLERGEN_INGREDIENT_RULES = [
 
 const NON_TOPICAL_CATEGORIES = new Set(["apparel", "gift-cards", "potions"]);
 
+function loadIngredientGlossary(root) {
+  const base = root || ROOT;
+  const full = path.join(base, "assets/data/ingredient-glossary.json");
+  if (!fs.existsSync(full)) return { allergens: {}, entries: {}, _lowerMap: {} };
+  try {
+    const raw = JSON.parse(fs.readFileSync(full, "utf8"));
+    const entries = raw && typeof raw.entries === "object" ? raw.entries : {};
+    const _lowerMap = {};
+    Object.keys(entries).forEach(function (k) {
+      _lowerMap[k.toLowerCase()] = entries[k];
+    });
+    return {
+      allergens: raw && typeof raw.allergens === "object" ? raw.allergens : {},
+      entries: entries,
+      _lowerMap: _lowerMap
+    };
+  } catch {
+    return { allergens: {}, entries: {}, _lowerMap: {} };
+  }
+}
+
+function lookupGlossaryNote(rawIngredient, glossary) {
+  if (!glossary) return "";
+  let lowerMap = glossary._lowerMap;
+  if (!lowerMap) {
+    const entries = glossary.entries || {};
+    lowerMap = {};
+    Object.keys(entries).forEach(function (k) {
+      lowerMap[k.toLowerCase()] = entries[k];
+    });
+  }
+  const raw = String(rawIngredient || "").trim();
+  const lower = raw.toLowerCase();
+  if (lowerMap[lower]) return lowerMap[lower];
+  const base = lower.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  if (base && lowerMap[base]) return lowerMap[base];
+  return "";
+}
+
+function annotateIngredient(rawIngredient, options) {
+  const opts = options || {};
+  const glossary = opts.glossary || { allergens: {}, entries: {} };
+  const text = String(rawIngredient || "");
+  const allergens = [];
+  if (opts.isTopical) {
+    const labels = (glossary && glossary.allergens) || {};
+    ALLERGEN_INGREDIENT_RULES.forEach(function (rule) {
+      if (rule.re.test(text)) {
+        allergens.push({ key: rule.key, label: labels[rule.key] || rule.key });
+      }
+    });
+  }
+  const note = lookupGlossaryNote(text, glossary);
+  return { text: text, allergens: allergens, note: note };
+}
+
+function buildClientIngredientGlossary(catalog, glossary) {
+  const g = glossary || { allergens: {}, entries: {} };
+  const allergens = Object.assign({}, g.allergens || {});
+  const items = {};
+  const products = (catalog && Array.isArray(catalog.products) && catalog.products) || [];
+  products.forEach(function (p) {
+    if (!p || !Array.isArray(p.ingredients)) return;
+    const cat = String(p.category || "")
+      .trim()
+      .toLowerCase();
+    const isTopical =
+      !NON_TOPICAL_CATEGORIES.has(cat) && resolveIngredientsLabel(p) !== "Materials";
+    p.ingredients.forEach(function (ing) {
+      const raw = String(ing || "").trim();
+      if (!raw) return;
+      const key = raw.toLowerCase();
+      const ann = annotateIngredient(raw, { isTopical: isTopical, glossary: g });
+      if (!ann.allergens.length && !ann.note) return;
+      const existing = items[key] || {};
+      if (ann.allergens.length) {
+        existing.a = ann.allergens.map(function (a) {
+          return a.key;
+        });
+      }
+      if (ann.note && !existing.n) existing.n = ann.note;
+      items[key] = existing;
+    });
+  });
+  return { allergens: allergens, items: items };
+}
+
 function compileProductAllergens(p, sourceRel) {
   const seen = new Set();
   if (Array.isArray(p && p.allergens)) {
@@ -3774,6 +3861,7 @@ function buildSiteData() {
   const SITE_REVIEWS = readJson("assets/data/site-reviews.json").reviews || [];
   const SOCIAL_FEED = readJson("assets/data/social-feed.json");
   const CONTENT = readJson("assets/data/content.json");
+  const INGREDIENT_GLOSSARY = loadIngredientGlossary(ROOT);
   /* The quiz has its own file so /admin can offer it as its own section;
      main.js still reads it as YL_CONTENT.quiz, so it is merged back here. */
   CONTENT.quiz = readJson("assets/data/quiz.json");
@@ -4211,6 +4299,8 @@ function buildSiteData() {
     " */\n" +
     "window.YL_PRODUCTS = " +
     JSON.stringify(projectClientCatalog(CATALOG), null, 2) +
+    ";\nwindow.YL_INGREDIENT_GLOSSARY = " +
+    JSON.stringify(buildClientIngredientGlossary(CATALOG, INGREDIENT_GLOSSARY), null, 2) +
     ";\n";
   writeFile("assets/js/products-data.js", productsDataJs);
 
@@ -8783,6 +8873,7 @@ function buildSiteData() {
           shop: CATALOG.shop || {},
           volumePricing: CATALOG.volumePricing || [],
           safetyNotes: (CONTENT.shop || {}).safetyNotes || null,
+          ingredientGlossary: INGREDIENT_GLOSSARY,
           search: SEARCH_CONFIG,
           // Carries the CMS-owned Tawk.to ids into the PDP's chat loader.
           site: SITE_CONFIG
@@ -10664,6 +10755,26 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '        <p class="pdp-express muted">Sold out for now. Small batches come back around; we will email you when this one does.</p>\n'
     );
   }
+  const subCats = new Set(["salves", "soaks", "body", "ritual"]);
+  const subscribeHtml =
+    p.id !== "yallternative-gift-card" && subCats.has(String(p.category || "").toLowerCase())
+      ? '        <div class="pdp-subscribe-box" id="pdpSubscribeBox" data-product-id="' +
+        escapeHtml(p.id) +
+        '" data-discount="10">\n' +
+        '          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span></label>\n' +
+        '          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>\n' +
+        '          <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>\n' +
+        '            <label for="pdpSubscribeInterval" class="sr-only">Delivery cadence</label>\n' +
+        '            <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">\n' +
+        '              <option value="every-30-days">Every 30 days</option>\n' +
+        '              <option value="every-60-days">Every 60 days</option>\n' +
+        '              <option value="every-90-days">Every 90 days</option>\n' +
+        "            </select>\n" +
+        '            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Start Subscription</button>\n' +
+        '            <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>\n' +
+        "          </div>\n" +
+        "        </div>\n"
+      : "";
   return (
     '        <div class="pdp-actions">\n' +
     '          <div class="pdp-qty" role="group" aria-label="Quantity">\n' +
@@ -10696,6 +10807,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
     '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>\n' +
     pdpCompareBtn +
     "        </div>\n" +
+    subscribeHtml +
     '        <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>\n' +
     '        <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>\n'
   );
@@ -11204,6 +11316,43 @@ function renderPdpReviewsHtml(p, reviews, options) {
     "          </div>\n" +
     "        </form>\n" +
     "      </div>\n" +
+    "    </section>\n"
+  );
+}
+
+function renderPdpQaHtml(p) {
+  const seed = Array.isArray(p && p.qa) ? p.qa : [];
+  const seedHtml = seed
+    .filter((q) => q && q.question && q.answer)
+    .map(
+      (q) =>
+        '        <li class="pdp-qa-item"><p class="pdp-qa-q">Q: ' +
+        escapeHtml(q.question) +
+        '</p><p class="pdp-qa-a">A: ' +
+        escapeHtml(q.answer) +
+        "</p></li>\n"
+    )
+    .join("");
+  return (
+    '    <section class="pdp-qa" id="pdpQa" data-product-id="' +
+    escapeHtml(p.id) +
+    '" aria-labelledby="pdpQaHeading">\n' +
+    '      <div class="pdp-qa-head">\n' +
+    '        <h2 id="pdpQaHeading">Questions &amp; Answers</h2>\n' +
+    '        <button type="button" class="btn btn-outline btn-sm" id="pdpQaToggleBtn" aria-expanded="false" aria-controls="pdpQaForm">Ask a Question</button>\n' +
+    "      </div>\n" +
+    '      <ul class="pdp-qa-list" id="pdpQaList">\n' +
+    seedHtml +
+    "      </ul>\n" +
+    '      <form class="pdp-qa-form" id="pdpQaForm" data-turnstile-action="product_question" hidden>\n' +
+    '        <div class="field"><label for="qa_name">Your name</label><input type="text" id="qa_name" name="askerName" required maxlength="80" autocomplete="name"></div>\n' +
+    '        <div class="field"><label for="qa_email">Email <small class="muted">(optional, never published — get notified when answered)</small></label><input type="email" id="qa_email" name="askerEmail" autocomplete="email"></div>\n' +
+    '        <div class="field"><label for="qa_question">Your question</label><textarea id="qa_question" name="question" rows="3" required minlength="10" maxlength="800" placeholder="Ask about scent, texture, or ingredients..."></textarea></div>\n' +
+    '        <div class="form-hp" aria-hidden="true" inert><label for="qa_website">Leave blank</label><input type="text" id="qa_website" name="qa_website" tabindex="-1" autocomplete="off"></div>\n' +
+    '        <div class="yl-turnstile-slot"></div>\n' +
+    '        <button type="submit" class="btn btn-primary btn-sm">Submit question</button>\n' +
+    '        <p class="muted" id="pdpQaStatus" role="status" aria-live="polite" hidden></p>\n' +
+    "      </form>\n" +
     "    </section>\n"
   );
 }
@@ -11975,7 +12124,15 @@ function renderProductPdpHtml(
 
   let ingredientsHtml = "";
   if (Array.isArray(product.ingredients) && product.ingredients.length) {
-    const ingLabel = escapeHtml(resolveIngredientsLabel(product));
+    const rawIngLabel = resolveIngredientsLabel(product);
+    const ingLabel = escapeHtml(rawIngLabel);
+    const isTopical =
+      !NON_TOPICAL_CATEGORIES.has(
+        String(product.category || "")
+          .trim()
+          .toLowerCase()
+      ) && rawIngLabel !== "Materials";
+    const glossary = (c && c.ingredientGlossary) || loadIngredientGlossary(ROOT);
     ingredientsHtml =
       '      <div class="pdp-ingredients-block">\n' +
       '        <h2 class="pdp-section-title">' +
@@ -11987,7 +12144,38 @@ function renderProductPdpHtml(
       '        <ul class="pdp-ingredients-list">\n' +
       product.ingredients
         .map(function (ing) {
-          return "          <li>" + escapeHtml(ing) + "</li>";
+          const ann = annotateIngredient(ing, { isTopical: isTopical, glossary: glossary });
+          const escaped = escapeHtml(ing);
+          if (!ann.allergens.length && !ann.note) {
+            return "          <li>" + escaped + "</li>";
+          }
+          const badges = ann.allergens
+            .map(function (a) {
+              return (
+                '<span class="ing-badge ing-badge--allergen" data-allergen="' +
+                escapeHtml(a.key) +
+                '">' +
+                escapeHtml(a.label) +
+                "</span>"
+              );
+            })
+            .join("");
+          const details = ann.note
+            ? '<details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: ' +
+              escaped +
+              '">What it is</summary><p class="ing-glossary-note">' +
+              escapeHtml(ann.note) +
+              "</p></details>"
+            : "";
+          return (
+            '          <li class="ing-item"><span class="ing-row"><span class="ing-name">' +
+            escaped +
+            "</span>" +
+            badges +
+            "</span>" +
+            details +
+            "</li>"
+          );
         })
         .join("\n") +
       "\n        </ul>\n" +
@@ -12192,6 +12380,7 @@ function renderProductPdpHtml(
     "      </aside>\n" +
     "    </section>\n" +
     renderPdpReviewsHtml(product, c.reviews) +
+    renderPdpQaHtml(product) +
     bundlesSectionHtml +
     ritualSectionHtml +
     renderRelatedProductsHtml(product, c.products, categoryLabelMap, manifest, {
@@ -13258,94 +13447,6 @@ function journalPagesToPrune(existingFiles, posts, enabled) {
   return (existingFiles || []).filter(function (f) {
     return /\.html$/.test(f) && !keep[f];
   });
-}
-
-/**
- * Static product card HTML shared by shop.html (#shopGrid) and index.html
- * (#featuredGrid). Pass `{ eager: false }` on index.html so featured cards
- * stay lazy-loaded and do not compete with the homepage hero image for LCP.
- */
-function renderStaticProductCardHtml(p, manifest, categoryLabelMap, opts) {
-  const options = opts || {};
-  const eager = Boolean(options.eager);
-  const range = variantPriceRange(p);
-  const priceText =
-    range.low === range.high
-      ? formatMoney(range.low)
-      : formatMoney(range.low) + " &ndash; " + formatMoney(range.high);
-  const catLabel = (categoryLabelMap && categoryLabelMap[p.category]) || p.category || "";
-  const badge = p.comingSoon
-    ? '<span class="stock-badge coming-soon">Coming Soon</span>'
-    : isSoldOut(p)
-      ? '<span class="stock-badge sold-out">Sold Out</span>'
-      : "";
-  const mediaHtml = pictureFromManifest(p.image, manifest, {
-    alt: (p.imageAlt && String(p.imageAlt).trim()) || p.name,
-    width: 600,
-    height: 510,
-    loading: eager ? "eager" : "lazy",
-    fetchpriority: eager ? "high" : undefined,
-    sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-  });
-  const altImg = Array.isArray(p.images)
-    ? p.images.map(productImageSrc).find(function (im) {
-        return im && im !== p.image;
-      })
-    : null;
-  const altMediaHtml = altImg
-    ? pictureFromManifest(altImg, manifest, {
-        alt: "",
-        width: 600,
-        height: 510,
-        loading: "lazy",
-        className: "card-media-alt",
-        sizes: "(max-width: 600px) 90vw, (max-width: 980px) 45vw, 30vw"
-      })
-    : "";
-  const compareBtnHtml =
-    p.id !== "yallternative-gift-card"
-      ? '                <button type="button" class="card-compare-btn" data-compare-id="' +
-        escapeHtml(p.id) +
-        '" aria-pressed="false" aria-label="' +
-        escapeHtml("Compare " + p.name) +
-        '">Compare</button>\n'
-      : "";
-  return (
-    '        <article class="card" data-id="' +
-    escapeHtml(p.id) +
-    '" data-category="' +
-    escapeHtml(p.category || "") +
-    '">\n' +
-    '          <div class="card-media"><a class="card-media-link" href="products/' +
-    escapeHtml(p.id) +
-    '.html" tabindex="-1" aria-hidden="true">' +
-    mediaHtml +
-    altMediaHtml +
-    "</a></div>\n" +
-    '          <div class="card-body">\n' +
-    '            <span class="card-cat">' +
-    escapeHtml(catLabel) +
-    "</span>\n" +
-    '            <h3><a class="card-title-link" href="products/' +
-    escapeHtml(p.id) +
-    '.html">' +
-    escapeHtml(p.name) +
-    "</a></h3>\n" +
-    '            <p class="card-blurb">' +
-    escapeHtml(p.blurb || "") +
-    "</p>\n" +
-    (badge ? "            " + badge + "\n" : "") +
-    '            <div class="card-foot">\n' +
-    '              <div class="card-foot-row">\n' +
-    '                <span class="price">' +
-    priceText +
-    "</span>\n" +
-    compareBtnHtml +
-    "              </div>\n" +
-    "            </div>\n" +
-    "          </div>\n" +
-    "        </article>"
-  );
 }
 
 /**
@@ -14720,9 +14821,11 @@ if (typeof module !== "undefined" && module.exports) {
     generateAppleMapsDirUrl: generateAppleMapsDirUrl,
     loadCatalog: loadCatalog,
     CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
+    loadIngredientGlossary: loadIngredientGlossary,
+    annotateIngredient: annotateIngredient,
+    buildClientIngredientGlossary: buildClientIngredientGlossary,
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
-    renderStaticProductCardHtml: renderStaticProductCardHtml,
     normalizeLoyaltyConfig: normalizeLoyaltyConfig,
     renderShopLoyaltyCalloutHtml: renderShopLoyaltyCalloutHtml,
     renderBundleCardHtml: renderBundleCardHtml,
