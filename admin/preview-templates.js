@@ -5696,6 +5696,7 @@
   // =========================================================================
 
   var WholesalePreview = createPreviewClass({
+    subscribeCatalog: true,
     render: function () {
       var data = resolveEntryData(this.props);
       var tiers = Array.isArray(data.marginTiers) ? data.marginTiers : [];
@@ -5782,23 +5783,41 @@
             },
             validFeatured.length
               ? hDiv(
-                  "cms-kv-list",
+                  "cms-wholesale-sku-grid",
                   validFeatured.map(function (f, idx) {
                     var prodId = safeString(f.id, "");
                     var prod = resolveProductById(prodId);
                     var prodName =
                       prod && safeString(prod.name, "") ? safeString(prod.name, "") : prodId;
-                    var msrp =
+                    var imgSrc = resolveAssetUrl(
+                      this.props && this.props.getAsset,
+                      prod && prod.image
+                    );
+                    var msrpText =
                       prod && typeof prod.price === "number" && isFinite(prod.price)
-                        ? " · MSRP $" + prod.price
+                        ? "MSRP $" + prod.price
                         : "";
                     var casePack = safeString(f.casePack, "6-pack");
-                    return hDiv(
-                      { className: "cms-kv-row", key: "featured-" + idx },
-                      hSpan("cms-kv-label", prodName),
-                      hSpan("cms-kv-value", casePack + msrp)
+                    return h(
+                      "article",
+                      { className: "cms-wholesale-sku-card", key: "featured-" + idx },
+                      hDiv(
+                        "cms-wholesale-sku-media",
+                        h("img", {
+                          className: "cms-wholesale-sku-img",
+                          src: imgSrc,
+                          alt: prodName,
+                          loading: "lazy"
+                        })
+                      ),
+                      h("h4", { className: "cms-wholesale-sku-title" }, prodName),
+                      hDiv(
+                        "cms-wholesale-sku-meta",
+                        msrpText ? hSpan(null, msrpText) : null,
+                        hSpan(null, casePack)
+                      )
                     );
-                  })
+                  }, this)
                 )
               : hP("cms-muted-note", "No featured wholesale SKUs selected yet.")
           ),

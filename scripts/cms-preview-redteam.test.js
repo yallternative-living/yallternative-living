@@ -9021,6 +9021,146 @@ runTest(
   }
 );
 
+runTest(
+  "WholesalePreview subscribes to async catalog updates, replaces raw slugs with product names/MSRP, and renders sanitized product photos",
+  () => {
+    resetCatalogData();
+    const sample = {
+      bestsellersEyebrow: "Shelf Staples",
+      bestsellersTitle: "Wholesale-Ready Bestsellers",
+      featuredProducts: [
+        { id: "frankincense-salve", casePack: "6-pack" },
+        { id: "backroad-soak", casePack: "12-pack" },
+        { id: "unknown-sku", casePack: "6-pack" }
+      ]
+    };
+
+    const inst = new WholesalePreview({ entry: { data: sample } });
+    let setStateCalls = 0;
+    const origSetState = inst.setState.bind(inst);
+    inst.setState = function (patch) {
+      setStateCalls++;
+      return origSetState(patch);
+    };
+
+    // Initial render before async catalog load: raw IDs and placeholder images
+    const initialVdom = inst.render();
+    const initialText = extractText(initialVdom);
+    assert(
+      initialText.includes("frankincense-salve") && initialText.includes("backroad-soak"),
+      "Initial render before catalog load should fall back to raw product IDs"
+    );
+    const initialImgs = findNodesByType(initialVdom, "img");
+    assert.strictEqual(initialImgs.length, 3, "Initial render must include 3 SKU img elements");
+    for (const img of initialImgs) {
+      assert.strictEqual(
+        img.props.src,
+        "/assets/img/placeholder-coming-soon-1200.png",
+        "Unloaded catalog SKUs must use the sanitized placeholder image"
+      );
+    }
+
+    assert.strictEqual(
+      typeof inst.componentDidMount,
+      "function",
+      "WholesalePreview must attach componentDidMount via subscribeCatalog: true"
+    );
+    assert.strictEqual(
+      typeof inst.componentWillUnmount,
+      "function",
+      "WholesalePreview must attach componentWillUnmount via subscribeCatalog: true"
+    );
+
+    inst.componentDidMount();
+    setCatalogData({
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Y'all Heal Now Salve",
+          price: 20,
+          image: "assets/img/frankincense-salve.jpg"
+        },
+        {
+          id: "backroad-soak",
+          name: "Backroad Recovery Soak",
+          price: 16,
+          image: "javascript:alert(1)"
+        }
+      ]
+    });
+
+    assert(
+      setStateCalls >= 1,
+      "Async setCatalogData after componentDidMount must trigger setState on WholesalePreview"
+    );
+
+    const updatedVdom = inst.render();
+    const updatedText = extractText(updatedVdom);
+    assert(
+      !updatedText.includes("frankincense-salve"),
+      "Known SKU raw slug frankincense-salve must disappear after catalog sync"
+    );
+    assert(
+      !updatedText.includes("backroad-soak"),
+      "Known SKU raw slug backroad-soak must disappear after catalog sync"
+    );
+    assert(updatedText.includes("Y'all Heal Now Salve"), "Synced product name must appear");
+    assert(updatedText.includes("MSRP $20"), "Synced product MSRP must appear");
+    assert(
+      updatedText.includes("Backroad Recovery Soak"),
+      "Second synced product name must appear"
+    );
+    assert(updatedText.includes("MSRP $16"), "Second synced product MSRP must appear");
+    assert(updatedText.includes("unknown-sku"), "Unknown SKU must keep raw ID fallback");
+
+    const cards = findNodesByClass(updatedVdom, "cms-wholesale-sku-card");
+    assert.strictEqual(cards.length, 3, "Must render 3 .cms-wholesale-sku-card elements");
+
+    const updatedImgs = findNodesByType(updatedVdom, "img");
+    assert.strictEqual(updatedImgs.length, 3, "Must render 3 product <img> elements");
+    assert.strictEqual(
+      updatedImgs[0].props.src,
+      "/assets/img/frankincense-salve.jpg",
+      "Known product image must resolve with leading slash"
+    );
+    assert.strictEqual(
+      updatedImgs[0].props.alt,
+      "Y'all Heal Now Salve",
+      "Known product image alt must match product name"
+    );
+    assert.strictEqual(
+      updatedImgs[1].props.src,
+      "/assets/img/placeholder-coming-soon-1200.png",
+      "Unsafe javascript: image URL must be sanitized to placeholder"
+    );
+    assert.strictEqual(
+      updatedImgs[1].props.alt,
+      "Backroad Recovery Soak",
+      "Second product image alt must match product name"
+    );
+    assert.strictEqual(
+      updatedImgs[2].props.src,
+      "/assets/img/placeholder-coming-soon-1200.png",
+      "Unknown SKU must fall back to placeholder image"
+    );
+    assert.strictEqual(
+      updatedImgs[2].props.alt,
+      "unknown-sku",
+      "Unknown SKU image alt must match fallback ID"
+    );
+
+    const callsBeforeUnmount = setStateCalls;
+    inst.componentWillUnmount();
+    setCatalogData({ products: [] });
+    assert.strictEqual(
+      setStateCalls,
+      callsBeforeUnmount,
+      "componentWillUnmount must unsubscribe WholesalePreview from future catalog updates"
+    );
+    resetCatalogData();
+  }
+);
+
 (async () => {
   for (const t of asyncTests) {
     try {

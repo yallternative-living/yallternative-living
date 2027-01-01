@@ -1244,6 +1244,233 @@ async function run() {
       "  ✓ QuizPreview renders Step 4 allergen filter parity (badges, inert checkboxes, exclusive badge, option icons, zero Weight pills) in Dark and Light themes"
     );
 
+    // 1b2. WholesalePreview async catalog sync, product photos, and dark/light CSS layout & contrast tokens
+    const wholesalePreviewCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const WholesalePreview = previews.wholesale;
+
+      const vdomToDom = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") {
+          return document.createTextNode("");
+        }
+        if (typeof node === "string" || typeof node === "number") {
+          return document.createTextNode(String(node));
+        }
+        if (Array.isArray(node)) {
+          const frag = document.createDocumentFragment();
+          node.forEach((child) => frag.appendChild(vdomToDom(child)));
+          return frag;
+        }
+        if (typeof node !== "object" || !node.type) {
+          return document.createTextNode("");
+        }
+        const isSvg = node.type === "svg" || node.type === "circle" || node.type === "path";
+        const el = isSvg
+          ? document.createElementNS("http://www.w3.org/2000/svg", node.type)
+          : document.createElement(node.type);
+        const props = node.props || {};
+        for (const [k, v] of Object.entries(props)) {
+          if (
+            k === "children" ||
+            k === "key" ||
+            typeof v === "function" ||
+            v === undefined ||
+            v === null
+          ) {
+            continue;
+          }
+          if (k === "className") {
+            el.setAttribute("class", String(v));
+          } else if (k === "style" && typeof v === "object") {
+            Object.assign(el.style, v);
+          } else {
+            el.setAttribute(k, String(v));
+          }
+        }
+        const children = props.children !== undefined ? props.children : node.children;
+        if (children !== undefined && children !== null) {
+          const list = Array.isArray(children) ? children : [children];
+          list.forEach((child) => el.appendChild(vdomToDom(child)));
+        }
+        return el;
+      };
+
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-wholesale-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      host.id = "test-wholesale-preview-host";
+      host.style.width = "640px";
+      document.body.appendChild(host);
+
+      const sampleData = {
+        eyebrow: "Stockist Partnership",
+        heroTitle: "Stock Y'allternative Living in Your Shop",
+        heroIntro: "Handmade small-batch botanical salves and mineral soaks.",
+        termsTitle: "Wholesale Program Terms",
+        openingMinimum: "$200",
+        reorderMinimum: "$100",
+        wholesaleMargin: "50% off MSRP",
+        marginTiers: [{ tier: "$200–$400", margin: "50% off MSRP" }],
+        leadTime: "5 to 7 business days",
+        testerPolicy: "1 free tester per 6-unit case",
+        shippingTerms: "Ships from Landrum, SC.",
+        responseTime: "Replies within two business days.",
+        wholesaleEmail: "wholesale@yallternativeliving.com",
+        bestsellersEyebrow: "Shelf Staples",
+        bestsellersTitle: "Wholesale-Ready Bestsellers",
+        featuredProducts: [
+          { id: "frankincense-salve", casePack: "6-pack" },
+          { id: "backroad-soak", casePack: "12-pack" },
+          { id: "unknown-sku", casePack: "6-pack" }
+        ],
+        formEyebrow: "New Account Inquiry",
+        formTitle: "Apply for a Stockist Account",
+        formIntro: "Share a few details about your shop.",
+        supportEyebrow: "Apothecary Desk",
+        supportTitle: "Direct Wholesale Support",
+        supportIntro: "Handled in-house in Landrum, SC."
+      };
+
+      previews.setCatalogData({ products: [] });
+      const inst = new WholesalePreview({ entry: { data: sampleData } });
+      let setStateCalls = 0;
+      const origSetState = inst.setState.bind(inst);
+      inst.setState = function (patch) {
+        setStateCalls++;
+        return origSetState(patch);
+      };
+      if (typeof inst.componentDidMount === "function") inst.componentDidMount();
+
+      previews.setCatalogData({
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Y'all Heal Now Salve",
+            price: 20,
+            image: "assets/img/frankincense-salve.jpg"
+          },
+          {
+            id: "backroad-soak",
+            name: "Backroad Recovery Soak",
+            price: 10,
+            image: "assets/img/backroad-soak.jpg"
+          }
+        ]
+      });
+
+      const themeResults = {};
+      for (const theme of ["dark", "light"]) {
+        inst.state = Object.assign({}, inst.state, { previewTheme: theme });
+        const tree = inst.render();
+        host.innerHTML = "";
+        host.appendChild(vdomToDom(tree));
+
+        const copyEl = host.querySelector(".cms-section-copy");
+        const subEl = host.querySelector(".cms-sub-heading");
+        const kvListEl = host.querySelector(".cms-kv-list");
+        const kvRowEl = host.querySelector(".cms-kv-row");
+        const kvLabelEl = host.querySelector(".cms-kv-label");
+        const kvValueEl = host.querySelector(".cms-kv-value");
+        const tiersEl = host.querySelector(".cms-wholesale-tiers");
+        const skuGridEl = host.querySelector(".cms-wholesale-sku-grid");
+        const skuCards = Array.from(host.querySelectorAll(".cms-wholesale-sku-card"));
+        const skuMediaEl = host.querySelector(".cms-wholesale-sku-media");
+        const skuImgs = Array.from(host.querySelectorAll(".cms-wholesale-sku-img"));
+
+        const copyStyle = window.getComputedStyle(copyEl);
+        const subStyle = window.getComputedStyle(subEl);
+        const kvListStyle = window.getComputedStyle(kvListEl);
+        const kvRowStyle = window.getComputedStyle(kvRowEl);
+        const kvLabelStyle = window.getComputedStyle(kvLabelEl);
+        const kvValueStyle = window.getComputedStyle(kvValueEl);
+        const tiersStyle = window.getComputedStyle(tiersEl);
+        const skuGridStyle = window.getComputedStyle(skuGridEl);
+        const skuCardStyle = window.getComputedStyle(skuCards[0]);
+        const mediaRect = skuMediaEl.getBoundingClientRect();
+
+        themeResults[theme] = {
+          copyColor: copyStyle.color,
+          subColor: subStyle.color,
+          kvListDisplay: kvListStyle.display,
+          kvListDirection: kvListStyle.flexDirection,
+          kvRowDisplay: kvRowStyle.display,
+          kvRowBorderBottomWidth: parseFloat(kvRowStyle.borderBottomWidth),
+          kvLabelColor: kvLabelStyle.color,
+          kvValueColor: kvValueStyle.color,
+          tiersBorderTopWidth: parseFloat(tiersStyle.borderTopWidth),
+          tiersMarginTop: parseFloat(tiersStyle.marginTop),
+          skuGridDisplay: skuGridStyle.display,
+          skuCardCount: skuCards.length,
+          skuCardDisplay: skuCardStyle.display,
+          skuCardBg: skuCardStyle.backgroundColor,
+          skuCardBorderWidth: parseFloat(skuCardStyle.borderTopWidth),
+          mediaWidth: Math.round(mediaRect.width),
+          mediaHeight: Math.round(mediaRect.height),
+          imgSrcs: skuImgs.map((img) => img.getAttribute("src")),
+          imgAlts: skuImgs.map((img) => img.getAttribute("alt")),
+          text: host.textContent || "",
+          overflow: host.scrollWidth > host.clientWidth
+        };
+      }
+
+      if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
+      styleEl.remove();
+      host.remove();
+      return { setStateCalls, themes: themeResults };
+    });
+
+    if (wholesalePreviewCheck.setStateCalls < 1) {
+      throw new Error(
+        `WholesalePreview must trigger setState on async setCatalogData, got ${wholesalePreviewCheck.setStateCalls}`
+      );
+    }
+    for (const theme of ["dark", "light"]) {
+      const r = wholesalePreviewCheck.themes[theme];
+      const expectedPaperDim = theme === "dark" ? "rgb(223, 212, 194)" : "rgb(74, 62, 49)";
+      const expectedPaper = theme === "dark" ? "rgb(243, 234, 217)" : "rgb(34, 26, 20)";
+      const expectedInk2 = theme === "dark" ? "rgb(30, 24, 21)" : "rgb(241, 233, 216)";
+      if (
+        r.copyColor !== expectedPaperDim ||
+        r.kvLabelColor !== expectedPaperDim ||
+        r.kvValueColor !== expectedPaper ||
+        r.subColor !== expectedPaper ||
+        r.skuCardBg !== expectedInk2 ||
+        r.kvListDisplay !== "flex" ||
+        r.kvListDirection !== "column" ||
+        r.kvRowDisplay !== "flex" ||
+        r.kvRowBorderBottomWidth < 1 ||
+        r.tiersBorderTopWidth < 1 ||
+        r.tiersMarginTop < 8 ||
+        r.skuGridDisplay !== "grid" ||
+        r.skuCardCount !== 3 ||
+        r.skuCardDisplay !== "flex" ||
+        r.skuCardBorderWidth < 1 ||
+        r.mediaWidth <= 0 ||
+        Math.abs(r.mediaWidth - r.mediaHeight) > 2 ||
+        r.overflow ||
+        r.imgSrcs[0] !== "/assets/img/frankincense-salve.jpg" ||
+        r.imgAlts[0] !== "Y'all Heal Now Salve" ||
+        r.imgSrcs[1] !== "/assets/img/backroad-soak.jpg" ||
+        r.imgAlts[1] !== "Backroad Recovery Soak" ||
+        r.imgSrcs[2] !== "/assets/img/placeholder-coming-soon-1200.png" ||
+        r.imgAlts[2] !== "unknown-sku" ||
+        r.text.includes("frankincense-salve") ||
+        !r.text.includes("Y'all Heal Now Salve") ||
+        !r.text.includes("MSRP $20")
+      ) {
+        throw new Error(
+          `WholesalePreview DOM/CSS/image check (${theme}) failed: ${JSON.stringify(r)}`
+        );
+      }
+    }
+    console.log(
+      "  ✓ WholesalePreview async catalog sync, featured SKU product photos, and Dark/Light preview.css layout & contrast tokens verified"
+    );
+
     // 1c. ContentPreview storefront experience cards (loyalty, dispatch, promo, emails),
     // formatted social platform labels, and multi-paragraph story/bio splitting in dark & light themes
     const storefrontPreviewCheck = await page.evaluate(async () => {
