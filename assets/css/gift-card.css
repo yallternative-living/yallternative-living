@@ -47,7 +47,7 @@
   --gc-a: #d69b5c;
   --gc-b: #1b1512;
   aspect-ratio: 1.586;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.1), transparent 65%), var(--gc-b);
+  background: var(--gc-b);
   border: 1.5px solid var(--gc-a);
   border-radius: var(--radius-large);
   padding: 3% 4%;
