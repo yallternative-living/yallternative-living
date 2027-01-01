@@ -66,6 +66,8 @@ const FIXTURE_EVENTS = {
 
 const VIEWPORTS = [
   { name: "390x844 (mobile)", width: 390, height: 844, mobile: true },
+  { name: "768x1024 (tablet)", width: 768, height: 1024, mobile: false },
+  { name: "900x900 (tablet)", width: 900, height: 900, mobile: false },
   { name: "981x900", width: 981, height: 900, mobile: false },
   { name: "1024x900", width: 1024, height: 900, mobile: false },
   { name: "1050x900", width: 1050, height: 900, mobile: false },
@@ -180,44 +182,63 @@ async function run() {
                 `Page horizontal overflow at ${vp.name} (${locale.lang}): ${JSON.stringify(overflow)}`
               );
 
-              const metrics = await page.evaluate(() => {
+              const layout = await page.evaluate(() => {
+                const grid = document.getElementById("upcomingEvents");
+                const gridWidth = grid ? grid.getBoundingClientRect().width : 0;
                 const cards = Array.from(document.querySelectorAll("#upcomingEvents .event-card"));
-                return cards.map((card, cardIdx) => {
-                  const ctaButtons = Array.from(
-                    card.querySelectorAll(".event-cta-main .btn-block")
-                  ).map((btn) => {
-                    const cs = window.getComputedStyle(btn);
-                    const icon = btn.querySelector(".yl-icon");
-                    const iconRect = icon ? icon.getBoundingClientRect() : null;
-                    return {
-                      text: btn.textContent.trim().replace(/\s+/g, " "),
-                      scrollWidth: btn.scrollWidth,
-                      clientWidth: btn.clientWidth,
-                      whiteSpace: cs.whiteSpace,
-                      iconWidth: iconRect ? iconRect.width : null
-                    };
-                  });
+                return {
+                  gridWidth,
+                  metrics: cards.map((card, cardIdx) => {
+                    const cardRect = card.getBoundingClientRect();
+                    const ctaButtons = Array.from(
+                      card.querySelectorAll(".event-cta-main .btn-block")
+                    ).map((btn) => {
+                      const cs = window.getComputedStyle(btn);
+                      const icon = btn.querySelector(".yl-icon");
+                      const iconRect = icon ? icon.getBoundingClientRect() : null;
+                      return {
+                        text: btn.textContent.trim().replace(/\s+/g, " "),
+                        scrollWidth: btn.scrollWidth,
+                        clientWidth: btn.clientWidth,
+                        whiteSpace: cs.whiteSpace,
+                        iconWidth: iconRect ? iconRect.width : null
+                      };
+                    });
 
-                  const calPills = Array.from(card.querySelectorAll(".event-calendar-pills a")).map(
-                    (a) => {
+                    const calPills = Array.from(
+                      card.querySelectorAll(".event-calendar-pills a")
+                    ).map((a) => {
                       const rect = a.getBoundingClientRect();
                       return {
                         text: a.textContent.trim().replace(/\s+/g, " "),
                         height: rect.height,
                         width: rect.width
                       };
-                    }
-                  );
+                    });
 
-                  return { cardIdx, ctaButtons, calPills };
-                });
+                    return { cardIdx, cardWidth: cardRect.width, ctaButtons, calPills };
+                  })
+                };
               });
+              const { gridWidth, metrics } = layout;
 
               assert.strictEqual(
                 metrics.length,
                 3,
                 `Expected 3 upcoming event cards, found ${metrics.length}`
               );
+
+              if (vp.width === 768 || vp.width === 900) {
+                const lastCard = metrics[metrics.length - 1];
+                assert.ok(
+                  Math.abs(lastCard.cardWidth - gridWidth) <= 1.5,
+                  `Expected trailing odd event card to span full grid width (${gridWidth.toFixed(1)}px), got ${lastCard.cardWidth.toFixed(1)}px at ${vp.name} (${locale.lang})`
+                );
+                assert.ok(
+                  metrics[0].cardWidth < gridWidth * 0.6 && metrics[1].cardWidth < gridWidth * 0.6,
+                  `Expected first two event cards to share tablet 2-column row (${metrics[0].cardWidth.toFixed(1)}px, ${metrics[1].cardWidth.toFixed(1)}px in ${gridWidth.toFixed(1)}px) at ${vp.name} (${locale.lang})`
+                );
+              }
 
               for (const card of metrics) {
                 assert.ok(

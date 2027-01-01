@@ -231,49 +231,118 @@ async function run() {
       );
     }
 
-    // ---- M4: preset grid columns stay equal even with a long translated
-    // label ("Personalizado"), and nothing clips.
+    // ---- M4: the 4 numeric preset buttons keep equal widths while
+    // #customPresetBtn spans 2 columns so Spanish "Personalizado" stays on
+    // one 44px line without clipping on portrait phones (modal & PDP).
+    const M4_TARGETS = [
+      { label: "modal", route: "/shop.html#gift-cards", widths: [320, 360, 390], waitModal: true },
+      { label: "PDP", route: giftCardEsRoute, widths: [320], waitModal: false }
+    ];
     for (const lang of ["es"]) {
-      for (const width of [320, 360, 390]) {
-        const page = await browser.newPage();
-        await page.evaluateOnNewDocument((l) => {
-          try {
-            localStorage.setItem("yl-lang", l);
-          } catch {
-            /* ignore */
+      for (const target of M4_TARGETS) {
+        for (const width of target.widths) {
+          const page = await browser.newPage();
+          await page.evaluateOnNewDocument((l) => {
+            try {
+              localStorage.setItem("yl-lang", l);
+            } catch {
+              /* ignore */
+            }
+          }, lang);
+          await page.setViewport({ width, height: 1200, deviceScaleFactor: 1 });
+          await page.goto(base + target.route, {
+            waitUntil: "networkidle2",
+            timeout: 45000
+          });
+          if (target.waitModal) {
+            await page.waitForSelector("#giftCardModal[open]", { timeout: 5000 });
+          } else {
+            await page.waitForSelector("#customPresetBtn", { timeout: 5000 });
           }
-        }, lang);
-        await page.setViewport({ width, height: 1200, deviceScaleFactor: 1 });
-        await page.goto(base + "/shop.html#gift-cards", {
-          waitUntil: "networkidle2",
-          timeout: 45000
-        });
-        await page.waitForSelector("#giftCardModal[open]", { timeout: 5000 });
+          await page.waitForFunction(
+            () => {
+              const btn = document.getElementById("customPresetBtn");
+              return btn && btn.textContent.trim() === "Personalizado";
+            },
+            { timeout: 10000 }
+          );
 
-        const result = await page.evaluate(() => {
-          const grid = document.querySelector(".preset-grid");
-          const btns = grid ? [...grid.querySelectorAll(".preset-btn")] : [];
-          const widths = btns.map((b) => Math.round(b.getBoundingClientRect().width * 10) / 10);
-          const clipped = btns.filter((b) => b.scrollWidth > b.clientWidth + 1);
-          return {
-            widths,
-            clippedCount: clipped.length,
-            customText: (document.getElementById("customPresetBtn") || {}).textContent
-          };
-        });
-        await page.close();
+          const result = await page.evaluate(() => {
+            const grid = document.querySelector(".preset-grid");
+            const btns = grid ? [...grid.querySelectorAll(".preset-btn")] : [];
+            const numericBtns = btns.filter((b) => b.id !== "customPresetBtn");
+            const customBtn = document.getElementById("customPresetBtn");
+            const numericWidths = numericBtns.map(
+              (b) => Math.round(b.getBoundingClientRect().width * 10) / 10
+            );
+            const customRect = customBtn ? customBtn.getBoundingClientRect() : null;
+            const gridCs = grid ? getComputedStyle(grid) : null;
+            const gap = gridCs ? parseFloat(gridCs.columnGap || gridCs.gap) || 0 : 0;
+            const customGridColumn = customBtn ? getComputedStyle(customBtn).gridColumn : "";
+            const clipped = btns.filter((b) => b.scrollWidth > b.clientWidth + 1);
 
-        const distinctWidths = new Set(result.widths);
-        check(
-          `M4 (${lang} @${width}px): preset-grid columns are equal ("${result.customText.trim()}", widths ${JSON.stringify(result.widths)})`,
-          distinctWidths.size <= 1,
-          `${distinctWidths.size} distinct widths`
-        );
-        check(
-          `M4 (${lang} @${width}px): no preset button label clips`,
-          result.clippedCount === 0,
-          `${result.clippedCount} clipped`
-        );
+            let lineCount = 0;
+            if (customBtn) {
+              const walker = document.createTreeWalker(customBtn, NodeFilter.SHOW_TEXT);
+              const rects = [];
+              let node;
+              while ((node = walker.nextNode())) {
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                Array.from(range.getClientRects()).forEach((r) => {
+                  if (r.width > 0.5 && r.height > 0.5) rects.push(r);
+                });
+              }
+              rects.sort((a, b) => a.top - b.top);
+              const lines = [];
+              rects.forEach((r) => {
+                const mid = r.top + r.height / 2;
+                const hit = lines.find((l) => mid >= l.top && mid <= l.bottom);
+                if (hit) {
+                  hit.top = Math.min(hit.top, r.top);
+                  hit.bottom = Math.max(hit.bottom, r.bottom);
+                } else {
+                  lines.push({ top: r.top, bottom: r.bottom });
+                }
+              });
+              lineCount = lines.length;
+            }
+
+            return {
+              numericWidths,
+              customWidth: customRect ? Math.round(customRect.width * 10) / 10 : 0,
+              customHeight: customRect ? Math.round(customRect.height * 10) / 10 : 0,
+              customLines: lineCount,
+              customGridColumn,
+              gap,
+              clippedCount: clipped.length,
+              customText: customBtn ? customBtn.textContent.trim() : ""
+            };
+          });
+          await page.close();
+
+          const distinctNumericWidths = new Set(result.numericWidths);
+          const expectedSpanWidth =
+            result.numericWidths.length > 0 ? result.numericWidths[0] * 2 + result.gap : 0;
+          check(
+            `M4 (${target.label} ${lang} @${width}px): 4 numeric preset buttons keep equal widths (${JSON.stringify(result.numericWidths)})`,
+            result.numericWidths.length === 4 && distinctNumericWidths.size <= 1,
+            `${distinctNumericWidths.size} distinct widths`
+          );
+          check(
+            `M4 (${target.label} ${lang} @${width}px): #customPresetBtn spans 2 columns ("${result.customText}", width=${result.customWidth}px vs expected=${expectedSpanWidth}px, gridColumn="${result.customGridColumn}")`,
+            result.customGridColumn.includes("span 2") &&
+              Math.abs(result.customWidth - expectedSpanWidth) <= 2,
+            JSON.stringify(result)
+          );
+          check(
+            `M4 (${target.label} ${lang} @${width}px): "${result.customText}" stays on one 44px line without clipping`,
+            result.customLines === 1 &&
+              Math.abs(result.customHeight - 44) <= 0.5 &&
+              result.clippedCount === 0,
+            JSON.stringify(result)
+          );
+        }
       }
     }
 

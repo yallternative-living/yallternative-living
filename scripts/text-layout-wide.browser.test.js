@@ -38,6 +38,27 @@ function findGiftCardProductRoute() {
   return `/products/${match}`;
 }
 
+function findOddReviewedPdpRoute() {
+  const productsDir = path.join(ROOT, "products");
+  const files = fs
+    .readdirSync(productsDir)
+    .filter((f) => f.endsWith(".html"))
+    .sort();
+  const match = files.find((f) => {
+    const html = fs.readFileSync(path.join(productsDir, f), "utf8");
+    const section = html.match(/id="pdpReviewsGrid"[^>]*>([\s\S]*?)<\/section>/);
+    if (!section) return false;
+    const count = (section[1].match(/class="quote-card/g) || []).length;
+    return count >= 3 && count % 2 === 1;
+  });
+  if (!match) {
+    throw new Error(
+      "Could not locate a reviewed product page with #pdpReviewsGrid and an odd count (>= 3) of .quote-card items"
+    );
+  }
+  return `/products/${match}`;
+}
+
 function measureElementLayout(selector) {
   const el = document.querySelector(selector);
   if (!el) return null;
@@ -155,13 +176,12 @@ async function runSpanishWideChecks() {
     console.log("\n--- Spanish wide-viewport checks (768/1024/1440px) ---");
     {
       const giftCardRoute = findGiftCardProductRoute();
+      const giftViewports = [{ width: 768, height: 1024 }, ...VIEWPORTS];
       const { context, page } = await openSpanishPage(browser, base, giftCardRoute);
       try {
-        for (let vi = 0; vi < VIEWPORTS.length; vi++) {
-          const vp = VIEWPORTS[vi];
-          if (vi > 0) {
-            await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
-          }
+        for (let vi = 0; vi < giftViewports.length; vi++) {
+          const vp = giftViewports[vi];
+          await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
           await page.evaluate(async () => {
             document
               .querySelectorAll(".reveal-armed")
@@ -176,13 +196,14 @@ async function runSpanishWideChecks() {
               const r = btn.getBoundingClientRect();
               return {
                 text: (btn.textContent || "").replace(/\s+/g, " ").trim(),
+                top: Math.round(r.top),
                 width: Math.round(r.width),
                 height: Math.round(r.height)
               };
             })
           );
           check(
-            `[es @${vp.width}px] #customPresetBtn renders Spanish label on one 44px line`,
+            `[es @${vp.width}x${vp.height}] #customPresetBtn renders Spanish label on one 44px line`,
             Boolean(
               customBtn &&
               customBtn.text === "Personalizado" &&
@@ -200,9 +221,71 @@ async function runSpanishWideChecks() {
           );
           const uniformHeight = presetButtons.every((b) => b.height === 44);
           check(
-            `[es @${vp.width}px] all gift card preset buttons keep >=44px width and uniform 44px height`,
+            `[es @${vp.width}x${vp.height}] all gift card preset buttons keep >=44px width and uniform 44px height`,
             presetButtons.length === 5 && minWidth >= 44 && uniformHeight,
             JSON.stringify(presetButtons)
+          );
+          if (vp.width === 768 && vp.height === 1024) {
+            const firstTop = presetButtons.length ? presetButtons[0].top : 0;
+            const singleRow =
+              presetButtons.length === 5 &&
+              presetButtons.every((b) => Math.abs(b.top - firstTop) <= 1);
+            check(
+              `[es @768x1024] all 5 .preset-grid .preset-btn buttons sit on one row`,
+              singleRow,
+              JSON.stringify(presetButtons)
+            );
+          }
+        }
+      } finally {
+        await context.close();
+      }
+    }
+
+    {
+      const pdpRoute = findOddReviewedPdpRoute();
+      const pdpViewports = [
+        { width: 768, height: 1024 },
+        { width: 900, height: 900 },
+        { width: 1024, height: 900 }
+      ];
+      const { context, page } = await openSpanishPage(browser, base, pdpRoute);
+      try {
+        for (const vp of pdpViewports) {
+          await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+          await page.evaluate(async () => {
+            document
+              .querySelectorAll(".reveal-armed")
+              .forEach((el) => el.classList.remove("reveal-armed"));
+            await new Promise((resolve) =>
+              requestAnimationFrame(() => requestAnimationFrame(resolve))
+            );
+          });
+          const gridInfo = await page.evaluate(() => {
+            const grid = document.getElementById("pdpReviewsGrid");
+            if (!grid) return null;
+            const cards = Array.from(grid.querySelectorAll(":scope > .quote-card")).map((c) => {
+              const r = c.getBoundingClientRect();
+              return { width: r.width, height: r.height };
+            });
+            return {
+              gridWidth: grid.getBoundingClientRect().width,
+              cardCount: cards.length,
+              cards
+            };
+          });
+          const lastCard =
+            gridInfo && gridInfo.cards.length ? gridInfo.cards[gridInfo.cards.length - 1] : null;
+          check(
+            `[${pdpRoute} @${vp.width}x${vp.height}] trailing odd card in #pdpReviewsGrid spans both tablet columns`,
+            Boolean(
+              gridInfo &&
+              gridInfo.cardCount >= 3 &&
+              gridInfo.cardCount % 2 === 1 &&
+              lastCard &&
+              Math.abs(lastCard.width - gridInfo.gridWidth) <= 1.5
+            ),
+            JSON.stringify(gridInfo)
           );
         }
       } finally {

@@ -150,8 +150,9 @@
 .preset-grid {
   display: grid;
   /* Give the fifth track ("Custom" / "Personalizado") enough room to stay on
-     one 44px line at desktop widths while keeping the four numeric buttons
-     well above the 44px touch-target floor; <=768px drops to 3 equal tracks. */
+     one 44px line at desktop and tablet widths while keeping the four numeric
+     buttons well above the 44px touch-target floor; <=600px drops to 3 equal
+     tracks with #customPresetBtn spanning two columns on row 2. */
   grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(max-content, 1.35fr);
   gap: 8px;
 }
@@ -338,12 +339,6 @@
     grid-column: 1;
     grid-row: auto;
   }
-  .preset-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .preset-btn {
-    overflow-wrap: anywhere;
-  }
   .gift-fields-grid {
     grid-template-columns: 1fr;
   }
@@ -357,6 +352,15 @@
 }
 
 @media (max-width: 600px) {
+  .preset-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .preset-btn {
+    overflow-wrap: anywhere;
+  }
+  #customPresetBtn {
+    grid-column: span 2;
+  }
   .gift-card-actions {
     flex-direction: column;
   }

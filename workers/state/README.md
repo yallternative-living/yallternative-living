@@ -603,7 +603,7 @@ Owns `subscriptions` keyed by `subscription_id` with indexes on
 `(email_hash, updated_at DESC)` and `(customer_id)`.
 
 - **Key exports:** `upsertSubscription`, `listSubscriptionsByEmailHash`,
-  `getSubscriptionById`, `findOwnedCustomerId`, `updateSubscriptionStatus`.
+  `findOwnedCustomerId`, `updateSubscriptionStatus`.
 - **Contract:** Orders-portal reads omit raw `customer_id` and `email_hash`;
   Billing Portal lookups verify `email_hash` ownership via
   `findOwnedCustomerId`.

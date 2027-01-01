@@ -2352,6 +2352,199 @@ async function runAllSuites() {
     }
   );
 
+  await suite(
+    "14. spanish_voice_and_pdp_glossary: 12 voice-drift fixes & miracle-balm.html glossary DOM roundtrip",
+    async () => {
+      const fs = require("fs");
+      const path = require("path");
+      const root = path.resolve(__dirname, "..");
+      const enDoc = JSON.parse(
+        fs.readFileSync(path.join(root, "assets/data/locales/en.json"), "utf8")
+      );
+      const esDoc = JSON.parse(
+        fs.readFileSync(path.join(root, "assets/data/locales/es.json"), "utf8")
+      );
+
+      // 1. All 12 fixed voice-drift keys avoid plural drift
+      const fixedVoiceKeys = [
+        "quiz.emailError",
+        "qa.error",
+        "sub.error",
+        "orders.portalError",
+        "orders.filterFailed",
+        "auto.ifYoureOnlyHere.44e2a7",
+        "cart.err_express_shipping_failed",
+        "form.reviewFailed",
+        "reviews.sendErrorFallback",
+        "thankYou.birthdayBadEmail",
+        "tpl.cartLoyaltySignInLoadFailed",
+        "events.emptyBody"
+      ];
+      const bannedPluralRe = /\b(No pudimos|podemos|tenemos|enviaremos)\b/i;
+      for (const key of fixedVoiceKeys) {
+        const esVal = esDoc.phrases[key];
+        assert.ok(typeof esVal === "string" && esVal.trim(), `es.json[${key}] must be non-empty`);
+        assert.ok(
+          !bannedPluralRe.test(esVal),
+          `es.json[${key}] must not contain plural drift: ${JSON.stringify(esVal)}`
+        );
+      }
+      assert.ok(
+        esDoc.phrases["events.emptyBody"].includes("puedo enviarte"),
+        "es.json[events.emptyBody] must use Savanna's singular 'puedo enviarte'"
+      );
+      assert.ok(
+        esDoc.phrases["tpl.cartLoyaltySignInLoadFailed"].includes("{unit}"),
+        "es.json[tpl.cartLoyaltySignInLoadFailed] must preserve {unit}"
+      );
+
+      // 2. All pdp.glossary.* keys stay non-tpl., maintain parity, and differ from English
+      const glossaryKeys = Object.keys(enDoc.phrases).filter((k) => k.startsWith("pdp.glossary."));
+      assert.ok(
+        glossaryKeys.length >= 190,
+        `expected >=190 pdp.glossary.* keys, got ${glossaryKeys.length}`
+      );
+      for (const key of glossaryKeys) {
+        assert.ok(!key.startsWith("tpl."), `glossary key must not use tpl. prefix: ${key}`);
+        assert.ok(
+          typeof esDoc.phrases[key] === "string" && esDoc.phrases[key].trim(),
+          `es.json missing glossary key ${key}`
+        );
+        assert.notStrictEqual(
+          esDoc.phrases[key],
+          enDoc.phrases[key],
+          `es.json[${key}] must differ from English`
+        );
+      }
+
+      // 3. DOM translation + restoration roundtrip for representative miracle-balm.html rows
+      const rows = [
+        {
+          name: "Castor Seed Oil (Ricinus communis)",
+          aria: "What it is: Castor Seed Oil (Ricinus communis)",
+          note: "Rich, glossy plant oil that adds cushion, shine, and thickness to balms and salves."
+        },
+        {
+          name: "Sweet Almond Oil (Prunus amygdalus dulcis)",
+          aria: "What it is: Sweet Almond Oil (Prunus amygdalus dulcis)",
+          note: "Light, fast-gliding nut oil used as a nourishing base for salves, balms, and scrubs."
+        },
+        {
+          name: "Vitamin E (Tocopherol)",
+          aria: "What it is: Vitamin E (Tocopherol)",
+          note: "Oil-soluble antioxidant (tocopherol) added in small amounts to help keep carrier oils fresh."
+        },
+        {
+          name: "Lanolin",
+          aria: "What it is: Lanolin",
+          note: "Rich wool-derived wax used in heavy-duty balms to help seal in moisture."
+        }
+      ];
+
+      const enByVal = new Map();
+      for (const [k, v] of Object.entries(enDoc.phrases)) {
+        enByVal.set(v, esDoc.phrases[k]);
+      }
+
+      const list = new MockElement("ul");
+      list.className = "pdp-ingredients-list";
+      const refs = rows.map((row) => {
+        const li = new MockElement("li");
+        li.className = "ing-item";
+        const spanRow = new MockElement("span");
+        spanRow.className = "ing-row";
+        const nameEl = new MockElement("span");
+        nameEl.className = "ing-name";
+        nameEl.textContent = row.name;
+        spanRow.appendChild(nameEl);
+        li.appendChild(spanRow);
+
+        const details = new MockElement("details");
+        details.className = "ing-glossary";
+        const summary = new MockElement("summary");
+        summary.className = "ing-glossary-toggle";
+        summary.setAttribute("aria-label", row.aria);
+        summary.textContent = "What it is";
+        const noteEl = new MockElement("p");
+        noteEl.className = "ing-glossary-note";
+        noteEl.textContent = row.note;
+        details.appendChild(summary);
+        details.appendChild(noteEl);
+        li.appendChild(details);
+        list.appendChild(li);
+
+        return { row, nameEl, summary, noteEl };
+      });
+      mockDocument.body.appendChild(list);
+
+      // Seed runtime dictionaries directly from assets/data/locales/*.json so the
+      // roundtrip verifies the JSON entries even before build-data regenerates bundles.
+      const prevWinLocales = mockWindow.YL_LOCALES;
+      const prevGlobalLocales = global.YL_LOCALES;
+      const jsonLocales = {
+        en: enDoc,
+        es: esDoc
+      };
+      mockWindow.YL_LOCALES = jsonLocales;
+      global.YL_LOCALES = jsonLocales;
+      translator._resetInternalState();
+
+      try {
+        translator.translateTree(list, "es");
+        for (const { row, nameEl, summary, noteEl } of refs) {
+          assert.strictEqual(
+            nameEl.textContent,
+            enByVal.get(row.name),
+            `ingredient name should translate to Spanish: ${row.name}`
+          );
+          assert.strictEqual(
+            summary.textContent,
+            esDoc.phrases["pdp.whatItIs"],
+            `summary text should translate to Spanish for ${row.name}`
+          );
+          assert.strictEqual(
+            summary.getAttribute("aria-label"),
+            enByVal.get(row.aria),
+            `summary aria-label should translate to Spanish: ${row.aria}`
+          );
+          assert.strictEqual(
+            noteEl.textContent,
+            enByVal.get(row.note),
+            `glossary note should translate to Spanish for ${row.name}`
+          );
+        }
+
+        translator.translateTree(list, "en");
+        for (const { row, nameEl, summary, noteEl } of refs) {
+          assert.strictEqual(
+            nameEl.textContent,
+            row.name,
+            `ingredient name should restore to English: ${row.name}`
+          );
+          assert.strictEqual(
+            summary.textContent,
+            "What it is",
+            `summary text should restore to English for ${row.name}`
+          );
+          assert.strictEqual(
+            summary.getAttribute("aria-label"),
+            row.aria,
+            `summary aria-label should restore to English: ${row.aria}`
+          );
+          assert.strictEqual(
+            noteEl.textContent,
+            row.note,
+            `glossary note should restore to English for ${row.name}`
+          );
+        }
+      } finally {
+        mockWindow.YL_LOCALES = prevWinLocales;
+        global.YL_LOCALES = prevGlobalLocales;
+        translator._resetInternalState();
+      }
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");

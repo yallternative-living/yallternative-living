@@ -1729,10 +1729,14 @@ async function testCrossSellRail(browser, base) {
     await context.close();
   }
 
-  // 12d. Mobile 320px viewport has zero horizontal overflow and >=44px touch targets
-  {
+  // 12d. Mobile portrait (320x568) and landscape (844x390) viewports have zero
+  // horizontal overflow and >=44px touch targets on cross-sell links and buttons
+  for (const vp of [
+    { name: "mobile-320x568", width: 320, height: 568 },
+    { name: "landscape-844x390", width: 844, height: 390 }
+  ]) {
     const mobile = await openPage(browser, base, {
-      mobile: { name: "mobile-320x568", width: 320, height: 568 },
+      mobile: vp,
       cartItems: [
         { id: pairedProduct.id, name: pairedProduct.name, price: pairedProduct.price, qty: 1 }
       ],
@@ -1746,20 +1750,23 @@ async function testCrossSellRail(browser, base) {
     );
     const overflow = await measureHorizontalOverflow(mobile.page);
     check(
-      "[mobile 320x568] cross-sell rail has zero horizontal overflow",
+      `[${vp.name}] cross-sell rail has zero horizontal overflow`,
       !overflow.hasOverflow,
       JSON.stringify(overflow)
     );
     const touch = await inspectTouchControls(
       mobile.page,
-      ["#thankYouCrossSellGrid [data-cross-sell-add]"],
+      [
+        "#thankYouCrossSellGrid [data-cross-sell-add]",
+        "#thankYouCrossSellGrid a:not([aria-hidden])"
+      ],
       {
         minHeight: 44,
         minWidth: 44
       }
     );
     check(
-      "[mobile 320x568] cross-sell add buttons meet 44px touch target",
+      `[${vp.name}] cross-sell links and add buttons meet 44px touch target`,
       touch.ok,
       JSON.stringify(touch.results)
     );

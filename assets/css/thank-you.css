@@ -291,6 +291,9 @@
   border-radius: 6px;
 }
 .thank-you-cross-sell a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--paper);

@@ -1707,12 +1707,15 @@ section {
   }
 }
 
-/* Tablet two-column showcase grids (homepage testimonials and 404 popular
-   picks): span a lone trailing third card across both columns so portrait
-   tablet never leaves an empty half-row beside it. Scoped to 601px–980px so
-   mobile 1fr stacking stays vertical and .reviews-list stays untouched. */
+/* Tablet two-column showcase grids (homepage testimonials, PDP reviews,
+   upcoming events, and 404 popular picks): span a lone trailing odd card
+   across both columns so tablet widths never leave an empty half-row beside
+   it. Scoped to 601px–980px so mobile 1fr stacking stays vertical and
+   #reviewsGrid stays untouched. */
 @container (min-width: 601px) and (max-width: 980px) {
-  .grid-3:not(.reviews-list) > .quote-card:last-child:nth-child(2n + 1) {
+  .grid-3:not(.reviews-list) > .quote-card:last-child:nth-child(2n + 1),
+  #pdpReviewsGrid > .quote-card:last-child:nth-child(2n + 1),
+  #upcomingEvents > .event-card:last-child:nth-child(2n + 1) {
     grid-column: 1 / -1;
   }
 
