@@ -133,26 +133,90 @@ try {
     }
   });
 
+  const runScratchSmoke = () => {
+    const res = spawnSync(process.execPath, [path.join(scratchRoot, "scripts", "smoke-test.js")], {
+      cwd: scratchRoot,
+      encoding: "utf8",
+      env: process.env
+    });
+    return {
+      status: res.status,
+      output: (res.stdout || "") + (res.stderr || "")
+    };
+  };
+
   const scratchHeaders = path.join(scratchRoot, "_headers");
   assert(fs.existsSync(scratchHeaders), "scratch copy contains _headers to break");
+  const originalHeaders = fs.readFileSync(scratchHeaders, "utf8");
   fs.writeFileSync(scratchHeaders, "");
 
-  const broken = spawnSync(process.execPath, [path.join(scratchRoot, "scripts", "smoke-test.js")], {
-    cwd: scratchRoot,
-    encoding: "utf8",
-    env: process.env
-  });
-  const brokenOutput = (broken.stdout || "") + (broken.stderr || "");
+  const broken = runScratchSmoke();
 
   eq(broken.status, 1, "smoke-test.js exits 1 when _headers has been emptied");
   assert(
-    /Content-Security-Policy/i.test(brokenOutput),
+    /Content-Security-Policy/i.test(broken.output),
     "failure output names the broken subject (Content-Security-Policy)",
-    `output was: ${brokenOutput.slice(-400)}`
+    `output was: ${broken.output.slice(-400)}`
   );
   assert(
-    /SMOKE TEST FAILED|✗/.test(brokenOutput),
+    /SMOKE TEST FAILED|✗/.test(broken.output),
     "failure output is an actionable diagnostic, not a silent non-zero exit"
+  );
+  fs.writeFileSync(scratchHeaders, originalHeaders);
+
+  // Negative control 4b: broken nested CJS file under scripts/lib/
+  const scratchNestedCjs = path.join(scratchRoot, "scripts", "lib", "freeze-clock.js");
+  assert(fs.existsSync(scratchNestedCjs), "scratch copy contains scripts/lib/freeze-clock.js");
+  const originalNestedCjs = fs.readFileSync(scratchNestedCjs, "utf8");
+  fs.writeFileSync(scratchNestedCjs, "function broken( {\n");
+
+  const brokenNestedCjs = runScratchSmoke();
+  eq(
+    brokenNestedCjs.status,
+    1,
+    "smoke-test.js exits 1 on a broken nested CJS file in scripts/lib/"
+  );
+  assert(
+    brokenNestedCjs.output.includes("JavaScript syntax error in scripts/lib/freeze-clock.js"),
+    "failure output names the broken nested CJS file (scripts/lib/freeze-clock.js)",
+    `output was: ${brokenNestedCjs.output.slice(-400)}`
+  );
+  fs.writeFileSync(scratchNestedCjs, originalNestedCjs);
+
+  // Negative control 4c: broken unimported ESM file (site-worker/index.js)
+  const scratchSiteWorker = path.join(scratchRoot, "site-worker", "index.js");
+  assert(fs.existsSync(scratchSiteWorker), "scratch copy contains site-worker/index.js");
+  const originalSiteWorker = fs.readFileSync(scratchSiteWorker, "utf8");
+  fs.writeFileSync(scratchSiteWorker, "export default { fetch( { };\n");
+
+  const brokenSiteWorker = runScratchSmoke();
+  eq(
+    brokenSiteWorker.status,
+    1,
+    "smoke-test.js exits 1 when site-worker/index.js has a syntax error"
+  );
+  assert(
+    brokenSiteWorker.output.includes("JavaScript syntax error in site-worker/index.js"),
+    "failure output names the broken ESM file (site-worker/index.js)",
+    `output was: ${brokenSiteWorker.output.slice(-400)}`
+  );
+  fs.writeFileSync(scratchSiteWorker, originalSiteWorker);
+
+  // Negative control 4d: emptied Stage 1 derived bundle (assets/js/quiz-data.js)
+  // Stub scratch build-site-data.js so Stage 1 does not regenerate quiz-data.js
+  // before the derivedFiles existence/non-empty check runs.
+  const scratchBuildScript = path.join(scratchRoot, "scripts", "build-site-data.js");
+  const scratchQuizData = path.join(scratchRoot, "assets", "js", "quiz-data.js");
+  assert(fs.existsSync(scratchQuizData), "scratch copy contains assets/js/quiz-data.js");
+  fs.writeFileSync(scratchBuildScript, '#!/usr/bin/env node\n"use strict";\n');
+  fs.writeFileSync(scratchQuizData, "");
+
+  const brokenQuizData = runScratchSmoke();
+  eq(brokenQuizData.status, 1, "smoke-test.js exits 1 when assets/js/quiz-data.js is empty");
+  assert(
+    brokenQuizData.output.includes("Derived file missing or empty: assets/js/quiz-data.js"),
+    "failure output names the emptied derived bundle (assets/js/quiz-data.js)",
+    `output was: ${brokenQuizData.output.slice(-400)}`
   );
 } finally {
   fs.rmSync(scratchRoot, { recursive: true, force: true });
