@@ -44,6 +44,7 @@ export const EMAIL_KINDS = [
   "review-request",
   "replenishment",
   "recovery",
+  "recovery-followup",
   "birthday",
   "loyalty-reward",
   "referral-reward",
@@ -62,6 +63,7 @@ export const EMAIL_KIND_TOPICS = Object.freeze({
   "review-request": "lifecycle",
   replenishment: "lifecycle",
   recovery: "lifecycle",
+  "recovery-followup": "lifecycle",
   "loyalty-reward": "lifecycle",
   "referral-reward": "lifecycle",
   "welcome-code": "lifecycle",
@@ -207,6 +209,26 @@ export async function reorderedProductIdsAfter(db, email, orderId, placedAt) {
   return reordered;
 }
 
+/**
+ * Whether this address placed any completed order at or after `sinceMs`.
+ * Served by `order_signals_email (email, placed_at)`.
+ */
+export async function hasOrderAfter(db, email, sinceMs) {
+  if (!db) return false;
+  let key;
+  try {
+    key = normalizeEmail(email);
+  } catch {
+    return false;
+  }
+  const since = Number.isFinite(Number(sinceMs)) ? Math.round(Number(sinceMs)) : 0;
+  const row = await db
+    .prepare("SELECT 1 AS hit FROM order_signals WHERE email = ? AND placed_at >= ? LIMIT 1")
+    .bind(key, since)
+    .first();
+  return Boolean(row);
+}
+
 /* -------------------------------------------------------------- email queue */
 
 /**
@@ -272,7 +294,7 @@ export async function dueEmails(db, now = Date.now(), limit = 25) {
   const cap = Math.min(Math.max(Number(limit) || 25, 1), 100);
   const res = await db
     .prepare(
-      "SELECT id, kind, email, payload, send_after, attempts FROM email_queue WHERE status = " +
+      "SELECT id, kind, email, payload, send_after, attempts, created_at FROM email_queue WHERE status = " +
         "'pending' AND send_after <= ? ORDER BY send_after ASC LIMIT ?"
     )
     .bind(Math.round(now), cap)

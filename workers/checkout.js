@@ -2932,14 +2932,13 @@ async function handleCheckout(request, env, ctx, origin) {
         }
         params.append("discounts[0][promotion_code]", appliedPromotionCodeId);
       }
-      // Storefront cart-link recovery for tracked-stock carts. Stripe hosted
-      // recovery stays off whenever checkoutHolds is non-empty so expired
-      // sessions never bypass /api/checkout's live stock checks. Instead, carry
-      // the compact ?cart= string in metadata so checkout.session.expired can
-      // email a /shop.html?cart=...&recovery=1 link. Omitted when the cart has
-      // gift cards, workshop tickets, or market pickup, or when it would exceed
-      // Stripe's 500-char value cap (490 headroom) or MAX_METADATA_KEYS
-      // (reserving 1 key when an order_note is present).
+      // Carry compact ?cart= item data on every recovery-eligible session
+      // (both Stripe hosted recovery and storefront cart-link recovery for
+      // tracked-stock carts) so checkout.session.expired can render itemized
+      // recovery emails and build /shop.html?cart=...&recovery=1 fallback
+      // links. Omitted when the cart has gift cards, workshop tickets, or
+      // market pickup, or when it would exceed Stripe's 500-char value cap
+      // (490 headroom) or MAX_METADATA_KEYS (reserving 1 key for order_note).
       const hasPendingOrderNote =
         hasPhysicalItems &&
         Boolean(
@@ -2955,7 +2954,7 @@ async function handleCheckout(request, env, ctx, origin) {
         activeGiftCardRedemptions.length === 0 &&
         !appliedGiftCardCouponId;
       if (
-        allowStorefrontRecovery &&
+        (allowHostedRecovery || allowStorefrontRecovery) &&
         recoveryCart &&
         recoveryCart.length <= 490 &&
         Object.keys(metadata).length < MAX_METADATA_KEYS - (hasPendingOrderNote ? 1 : 0)
