@@ -1297,7 +1297,7 @@ async function run() {
       };
 
       const sharedHelpersLoaded =
-        typeof window.YL_UTILS?.formatLoyaltyBadgeText === "function" &&
+        typeof window.YL_UTILS?.loyaltyPointsForPrice === "function" &&
         typeof window.YL_DISPATCH?.cutoff === "function";
 
       const sampleData = {

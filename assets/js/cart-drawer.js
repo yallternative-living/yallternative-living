@@ -25,7 +25,6 @@
     getProductMap: getCartProductMap,
     escapeHtml,
     safeLinkUrl,
-    pickupLabelFor,
     tr,
     GIFT_CARD_ID,
     MAX_GIFT_CARDS,
@@ -1308,7 +1307,9 @@
             var openMarket =
               upcomingEvts.filter((evt) => evt && !evt.ticketUrl && !isNum(evt.price))[0] ||
               upcomingEvts[0];
-            state.pickupMarket = openMarket ? pickupLabelFor(openMarket) : FALLBACK_PICKUP_LABEL;
+            state.pickupMarket = openMarket
+              ? ctx.pickupLabelFor(openMarket)
+              : FALLBACK_PICKUP_LABEL;
           }
 
           /* Value: the canonical label. Text: the market and its date (see
@@ -1317,7 +1318,7 @@
           var selectedPickupEvt = null;
           var optionsHTML = upcomingEvts
             .map((evt) => {
-              var label = pickupLabelFor(evt);
+              var label = ctx.pickupLabelFor(evt);
               if (state.pickupMarket === label) selectedPickupEvt = evt;
               return (
                 '<option value="' +
@@ -2170,8 +2171,9 @@
         /* The detail line follows the selection without a re-render, which
          would close the picker's own focus ring on a keyboard user. */
         var chosen =
-          ctx.upcomingPickupEvents().find((evt) => pickupLabelFor(evt) === state.pickupMarket) ||
-          null;
+          ctx
+            .upcomingPickupEvents()
+            .find((evt) => ctx.pickupLabelFor(evt) === state.pickupMarket) || null;
         var detail = ctx.pickupDetailFor(chosen);
         var whenEl = footQuery(".yl-cart-pickup-when");
         var whereEl = footQuery(".yl-cart-pickup-where");

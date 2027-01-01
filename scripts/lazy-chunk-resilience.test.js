@@ -1156,13 +1156,15 @@ async function run() {
     try {
       env.window.YL_UTILS = {
         tr: (_k, _v, fb) => fb || _v,
-        normalizeGiftCardCode: (c) => c,
         shipsNothing: () => false,
         clampQty: (q) => q,
         normalizeBundleVariants: () => null,
         normalizePromoCode: () => "",
+        postJson: () => Promise.reject(new Error("should not post"))
+      };
+      env.window.YLCart = {
+        normalizeGiftCardCode: (c) => c,
         getStripePublishableKey: () => "",
-        postJson: () => Promise.reject(new Error("should not post")),
         serverErrorCopy: (_c, _p, fb) => fb
       };
       delete env.window.YL_CHECKOUT_UTILS;

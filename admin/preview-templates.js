@@ -3955,7 +3955,14 @@
   }
 
   function formatLoyaltySample(price, loyalty) {
-    return sharedUtils.formatLoyaltyBadgeText(price, Object.assign({}, loyalty, { enabled: true }));
+    var cfg = Object.assign({}, loyalty, { enabled: true });
+    var pts = sharedUtils.loyaltyPointsForPrice(price, 1, cfg);
+    var unit = pts === 1 && cfg.singular ? cfg.singular : cfg.name;
+    return {
+      points: pts,
+      unit: unit,
+      text: cfg.emoji + " Earn " + pts + " " + unit
+    };
   }
 
   function resolveSiteDispatchCutoff(site) {

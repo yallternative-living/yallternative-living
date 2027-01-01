@@ -7,6 +7,7 @@
 
 const assert = require("assert");
 const utils = require("../assets/js/storefront-utils.js");
+const cartOps = require("../assets/js/cart-ops.js");
 const cartDrawer = require("../assets/js/cart-drawer.js");
 const dispatch = require("../assets/js/dispatch.js");
 const cart = require("../assets/js/cart.js");
@@ -254,9 +255,9 @@ test("setGiftRecipientInList updates giftRecipientEmail and persists into checko
 });
 
 test("invalidGiftRecipient and giftRecipientHtml validate recipient email inline", () => {
-  assert.strictEqual(utils.isValidGiftEmail(""), true);
-  assert.strictEqual(utils.isValidGiftEmail("sam@example.com"), true);
-  assert.strictEqual(utils.isValidGiftEmail("not-an-email"), false);
+  assert.strictEqual(cartOps.isValidGiftEmail(""), true);
+  assert.strictEqual(cartOps.isValidGiftEmail("sam@example.com"), true);
+  assert.strictEqual(cartOps.isValidGiftEmail("not-an-email"), false);
 
   const badCard = {
     id: "yallternative-gift-card",

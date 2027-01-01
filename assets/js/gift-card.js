@@ -20,7 +20,15 @@
       ? require("./storefront-utils.js")
       : {});
   var money = utils.money;
-  var normalizeGiftCardCode = utils.normalizeGiftCardCode;
+  var normalizeGiftCardCode = (code) => {
+    var r = String(code ?? "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, ""),
+      b = r.slice(4);
+    return r.startsWith("YALL") && b
+      ? "YALL-" + (b.length === 12 ? b.replace(/.{4}(?=.)/g, "$&-") : b)
+      : r;
+  };
   var escapeHtml = utils.escapeHtml;
   var todayInEastern = utils.todayInEastern;
 
