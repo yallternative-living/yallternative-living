@@ -5097,6 +5097,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
       "assets/js/apothecary-quiz.js",
       "assets/js/shop-tools.js",
       "assets/js/shop-filters.js",
+      "assets/js/shop-search-engine.js",
       "assets/js/global-search.js",
       "scripts/global-search.test.js",
       "package.json",
@@ -5223,7 +5224,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
     const file = path.join(dir, "TEST_INFRA.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "`assets/js/shop-filters.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`",
+      "`assets/js/shop-search-engine.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`",
       "`main.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`"
     );
     assert.notStrictEqual(mutated, src, "TEST_INFRA.md mutator must apply");
@@ -5231,7 +5232,9 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
     const c = makeCollector();
     docParity.checkFrontendModuleAndTestStackParity(dir, c);
     assert.ok(
-      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("assets/js/shop-filters.js")),
+      c.fails.some(
+        (f) => f.includes("TEST_INFRA.md") && f.includes("assets/js/shop-search-engine.js")
+      ),
       "expected TEST_INFRA.md stale main.js synonym failure: " + c.fails.join("; ")
     );
   });
@@ -6055,7 +6058,7 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
     "index.html",
     "assets/js/main.js",
     "workers/state/orders.js",
-    "assets/js/orders.js",
+    "assets/js/orders-reorder.js",
     "_redirects"
   ];
 
@@ -6133,7 +6136,11 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
           /Alongside standard products, Reorder reconstructs[\s\S]*?and the page says so\./,
           "Gift cards, build-your-own boxes and gift sets with per-member choices are listed but not re-added; sold-out options are skipped and the page says so."
         ),
-      expectedTokens: ["workers/state/orders.js", "assets/js/orders.js", "docs/DEVELOPMENT.md"]
+      expectedTokens: [
+        "workers/state/orders.js",
+        "assets/js/orders-reorder.js",
+        "docs/DEVELOPMENT.md"
+      ]
     },
     {
       name: "Contract 8: EDITING-GUIDE.md claims Your Orders switch hides links on order-status page",
@@ -6219,10 +6226,10 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
       expectedToken: "workers/state/orders.js"
     },
     {
-      name: "Vacuous 7b: assets/js/orders.js missing cartLinesFor kit rebuilders",
-      file: "assets/js/orders.js",
+      name: "Vacuous 7b: assets/js/orders-reorder.js missing cartLinesFor kit rebuilders",
+      file: "assets/js/orders-reorder.js",
       mutate: () => "/* refactored */\n",
-      expectedToken: "assets/js/orders.js"
+      expectedToken: "assets/js/orders-reorder.js"
     },
     {
       name: "Vacuous 8: _redirects missing /order-status 301 rules",

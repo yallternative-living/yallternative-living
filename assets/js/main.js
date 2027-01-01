@@ -4338,6 +4338,13 @@
       directStaticCards: directStaticCards,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
+      ensureShopSearchEngineLoaded: ensureShopSearchEngineLoaded,
+      getShopSearchEngine: function () {
+        if (!shopSearchEngine && typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
+          ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
+        }
+        return shopSearchEngine;
+      },
       ensureShopSearchUiLoaded: ensureShopSearchUiLoaded,
       getShopSearchUi: function () {
         return shopSearchUi;
@@ -5586,6 +5593,31 @@
         shopSearchUi = res[1]({ gs: res[0], _S: _S, byId: byId, attrEsc: attrEsc });
       }
       return shopSearchUi;
+    });
+  }
+
+  var shopSearchEngine = null;
+  function ensureShopSearchEngineInstance(fn) {
+    if (!shopSearchEngine && typeof fn === "function") {
+      shopSearchEngine = fn({
+        SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
+        damerauLevenshtein: damerauLevenshtein,
+        medicalQueryRoute: medicalQueryRoute,
+        normalizeSearchDiacritics: normalizeSearchDiacritics,
+        replaceSpanishSearchPhrases: replaceSpanishSearchPhrases
+      });
+    }
+    return shopSearchEngine;
+  }
+  if (typeof window !== "undefined" && window.YL_SHOP_SEARCH_ENGINE) {
+    ensureShopSearchEngineInstance(window.YL_SHOP_SEARCH_ENGINE);
+  } else if (cjsReq) {
+    ensureShopSearchEngineInstance(cjsReq("./shop-search-engine.js"));
+  }
+  function ensureShopSearchEngineLoaded() {
+    if (shopSearchEngine) return Promise.resolve(shopSearchEngine);
+    return loadLazyModule("shop-search-engine", "YL_SHOP_SEARCH_ENGINE").then(function (fn) {
+      return ensureShopSearchEngineInstance(fn);
     });
   }
 
