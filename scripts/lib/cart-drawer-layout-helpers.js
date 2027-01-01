@@ -48,6 +48,7 @@ const { createStaticServer, listenLoopback } = require("../serve.js");
 const { resolvePoolConcurrency, createBufferedSuiteReporter } = require("./browser-test-pool.js");
 const {
   waitForDomState,
+  waitForCartDrawerOpen,
   waitForAnimations,
   waitForAnimationFrames,
   waitForScrollSettled,
@@ -89,47 +90,7 @@ async function closePageAndContext(page) {
 }
 
 async function waitForDrawerSettled(page) {
-  await page
-    .waitForFunction(
-      () => {
-        const d = document.getElementById("yl-cart-drawer");
-        return !!d && d.getBoundingClientRect().right <= window.innerWidth + 1;
-      },
-      { timeout: 1500 }
-    )
-    .catch(() => {});
-  await page.evaluate(async () => {
-    const d = document.getElementById("yl-cart-drawer");
-    const anims = [];
-    const seen = new Set();
-    const addFinite = (anim) => {
-      if (!anim || seen.has(anim)) return;
-      if (!Number.isFinite(anim.effect?.getTiming().iterations)) return;
-      seen.add(anim);
-      anims.push(anim);
-    };
-    if (d && typeof d.getAnimations === "function") {
-      for (const a of d.getAnimations({ subtree: true })) addFinite(a);
-    }
-    if (typeof document.getAnimations === "function") {
-      for (const a of document.getAnimations()) {
-        const target = a.effect && a.effect.target;
-        const isBackdrop = a.effect && a.effect.pseudoElement === "::backdrop";
-        if (d && (isBackdrop || (target && (target === d || d.contains(target))))) addFinite(a);
-      }
-    }
-    if (anims.length) {
-      let timerId;
-      await Promise.race([
-        Promise.allSettled(anims.map((a) => a.finished)),
-        new Promise((r) => {
-          timerId = setTimeout(r, 1500);
-        })
-      ]);
-      if (timerId !== undefined) clearTimeout(timerId);
-    }
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  });
+  await waitForCartDrawerOpen(page, { timeout: 5000 });
 }
 
 async function openCartPage(browser, base, width, height) {

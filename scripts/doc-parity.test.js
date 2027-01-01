@@ -2921,7 +2921,11 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       "workers/routes/checkout-discounts.js",
       "assets/js/apothecary-quiz.js",
       "admin/index.html",
-      "admin/fulfillment.js"
+      "admin/fulfillment.js",
+      "workers/checkout-internals.js",
+      "workers/routes/fulfillment.js",
+      "workers/routes/claims.js",
+      "assets/js/allergen-profile.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -3306,6 +3310,82 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
           "#### E. Site Settings (Site Settings)\nEdit welcomeOffer here."
         ),
       expectedToken: "welcomeOffer"
+    },
+    {
+      name: "omitted HOLD SHIPMENT label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>HOLD SHIPMENT</b>", "<b>PAUSE ORDER</b>"),
+      expectedToken: "HOLD SHIPMENT"
+    },
+    {
+      name: "omitted WORKSHOP SEAT TRANSFER label in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/WORKSHOP SEAT TRANSFER/g, "CLASS MOVE"),
+      expectedToken: "WORKSHOP SEAT TRANSFER"
+    },
+    {
+      name: "omitted buyer status email for order holds in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/buyer status email/g, "notification"),
+      expectedToken: "buyer status email"
+    },
+    {
+      name: "omitted exchange claim replacement-variant guidance in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/replacement-variant/g, "swap"),
+      expectedToken: "replacement-variant"
+    },
+    {
+      name: "omitted exchange claim replacement-variant guidance in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/replacement-variant/g, "swap"),
+      expectedToken: "replacement-variant"
+    },
+    {
+      name: "omitted Subscribe & Save 10% in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/Subscribe &amp; Save 10%/g, "Auto-Delivery"),
+      expectedToken: "Subscribe & Save 10%"
+    },
+    {
+      name: "omitted Subscribe & Save 10% in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Subscribe & Save 10%/g, "Auto-Delivery"),
+      expectedToken: "Subscribe & Save 10%"
+    },
+    {
+      name: "omitted Allergens & exclusions label in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(/<b>Allergens &amp; exclusions<\/b>/g, "<b>Sensitivity tags</b>"),
+      expectedToken: "Allergens & exclusions"
+    },
+    {
+      name: "omitted persistent allergen exclusions in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(/allergen exclusions persist/g, "sensitivity filters apply once"),
+      expectedToken: "persistent shopper allergen exclusions"
+    },
+    {
+      name: "leaked internal identifier requestedVariant in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Ship an order</h2>",
+          "<h2>Ship an order</h2><p>Stores requestedVariant on claims.</p>"
+        ),
+      expectedToken: "requestedVariant"
+    },
+    {
+      name: "leaked internal identifier yl_allergen_profile_v1 in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "#### G. Interactive Apothecary Product Quiz",
+          "#### G. Interactive Apothecary Product Quiz\nSaved in yl_allergen_profile_v1."
+        ),
+      expectedToken: "yl_allergen_profile_v1"
     }
   ];
 
@@ -3396,6 +3476,18 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/index.html",
       mutate: (src) => src.replace('id="fulfillment-export-csv"', 'id="fulfillment-other-csv"'),
       expectedToken: "#fulfillment-export-csv"
+    },
+    {
+      name: "removed SUBSCRIBE_ELIGIBLE_CATEGORIES from workers/checkout-internals.js",
+      file: "workers/checkout-internals.js",
+      mutate: (src) => src.replace("SUBSCRIBE_ELIGIBLE_CATEGORIES", "OTHER_SUBSCRIBE_CATEGORIES"),
+      expectedToken: "SUBSCRIBE_ELIGIBLE_CATEGORIES"
+    },
+    {
+      name: "removed syncPdpConflicts from assets/js/allergen-profile.js",
+      file: "assets/js/allergen-profile.js",
+      mutate: (src) => src.replace(/syncPdpConflicts/g, "syncRemovedConflicts"),
+      expectedToken: "syncPdpConflicts"
     },
     {
       name: "removed .fulfillment-tabs from admin/index.html",
@@ -3589,7 +3681,8 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     "workers/README.md",
     "workers/state/README.md",
     "docs/STATE-LAYER.md",
-    "docs/ANALYTICS.md"
+    "docs/ANALYTICS.md",
+    "docs/DEVELOPMENT.md"
   ];
   function seedWorkerRuntimeFixture(dir) {
     fixtureFiles.forEach((rel) => copyRel(dir, rel));
@@ -5100,13 +5193,16 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
       "assets/js/shop-tools.js",
       "assets/js/shop-filters.js",
       "assets/js/shop-search-engine.js",
+      "assets/js/events-market-alerts.js",
+      "assets/js/events-engine.js",
       "assets/js/global-search.js",
       "scripts/global-search.test.js",
       "package.json",
       "PROJECT.md",
       "AGENTS.md",
       "docs/DEVELOPMENT.md",
-      "TEST_INFRA.md"
+      "TEST_INFRA.md",
+      "workers/README.md"
     ].forEach((rel) => copyRel(dir, rel));
 
     const scriptsDir = path.join(ROOT, "scripts");
@@ -5806,10 +5902,12 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
       "scripts/text-layout-check.js",
       "scripts/text-layout-narrow.browser.test.js",
       "scripts/text-layout-wide.browser.test.js",
+      "scripts/lib/site-metadata.js",
       "package.json",
       "AGENTS.md",
       "TEST_INFRA.md",
-      "docs/DEVELOPMENT.md"
+      "docs/DEVELOPMENT.md",
+      "PROJECT.md"
     ].forEach((rel) => copyRel(dir, rel));
 
     const scriptsDir = path.join(ROOT, "scripts");
@@ -6051,11 +6149,14 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
   const fixtureFiles = [
     "docs/ANALYTICS.md",
     "docs/DEVELOPMENT.md",
+    "docs/SETUP-GUIDE.md",
     "docs/EDITING-GUIDE.md",
     "admin/config.yml",
     "site-worker/index.js",
     "scripts/lib/analytics-proxy.js",
     "workers/routes/analytics.js",
+    "workers/checkout.js",
+    "workers/routes/checkout-discounts.js",
     "package.json",
     "index.html",
     "assets/js/main.js",
@@ -6667,7 +6768,8 @@ test("checkWorkerRuntimeContractParity dynamically detects an 8th exported handl
       "workers/README.md",
       "workers/state/README.md",
       "docs/STATE-LAYER.md",
-      "docs/ANALYTICS.md"
+      "docs/ANALYTICS.md",
+      "docs/DEVELOPMENT.md"
     ].forEach((rel) => copyRel(dir, rel));
 
     const ordersPath = path.join(dir, "workers/routes/orders.js");
@@ -6695,6 +6797,7 @@ test("checkStateAndWranglerConfigParity passes on clean fixture and catches doc/
     [
       "workers/state/analytics-sends.js",
       "workers/routes/stripe-webhook.js",
+      "workers/routes/order-status.js",
       ".github/workflows/deploy.yml",
       "wrangler.toml",
       "workers/wrangler.toml",
@@ -6880,6 +6983,446 @@ test("checkStateAndWranglerConfigParity passes on clean fixture and catches doc/
       "expected vacuous stripe-webhook.js failure: " + c.fails.join("; ")
     );
     assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+});
+
+test("G01-G16 extended parity guards catch negative drift and vacuous source extraction across all 7 checks", () => {
+  // 1) checkProjectQuizAndRitualParity (G02 + G16)
+  function seedQuizFixture(dir) {
+    [
+      "PROJECT.md",
+      "scripts/build-site-data.js",
+      "assets/js/main.js",
+      "assets/js/shop-quiz-bootstrap.js",
+      "assets/css/quiz.css",
+      "assets/css/styles.css",
+      "shop.html"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+  withTempDir((dir) => {
+    seedQuizFixture(dir);
+    const p = path.join(dir, "PROJECT.md");
+    const mutated = fs
+      .readFileSync(p, "utf8")
+      .replace("assets/js/shop-quiz-bootstrap.js", "assets/js/main.js");
+    fs.writeFileSync(p, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkProjectQuizAndRitualParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("PROJECT.md") && f.includes("assets/js/shop-quiz-bootstrap.js")
+      ),
+      "expected stale quiz.css main.js attribution failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedQuizFixture(dir);
+    const p = path.join(dir, "assets/js/main.js");
+    fs.appendFileSync(p, '\nloadLazyStylesheet("/assets/css/quiz.css");\n', "utf8");
+    const c = makeCollector();
+    docParity.checkProjectQuizAndRitualParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("assets/js/main.js") && f.includes("quiz.css")),
+      "expected vacuous/leaked quiz.css in main.js failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+
+  // 2) checkFrontendModuleAndTestStackParity (G03, G04, G06, G16)
+  function seedFrontendFixture(dir) {
+    [
+      "assets/js/cart-drawer.js",
+      "assets/js/cart.js",
+      "assets/js/apothecary-quiz.js",
+      "assets/js/shop-tools.js",
+      "assets/js/shop-filters.js",
+      "assets/js/shop-search-engine.js",
+      "assets/js/events-market-alerts.js",
+      "assets/js/events-engine.js",
+      "assets/js/global-search.js",
+      "scripts/global-search.test.js",
+      "package.json",
+      "PROJECT.md",
+      "AGENTS.md",
+      "docs/DEVELOPMENT.md",
+      "TEST_INFRA.md",
+      "workers/README.md"
+    ].forEach((rel) => copyRel(dir, rel));
+    const scriptsDir = path.join(ROOT, "scripts");
+    fs.readdirSync(scriptsDir)
+      .filter((name) => name.endsWith(".browser.test.js"))
+      .forEach((name) => copyRel(dir, path.join("scripts", name)));
+  }
+  withTempDir((dir) => {
+    seedFrontendFixture(dir);
+    const p = path.join(dir, "PROJECT.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replace("assets/js/shop-search-engine.js", "assets/js/shop-filters.js"),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("PROJECT.md") && f.includes("assets/js/shop-search-engine.js")
+      ),
+      "expected stale SPANISH_SEARCH_ALIASES shop-filters.js failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedFrontendFixture(dir);
+    const p = path.join(dir, "AGENTS.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replace(
+          "`assets/js/shop-filters.js` (shop catalog filters, sorting, and `buildFilters()`; loaded by `shop.html`), `assets/js/shop-search-engine.js` (query-time search synonyms `SYNONYM_GROUPS` and Spanish alias expansion; loaded by `shop.html`),",
+          "`assets/js/shop-filters.js` (shop catalog filters, sorting, `buildFilters()`, and query-time search synonyms; loaded by `shop.html`),"
+        ),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("AGENTS.md") && f.includes("assets/js/shop-search-engine.js")),
+      "expected stale AGENTS.md query-time search synonyms failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedFrontendFixture(dir);
+    const p = path.join(dir, "workers/README.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replaceAll("assets/js/events-market-alerts.js", "assets/js/events-engine.js"),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/README.md") && f.includes("assets/js/events-market-alerts.js")
+      ),
+      "expected stale events-engine.js market alerts failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedFrontendFixture(dir);
+    writeRel(dir, "assets/js/events-market-alerts.js", "/* refactored without consent */\n");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("assets/js/events-market-alerts.js") && f.includes("MARKET_ALERT_CONSENT")
+      ),
+      "expected vacuous events-market-alerts.js failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+
+  // 3) checkTestAndCiRunnerDocsParity (G01, G05)
+  function seedRunnerFixture(dir) {
+    [
+      "scripts/run-unit-tests.js",
+      "scripts/run-integration-tests.js",
+      "scripts/run-cross-browser-tests.js",
+      "scripts/integration-shards.js",
+      ".github/workflows/test.yml",
+      ".github/workflows/cms-publish.yml",
+      "scripts/text-layout-check.js",
+      "scripts/text-layout-narrow.browser.test.js",
+      "scripts/text-layout-wide.browser.test.js",
+      "scripts/lib/site-metadata.js",
+      "package.json",
+      "AGENTS.md",
+      "TEST_INFRA.md",
+      "docs/DEVELOPMENT.md",
+      "PROJECT.md"
+    ].forEach((rel) => copyRel(dir, rel));
+    const scriptsDir = path.join(ROOT, "scripts");
+    fs.readdirSync(scriptsDir)
+      .filter((name) => name.endsWith(".browser.test.js"))
+      .forEach((name) => copyRel(dir, path.join("scripts", name)));
+  }
+  withTempDir((dir) => {
+    seedRunnerFixture(dir);
+    const p = path.join(dir, "PROJECT.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replace("17 built static HTML pages", "16 built static HTML pages"),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("PROJECT.md") && f.includes("scripts/lib/site-metadata.js")),
+      "expected stale 16 static HTML pages failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedRunnerFixture(dir);
+    const p = path.join(dir, "TEST_INFRA.md");
+    fs.writeFileSync(
+      p,
+      fs.readFileSync(p, "utf8").replace("21 pages x 6 viewports", "20 pages x 6 viewports"),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("21 pages x 6 viewports")),
+      "expected stale 20 pages x 6 viewports failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedRunnerFixture(dir);
+    writeRel(dir, "scripts/lib/site-metadata.js", "const TOP_PAGES = Object.freeze([]);\n");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("scripts/lib/site-metadata.js") && f.includes("TOP_PAGES")),
+      "expected vacuous TOP_PAGES failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+
+  // 4) checkOwnerAlertParity (G07)
+  withTempDir((dir) => {
+    copyWorkerJsTree(dir);
+    const p = path.join(dir, "workers/README.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replace(
+          "| `routes/checkout-discounts.js` gift-card unwind |",
+          "| `checkout.js` gift-card unwind |"
+        ),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkOwnerAlertParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("gift-card-unwind:<session id>") &&
+          f.includes("workers/routes/checkout-discounts.js")
+      ),
+      "expected stale gift-card-unwind site attribution failure: " + c.fails.join("; ")
+    );
+  });
+
+  // 5) checkWorkerRuntimeContractParity (G08, G13, G14)
+  function seedWorkerRuntime(dir) {
+    [
+      "workers/checkout.js",
+      "workers/routes/retention.js",
+      "workers/routes/retention-emails.js",
+      "workers/routes/orders.js",
+      "workers/schema.sql",
+      "workers/state/orders.js",
+      "workers/routes/http.js",
+      "workers/routes/restock.js",
+      "workers/routes/analytics.js",
+      "workers/routes/stripe-webhook.js",
+      "workers/routes/health.js",
+      "workers/routes/review-helpfulness.js",
+      "workers/README.md",
+      "workers/state/README.md",
+      "docs/STATE-LAYER.md",
+      "docs/ANALYTICS.md",
+      "docs/DEVELOPMENT.md"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+  withTempDir((dir) => {
+    seedWorkerRuntime(dir);
+    const p = path.join(dir, "docs/STATE-LAYER.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replace(
+          "(22 steps: 9 daily-gated maintenance sweeps plus 13 hourly/cadence jobs)",
+          "(21 steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs)"
+        ),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkWorkerRuntimeContractParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/STATE-LAYER.md") && f.includes("22 steps")),
+      "expected stale 21 steps failure in STATE-LAYER.md: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedWorkerRuntime(dir);
+    const p = path.join(dir, "docs/DEVELOPMENT.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replace(
+          "all 7\nexported order route handlers gated by `switchedOff()` in\n`workers/routes/orders.js` answer 404.",
+          "both routes answer 404."
+        ),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkWorkerRuntimeContractParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("docs/DEVELOPMENT.md") && f.includes("both routes answer 404")
+      ),
+      "expected stale both routes answer 404 failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedWorkerRuntime(dir);
+    const p = path.join(dir, "workers/routes/orders.js");
+    fs.writeFileSync(
+      p,
+      fs.readFileSync(p, "utf8").replaceAll("hasPendingRestockSignups", "removedHelper"),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkWorkerRuntimeContractParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/routes/orders.js") && f.includes("hasPendingRestockSignups")
+      ),
+      "expected vacuous sendOrderLink extraction failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+
+  // 6) checkGuidesContractParity (G09, G10)
+  function seedGuides(dir) {
+    [
+      "docs/ANALYTICS.md",
+      "docs/DEVELOPMENT.md",
+      "docs/SETUP-GUIDE.md",
+      "docs/EDITING-GUIDE.md",
+      "admin/config.yml",
+      "site-worker/index.js",
+      "scripts/lib/analytics-proxy.js",
+      "workers/routes/analytics.js",
+      "workers/checkout.js",
+      "workers/routes/checkout-discounts.js",
+      "package.json",
+      "index.html",
+      "assets/js/main.js",
+      "assets/js/product-card-grid.js",
+      "workers/state/orders.js",
+      "assets/js/orders-reorder.js",
+      "_redirects"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+  withTempDir((dir) => {
+    seedGuides(dir);
+    const p = path.join(dir, "docs/DEVELOPMENT.md");
+    fs.writeFileSync(
+      p,
+      fs
+        .readFileSync(p, "utf8")
+        .replace(
+          "(`cardHTML()` in `assets/js/product-card-grid.js`)",
+          "(`cardHTML()` in `main.js`)"
+        ),
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkGuidesContractParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("docs/DEVELOPMENT.md") && f.includes("assets/js/product-card-grid.js")
+      ),
+      "expected stale cardHTML() in main.js failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedGuides(dir);
+    const p = path.join(dir, "docs/SETUP-GUIDE.md");
+    fs.appendFileSync(p, "\nStripe's own code field on the payment page keeps working.\n", "utf8");
+    const c = makeCollector();
+    docParity.checkGuidesContractParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/SETUP-GUIDE.md") && f.includes("workers/checkout.js")),
+      "expected stale Stripe hosted promo field failure in SETUP-GUIDE.md: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedGuides(dir);
+    const p = path.join(dir, "docs/EDITING-GUIDE.md");
+    fs.appendFileSync(p, "\nStripe's own code field at checkout still works.\n", "utf8");
+    const c = makeCollector();
+    docParity.checkGuidesContractParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/EDITING-GUIDE.md") && f.includes("workers/checkout.js")),
+      "expected stale Stripe hosted promo field failure in EDITING-GUIDE.md: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedGuides(dir);
+    const p = path.join(dir, "workers/checkout.js");
+    fs.appendFileSync(p, '\nparams.append("allow_promotion_codes", "true");\n', "utf8");
+    const c = makeCollector();
+    docParity.checkGuidesContractParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/checkout.js") && f.includes("allow_promotion_codes")),
+      "expected vacuous/re-enabled allow_promotion_codes failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+
+  // 7) checkStateAndWranglerConfigParity (G15)
+  function seedStateWrangler(dir) {
+    [
+      "workers/state/analytics-sends.js",
+      "workers/routes/stripe-webhook.js",
+      "workers/routes/order-status.js",
+      ".github/workflows/deploy.yml",
+      "wrangler.toml",
+      "workers/wrangler.toml",
+      "cms-auth/wrangler.toml",
+      "workers/state/README.md",
+      "workers/README.md",
+      "docs/STATE-LAYER.md"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+  withTempDir((dir) => {
+    seedStateWrangler(dir);
+    const p = path.join(dir, "workers/wrangler.toml");
+    fs.appendFileSync(p, "\n# and the order-status/balance routes do not use it at all.\n", "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/wrangler.toml") && f.includes("workers/routes/order-status.js")
+      ),
+      "expected stale order-status STATE_DB comment failure: " + c.fails.join("; ")
+    );
+  });
+  withTempDir((dir) => {
+    seedStateWrangler(dir);
+    writeRel(
+      dir,
+      "workers/routes/order-status.js",
+      "export async function handleOrderStatus() {}\n"
+    );
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/routes/order-status.js") && f.includes("STATE_DB")),
+      "expected vacuous order-status.js STATE_DB extraction failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
   });
 });
 

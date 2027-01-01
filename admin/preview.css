@@ -403,6 +403,78 @@ body {
   color: var(--paper);
 }
 
+.cms-pdp-subscribe-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+}
+
+.cms-pdp-subscribe-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+  line-height: 1.4;
+  color: var(--paper);
+}
+
+.cms-pdp-subscribe-row--discount {
+  padding-top: 6px;
+  border-top: 1px solid var(--hide);
+}
+
+.cms-pdp-subscribe-label {
+  font-weight: 500;
+  color: var(--paper);
+}
+
+.cms-pdp-subscribe-row--discount .cms-pdp-subscribe-label {
+  font-weight: 700;
+}
+
+.cms-pdp-subscribe-price {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--paper);
+}
+
+.cms-pdp-subscribe-price--discount {
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+.cms-pdp-subscribe-cadences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.cms-pdp-subscribe-cadence {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--paper);
+}
+
+.cms-pdp-subscribe-note {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--paper-dim);
+}
+
 .cms-pdp-intensity {
   display: flex;
   align-items: center;

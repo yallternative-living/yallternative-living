@@ -8519,7 +8519,7 @@ runTest(
 );
 
 runTest(
-  "ContentPreview omitted-flag defaults match all 27 boolean defaults in admin/config.yml",
+  "ContentPreview omitted-flag defaults match all 28 boolean defaults in admin/config.yml",
   () => {
     const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
     const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
@@ -8529,8 +8529,8 @@ runTest(
     );
     assert.strictEqual(
       schemaFlagFields.length,
-      27,
-      `Expected 27 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
+      28,
+      `Expected 28 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
     );
 
     const vdomOmitted = new ContentPreview({ entry: { data: { site: {} } } }).render();
@@ -9599,6 +9599,209 @@ runTest(
         extractText(findNodesByClass(vdom, "yl-welcome-pill-trigger")[0]).trim(),
         "Get 10% Off",
         `Non-string pillLabel (${JSON.stringify(badLabel)}) must fall back to 'Get 10% Off'`
+      );
+    }
+  }
+);
+
+console.log("\nSubscribe & Save 10% ProductPreview Block:");
+
+runTest(
+  "ProductPreview renders Subscribe & Save 10% preview for all 4 eligible categories including whitespace/case",
+  () => {
+    const eligibleInputs = [
+      { category: "salves", price: 20, expectedOnce: "$20.00", expectedSub: "$18.00" },
+      { category: "  SOAKS  ", price: 16, expectedOnce: "$16.00", expectedSub: "$14.40" },
+      { category: "Body", price: 24.5, expectedOnce: "$24.50", expectedSub: "$22.05" },
+      { category: "ritual", price: 32, expectedOnce: "$32.00", expectedSub: "$28.80" }
+    ];
+    for (const tc of eligibleInputs) {
+      const vdom = new ProductPreview({
+        entry: {
+          data: {
+            id: "test-" + tc.category.trim().toLowerCase(),
+            name: "Eligible Item",
+            category: tc.category,
+            price: tc.price
+          }
+        }
+      }).render();
+
+      // Opens .cms-pdp-details even when no other PDP detail fields exist
+      const pdpDetails = findNodesByClass(vdom, "cms-pdp-details");
+      assert.strictEqual(
+        pdpDetails.length,
+        1,
+        `Eligible category ${tc.category} with no other PDP fields must open .cms-pdp-details`
+      );
+      const subBlocks = findNodesByClass(vdom, "cms-pdp-subscribe-box");
+      assert.strictEqual(subBlocks.length, 1, `Expected 1 subscribe box for ${tc.category}`);
+      // Non-interactive: no <input>, <select>, or <button> inside the preview block
+      assert.strictEqual(findNodesByType(subBlocks[0], "input").length, 0);
+      assert.strictEqual(findNodesByType(subBlocks[0], "select").length, 0);
+      assert.strictEqual(findNodesByType(subBlocks[0], "button").length, 0);
+
+      const onceNode = findNodesByProp(subBlocks[0], "data-subscribe-role", "once-price")[0];
+      const discNode = findNodesByProp(subBlocks[0], "data-subscribe-role", "discount-price")[0];
+      assert.strictEqual(extractText(onceNode).trim(), tc.expectedOnce);
+      assert.strictEqual(extractText(discNode).trim(), tc.expectedSub);
+
+      const cadences = findNodesByClass(subBlocks[0], "cms-pdp-subscribe-cadence").map((n) =>
+        extractText(n).trim()
+      );
+      assert.deepStrictEqual(cadences, ["Every 30 days", "Every 60 days", "Every 90 days"]);
+      assert(
+        extractText(subBlocks[0]).includes("Skip, pause, or cancel anytime."),
+        "Subscribe note copy must render"
+      );
+    }
+  }
+);
+
+runTest(
+  "ProductPreview recalculates Subscribe & Save 10% price when switching variants with priceDelta",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          id: "sleep-salve",
+          name: "Hush Y'all Sleep Salve",
+          category: "salves",
+          price: 18,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0, stock: 5 },
+              { label: "4 oz", priceDelta: 12, stock: 5 }
+            ]
+          }
+        }
+      }
+    });
+
+    const vdomDefault = inst.render();
+    const boxDefault = findNodesByClass(vdomDefault, "cms-pdp-subscribe-box")[0];
+    assert.strictEqual(
+      extractText(findNodesByProp(boxDefault, "data-subscribe-role", "once-price")[0]).trim(),
+      "$18.00"
+    );
+    assert.strictEqual(
+      extractText(findNodesByProp(boxDefault, "data-subscribe-role", "discount-price")[0]).trim(),
+      "$16.20"
+    );
+
+    // Switch to 4 oz (+$12 => $30.00 one-time, $27.00 subscribe)
+    inst.setState({ selectedVariantIndex: 1 });
+    const vdomLarge = inst.render();
+    const boxLarge = findNodesByClass(vdomLarge, "cms-pdp-subscribe-box")[0];
+    assert.strictEqual(
+      extractText(findNodesByProp(boxLarge, "data-subscribe-role", "once-price")[0]).trim(),
+      "$30.00"
+    );
+    assert.strictEqual(
+      extractText(findNodesByProp(boxLarge, "data-subscribe-role", "discount-price")[0]).trim(),
+      "$27.00"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview enforces $0.50 floor on Subscribe & Save 10% for $0, sub-dollar, and negative prices",
+  () => {
+    for (const rawPrice of [0, -15, 0.4, 0.55, NaN, Infinity]) {
+      const vdom = new ProductPreview({
+        entry: {
+          data: {
+            id: "floor-test-salve",
+            name: "Floor Test Salve",
+            category: "salves",
+            price: rawPrice
+          }
+        }
+      }).render();
+      const box = findNodesByClass(vdom, "cms-pdp-subscribe-box")[0];
+      assert(box, `Expected subscribe box for price=${String(rawPrice)}`);
+      assert.strictEqual(
+        extractText(findNodesByProp(box, "data-subscribe-role", "discount-price")[0]).trim(),
+        "$0.50",
+        `Discounted price must clamp to $0.50 for raw price=${String(rawPrice)}`
+      );
+    }
+  }
+);
+
+runTest(
+  "ProductPreview omits Subscribe & Save 10% for ineligible categories, gift cards, comingSoon, sold-out, and hostile inputs",
+  () => {
+    const excludedCases = [
+      { label: "apparel category", data: { id: "tee", category: "apparel", price: 28 } },
+      { label: "potions category", data: { id: "mug", category: "potions", price: 18 } },
+      { label: "bundles category", data: { id: "duo", category: "bundles", price: 36 } },
+      {
+        label: "gift card by id",
+        data: { id: "yallternative-gift-card", category: "salves", price: 25 }
+      },
+      {
+        label: "gift card by slug",
+        data: { id: "custom-id", slug: "yallternative-gift-card", category: "salves", price: 25 }
+      },
+      {
+        label: "comingSoon item",
+        data: { id: "future-salve", category: "salves", price: 22, comingSoon: true }
+      },
+      {
+        label: "sold-out item (stock 0)",
+        data: { id: "empty-salve", category: "salves", price: 22, stock: 0 }
+      },
+      {
+        label: "sold-out variants",
+        data: {
+          id: "empty-variants",
+          category: "soaks",
+          price: 16,
+          variants: {
+            name: "Size",
+            options: [{ label: "8 oz", stock: 0 }]
+          }
+        }
+      },
+      {
+        label: "prototype pollution category toString",
+        data: { id: "proto-1", category: "toString", price: 20 }
+      },
+      {
+        label: "prototype pollution category __proto__",
+        data: { id: "proto-2", category: "__proto__", price: 20 }
+      },
+      {
+        label: "prototype pollution category constructor",
+        data: { id: "proto-3", category: "constructor", price: 20 }
+      },
+      {
+        label: "object category",
+        data: { id: "obj-cat", category: { toString: () => "salves" }, price: 20 }
+      },
+      {
+        label: "array category",
+        data: { id: "arr-cat", category: ["salves"], price: 20 }
+      }
+    ];
+
+    for (const tc of excludedCases) {
+      const vdom = new ProductPreview({
+        entry: {
+          data: Object.assign({ name: "Excluded Test" }, tc.data)
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(vdom, "cms-pdp-subscribe-box").length,
+        0,
+        `Subscribe & Save block must be omitted for ${tc.label}`
+      );
+      const text = extractText(vdom);
+      assert(
+        !text.includes("[object Object]") && !text.includes("[Function"),
+        `Hostile input (${tc.label}) must not leak raw objects/functions`
       );
     }
   }

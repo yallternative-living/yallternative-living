@@ -930,22 +930,32 @@ function evalWindowBundle(src, globalName) {
 function checkProductsFixtureParity(fixtureSrc, prodSrc) {
   const issues = [];
   const assignRe = /\bwindow\.YL_PRODUCTS\s*=/;
+  const glossaryRe = /\bwindow\.YL_INGREDIENT_GLOSSARY\s*=/;
   if (!assignRe.test(prodSrc)) {
     issues.push("Production assets/js/products-data.js does not assign window.YL_PRODUCTS");
   }
   if (!assignRe.test(fixtureSrc)) {
     issues.push("Fixture scripts/fixtures/catalog/products-data.js must assign window.YL_PRODUCTS");
   }
+  if (glossaryRe.test(prodSrc) && !glossaryRe.test(fixtureSrc)) {
+    issues.push(
+      "Fixture scripts/fixtures/catalog/products-data.js must assign window.YL_INGREDIENT_GLOSSARY"
+    );
+  }
 
   let prodData;
   let fixData;
+  let prodGlossary;
+  let fixGlossary;
   try {
     prodData = evalWindowBundle(prodSrc, "YL_PRODUCTS");
+    prodGlossary = evalWindowBundle(prodSrc, "YL_INGREDIENT_GLOSSARY");
   } catch (err) {
     issues.push(`Production products-data.js failed to evaluate: ${err.message}`);
   }
   try {
     fixData = evalWindowBundle(fixtureSrc, "YL_PRODUCTS");
+    fixGlossary = evalWindowBundle(fixtureSrc, "YL_INGREDIENT_GLOSSARY");
   } catch (err) {
     issues.push(`Fixture products-data.js failed to evaluate: ${err.message}`);
   }
@@ -961,7 +971,14 @@ function checkProductsFixtureParity(fixtureSrc, prodSrc) {
     if (!Array.isArray(fixData.products) || fixData.products.length === 0) {
       issues.push("Fixture products-data.js must contain a non-empty products array");
     } else {
-      const forbiddenProductKeys = ["etsyUrl", "ritualTitle", "usageGuide", "scentProfile"];
+      const forbiddenProductKeys = [
+        "etsyUrl",
+        "ritualTitle",
+        "usageGuide",
+        "scentProfile",
+        "keywords",
+        "pairsWith"
+      ];
       for (const p of fixData.products) {
         for (const key of forbiddenProductKeys) {
           if (p && Object.hasOwn(p, key)) {
@@ -971,6 +988,19 @@ function checkProductsFixtureParity(fixtureSrc, prodSrc) {
             break;
           }
         }
+      }
+      const prodHasIntensity =
+        Array.isArray(prodData.products) &&
+        prodData.products.some(
+          (p) => p && typeof p.intensity === "string" && p.intensity.trim().length > 0
+        );
+      const fixHasIntensity = fixData.products.some(
+        (p) => p && typeof p.intensity === "string" && p.intensity.trim().length > 0
+      );
+      if (prodHasIntensity && !fixHasIntensity) {
+        issues.push(
+          "Fixture products-data.js must project scentProfile.intensity onto products.intensity"
+        );
       }
     }
     if (prodData.shop && fixData.shop) {
@@ -984,6 +1014,77 @@ function checkProductsFixtureParity(fixtureSrc, prodSrc) {
     }
   }
 
+  if (prodGlossary && typeof prodGlossary === "object") {
+    if (!fixGlossary || typeof fixGlossary !== "object") {
+      issues.push("Fixture products-data.js must expose window.YL_INGREDIENT_GLOSSARY object");
+    } else {
+      const prodGlossaryKeys = Object.keys(prodGlossary).sort();
+      const fixGlossaryKeys = Object.keys(fixGlossary).sort();
+      if (JSON.stringify(prodGlossaryKeys) !== JSON.stringify(fixGlossaryKeys)) {
+        issues.push(
+          `YL_INGREDIENT_GLOSSARY key drift: production has [${prodGlossaryKeys.join(", ")}] vs fixture [${fixGlossaryKeys.join(", ")}]`
+        );
+      }
+      if (!fixGlossary.items || Object.keys(fixGlossary.items).length === 0) {
+        issues.push("Fixture YL_INGREDIENT_GLOSSARY.items must be non-empty");
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/products-details-data.js` preserves the
+ * `window.YL_PRODUCT_DETAILS` contract of `assets/js/products-details-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkProductsDetailsFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe = /\bwindow\.YL_PRODUCT_DETAILS\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push(
+      "Production assets/js/products-details-data.js does not assign window.YL_PRODUCT_DETAILS"
+    );
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push(
+      "Fixture scripts/fixtures/catalog/products-details-data.js must assign window.YL_PRODUCT_DETAILS"
+    );
+  }
+  let fixData;
+  try {
+    evalWindowBundle(prodSrc, "YL_PRODUCT_DETAILS");
+  } catch (err) {
+    issues.push(`Production products-details-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixData = evalWindowBundle(fixtureSrc, "YL_PRODUCT_DETAILS");
+  } catch (err) {
+    issues.push(`Fixture products-details-data.js failed to evaluate: ${err.message}`);
+  }
+  if (fixData) {
+    const ids = Object.keys(fixData);
+    if (ids.length === 0) {
+      issues.push("Fixture products-details-data.js must contain at least one product entry");
+    }
+    const allowedDetailKeys = new Set(["scentProfile", "storage", "pairsWith"]);
+    for (const id of ids) {
+      const entry = fixData[id];
+      if (!entry || typeof entry !== "object") {
+        issues.push(`Fixture products-details-data.js entry "${id}" must be an object`);
+        continue;
+      }
+      for (const k of Object.keys(entry)) {
+        if (!allowedDetailKeys.has(k)) {
+          issues.push(`Fixture products-details-data.js entry "${id}" has unexpected key "${k}"`);
+          break;
+        }
+      }
+    }
+  }
   return issues;
 }
 
@@ -1087,8 +1188,347 @@ function checkEventsFixtureParity(fixtureSrc, prodSrc) {
         "Fixture events-data.js must merge workshops into upcoming and omit top-level workshops"
       );
     }
+    const { isPastWorkshopEvent } = require("./build-site-data.js");
+    if (Array.isArray(fixData.past)) {
+      for (const ev of fixData.past) {
+        if (!isPastWorkshopEvent(ev)) {
+          issues.push(
+            `Fixture events-data.js past entry "${ev && ev.id}" is a non-workshop market and must be split into events-past-data.js`
+          );
+          break;
+        }
+      }
+    }
   }
 
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/events-past-data.js` preserves the
+ * `window.YL_EVENTS_PAST` dedup-merge IIFE contract and `splitEventsForClient`
+ * split parity with `events-data.js`.
+ * @param {string} fixturePastSrc
+ * @param {string} prodPastSrc
+ * @param {string=} fixtureEventsSrc
+ * @return {!Array<string>}
+ */
+function checkEventsPastFixtureParity(fixturePastSrc, prodPastSrc, fixtureEventsSrc) {
+  const issues = [];
+  const iifeRe = /\(\s*function\s*\(\s*list\s*\)\s*\{/;
+  if (!iifeRe.test(prodPastSrc)) {
+    issues.push("Production assets/js/events-past-data.js does not use the past-events merge IIFE");
+  }
+  if (!iifeRe.test(fixturePastSrc)) {
+    issues.push(
+      "Fixture scripts/fixtures/catalog/events-past-data.js must wrap window.YL_EVENTS_PAST in the merge IIFE"
+    );
+  }
+  if (!/\bwindow\.YL_EVENTS_PAST\s*=/.test(fixturePastSrc)) {
+    issues.push("Fixture events-past-data.js must assign window.YL_EVENTS_PAST");
+  }
+
+  let fixPast;
+  try {
+    evalWindowBundle(prodPastSrc, "YL_EVENTS_PAST");
+  } catch (err) {
+    issues.push(`Production events-past-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    const win = {};
+    const ctx = vm.createContext({ window: win });
+    if (fixtureEventsSrc) {
+      vm.runInContext(fixtureEventsSrc, ctx);
+    }
+    const beforePastCount =
+      win.YL_EVENTS && Array.isArray(win.YL_EVENTS.past) ? win.YL_EVENTS.past.length : 0;
+    vm.runInContext(fixturePastSrc, ctx);
+    fixPast = structuredClone(win.YL_EVENTS_PAST);
+    const afterFirstMerge =
+      win.YL_EVENTS && Array.isArray(win.YL_EVENTS.past) ? win.YL_EVENTS.past.length : 0;
+    if (!Array.isArray(fixPast) || fixPast.length === 0) {
+      issues.push(
+        "Fixture events-past-data.js must expose a non-empty window.YL_EVENTS_PAST array"
+      );
+    } else {
+      if (afterFirstMerge !== beforePastCount + fixPast.length) {
+        issues.push(
+          `Fixture events-past-data.js did not merge archived markets into window.YL_EVENTS.past cleanly (expected ${beforePastCount + fixPast.length}, got ${afterFirstMerge})`
+        );
+      }
+      // Second execution must not add duplicates
+      vm.runInContext(fixturePastSrc, ctx);
+      const afterSecondMerge =
+        win.YL_EVENTS && Array.isArray(win.YL_EVENTS.past) ? win.YL_EVENTS.past.length : 0;
+      if (afterSecondMerge !== afterFirstMerge) {
+        issues.push("Fixture events-past-data.js merge IIFE must deduplicate on repeated load");
+      }
+      const { isPastWorkshopEvent } = require("./build-site-data.js");
+      for (const ev of fixPast) {
+        if (isPastWorkshopEvent(ev)) {
+          issues.push(
+            `Fixture events-past-data.js entry "${ev && ev.id}" is a past workshop and belongs in events-data.js`
+          );
+          break;
+        }
+      }
+    }
+  } catch (err) {
+    issues.push(`Fixture events-past-data.js failed to evaluate: ${err.message}`);
+  }
+
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/site-reviews-data.js` preserves the
+ * `window.YL_SITE_REVIEWS` array contract of `assets/js/site-reviews-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkSiteReviewsFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe = /\bwindow\.YL_SITE_REVIEWS\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push("Production assets/js/site-reviews-data.js does not assign window.YL_SITE_REVIEWS");
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push(
+      "Fixture scripts/fixtures/catalog/site-reviews-data.js must assign window.YL_SITE_REVIEWS"
+    );
+  }
+  let prodData;
+  let fixData;
+  try {
+    prodData = evalWindowBundle(prodSrc, "YL_SITE_REVIEWS");
+  } catch (err) {
+    issues.push(`Production site-reviews-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixData = evalWindowBundle(fixtureSrc, "YL_SITE_REVIEWS");
+  } catch (err) {
+    issues.push(`Fixture site-reviews-data.js failed to evaluate: ${err.message}`);
+  }
+  if (prodData !== undefined && !Array.isArray(prodData)) {
+    issues.push("Production site-reviews-data.js must evaluate to an array");
+  }
+  if (!Array.isArray(fixData) || fixData.length === 0) {
+    issues.push("Fixture site-reviews-data.js must evaluate to a non-empty array");
+  }
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/quiz-data.js` preserves the
+ * `window.YL_CONTENT.quiz` runtime projection contract of `assets/js/quiz-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkQuizFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe =
+    /\(\s*window\.YL_CONTENT\s*=\s*window\.YL_CONTENT\s*\|\|\s*\{\s*\}\s*\)\.quiz\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push("Production assets/js/quiz-data.js does not attach window.YL_CONTENT.quiz");
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push("Fixture scripts/fixtures/catalog/quiz-data.js must attach window.YL_CONTENT.quiz");
+  }
+  let prodContent;
+  let fixContent;
+  try {
+    prodContent = evalWindowBundle(prodSrc, "YL_CONTENT");
+  } catch (err) {
+    issues.push(`Production quiz-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixContent = evalWindowBundle(fixtureSrc, "YL_CONTENT");
+  } catch (err) {
+    issues.push(`Fixture quiz-data.js failed to evaluate: ${err.message}`);
+  }
+  const prodQuiz = prodContent && prodContent.quiz;
+  const fixQuiz = fixContent && fixContent.quiz;
+  if (prodQuiz && fixQuiz) {
+    const prodKeys = Object.keys(prodQuiz).sort();
+    const fixKeys = Object.keys(fixQuiz).sort();
+    if (JSON.stringify(prodKeys) !== JSON.stringify(fixKeys)) {
+      issues.push(
+        `quiz key drift: production has [${prodKeys.join(", ")}] vs fixture [${fixKeys.join(", ")}]`
+      );
+    }
+    if (!Array.isArray(fixQuiz.questions) || fixQuiz.questions.length === 0) {
+      issues.push("Fixture quiz-data.js must contain a non-empty questions array");
+    }
+  } else if (!fixQuiz) {
+    issues.push("Fixture quiz-data.js failed to populate window.YL_CONTENT.quiz");
+  }
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/journal-data.js` preserves the
+ * `window.YL_JOURNAL` contract and top-level keys of `assets/js/journal-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkJournalFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe = /\bwindow\.YL_JOURNAL\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push("Production assets/js/journal-data.js does not assign window.YL_JOURNAL");
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push("Fixture scripts/fixtures/catalog/journal-data.js must assign window.YL_JOURNAL");
+  }
+  let prodData;
+  let fixData;
+  try {
+    prodData = evalWindowBundle(prodSrc, "YL_JOURNAL");
+  } catch (err) {
+    issues.push(`Production journal-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixData = evalWindowBundle(fixtureSrc, "YL_JOURNAL");
+  } catch (err) {
+    issues.push(`Fixture journal-data.js failed to evaluate: ${err.message}`);
+  }
+  if (prodData && fixData) {
+    const prodKeys = Object.keys(prodData).sort();
+    const fixKeys = Object.keys(fixData).sort();
+    if (JSON.stringify(prodKeys) !== JSON.stringify(fixKeys)) {
+      issues.push(
+        `Top-level key drift: production has [${prodKeys.join(", ")}] vs fixture [${fixKeys.join(", ")}]`
+      );
+    }
+    if (!Array.isArray(fixData.posts)) {
+      issues.push("Fixture journal-data.js must expose a posts array");
+    }
+  }
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/social-feed-data.js` preserves the
+ * `window.YL_SOCIAL_FEED` contract and top-level keys of `assets/js/social-feed-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkSocialFeedFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe = /\bwindow\.YL_SOCIAL_FEED\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push("Production assets/js/social-feed-data.js does not assign window.YL_SOCIAL_FEED");
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push(
+      "Fixture scripts/fixtures/catalog/social-feed-data.js must assign window.YL_SOCIAL_FEED"
+    );
+  }
+  let prodData;
+  let fixData;
+  try {
+    prodData = evalWindowBundle(prodSrc, "YL_SOCIAL_FEED");
+  } catch (err) {
+    issues.push(`Production social-feed-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixData = evalWindowBundle(fixtureSrc, "YL_SOCIAL_FEED");
+  } catch (err) {
+    issues.push(`Fixture social-feed-data.js failed to evaluate: ${err.message}`);
+  }
+  if (prodData && fixData) {
+    const prodKeys = Object.keys(prodData).sort();
+    const fixKeys = Object.keys(fixData).sort();
+    if (JSON.stringify(prodKeys) !== JSON.stringify(fixKeys)) {
+      issues.push(
+        `Top-level key drift: production has [${prodKeys.join(", ")}] vs fixture [${fixKeys.join(", ")}]`
+      );
+    }
+    if (!Array.isArray(fixData.posts) || fixData.posts.length === 0) {
+      issues.push("Fixture social-feed-data.js must contain a non-empty posts array");
+    }
+  }
+  return issues;
+}
+
+/**
+ * Collect all deep dot/array schema keys present in a JSON value.
+ * @param {*} obj
+ * @param {string=} prefix
+ * @return {!Set<string>}
+ */
+function collectDeepSchemaKeys(obj, prefix = "") {
+  const out = new Set();
+  if (!obj || typeof obj !== "object") return out;
+  if (Array.isArray(obj)) {
+    for (const item of obj) {
+      if (item && typeof item === "object" && !Array.isArray(item)) {
+        for (const k of collectDeepSchemaKeys(item, `${prefix}[]`)) out.add(k);
+      }
+    }
+    return out;
+  }
+  for (const [k, v] of Object.entries(obj)) {
+    const p = prefix ? `${prefix}.${k}` : k;
+    out.add(p);
+    if (v && typeof v === "object") {
+      for (const sub of collectDeepSchemaKeys(v, p)) out.add(sub);
+    }
+  }
+  return out;
+}
+
+/**
+ * Verify that a fixture JSON document covers every deep schema key present in
+ * its live counterpart.
+ * @param {!Object} liveObj
+ * @param {!Object} fixtureObj
+ * @param {string} filename
+ * @return {!Array<string>}
+ */
+function checkFixtureJsonSchemaParity(liveObj, fixtureObj, filename) {
+  const liveKeys = collectDeepSchemaKeys(liveObj);
+  const fixKeys = collectDeepSchemaKeys(fixtureObj);
+  const missing = [...liveKeys].filter((k) => !fixKeys.has(k)).sort();
+  return missing.map((k) => `${filename}: missing live schema key "${k}"`);
+}
+
+/**
+ * Verify that `FIXTURE_OVERLAY_ROUTES` maps every storefront `assets/js/*-data.js`
+ * bundle (excluding `locales-data.js`) and that each mapped file exists on disk.
+ * @param {!Object<string, string>} overlayRoutes
+ * @param {string} assetsJsDir
+ * @param {string} fixtureDir
+ * @return {!Array<string>}
+ */
+function checkFixtureOverlayRoutesCompleteness(overlayRoutes, assetsJsDir, fixtureDir) {
+  const issues = [];
+  const excluded = new Set(["locales-data.js"]);
+  const liveBundles = fs
+    .readdirSync(assetsJsDir)
+    .filter((f) => f.endsWith("-data.js") && !excluded.has(f))
+    .sort();
+  for (const bundle of liveBundles) {
+    const route = `/assets/js/${bundle}`;
+    if (!Object.hasOwn(overlayRoutes, route)) {
+      issues.push(`FIXTURE_OVERLAY_ROUTES is missing route "${route}"`);
+      continue;
+    }
+    const mappedFile = overlayRoutes[route];
+    const fixturePath = path.join(fixtureDir, mappedFile);
+    if (!fs.existsSync(fixturePath)) {
+      issues.push(
+        `FIXTURE_OVERLAY_ROUTES maps "${route}" to missing file scripts/fixtures/catalog/${mappedFile}`
+      );
+    }
+  }
+  if (Object.hasOwn(overlayRoutes, "/assets/js/locales-data.js")) {
+    issues.push("FIXTURE_OVERLAY_ROUTES must exclude /assets/js/locales-data.js");
+  }
   return issues;
 }
 
@@ -1785,6 +2225,67 @@ if (require.main === module) {
     );
   });
 
+  test("flags missing YL_INGREDIENT_GLOSSARY, leaked keywords/pairsWith, unsplit events, missing overlays, and missing JSON schema keys", () => {
+    const prodProductsSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "assets/js/products-data.js"),
+      "utf8"
+    );
+    const prodEventsSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/events-data.js"), "utf8");
+    const prodEventsPastSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "assets/js/events-past-data.js"),
+      "utf8"
+    );
+
+    const leakedKwIssues = checkProductsFixtureParity(
+      'window.YL_PRODUCTS = { products: [{ id: "x", keywords: ["a"], pairsWith: ["y"] }] };',
+      prodProductsSrc
+    );
+    assert(
+      leakedKwIssues.some((m) => m.includes("YL_INGREDIENT_GLOSSARY")) &&
+        leakedKwIssues.some((m) => m.includes("keywords")) &&
+        leakedKwIssues.some((m) => m.includes("intensity")),
+      `Expected glossary, keywords, and intensity violations, got: ${JSON.stringify(leakedKwIssues)}`
+    );
+
+    const unsplitEventsIssues = checkEventsFixtureParity(
+      'window.YL_EVENTS = { upcoming: [], past: [{ id: "mkt-1", type: "Holiday Market" }] };',
+      prodEventsSrc
+    );
+    assert(
+      unsplitEventsIssues.some((m) => m.includes("events-past-data.js")),
+      `Expected unsplit events-data.js violation, got: ${JSON.stringify(unsplitEventsIssues)}`
+    );
+
+    const badPastEventsIssues = checkEventsPastFixtureParity(
+      '(function (list) { window.YL_EVENTS_PAST = list; })([{ id: "ws-1", type: "Workshop" }]);',
+      prodEventsPastSrc
+    );
+    assert(
+      badPastEventsIssues.some((m) => m.includes("past workshop")),
+      `Expected workshop-in-events-past violation, got: ${JSON.stringify(badPastEventsIssues)}`
+    );
+
+    const incompleteOverlayIssues = checkFixtureOverlayRoutesCompleteness(
+      { "/assets/js/products-data.js": "products-data.js" },
+      path.join(ROOT_DIR, "assets/js"),
+      path.join(ROOT_DIR, "scripts/fixtures/catalog")
+    );
+    assert(
+      incompleteOverlayIssues.some((m) => m.includes("/assets/js/quiz-data.js")),
+      `Expected missing overlay route violation, got: ${JSON.stringify(incompleteOverlayIssues)}`
+    );
+
+    const schemaIssues = checkFixtureJsonSchemaParity(
+      { home: { discovery: { title: "x" } } },
+      { home: {} },
+      "content.json"
+    );
+    assert(
+      schemaIssues.some((m) => m.includes("home.discovery.title")),
+      `Expected missing schema key violation, got: ${JSON.stringify(schemaIssues)}`
+    );
+  });
+
   console.log(
     "\n=== 2. Repository scan across all non-browser unit suites, FIXED_GATES, and all browser suites ==="
   );
@@ -1916,7 +2417,24 @@ if (require.main === module) {
 
   console.log("\n=== 3. Fixture JS data bundle parity checks ===");
 
-  test("scripts/fixtures/catalog/products-data.js matches assets/js/products-data.js contract and keys", () => {
+  test("FIXTURE_OVERLAY_ROUTES maps every storefront assets/js/*-data.js bundle (excluding locales-data.js)", () => {
+    const {
+      FIXTURE_OVERLAY_ROUTES,
+      FIXTURE_CATALOG_DIR
+    } = require("./lib/fixture-static-server.js");
+    const overlayIssues = checkFixtureOverlayRoutesCompleteness(
+      FIXTURE_OVERLAY_ROUTES,
+      path.join(ROOT_DIR, "assets/js"),
+      FIXTURE_CATALOG_DIR
+    );
+    if (overlayIssues.length > 0) {
+      assert.fail(
+        `Fixture overlay route completeness failed:\n  - ${overlayIssues.join("\n  - ")}`
+      );
+    }
+  });
+
+  test("scripts/fixtures/catalog/products-data.js matches assets/js/products-data.js contract, glossary, and projection rules", () => {
     const fixtureSrc = fs.readFileSync(
       path.join(ROOT_DIR, "scripts/fixtures/catalog/products-data.js"),
       "utf8"
@@ -1925,6 +2443,21 @@ if (require.main === module) {
     const parityIssues = checkProductsFixtureParity(fixtureSrc, prodSrc);
     if (parityIssues.length > 0) {
       assert.fail(`Products fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/products-details-data.js matches assets/js/products-details-data.js contract", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/products-details-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "assets/js/products-details-data.js"),
+      "utf8"
+    );
+    const parityIssues = checkProductsDetailsFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Products details fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
     }
   });
 
@@ -1940,7 +2473,7 @@ if (require.main === module) {
     }
   });
 
-  test("scripts/fixtures/catalog/events-data.js matches assets/js/events-data.js contract and keys", () => {
+  test("scripts/fixtures/catalog/events-data.js matches assets/js/events-data.js contract, keys, and splitEventsForClient parity", () => {
     const fixtureSrc = fs.readFileSync(
       path.join(ROOT_DIR, "scripts/fixtures/catalog/events-data.js"),
       "utf8"
@@ -1949,6 +2482,77 @@ if (require.main === module) {
     const parityIssues = checkEventsFixtureParity(fixtureSrc, prodSrc);
     if (parityIssues.length > 0) {
       assert.fail(`Events fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/events-past-data.js matches assets/js/events-past-data.js merge IIFE and split parity", () => {
+    const fixturePastSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/events-past-data.js"),
+      "utf8"
+    );
+    const prodPastSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "assets/js/events-past-data.js"),
+      "utf8"
+    );
+    const fixtureEventsSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/events-data.js"),
+      "utf8"
+    );
+    const parityIssues = checkEventsPastFixtureParity(
+      fixturePastSrc,
+      prodPastSrc,
+      fixtureEventsSrc
+    );
+    if (parityIssues.length > 0) {
+      assert.fail(`Events past fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/site-reviews-data.js matches assets/js/site-reviews-data.js contract", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/site-reviews-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/site-reviews-data.js"), "utf8");
+    const parityIssues = checkSiteReviewsFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Site reviews fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/quiz-data.js matches assets/js/quiz-data.js contract and keys", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/quiz-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/quiz-data.js"), "utf8");
+    const parityIssues = checkQuizFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Quiz fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/journal-data.js matches assets/js/journal-data.js contract and keys", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/journal-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/journal-data.js"), "utf8");
+    const parityIssues = checkJournalFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Journal fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/social-feed-data.js matches assets/js/social-feed-data.js contract and keys", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/social-feed-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/social-feed-data.js"), "utf8");
+    const parityIssues = checkSocialFeedFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Social feed fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
     }
   });
 
@@ -1964,6 +2568,52 @@ if (require.main === module) {
     }
   });
 
+  test("scripts/fixtures/catalog/*.json covers all live schema keys in assets/data/*.json", () => {
+    const schemaFiles = [
+      "content.json",
+      "events.json",
+      "site-reviews.json",
+      "quiz.json",
+      "social-feed.json",
+      "catalog-config.json",
+      "products.json"
+    ];
+    const schemaIssues = [];
+    for (const filename of schemaFiles) {
+      const liveObj = JSON.parse(
+        fs.readFileSync(path.join(ROOT_DIR, "assets", "data", filename), "utf8")
+      );
+      const fixObj = JSON.parse(
+        fs.readFileSync(path.join(ROOT_DIR, "scripts", "fixtures", "catalog", filename), "utf8")
+      );
+      schemaIssues.push(...checkFixtureJsonSchemaParity(liveObj, fixObj, filename));
+    }
+    if (schemaIssues.length > 0) {
+      assert.fail(`Fixture JSON schema parity failed:\n  - ${schemaIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("all 10 checked-in scripts/fixtures/catalog/*-data.js bundles are in exact sync with fixture JSON", () => {
+    const {
+      FIXTURE_BUNDLE_FILES,
+      FIXTURE_CATALOG_DIR,
+      compileFixtureCatalogBundles
+    } = require("./build-fixture-catalog.js");
+    const compiled = compileFixtureCatalogBundles();
+    const driftIssues = [];
+    for (const filename of FIXTURE_BUNDLE_FILES) {
+      const onDisk = fs.readFileSync(path.join(FIXTURE_CATALOG_DIR, filename), "utf8");
+      if (onDisk !== compiled[filename]) {
+        driftIssues.push(
+          `scripts/fixtures/catalog/${filename} is out of sync with fixture JSON (run \`npm run build:fixtures\`)`
+        );
+      }
+    }
+    if (driftIssues.length > 0) {
+      assert.fail(`Fixture JSON-to-JS sync failed:\n  - ${driftIssues.join("\n  - ")}`);
+    }
+  });
+
   console.log(`\nlive-data-test-policy.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }
@@ -1973,9 +2623,18 @@ module.exports = {
   checkBrowserLiveReadAllowlist,
   checkContentFixtureParity,
   checkEventsFixtureParity,
+  checkEventsPastFixtureParity,
+  checkFixtureJsonSchemaParity,
+  checkFixtureOverlayRoutesCompleteness,
+  checkJournalFixtureParity,
+  checkProductsDetailsFixtureParity,
   checkProductsFixtureParity,
+  checkQuizFixtureParity,
   checkSearchFixtureParity,
+  checkSiteReviewsFixtureParity,
+  checkSocialFeedFixtureParity,
   checkTestSourceForLiveSnapshotPins,
+  collectDeepSchemaKeys,
   detectLiveBrowserRouteConsumers,
   detectLiveDataReads
 };
