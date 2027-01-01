@@ -39,7 +39,13 @@
 const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
-const { startStaticServer } = require("./serve.js");
+const {
+  startFixtureStaticServer,
+  productRoute,
+  selectVariantProduct,
+  selectApparelProduct,
+  selectGiftCardProduct
+} = require("./lib/fixture-static-server.js");
 const {
   playwrightMobileContextOptions,
   measureHorizontalOverflow
@@ -47,12 +53,12 @@ const {
 
 const ROOT = path.resolve(__dirname, "..");
 
-function buildCoreRoutes() {
+function buildCoreRoutes(primaryPdpRoute, giftCardRoute, content) {
   const routes = [
     "/",
     "/shop.html",
-    "/products/frankincense-salve.html",
-    "/products/yallternative-gift-card.html",
+    primaryPdpRoute,
+    giftCardRoute,
     "/events.html",
     "/faq.html",
     "/reviews.html",
@@ -61,30 +67,21 @@ function buildCoreRoutes() {
     "/safety.html",
     "/404.html"
   ];
-  try {
-    const content = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
-    );
-    if (content && content.site && content.site.enableJournal) {
-      routes.splice(routes.length - 2, 0, "/journal.html");
-      const journalDir = path.join(ROOT, "journal");
-      if (fs.existsSync(journalDir)) {
-        const firstPost = fs
-          .readdirSync(journalDir)
-          .filter((f) => f.endsWith(".html"))
-          .sort()[0];
-        if (firstPost) {
-          routes.splice(routes.length - 2, 0, `/journal/${firstPost}`);
-        }
+  if (content && content.site && content.site.enableJournal) {
+    routes.splice(routes.length - 2, 0, "/journal.html");
+    const journalDir = path.join(ROOT, "journal");
+    if (fs.existsSync(journalDir)) {
+      const firstPost = fs
+        .readdirSync(journalDir)
+        .filter((f) => f.endsWith(".html"))
+        .sort()[0];
+      if (firstPost) {
+        routes.splice(routes.length - 2, 0, `/journal/${firstPost}`);
       }
     }
-  } catch (_err) {
-    // Keep base routes if content.json cannot be read
   }
   return routes;
 }
-
-const CORE_ROUTES = buildCoreRoutes();
 
 let passed = 0;
 let failed = 0;
@@ -484,8 +481,19 @@ async function measureHeaderHitBoxes(page, itemSelector) {
 }
 
 async function run() {
-  const server = await startStaticServer({ root: ROOT });
-  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const fixtureServer = await startFixtureStaticServer();
+  const { baseUrl, catalog, content } = fixtureServer;
+  const primaryPdpProduct = selectVariantProduct(catalog, {
+    hasPairsWith: true,
+    hasBundles: true
+  });
+  const primaryPdpRoute = productRoute(primaryPdpProduct);
+  const giftCardProduct = selectGiftCardProduct(catalog);
+  const giftCardRoute = productRoute(giftCardProduct);
+  const apparel1 = selectApparelProduct(catalog);
+  const apparel2 = selectApparelProduct(catalog, { excludeIds: [apparel1.id] });
+  const apparelRoutes = [productRoute(apparel1), productRoute(apparel2)];
+  const CORE_ROUTES = buildCoreRoutes(primaryPdpRoute, giftCardRoute, content);
   let browser;
 
   try {
@@ -534,7 +542,7 @@ async function run() {
               ugcLinks.allAtLeast44,
             JSON.stringify({ ugcTags, ugcLinks })
           );
-        } else if (route === "/products/frankincense-salve.html") {
+        } else if (route === primaryPdpRoute) {
           const rating = await measureGroup(page, ".pdp-rating-summary");
           const bundles = await measureGroup(page, ".pdp-bundle-shop-link");
           const rituals = await measureGroup(page, "a.pdp-ritual-item-name");
@@ -624,7 +632,7 @@ async function run() {
       );
 
       // Populated cart drawer
-      await page.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
+      await page.goto(baseUrl + primaryPdpRoute, { waitUntil: "networkidle" });
       await page.waitForTimeout(250);
       await page.click("#pdpAddToCart");
       await page.waitForSelector("#yl-cart-drawer", { state: "visible", timeout: 5000 });
@@ -648,7 +656,7 @@ async function run() {
     const sContext = await browser.newContext(playwrightMobileContextOptions("motoG5"));
     const sPage = await sContext.newPage();
     try {
-      for (const route of ["/", "/products/frankincense-salve.html", "/events.html", "/404.html"]) {
+      for (const route of ["/", primaryPdpRoute, "/events.html", "/404.html"]) {
         await sPage.goto(baseUrl + route, { waitUntil: "networkidle" });
         await sPage.waitForTimeout(200);
         const ov = await measureHorizontalOverflow(sPage);
@@ -667,7 +675,7 @@ async function run() {
     const pdpDir = path.join(ROOT, "products");
     const pdpHtmlFiles = fs
       .readdirSync(pdpDir)
-      .filter((f) => f.endsWith(".html") && f !== "yallternative-gift-card.html")
+      .filter((f) => f.endsWith(".html") && f !== `${giftCardProduct.id}.html`)
       .sort();
     const variantPdpFile =
       pdpHtmlFiles.find((f) =>
@@ -902,7 +910,7 @@ async function run() {
         );
       }
 
-      await dPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
+      await dPage.goto(baseUrl + primaryPdpRoute, { waitUntil: "networkidle" });
       const desktopBundle = await measureGroup(dPage, ".pdp-bundle-shop-link");
       check(
         "Desktop PDP: .pdp-bundle-shop-link preserves compact 36px height",
@@ -1008,10 +1016,7 @@ async function run() {
     const gPage = await gContext.newPage();
     try {
       let wrappedNotFoundChecked = 0;
-      const wrappedFitHelpChecked = {
-        "/products/tank-top.html": 0,
-        "/products/unisex-tshirt.html": 0
-      };
+      const wrappedFitHelpChecked = Object.fromEntries(apparelRoutes.map((r) => [r, 0]));
 
       for (const vp of GAP_VIEWPORTS) {
         await gPage.setViewportSize({ width: vp.width, height: vp.height });
@@ -1103,7 +1108,7 @@ async function run() {
         );
 
         // Apparel PDPs: .pdp-fit-help-actions
-        for (const pdpRoute of ["/products/tank-top.html", "/products/unisex-tshirt.html"]) {
+        for (const pdpRoute of apparelRoutes) {
           await gPage.goto(baseUrl + pdpRoute, { waitUntil: "networkidle" });
           await gPage.evaluate(() => {
             const guide = document.getElementById("pdpFitGuide");
@@ -1132,9 +1137,7 @@ async function run() {
 
       check(
         "Non-vacuous wrapped vertical gap checks ran for nav.not-found-links and both apparel PDPs",
-        wrappedNotFoundChecked > 0 &&
-          wrappedFitHelpChecked["/products/tank-top.html"] > 0 &&
-          wrappedFitHelpChecked["/products/unisex-tshirt.html"] > 0,
+        wrappedNotFoundChecked > 0 && apparelRoutes.every((r) => wrappedFitHelpChecked[r] > 0),
         JSON.stringify({ wrappedNotFoundChecked, wrappedFitHelpChecked })
       );
     } finally {
@@ -1441,7 +1444,7 @@ async function run() {
               name: "Moonshine Apothecary Candle (8 oz)",
               quantity: 2,
               unitCents: 3400,
-              productId: "frankincense-salve",
+              productId: primaryPdpProduct.id,
               variant: "8 oz",
               kind: "product",
               reorderable: true
@@ -1637,7 +1640,7 @@ async function run() {
     }
   } finally {
     if (browser) await browser.close();
-    await new Promise((resolve) => server.close(resolve));
+    await fixtureServer.close();
   }
 
   console.log("\n================================================================");

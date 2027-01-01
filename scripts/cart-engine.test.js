@@ -3138,6 +3138,51 @@ delete global.window.YL_PRODUCTS;
   eq(repNeg.changed, false, "replaceCustomBoxInList rejects product with negative stock (<= 0)");
 }
 
+// Standalone CJS callers of cart-checkout, cart-milestones, and cart-attendees
+// resolve shared helpers from storefront-utils.js without needing a ctx object.
+{
+  const cartCheckout = require("../assets/js/cart-checkout.js");
+  const cartMilestones = require("../assets/js/cart-milestones.js");
+  const cartAttendees = require("../assets/js/cart-attendees.js");
+  const prevProducts = global.window.YL_PRODUCTS;
+  const prevContent = global.window.YL_CONTENT;
+  try {
+    global.window.YL_PRODUCTS = { shop: { freeShippingThreshold: 55 } };
+    eq(
+      cartMilestones.getShippingMilestones()[0].threshold,
+      55,
+      "standalone cart-milestones.getShippingMilestones reads shared freeShipThreshold"
+    );
+
+    global.window.YL_CONTENT = { site: { stripePublishableKey: "pk_test_standalone_key_123" } };
+    eq(
+      cart.getStripePublishableKey(),
+      "pk_test_standalone_key_123",
+      "cart.getStripePublishableKey delegates to shared storefront-utils helper"
+    );
+    const bnPayload = cartCheckout.buildBuyNowPayload({ id: "sleep-salve", qty: 1 });
+    eq(
+      bnPayload.uiMode,
+      "embedded",
+      "standalone cart-checkout.buildBuyNowPayload resolves shared getStripePublishableKey"
+    );
+
+    eq(
+      cartCheckout.serverErrorCopy("invalid code!", null, "Fallback copy"),
+      "Fallback copy",
+      "standalone cart-checkout.serverErrorCopy delegates to shared helper"
+    );
+    eq(
+      cartAttendees.TICKET_ID_PREFIX,
+      "ticket-",
+      "cart-attendees keeps TICKET_ID_PREFIX exported from shared constant"
+    );
+  } finally {
+    global.window.YL_PRODUCTS = prevProducts;
+    global.window.YL_CONTENT = prevContent;
+  }
+}
+
 Promise.all(asyncChecks).then(
   () => {
     console.log(`\ncart-engine.test.js: ${passed} passed, ${failed} failed`);

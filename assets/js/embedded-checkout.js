@@ -21,6 +21,7 @@
     var cu = (w && w.YL_CHECKOUT_UTILS) || (root && root.YL_CHECKOUT_UTILS);
     if (cu) return Promise.resolve(cu);
     var u = (w && w.YL_UTILS) || utils;
+    if (u && typeof u.loadCheckoutUtils === "function") return u.loadCheckoutUtils();
     if (u && typeof u.loadModule === "function") {
       return u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS");
     }

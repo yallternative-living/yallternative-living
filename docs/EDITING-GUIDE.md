@@ -33,7 +33,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
 6. **Social Feed Backup** *(under **Administration → Site Settings**; on mobile open **Menu → Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
-> **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits automatically batch together after a 1-minute quiet window and publish in one build — or whenever you want changes live right away, tap the **Publish Now** button in the bottom-right corner (it shows a badge with your pending edits) to skip the wait and publish immediately.
+> **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits wait 1 minute to batch together and go live in about 3–5 minutes total — or tap **Publish Now** in the bottom-right corner (it shows a badge with your pending edits) to skip the 1-minute wait and go live in about 2–4 minutes. Only quick restocks in **Orders & Fulfillment → Live Inventory** update immediately.
 
 ---
 
@@ -116,8 +116,8 @@ Symptoms, named conditions, medical/treatment words, pest/repellency words, and
 substantiation claims (like "natural", "organic", "clean", or "baby safe") must
 stay out of **both** product **Search keywords** and **Site Settings → Search
 settings → Extra search words** — entering a medical, condition, pest, or
-substantiation term in **Extra search words** hard-blocks saving in `/admin`
-(rule `search-synonyms-banned-term`). Use **Extra search words** only for
+substantiation term in **Extra search words** blocks saving in `/admin` until
+the banned term is removed. Use **Extra search words** only for
 everyday lay sensory phrases (like `"dry skin"`, `"itchy skin"`, `"sore feet"`,
 or `"porch nights"`). The site follows the same rule when it adds words for you,
 and Steven gets a list of anything it decided not to add.
@@ -215,7 +215,7 @@ Multi-buy deals encourage customers to mix and match multiple items within a cat
    - **Deal name**: A descriptive title for your reference (e.g. `2 oz Salve Multi-Buy`).
    - **Category**: Select the category from the dropdown (e.g. `Salves & Balms`).
    - **Qualifying variant** *(optional)*:
-     - Type a specific variant label (e.g. `2 oz`) if the deal only applies to that specific size. (1 oz jars or balves in other sizes remain unaffected).
+     - Type a specific variant label (e.g. `2 oz`) if the deal only applies to that specific size. (1 oz jars or balms in other sizes remain unaffected).
      - Leave blank if *all* products and sizes in that category qualify.
    - **Minimum quantity**: The quantity threshold needed to activate the discount (e.g. `2`).
    - **Discounted unit price**: The discounted unit price (e.g. `15`).
@@ -615,7 +615,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 
 | What You Want to Do | Where in `/admin` | Result |
 |---|---|---|
-| **Change product price** | `Products` → Click product → `Price` | Instant price update on card, modal & checkout |
+| **Change product price** | `Products` → Click product → `Price` | Price updates on card, modal & checkout in ~3–5 min after Save (~2–4 min with Publish Now) |
 | **Add size/scent option** | `Products` → `Variants (Sizes / Scents)` → `Options` → `Price difference` | Dropdown picker appears on product page |
 | **Mark one size sold out** | `Products` → `Variants (Sizes / Scents)` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
 | **Mark whole item sold out** | `Products` → Set `Stock count` to 0 or uncheck `In stock` | Shows "Sold Out" badge & Restock Email signup |

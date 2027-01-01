@@ -38,7 +38,8 @@ const {
   shardFrom,
   estimateShardLoad,
   planShards,
-  sliceUnits
+  sliceUnits,
+  parseSuiteDurations
 } = require("./integration-shards.js");
 
 const SCRIPTS = __dirname;
@@ -149,6 +150,63 @@ ok(
   throws(() => shardFrom([], { X: "nope" }, "X")),
   "a malformed variable is refused"
 );
+
+console.log("\n--- parseSuiteDurations ---");
+{
+  const shard1Log = [
+    "==================================================",
+    "--- text-layout-wide.browser.test.js (34.10s) ---",
+    "==================================================",
+    "2026-12-31T22:29:45.1234567Z --- a11y-check.js (35.40s) ---",
+    "--- sub-second.browser.test.js (0.24s) ---",
+    "--- The subject exists ---",
+    "--- bogus.browser.test.js (not-a-number) ---",
+    "Some unrelated log output (12.34s)"
+  ].join("\n");
+  const shard2Log = [
+    "2026-12-31T22:29:50.0000000Z --- a11y-check.js (34.80s) ---",
+    "--- cms-editor-mobile-usability-editor.browser.test.js (79.80s) ---",
+    "--- zero-time.browser.test.js (0.00s) ---"
+  ].join("\r\n");
+
+  const parsed = parseSuiteDurations([shard1Log, shard2Log]);
+  ok(
+    parsed["text-layout-wide.browser.test.js"] === 34,
+    "parses and rounds a single-shard suite duration",
+    `got ${parsed["text-layout-wide.browser.test.js"]}`
+  );
+  ok(
+    parsed["cms-editor-mobile-usability-editor.browser.test.js"] === 80,
+    "parses CRLF-delimited single-shard suite durations",
+    `got ${parsed["cms-editor-mobile-usability-editor.browser.test.js"]}`
+  );
+  ok(
+    parsed[SPLIT_SUITE] === 70,
+    `sums repeated ${SPLIT_SUITE} slices across shards (35.40 + 34.80 -> 70)`,
+    `got ${parsed[SPLIT_SUITE]}`
+  );
+  ok(
+    parsed["sub-second.browser.test.js"] === 1 && parsed["zero-time.browser.test.js"] === 1,
+    "rounds sub-second suites up to at least 1",
+    `sub=${parsed["sub-second.browser.test.js"]} zero=${parsed["zero-time.browser.test.js"]}`
+  );
+  ok(
+    Object.keys(parsed).length === 5,
+    "ignores unrelated non-timing lines and malformed duration headers",
+    `keys=${Object.keys(parsed).join(", ")}`
+  );
+
+  const fromSingleString = parseSuiteDurations(`${shard1Log}\n${shard2Log}`);
+  ok(
+    JSON.stringify(fromSingleString) === JSON.stringify(parsed),
+    "accepts a single concatenated log string identically to an array of shard logs"
+  );
+  ok(
+    Object.keys(parseSuiteDurations("")).length === 0 &&
+      Object.keys(parseSuiteDurations(null)).length === 0,
+    "returns an empty object for empty or non-string input"
+  );
+}
 
 console.log("\n--- Every suite is in exactly one shard ---");
 for (let total = 1; total <= 8; total++) {
@@ -385,6 +443,39 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
   ok(
     !cmsWorkflow.includes("puppeteer/install.mjs"),
     "cms-publish.yml does not run puppeteer/install.mjs"
+  );
+  const crossBrowserBlock = workflow.split(/\n {2}cross-browser:/)[1].split(/\n {2}browser:/)[0];
+  ok(
+    /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@[^\n]*\n\s*id:\s*playwright-cache\b/.test(
+      crossBrowserBlock
+    ) &&
+      /key:\s*playwright-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+        crossBrowserBlock
+      ),
+    "cross-browser caches ~/.cache/ms-playwright with id playwright-cache and playwright key"
+  );
+  const crossBrowserInstallStep =
+    crossBrowserBlock
+      .split(/-\s*name:\s*Install Playwright engines\b/)[1]
+      ?.split(/\n\s*-\s*(?:name|run|uses):/)[0] || "";
+  ok(
+    crossBrowserInstallStep.includes("steps.playwright-cache.outputs.cache-hit") &&
+      crossBrowserInstallStep.includes('require("playwright").chromium.executablePath()') &&
+      crossBrowserInstallStep.includes('require("playwright").firefox.executablePath()') &&
+      crossBrowserInstallStep.includes('require("playwright").webkit.executablePath()') &&
+      /! -x\s+"\$CHROMIUM_BIN"/.test(crossBrowserInstallStep) &&
+      /! -x\s+"\$FIREFOX_BIN"/.test(crossBrowserInstallStep) &&
+      /! -x\s+"\$WEBKIT_BIN"/.test(crossBrowserInstallStep) &&
+      /\bnpx playwright install chromium firefox webkit\b/.test(crossBrowserInstallStep) &&
+      !/npx playwright install --with-deps\b/.test(crossBrowserBlock),
+    "cross-browser gates Playwright install on cache-hit and executable checks without --with-deps"
+  );
+  ok(
+    /\bldd\b/.test(crossBrowserInstallStep) &&
+      crossBrowserInstallStep.includes("not found") &&
+      crossBrowserInstallStep.includes("MiniBrowser") &&
+      /\bnpx playwright install-deps\b/.test(crossBrowserInstallStep),
+    "cross-browser gates npx playwright install-deps on ldd missing-lib checks including WebKit ELF binaries"
   );
   ok(
     /\n {2}browser:\n\s+needs: \[changes, qa, integration, cross-browser\]/.test(workflow),

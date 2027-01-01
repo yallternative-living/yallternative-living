@@ -945,6 +945,63 @@ async function run() {
         }
       }
     }
+
+    console.log(
+      "\n6. Short landscape 667x375 unsticks .custom-box-foot and resets scroll-margin-bottom across dark and light themes"
+    );
+    for (const theme of ["dark", "light"]) {
+      const vp = {
+        name: `667x375-${theme}`,
+        width: 667,
+        height: 375,
+        isMobile: true,
+        hasTouch: true
+      };
+      const { context, page } = await openPage(browser, base, vp, theme);
+      try {
+        const res = await page.evaluate(() => {
+          const sec = document.getElementById("custom-box-section");
+          if (sec) {
+            const r = sec.getBoundingClientRect();
+            window.scrollTo({
+              top: window.scrollY + r.top + r.height * 0.2,
+              behavior: "instant"
+            });
+          }
+          const foot = document.querySelector("#customBoxCard .custom-box-foot");
+          const footCs = foot ? getComputedStyle(foot) : null;
+          const opt = document.querySelector("#customBoxCard .custom-box-option");
+          const cb = document.querySelector(
+            '#customBoxCard .custom-box-option input[type="checkbox"]'
+          );
+          return {
+            footPos: footCs ? footCs.position : "",
+            footShadow: footCs ? footCs.boxShadow : "",
+            optScrollMarginBottom: opt ? parseFloat(getComputedStyle(opt).scrollMarginBottom) : -1,
+            cbScrollMarginBottom: cb ? parseFloat(getComputedStyle(cb).scrollMarginBottom) : -1,
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth
+          };
+        });
+        check(
+          `[${vp.name}] .custom-box-foot computes position: static with box-shadow: none on short landscape`,
+          res.footPos === "static" && res.footShadow === "none",
+          `position=${res.footPos} shadow=${res.footShadow}`
+        );
+        check(
+          `[${vp.name}] Custom Box option and checkbox reset scroll-margin-bottom to 0px on short landscape`,
+          res.optScrollMarginBottom === 0 && res.cbScrollMarginBottom === 0,
+          `opt=${res.optScrollMarginBottom}px cb=${res.cbScrollMarginBottom}px`
+        );
+        check(
+          `[${vp.name}] zero horizontal overflow on 667x375 landscape`,
+          res.scrollWidth <= res.innerWidth,
+          `scrollWidth=${res.scrollWidth} innerWidth=${res.innerWidth}`
+        );
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     await browser.close();
     server.close();

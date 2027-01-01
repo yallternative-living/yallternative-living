@@ -16,20 +16,17 @@
           p.variants.options.length > 0 &&
           !p.variants.options.some((o) => o && !o.soldOut && o.stock !== 0))
       ),
-    prodImg = (p, i = p?.images?.[0]) =>
-      p?.image || (typeof i == "string" ? i : i?.photo || "").trim(),
-    CHECK_SVG =
-      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    cardUtils = () =>
+      (typeof root?.YL_CARD_UTILS?.optionDelta == "function" && root.YL_CARD_UTILS) ||
+      (typeof root?.YL_UTILS?.optionDelta == "function" && root.YL_UTILS) ||
+      (typeof require == "function" ? require("./product-card-utils.js") : {}),
+    prodImg = (p) => cardUtils().prodImg(p),
+    optionDelta = (p, label) => cardUtils().optionDelta(p, label),
+    getCheckSvg = () =>
+      root?.YL_SHOP_TOOLS?.CHECK_SVG ||
+      (typeof require == "function" ? require("./shop-tools.js").CHECK_SVG : ""),
     getQH = () =>
       root.YL_QUIZ_HELPERS || (typeof require === "function" ? require("./quiz-helpers.js") : {});
-
-  var optionDelta = (p, label) => {
-    var opts = label && p?.variants?.options;
-    var opt = isArr(opts)
-      ? opts.find((o) => o && !o.soldOut && o.stock !== 0 && o.label === label)
-      : null;
-    return typeof opt?.priceDelta == "number" ? opt.priceDelta : 0;
-  };
 
   var apothecaryQuiz = ({
     attrEsc,
@@ -506,7 +503,7 @@
         var exclLabelList = allergenLabels(excl);
         var quizI18n = { i18nTr: tr, i18nTplAttr, i18nVarsAttr };
         var safetyBarHtml =
-          qh.buildSafetyBarHtml?.(exclLabelList, CHECK_SVG, attrEsc, quizI18n) || "";
+          qh.buildSafetyBarHtml?.(exclLabelList, getCheckSvg(), attrEsc, quizI18n) || "";
 
         var goToAllergenStep = () => {
           var aIdx = allergenStepIdx();

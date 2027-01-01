@@ -46,7 +46,7 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
   "challenger-m4-stress.browser.test.js":
     "Dynamically reads live catalog, content, and journal bundle structure for built-page checks",
   "challenger-r2-r5-adversarial.browser.test.js":
-    "Dynamically selects live product IDs for built-page adversarial checks",
+    "Vector 1 audits live built PDP HTML and shop.html ItemList JSON-LD parity against products.json; browser vectors use startFixtureStaticServer",
   "challenger1-translation-adversarial.browser.test.js":
     "Loads generated locales-data.js to test built-page translation coverage",
   "express-checkout-pdp.browser.test.js":
@@ -59,14 +59,10 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
     "Dynamically discovers live variant products to exercise search/variant UI on built pages",
   "m4-adversarial-challenger.browser.test.js":
     "Dynamically reads live catalog and content config to audit built pages",
-  "mobile-touch-targets.browser.test.js":
-    "Reads live site toggles in content.json to assert touch targets on built pages",
   "orders-page.browser.test.js":
     "Dynamically picks live product/content shapes to drive built orders.html scenarios",
   "pdp-bundles.browser.test.js":
     "Dynamically discovers live products with active bundles and computes expected pricing from products.json",
-  "pdp-buy-box-interactions.browser.test.js":
-    "Dynamically discovers live variant and apparel products to test built PDP interaction flows",
   "pdp-buy-box-sweep.browser.test.js":
     "Dynamically discovers live catalogue products to sweep built PDPs",
   "pdp-mobile-touch-type-floor.browser.test.js":
@@ -103,28 +99,15 @@ const LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST = Object.freeze({
     "browser-live-price-literal-pin": 1
   },
   "challenger-m3-stress.browser.test.js": { "browser-live-pdp-route-pin": 1 },
-  "challenger-r2-r5-adversarial.browser.test.js": {
-    "browser-live-pdp-route-pin": 4,
-    "browser-live-price-literal-pin": 10
-  },
   "challenger1-translation-adversarial.browser.test.js": { "browser-live-pdp-route-pin": 2 },
   "cms-preview.browser.test.js": { "browser-live-price-literal-pin": 2 },
   "gift-card-eastern-cart.browser.test.js": { "browser-live-price-literal-pin": 2 },
-  "gift-card-layout.browser.test.js": {
-    "browser-live-pdp-route-pin": 5,
-    "browser-live-price-literal-pin": 11
-  },
   "i18n-five-flows.browser.test.js": { "browser-live-pdp-route-pin": 1 },
   "m2-search-variant-adversarial.browser.test.js": { "browser-live-price-literal-pin": 1 },
   "m4-adversarial-challenger.browser.test.js": { "browser-live-price-literal-pin": 1 },
   "mobile-shop-layout.browser.test.js": { "browser-live-pdp-route-pin": 2 },
-  "mobile-touch-targets.browser.test.js": { "browser-live-pdp-route-pin": 12 },
   "modal-cart-handoff.browser.test.js": { "browser-live-pdp-route-pin": 2 },
   "orders-page.browser.test.js": { "browser-live-price-literal-pin": 2 },
-  "pdp-buy-box-interactions.browser.test.js": {
-    "browser-live-pdp-route-pin": 10,
-    "browser-live-price-literal-pin": 7
-  },
   "per-size-stock.browser.test.js": { "browser-live-pdp-route-pin": 1 },
   "promo-code-drawer.browser.test.js": {
     "browser-live-pdp-route-pin": 1,
@@ -132,10 +115,6 @@ const LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST = Object.freeze({
   },
   "quote-card-layout.browser.test.js": { "browser-live-pdp-route-pin": 2 },
   "referrals-ui.browser.test.js": { "browser-live-price-literal-pin": 2 },
-  "ritual-variant-pickers.browser.test.js": {
-    "browser-live-pdp-route-pin": 2,
-    "browser-live-price-literal-pin": 9
-  },
   "shop-audit-fixes.browser.test.js": { "browser-live-pdp-route-pin": 1 },
   "shop-grid-ux.browser.test.js": { "browser-live-bundle-count-pin": 1 },
   "shop-pdp-live-audit.browser.test.js": { "browser-live-pdp-route-pin": 3 },
@@ -258,6 +237,8 @@ const FIXTURE_SERVER_ARG_RE =
   /\b(?:tmp|tmpDir|tmpRoot|tempDir|tempRoot|scratchDir|os\.tmpdir|fixture|Fixture|FIXTURE)\b|fixtures\/catalog/;
 const FIXTURE_CATALOG_MOCK_RE =
   /fixtures\/catalog[^;\n]*(?:products(?:-data)?\.(?:json|js)|catalog-config\.json)/;
+const FIXTURE_STATIC_SERVER_RE =
+  /\bstartFixtureStaticServer\s*\(|require\s*\(\s*["']\.\/lib\/fixture-static-server(?:\.js)?["']\s*\)/;
 
 function loadLiveBundleIds() {
   try {
@@ -309,7 +290,14 @@ function detectLiveBrowserRouteConsumers(strippedSource, filename = "") {
       break;
     }
   }
-  if (servesLiveRoot || (!hasServerCall && BROWSER_BUILT_ROUTE_NAV_RE.test(strippedSource))) {
+  if (servesLiveRoot) {
+    markers.add(BROWSER_LIVE_BUILT_SITE_MARKER);
+    return markers;
+  }
+  if (FIXTURE_STATIC_SERVER_RE.test(strippedSource)) {
+    return markers;
+  }
+  if (!hasServerCall && BROWSER_BUILT_ROUTE_NAV_RE.test(strippedSource)) {
     markers.add(BROWSER_LIVE_BUILT_SITE_MARKER);
   }
   return markers;
@@ -838,6 +826,193 @@ function checkSearchFixtureParity(fixtureSrc, prodSrc) {
   return issues;
 }
 
+/**
+ * Evaluate a `window.<globalName> = ...` browser data bundle inside an isolated
+ * VM context and return a deep clone of the assigned value.
+ * @param {string} src
+ * @param {string} globalName
+ * @return {*}
+ */
+function evalWindowBundle(src, globalName) {
+  const win = {};
+  const ctx = vm.createContext({ window: win });
+  vm.runInContext(src, ctx);
+  return structuredClone(win[globalName]);
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/products-data.js` preserves the
+ * `window.YL_PRODUCTS` contract, top-level keys, and client projection rules
+ * of `assets/js/products-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkProductsFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe = /\bwindow\.YL_PRODUCTS\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push("Production assets/js/products-data.js does not assign window.YL_PRODUCTS");
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push("Fixture scripts/fixtures/catalog/products-data.js must assign window.YL_PRODUCTS");
+  }
+
+  let prodData;
+  let fixData;
+  try {
+    prodData = evalWindowBundle(prodSrc, "YL_PRODUCTS");
+  } catch (err) {
+    issues.push(`Production products-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixData = evalWindowBundle(fixtureSrc, "YL_PRODUCTS");
+  } catch (err) {
+    issues.push(`Fixture products-data.js failed to evaluate: ${err.message}`);
+  }
+
+  if (prodData && fixData) {
+    const prodKeys = Object.keys(prodData).sort();
+    const fixKeys = Object.keys(fixData).sort();
+    if (JSON.stringify(prodKeys) !== JSON.stringify(fixKeys)) {
+      issues.push(
+        `Top-level key drift: production has [${prodKeys.join(", ")}] vs fixture [${fixKeys.join(", ")}]`
+      );
+    }
+    if (!Array.isArray(fixData.products) || fixData.products.length === 0) {
+      issues.push("Fixture products-data.js must contain a non-empty products array");
+    } else {
+      const forbiddenProductKeys = ["etsyUrl", "ritualTitle", "usageGuide", "scentProfile"];
+      for (const p of fixData.products) {
+        for (const key of forbiddenProductKeys) {
+          if (p && Object.hasOwn(p, key)) {
+            issues.push(
+              `Fixture products-data.js product "${p.id}" must omit build-only/lazy key "${key}"`
+            );
+            break;
+          }
+        }
+      }
+    }
+    if (prodData.shop && fixData.shop) {
+      const prodShopKeys = Object.keys(prodData.shop).sort();
+      const fixShopKeys = Object.keys(fixData.shop).sort();
+      if (JSON.stringify(prodShopKeys) !== JSON.stringify(fixShopKeys)) {
+        issues.push(
+          `shop key drift: production has [${prodShopKeys.join(", ")}] vs fixture [${fixShopKeys.join(", ")}]`
+        );
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/content-data.js` preserves the
+ * `window.YL_CONTENT` allowlisted runtime projection contract and keys of
+ * `assets/js/content-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkContentFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe = /\bwindow\.YL_CONTENT\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push("Production assets/js/content-data.js does not assign window.YL_CONTENT");
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push("Fixture scripts/fixtures/catalog/content-data.js must assign window.YL_CONTENT");
+  }
+
+  let prodData;
+  let fixData;
+  try {
+    prodData = evalWindowBundle(prodSrc, "YL_CONTENT");
+  } catch (err) {
+    issues.push(`Production content-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixData = evalWindowBundle(fixtureSrc, "YL_CONTENT");
+  } catch (err) {
+    issues.push(`Fixture content-data.js failed to evaluate: ${err.message}`);
+  }
+
+  if (prodData && fixData) {
+    const prodKeys = Object.keys(prodData).sort();
+    const fixKeys = Object.keys(fixData).sort();
+    if (JSON.stringify(prodKeys) !== JSON.stringify(fixKeys)) {
+      issues.push(
+        `Top-level key drift: production has [${prodKeys.join(", ")}] vs fixture [${fixKeys.join(", ")}]`
+      );
+    }
+    if (prodData.site && fixData.site) {
+      const prodSiteKeys = Object.keys(prodData.site).sort();
+      const fixSiteKeys = Object.keys(fixData.site).sort();
+      if (JSON.stringify(prodSiteKeys) !== JSON.stringify(fixSiteKeys)) {
+        issues.push(
+          `site key drift: production has [${prodSiteKeys.join(", ")}] vs fixture [${fixSiteKeys.join(", ")}]`
+        );
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
+ * Verify that `scripts/fixtures/catalog/events-data.js` preserves the
+ * `window.YL_EVENTS` contract (merged workshops, top-level keys) of
+ * `assets/js/events-data.js`.
+ * @param {string} fixtureSrc
+ * @param {string} prodSrc
+ * @return {!Array<string>}
+ */
+function checkEventsFixtureParity(fixtureSrc, prodSrc) {
+  const issues = [];
+  const assignRe = /\bwindow\.YL_EVENTS\s*=/;
+  if (!assignRe.test(prodSrc)) {
+    issues.push("Production assets/js/events-data.js does not assign window.YL_EVENTS");
+  }
+  if (!assignRe.test(fixtureSrc)) {
+    issues.push("Fixture scripts/fixtures/catalog/events-data.js must assign window.YL_EVENTS");
+  }
+
+  let prodData;
+  let fixData;
+  try {
+    prodData = evalWindowBundle(prodSrc, "YL_EVENTS");
+  } catch (err) {
+    issues.push(`Production events-data.js failed to evaluate: ${err.message}`);
+  }
+  try {
+    fixData = evalWindowBundle(fixtureSrc, "YL_EVENTS");
+  } catch (err) {
+    issues.push(`Fixture events-data.js failed to evaluate: ${err.message}`);
+  }
+
+  if (prodData && fixData) {
+    const prodKeys = Object.keys(prodData).sort();
+    const fixKeys = Object.keys(fixData).sort();
+    if (JSON.stringify(prodKeys) !== JSON.stringify(fixKeys)) {
+      issues.push(
+        `Top-level key drift: production has [${prodKeys.join(", ")}] vs fixture [${fixKeys.join(", ")}]`
+      );
+    }
+    if (!Array.isArray(fixData.upcoming) || !Array.isArray(fixData.past)) {
+      issues.push("Fixture events-data.js must expose upcoming and past arrays");
+    }
+    if (Object.hasOwn(fixData, "workshops")) {
+      issues.push(
+        "Fixture events-data.js must merge workshops into upcoming and omit top-level workshops"
+      );
+    }
+  }
+
+  return issues;
+}
+
 if (require.main === module) {
   let passed = 0;
   let failed = 0;
@@ -1305,9 +1480,16 @@ if (require.main === module) {
       const pride = cards.find((c) => c.id === "pride-set");
       check("2 pickers", pride.selects.length === 2);
     `;
+    const fixtureOverlaySample = `
+      const { startFixtureStaticServer } = require("./lib/fixture-static-server.js");
+      const { baseUrl } = await startFixtureStaticServer();
+      await page.goto(baseUrl + "/shop.html");
+      assert.strictEqual(initial.created[0].amount, 3000);
+    `;
     for (const [label, sample] of [
       ["temp-dir server", fixtureServerSample],
-      ["fixture-catalog mock", fixtureMockSample]
+      ["fixture-catalog mock", fixtureMockSample],
+      ["shared fixture-overlay server", fixtureOverlaySample]
     ]) {
       const hits = checkTestSourceForLiveSnapshotPins(
         sample,
@@ -1319,6 +1501,64 @@ if (require.main === module) {
         `Fixture-backed browser suite (${label}) must produce 0 violations, got: ${JSON.stringify(hits)}`
       );
     }
+  });
+
+  test("does not let a stray fixture-static-server import mask a live-root startStaticServer call", () => {
+    const mixedSample = `
+      const { formatCatalogPrice } = require("./lib/fixture-static-server.js");
+      const { startStaticServer } = require("./serve.js");
+      const server = await startStaticServer({ root: ROOT });
+      await page.goto(base + "/products/frankincense-salve.html");
+    `;
+    const markers = detectLiveBrowserRouteConsumers(mixedSample, "synthetic-mixed.browser.test.js");
+    assert(
+      markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
+      "Expected browser:live-built-site marker when startStaticServer serves live ROOT"
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(mixedSample, "synthetic-mixed.browser.test.js");
+    assert(
+      hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
+      `Expected browser-live-pdp-route-pin on live-root server, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("flags fixture JS bundle drift for products-data.js, content-data.js, and events-data.js", () => {
+    const prodProductsSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "assets/js/products-data.js"),
+      "utf8"
+    );
+    const prodContentSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "assets/js/content-data.js"),
+      "utf8"
+    );
+    const prodEventsSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/events-data.js"), "utf8");
+
+    const badProductsIssues = checkProductsFixtureParity(
+      'window.YL_PRODUCTS = { products: [{ id: "x", etsyUrl: "https://example.com" }], faq: [] };',
+      prodProductsSrc
+    );
+    assert(
+      badProductsIssues.length >= 2,
+      `Expected products-data.js parity drift issues, got: ${JSON.stringify(badProductsIssues)}`
+    );
+
+    const badContentIssues = checkContentFixtureParity(
+      'window.YL_CONTENT = { site: { announcement: "" }, about: {} };',
+      prodContentSrc
+    );
+    assert(
+      badContentIssues.length >= 2,
+      `Expected content-data.js parity drift issues, got: ${JSON.stringify(badContentIssues)}`
+    );
+
+    const badEventsIssues = checkEventsFixtureParity(
+      "window.YL_EVENTS = { upcoming: [], past: [], workshops: [] };",
+      prodEventsSrc
+    );
+    assert(
+      badEventsIssues.length >= 2,
+      `Expected events-data.js parity drift issues, got: ${JSON.stringify(badEventsIssues)}`
+    );
   });
 
   console.log(
@@ -1444,7 +1684,43 @@ if (require.main === module) {
     }
   });
 
-  console.log("\n=== 3. Search fixture shape parity check ===");
+  console.log("\n=== 3. Fixture JS data bundle parity checks ===");
+
+  test("scripts/fixtures/catalog/products-data.js matches assets/js/products-data.js contract and keys", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/products-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/products-data.js"), "utf8");
+    const parityIssues = checkProductsFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Products fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/content-data.js matches assets/js/content-data.js contract and keys", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/content-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/content-data.js"), "utf8");
+    const parityIssues = checkContentFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Content fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
+
+  test("scripts/fixtures/catalog/events-data.js matches assets/js/events-data.js contract and keys", () => {
+    const fixtureSrc = fs.readFileSync(
+      path.join(ROOT_DIR, "scripts/fixtures/catalog/events-data.js"),
+      "utf8"
+    );
+    const prodSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/events-data.js"), "utf8");
+    const parityIssues = checkEventsFixtureParity(fixtureSrc, prodSrc);
+    if (parityIssues.length > 0) {
+      assert.fail(`Events fixture parity failed:\n  - ${parityIssues.join("\n  - ")}`);
+    }
+  });
 
   test("scripts/fixtures/catalog/search-data.js matches assets/js/search-data.js hydration IIFE contract and top-level keys", () => {
     const fixtureSearchSrc = fs.readFileSync(
@@ -1465,6 +1741,9 @@ if (require.main === module) {
 module.exports = {
   BROWSER_LIVE_AUDIT_ALLOWLIST,
   checkBrowserLiveReadAllowlist,
+  checkContentFixtureParity,
+  checkEventsFixtureParity,
+  checkProductsFixtureParity,
   checkSearchFixtureParity,
   checkTestSourceForLiveSnapshotPins,
   detectLiveBrowserRouteConsumers,
