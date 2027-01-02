@@ -44,12 +44,13 @@ import {
   emailLink,
   emailP,
   renderEmail,
-  renderEmailList
+  renderEmailList,
+  renderEmailSubheading
 } from "./email-shell.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { stripeFetch } from "./stripe.js";
 import { claimDaily, getJobState, nyClock, setJobState } from "../state/job-state.js";
-import { loadSiteJson, loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadSiteJson, loadSiteSettings } from "../state/site-data.js";
 
 /** `site.automations.orderDigestHour` when the CMS field is empty. */
 export const DEFAULT_DIGEST_HOUR = 7;
@@ -66,7 +67,7 @@ const MAX_PAGES = 10;
 const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 const DEFAULT_INTRO =
   "Your set is on the bench. One thing before it ships: a couple of the pieces " +
-  "come in more than one size or scent, and we'd rather ask than guess.";
+  "come in more than one size or scent, and I'd rather ask than guess.";
 
 /** The line checkout.js writes for a build-your-own box. */
 const BOX_LINE_RE = /^Build-Your-Own Box \(\d+ items?\)$/;
@@ -405,7 +406,7 @@ export function digestEmail(orders, day) {
     }
     return (
       '<section class="yl-rule" style="margin:0 0 20px;padding:0 0 16px;border-bottom:1px solid #e3d8c4;">' +
-      `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:17px;font-weight:400;margin:0 0 8px;color:#221a14;">${escapeHtml(orderHeading(order))}</h2>` +
+      renderEmailSubheading(orderHeading(order), "0 0 8px") +
       renderEmailList(rows) +
       notes.join("") +
       "</section>"
@@ -453,14 +454,14 @@ export function sizeConfirmationEmail(products, intro) {
       15
     ) +
     emailP(
-      "Just hit reply and tell us which you want. Nothing ships until we hear back, and a real person reads it.",
+      "Just hit reply and tell me which you want. Nothing ships until I hear back, and a real person reads it.",
       { margin: "0" }
     );
 
   return {
-    subject: "Quick question before we pack your order",
+    subject: "Quick question before I pack your order",
     ...renderEmail({
-      preheader: "Reply with your preferred size or scent before we pack your order.",
+      preheader: "Reply with your preferred size or scent before I pack your order.",
       heading: "One quick question about your order",
       bodyHtml
     })
@@ -549,8 +550,7 @@ export async function runOrderDigest(env, ctx, now = Date.now()) {
 
   const site = await loadSiteSettings(env, ctx);
   if (site.enableOrderDigest === false) return { skipped: "disabled" };
-  const automations =
-    (site.automations && typeof site.automations === "object" && site.automations) || {};
+  const automations = automationsOf(site);
   const configuredHour = Number(automations.orderDigestHour);
   const hour =
     Number.isFinite(configuredHour) && configuredHour >= 0 && configuredHour <= 23

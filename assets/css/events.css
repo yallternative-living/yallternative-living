@@ -354,30 +354,6 @@
   position: absolute;
   inset: -5px;
 }
-@media (max-width: 1024px), (pointer: coarse) {
-  .event-share-btn {
-    top: 12px;
-    right: 12px;
-    width: 44px;
-    height: 44px;
-  }
-  .event-share-btn::after {
-    inset: 0;
-  }
-  .event-card .card-cat {
-    min-height: 38px;
-    padding-right: 52px;
-  }
-  .event-directions-links .event-map-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    padding-inline: 4px;
-  }
-  .event-cal-btn {
-    min-height: 44px;
-  }
-}
 .event-share-btn:hover,
 .event-share-btn:focus-visible {
   background: var(--ink-3);
@@ -569,13 +545,29 @@
   outline: 2px solid var(--whiskey);
   outline-offset: 1px;
 }
-@media (max-width: 767px), (pointer: coarse) {
-  .events-market-alert-form input[type="email"] {
-    min-height: var(--touch-target-min, 44px);
-    font-size: 16px; /* iOS Safari auto-zoom prevention */
-  }
-}
 @media (max-width: 1024px), (pointer: coarse) {
+  .event-share-btn {
+    top: 12px;
+    right: 12px;
+    width: 44px;
+    height: 44px;
+  }
+  .event-share-btn::after {
+    inset: 0;
+  }
+  .event-card .card-cat {
+    min-height: 38px;
+    padding-right: 52px;
+  }
+  .event-directions-links .event-map-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
+  .event-cal-btn {
+    min-height: 44px;
+  }
   .events-invite-organizer a {
     display: inline-flex;
     align-items: center;
@@ -754,6 +746,22 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   }
 }
 
+/* Keep upcoming market/workshop cards sized to their own content so tall cards
+   in a row never leave empty vertical dead space above sibling action rows.
+   (.events-carousel retains equal-height .event-card / margin-top: auto.) */
+#upcomingEvents,
+#upcomingWorkshops {
+  align-items: start;
+}
+#upcomingEvents > .event-card,
+#upcomingWorkshops > .event-card {
+  min-height: 0;
+}
+#upcomingEvents .event-actions-row,
+#upcomingWorkshops .event-actions-row {
+  margin-top: 6px;
+}
+
 /* When only a single market or workshop is in its grid, let it span a
    comfortable reading width rather than squeezing into 1/3 of the desktop
    container with two empty columns beside it. */
@@ -803,6 +811,10 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   border-radius: var(--radius-md);
 }
 @media (max-width: 767px), (pointer: coarse) {
+  .events-market-alert-form input[type="email"] {
+    min-height: var(--touch-target-min, 44px);
+    font-size: 16px; /* iOS Safari auto-zoom prevention */
+  }
   .events-module-retry-btn {
     min-height: var(--touch-target-min, 44px);
     padding: 8px 14px;

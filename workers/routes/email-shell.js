@@ -205,6 +205,37 @@ export function renderEmailList(innerHtml, margin = "0", fontSize = 14, paddingL
   return `<ul class="yl-body" style="margin:${margin};padding-left:${paddingLeft}px;font-size:${fontSize}px;line-height:${fontSize > 14 ? "1.65" : "1.6"};color:#221a14;">${innerHtml}</ul>`;
 }
 
+/** Standard muted shop sign-off block. */
+export function renderEmailSignoff(margin = "20px 0 0") {
+  return `<p class="yl-muted" style="margin:${margin};font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>`;
+}
+
+/** Recessed note card with uppercase label + body text (e.g. fulfillment notes). */
+export function renderEmailNoteCard(label, text) {
+  return (
+    '<div class="yl-well" style="margin:18px 0;padding:14px 16px;background-color:#f4ecdc;border:1px solid #d8cbb4;border-radius:4px;">' +
+    `<div class="yl-subheading" style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#7f4a13;margin-bottom:6px;">${escapeHtml(label)}</div>` +
+    `<p class="yl-body" style="margin:0;font-size:14px;line-height:1.55;color:#221a14;">${escapeHtml(text)}</p>` +
+    "</div>"
+  );
+}
+
+/** Top-ruled section divider box inside email bodies. */
+export function renderEmailRuleBox(innerHtml, { padTop = 14, margin = "" } = {}) {
+  const m = margin ? `${margin};` : "";
+  return `<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:${padTop}px;${m}">${innerHtml}</div>`;
+}
+
+/** Serif H2 subheading inside an email body. */
+export function renderEmailSubheading(text, margin = "18px 0 6px") {
+  return `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:16px;font-weight:400;margin:${margin};color:#221a14;">${escapeHtml(text)}</h2>`;
+}
+
+/** Soft recessed well box for grouped note/quote content. */
+export function renderEmailWell(innerHtml, margin = "0 0 10px") {
+  return `<div class="yl-well" style="margin:${margin};padding:12px 16px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">${innerHtml}</div>`;
+}
+
 /** Two-column key-value detail table with light/dark inline styling. */
 export function renderKeyValueTable(
   rows,

@@ -562,7 +562,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
      sentence, so an order still being packed never mentioned it. */
   [
     [{}, /1\u20133 business days/],
-    [{ delivery: "pickup", pickupMarket: "Merry Little Market" }, /waiting at our table/],
+    [{ delivery: "pickup", pickupMarket: "Merry Little Market" }, /waiting at my table/],
     [{ delivery: "digital" }, /delivered by email/]
   ].forEach(([extra, alsoSays]) => {
     const said = main.orderStatusNextStep(
@@ -681,7 +681,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   const missHtml = missCtx.resultContainer.innerHTML;
   const missText = missCtx.resultContainer.textContent;
   assert.ok(
-    missText.includes("We couldn't find an order with that reference and email"),
+    missText.includes("Couldn't find an order with that reference and email"),
     "404 says exactly that, and blames neither field"
   );
   assert.ok(missHtml.includes("order-lookup-help"), "404 still offers the contact hand-off");

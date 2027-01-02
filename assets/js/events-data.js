@@ -18,6 +18,7 @@ window.YL_EVENTS = {
       "venue": "The Pour Market",
       "address": "378 Technology Center Way",
       "emoji": "🏮",
+      "url": "https://www.thepourmarket.com/",
       "note": "Oddities, occult, ritual goods & tarot."
     },
     {
@@ -42,6 +43,7 @@ window.YL_EVENTS = {
       "type": "Alt Market",
       "location": "Charlotte, NC",
       "zip": "28209",
+      "venue": "Bar Argon",
       "address": "4544 South Blvd H",
       "emoji": "🔮",
       "note": "21+ queer market — find my inside spot."
@@ -99,6 +101,7 @@ window.YL_EVENTS = {
       "location": "Irmo, SC",
       "zip": "29063",
       "venue": "Moore Park",
+      "address": "7473 Church St",
       "emoji": "🕯️",
       "url": "https://www.friarsgatefestival.com/",
       "note": "Find me at Booth #611."

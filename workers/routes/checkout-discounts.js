@@ -57,6 +57,58 @@ export function truncate(s, max) {
   return String(s || "").slice(0, max);
 }
 
+export function hasPromoInput(body) {
+  return Boolean(
+    body &&
+    ((typeof body.discount_code === "string" && body.discount_code.trim()) ||
+      (typeof body.discountCode === "string" && body.discountCode.trim()) ||
+      (Array.isArray(body.loyaltyRewardCodes) && body.loyaltyRewardCodes.length > 0) ||
+      (Array.isArray(body.loyalty_reward_codes) && body.loyalty_reward_codes.length > 0))
+  );
+}
+
+export async function createFoldedPromoCoupon(
+  env,
+  metadata,
+  {
+    goodsTotalCents,
+    shippingCents,
+    promoDiscountCents,
+    marketingPromoDiscountCents,
+    loyaltyDiscountCents,
+    allPromoMetas,
+    allowSingle = false,
+    errorMessage = "Stripe refused the combined discount coupon"
+  }
+) {
+  if (!(allPromoMetas.length >= (allowSingle ? 1 : 2) && promoDiscountCents > 0)) return null;
+  const dueBeforeCap = Math.max(0, goodsTotalCents - promoDiscountCents) + shippingCents;
+  const foldedDiscountCents =
+    dueBeforeCap > 0 && dueBeforeCap < STRIPE_MIN_CHARGE_CENTS
+      ? Math.max(0, goodsTotalCents + shippingCents - STRIPE_MIN_CHARGE_CENTS)
+      : promoDiscountCents;
+  if (!(foldedDiscountCents > 0)) return null;
+  const couponName =
+    marketingPromoDiscountCents > 0 && loyaltyDiscountCents > 0
+      ? "Promo + Alt-Points Rewards"
+      : loyaltyDiscountCents > 0
+        ? allPromoMetas.length > 1
+          ? `Alt-Points Rewards (${allPromoMetas.length})`
+          : `Alt-Points Reward (${allPromoMetas[0].code})`
+        : allPromoMetas.length === 1
+          ? `Promo (${allPromoMetas[0].code})`
+          : "Combined Discounts";
+  const ephemeralCoupon = await createEphemeralCheckoutCoupon(env, {
+    amountOffCents: foldedDiscountCents,
+    name: couponName,
+    extraMetadata: { "metadata[promo_count]": String(allPromoMetas.length) }
+  });
+  if (!ephemeralCoupon || !ephemeralCoupon.id) throw new Error(errorMessage);
+  metadata.gift_card_ephemeral_coupon_id = String(ephemeralCoupon.id);
+  metadata.promo_discount_cents = String(foldedDiscountCents);
+  return ephemeralCoupon.id;
+}
+
 export function assertMetadataFits(metadata, extra = 0) {
   if (Object.keys(metadata).length + extra > MAX_METADATA_KEYS) {
     const hasGiftCards = Object.keys(metadata).some((k) => k.startsWith("gift_card_"));

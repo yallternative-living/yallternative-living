@@ -29,13 +29,6 @@
     color: var(--paper);
   }
 }
-@media (max-width: 1024px), (pointer: coarse) {
-  .review-product-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--touch-target-min);
-  }
-}
 
 /* "Write a review", beside the filters. The form it jumps to starts twelve
    phone screens down, under every review, and nothing above it said so. */
@@ -294,14 +287,6 @@
   border-color: #722634;
   color: #722634;
 }
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn.is-voted,
-  :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn[aria-pressed="true"] {
-    background: #f6e8ea;
-    border-color: #722634;
-    color: #722634;
-  }
-}
 
 .badge-verified {
   display: inline-flex;
@@ -328,6 +313,12 @@
 }
 
 @media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn.is-voted,
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn[aria-pressed="true"] {
+    background: #f6e8ea;
+    border-color: #722634;
+    color: #722634;
+  }
   :root:not([data-theme="dark"]):not([data-theme="light"]) .badge-verified {
     background: rgba(39, 96, 48, 0.12);
     color: #276030;
@@ -439,6 +430,11 @@
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
+  .review-product-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
+  }
   .review-rating-chips .filter-pill,
   .review-attr-filters .filter-pill,
   .review-attr-pills .filter-pill {

@@ -41,10 +41,10 @@
     },
     {
       "key": "bday.down",
-      "text": "We couldn't reach the server. Please try again in a moment.",
+      "text": "Couldn't reach the server. Please try again in a moment.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "We couldn't reach the server. Please try again in a moment."
+        "Couldn't reach the server. Please try again in a moment."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -68,19 +68,19 @@
     },
     {
       "key": "bday.saved",
-      "text": "You're in. We'll send something on the day.",
+      "text": "You're in. I'll send something on the day.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "You're in. We'll send something on the day."
+        "You're in. I'll send something on the day."
       ],
       "note": "live audit 2026-12-11"
     },
     {
       "key": "bday.savedUrl",
-      "text": "You're in. We'll send something your way on the day.",
+      "text": "You're in. I'll send something your way on the day.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "You're in. We'll send something your way on the day."
+        "You're in. I'll send something your way on the day."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -842,10 +842,10 @@
     },
     {
       "key": "cart.maxReached",
-      "text": "That's all we have of this one.",
+      "text": "That's all I have of this one right now.",
       "source": "assets/js/cart-drawer.js",
       "verify": [
-        "That's all we have of this one."
+        "That's all I have of this one right now."
       ],
       "note": "Announced when + is pressed at the stock limit."
     },
@@ -2555,10 +2555,10 @@
     },
     {
       "key": "orders.changeFailed",
-      "text": "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com.",
+      "text": "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com.",
       "source": "assets/js/orders-change-request.js",
       "verify": [
-        "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+        "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
       ],
       "note": "orders self-service localization"
     },
@@ -2609,10 +2609,10 @@
     },
     {
       "key": "orders.changeNotesPlaceholder",
-      "text": "Anything helpful for our packing desk (for example, wrong scent or missing apartment number).",
+      "text": "Anything helpful before I pack your order (for example, wrong scent or missing apartment number).",
       "source": "assets/js/orders-change-request.js",
       "verify": [
-        "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
+        "Anything helpful before I pack your order (for example, wrong scent or missing apartment number)."
       ],
       "note": "orders self-service localization"
     },
@@ -2636,10 +2636,10 @@
     },
     {
       "key": "orders.changePolicyNote",
-      "text": "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum.",
+      "text": "Submitting this request places a hold flag on your unshipped order and alerts me right away. I handle refunds, gift-card balance restoration, and label updates before anything leaves Landrum.",
       "source": "assets/js/orders-change-request.js",
       "verify": [
-        "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
+        "Submitting this request places a hold flag on your unshipped order and alerts me right away. I handle refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
       ],
       "note": "orders self-service localization"
     },
@@ -2663,19 +2663,19 @@
     },
     {
       "key": "orders.changeSavedEmailed",
-      "text": "We've placed a hold flag on your order and emailed this reference to the address on your order.",
+      "text": "I've placed a hold flag on your order and emailed this reference to the address on your order.",
       "source": "assets/js/orders-change-request.js",
       "verify": [
-        "We've placed a hold flag on your order and emailed this reference to the address on your order."
+        "I've placed a hold flag on your order and emailed this reference to the address on your order."
       ],
       "note": "orders self-service localization"
     },
     {
       "key": "orders.changeSavedNoEmail",
-      "text": "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it.",
+      "text": "I've placed a hold flag on your order. Keep this reference handy while I review it.",
       "source": "assets/js/orders-change-request.js",
       "verify": [
-        "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it."
+        "I've placed a hold flag on your order. Keep this reference handy while I review it."
       ],
       "note": "orders self-service localization"
     },
@@ -2735,10 +2735,10 @@
     },
     {
       "key": "orders.claimDamageRule",
-      "text": "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund.",
+      "text": "Broken, damaged, or wrong items are on me within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and I'll make it right with a replacement or refund.",
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
-        "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
+        "Broken, damaged, or wrong items are on me within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and I'll make it right with a replacement or refund."
       ],
       "note": "orders self-service localization"
     },
@@ -2762,19 +2762,19 @@
     },
     {
       "key": "orders.claimExchangeRule",
-      "text": "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer.",
+      "text": "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless I made a mistake with your order, exchange return shipping is paid by the customer.",
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
-        "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
+        "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless I made a mistake with your order, exchange return shipping is paid by the customer."
       ],
       "note": "orders self-service localization"
     },
     {
       "key": "orders.claimFailed",
-      "text": "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com.",
+      "text": "Couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com.",
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
-        "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+        "Couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
       ],
       "note": "orders self-service localization"
     },
@@ -2861,10 +2861,10 @@
     },
     {
       "key": "orders.claimNotesPlaceholder",
-      "text": "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful.",
+      "text": "Tell me what arrived damaged, which size you need for an exchange, or anything else helpful.",
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
-        "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
+        "Tell me what arrived damaged, which size you need for an exchange, or anything else helpful."
       ],
       "note": "orders self-service localization"
     },
@@ -3086,10 +3086,10 @@
     },
     {
       "key": "orders.claimSavedEmailed",
-      "text": "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days.",
+      "text": "I've emailed this reference to the address on your order. I'll review it and follow up within 1–2 business days.",
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
-        "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
+        "I've emailed this reference to the address on your order. I'll review it and follow up within 1–2 business days."
       ],
       "note": "orders self-service localization"
     },
@@ -3104,10 +3104,10 @@
     },
     {
       "key": "orders.claimSavedNoEmail",
-      "text": "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days.",
+      "text": "Keep this reference handy. I'll review your claim and follow up within 1–2 business days.",
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
-        "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
+        "Keep this reference handy. I'll review your claim and follow up within 1–2 business days."
       ],
       "note": "orders self-service localization"
     },
@@ -3572,10 +3572,10 @@
     },
     {
       "key": "orders.filterFailed",
-      "text": "We couldn't update your orders just now. Please try again.",
+      "text": "I couldn't update your orders just now. Please try again.",
       "source": "assets/js/orders-filters.js",
       "verify": [
-        "We couldn't update your orders just now. Please try again."
+        "I couldn't update your orders just now. Please try again."
       ],
       "note": "Batch 58 orders filter/pagination error notice"
     },
@@ -4485,7 +4485,7 @@
     },
     {
       "key": "orders.waitlistsIntro",
-      "text": "We will email you once when a sold-out batch or workshop seat opens up. Remove any item anytime.",
+      "text": "I'll email you once when a sold-out batch or workshop seat opens up. Remove any item anytime.",
       "source": "assets/js/orders-waitlists.js",
       "verify": [
         "orders.waitlistsIntro"
@@ -5226,10 +5226,10 @@
     },
     {
       "key": "status.byHand",
-      "text": "We look this one up by hand",
+      "text": "I look this one up by hand",
       "source": "assets/js/order-status.js",
       "verify": [
-        "We look this one up by hand"
+        "I look this one up by hand"
       ],
       "note": "live audit 2026-12-11"
     },
@@ -5253,16 +5253,16 @@
     },
     {
       "key": "status.downSend",
-      "text": "We couldn’t reach the order system just now — every batch is made and boxed by one person, and that same person can check on it directly. Send us",
+      "text": "Couldn’t reach the order system just now — I make and box every batch myself, and I can check on it directly. Send me",
       "source": "assets/js/order-status.js",
       "verify": [
-        "and that same person can check on it directly."
+        "and I can check on it directly."
       ],
       "note": "live audit 2026-12-11"
     },
     {
       "key": "status.downTail",
-      "text": "and we’ll check where it stands and write back",
+      "text": "and I’ll check where it stands and write back",
       "source": "assets/js/order-status.js",
       "verify": [
         "ll check where it stands and write back"
@@ -5271,10 +5271,10 @@
     },
     {
       "key": "status.emailAbout",
-      "text": "Email us about this order",
+      "text": "Email me about this order",
       "source": "assets/js/order-status.js",
       "verify": [
-        "Email us about this order"
+        "Email me about this order"
       ],
       "note": "live audit 2026-12-11"
     },
@@ -5298,10 +5298,10 @@
     },
     {
       "key": "status.holdNext",
-      "text": "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out.",
+      "text": "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and I'll sort it out.",
       "source": "assets/js/order-status.js",
       "verify": [
-        "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out."
+        "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and I'll sort it out."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -5334,19 +5334,19 @@
     },
     {
       "key": "status.notFound",
-      "text": "We couldn't find an order with that reference and email.",
+      "text": "Couldn't find an order with that reference and email.",
       "source": "assets/js/order-status.js",
       "verify": [
-        "We couldn't find an order with that reference and email."
+        "Couldn't find an order with that reference and email."
       ],
       "note": "live audit 2026-12-11"
     },
     {
       "key": "status.packedNext",
-      "text": "Most orders ship in 1–3 business days. We'll email tracking the moment it leaves Landrum.",
+      "text": "Most orders ship in 1–3 business days. I'll email tracking the moment it leaves Landrum.",
       "source": "assets/js/order-status.js",
       "verify": [
-        "We'll email tracking the moment it leaves Landrum."
+        "I'll email tracking the moment it leaves Landrum."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -5397,10 +5397,10 @@
     },
     {
       "key": "status.pickupNext",
-      "text": "We'll have it packed and waiting at our table, no shipping needed.",
+      "text": "I'll have it packed and waiting at my table, no shipping needed.",
       "source": "assets/js/order-status.js",
       "verify": [
-        "We'll have it packed and waiting at our table, no shipping needed."
+        "I'll have it packed and waiting at my table, no shipping needed."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -5435,7 +5435,7 @@
     },
     {
       "key": "status.stuckSend",
-      "text": "Still stuck? Send us",
+      "text": "Still stuck? Send me",
       "source": "assets/js/order-status.js",
       "verify": [
         "Still stuck? "
@@ -5444,10 +5444,10 @@
     },
     {
       "key": "status.stuckTail",
-      "text": "and the email you paid with, and a real person will check where it stands",
+      "text": "and the email you paid with, and I'll check where it stands",
       "source": "assets/js/order-status.js",
       "verify": [
-        "and the email you paid with, and a real person will check where it stands"
+        "and the email you paid with, and I'll check where it stands"
       ],
       "note": "live audit 2026-12-11"
     },
@@ -5480,7 +5480,7 @@
     },
     {
       "key": "status.writeYourself",
-      "text": "Prefer to write it yourself? We're at",
+      "text": "Prefer to write it yourself? I'm at",
       "source": "assets/js/order-status.js",
       "verify": [
         "Prefer to write it yourself?"
@@ -5543,7 +5543,7 @@
     },
     {
       "key": "thankYou.body",
-      "text": "This page fills in right after a checkout finishes. If you just placed an order, look it up below with the reference from our order confirmation email.",
+      "text": "This page fills in right after a checkout finishes. If you just placed an order, look it up below with the reference from your order confirmation email.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "This page fills in right after a checkout finishes."
@@ -5606,10 +5606,10 @@
     },
     {
       "key": "thankYou.freeOrderLede",
-      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living, and we'll send tracking the moment it ships.",
+      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living, and I'll send tracking the moment it ships.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living",
         "headed for the workbench in Landrum, SC. Most orders ship in "
       ],
       "note": "nextStepsLede(): a $0 order that ships"
@@ -5625,59 +5625,60 @@
     },
     {
       "key": "thankYou.ledeDigitalCovered",
-      "text": "Your order is in, and there's nothing to ship: it's delivered by email. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living.",
+      "text": "Your order is in, and there's nothing to ship: it's delivered by email. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "Your order is in, and there's nothing to ship: it's delivered by email. ",
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living"
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living"
       ],
       "note": "nextStepsLede(): $0, gift card only"
     },
     {
       "key": "thankYou.ledePickup",
-      "text": "Your order is in. We'll have it packed and waiting at our table at the market you picked, no shipping needed. Your receipt is on its way by email from Stripe, and the market, date, and hours are in your confirmation from us.",
+      "text": "Your order is in. I'll have it packed and waiting at my table at the market you picked, no shipping needed. Your receipt is on its way by email from Stripe, and the market, date, and hours are in your confirmation email.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "packed and waiting at our table at the market you ",
-        ", and the market, date, and hours are in your confirmation from us."
+        "packed and waiting at my table at the market you ",
+        ", and the market, date, and hours are in your confirmation email."
       ],
       "note": "nextStepsLede(): paid, market pick-up"
     },
     {
       "key": "thankYou.ledePickupCovered",
-      "text": "Your order is in. We'll have it packed and waiting at our table at the market you picked, no shipping needed. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living with the market, date, and hours.",
+      "text": "Your order is in. I'll have it packed and waiting at my table at the market you picked, no shipping needed. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living with the market, date, and hours.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "packed and waiting at our table at the market you ",
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living",
+        "packed and waiting at my table at the market you ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living",
         " with the market, date, and hours."
       ],
       "note": "nextStepsLede(): $0, market pick-up"
     },
     {
       "key": "thankYou.ledePickupWithDetails",
-      "text": "Your order is in. We'll have it packed and waiting at our table—your pick-up details, directions, and calendar links are below. Your receipt is on its way by email from Stripe, and we've included the market details in your confirmation from us too.",
+      "text": "Your order is in. I'll have it packed and waiting at my table—your pick-up details, directions, and calendar links are below. Your receipt is on its way by email from Stripe, and I've included the market details in your confirmation email too.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "details, directions, and calendar links are below. ",
-        "Your receipt is on its way by email from Stripe"
+        "Your receipt is on its way by email from Stripe",
+        ", and I've included the market details in your confirmation email too."
       ],
       "note": "nextStepsLede(): paid, market pick-up with venue card shown"
     },
     {
       "key": "thankYou.ledePickupWithDetailsCovered",
-      "text": "Your order is in. We'll have it packed and waiting at our table—your pick-up details, directions, and calendar links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living and includes the market details too.",
+      "text": "Your order is in. I'll have it packed and waiting at my table—your pick-up details, directions, and calendar links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living and includes the market details too.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "details, directions, and calendar links are below. ",
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living",
         " and includes the market details too."
       ],
       "note": "nextStepsLede(): $0, market pick-up with venue card shown"
     },
     {
       "key": "thankYou.ledeShip",
-      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Your receipt is on its way by email from Stripe, and we'll send tracking the moment it ships.",
+      "text": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Your receipt is on its way by email from Stripe, and I'll send tracking the moment it ships.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "headed for the workbench in Landrum, SC. Most orders ship in ",
@@ -5687,42 +5688,42 @@
     },
     {
       "key": "thankYou.ledeWorkshop",
-      "text": "Your workshop seat is reserved. Your receipt is on its way by email from Stripe, and we've emailed your venue address, directions, and calendar links too.",
+      "text": "Your workshop seat is reserved. Your receipt is on its way by email from Stripe, and I've emailed your venue address, directions, and calendar links too.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "Your workshop seat is reserved. ",
-        ", and we've emailed your venue address, directions, and calendar links too."
+        ", and I've emailed your venue address, directions, and calendar links too."
       ],
       "note": "nextStepsLede(): paid, workshop"
     },
     {
       "key": "thankYou.ledeWorkshopCovered",
-      "text": "Your workshop seat is reserved. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living with your venue address, directions, and calendar links.",
+      "text": "Your workshop seat is reserved. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living with your venue address, directions, and calendar links.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "Your workshop seat is reserved. ",
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living",
         " with your venue address, directions, and calendar links."
       ],
       "note": "nextStepsLede(): $0, workshop"
     },
     {
       "key": "thankYou.ledeWorkshopWithDetails",
-      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below, and we've emailed a copy to your inbox.",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below, and I've emailed a copy to your inbox.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "Your workshop seat is reserved. Your venue address, directions, and calendar ",
-        "invite links are below, and we've emailed a copy to your inbox."
+        "invite links are below, and I've emailed a copy to your inbox."
       ],
       "note": "nextStepsLede(): paid, workshop with venue card shown"
     },
     {
       "key": "thankYou.ledeWorkshopWithDetailsCovered",
-      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living.",
+      "text": "Your workshop seat is reserved. Your venue address, directions, and calendar invite links are below. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "Your workshop seat is reserved. Your venue address, directions, and calendar ",
-        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living"
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living"
       ],
       "note": "nextStepsLede(): $0, workshop with venue card shown"
     },
@@ -5755,10 +5756,10 @@
     },
     {
       "key": "thankYou.notFoundLede",
-      "text": "We couldn't find a finished payment for this checkout. If Stripe emailed you a receipt, your order is in and this page is just behind; if not, nothing was charged and your cart is still saved.",
+      "text": "Couldn't find a finished payment for this checkout. If Stripe emailed you a receipt, your order is in and this page is just behind; if not, nothing was charged and your cart is still saved.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "We couldn't find a finished payment for this checkout. If Stripe emailed you a "
+        "Couldn't find a finished payment for this checkout. If Stripe emailed you a "
       ],
       "note": "showUnconfirmed(false): no paid order under this reference"
     },
@@ -5791,28 +5792,28 @@
     },
     {
       "key": "thankYou.packedWaiting",
-      "text": "Packed and waiting at our table",
+      "text": "Packed and waiting at my table",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "\"Packed and waiting at our table\""
+        "\"Packed and waiting at my table\""
       ],
       "note": "timeline step 3 sub, pick-up"
     },
     {
       "key": "thankYou.pendingLede",
-      "text": "One moment while we confirm your payment with Stripe. This usually takes a second or two; your order details will appear right here.",
+      "text": "One moment while I confirm your payment with Stripe. This usually takes a second or two; your order details will appear right here.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "One moment while we confirm your payment with Stripe. This usually takes a "
+        "One moment while I confirm your payment with Stripe. This usually takes a "
       ],
       "note": "showPending()"
     },
     {
       "key": "thankYou.personWillLook",
-      "text": "and a person will look.",
+      "text": "and I'll look.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "\" and a person will look.\""
+        "\" and I'll look.\""
       ],
       "note": "showRetry(): tail after the email link"
     },
@@ -5827,10 +5828,10 @@
     },
     {
       "key": "thankYou.unconfirmedLede",
-      "text": "We couldn't reach our order system to confirm this one just now. That says nothing about your payment: if Stripe emailed you a receipt, your order is in.",
+      "text": "Couldn't reach the order system to confirm this one just now. That says nothing about your payment: if Stripe emailed you a receipt, your order is in.",
       "source": "assets/js/thank-you.js",
       "verify": [
-        "We couldn't reach our order system to confirm this one just now. That says "
+        "Couldn't reach the order system to confirm this one just now. That says "
       ],
       "note": "showUnconfirmed(true): the Worker did not answer"
     },
@@ -7499,7 +7500,7 @@
     },
     {
       "key": "tpl.statusPickup",
-      "text": "Pick-up at {market}. We'll have it packed and waiting at our table, no shipping needed.",
+      "text": "Pick-up at {market}. I'll have it packed and waiting at my table, no shipping needed.",
       "source": "assets/js/order-status.js",
       "verify": [
         "tpl.statusPickup"
@@ -7801,28 +7802,28 @@
     },
     {
       "key": "welcome.codeGoesToInbox",
-      "text": "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one.",
+      "text": "Your 10% off code goes to your inbox, so it only ever reaches you. Tell me which one.",
       "source": "assets/js/welcome.js",
       "verify": [
-        "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
+        "Your 10% off code goes to your inbox, so it only ever reaches you. Tell me which one."
       ],
       "note": "showForm() lede"
     },
     {
       "key": "welcome.down",
-      "text": "We couldn't reach the server. Try again in a moment.",
+      "text": "Couldn't reach the server. Try again in a moment.",
       "source": "assets/js/welcome.js",
       "verify": [
-        "We couldn't reach the server. Try again in a moment."
+        "Couldn't reach the server. Try again in a moment."
       ],
       "note": "live audit 2026-12-11"
     },
     {
       "key": "welcome.failed",
-      "text": "We couldn't send your code just now. Try again in a moment.",
+      "text": "Couldn't send your code just now. Try again in a moment.",
       "source": "assets/js/welcome.js",
       "verify": [
-        "We couldn't send your code just now. Try again in a moment."
+        "Couldn't send your code just now. Try again in a moment."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -7845,10 +7846,10 @@
     },
     {
       "key": "welcome.maybeSent",
-      "text": "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.",
+      "text": "If that address is on the list and hasn't ordered here before, your code is on its way to its inbox.",
       "source": "assets/js/welcome.js",
       "verify": [
-        "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox."
+        "If that address is on the list and hasn't ordered here before, your code is on its way to its inbox."
       ],
       "note": "live audit 2026-12-11"
     },
@@ -7872,10 +7873,10 @@
     },
     {
       "key": "welcome.tokenDown",
-      "text": "We couldn't reach the server. Enter your email below to try again.",
+      "text": "Couldn't reach the server. Enter your email below to try again.",
       "source": "assets/js/welcome.js",
       "verify": [
-        "We couldn't reach the server. Enter your email below to try again."
+        "Couldn't reach the server. Enter your email below to try again."
       ],
       "note": "welcome token claim localization"
     },

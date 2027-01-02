@@ -1064,7 +1064,7 @@ async function testCmsEmailCopyOverrides() {
   );
   const reviewBlank = reviewRequestEmail({ id: "sleep-salve", name: "Sleep Salve" }, SITE, "  ");
   assert(
-    reviewBlank.text.includes("Tell us the truth"),
+    reviewBlank.text.includes("Tell me the truth"),
     "reviewRequestEmail falls back cleanly when blank"
   );
 
