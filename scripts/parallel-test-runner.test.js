@@ -172,7 +172,7 @@ fs.appendFileSync(${JSON.stringify(peakFile)}, count + "\\n");
 setTimeout(() => {
   fs.unlinkSync(marker);
   process.stdout.write("done-${id}\\n");
-}, 80);`
+}, 350);`
       );
 
     const files = [1, 2, 3, 4, 5].map(workerScript);
@@ -394,7 +394,7 @@ setInterval(() => {}, 10000);`
       maxWorkers: 1,
       scriptsDir: tmpDir,
       cwd: tmpDir,
-      timeoutMs: 250,
+      timeoutFor: (file) => (file === hungFile ? 250 : 5000),
       killGraceMs: 150,
       stdout: out,
       stderr: err

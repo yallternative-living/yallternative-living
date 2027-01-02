@@ -1633,3 +1633,137 @@ export function hasTaxableExpressItems(lineItems, chargeShippingCents) {
     chargeShippingCents > 0
   );
 }
+
+const STRIPE_PRODUCT_METADATA_VALUE_MAX_LEN = 500;
+
+function truncateMetadataText(value, max) {
+  return String(value || "").slice(0, max);
+}
+
+/**
+ * Formats resolved composite-item variant choices (for a custom box or gift
+ * set) into the canonical human-readable string consumed by Stripe receipts,
+ * packing slips (`stripe-webhook.js:contentsOf`), and daily digests
+ * (`order-digest.js:recordedChoice`).
+ */
+export function formatCompositeChoiceText(choices) {
+  if (!Array.isArray(choices) || !choices.length) return "";
+  return choices.map((c) => `${c.productName} — ${c.variantName}: ${c.label}`).join(" · ");
+}
+
+/**
+ * Canonical sorted `{ [productId]: label }` map for reorder persistence in D1
+ * (`yl_bundle_variants`), or `null` when no choices were resolved.
+ */
+export function canonicalizeCompositeVariants(choices) {
+  if (!Array.isArray(choices) || !choices.length) return null;
+  return Object.fromEntries(
+    choices.map((c) => [c.productId, c.label]).sort(([a], [b]) => a.localeCompare(b))
+  );
+}
+
+/**
+ * Pure builder for Build-Your-Own Box session metadata, Stripe line item
+ * description, and reorder fields. Keeps `custom_box_N` strictly as
+ * comma-separated catalog product names (no variant suffixes) so
+ * `order-digest.js:customBoxContents` resolves every member name accurately.
+ */
+export function buildCustomBoxCompositeFields({
+  productIds,
+  productMap,
+  boxChoices = [],
+  lineIndex,
+  maxTextLen = STRIPE_PRODUCT_METADATA_VALUE_MAX_LEN
+}) {
+  const boxProductIds = (Array.isArray(productIds) ? productIds : []).map((pid) => String(pid));
+  const contents = boxProductIds
+    .map((id) => ((productMap && productMap.get(id)) || {}).name || id)
+    .join(", ");
+  const choiceText = formatCompositeChoiceText(boxChoices);
+  const metadata = {
+    [`custom_box_${lineIndex}`]: truncateMetadataText(contents, maxTextLen)
+  };
+  if (choiceText) {
+    metadata[`custom_box_${lineIndex}_choices`] = truncateMetadataText(choiceText, maxTextLen);
+  }
+  const bundleVariants = canonicalizeCompositeVariants(boxChoices);
+  return {
+    name: `Build-Your-Own Box (${boxProductIds.length} items)`,
+    contents,
+    choiceText,
+    description: [contents, choiceText].filter(Boolean).join(" | ") || null,
+    boxProductIds,
+    bundleVariants,
+    metadata
+  };
+}
+
+/**
+ * Pure builder for bundle / gift-set session metadata, Stripe line item
+ * description, `kind` (`"gift-set"` when variant choices exist, `"bundle"`
+ * otherwise), and reorder fields.
+ */
+export function buildBundleCompositeFields({
+  bundleName,
+  bundleChoices = [],
+  lineIndex,
+  maxTextLen = STRIPE_PRODUCT_METADATA_VALUE_MAX_LEN
+}) {
+  const hasChoices = Array.isArray(bundleChoices) && bundleChoices.length > 0;
+  const choiceText = hasChoices ? formatCompositeChoiceText(bundleChoices) : "";
+  const description = hasChoices ? choiceText : null;
+  const metadata = {};
+  if (hasChoices) {
+    metadata[`gift_set_${lineIndex}`] = truncateMetadataText(
+      `${bundleName}: ${choiceText}`,
+      maxTextLen
+    );
+  }
+  return {
+    choiceText,
+    description,
+    kind: hasChoices ? "gift-set" : "bundle",
+    bundleVariants: hasChoices ? canonicalizeCompositeVariants(bundleChoices) : null,
+    metadata
+  };
+}
+
+/**
+ * Serializes `yl_product_id`, `yl_kind`, `yl_variant`, `yl_bundle_variants`,
+ * and `yl_box_product_ids` onto Stripe Checkout Session `line_items[idx]`
+ * `product_data.metadata` while enforcing Stripe's 500-character per-value cap
+ * and omitting `yl_box_product_ids` if `yl_bundle_variants` does not fit.
+ */
+export function appendStripeProductMetadata(params, idx, item) {
+  if (!item || typeof item !== "object") return;
+  const prefix = `line_items[${idx}][price_data][product_data][metadata]`;
+  if (item.productId) {
+    params.append(`${prefix}[yl_product_id]`, truncateMetadataText(item.productId, 80));
+    if (item.kind) {
+      params.append(`${prefix}[yl_kind]`, String(item.kind));
+    }
+    const variant = item.variant || item.variantLabel;
+    if (variant) {
+      params.append(`${prefix}[yl_variant]`, truncateMetadataText(variant, 80));
+    }
+    let bundleVariantsFit = true;
+    if (item.bundleVariants && typeof item.bundleVariants === "object") {
+      const bvJson = JSON.stringify(item.bundleVariants);
+      if (bvJson.length <= STRIPE_PRODUCT_METADATA_VALUE_MAX_LEN) {
+        params.append(`${prefix}[yl_bundle_variants]`, bvJson);
+      } else {
+        bundleVariantsFit = false;
+      }
+    }
+    if (bundleVariantsFit && Array.isArray(item.boxProductIds) && item.boxProductIds.length) {
+      const boxIdsJson = JSON.stringify(item.boxProductIds);
+      if (boxIdsJson.length <= STRIPE_PRODUCT_METADATA_VALUE_MAX_LEN) {
+        params.append(`${prefix}[yl_box_product_ids]`, boxIdsJson);
+      }
+    }
+    return;
+  }
+  if (item.kind) {
+    params.append(`${prefix}[yl_kind]`, String(item.kind));
+  }
+}

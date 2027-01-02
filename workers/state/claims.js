@@ -325,7 +325,7 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
       .prepare(
         "SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, " +
           "resolution_note, created_at, updated_at " +
-          "FROM order_claims WHERE email_hash = ? AND session_id IN (" +
+          "FROM order_claims WHERE email_hash = ? AND COALESCE(is_gift_recipient, 0) = 0 AND session_id IN (" +
           placeholders +
           ") ORDER BY created_at DESC, id DESC"
       )
@@ -336,7 +336,7 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
       .prepare(
         "SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, " +
           "resolution_note, created_at, updated_at " +
-          "FROM order_claims WHERE email_hash = ? ORDER BY created_at DESC, id DESC LIMIT 100"
+          "FROM order_claims WHERE email_hash = ? AND COALESCE(is_gift_recipient, 0) = 0 ORDER BY created_at DESC, id DESC LIMIT 100"
       )
       .bind(hash)
       .all();
@@ -383,14 +383,16 @@ export function stripClaimItemPrices(items) {
  * @param {string} sessionId
  * @returns {Promise<Array<object>>}
  */
-export async function listClaimsForSession(db, sessionId) {
+export async function listClaimsForSession(db, sessionId, options = {}) {
   const sid = text(sessionId, 255).trim();
   if (!db || !sid) return [];
+  const recipientClause = options && options.giftRecipientOnly ? " AND is_gift_recipient = 1" : "";
   const res = await db
     .prepare(
       "SELECT id, claim_type, resolution, items_json, photo_count, status, resolution_note, " +
-        "created_at, updated_at FROM order_claims WHERE session_id = ? " +
-        "ORDER BY created_at DESC, id DESC LIMIT 20"
+        "created_at, updated_at FROM order_claims WHERE session_id = ?" +
+        recipientClause +
+        " ORDER BY created_at DESC, id DESC LIMIT 20"
     )
     .bind(sid)
     .all();

@@ -11,6 +11,7 @@ const {
   LOCAL_SVELTIA_MIME,
   buildMockTree,
   readAdminCsp,
+  createLocalSveltiaResponder,
   installGitHubMock
 } = require("./lib/cms-github-mock.js");
 
@@ -233,4 +234,31 @@ test("installGitHubMock handles contentJsonOverride, commitOid, inline entry.tex
     continueImpl: () => Promise.reject(new Error("Target closed"))
   });
   await page.emitRequest(failingContinueReq);
+});
+
+test("createLocalSveltiaResponder serves local @sveltia/cms files with CORS headers and rejects traversal", () => {
+  const matchAsset = createLocalSveltiaResponder({
+    rootDir: ROOT_DIR,
+    sveltiaVersion: "5.26.2"
+  });
+
+  const pkg = matchAsset("https://unpkg.com/@sveltia/cms/package.json");
+  assert.ok(pkg);
+  assert.equal(pkg.status, 200);
+  assert.equal(pkg.headers["Access-Control-Allow-Origin"], "*");
+  assert.deepEqual(JSON.parse(pkg.body), { name: "@sveltia/cms", version: "5.26.2" });
+
+  const bundle = matchAsset("https://unpkg.com/@sveltia/cms@5.26.2/dist/sveltia-cms.js?cache=1");
+  assert.ok(bundle);
+  assert.equal(bundle.status, 200);
+  assert.equal(bundle.headers["Access-Control-Allow-Origin"], "*");
+  assert.equal(bundle.contentType, LOCAL_SVELTIA_MIME[".js"]);
+  assert.ok(Buffer.isBuffer(bundle.body));
+  assert.ok(bundle.body.length > 0);
+
+  assert.equal(matchAsset("https://unpkg.com/@sveltia/cms@5.26.2/../../../package.json"), null);
+  assert.equal(matchAsset("https://unpkg.com/@sveltia/cms@5.26.2/does-not-exist.js"), null);
+  assert.equal(matchAsset("https://unpkg.com/other-pkg@1.0.0/index.js"), null);
+  assert.equal(matchAsset("https://api.github.com/user"), null);
+  assert.equal(matchAsset(""), null);
 });

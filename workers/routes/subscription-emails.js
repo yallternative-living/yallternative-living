@@ -46,6 +46,22 @@ function hasMultipleSubscribeItems(raw) {
   }
 }
 
+function formatSubscriptionProductLabel({ baseName, variant, qty, subscribeItems }) {
+  const isMultiItem =
+    MULTI_ITEM_SUMMARY_RE.test(baseName) || hasMultipleSubscribeItems(subscribeItems);
+
+  let productLabel = baseName;
+  if (!isMultiItem) {
+    if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
+      productLabel = `${productLabel} (${variant})`;
+    }
+    if (qty > 1) {
+      productLabel = `${productLabel} × ${qty}`;
+    }
+  }
+  return productLabel;
+}
+
 function cleanKeyPart(value, maxLen = 120) {
   return String(value || "")
     .trim()
@@ -114,18 +130,12 @@ function extractInvoiceDetails(inv, subRow) {
     Number(line && line.quantity) ||
     1;
 
-  const isMultiItem =
-    MULTI_ITEM_SUMMARY_RE.test(baseName) || hasMultipleSubscribeItems(md.yl_subscribe_items);
-
-  let productLabel = baseName;
-  if (!isMultiItem) {
-    if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
-      productLabel = `${productLabel} (${variant})`;
-    }
-    if (qty > 1) {
-      productLabel = `${productLabel} × ${qty}`;
-    }
-  }
+  const productLabel = formatSubscriptionProductLabel({
+    baseName,
+    variant,
+    qty,
+    subscribeItems: md.yl_subscribe_items
+  });
 
   const intervalKey =
     String(md.yl_interval_key || "").trim() || String((subRow && subRow.intervalKey) || "").trim();
@@ -469,13 +479,12 @@ export async function sendSubscriptionWelcomeEmail(session, env) {
   ).trim();
   const variant = String(md.yl_variant_label || "").trim();
   const qty = Math.max(1, Number(md.yl_quantity) || 1);
-  let productLabel = baseName;
-  if (variant && !productLabel.toLowerCase().includes(variant.toLowerCase())) {
-    productLabel = `${productLabel} (${variant})`;
-  }
-  if (qty > 1 && !/\+\s*\d+\s+more/i.test(productLabel)) {
-    productLabel = `${productLabel} × ${qty}`;
-  }
+  const productLabel = formatSubscriptionProductLabel({
+    baseName,
+    variant,
+    qty,
+    subscribeItems: md.yl_subscribe_items
+  });
 
   const message = subscriptionWelcomeEmail(
     {

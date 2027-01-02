@@ -65,8 +65,11 @@ export async function addRestockSignup(db, args, now = Date.now()) {
   const email = normalizeEmail(params.email);
   const res = await db
     .prepare(
-      "INSERT OR IGNORE INTO restock_signups (id, product_id, variant, email, created_at, " +
-        "notified_at) VALUES (?, ?, ?, ?, ?, NULL)"
+      "INSERT INTO restock_signups (id, product_id, variant, email, created_at, notified_at) " +
+        "VALUES (?, ?, ?, ?, ?, NULL) " +
+        "ON CONFLICT(product_id, variant, email) DO UPDATE SET " +
+        "notified_at = NULL, created_at = excluded.created_at " +
+        "WHERE restock_signups.notified_at IS NOT NULL"
     )
     .bind(String(params.id || randomId()), productId, variant, email, Math.round(now))
     .run();

@@ -2106,7 +2106,8 @@ async function testExpressPaymentIntentPostPurchase() {
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { recordOrder } = await import("../workers/state/retention.js");
   const { scheduleOrderSequence } = await import("../workers/routes/retention-emails.js");
-  const { orderEmailSent, SHIP_NOTICE } = await import("../workers/state/order-emails.js");
+  const { orderEmailSent, SHIP_NOTICE, PICKUP_READY } =
+    await import("../workers/state/order-emails.js");
   const env = await makeEnv();
   const db = env.STATE_DB;
 
@@ -2309,12 +2310,24 @@ async function testExpressPaymentIntentPostPurchase() {
 
   const shipSent = [];
   let stripeSessionLookups = 0;
+  let stripeSessionGetLookups = 0;
+  const stripeSessionsById = new Map();
   const origFetch2 = global.fetch;
   global.fetch = async (url, init) => {
     const u = String(url);
     if (u.includes("/checkout/sessions?payment_intent=")) {
       stripeSessionLookups++;
       return { ok: true, status: 200, json: async () => ({ data: [] }) };
+    }
+    const sessionMatch = u.match(/\/checkout\/sessions\/([^/?]+)/);
+    if (sessionMatch) {
+      stripeSessionGetLookups++;
+      const sid = decodeURIComponent(sessionMatch[1]);
+      if (stripeSessionsById.has(sid)) {
+        const handler = stripeSessionsById.get(sid);
+        return typeof handler === "function" ? handler() : handler;
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
     }
     if (u.includes("api.resend.com")) {
       shipSent.push({ body: JSON.parse(init.body), headers: init.headers });
@@ -2474,6 +2487,232 @@ async function testExpressPaymentIntentPostPurchase() {
       shippedAt + 2000
     );
     eq(zeroDeliv.kind, "delivered-notice", "$0 order sends DELIVERED_NOTICE after SHIP_NOTICE");
+
+    // 5e-pickup: $0 pickup order reads pickupMarket from D1 even when Stripe is unset or errors
+    const d1Market = "Landrum Farmers Market — June 12, 2027";
+    const zeroPickupNoKeyId = "cs_test_zero_pickup_d1_nokey";
+    await recordOrderRow(db, {
+      sessionId: zeroPickupNoKeyId,
+      email: "pickupgc1@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "pickup",
+      pickupMarket: d1Market,
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          kind: "product"
+        }
+      ]
+    });
+    await recordOrder(
+      db,
+      {
+        orderId: zeroPickupNoKeyId,
+        email: "pickupgc1@example.com",
+        productIds: "sleep-salve",
+        categories: "salves"
+      },
+      placedAt
+    );
+    const getLookupsBeforeNoKey = stripeSessionGetLookups;
+    const sentBeforeNoKey = shipSent.length;
+    const envWithoutStripe = { ...env, STRIPE_SECRET_KEY: "" };
+    const zeroPickupNoKey = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroPickupNoKeyId, status: "ready_for_pickup" },
+      envWithoutStripe,
+      noCtx,
+      shippedAt + 3000
+    );
+    eq(
+      zeroPickupNoKey.emailed,
+      "pickupgc1@example.com",
+      "$0 pickup order resolves email from D1 when STRIPE_SECRET_KEY is unset"
+    );
+    eq(zeroPickupNoKey.kind, PICKUP_READY, "$0 pickup order sends PICKUP_READY without Stripe key");
+    eq(
+      stripeSessionGetLookups,
+      getLookupsBeforeNoKey,
+      "$0 pickup order with D1 pickupMarket makes 0 Stripe calls when key unset"
+    );
+    assert(
+      await orderEmailSent(db, PICKUP_READY, zeroPickupNoKeyId),
+      "$0 pickup order records PICKUP_READY keyed on session_id"
+    );
+    const noKeyMail = shipSent[sentBeforeNoKey].body;
+    assert(
+      noKeyMail.subject.includes(d1Market) && noKeyMail.text.includes(d1Market),
+      "$0 pickup-ready email includes D1 pickupMarket when STRIPE_SECRET_KEY is unset"
+    );
+
+    // $0 pickup order with D1 pickupMarket when Stripe is configured but returns 500
+    const zeroPickupStripeErrId = "cs_test_zero_pickup_d1_stripe_err";
+    await recordOrderRow(db, {
+      sessionId: zeroPickupStripeErrId,
+      email: "pickupgc2@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "pickup",
+      pickupMarket: d1Market,
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          kind: "product"
+        }
+      ]
+    });
+    await recordOrder(
+      db,
+      {
+        orderId: zeroPickupStripeErrId,
+        email: "pickupgc2@example.com",
+        productIds: "sleep-salve",
+        categories: "salves"
+      },
+      placedAt
+    );
+    stripeSessionsById.set(zeroPickupStripeErrId, () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: { message: "Stripe unavailable" } })
+    }));
+    const getLookupsBeforeErr = stripeSessionGetLookups;
+    const sentBeforeErr = shipSent.length;
+    const zeroPickupErr = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroPickupStripeErrId, status: "ready_for_pickup" },
+      env,
+      noCtx,
+      shippedAt + 4000
+    );
+    eq(
+      zeroPickupErr.kind,
+      PICKUP_READY,
+      "$0 pickup order with D1 pickupMarket sends PICKUP_READY even when Stripe errors"
+    );
+    eq(
+      stripeSessionGetLookups,
+      getLookupsBeforeErr,
+      "$0 pickup order with D1 email, delivery, and pickupMarket skips Stripe lookup"
+    );
+    assert(
+      shipSent[sentBeforeErr].body.subject.includes(d1Market) &&
+        shipSent[sentBeforeErr].body.html.includes(d1Market),
+      "$0 pickup-ready email keeps D1 pickupMarket without needing Stripe"
+    );
+
+    // $0 pickup order with D1 pickupMarket but missing D1 email: Stripe supplies email without clearing D1 pickupMarket
+    const zeroPickupEmailOnlyStripeId = "cs_test_zero_pickup_d1_market_stripe_email";
+    await recordOrderRow(db, {
+      sessionId: zeroPickupEmailOnlyStripeId,
+      email: "pickupgc-no-signal@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "pickup",
+      pickupMarket: d1Market,
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          kind: "product"
+        }
+      ]
+    });
+    stripeSessionsById.set(zeroPickupEmailOnlyStripeId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: zeroPickupEmailOnlyStripeId,
+        customer_details: { email: "pickupgc-no-signal@example.com" },
+        metadata: {}
+      })
+    });
+    const sentBeforeEmailOnly = shipSent.length;
+    const zeroPickupEmailOnly = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroPickupEmailOnlyStripeId, status: "ready_for_pickup" },
+      env,
+      noCtx,
+      shippedAt + 5000
+    );
+    eq(
+      zeroPickupEmailOnly.emailed,
+      "pickupgc-no-signal@example.com",
+      "Stripe supplies missing buyer email for $0 pickup order"
+    );
+    assert(
+      shipSent[sentBeforeEmailOnly].body.subject.includes(d1Market),
+      "empty Stripe metadata does not overwrite D1 pickupMarket"
+    );
+
+    // $0 pickup order lacking D1 pickupMarket falls back to Stripe Checkout Session metadata
+    const stripeFallbackMarket = "Tryon Autumn Market — Oct 17, 2027";
+    const zeroPickupFallbackId = "cs_test_zero_pickup_stripe_fallback";
+    await recordOrderRow(db, {
+      sessionId: zeroPickupFallbackId,
+      email: "pickupgc-fallback@example.com",
+      paymentIntent: null,
+      amountTotal: 0,
+      delivery: "pickup",
+      pickupMarket: "",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          kind: "product"
+        }
+      ]
+    });
+    await recordOrder(
+      db,
+      {
+        orderId: zeroPickupFallbackId,
+        email: "pickupgc-fallback@example.com",
+        productIds: "sleep-salve",
+        categories: "salves"
+      },
+      placedAt
+    );
+    stripeSessionsById.set(zeroPickupFallbackId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: zeroPickupFallbackId,
+        customer_details: { email: "pickupgc-fallback@example.com" },
+        metadata: { pickup_market: stripeFallbackMarket }
+      })
+    });
+    const getLookupsBeforeFallback = stripeSessionGetLookups;
+    const sentBeforeFallback = shipSent.length;
+    const zeroPickupFallback = await ship.emailSessionFulfillmentNotice(
+      { sessionId: zeroPickupFallbackId, status: "ready_for_pickup" },
+      env,
+      noCtx,
+      shippedAt + 6000
+    );
+    eq(
+      zeroPickupFallback.kind,
+      PICKUP_READY,
+      "$0 pickup order without D1 pickupMarket sends PICKUP_READY via Stripe fallback"
+    );
+    eq(
+      stripeSessionGetLookups,
+      getLookupsBeforeFallback + 1,
+      "$0 pickup order without D1 pickupMarket calls Stripe once"
+    );
+    assert(
+      shipSent[sentBeforeFallback].body.subject.includes(stripeFallbackMarket) &&
+        shipSent[sentBeforeFallback].body.text.includes(stripeFallbackMarket),
+      "$0 pickup-ready email uses Stripe Checkout Session metadata when D1 lacks pickupMarket"
+    );
   } finally {
     global.fetch = origFetch2;
   }
@@ -4939,7 +5178,9 @@ async function testOrdersSessionHelper() {
 
 async function testPickupRemindersCron() {
   console.log("\n15. pickup_market persistence & 24h transactional pickup reminders");
-  const { runPickupReminders } = await import("../workers/routes/pickup-reminders.js");
+  const { runPickupReminders, pickupReminderEmail, PICKUP_REMINDER_BATCH, PICKUP_REMINDER_JOB } =
+    await import("../workers/routes/pickup-reminders.js");
+  const { getJobState } = await import("../workers/state/job-state.js");
   const { recordOrderRow, listOrders } = await import("../workers/state/orders.js");
   const { hashEmail, suppressEmail, setEmailPreferences } =
     await import("../workers/state/retention.js");
@@ -5102,10 +5343,370 @@ async function testPickupRemindersCron() {
     );
 
     // Second run same day is skipped by job_state; even if job_state cleared, order_emails prevents duplicates
+    const alreadyRan = await runPickupReminders(env, {}, nowMs);
+    eq(alreadyRan.reason, "already-ran", "second run same day returns already-ran via job_state");
+    eq(alreadyRan.day, "2027-06-11", "already-ran reports NY day");
+
     await env.STATE_DB.prepare("DELETE FROM job_state WHERE job = 'pickup-reminders'").run();
     const second = await runPickupReminders(env, {}, nowMs);
     eq(second.sent, 0, "second run skips already-reminded order via order_emails");
     eq(sentEmails.length, 1, "no duplicate reminder sent");
+
+    // Gate checks: no-database, disabled, too-early, unconfigured, no-market-tomorrow
+    const noDbRes = await runPickupReminders({}, {}, nowMs);
+    eq(noDbRes.reason, "no-database", "runPickupReminders returns no-database without STATE_DB");
+
+    let siteSettingsPayload = { site: { enablePickupReminders: false, automations: {} } };
+    let eventsPayload = { upcoming: [tomorrowMarket] };
+    let resendHandler = async (_url, opts) => {
+      sentEmails.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ id: "re_pickup_gate" }), { status: 200 });
+    };
+    globalThis.fetch = async (url, opts) => {
+      const s = String(url);
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify(eventsPayload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (s.includes("/assets/data/content.json")) {
+        return new Response(JSON.stringify(siteSettingsPayload), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (s.startsWith("https://api.resend.com/emails")) {
+        return resendHandler(url, opts);
+      }
+      return prevFetch(url, opts);
+    };
+
+    const gateEnv = await makeEnv();
+    await applyMigrations(gateEnv.STATE_DB);
+
+    const disabledRes = await runPickupReminders(gateEnv, {}, nowMs);
+    eq(
+      disabledRes.reason,
+      "disabled",
+      "runPickupReminders returns disabled when enablePickupReminders is false"
+    );
+
+    siteSettingsPayload = { site: { automations: { pickupReminderHour: 11 } } };
+    const tooEarlyRes = await runPickupReminders(gateEnv, {}, nowMs); // 10:00 AM EDT < 11
+    eq(tooEarlyRes.reason, "too-early", "runPickupReminders returns too-early before NY hour");
+    eq(tooEarlyRes.day, "2027-06-11", "too-early reports NY day");
+
+    siteSettingsPayload = { site: { automations: {} } };
+    const unconfiguredRes = await runPickupReminders({ ...gateEnv, RESEND_API_KEY: "" }, {}, nowMs);
+    eq(
+      unconfiguredRes.reason,
+      "unconfigured",
+      "runPickupReminders returns unconfigured without RESEND_API_KEY"
+    );
+
+    eventsPayload = { upcoming: [] };
+    const noMarketRes = await runPickupReminders(gateEnv, {}, nowMs);
+    eq(
+      noMarketRes.reason,
+      "no-market-tomorrow",
+      "runPickupReminders returns no-market-tomorrow when no upcoming market starts tomorrow"
+    );
+    eq(noMarketRes.markets, 0, "no-market-tomorrow reports 0 markets");
+
+    // HTML escaping in pickupReminderEmail
+    const xssMail = pickupReminderEmail(
+      {
+        ...tomorrowMarket,
+        name: "Landrum <script>alert(1)</script> & Co",
+        note: 'Look for "rainbow" <img src=x onerror=alert(1)>'
+      },
+      "ABCD1234",
+      "https://yallternativeliving.com",
+      "Bring <b onmouseover=alert(1)>your bag</b> & smile!"
+    );
+    assert(
+      !xssMail.html.includes("<script>") &&
+        !xssMail.html.includes("<img src=x") &&
+        !xssMail.html.includes("<b onmouseover="),
+      "pickupReminderEmail HTML escapes unsafe tags in market name, note, and intro"
+    );
+    assert(
+      xssMail.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;") &&
+        xssMail.html.includes("&amp; Co") &&
+        xssMail.html.includes("&lt;b onmouseover=alert(1)&gt;"),
+      "pickupReminderEmail preserves escaped entities in HTML output"
+    );
+
+    // Eligibility edge cases: emailForHash fallback, cancel_order hold, rejected change request, market.id matching
+    const edgeEnv = await makeEnv();
+    await applyMigrations(edgeEnv.STATE_DB);
+    eventsPayload = { upcoming: [tomorrowMarket] };
+
+    const hashFallbackEmail = "hash-fallback@example.com";
+    const hashFallbackHash = await hashEmail(hashFallbackEmail);
+    await recordOrderRow(edgeEnv.STATE_DB, {
+      sessionId: "cs_pickup_hash_fallback",
+      email: hashFallbackEmail,
+      placedAt: 1780000000,
+      amountTotalCents: 2000,
+      currency: "usd",
+      items: [{ name: "Cedar Soap", quantity: 1, unitCents: 2000 }],
+      delivery: "pickup",
+      pickupMarket: tomorrowMarket.id // matches via market.id
+    });
+    // No order_signals row for cs_pickup_hash_fallback; only an older order for the same email_hash
+    await edgeEnv.STATE_DB.prepare(
+      "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind("cs_older_order_same_buyer", hashFallbackHash, hashFallbackEmail, 1770000000000)
+      .run();
+
+    const cancelHoldEmail = "cancel-hold@example.com";
+    const cancelHoldHash = await hashEmail(cancelHoldEmail);
+    await recordOrderRow(edgeEnv.STATE_DB, {
+      sessionId: "cs_pickup_cancel_hold",
+      email: cancelHoldEmail,
+      placedAt: 1780000001,
+      amountTotalCents: 2000,
+      currency: "usd",
+      items: [{ name: "Cedar Soap", quantity: 1, unitCents: 2000 }],
+      delivery: "pickup",
+      pickupMarket: marketLabel
+    });
+    await edgeEnv.STATE_DB.prepare(
+      "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind("cs_pickup_cancel_hold", cancelHoldHash, cancelHoldEmail, 1780000001000)
+      .run();
+    await recordChangeRequest(edgeEnv.STATE_DB, {
+      id: "YL-CR-PICK-0002",
+      sessionId: "cs_pickup_cancel_hold",
+      emailHash: cancelHoldHash,
+      requestType: "cancel_order",
+      status: "pending"
+    });
+
+    const rejectedReqEmail = "rejected-req@example.com";
+    const rejectedReqHash = await hashEmail(rejectedReqEmail);
+    await recordOrderRow(edgeEnv.STATE_DB, {
+      sessionId: "cs_pickup_rejected_req",
+      email: rejectedReqEmail,
+      placedAt: 1780000002,
+      amountTotalCents: 2000,
+      currency: "usd",
+      items: [{ name: "Cedar Soap", quantity: 1, unitCents: 2000 }],
+      delivery: "pickup",
+      pickupMarket: marketLabel
+    });
+    await edgeEnv.STATE_DB.prepare(
+      "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind("cs_pickup_rejected_req", rejectedReqHash, rejectedReqEmail, 1780000002000)
+      .run();
+    await recordChangeRequest(edgeEnv.STATE_DB, {
+      id: "YL-CR-PICK-0003",
+      sessionId: "cs_pickup_rejected_req",
+      emailHash: rejectedReqHash,
+      requestType: "cancel_order",
+      status: "rejected"
+    });
+
+    const edgeSent = [];
+    resendHandler = async (_url, opts) => {
+      edgeSent.push(JSON.parse(opts.body));
+      return new Response(JSON.stringify({ id: `re_edge_${edgeSent.length}` }), { status: 200 });
+    };
+    const edgeRes = await runPickupReminders(edgeEnv, {}, nowMs);
+    eq(
+      edgeRes.sent,
+      2,
+      "sends to emailForHash+market.id order and rejected-change-request order, skipping cancel_order hold"
+    );
+    const edgeRecipients = edgeSent.map((m) => (Array.isArray(m.to) ? m.to[0] : m.to)).sort();
+    eq(
+      edgeRecipients,
+      [hashFallbackEmail, rejectedReqEmail].sort(),
+      "emailForHash fallback, market.id match, and rejected change request all receive reminders; cancel_order hold excluded"
+    );
+
+    // Partial-run retry: Resend 500 failure + thrown fetch error -> :partial -> next tick retries only unsent
+    const retryEnv = await makeEnv();
+    await applyMigrations(retryEnv.STATE_DB);
+    const retryBuyers = [
+      { sid: "cs_retry_1", email: "retry1@example.com" },
+      { sid: "cs_retry_2", email: "retry2@example.com" },
+      { sid: "cs_retry_3", email: "retry3@example.com" }
+    ];
+    for (let i = 0; i < retryBuyers.length; i++) {
+      const b = retryBuyers[i];
+      const h = await hashEmail(b.email);
+      await recordOrderRow(retryEnv.STATE_DB, {
+        sessionId: b.sid,
+        email: b.email,
+        placedAt: 1780000100 + i,
+        amountTotalCents: 1800,
+        currency: "usd",
+        items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800 }],
+        delivery: "pickup",
+        pickupMarket: marketLabel
+      });
+      await retryEnv.STATE_DB.prepare(
+        "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+      )
+        .bind(b.sid, h, b.email, (1780000100 + i) * 1000)
+        .run();
+    }
+
+    const retrySentLog = [];
+    let retryTick = 1;
+    resendHandler = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      const to = Array.isArray(body.to) ? body.to[0] : body.to;
+      if (retryTick === 1 && to === "retry2@example.com") {
+        return new Response(JSON.stringify({ message: "upstream 500" }), { status: 500 });
+      }
+      if (retryTick === 1 && to === "retry3@example.com") {
+        throw new Error("simulated network reset");
+      }
+      retrySentLog.push(to);
+      return new Response(JSON.stringify({ id: `re_retry_${retrySentLog.length}` }), {
+        status: 200
+      });
+    };
+
+    const retryFirst = await runPickupReminders(retryEnv, {}, nowMs);
+    eq(retryFirst.sent, 1, "partial failure tick sends 1 successful reminder");
+    eq(retryFirst.failed, 2, "partial failure tick counts both HTTP 500 and thrown error");
+    eq(
+      await getJobState(retryEnv.STATE_DB, PICKUP_REMINDER_JOB),
+      "2027-06-11:partial",
+      "failures write :partial marker to job_state so claimDaily allows retry"
+    );
+
+    retryTick = 2;
+    const retrySecond = await runPickupReminders(retryEnv, {}, nowMs + 3600_000);
+    eq(
+      retrySecond.sent,
+      2,
+      "next tick re-claims :partial and sends the 2 previously failed orders"
+    );
+    eq(retrySecond.failed, 0, "retry tick finishes with 0 failures");
+    eq(
+      retrySentLog.slice().sort(),
+      ["retry1@example.com", "retry2@example.com", "retry3@example.com"],
+      "each buyer receives exactly one reminder across partial-run recovery"
+    );
+    eq(
+      await getJobState(retryEnv.STATE_DB, PICKUP_REMINDER_JOB),
+      "2027-06-11",
+      "completed retry tick leaves job_state at full NY day"
+    );
+    const retryThird = await runPickupReminders(retryEnv, {}, nowMs + 7200_000);
+    eq(retryThird.reason, "already-ran", "tick after full recovery returns already-ran");
+
+    // Outer catch rollback: unexpected throw inside try block rolls job_state back to :partial
+    const throwEnv = await makeEnv();
+    await applyMigrations(throwEnv.STATE_DB);
+    const prevPrepare = throwEnv.STATE_DB.prepare.bind(throwEnv.STATE_DB);
+    let failOrdersSelect = true;
+    throwEnv.STATE_DB.prepare = (sql) => {
+      if (failOrdersSelect && String(sql).includes("FROM orders o")) {
+        return {
+          all: async () => {
+            throw new Error("simulated D1 read failure");
+          }
+        };
+      }
+      return prevPrepare(sql);
+    };
+    let caughtErr = null;
+    try {
+      await runPickupReminders(throwEnv, {}, nowMs);
+    } catch (err) {
+      caughtErr = err;
+    }
+    assert(
+      caughtErr && /simulated D1 read failure/.test(caughtErr.message),
+      "unexpected D1 error inside runPickupReminders is rethrown"
+    );
+    eq(
+      await getJobState(throwEnv.STATE_DB, PICKUP_REMINDER_JOB),
+      "2027-06-11:partial",
+      "unexpected throw rolls job_state back to :partial for next tick retry"
+    );
+    failOrdersSelect = false;
+    const afterRollback = await runPickupReminders(throwEnv, {}, nowMs + 3600_000);
+    eq(afterRollback.reason, "ran", "next tick re-claims :partial after rollback and completes");
+    eq(
+      await getJobState(throwEnv.STATE_DB, PICKUP_REMINDER_JOB),
+      "2027-06-11",
+      "successful retry after rollback restores full NY day marker"
+    );
+
+    // Batch truncation: PICKUP_REMINDER_BATCH + 2 orders -> 2 ticks, zero duplicates
+    const batchEnv = await makeEnv();
+    await applyMigrations(batchEnv.STATE_DB);
+    const totalBatchOrders = PICKUP_REMINDER_BATCH + 2;
+    for (let i = 0; i < totalBatchOrders; i++) {
+      const sid = `cs_batch_${String(i).padStart(3, "0")}`;
+      const bEmail = `batch-${i}@example.com`;
+      const h = await hashEmail(bEmail);
+      await recordOrderRow(batchEnv.STATE_DB, {
+        sessionId: sid,
+        email: bEmail,
+        placedAt: 1780001000 + i,
+        amountTotalCents: 1600,
+        currency: "usd",
+        items: [{ name: "Pine Salve", quantity: 1, unitCents: 1600 }],
+        delivery: "pickup",
+        pickupMarket: marketLabel
+      });
+      await batchEnv.STATE_DB.prepare(
+        "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+      )
+        .bind(sid, h, bEmail, (1780001000 + i) * 1000)
+        .run();
+    }
+
+    const batchSentRecipients = [];
+    resendHandler = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      const to = Array.isArray(body.to) ? body.to[0] : body.to;
+      batchSentRecipients.push(to);
+      return new Response(JSON.stringify({ id: `re_batch_${batchSentRecipients.length}` }), {
+        status: 200
+      });
+    };
+
+    const batchFirst = await runPickupReminders(batchEnv, {}, nowMs);
+    eq(
+      batchFirst.sent,
+      PICKUP_REMINDER_BATCH,
+      "first batch tick caps sends at PICKUP_REMINDER_BATCH"
+    );
+    eq(batchFirst.truncated, true, "first batch tick marks truncated: true");
+    eq(
+      await getJobState(batchEnv.STATE_DB, PICKUP_REMINDER_JOB),
+      "2027-06-11:partial",
+      "truncated batch writes :partial marker to job_state"
+    );
+
+    const batchSecond = await runPickupReminders(batchEnv, {}, nowMs + 3600_000);
+    eq(batchSecond.sent, 2, "second batch tick sends the remaining 2 orders");
+    eq(batchSecond.truncated, false, "second batch tick clears truncated flag");
+    eq(
+      batchSentRecipients.length,
+      totalBatchOrders,
+      "total sends across truncated ticks equals total eligible orders"
+    );
+    eq(
+      new Set(batchSentRecipients).size,
+      totalBatchOrders,
+      "no duplicate reminders sent across truncated batch ticks"
+    );
+    const batchThird = await runPickupReminders(batchEnv, {}, nowMs + 7200_000);
+    eq(batchThird.reason, "already-ran", "third tick after batch completion returns already-ran");
   } finally {
     globalThis.fetch = prevFetch;
   }

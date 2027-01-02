@@ -1948,28 +1948,73 @@ async function main() {
     globalThis.fetch = savedFetch;
   }
 
-  // M12: GET /api/unfulfilled-orders returns delivery, is_gift_order, hide_prices
+  // M12: GET /api/unfulfilled-orders returns delivery, pickup_market, is_gift_order, hide_prices
+  // and includes ready_for_pickup in scope=unfulfilled but not scope=shipped
   {
     const m12Db = makeD1(new DatabaseSync(":memory:"));
     await applyMigrations(m12Db);
     await m12Db
       .prepare(
-        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
-          "VALUES ('cs_m12_pickup', 'pi_m12', 'hash1', 1700000000, 2000, 'usd', 'processing', 'pickup', 1, 1, '[]', 1700000000)"
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, pickup_market, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES ('cs_m12_pickup', 'pi_m12', 'hash1', 1700000000, 2000, 'usd', 'processing', 'pickup', 'Landrum Farmers Market', 1, 1, '[]', 1700000000)"
       )
       .run();
-    const res = await handleUnfulfilledOrders(
-      request(bearer(freshOwnerToken())),
-      { ...env, STATE_DB: m12Db },
-      ORIGIN
-    );
+    await m12Db
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, pickup_market, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES ('cs_m12_ready', 'pi_m12_ready', 'hash1', 1700000100, 3200, 'usd', 'ready_for_pickup', 'pickup', 'Greenville Saturday Market', 0, 0, '[]', 1700000100)"
+      )
+      .run();
+    await m12Db
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, pickup_market, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES ('cs_m12_shipped', 'pi_m12_shipped', 'hash1', 1700000200, 4100, 'usd', 'shipped', 'shipping', NULL, 0, 0, '[]', 1700000200)"
+      )
+      .run();
+
+    const token = bearer(freshOwnerToken());
+    const unfulfilledReq = {
+      ...request(token),
+      url: "https://yallternativeliving.com/api/fulfillment/orders?scope=unfulfilled"
+    };
+    const res = await handleUnfulfilledOrders(unfulfilledReq, { ...env, STATE_DB: m12Db }, ORIGIN);
     assert(res.status === 200, "M12: /api/unfulfilled-orders returns 200");
     const body = await res.json();
     const row = body.orders && body.orders.find((o) => o.session_id === "cs_m12_pickup");
+    const readyRow = body.orders && body.orders.find((o) => o.session_id === "cs_m12_ready");
+    const shippedInUnfulfilled =
+      body.orders && body.orders.find((o) => o.session_id === "cs_m12_shipped");
     assert(Boolean(row), "M12: pickup gift order returned");
     assert(row && row.delivery === "pickup", "M12: delivery column returned");
+    assert(
+      row && row.pickup_market === "Landrum Farmers Market",
+      "M12: pickup_market column returned"
+    );
     assert(row && Number(row.is_gift_order) === 1, "M12: is_gift_order column returned");
     assert(row && Number(row.hide_prices) === 1, "M12: hide_prices column returned");
+    assert(
+      Boolean(readyRow) && readyRow.pickup_market === "Greenville Saturday Market",
+      "M12: ready_for_pickup row included in scope=unfulfilled with pickup_market"
+    );
+    assert(!shippedInUnfulfilled, "M12: shipped row excluded from scope=unfulfilled");
+
+    const shippedReq = {
+      ...request(token),
+      url: "https://yallternativeliving.com/api/fulfillment/orders?scope=shipped"
+    };
+    const shippedRes = await handleUnfulfilledOrders(
+      shippedReq,
+      { ...env, STATE_DB: m12Db },
+      ORIGIN
+    );
+    assert(shippedRes.status === 200, "M12: scope=shipped returns 200");
+    const shippedBody = await shippedRes.json();
+    const readyInShipped =
+      shippedBody.orders && shippedBody.orders.find((o) => o.session_id === "cs_m12_ready");
+    const shippedInShipped =
+      shippedBody.orders && shippedBody.orders.find((o) => o.session_id === "cs_m12_shipped");
+    assert(!readyInShipped, "M12: ready_for_pickup row excluded from scope=shipped");
+    assert(Boolean(shippedInShipped), "M12: shipped row included in scope=shipped");
   }
 
   // ---------------------------------------------------------------------------
@@ -2413,6 +2458,191 @@ async function main() {
     } finally {
       globalThis.fetch = savedMailFetch;
     }
+  }
+
+  /* --- 17. Pickup market listing, ready_for_pickup unfulfilled scope, and change-request mutations --- */
+  {
+    const { handleResolveChangeRequest } = await import(
+      "file://" + process.cwd() + "/workers/routes/fulfillment.js"
+    );
+    const { recordChangeRequest } = await import(
+      "file://" + process.cwd() + "/workers/state/change-requests.js"
+    );
+    const { hashEmail, recordOrder } = await import(
+      "file://" + process.cwd() + "/workers/state/retention.js"
+    );
+
+    const pickupDb = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(pickupDb);
+    const pickupBuyerEmail = "pickup-admin@example.com";
+    const pickupBuyerHash = await hashEmail(pickupBuyerEmail);
+    const initialMarket = "Landrum Farmers Market — Saturday, June 12, 2027 (Landrum, SC)";
+    const rescheduledMarket1 =
+      "Greenville Saturday Market — Saturday, June 19, 2027 (Greenville, SC)";
+    const rescheduledMarket2 = "Tryon Foothills Market — Saturday, June 26, 2027 (Tryon, NC)";
+
+    for (const [sid, status, delivery, market] of [
+      ["cs_pick_ready_1", "ready_for_pickup", "pickup", initialMarket],
+      ["cs_pick_convert_1", "processing", "pickup", initialMarket],
+      ["cs_pick_resched_1", "processing", "pickup", initialMarket],
+      ["cs_pick_resched_2", "processing", "pickup", initialMarket],
+      ["cs_pick_shipped_1", "shipped", "ship", null]
+    ]) {
+      await pickupDb
+        .prepare(
+          "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, pickup_market, is_gift_order, hide_prices, line_items_json, updated_at) " +
+            "VALUES (?, ?, ?, 1780000000, 2400, 'usd', ?, ?, ?, 0, 0, '[]', 1780000000)"
+        )
+        .bind(sid, `pi_${sid}`, pickupBuyerHash, status, delivery, market)
+        .run();
+      await recordOrder(
+        pickupDb,
+        { orderId: sid, email: pickupBuyerEmail, productIds: ["sleep-salve"] },
+        1780000000000
+      );
+    }
+
+    const ownerTok = freshOwnerToken();
+    const pickupEnv = { ...env, STATE_DB: pickupDb };
+
+    // GET /api/unfulfilled-orders?scope=unfulfilled includes ready_for_pickup and returns pickup_market
+    const listRes = await handleUnfulfilledOrders(
+      new Request("https://yallternativeliving.com/api/unfulfilled-orders?scope=unfulfilled", {
+        method: "GET",
+        headers: { Authorization: `Bearer ${ownerTok}` }
+      }),
+      pickupEnv,
+      ORIGIN
+    );
+    assert(listRes.status === 200, "GET /api/unfulfilled-orders?scope=unfulfilled returns 200");
+    const listBody = await listRes.json();
+    const listedIds = (listBody.orders || []).map((o) => o.session_id);
+    assert(
+      listedIds.includes("cs_pick_ready_1"),
+      "scope=unfulfilled includes ready_for_pickup orders"
+    );
+    assert(
+      listedIds.includes("cs_pick_convert_1") && listedIds.includes("cs_pick_resched_1"),
+      "scope=unfulfilled includes processing pickup orders"
+    );
+    assert(!listedIds.includes("cs_pick_shipped_1"), "scope=unfulfilled excludes shipped orders");
+    const readyOrder = (listBody.orders || []).find((o) => o.session_id === "cs_pick_ready_1");
+    assert(
+      readyOrder && readyOrder.pickup_market === initialMarket,
+      "handleUnfulfilledOrders returns pickup_market for pickup orders"
+    );
+
+    // Seed change requests for convert_to_shipping, reschedule_pickup (snake & camelCase), and rejected guard
+    await recordChangeRequest(pickupDb, {
+      id: "YL-CR-CONV-0001",
+      sessionId: "cs_pick_convert_1",
+      emailHash: pickupBuyerHash,
+      requestType: "convert_to_shipping"
+    });
+    await recordChangeRequest(pickupDb, {
+      id: "YL-CR-RSCH-0001",
+      sessionId: "cs_pick_resched_1",
+      emailHash: pickupBuyerHash,
+      requestType: "reschedule_pickup"
+    });
+    await recordChangeRequest(pickupDb, {
+      id: "YL-CR-RSCH-0002",
+      sessionId: "cs_pick_resched_2",
+      emailHash: pickupBuyerHash,
+      requestType: "reschedule_pickup"
+    });
+    await recordChangeRequest(pickupDb, {
+      id: "YL-CR-REJ1-0001",
+      sessionId: "cs_pick_ready_1",
+      emailHash: pickupBuyerHash,
+      requestType: "convert_to_shipping"
+    });
+
+    const postResolve = (payload) =>
+      handleResolveChangeRequest(
+        new Request("https://yallternativeliving.com/api/fulfillment/change-request", {
+          method: "POST",
+          headers: {
+            Origin: ORIGIN,
+            Authorization: `Bearer ${ownerTok}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(payload)
+        }),
+        pickupEnv,
+        ORIGIN
+      );
+
+    // 1) Resolving convert_to_shipping switches delivery='ship' and clears pickup_market=NULL
+    const convRes = await postResolve({
+      id: "YL-CR-CONV-0001",
+      status: "resolved",
+      resolution_note: "Switched to USPS Priority Mail."
+    });
+    assert(convRes.status === 200, "resolving convert_to_shipping returns 200");
+    const convOrder = await pickupDb
+      .prepare("SELECT delivery, pickup_market FROM orders WHERE session_id = ?")
+      .bind("cs_pick_convert_1")
+      .first();
+    assert(
+      convOrder && convOrder.delivery === "ship" && convOrder.pickup_market === null,
+      "resolving convert_to_shipping updates orders.delivery = 'ship' and pickup_market = NULL"
+    );
+
+    // 2) Resolving reschedule_pickup with pickup_market updates orders.pickup_market
+    const rschRes1 = await postResolve({
+      id: "YL-CR-RSCH-0001",
+      status: "resolved",
+      pickup_market: rescheduledMarket1,
+      resolution_note: "Moved pickup to Greenville Saturday Market."
+    });
+    assert(rschRes1.status === 200, "resolving reschedule_pickup with pickup_market returns 200");
+    const rschOrder1 = await pickupDb
+      .prepare("SELECT delivery, pickup_market FROM orders WHERE session_id = ?")
+      .bind("cs_pick_resched_1")
+      .first();
+    assert(
+      rschOrder1 &&
+        rschOrder1.delivery === "pickup" &&
+        rschOrder1.pickup_market === rescheduledMarket1,
+      "resolving reschedule_pickup updates orders.pickup_market from snake_case pickup_market"
+    );
+
+    // 3) Resolving reschedule_pickup also accepts camelCase pickupMarket
+    const rschRes2 = await postResolve({
+      id: "YL-CR-RSCH-0002",
+      status: "resolved",
+      pickupMarket: rescheduledMarket2
+    });
+    assert(rschRes2.status === 200, "resolving reschedule_pickup with pickupMarket returns 200");
+    const rschOrder2 = await pickupDb
+      .prepare("SELECT delivery, pickup_market FROM orders WHERE session_id = ?")
+      .bind("cs_pick_resched_2")
+      .first();
+    assert(
+      rschOrder2 &&
+        rschOrder2.delivery === "pickup" &&
+        rschOrder2.pickup_market === rescheduledMarket2,
+      "resolving reschedule_pickup updates orders.pickup_market from camelCase pickupMarket"
+    );
+
+    // 4) Rejecting convert_to_shipping leaves orders.delivery and orders.pickup_market unchanged
+    const rejRes = await postResolve({
+      id: "YL-CR-REJ1-0001",
+      status: "rejected",
+      resolution_note: "Already packed for booth pickup."
+    });
+    assert(rejRes.status === 200, "rejecting convert_to_shipping returns 200");
+    const untouchedOrder = await pickupDb
+      .prepare("SELECT delivery, pickup_market FROM orders WHERE session_id = ?")
+      .bind("cs_pick_ready_1")
+      .first();
+    assert(
+      untouchedOrder &&
+        untouchedOrder.delivery === "pickup" &&
+        untouchedOrder.pickup_market === initialMarket,
+      "rejecting convert_to_shipping does not mutate orders.delivery or orders.pickup_market"
+    );
   }
 
   if (failed === 0) {

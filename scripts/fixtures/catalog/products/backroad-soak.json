@@ -1,0 +1,89 @@
+{
+  "id": "backroad-soak",
+  "name": "Backroad Recovery Epsom Salt Soak",
+  "featured": true,
+  "category": "soaks",
+  "price": 10,
+  "stock": 16,
+  "image": "assets/img/backroad-soak.jpg",
+  "images": [
+    {
+      "photo": "assets/img/backroad-soak-alt1.jpg"
+    },
+    {
+      "photo": "assets/img/backroad-soak-alt2.jpg"
+    },
+    {
+      "photo": "assets/img/backroad-soak-alt3.jpg"
+    }
+  ],
+  "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",
+  "etsyUrl": "https://www.etsy.com/listing/4333988264/backroad-recovery-epsom-salt-soak",
+  "rating": {
+    "value": 5,
+    "count": 3
+  },
+  "ingredients": [
+    "Epsom Salt",
+    "Baking Soda",
+    "Cornstarch",
+    "Coconut Oil",
+    "Polysorbate 80",
+    "Essential Oils (Peppermint, Lavender, Black Pepper, Ylang Ylang, Cedar, Rosemary)"
+  ],
+  "scent": "Herbal & Woodsy",
+  "variants": {
+    "name": "Size",
+    "options": [
+      {
+        "label": "10 oz",
+        "priceDelta": 0,
+        "image": "assets/img/backroad-soak.jpg"
+      },
+      {
+        "label": "24 oz",
+        "priceDelta": 8,
+        "image": "assets/img/backroad-soak-alt2.jpg"
+      }
+    ]
+  },
+  "tags": [
+    "vegan"
+  ],
+  "allergens": [
+    "baking-soda",
+    "essential-oils"
+  ],
+  "concerns": [
+    "sore-muscles",
+    "sleep-relaxation"
+  ],
+  "inStock": true,
+  "scentProfile": {
+    "top": "Peppermint, Rosemary",
+    "heart": "Lavender, Ylang Ylang",
+    "base": "Black Pepper, Cedarwood",
+    "intensity": "Strong",
+    "intensityScore": 4
+  },
+  "usageGuide": {
+    "howToApply": "Stir 1/2 cup into hot bathwater, breathe in the herbal steam, and soak 20–30 minutes.",
+    "storage": "Keep sealed tight in a cool, dry place. Shelf life: 12 months.",
+    "patchTest": "Contains peppermint, black pepper, and rosemary essential oils. Test on forearm before first full soak; avoid eye contact."
+  },
+  "keywords": [
+    "post-hike",
+    "tired legs",
+    "post workout",
+    "after the gym",
+    "epsom salts",
+    "rosemary",
+    "peppermint",
+    "tension bath"
+  ],
+  "ritualTitle": "The Trailhead Wind-Down Ritual",
+  "pairsWith": [
+    "frankincense-salve",
+    "hand-scrub"
+  ]
+}

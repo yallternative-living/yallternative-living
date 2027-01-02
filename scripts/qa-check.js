@@ -2993,11 +2993,23 @@ async function runFullQa() {
   /* ---------- 15) Live chat (Tawk.to) placeholder wired consistently ---------- */
   section("Live chat (Tawk.to) placeholder present + identical on every page");
   var TAWK_RE = /<script>\s*var Tawk_API[\s\S]*?<\/script>/;
+  var NO_CHAT_PAGES = ["orders.html", "thank-you.html"];
   var tawkTexts = {};
   PAGES.forEach(function (page) {
     var full = path.join(ROOT, page);
     if (!fs.existsSync(full)) return;
     var html = fs.readFileSync(full, "utf8");
+    if (NO_CHAT_PAGES.includes(page)) {
+      if (!TAWK_RE.test(html) && html.indexOf("embed.tawk.to") === -1) {
+        ok(page + ": omits Tawk.to live chat script on sensitive order/receipt page");
+      } else {
+        fail(
+          page + ": Tawk.to live chat script must be omitted",
+          "found Tawk.to script or embed.tawk.to reference on sensitive page"
+        );
+      }
+      return;
+    }
     var m = html.match(TAWK_RE);
     if (!m) {
       fail(page + ": Tawk.to placeholder script", "not found");
@@ -3006,10 +3018,11 @@ async function runFullQa() {
     tawkTexts[page] = m[0];
     ok(page + ": Tawk.to placeholder script present");
   });
+  var tawkExpectedCount = PAGES.length - NO_CHAT_PAGES.length;
   var tawkUnique = Array.from(new Set(Object.values(tawkTexts)));
-  if (Object.keys(tawkTexts).length === PAGES.length && tawkUnique.length === 1) {
-    ok("Tawk.to placeholder script is byte-identical across all " + PAGES.length + " pages");
-  } else if (Object.keys(tawkTexts).length === PAGES.length) {
+  if (Object.keys(tawkTexts).length === tawkExpectedCount && tawkUnique.length === 1) {
+    ok("Tawk.to placeholder script is byte-identical across all " + tawkExpectedCount + " pages");
+  } else if (Object.keys(tawkTexts).length === tawkExpectedCount) {
     fail(
       "Tawk.to placeholder script text diverges between pages",
       "found " + tawkUnique.length + " distinct version(s) -- should be exactly 1"

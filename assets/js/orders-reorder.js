@@ -231,11 +231,6 @@
       ) {
         return kitFail("kit_unavailable");
       }
-      var seen = Object.create(null);
-      for (var s = 0; s < ids.length; s++) {
-        if (seen[ids[s]]) return kitFail("kit_unavailable");
-        seen[ids[s]] = true;
-      }
       var eligible = isArr(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
       var saved = savedVariantsOf(line);
       var picked = {};
@@ -243,6 +238,7 @@
       var sum = 0;
       var firstMember = null;
       var missing = [];
+      var neededByPid = Object.create(null);
       for (var pid of ids) {
         if (pid === "yallternative-gift-card" || pid === "gift-card") {
           missing.push(pid);
@@ -260,6 +256,21 @@
         var pick = pickMemberOpt(member, pid, saved, true, missing, picked);
         if (!pick.ok) continue;
         if (pick.picked) hasPicked = true;
+        neededByPid[pid] = (neededByPid[pid] || 0) + 1;
+        var optObj =
+          picked[pid] && isArr(member.variants?.options)
+            ? member.variants.options.find((o) => o && o.label === picked[pid])
+            : null;
+        var stockCap =
+          optObj && typeof optObj.stock === "number"
+            ? optObj.stock
+            : typeof member.stock === "number"
+              ? member.stock
+              : null;
+        if (stockCap !== null && neededByPid[pid] > stockCap) {
+          if (missing.indexOf(member.name || pid) === -1) missing.push(member.name || pid);
+          continue;
+        }
         sum += Math.max(0, (Number(member.price) || 0) + pick.delta);
       }
       if (missing.length) return kitFail("kit_member_unavailable", missing);

@@ -37,7 +37,7 @@ export const MAX_ORDERS_LISTED = 25;
 export const DEFAULT_ORDERS_PAGE_SIZE = 20;
 export const ORDER_STATUS_FILTERS = Object.freeze({
   all: null,
-  processing: ["processing", "disputed"],
+  processing: ["processing", "disputed", "ready_for_pickup"],
   shipped: ["shipped", "fulfilled"],
   delivered: ["delivered"],
   cancelled: ["cancelled", "canceled", "refunded", "disputed_lost"]
@@ -462,8 +462,10 @@ export function normalizeLineItems(items) {
 export async function recordOrderRow(db, args, now = Date.now()) {
   const params = args || {};
   const sessionId = String(params.sessionId || "").trim();
-  if (!/^(cs|pi)_[A-Za-z0-9_]{1,255}$/.test(sessionId)) {
-    throw new TypeError("orders: sessionId must be a Stripe Checkout Session or PaymentIntent id.");
+  if (!/^(?:cs|pi|in)_[A-Za-z0-9_]{1,255}$/.test(sessionId)) {
+    throw new TypeError(
+      "orders: sessionId must be a Stripe Checkout Session, PaymentIntent, or Invoice id."
+    );
   }
   const emailHash = await hashEmail(normalizeEmail(params.email));
   const lines = normalizeLineItems(params.items);

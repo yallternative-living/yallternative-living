@@ -871,7 +871,10 @@
     pendingReorderHydrations.length = 0;
     lastRenderedOrdersContainer = container;
     lastRenderedOrdersData = data;
+    var existingSubSec =
+      container.querySelector && container.querySelector("#ordersSubscriptionsSection");
     container.textContent = "";
+    if (existingSubSec) container.appendChild(existingSubSec);
     var add = (n) => container.appendChild(n);
     var orders = isArr(data?.orders) ? data.orders : [];
     var totalAll = data?.totalAllCount ?? data?.totalCount ?? orders.length;
@@ -1699,7 +1702,35 @@
   function getGiftReceiptTokenFromUrl() {
     try {
       var params = new URLSearchParams(window.location.search);
-      return String(params.get("gift_receipt") || "").trim();
+      var tok = String(params.get("gift_receipt") || "").trim();
+      if (tok) {
+        if (window.history && isFn(window.history.replaceState)) {
+          try {
+            params.delete("gift_receipt");
+            var remaining = params.toString();
+            var nextUrl =
+              window.location.pathname +
+              (remaining ? "?" + remaining : "") +
+              (window.location.hash || "");
+            var nextState = Object.assign(
+              {},
+              window.history.state && typeof window.history.state === "object"
+                ? window.history.state
+                : null,
+              { ylGiftReceipt: tok }
+            );
+            window.history.replaceState(nextState, "", nextUrl);
+          } catch {
+            /* ignore */
+          }
+        }
+        return tok;
+      }
+      return window.history &&
+        window.history.state &&
+        typeof window.history.state.ylGiftReceipt === "string"
+        ? window.history.state.ylGiftReceipt.trim()
+        : "";
     } catch (e) {
       void e;
       return "";
@@ -2053,7 +2084,12 @@
                       (gRef ? " for Order #" + gRef : "") +
                       ". Start an exchange or report damage without needing the buyer's email.";
                   }
-                  giftMod.renderGiftReceiptView(listEl, gOrder, giftToken, window.location.href);
+                  var giftShareUrl =
+                    (window.location.origin || "") +
+                    window.location.pathname +
+                    "?gift_receipt=" +
+                    encodeURIComponent(giftToken);
+                  giftMod.renderGiftReceiptView(listEl, gOrder, giftToken, giftShareUrl);
                   return;
                 }
                 if (headerLede) {

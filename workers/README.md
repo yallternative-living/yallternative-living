@@ -53,7 +53,7 @@ live behind the same router:
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
 | `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
 | `POST /api/orders/gift-card-update`   | authenticated buyer self-serve update of recipient email, scheduled delivery date (`deliver_on` / `deliver_at`), and personal message on `scheduled` or `failed` gift card deliveries (resets `failed` rows back to `scheduled` with `attempts = 0` and versioned Resend idempotency key); refuses `sent`/`cancelled` cards and orders with blocked statuses or pending cancel requests (`409`) (`workers/routes/gift-card-deliveries.js`) |
-| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` and `paid` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
+| `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing`, `paid`, and `ready_for_pickup` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
@@ -880,9 +880,9 @@ logged only.
 | `routes/stripe-webhook.js` dispute   | `dispute:closed:<dispute id>`   | A Stripe chargeback closed (`charge.dispute.closed`); reports the final outcome (`won`/`lost`) and updated D1 order status. |
 | `routes/stripe-webhook.js` payment   | `payment-failed:<failure tag>`  | A non-routine/systemic Stripe payment failure occurred (`payment_intent.payment_failed`; ordinary card declines do not alert). |
 | `routes/product-questions.js` Q&A    | `product-question:new`          | A shopper submitted a new pending product-page question awaiting moderation. |
-| `routes/stripe-webhook.js` subs      | `subscription:renewal`          | A Stripe Subscribe-and-Save renewal cycle invoice was paid (`invoice.paid`). |
-| `routes/stripe-webhook.js` subs      | `subscription:low-stock`        | Live D1 stock for a renewing subscription item is below the renewal quantity. |
-| `routes/stripe-webhook.js` subs      | `subscription:payment-failed`   | A Stripe subscription renewal invoice payment failed (`invoice.payment_failed`). |
+| `routes/stripe-webhook.js` subs      | `subscription:renewal:<invoice id>`        | A Stripe Subscribe-and-Save renewal or immediate-shipment invoice was paid (`invoice.paid`). |
+| `routes/stripe-webhook.js` subs      | `subscription:low-stock:<invoice id>`      | Live D1 stock for a renewing subscription item is below the renewal quantity. |
+| `routes/stripe-webhook.js` subs      | `subscription:payment-failed:<invoice id>` | A Stripe subscription renewal invoice payment failed (`invoice.payment_failed`). |
 | `routes/inventory.js` sell-out       | `inventory-sold-out:<product id>` | The last available unit of a tracked product sold out on an online order. |
 | `routes/inventory.js` commit         | `inventory-late-commit:<session id>` | A paid order's hold had expired and its units were sold to another order before payment confirmation arrived (potential oversell). |
 | `routes/client-report.js` telemetry  | `client-error:checkout`         | A browser JS error matching `checkout` was reported to `POST /api/client-report` (coarse dedupe key). |

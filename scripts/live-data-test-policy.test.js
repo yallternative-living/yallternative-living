@@ -21,6 +21,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const yaml = require("js-yaml");
 const { stripJsComments } = require("./lib/doc-parity.js");
 
 const SCRIPTS_DIR = __dirname;
@@ -228,9 +229,21 @@ const LIVE_DATA_FILES = [
   "events.json",
   "quiz.json",
   "site-reviews.json",
-  "social-feed.json"
+  "social-feed.json",
+  "wholesale.json"
 ];
 const LIVE_DATA_SUBDIRS = ["products", "journal"];
+const SCHEMA_PARITY_FILES = [
+  "content.json",
+  "events.json",
+  "site-reviews.json",
+  "quiz.json",
+  "social-feed.json",
+  "catalog-config.json",
+  "products.json",
+  "wholesale.json"
+];
+const SCHEMA_PARITY_FOLDERS = ["products", "journal"];
 const BROWSER_LIVE_BUILT_SITE_MARKER = "browser:live-built-site";
 const BROWSER_FIXTURE_HTML_FALLTHROUGH_MARKER = "browser:fixture-html-fallthrough";
 const SERVE_REQUIRE_DESTRUCTURE_RE =
@@ -1483,18 +1496,371 @@ function collectDeepSchemaKeys(obj, prefix = "") {
 }
 
 /**
+ * Check whether a schema key is permitted by an optional CMS allowlist
+ * (exact match or wildcard prefix like `optionStock.*` / `products[].optionStock.*`).
+ * @param {string} key
+ * @param {!Set<string>=} allowedKeys
+ * @return {boolean}
+ */
+function isAllowedOptionalSchemaKey(key, allowedKeys) {
+  if (!allowedKeys || allowedKeys.size === 0) return false;
+  if (allowedKeys.has(key)) return true;
+  for (const pattern of allowedKeys) {
+    if (pattern.endsWith(".*") && key.startsWith(pattern.slice(0, -1))) return true;
+  }
+  return false;
+}
+
+/**
  * Verify that a fixture JSON document covers every deep schema key present in
- * its live counterpart.
+ * its live counterpart, skipping optional fields explicitly declared in
+ * `admin/config.yml` when `allowedOptionalKeys` is provided so owner CMS saves
+ * using optional fields never block `cms-publish.yml`.
  * @param {!Object} liveObj
  * @param {!Object} fixtureObj
  * @param {string} filename
+ * @param {!Set<string>=} allowedOptionalKeys
  * @return {!Array<string>}
  */
-function checkFixtureJsonSchemaParity(liveObj, fixtureObj, filename) {
+function checkFixtureJsonSchemaParity(liveObj, fixtureObj, filename, allowedOptionalKeys) {
   const liveKeys = collectDeepSchemaKeys(liveObj);
   const fixKeys = collectDeepSchemaKeys(fixtureObj);
-  const missing = [...liveKeys].filter((k) => !fixKeys.has(k)).sort();
+  const missing = [...liveKeys]
+    .filter((k) => !fixKeys.has(k) && !isAllowedOptionalSchemaKey(k, allowedOptionalKeys))
+    .sort();
   return missing.map((k) => `${filename}: missing live schema key "${k}"`);
+}
+
+/**
+ * Walk a Sveltia CMS `fields` list and collect every declared deep schema path
+ * matching `collectDeepSchemaKeys()` notation.
+ * @param {!Array<!Object>} fields
+ * @param {string=} prefix
+ * @param {!Set<string>=} out
+ * @return {!Set<string>}
+ */
+function collectCmsConfigFieldKeys(fields, prefix = "", out = new Set()) {
+  if (!Array.isArray(fields)) return out;
+  for (const field of fields) {
+    if (!field || typeof field !== "object" || typeof field.name !== "string") continue;
+    const name = field.name.trim();
+    if (!name) continue;
+    const keyPath = prefix ? `${prefix}.${name}` : name;
+    out.add(keyPath);
+    const widget = String(field.widget || "").toLowerCase();
+    if (widget === "list") {
+      if (Array.isArray(field.fields)) {
+        collectCmsConfigFieldKeys(field.fields, `${keyPath}[]`, out);
+      }
+      if (field.field && typeof field.field === "object" && Array.isArray(field.field.fields)) {
+        collectCmsConfigFieldKeys(field.field.fields, `${keyPath}[]`, out);
+      }
+      if (Array.isArray(field.types)) {
+        out.add(`${keyPath}[].type`);
+        for (const t of field.types) {
+          if (t && Array.isArray(t.fields)) {
+            collectCmsConfigFieldKeys(t.fields, `${keyPath}[]`, out);
+          }
+        }
+      }
+    } else if (Array.isArray(field.fields)) {
+      collectCmsConfigFieldKeys(field.fields, keyPath, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * Build a map of filename/folder-glob -> Set of optional CMS field paths declared
+ * in `admin/config.yml` (plus derived `products.json` compiled fields).
+ * @param {string|!Object=} configOrPath
+ * @return {!Map<string, !Set<string>>}
+ */
+function parseCmsAllowedSchemaKeys(configOrPath = path.join(ROOT_DIR, "admin", "config.yml")) {
+  const config =
+    typeof configOrPath === "string"
+      ? yaml.load(fs.readFileSync(configOrPath, "utf8"))
+      : configOrPath;
+  const byTarget = new Map();
+  const DATA_PREFIX = "assets/data/";
+  const addKeys = (target, keys) => {
+    if (!byTarget.has(target)) byTarget.set(target, new Set());
+    const set = byTarget.get(target);
+    for (const k of keys) set.add(k);
+  };
+  const recordEntry = (entry) => {
+    if (!entry || typeof entry !== "object" || entry.divider || typeof entry.file !== "string") {
+      return;
+    }
+    const normalized = normalizeCmsPath(entry.file);
+    if (!normalized.startsWith(DATA_PREFIX) || !normalized.endsWith(".json")) return;
+    const rel = normalized.slice(DATA_PREFIX.length);
+    if (!rel || rel.includes("/")) return;
+    addKeys(rel, collectCmsConfigFieldKeys(entry.fields));
+  };
+  if (config && Array.isArray(config.singletons)) {
+    for (const entry of config.singletons) recordEntry(entry);
+  }
+  if (config && Array.isArray(config.collections)) {
+    for (const col of config.collections) {
+      if (!col || typeof col !== "object" || col.divider) continue;
+      if (typeof col.folder === "string") {
+        const normalized = normalizeCmsPath(col.folder);
+        if (normalized.startsWith(DATA_PREFIX)) {
+          const subdir = normalized.slice(DATA_PREFIX.length);
+          if (subdir && !subdir.includes("/")) {
+            const keys = collectCmsConfigFieldKeys(col.fields);
+            if (subdir === "products") keys.add("optionStock.*");
+            addKeys(`${subdir}/*.json`, keys);
+          }
+        }
+      }
+      if (Array.isArray(col.files)) {
+        for (const fileEntry of col.files) recordEntry(fileEntry);
+      }
+    }
+  }
+  // Compiled `products.json` unions `catalog-config.json` with `products/*.json`.
+  const compiledProductKeys = new Set(byTarget.get("catalog-config.json") || []);
+  for (const k of byTarget.get("products/*.json") || []) {
+    compiledProductKeys.add(`products[].${k}`);
+  }
+  compiledProductKeys.add("products[].optionStock");
+  compiledProductKeys.add("products[].optionStock.*");
+  compiledProductKeys.add("products[].originalPrice");
+  byTarget.set("products.json", compiledProductKeys);
+  return byTarget;
+}
+
+/**
+ * Normalize a relative CMS path from `admin/config.yml` by converting backslashes
+ * and stripping leading `./` or `/` and trailing `/`.
+ * @param {string} rawPath
+ * @return {string}
+ */
+function normalizeCmsPath(rawPath) {
+  return String(rawPath || "")
+    .trim()
+    .replace(/\\/g, "/")
+    .replace(/^(?:\.\/|\/)+/, "")
+    .replace(/\/+$/, "");
+}
+
+/**
+ * Parse CMS-managed JSON singleton files and folder collections under `assets/data/`
+ * from `admin/config.yml` (or a parsed config object). Ignores dividers, non-JSON
+ * entries, and paths outside `assets/data/`.
+ * @param {string|!Object=} configOrPath
+ * @return {{ singletonFiles: !Array<string>, folderSubdirs: !Array<string> }}
+ */
+function parseCmsDataManifest(configOrPath = path.join(ROOT_DIR, "admin", "config.yml")) {
+  const config =
+    typeof configOrPath === "string"
+      ? yaml.load(fs.readFileSync(configOrPath, "utf8"))
+      : configOrPath;
+  const singletonFiles = new Set();
+  const folderSubdirs = new Set();
+  const DATA_PREFIX = "assets/data/";
+
+  function maybeRecordFileEntry(entry) {
+    if (!entry || typeof entry !== "object" || entry.divider || typeof entry.file !== "string") {
+      return;
+    }
+    if (entry.format && String(entry.format).toLowerCase() !== "json") return;
+    const normalized = normalizeCmsPath(entry.file);
+    if (!normalized.startsWith(DATA_PREFIX) || !normalized.endsWith(".json")) return;
+    const rel = normalized.slice(DATA_PREFIX.length);
+    if (!rel || rel.includes("/")) return;
+    singletonFiles.add(rel);
+  }
+
+  if (config && Array.isArray(config.singletons)) {
+    for (const entry of config.singletons) {
+      maybeRecordFileEntry(entry);
+    }
+  }
+
+  if (config && Array.isArray(config.collections)) {
+    for (const col of config.collections) {
+      if (!col || typeof col !== "object" || col.divider) continue;
+      if (typeof col.folder === "string") {
+        const format = String(col.format || "").toLowerCase();
+        const ext = String(col.extension || "").toLowerCase();
+        const isJson = format === "json" || (!format && ext === "json");
+        if (isJson) {
+          const normalized = normalizeCmsPath(col.folder);
+          if (normalized.startsWith(DATA_PREFIX)) {
+            const subdir = normalized.slice(DATA_PREFIX.length);
+            if (subdir && !subdir.includes("/")) {
+              folderSubdirs.add(subdir);
+            }
+          }
+        }
+      }
+      if (Array.isArray(col.files)) {
+        for (const fileEntry of col.files) {
+          maybeRecordFileEntry(fileEntry);
+        }
+      }
+    }
+  }
+
+  return {
+    singletonFiles: Array.from(singletonFiles).sort(),
+    folderSubdirs: Array.from(folderSubdirs).sort()
+  };
+}
+
+/**
+ * Merge a list of JSON objects from a folder collection into a single union object
+ * that preserves every deep schema key (including nested object and array-element keys).
+ * @param {!Array<!Object>} objects
+ * @return {!Object}
+ */
+function mergeJsonSchemaUnion(objects) {
+  function mergeValues(target, source) {
+    if (source === undefined) return target;
+    if (target === undefined) {
+      return source && typeof source === "object" ? structuredClone(source) : source;
+    }
+    if (Array.isArray(target) && Array.isArray(source)) {
+      return target.concat(structuredClone(source));
+    }
+    if (Array.isArray(source)) return structuredClone(source);
+    if (Array.isArray(target)) return target;
+
+    const targetIsObj = Boolean(target && typeof target === "object");
+    const sourceIsObj = Boolean(source && typeof source === "object");
+    if (targetIsObj && sourceIsObj) {
+      const merged = Object.assign({}, target);
+      for (const [k, v] of Object.entries(source)) {
+        merged[k] = mergeValues(merged[k], v);
+      }
+      return merged;
+    }
+    if (sourceIsObj) return structuredClone(source);
+    return target;
+  }
+
+  let acc = {};
+  for (const obj of objects) {
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      acc = mergeValues(acc, obj);
+    }
+  }
+  return acc;
+}
+
+/**
+ * Read every `*.json` file in a folder collection directory and merge them into
+ * a single schema-union object for `checkFixtureJsonSchemaParity`.
+ * @param {string} dirPath
+ * @return {!Object}
+ */
+function loadFolderJsonSchemaUnion(dirPath) {
+  const files = fs
+    .readdirSync(dirPath)
+    .filter((f) => f.endsWith(".json"))
+    .sort();
+  const objects = files.map((f) => JSON.parse(fs.readFileSync(path.join(dirPath, f), "utf8")));
+  return mergeJsonSchemaUnion(objects);
+}
+
+/**
+ * Verify that every CMS JSON singleton and folder collection declared in
+ * `admin/config.yml` is covered by `LIVE_DATA_FILES`, `LIVE_DATA_SUBDIRS`,
+ * `FIXTURE_OVERLAY_ROUTES`, `SCHEMA_PARITY_FILES`, `SCHEMA_PARITY_FOLDERS`,
+ * and on-disk fixture files under `scripts/fixtures/catalog/`.
+ * @param {{
+ *   manifest: { singletonFiles: !Array<string>, folderSubdirs: !Array<string> },
+ *   liveDataFiles: !Array<string>,
+ *   liveDataSubdirs: !Array<string>,
+ *   overlayRoutes: !Object<string, string>,
+ *   schemaFiles: !Array<string>,
+ *   schemaFolders: !Array<string>,
+ *   fixtureDir: string,
+ *   resolveFixtureOverlayFile?: function(string): ?string
+ * }} opts
+ * @return {!Array<string>}
+ */
+function checkCmsManifestCoverage({
+  manifest,
+  liveDataFiles,
+  liveDataSubdirs,
+  overlayRoutes,
+  schemaFiles,
+  schemaFolders,
+  fixtureDir,
+  resolveFixtureOverlayFile
+}) {
+  const issues = [];
+  const liveFileSet = new Set(liveDataFiles);
+  const liveSubdirSet = new Set(liveDataSubdirs);
+  const schemaFileSet = new Set(schemaFiles);
+  const schemaFolderSet = new Set(schemaFolders);
+
+  for (const file of manifest.singletonFiles) {
+    if (!liveFileSet.has(file)) {
+      issues.push(
+        `LIVE_DATA_FILES omits CMS singleton "${file}" declared in admin/config.yml (assets/data/${file})`
+      );
+    }
+    const route = `/assets/data/${file}`;
+    if (!Object.hasOwn(overlayRoutes, route)) {
+      issues.push(
+        `FIXTURE_OVERLAY_ROUTES omits CMS singleton route "${route}" declared in admin/config.yml`
+      );
+    } else {
+      const mapped = overlayRoutes[route];
+      const fixturePath = path.join(fixtureDir, mapped);
+      if (!fs.existsSync(fixturePath)) {
+        issues.push(
+          `FIXTURE_OVERLAY_ROUTES maps "${route}" to missing fixture scripts/fixtures/catalog/${mapped}`
+        );
+      }
+    }
+    if (!schemaFileSet.has(file)) {
+      issues.push(`SCHEMA_PARITY_FILES omits CMS singleton "${file}" declared in admin/config.yml`);
+    }
+  }
+
+  for (const subdir of manifest.folderSubdirs) {
+    if (!liveSubdirSet.has(subdir)) {
+      issues.push(
+        `LIVE_DATA_SUBDIRS omits CMS folder collection "${subdir}" declared in admin/config.yml (assets/data/${subdir})`
+      );
+    }
+    if (!schemaFolderSet.has(subdir)) {
+      issues.push(
+        `SCHEMA_PARITY_FOLDERS omits CMS folder collection "${subdir}" declared in admin/config.yml`
+      );
+    }
+    const subdirFixturePath = path.join(fixtureDir, subdir);
+    if (!fs.existsSync(subdirFixturePath) || !fs.statSync(subdirFixturePath).isDirectory()) {
+      issues.push(
+        `Missing fixture directory scripts/fixtures/catalog/${subdir}/ for CMS folder collection`
+      );
+      continue;
+    }
+    const sampleFiles = fs
+      .readdirSync(subdirFixturePath)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+    if (sampleFiles.length === 0) {
+      issues.push(
+        `Fixture directory scripts/fixtures/catalog/${subdir}/ must contain at least one .json fixture`
+      );
+    } else if (typeof resolveFixtureOverlayFile === "function") {
+      const sampleRoute = `/assets/data/${subdir}/${sampleFiles[0]}`;
+      if (!resolveFixtureOverlayFile(sampleRoute)) {
+        issues.push(
+          `resolveFixtureOverlayFile() does not overlay CMS folder collection route "${sampleRoute}"`
+        );
+      }
+    }
+  }
+
+  return issues;
 }
 
 /**
@@ -2286,6 +2652,112 @@ if (require.main === module) {
     );
   });
 
+  test("derives CMS manifest from admin/config.yml and flags omitted singletons, folders, wholesale reads, and folder schema drift", () => {
+    const parsed = parseCmsDataManifest({
+      singletons: [
+        { divider: true },
+        { name: "wholesale", file: "assets/data/wholesale.json", format: "json" },
+        { name: "readme", file: "docs/notes.json", format: "json" },
+        { name: "guide", file: "assets/data/guide.md", format: "markdown" }
+      ],
+      collections: [
+        { name: "products", folder: "assets/data/products", format: "json", extension: "json" },
+        { name: "journal", folder: "assets/data/journal", format: "json", extension: "json" },
+        { name: "docs", folder: "docs", format: "frontmatter", extension: "md" },
+        {
+          name: "extraFiles",
+          files: [{ name: "content", file: "assets/data/content.json", format: "json" }]
+        }
+      ]
+    });
+    assert.deepStrictEqual(parsed.singletonFiles, ["content.json", "wholesale.json"]);
+    assert.deepStrictEqual(parsed.folderSubdirs, ["journal", "products"]);
+
+    const coverageIssues = checkCmsManifestCoverage({
+      manifest: {
+        singletonFiles: ["wholesale.json", "new-singleton.json"],
+        folderSubdirs: ["products", "recipes"]
+      },
+      liveDataFiles: ["products.json"],
+      liveDataSubdirs: ["products"],
+      overlayRoutes: {},
+      schemaFiles: ["products.json"],
+      schemaFolders: ["products"],
+      fixtureDir: path.join(ROOT_DIR, "scripts/fixtures/catalog")
+    });
+    assert(
+      coverageIssues.some((m) => m.includes("LIVE_DATA_FILES") && m.includes("wholesale.json")) &&
+        coverageIssues.some(
+          (m) => m.includes("FIXTURE_OVERLAY_ROUTES") && m.includes("/assets/data/wholesale.json")
+        ) &&
+        coverageIssues.some(
+          (m) => m.includes("SCHEMA_PARITY_FILES") && m.includes("wholesale.json")
+        ) &&
+        coverageIssues.some((m) => m.includes("LIVE_DATA_SUBDIRS") && m.includes("recipes")) &&
+        coverageIssues.some((m) => m.includes("SCHEMA_PARITY_FOLDERS") && m.includes("recipes")),
+      `Expected CMS manifest coverage violations, got: ${JSON.stringify(coverageIssues)}`
+    );
+
+    const directWholesaleReads = detectLiveDataReads(
+      'const w = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/wholesale.json"), "utf8"));'
+    );
+    assert(
+      directWholesaleReads.has("wholesale.json"),
+      `Expected detectLiveDataReads() to flag direct wholesale.json read, got: ${JSON.stringify([...directWholesaleReads])}`
+    );
+
+    const claimsReviewSrc = stripJsComments(
+      fs.readFileSync(path.join(SCRIPTS_DIR, "claims-review.test.js"), "utf8")
+    );
+    assert(
+      detectLiveDataReads(claimsReviewSrc).has("wholesale.json"),
+      "Expected detectLiveDataReads() to audit assets/data/wholesale.json read in scripts/claims-review.test.js"
+    );
+
+    const unallowlistedWholesaleBrowser = checkBrowserLiveReadAllowlist(
+      "synthetic-wholesale.browser.test.js",
+      'const w = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/wholesale.json"), "utf8"));',
+      BROWSER_LIVE_AUDIT_ALLOWLIST
+    );
+    assert(
+      unallowlistedWholesaleBrowser &&
+        unallowlistedWholesaleBrowser.reads.includes("wholesale.json"),
+      `Expected unallowlisted browser read of wholesale.json to fail, got: ${JSON.stringify(unallowlistedWholesaleBrowser)}`
+    );
+
+    const productUnionIssues = checkFixtureJsonSchemaParity(
+      mergeJsonSchemaUnion([
+        { id: "a", inStock: true, stock: 5, rating: { value: 5, count: 2 } },
+        {
+          id: "b",
+          bestseller: true,
+          featured: true,
+          originalPrice: 24,
+          images: [{ photo: "x.jpg" }]
+        }
+      ]),
+      mergeJsonSchemaUnion([{ id: "c", comingSoon: true }]),
+      "products/*.json"
+    );
+    assert(
+      productUnionIssues.some((m) => m.includes('missing live schema key "bestseller"')) &&
+        productUnionIssues.some((m) => m.includes('missing live schema key "inStock"')) &&
+        productUnionIssues.some((m) => m.includes('missing live schema key "rating.value"')) &&
+        productUnionIssues.some((m) => m.includes('missing live schema key "images[].photo"')),
+      `Expected missing products/*.json union keys, got: ${JSON.stringify(productUnionIssues)}`
+    );
+
+    const journalUnionIssues = checkFixtureJsonSchemaParity(
+      mergeJsonSchemaUnion([{ title: "Post", featuredProductId: "frankincense-salve" }]),
+      mergeJsonSchemaUnion([{ title: "Fixture Post" }]),
+      "journal/*.json"
+    );
+    assert(
+      journalUnionIssues.some((m) => m.includes('missing live schema key "featuredProductId"')),
+      `Expected missing journal/*.json union key, got: ${JSON.stringify(journalUnionIssues)}`
+    );
+  });
+
   console.log(
     "\n=== 2. Repository scan across all non-browser unit suites, FIXED_GATES, and all browser suites ==="
   );
@@ -2416,6 +2888,36 @@ if (require.main === module) {
   });
 
   console.log("\n=== 3. Fixture JS data bundle parity checks ===");
+
+  test("admin/config.yml CMS JSON singletons and folder collections are fully covered by policy, overlays, and schema parity", () => {
+    const {
+      FIXTURE_OVERLAY_ROUTES,
+      FIXTURE_CATALOG_DIR,
+      resolveFixtureOverlayFile
+    } = require("./lib/fixture-static-server.js");
+    const manifest = parseCmsDataManifest(path.join(ROOT_DIR, "admin", "config.yml"));
+    assert(
+      manifest.singletonFiles.includes("wholesale.json"),
+      `Expected admin/config.yml manifest to include wholesale.json, got: ${JSON.stringify(manifest)}`
+    );
+    assert(
+      manifest.folderSubdirs.includes("products") && manifest.folderSubdirs.includes("journal"),
+      `Expected admin/config.yml manifest to include products and journal, got: ${JSON.stringify(manifest)}`
+    );
+    const coverageIssues = checkCmsManifestCoverage({
+      manifest,
+      liveDataFiles: LIVE_DATA_FILES,
+      liveDataSubdirs: LIVE_DATA_SUBDIRS,
+      overlayRoutes: FIXTURE_OVERLAY_ROUTES,
+      schemaFiles: SCHEMA_PARITY_FILES,
+      schemaFolders: SCHEMA_PARITY_FOLDERS,
+      fixtureDir: FIXTURE_CATALOG_DIR,
+      resolveFixtureOverlayFile
+    });
+    if (coverageIssues.length > 0) {
+      assert.fail(`CMS manifest coverage failed:\n  - ${coverageIssues.join("\n  - ")}`);
+    }
+  });
 
   test("FIXTURE_OVERLAY_ROUTES maps every storefront assets/js/*-data.js bundle (excluding locales-data.js)", () => {
     const {
@@ -2568,25 +3070,29 @@ if (require.main === module) {
     }
   });
 
-  test("scripts/fixtures/catalog/*.json covers all live schema keys in assets/data/*.json", () => {
-    const schemaFiles = [
-      "content.json",
-      "events.json",
-      "site-reviews.json",
-      "quiz.json",
-      "social-feed.json",
-      "catalog-config.json",
-      "products.json"
-    ];
+  test("scripts/fixtures/catalog/*.json and folder collections cover all live schema keys in assets/data/", () => {
+    const allowedByTarget = parseCmsAllowedSchemaKeys();
     const schemaIssues = [];
-    for (const filename of schemaFiles) {
+    for (const filename of SCHEMA_PARITY_FILES) {
       const liveObj = JSON.parse(
         fs.readFileSync(path.join(ROOT_DIR, "assets", "data", filename), "utf8")
       );
       const fixObj = JSON.parse(
         fs.readFileSync(path.join(ROOT_DIR, "scripts", "fixtures", "catalog", filename), "utf8")
       );
-      schemaIssues.push(...checkFixtureJsonSchemaParity(liveObj, fixObj, filename));
+      schemaIssues.push(
+        ...checkFixtureJsonSchemaParity(liveObj, fixObj, filename, allowedByTarget.get(filename))
+      );
+    }
+    for (const folder of SCHEMA_PARITY_FOLDERS) {
+      const liveUnion = loadFolderJsonSchemaUnion(path.join(ROOT_DIR, "assets", "data", folder));
+      const fixUnion = loadFolderJsonSchemaUnion(
+        path.join(ROOT_DIR, "scripts", "fixtures", "catalog", folder)
+      );
+      const target = `${folder}/*.json`;
+      schemaIssues.push(
+        ...checkFixtureJsonSchemaParity(liveUnion, fixUnion, target, allowedByTarget.get(target))
+      );
     }
     if (schemaIssues.length > 0) {
       assert.fail(`Fixture JSON schema parity failed:\n  - ${schemaIssues.join("\n  - ")}`);
@@ -2620,7 +3126,12 @@ if (require.main === module) {
 
 module.exports = {
   BROWSER_LIVE_AUDIT_ALLOWLIST,
+  LIVE_DATA_FILES,
+  LIVE_DATA_SUBDIRS,
+  SCHEMA_PARITY_FILES,
+  SCHEMA_PARITY_FOLDERS,
   checkBrowserLiveReadAllowlist,
+  checkCmsManifestCoverage,
   checkContentFixtureParity,
   checkEventsFixtureParity,
   checkEventsPastFixtureParity,
@@ -2636,5 +3147,9 @@ module.exports = {
   checkTestSourceForLiveSnapshotPins,
   collectDeepSchemaKeys,
   detectLiveBrowserRouteConsumers,
-  detectLiveDataReads
+  detectLiveDataReads,
+  loadFolderJsonSchemaUnion,
+  mergeJsonSchemaUnion,
+  parseCmsAllowedSchemaKeys,
+  parseCmsDataManifest
 };

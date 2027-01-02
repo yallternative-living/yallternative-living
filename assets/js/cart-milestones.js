@@ -98,8 +98,15 @@
     return { name: name, threshold: threshold, options: options };
   };
 
-  var selectedFreeGiftOption = (fg, freeGiftId) =>
-    fg?.options?.length ? fg.options.find((o) => o.id === freeGiftId) || fg.options[0] : null;
+  var selectedFreeGiftOption = (fg, freeGiftId) => {
+    var opts = fg?.options;
+    if (!opts?.length) return null;
+    if (freeGiftId) return opts.find((o) => o.id === freeGiftId) || opts[0];
+    var ex = root?.YL_ALLERGEN_PROFILE?.get?.() || [];
+    return ex.length
+      ? opts.find((o) => !(o.allergens || []).some((a) => ex.includes(a))) || null
+      : opts[0];
+  };
 
   var calculateMilestoneStatus = (physSub, milestones, isPickup) => {
     var list = isArr(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();

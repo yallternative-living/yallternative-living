@@ -207,10 +207,10 @@ export const FULFILLMENT_STATUSES = [...SHIPPED_STATUSES, PICKUP_READY_STATUS];
 /** Stripe PaymentIntent ids: `pi_` + alphanumerics. Anything else is not a path segment. */
 const PAYMENT_INTENT_RE = /^pi_[A-Za-z0-9]{1,255}$/;
 
-/** Stripe Checkout Session ids, for $0 / gift-card-covered orders with no PaymentIntent. */
-const SESSION_ID_RE = /^cs_[A-Za-z0-9_]{1,255}$/;
-/** Checkout Session (`cs_...`) or Express PaymentIntent (`pi_...`) ids stored in `orders.session_id`. */
-const ORDER_SESSION_ID_RE = /^(?:cs|pi)_[A-Za-z0-9_]{1,255}$/;
+/** Stripe Checkout Session or Invoice ids, for $0 / gift-card / renewal orders with no PaymentIntent. */
+const SESSION_ID_RE = /^(?:cs|in)_[A-Za-z0-9_]{1,255}$/;
+/** Checkout Session (`cs_...`), Express PaymentIntent (`pi_...`), or Invoice (`in_...`) ids stored in `orders.session_id`. */
+const ORDER_SESSION_ID_RE = /^(?:cs|pi|in)_[A-Za-z0-9_]{1,255}$/;
 
 /** Cap one admin orders list page across any scope. */
 export const MAX_FULFILLMENT_ORDERS = 200;
@@ -674,7 +674,7 @@ export async function handleUnfulfilledOrders(request, env, origin) {
 
   let whereClause = "";
   if (scope === "unfulfilled") {
-    whereClause = "WHERE status IN ('processing', 'paid')";
+    whereClause = "WHERE status IN ('processing', 'paid', 'ready_for_pickup')";
   } else if (scope === "shipped") {
     whereClause = "WHERE status IN ('shipped', 'delivered', 'fulfilled')";
   } else if (scope === "refunded") {
@@ -685,7 +685,7 @@ export async function handleUnfulfilledOrders(request, env, origin) {
 
   const res = await env.STATE_DB.prepare(
     "SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, " +
-      "delivery, is_gift_order, hide_prices, " +
+      "delivery, pickup_market, is_gift_order, hide_prices, " +
       "line_items_json, tracking_url, order_note, updated_at FROM orders " +
       whereClause +
       " ORDER BY created DESC LIMIT ?"
@@ -1138,6 +1138,35 @@ export async function handleResolveChangeRequest(request, env, origin) {
         err && err.message
       );
     });
+  }
+  if (updated.requestType === "convert_to_shipping" && updated.status === "resolved") {
+    await env.STATE_DB.prepare(
+      "UPDATE orders SET delivery = 'ship', pickup_market = NULL, updated_at = ? WHERE session_id = ?"
+    )
+      .bind(Date.now(), updated.sessionId)
+      .run()
+      .catch((err) => {
+        console.warn("fulfillment: failed to switch order delivery to ship:", err && err.message);
+      });
+  }
+  if (updated.requestType === "reschedule_pickup" && updated.status === "resolved") {
+    const rawNextMarket =
+      typeof body.pickup_market === "string"
+        ? body.pickup_market
+        : typeof body.pickupMarket === "string"
+          ? body.pickupMarket
+          : "";
+    const nextMarket = cleanText(rawNextMarket, 160);
+    if (nextMarket) {
+      await env.STATE_DB.prepare(
+        "UPDATE orders SET pickup_market = ?, updated_at = ? WHERE session_id = ?"
+      )
+        .bind(nextMarket, Date.now(), updated.sessionId)
+        .run()
+        .catch((err) => {
+          console.warn("fulfillment: failed to update pickup_market:", err && err.message);
+        });
+    }
   }
 
   let emailSent = false;

@@ -197,7 +197,10 @@
       ),
 
     safeLinkUrl: (u) =>
-      (u = str(u).replace(/[\0- \x7f]+/g, "")) && !/^(?!https?:|mailto:)[a-z][a-z0-9+.-]*:/i.test(u)
+      (u = str(u)
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\0-\x1f\x7f]+/g, "")
+        .trim()) && !/^(?:[/\\]{2}|(?!https?:|mailto:)[a-z][a-z0-9+.-]*:)/i.test(u)
         ? u
         : "",
 

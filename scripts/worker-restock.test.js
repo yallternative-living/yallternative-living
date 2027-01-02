@@ -264,6 +264,77 @@ async function testSignupStore() {
     "markRestockNotified writes the timestamp"
   );
 
+  // Re-signing up after notification resets notified_at = NULL for the next batch
+  const reSignupAt = 1770000005000;
+  const reSignup = await mod.addRestockSignup(
+    db,
+    { productId: "sleep-salve", email: pending[0].email },
+    reSignupAt
+  );
+  eq(
+    reSignup,
+    { stored: true, duplicate: false },
+    "re-signing up after notification resets notified_at for the next batch"
+  );
+  const reRow = db._raw
+    .prepare("SELECT id, created_at, notified_at FROM restock_signups WHERE id = ?")
+    .get(pending[0].id);
+  eq(reRow.notified_at, null, "re-signup clears notified_at back to NULL");
+  eq(reRow.created_at, reSignupAt, "re-signup updates created_at to the new signup timestamp");
+  eq(
+    await mod.pendingRestockCountsFor(db, ["sleep-salve"]),
+    [{ productId: "sleep-salve", waiting: 2 }],
+    "re-signed shopper returns to pendingRestockCountsFor"
+  );
+
+  // Duplicate pending signup stays idempotent (no update while notified_at IS NULL)
+  const dupPending = await mod.addRestockSignup(
+    db,
+    { productId: "sleep-salve", email: pending[0].email },
+    reSignupAt + 4000
+  );
+  eq(
+    dupPending,
+    { stored: false, duplicate: true },
+    "duplicate pending signup remains an idempotent no-op after re-signup"
+  );
+  eq(
+    db._raw.prepare("SELECT created_at FROM restock_signups WHERE id = ?").get(pending[0].id)
+      .created_at,
+    reSignupAt,
+    "duplicate pending signup does not overwrite created_at"
+  );
+
+  // Variant-scoped re-signup after notification resets only that variant row
+  await mod.addRestockSignup(
+    db,
+    { productId: "tank-top", variant: "L", email: "variant-repeat@example.com" },
+    1770000001000
+  );
+  const varPending = await mod.pendingRestockSignups(db, "tank-top", 10, "L");
+  eq(varPending.length, 1, "variant signup starts pending");
+  await mod.markRestockNotified(db, varPending[0].id, 1770000002000);
+  eq(
+    await mod.pendingRestockSignups(db, "tank-top", 10, "L"),
+    [],
+    "notified variant signup leaves pending queue"
+  );
+  const varAgain = await mod.addRestockSignup(
+    db,
+    { productId: "tank-top", variant: "L", email: "variant-repeat@example.com" },
+    1770000006000
+  );
+  eq(
+    varAgain,
+    { stored: true, duplicate: false },
+    "previously notified variant shopper can re-subscribe for the next batch"
+  );
+  eq(
+    (await mod.pendingRestockSignups(db, "tank-top", 10, "L")).length,
+    1,
+    "re-subscribed variant signup re-enters pendingRestockSignups"
+  );
+
   let threw = false;
   try {
     await mod.addRestockSignup(db, { productId: "sleep-salve", email: "not-an-address" });

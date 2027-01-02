@@ -1,0 +1,72 @@
+{
+  "id": "unisex-tshirt",
+  "name": "Y'allternative Living Unisex T-Shirt",
+  "description": "",
+  "featured": true,
+  "category": "apparel",
+  "price": 31,
+  "originalPrice": null,
+  "image": "assets/img/unisex-tshirt.jpg",
+  "images": [
+    {
+      "photo": "assets/img/unisex-tshirt-alt1.jpg"
+    },
+    {
+      "photo": "assets/img/unisex-tshirt-alt2.jpg"
+    },
+    {
+      "photo": "assets/img/unisex-tshirt-alt3.jpg"
+    }
+  ],
+  "blurb": "The shirt that started the whole shop: a rainbow stag under a crescent moon, screen-printed on soft cotton cut to actually fit everybody. Original artwork, zero mass-production. Wear it to the market, wear it to Pride, wear it everywhere in between.",
+  "etsyUrl": "https://www.etsy.com/listing/4341518675/yallternative-living-unisex-t-shirt",
+  "stock": 8,
+  "ingredientsNote": "",
+  "scent": "",
+  "variants": {
+    "name": "Size",
+    "options": [
+      {
+        "label": "S",
+        "priceDelta": 0
+      },
+      {
+        "label": "M",
+        "priceDelta": 0,
+        "soldOut": true
+      },
+      {
+        "label": "L",
+        "priceDelta": 0
+      },
+      {
+        "label": "XL",
+        "priceDelta": 0
+      }
+    ]
+  },
+  "tags": [],
+  "allergens": [],
+  "concerns": [],
+  "inStock": true,
+  "scentProfile": null,
+  "usageGuide": {
+    "howToApply": "Soft ring-spun cotton screen-printed tee cut to fit everybody comfortably.",
+    "storage": "Machine wash cold, inside-out. Tumble dry low. Don't iron over the print.",
+    "patchTest": "100% ring-spun cotton with skin-friendly water-based discharge screen print ink."
+  },
+  "keywords": [
+    "apparel",
+    "shirt",
+    "tshirt",
+    "t-shirt",
+    "tee",
+    "cotton",
+    "clothing",
+    "queer",
+    "goth",
+    "rainbow",
+    "stag",
+    "wear"
+  ]
+}

@@ -223,7 +223,9 @@ export async function handleGiftReceipt(request, env, origin, ctx) {
     return json({ error: INVALID_TOKEN_MESSAGE }, 404, origin, env);
   }
 
-  const claims = await listClaimsForSession(env.STATE_DB, order.sessionId);
+  const claims = await listClaimsForSession(env.STATE_DB, order.sessionId, {
+    giftRecipientOnly: true
+  });
   return json(
     {
       ok: true,

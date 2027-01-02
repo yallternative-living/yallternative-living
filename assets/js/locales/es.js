@@ -1707,8 +1707,6 @@
   "Mercado queer para mayores de 21 — busca mi puesto interior.",
   "Expo bajo techo de dos días (horario tentativo).",
   "cómo llegar (se abre en una pestaña nueva)",
-  "Todos los estados",
-  "Todos los tipos",
   "Estado",
   "Tipo",
   "Entérate de anuncios de fechas, adelantos y novedades del puesto en Instagram, TikTok y Facebook.",
@@ -2750,22 +2748,29 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
+  var KEY_HASH = "85daf99600b5";
 
-  function hydrate(keys) {
+  function hydrate(keys, keyHash) {
+    if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;
+    if (keyHash && keyHash !== KEY_HASH) return null;
     var phrases = {};
-    for (var i = 0; i < keys.length && i < VALUES.length; i++) {
+    for (var i = 0; i < keys.length; i++) {
       phrases[keys[i]] = VALUES[i];
     }
-    return { meta: META, phrases: phrases };
+    return { meta: META, phrases: phrases, _keyHash: KEY_HASH };
   }
 
   if (typeof window !== 'undefined') {
     window.YL_LOCALES = window.YL_LOCALES || {};
     var en = window.YL_LOCALES['en'];
-    if (en && en._hasFullIndex && en.phrases) {
-      window.YL_LOCALES["es"] = hydrate(Object.keys(en.phrases));
+    var hydrated =
+      en && en._hasFullIndex && en.phrases && (!en._keyHash || en._keyHash === KEY_HASH)
+        ? hydrate(Object.keys(en.phrases), en._keyHash)
+        : null;
+    if (hydrated) {
+      window.YL_LOCALES["es"] = hydrated;
     } else {
-      window.YL_LOCALES["es"] = { meta: META, values: VALUES, _hydrate: hydrate };
+      window.YL_LOCALES["es"] = { meta: META, values: VALUES, _keyHash: KEY_HASH, _hydrate: hydrate };
     }
   }
 
@@ -2781,6 +2786,6 @@
         if (!seen[idxKeys[j]]) keys.push(idxKeys[j]);
       }
     }
-    module.exports = hydrate(keys);
+    module.exports = hydrate(keys, enDoc && enDoc._keyHash) || { meta: META, phrases: {}, _keyHash: KEY_HASH };
   }
 })();

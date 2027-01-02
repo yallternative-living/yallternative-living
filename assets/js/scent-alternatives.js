@@ -100,10 +100,24 @@
     if (!curScent && !curNotes.length && !curCat) return [];
 
     var list = toProductArray(products);
+    var excluded =
+      typeof root !== "undefined" &&
+      root.YL_ALLERGEN_PROFILE &&
+      typeof root.YL_ALLERGEN_PROFILE.get === "function"
+        ? root.YL_ALLERGEN_PROFILE.get()
+        : [];
     var scored = [];
     for (var i = 0; i < list.length; i++) {
       var cand = list[i];
       if (!isBuyableProduct(cand) || cand.id === curId) continue;
+      if (
+        excluded.length &&
+        Array.isArray(cand.allergens) &&
+        cand.allergens.some(function (a) {
+          return excluded.indexOf(a) !== -1;
+        })
+      )
+        continue;
 
       var score = 0;
       var candScent = normStr(cand.scent);

@@ -441,6 +441,32 @@
         })
         .join("");
 
+      if (!root.YL_PRODUCT_CARD_GRID && !track._rvVarBound) {
+        track._rvVarBound = true;
+        track.addEventListener("change", (e) => {
+          var rad = e.target?.closest?.('.variant-pill-input[type="radio"]');
+          if (!rad?.checked) return;
+          var card = rad.closest(".recently-viewed-card");
+          var btn = card?.querySelector(".yl-add-item");
+          if (!card || !btn) return;
+          var p = getProductMap()?.get?.(card.getAttribute("data-id"));
+          var delta = parseFloat(rad.getAttribute("data-delta") || "0") || 0;
+          var base =
+            p && typeof p.price === "number"
+              ? p.price
+              : parseFloat(btn.getAttribute("data-item-price") || "0") || 0;
+          var nextPrice = Math.max(0, base + delta);
+          var pEl = card.querySelector(".price");
+          if (pEl) pEl.textContent = formatMoney(nextPrice);
+          btn.setAttribute("data-item-custom1-value", rad.value);
+          btn.setAttribute("data-item-price", base.toFixed(2));
+          btn.setAttribute("data-item-variant-delta", String(delta));
+          var stk = rad.getAttribute("data-stock");
+          if (stk && parseInt(stk, 10) > 0) btn.setAttribute("data-item-max-quantity", stk);
+          else if (!p?.stock || p.stock <= 0) btn.removeAttribute("data-item-max-quantity");
+        });
+      }
+
       if (savedSelections.size && typeof track.querySelectorAll === "function") {
         var nextCards = track.querySelectorAll(".recently-viewed-card[data-id]");
         for (var nIdx = 0; nIdx < nextCards.length; nIdx++) {

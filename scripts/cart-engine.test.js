@@ -1127,14 +1127,16 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
 
     const prevWindow = global.window;
     const prevDocument = global.document;
+    const storage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k)
+    };
     global.window = {
       YL_UTILS: storefrontUtils,
       location: { search },
-      localStorage: {
-        getItem: (k) => (store.has(k) ? store.get(k) : null),
-        setItem: (k, v) => store.set(k, String(v)),
-        removeItem: (k) => store.delete(k)
-      },
+      localStorage: storage,
+      sessionStorage: storage,
       plausible: (name, payload) => purchases.push({ name, payload }),
       YLCart: {
         clear: () => {

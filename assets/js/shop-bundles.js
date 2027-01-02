@@ -502,10 +502,15 @@
   var stockCap = (p, maxItems, hasVariants, openOpts, choices) => {
     if (!p) return 0;
     var open = hasVariants(p) ? openOpts(p) : [],
-      sel = open.length === 1 ? open[0].label : choices[p.id],
+      sel = open.length === 1 ? open[0].label : choices?.[p.id],
       opt = sel && open.find((o) => o.label === sel),
-      raw = opt?.stock > 0 ? opt.stock : p.stock > 0 ? p.stock : maxItems;
-    return Math.min(maxItems, Math.floor(raw));
+      raw =
+        Number.isFinite(opt?.stock) && opt.stock >= 0
+          ? opt.stock
+          : Number.isFinite(p.stock) && p.stock >= 0
+            ? p.stock
+            : maxItems;
+    return Math.max(0, Math.min(maxItems, Math.floor(raw)));
   };
   var clampToStock = (chosen, pid, cap) => {
     var drop = qtyOf(chosen, pid) - cap;
@@ -537,12 +542,13 @@
           qty: parseInt(parts[parts.length - 1], 10) || 1
         };
       });
+  var enc2 = (s) => encodeURIComponent(encodeURIComponent(s));
   var serializeBoxUrl = (loc, hash, chosen, choices) =>
     (loc.origin || "") +
     (loc.pathname || "/shop.html") +
     "?box=" +
     groupChosen(chosen, choices)
-      .map((g) => encodeURIComponent(g.id) + ":" + encodeURIComponent(g.variant) + ":" + g.qty)
+      .map((g) => enc2(g.id) + ":" + enc2(g.variant) + ":" + g.qty)
       .join(",") +
     hash;
   var clearDraft = () => {
@@ -584,8 +590,10 @@
       }
       var v = typeof e.variant == "string" ? e.variant.trim() : "";
       if (v && hasVariants(p)) {
-        if (hasOpenOpt(p, v)) choices[pid] = v;
-        else dropped.push(p.name + " (" + v + ")");
+        if (hasOpenOpt(p, v)) {
+          choices[pid] = v;
+          clampToStock(chosen, pid, capOf(p));
+        } else dropped.push(p.name + " (" + v + ")");
       }
       var add = Math.max(
         0,

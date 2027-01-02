@@ -61,9 +61,11 @@ const { startStaticServer } = require("./serve.js");
 const { shardFrom, sliceUnits } = require("./integration-shards.js");
 const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
 const { runWorkerPool } = require("./lib/browser-test-pool.js");
+const { createLocalSveltiaResponder } = require("./lib/cms-github-mock.js");
 
 const PORT = 8084;
 const ROOT = path.resolve(__dirname, "..");
+const matchLocalSveltiaAsset = createLocalSveltiaResponder({ rootDir: ROOT });
 
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 
@@ -106,16 +108,18 @@ function collectPages() {
   return top.sort().concat(generated.sort(), extra);
 }
 
-/* Phase-1 per-page best-practice skips. @sveltia/cms@5.26.2 mounts its
-   third-party login shell <h1> and .powered-by outside an ARIA landmark
-   (region), and when unpkg.com is unreachable offline it mounts no <main> or
-   <h1> at rest. All WCAG 2.0/2.1/2.2 A/AA rules (including meta-viewport,
-   color-contrast, label, and aria-*) remain active on admin/index.html. */
+/* Phase-1 per-page best-practice skips. @sveltia/cms@5.26.2 is served locally
+   from node_modules/@sveltia/cms so its login shell <h1> always mounts (0
+   incomplete nodes), while its unauthenticated login shell renders
+   <div role="none" class="main"> without a <main> landmark and places
+   .powered-by/shell nodes outside an ARIA region. All WCAG 2.0/2.1/2.2 A/AA
+   rules (including meta-viewport, color-contrast, label, and aria-*) plus
+   page-has-heading-one remain active on admin/index.html. */
 const PAGE_SKIP_RULES = {
-  "admin/index.html": ["region", "landmark-one-main", "page-has-heading-one"]
+  "admin/index.html": ["region", "landmark-one-main"]
 };
 
-function isAllowedA11yUrl(rawUrl, pageName) {
+function isAllowedA11yUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return false;
   if (rawUrl.startsWith("data:") || rawUrl.startsWith("blob:") || rawUrl.startsWith("about:")) {
     return true;
@@ -125,13 +129,6 @@ function isAllowedA11yUrl(rawUrl, pageName) {
     if (
       (parsed.protocol === "http:" || parsed.protocol === "https:") &&
       (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
-    ) {
-      return true;
-    }
-    if (
-      pageName === "admin/index.html" &&
-      parsed.protocol === "https:" &&
-      parsed.hostname === "unpkg.com"
     ) {
       return true;
     }
@@ -145,7 +142,15 @@ async function configurePageInterception(page, pageName) {
   await page.setBypassServiceWorker(true);
   await page.setRequestInterception(true);
   page.on("request", (req) => {
-    const action = isAllowedA11yUrl(req.url(), pageName) ? req.continue() : req.abort();
+    const url = req.url();
+    if (pageName === "admin/index.html") {
+      const localSveltiaResponse = matchLocalSveltiaAsset(url);
+      if (localSveltiaResponse) {
+        req.respond(localSveltiaResponse).catch(() => {});
+        return;
+      }
+    }
+    const action = isAllowedA11yUrl(url) ? req.continue() : req.abort();
     action.catch(() => {});
   });
 }
@@ -484,18 +489,25 @@ async function gotoPage(page, boundPort, pageName) {
     await page.goto(url, { waitUntil: "networkidle2", timeout: 30000 });
     return;
   }
-  /* admin/index.html loads @sveltia/cms@5.26.2 from unpkg.com. Use
-     domcontentloaded plus a bounded settle window so offline or slow CDN
-     responses never stall networkidle2 and flake CI. */
+  /* admin/index.html loads @sveltia/cms from local node_modules/@sveltia/cms
+     via configurePageInterception. Use domcontentloaded and require Sveltia to
+     mount both window.CMS and its app shell DOM within a bounded window so an
+     unmounted shell never slips through as a false pass. */
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
-  await page
-    .waitForFunction(
+  try {
+    await page.waitForFunction(
       () =>
         document.readyState === "complete" &&
-        (typeof window.CMS !== "undefined" || Boolean(document.querySelector("#nc-root *"))),
-      { timeout: 4000 }
-    )
-    .catch(() => {});
+        typeof window.CMS !== "undefined" &&
+        Boolean(document.querySelector(".sui.app-shell h1, #nc-root *")),
+      { timeout: 10000 }
+    );
+  } catch (err) {
+    throw new Error(
+      `Timed out waiting for local @sveltia/cms to mount on ${pageName}: ${err.message}`,
+      { cause: err }
+    );
+  }
   await waitDoubleRaf(page, 3000);
 }
 
@@ -570,10 +582,9 @@ const INCOMPLETE_BASELINE = {
   "404.html [light]": NOT_FOUND_PAGE_PIN,
   "about.html [dark]": 14,
   "about.html [light]": 14,
-  /* admin/index.html: 0 incomplete nodes when Sveltia mounts online; 1 bypass
-     incomplete node when offline without Sveltia's <main>. */
-  "admin/index.html [dark]": 1,
-  "admin/index.html [light]": 1,
+  /* admin/index.html: 0 incomplete nodes with local @sveltia/cms mounted. */
+  "admin/index.html [dark]": 0,
+  "admin/index.html [light]": 0,
   "contact.html [dark]": 17,
   "contact.html [light]": 17,
   /* events.html scales with the CMS data: every event card renders a row of
@@ -586,19 +597,25 @@ const INCOMPLETE_BASELINE = {
      a new undecidable element on the page still does. With nothing on the
      calendar the cards give way to the "Between Market Seasons" block, whose
      Instagram and TikTok buttons are the same undecidable kind (measured
-     2026-10-08: 21 nodes = 19 chrome + those 2), so they count the same way. */
+     2026-10-08: 21 nodes = 19 chrome + those 2), so they count the same way.
+     The countdown spotlight card also renders an optional .countdown-note
+     paragraph when the next upcoming event carries a CMS note (over
+     .countdown-card's radial-gradient backdrop; verified >10.2:1 dark and
+     >8.1:1 light contrast, scaling 0/1 with events.json). */
   "events.html [dark]": {
     base: 19,
     perElement: [
       { selector: ".event-actions-row .btn", allowance: 1 },
-      { selector: ".event-empty .btn", allowance: 1 }
+      { selector: ".event-empty .btn", allowance: 1 },
+      { selector: ".countdown-card .countdown-note", allowance: 1 }
     ]
   },
   "events.html [light]": {
     base: 19,
     perElement: [
       { selector: ".event-actions-row .btn", allowance: 1 },
-      { selector: ".event-empty .btn", allowance: 1 }
+      { selector: ".event-empty .btn", allowance: 1 },
+      { selector: ".countdown-card .countdown-note", allowance: 1 }
     ]
   },
   "faq.html [dark]": 11,
@@ -1871,7 +1888,7 @@ async function checkPlaceholderContrast(page, checks, label) {
   };
 }
 
-(async () => {
+async function main() {
   const pages = collectPages();
   if (!pages.length) {
     console.error("No HTML pages found to scan -- aborting rather than reporting a false pass.");
@@ -2330,11 +2347,23 @@ async function checkPlaceholderContrast(page, checks, label) {
   );
   console.log("==================================================");
   process.exit(process.exitCode ? 1 : 0);
-})().catch((err) => {
-  console.error("Accessibility gate crashed:", err);
-  emitWorkflowError(
-    "Accessibility gate failed",
-    `Page: site-wide - Accessibility gate crashed: ${err && err.message ? err.message : String(err)}`
-  );
-  process.exit(1);
-});
+}
+
+if (require.main === module) {
+  main().catch((err) => {
+    console.error("Accessibility gate crashed:", err);
+    emitWorkflowError(
+      "Accessibility gate failed",
+      `Page: site-wide - Accessibility gate crashed: ${err && err.message ? err.message : String(err)}`
+    );
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  PAGE_SKIP_RULES,
+  INCOMPLETE_BASELINE,
+  isAllowedA11yUrl,
+  configurePageInterception,
+  gotoPage
+};

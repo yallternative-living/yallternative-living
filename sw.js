@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-vc6d8123f40d6";
+const CACHE_NAME = "yallternative-cache-v04a123702ec5";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -47,6 +47,9 @@ const ASSETS_TO_CACHE = [
   '/shop.html',
   '/assets/css/styles.css',
   '/assets/css/card-gallery.css',
+  '/assets/css/home.css',
+  '/assets/css/home-discovery.css',
+  '/assets/css/global-search.css',
   '/assets/css/shop.css',
   '/assets/css/ugc.css',
   '/assets/js/dispatch.js',
@@ -55,6 +58,13 @@ const ASSETS_TO_CACHE = [
   '/assets/js/product-card-utils.js',
   '/assets/js/bundle-card-utils.js',
   '/assets/js/workshop-utils.js',
+  '/assets/js/allergen-profile.js',
+  '/assets/js/product-card-grid.js',
+  '/assets/js/shop-filters.js',
+  '/assets/js/shop-bundles.js',
+  '/assets/js/shop-tools.js',
+  '/assets/js/global-search-bootstrap.js',
+  '/assets/js/global-search.js',
   '/assets/js/modules/a11y-focus-live.js',
   '/assets/js/main.js',
   '/assets/js/cart.js',
@@ -335,7 +345,12 @@ self.addEventListener("fetch", (event) => {
       (event.request.headers.get("accept") &&
         event.request.headers.get("accept").includes("text/html"));
     const isCodeAsset = url.pathname.endsWith(".js") || url.pathname.endsWith(".css");
-    const isPrecachedCodeAsset = isCodeAsset && ASSETS_TO_CACHE.includes(url.pathname);
+    // Locale dictionaries stay Network-First even when precached (/assets/js/locales/en.js)
+    // so en.js, en-index.js, and es.js never mix pre-deploy and post-deploy key orders.
+    const isPrecachedCodeAsset =
+      isCodeAsset &&
+      ASSETS_TO_CACHE.includes(url.pathname) &&
+      !url.pathname.startsWith("/assets/js/locales/");
 
     if (isNavigation) {
       // Network-First strategy for HTML navigations: prefer live server data when online,
