@@ -136,19 +136,6 @@ export function stockLevel(entry, liveCounts) {
 }
 
 /**
- * Is this product buyable right now? The same three fields the product card
- * reads, in the same order: `comingSoon` wins, then an explicit
- * `inStock: false`, then the unit count if there is one.
- */
-export function isInStock(entry, liveCounts) {
-  if (!entry) return false;
-  if (entry.comingSoon) return false;
-  if (entry.inStock === false) return false;
-  const count = stockLevel(entry, liveCounts);
-  return count === null || count > 0;
-}
-
-/**
  * Resolves what the form posted to a catalogue entry. Ids are how the modal
  * identifies a product (`<input name="product_id">`), but the name is accepted
  * as a fallback because the JSON contract documented in workers/README.md is

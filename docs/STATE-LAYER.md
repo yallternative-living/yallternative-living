@@ -218,10 +218,9 @@ via `discounts[0][coupon]`).
 **Codes.** `YALL-XXXX-XXXX-XXXX`: 12 symbols over Crockford base32 (no I/L/O/U),
 so 32^12 ≈ 1.15e18. 32 divides 256, so a byte maps to a symbol with no modulo
 bias, the open question in the old §7 about the 8-character, 36-symbol,
-biased derivation is closed. A purchased card's code is
+biased derivation is closed. A purchased card's code (`deriveGiftCardCode`) is
 `HMAC(STRIPE_WEBHOOK_SECRET, "gift-code-<session>-<line>-<unit>")`, so a
-redelivered webhook re-derives the same string and `issue()` no-ops. Random codes
-(`randomGiftCardCode`) use `crypto.getRandomValues` with rejection sampling.
+redelivered webhook re-derives the same string and `issue()` no-ops.
 
 There was **no migration**, because no gift-card code had ever been issued. The
 ledger started empty and stays the only place a balance has ever lived.

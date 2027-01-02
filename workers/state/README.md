@@ -464,8 +464,8 @@ each customer once even as it re-scans the last 45 days of PaymentIntents.
 
 - **Key exports:** `SHIP_NOTICE`, `DELIVERED_NOTICE`, `PICKUP_READY`,
   `WORKSHOP_REMINDER`, `SUB_RENEWAL_NOTICE`, `SUB_PAYMENT_FAILED`,
-  `workshopReminderSendId`, `orderEmailSent`, `sentOrderEmailIds`,
-  `sentOrderEmailKeys`, `recordOrderEmail`, `sweepOrderEmails`.
+  `workshopReminderSendId`, `orderEmailSent`, `sentOrderEmailKeys`,
+  `recordOrderEmail`, `sweepOrderEmails`.
 - **Contract:** Written **after** Resend accepts the message (the opposite of
   `analytics-sends.js`), so a transient mail refusal retries on the next hour
   while Resend's `Idempotency-Key` closes the concurrent-tick window.
