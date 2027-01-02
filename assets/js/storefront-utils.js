@@ -334,9 +334,14 @@
 
     ensureProductsDataLoaded() {
       var p = resolveGlobal("YL_PRODUCTS");
-      return p
-        ? P.resolve(p)
-        : api.loadModule("products-data", "YL_PRODUCTS", { v: "2.0", script: 1 });
+      if (p) {
+        resolveFn("YL_APPLY_LIVE_SNAPSHOT")?.(p);
+        return P.resolve(p);
+      }
+      return api.loadModule("products-data", "YL_PRODUCTS", { v: "2.0", script: 1 }).then((d) => {
+        resolveFn("YL_APPLY_LIVE_SNAPSHOT")?.(d);
+        return d;
+      });
     },
 
     observeNear(el, fn, margin) {

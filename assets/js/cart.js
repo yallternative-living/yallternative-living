@@ -2101,12 +2101,20 @@
     opts = opts || {};
     if (initialized && !opts.force) return;
     initialized = true;
+    var flushLoadNotice = () => {
+      if (!state.loadNotice) return;
+      announce(state.loadNotice);
+      /* Say it on screen too, not only to the live region (verify-B M-12). */
+      state.storageNotice = state.loadNotice;
+      state.loadNotice = "";
+    };
     load();
     updateBadges();
     if (state.items.length && !getCatalog()) {
       ensureProductsDataLoaded().then((d) => {
         if (!d) return;
         load();
+        flushLoadNotice();
         updateBadges();
         if (isDrawerOpen()) render();
       });
@@ -2119,12 +2127,7 @@
         .then((rm) => rm.hydrateStored(drawerCtx()))
         .catch(() => {});
     }
-    if (state.loadNotice) {
-      announce(state.loadNotice);
-      /* Say it on screen too, not only to the live region (verify-B M-12). */
-      state.storageNotice = state.loadNotice;
-      state.loadNotice = "";
-    }
+    flushLoadNotice();
 
     var siteCfg = siteConf();
     var urlPromo = "";

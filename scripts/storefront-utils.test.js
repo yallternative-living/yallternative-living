@@ -1509,15 +1509,30 @@ Promise.all([
         50,
         "freeShipThreshold prefers YL_PRODUCTS.shop over YL_CONTENT.site when both exist"
       );
-      let resolved = null;
-      utils.ensureProductsDataLoaded().then((v) => {
-        resolved = v;
-      });
-      assert(
-        typeof utils.ensureProductsDataLoaded === "function",
-        "ensureProductsDataLoaded is exported on YL_UTILS"
-      );
-      void resolved;
+      let appliedTo = null;
+      const prevApply = globalThis.YL_APPLY_LIVE_SNAPSHOT;
+      globalThis.YL_APPLY_LIVE_SNAPSHOT = (data) => {
+        appliedTo = data;
+      };
+      try {
+        let resolved = null;
+        utils.ensureProductsDataLoaded().then((v) => {
+          resolved = v;
+        });
+        assert(
+          typeof utils.ensureProductsDataLoaded === "function",
+          "ensureProductsDataLoaded is exported on YL_UTILS"
+        );
+        eq(
+          appliedTo,
+          globalThis.YL_PRODUCTS,
+          "ensureProductsDataLoaded invokes YL_APPLY_LIVE_SNAPSHOT with YL_PRODUCTS"
+        );
+        void resolved;
+      } finally {
+        if (prevApply === undefined) delete globalThis.YL_APPLY_LIVE_SNAPSHOT;
+        else globalThis.YL_APPLY_LIVE_SNAPSHOT = prevApply;
+      }
     } finally {
       if (prevProducts === undefined) delete globalThis.YL_PRODUCTS;
       else globalThis.YL_PRODUCTS = prevProducts;

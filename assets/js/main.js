@@ -1944,10 +1944,21 @@
     }
   }
 
+  var liveSnapshotAppliedTo = null;
+  function applyRememberedStock(data) {
+    var list = (data && data.products) || (window.YL_PRODUCTS && window.YL_PRODUCTS.products);
+    if (!Array.isArray(list) || !list.length || liveSnapshotAppliedTo === list) return [];
+    liveSnapshotAppliedTo = list;
+    if (!liveStockEnabled()) return [];
+    var changed = applyLiveInventory(readLiveSnapshot(), list);
+    if (changed.length) rememberedStock = changed;
+    return changed;
+  }
+
   var catalogProducts = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-  var rememberedStock = liveStockEnabled()
-    ? applyLiveInventory(readLiveSnapshot(), catalogProducts)
-    : [];
+  var rememberedStock = [];
+  applyRememberedStock({ products: catalogProducts });
+  window.YL_APPLY_LIVE_SNAPSHOT = applyRememberedStock;
   var stockListeners = [];
   var liveReadPending = false;
 
@@ -1963,9 +1974,12 @@
   /* The cart drawer and search ask for this as they open: a fresh count,
      unless one was read in the last minute. */
   window.YL_REFRESH_STOCK = function () {
+    var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || catalogProducts;
+    var applied = applyRememberedStock({ products: products });
+    if (applied.length) tellStockChanged(applied);
     var snap = readLiveSnapshot();
     if (liveReadPending || (snap && Date.now() - snap.at < LIVE_RECHECK_MS)) return;
-    fetchLiveInventory((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || catalogProducts);
+    fetchLiveInventory(products);
   };
 
   /** One fetch per page load; `onChanged(ids)` only when a count moved. */
@@ -1992,8 +2006,12 @@
         .then((payload) => {
           liveReadPending = false;
           if (!payload) return;
-          var changed = applyLiveInventory(payload, products);
-          if (payload.products) writeLiveSnapshot(payload);
+          var target = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || products;
+          var changed = applyLiveInventory(payload, target);
+          if (payload.products) {
+            writeLiveSnapshot(payload);
+            if (Array.isArray(target) && target.length) liveSnapshotAppliedTo = target;
+          }
           if (changed.length) tellStockChanged(changed);
         })
         .catch(() => {
