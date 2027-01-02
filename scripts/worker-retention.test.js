@@ -4980,6 +4980,102 @@ async function testReplenishmentFlow() {
     },
     { catalog: catalogWithStock }
   );
+
+  // --- replenishmentEmail direct template tests: with & without subscribeUrl ---
+  const tplItems = [{ id: "sleep-salve", name: "Hush Y'all Magnesium Arnica Sleep Salve", qty: 1 }];
+  const tplReorderUrl = `${SITE}/shop.html?cart=${encodeURIComponent("sleep-salve:1")}&replenish=1`;
+  const tplSubscribeUrl = `${tplReorderUrl}&subscribe=1&interval=every-30-days`;
+
+  const withoutSub = mod.replenishmentEmail(tplItems, tplReorderUrl, SITE, "", []);
+  assert(
+    withoutSub.html.includes("Restock my cart") &&
+      !withoutSub.html.includes("Subscribe &amp; Save 10%") &&
+      !withoutSub.html.includes("subscribe=1"),
+    "replenishmentEmail HTML omits Subscribe & Save section when subscribeUrl is omitted"
+  );
+  assert(
+    withoutSub.text.includes(tplReorderUrl) &&
+      !withoutSub.text.includes("Subscribe & Save 10%") &&
+      !withoutSub.text.includes("subscribe=1"),
+    "replenishmentEmail plain text omits Subscribe & Save section when subscribeUrl is omitted"
+  );
+
+  const withSub = mod.replenishmentEmail(tplItems, tplReorderUrl, SITE, "", [], tplSubscribeUrl);
+  assert(
+    withSub.html.includes("Restock my cart") &&
+      withSub.html.includes("Subscribe &amp; Save 10%") &&
+      withSub.html.includes(tplSubscribeUrl.replace(/&/g, "&amp;")) &&
+      /pause, skip, or cancel/i.test(withSub.html),
+    "replenishmentEmail HTML renders Subscribe & Save 10% upgrade link and flexible controls when subscribeUrl is provided"
+  );
+  assert(
+    withSub.text.includes(tplReorderUrl) &&
+      withSub.text.includes("Subscribe & Save 10%") &&
+      withSub.text.includes(tplSubscribeUrl) &&
+      /pause, skip, or cancel/i.test(withSub.text),
+    "replenishmentEmail plain text includes Subscribe & Save 10% upgrade link when subscribeUrl is provided"
+  );
+
+  // --- renderQueuedEmail / drainEmailQueue: subscribe CTA gated by hasActiveSubscription ---
+  const subsState = await import("../workers/state/subscriptions.js");
+  const subGateEnv = await makeEnv();
+  const activeEmail = "active-sub-rep@example.com";
+  const nonSubEmail = "one-time-rep@example.com";
+  await subsState.upsertSubscription(subGateEnv.STATE_DB, {
+    subscriptionId: "sub_rep_active",
+    customerId: "cus_rep_active",
+    emailHash: await state.hashEmail(activeEmail),
+    status: "active"
+  });
+  await state.enqueueEmail(
+    subGateEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_active_sub",
+      kind: "replenishment",
+      email: activeEmail,
+      payload: { orderId: "cs_rep_active_sub", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await state.enqueueEmail(
+    subGateEnv.STATE_DB,
+    {
+      id: "replenishment:cs_rep_non_sub",
+      kind: "replenishment",
+      email: nonSubEmail,
+      payload: { orderId: "cs_rep_non_sub", productIds: "sleep-salve", placedAt: now },
+      sendAfter: now + 40 * DAY
+    },
+    now
+  );
+  await withMocks(
+    async (calls) => {
+      const summary = await mod.drainEmailQueue(subGateEnv, noCtx, now + 50 * DAY);
+      eq(summary.sent, 2, "both active-subscriber and non-subscriber replenishment emails send");
+      const activeMsg = calls.resend.find((c) => c.message.to === activeEmail)?.message;
+      const nonSubMsg = calls.resend.find((c) => c.message.to === nonSubEmail)?.message;
+      assert(activeMsg && nonSubMsg, "both replenishment messages captured");
+
+      const expectedReorder = `${SITE}/shop.html?cart=${encodeURIComponent("sleep-salve:1")}&replenish=1`;
+      const expectedSub = `${expectedReorder}&subscribe=1&interval=every-30-days`;
+
+      assert(
+        nonSubMsg.html.includes(expectedSub.replace(/&/g, "&amp;")) &&
+          nonSubMsg.text.includes(expectedSub) &&
+          nonSubMsg.text.includes("Subscribe & Save 10%"),
+        "non-subscriber replenishment email includes subscribe=1&interval=every-30-days upgrade link"
+      );
+      assert(
+        activeMsg.text.includes(expectedReorder) &&
+          !activeMsg.html.includes("Subscribe &amp; Save 10%") &&
+          !activeMsg.html.includes("subscribe=1") &&
+          !activeMsg.text.includes("subscribe=1"),
+        "active subscriber replenishment email keeps one-time restock CTA and omits Subscribe & Save pitch"
+      );
+    },
+    { catalog: catalogWithStock }
+  );
 }
 
 /* ==========================================================================

@@ -548,10 +548,18 @@ export function buildReplenishmentCartParam(items) {
 
 /**
  * Replenishment reminder: nudges the buyer before their consumables run out,
- * with a one-click `/shop.html?cart=<compact>&replenish=1` reorder link.
- * No automatic discount code and no login required.
+ * with a one-click `/shop.html?cart=<compact>&replenish=1` reorder link and an
+ * optional Subscribe & Save 10% upgrade link for buyers without an active
+ * subscription. No automatic discount code and no login required.
  */
-export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavailableItems = []) {
+export function replenishmentEmail(
+  items,
+  reorderUrl,
+  siteOrigin,
+  intro,
+  unavailableItems = [],
+  subscribeUrl = ""
+) {
   const list = (Array.isArray(items) ? items : []).filter((it) => it && it.name);
   const unavailable = (Array.isArray(unavailableItems) ? unavailableItems : []).filter(
     (it) => it && it.name
@@ -589,12 +597,24 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavail
       `</ul>`
     : "";
 
+  const cleanSubscribeUrl = typeof subscribeUrl === "string" ? subscribeUrl.trim() : "";
+  const subscribeHtml = cleanSubscribeUrl
+    ? emailP(
+        `Want to keep these coming automatically? ${emailLink(
+          cleanSubscribeUrl,
+          "Subscribe & Save 10%"
+        )} on repeat deliveries — pause, skip, or cancel anytime.`,
+        { margin: "0 0 18px" }
+      )
+    : "";
+
   const bodyHtml =
     emailP(escapeHtml(leadCopy)) +
     (listItemsHtml
       ? `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:15px;line-height:1.6;">${listItemsHtml}</ul>`
       : "") +
     renderEmailButton(reorderUrl, "Restock my cart") +
+    subscribeHtml +
     unavailableHtml +
     emailP(
       "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.",
@@ -1364,12 +1384,19 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
     if (!compact) return null;
     const origin = String(config.siteOrigin || "").replace(/\/+$/, "");
     const reorderUrl = `${origin}/shop.html?cart=${encodeURIComponent(compact)}&replenish=1`;
+    let hasSub = false;
+    if (db) {
+      const emailHash = await hashEmail(row.email).catch(() => "");
+      if (emailHash) hasSub = await hasActiveSubscription(db, emailHash);
+    }
+    const subscribeUrl = hasSub ? "" : `${reorderUrl}&subscribe=1&interval=every-30-days`;
     return replenishmentEmail(
       inStockLines,
       reorderUrl,
       config.siteOrigin,
       automations.replenishmentEmailIntro,
-      unavailableLines
+      unavailableLines,
+      subscribeUrl
     );
   }
   if (row.kind === "recovery" || row.kind === "recovery-followup") {
