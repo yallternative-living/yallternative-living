@@ -95,12 +95,24 @@
   var getSubMod = modOf("YL_CART_SUBSCRIBE", "cart-subscribe");
   var getSavedMod = modOf("YL_CART_SAVED", "cart-saved");
 
+  var bundleVariantKey = (bv) => {
+    var clean = normalizeBundleVariants(bv);
+    return clean
+      ? Object.keys(clean)
+          .sort()
+          .map((pid) => pid + "=" + clean[pid])
+          .join(";")
+      : "";
+  };
   var lineKey = (item) => {
     var eng = getEngineMod();
     if (eng) return eng.lineKey(item);
-    return item.id === GIFT_CARD_ID
-      ? item.id + "|" + (item.lineId || item.variantLabel || "")
-      : item.id + "|" + (item.variantLabel || "");
+    if (item.id === GIFT_CARD_ID) return item.id + "|" + (item.lineId || item.variantLabel || "");
+    var bk = bundleVariantKey(item.bundleVariants);
+    if (item.id === "custom-box") {
+      return item.id + "|" + (item.boxProductIds || []).join(",") + (bk ? "|" + bk : "");
+    }
+    return item.id + "|" + (bk || item.variantLabel || "");
   };
 
   var totalCount = (items) => (items || []).reduce((n, it) => n + (it ? it.qty || 0 : 0), 0);
@@ -412,6 +424,9 @@
   };
 
   var load = () => {
+    cartGen++;
+    pendingAdds = [];
+    rollbackSnap = null;
     var dropped = 0;
     state.loadNotice = "";
     var readJsonKey = (k, norm, fb) => {
@@ -886,6 +901,152 @@
   };
   /* ---------------- Cart operations (lazy cart-engine.js) ---------------- */
 
+  var cartGen = 0;
+  var pendingEngineSync = null;
+  var pendingAdds = [];
+  var rollbackSnap = null;
+
+  var optKey = (s) =>
+    String(s ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+
+  var quickOptStock = (line) => {
+    if (!line || line.id === GIFT_CARD_ID || line.id === "custom-box") return;
+    var p = root.YL_PRODUCTS?.products?.find?.((x) => x && x.id === line.id);
+    var opts = p?.variants?.options;
+    if (
+      !isArr(opts) ||
+      !opts.length ||
+      !opts.every((o) => o && isStr(o.label) && typeof o.stock === "number" && isFinite(o.stock))
+    ) {
+      return;
+    }
+    var w = optKey(line.variantLabel);
+    var opt = w && opts.find((o) => optKey(o.label) === w);
+    if (!opt) return;
+    line.stockKey = line.id + "::" + w;
+    line.maxQty = opt.stock > 0 ? Math.floor(opt.stock) : 0;
+  };
+
+  var quickLine = (item) => {
+    var line = {
+      id: item.id,
+      name: item.name || item.id,
+      price: Number(item.price) || 0,
+      image: item.image || "",
+      category: item.category || "",
+      variantName: item.variantName || "",
+      variantLabel: item.variantLabel || item.variant || "",
+      variantDelta: Number(item.variantDelta) || 0,
+      maxQty: item.maxQty || null,
+      qty: Number(item.qty) > 0 ? Number(item.qty) : 1
+    };
+    var bv = normalizeBundleVariants(item.bundleVariants);
+    if (bv) line.bundleVariants = bv;
+    if (isArr(item.boxProductIds) && item.boxProductIds.length) {
+      var boxIds = item.boxProductIds.map((pid) => (isStr(pid) ? pid.trim() : "")).filter(Boolean);
+      if (boxIds.length) line.boxProductIds = boxIds;
+    }
+    if (item.subscribe === true) line.subscribe = true;
+    return line;
+  };
+
+  var quickMerge = (line, subInterval) => {
+    quickOptStock(line);
+    if (line.id === GIFT_CARD_ID) state.items.forEach((it) => delete it.subscribe);
+    if (line.subscribe === true) {
+      if (buyingGiftCard()) {
+        delete line.subscribe;
+      } else {
+        if (subInterval) state.subscribeInterval = normSubInterval(subInterval);
+        if (state.isPickup) {
+          state.isPickup = false;
+          state.pickupMarket = "";
+        }
+      }
+    }
+    var before = lineQty(line);
+    var asked = line.qty;
+    if (!(line.stockKey && line.maxQty === 0)) {
+      var key = lineKey(line);
+      var found = state.items.find((it) => lineKey(it) === key);
+      var cap = line.maxQty || line.maxQty === 0 ? line.maxQty : found?.maxQty;
+      if (found) {
+        found.qty = clampQty(found.qty + line.qty, cap);
+        if (line.maxQty || line.maxQty === 0) found.maxQty = line.maxQty;
+        if (line.stockKey) found.stockKey = line.stockKey;
+        if (line.subscribe === true) found.subscribe = true;
+      } else {
+        line.qty = clampQty(line.qty, cap);
+        state.items.push(line);
+      }
+    }
+    pendingAdds.push({ line, asked, before });
+  };
+
+  var beginOptimistic = () => {
+    if (!rollbackSnap) {
+      rollbackSnap = {
+        items: state.items.map((it) => (it ? { ...it } : it)),
+        sub: state.subscribeInterval,
+        isPickup: state.isPickup,
+        pickupMarket: state.pickupMarket
+      };
+    }
+  };
+
+  var reconcileEngine = () => {
+    if (pendingEngineSync) return pendingEngineSync;
+    var gen = cartGen;
+    pendingEngineSync = loadEngine().then(
+      (m) => {
+        pendingEngineSync = null;
+        var adds = pendingAdds;
+        pendingAdds = [];
+        rollbackSnap = null;
+        if (cartGen !== gen || !m) return;
+        var rCtx = Object.assign(engineCtx(), { openDrawer: () => false });
+        var changed = false;
+        adds.forEach((a) => {
+          if (m.bundleAddBlocked(a.line, rCtx)) {
+            var idx = state.items.indexOf(a.line);
+            if (idx !== -1) state.items.splice(idx, 1);
+            changed = true;
+          } else {
+            m.noteStockCap(a.line, a.asked, a.before, rCtx);
+          }
+        });
+        if (changed) {
+          save();
+          updateBadges();
+        }
+        applyPendingPromo();
+        if (isDrawerOpen()) render();
+      },
+      () => {
+        pendingEngineSync = null;
+        var snap = rollbackSnap;
+        pendingAdds = [];
+        rollbackSnap = null;
+        if (cartGen === gen && snap) {
+          state.items = snap.items;
+          state.subscribeInterval = snap.sub;
+          state.isPickup = snap.isPickup;
+          state.pickupMarket = snap.pickupMarket;
+          save();
+          updateBadges();
+          closeDrawer();
+        }
+        showCartLoadError(
+          "Couldn't update your cart right now. Please check your connection and try again."
+        );
+      }
+    );
+    return pendingEngineSync;
+  };
+
   var runEngine = (fn, fb) => {
     var eng = getEngineMod();
     if (eng) return fn(eng);
@@ -900,16 +1061,11 @@
     var eng = getEngineMod();
     if (eng) return eng.addItemFromButton(btn, engineCtx());
     var d = btn?.dataset;
-    if (
-      !state.items.length &&
-      d?.itemId &&
-      d.itemId !== GIFT_CARD_ID &&
-      !String(d.itemId).startsWith("bundle-")
-    ) {
+    if (d?.itemId && d.itemId !== GIFT_CARD_ID) {
       var parsedMax = parseInt(d.itemMaxQuantity, 10);
-      var maxQty = !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null;
       var vl = d.itemCustom1Value || "";
-      var pending = {
+      beginOptimistic();
+      quickMerge({
         id: d.itemId,
         name: d.itemName,
         price: parseFloat(d.itemPrice) || 0,
@@ -918,31 +1074,14 @@
         variantName: d.itemCustom1Name || "",
         variantLabel: vl,
         variantDelta: deltaForLabel(d.itemCustom1Options, vl),
-        maxQty: maxQty,
-        qty: clampQty(parseInt(d.itemQuantity, 10) || 1, maxQty)
-      };
-      state.items = [pending];
+        maxQty: !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null,
+        qty: parseInt(d.itemQuantity, 10) || 1
+      });
       save();
       updateBadges();
-      return loadEngine().then(
-        (m) => {
-          var idx = state.items.indexOf(pending);
-          if (idx === -1) return;
-          state.items.splice(idx, 1);
-          m.addItemFromButton(btn, engineCtx());
-        },
-        () => {
-          var idx = state.items.indexOf(pending);
-          if (idx !== -1) {
-            state.items.splice(idx, 1);
-            save();
-            updateBadges();
-          }
-          showCartLoadError(
-            "Couldn't update your cart right now. Please check your connection and try again."
-          );
-        }
-      );
+      if (!openDrawer()) flashAdded(btn);
+      announceAdded(d.itemName);
+      return reconcileEngine();
     }
     return runEngine((m) => m.addItemFromButton(btn, engineCtx()));
   };
@@ -1090,6 +1229,9 @@
   };
 
   var clear = () => {
+    cartGen++;
+    pendingAdds = [];
+    rollbackSnap = null;
     Object.assign(state, defaultState());
     save();
     render();
@@ -1174,8 +1316,33 @@
   var setSubscribeInterval = (key, next) =>
     runRewards((m) => m.setSubscribeInterval(key, next, drawerCtx()));
 
-  var addItem = (item) => runEngine((eng) => eng.addItem(item, engineCtx()));
-  var addItems = (itemsArray) => runEngine((eng) => eng.addItems(itemsArray, engineCtx()));
+  var addItem = (item) => {
+    var eng = getEngineMod();
+    if (eng) return eng.addItem(item, engineCtx());
+    if (!item || !item.id) return;
+    beginOptimistic();
+    var line = quickLine(item);
+    quickMerge(line, item.subscribeInterval);
+    save();
+    updateBadges();
+    openDrawer();
+    announceAdded(line.name);
+    return reconcileEngine();
+  };
+  var addItems = (itemsArray) => {
+    var eng = getEngineMod();
+    if (eng) return eng.addItems(itemsArray, engineCtx());
+    if (!isArr(itemsArray) || !itemsArray.length) return;
+    beginOptimistic();
+    itemsArray.forEach((item) => {
+      if (item && item.id) quickMerge(quickLine(item));
+    });
+    save();
+    updateBadges();
+    openDrawer();
+    announce(itemsArray.length + " items added to cart");
+    return reconcileEngine();
+  };
 
   /* True while the cart holds the gift-card product: a code stays idle
      exactly as it does behind an applied card. */
@@ -1428,7 +1595,51 @@
     initPdpExpressCheckout();
   };
 
-  var addCustomBox = (box) => runEngine((eng) => eng.addCustomBox(box, engineCtx()), false);
+  var addCustomBox = (box) => {
+    var eng = getEngineMod();
+    if (eng) return eng.addCustomBox(box, engineCtx());
+    if (!box || !isArr(box.productIds) || !box.productIds.length) return false;
+    var prods = root.YL_PRODUCTS?.products || [];
+    var need = {};
+    var boxName = "Build-Your-Own Box (" + box.productIds.length + " items)";
+    for (var pid of box.productIds) {
+      var id = String(pid);
+      need[id] = (need[id] || 0) + 1;
+      var p = prods.find((x) => x && x.id === id);
+      if (p && typeof p.stock === "number" && isFinite(p.stock) && p.stock < need[id]) {
+        openDrawer();
+        showNotice(
+          tr(
+            "tpl.cartNoRoom",
+            { item: boxName },
+            "There isn't enough left to add more of " + boxName + " to this cart."
+          )
+        );
+        return false;
+      }
+    }
+    beginOptimistic();
+    var firstImg = prods.find((x) => x && x.id === box.productIds[0])?.image;
+    var boxLine = {
+      id: "custom-box",
+      name: boxName,
+      price: box.price,
+      image: firstImg || "assets/img/gift-card.png",
+      variantLabel: "",
+      variantDelta: 0,
+      boxProductIds: box.productIds.slice(),
+      qty: 1
+    };
+    var bv = normalizeBundleVariants(box.choices);
+    if (bv) boxLine.bundleVariants = bv;
+    quickMerge(boxLine);
+    save();
+    updateBadges();
+    openDrawer();
+    announce("Custom box added to cart.");
+    reconcileEngine();
+    return true;
+  };
   var replaceCustomBox = (oldKey, nextBox) =>
     runEngine((eng) => eng.replaceCustomBox(oldKey, nextBox, engineCtx()), false);
 
