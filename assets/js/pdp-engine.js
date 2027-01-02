@@ -46,6 +46,7 @@
       getProductMap,
       i18nTr,
       isVariantElSoldOut,
+      loadA11yModal,
       loadScentAlts,
       lowStockBadgeHTML,
       loyaltyPointsForPrice,
@@ -793,14 +794,14 @@
         stickySheet.hidden = !open;
         stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
         if (open) {
-          var target =
-            (stickyGroup &&
-              stickyGroup.querySelector('input[type="radio"]:checked:not(:disabled)')) ||
-            (stickyGroup && stickyGroup.querySelector('input[type="radio"]:not(:disabled)')) ||
-            stickySheetClose;
-          target?.focus?.();
-        } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
-          stickyTrigger.focus();
+          loadA11yModal?.();
+          (
+            stickyGroup?.querySelector('input[type="radio"]:checked:not(:disabled)') ||
+            stickyGroup?.querySelector('input[type="radio"]:not(:disabled)') ||
+            stickySheetClose
+          )?.focus?.();
+        } else if (restoreFocus) {
+          stickyTrigger.focus?.();
         }
       }
 
@@ -955,48 +956,37 @@
         if (targetSelect && targetSelect.value !== val) {
           targetSelect.value = val;
         }
-        if (mainGroup) {
-          mainGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
+        [mainGroup, stickyGroup].forEach(function (g) {
+          g?.querySelectorAll('input[type="radio"]').forEach(function (r) {
             if (r.value === val && !r.checked) r.checked = true;
           });
-        }
-        if (stickyGroup) {
-          stickyGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
-            if (r.value === val && !r.checked) r.checked = true;
-          });
-        }
+        });
         updatePdpVariantDom(
           val,
           newPrice,
           basePrice,
-          selectedOpt.getAttribute ? selectedOpt.getAttribute("data-image") : "",
+          selectedOpt.getAttribute?.("data-image") || "",
           isVariantElSoldOut(selectedOpt),
           true
         );
-        if (pdpStockRefresh) pdpStockRefresh();
-        if (pdpRitualRefresh) pdpRitualRefresh();
+        pdpStockRefresh?.();
+        pdpRitualRefresh?.();
       }
 
       if (stickyTrigger && stickySheet) {
         stickyTrigger.addEventListener("click", function () {
           setStickySheetOpen(stickySheet.hidden, false);
         });
-        if (stickySheetClose) {
-          stickySheetClose.addEventListener("click", function () {
-            setStickySheetOpen(false, true);
-          });
-        }
+        stickySheetClose?.addEventListener("click", function () {
+          setStickySheetOpen(false, true);
+        });
         stickySheet.addEventListener("keydown", function (e) {
           if (e.key === "Escape") {
             e.preventDefault();
             setStickySheetOpen(false, true);
           } else if (e.key === "Tab") {
             trapDialogTabFocus(e, stickySheet);
-          } else if (
-            (e.key === "Enter" || e.key === " ") &&
-            e.target &&
-            e.target.type === "radio"
-          ) {
+          } else if ((e.key === "Enter" || e.key === " ") && e.target?.type === "radio") {
             e.preventDefault();
             if (!e.target.disabled && !e.target.checked) {
               e.target.checked = true;
@@ -1456,15 +1446,13 @@
       var qtyInput = byId("pdpQty");
       var addBtn = byId("pdpAddToCart");
       function clampQty(n) {
-        var max = parseInt(qtyInput && qtyInput.getAttribute("max"), 10) || 10;
-        if (!isFinite(n) || n < 1) n = 1;
-        if (n > max) n = max;
-        return n;
+        var max = parseInt(qtyInput?.getAttribute("max"), 10) || 10;
+        return !isFinite(n) || n < 1 ? 1 : Math.min(n, max);
       }
       function applyQty(n) {
         var q = clampQty(n);
         if (qtyInput) qtyInput.value = String(q);
-        if (addBtn) addBtn.setAttribute("data-item-quantity", String(q));
+        addBtn?.setAttribute("data-item-quantity", String(q));
         /* The sticky bar's Add is the same purchase: with the stepper at 2 it
          added 1. */
         document

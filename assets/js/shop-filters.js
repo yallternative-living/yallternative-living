@@ -1881,27 +1881,26 @@
         }
 
         function openSheet(trigger, focusTarget) {
+          S.loadA11yModal?.();
           lastTrigger = trigger || document.activeElement;
           sheet._ylOpener = lastTrigger;
-          if (typeof sheet.showModal === "function") {
+          if (sheet.showModal) {
             if (!sheet.open) sheet.showModal();
           } else {
             sheet.setAttribute("open", "");
           }
-          if (a11y && typeof a11y.announce === "function") {
-            a11y.announce("", { container: sheet });
-          }
+          a11y?.announce?.("", { container: sheet });
           isOpen = true;
           savedSheetY = window.scrollY;
           noteSheetOpened();
           document.body.classList.add("shop-sheet-open");
           setExpanded(true);
           var target = focusTarget && !focusTarget.hidden ? focusTarget : closeBtn;
-          if (target && typeof target.focus === "function") {
+          if (target?.focus) {
             focusNoScroll(target);
             /* The sheet body scrolls; a control below the fold (Sort sits under
              the category and concern groups) would be focused but unseen. */
-            if (target !== closeBtn && typeof target.scrollIntoView === "function") {
+            if (target !== closeBtn && target.scrollIntoView) {
               try {
                 target.scrollIntoView({ block: "center" });
               } catch {
@@ -1918,22 +1917,19 @@
           setExpanded(false);
           var back = lastTrigger;
           lastTrigger = null;
-          var handedOff =
-            a11y &&
-            typeof a11y.hasOtherModalDialog === "function" &&
-            a11y.hasOtherModalDialog(sheet);
+          var handedOff = a11y?.hasOtherModalDialog?.(sheet);
           if (!handedOff) {
             /* The phone triggers are display:none at desktop widths, so after a
              rotate-with-sheet-open the trigger cannot take focus; the search
              box (always visible) is the nearest sensible landing. */
-            if (back && back?.focus && document.contains(back) && back.offsetParent !== null) {
+            if (back?.focus && document.contains(back) && back.offsetParent !== null) {
               /* preventScroll: handing focus back to the sticky Filter button
                walked the page 6px (scroll-padding) every time the sheet
                closed, changed or not. */
               focusNoScroll(back);
             } else {
               var landing = byId("shopSearch");
-              if (landing && typeof landing.focus === "function") focusNoScroll(landing);
+              if (landing?.focus) focusNoScroll(landing);
             }
           }
           if (anchorWhenSheetCloses) {

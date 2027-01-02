@@ -544,9 +544,27 @@
     el.appendChild(bodyEl);
     el.appendChild(actionsEl);
     if (!watchBannerResize && a11y && typeof a11y.createResizeWatcher === "function") {
-      watchBannerResize = a11y.createResizeWatcher(function () {
-        syncBannerHeight();
-      });
+      if (
+        typeof window !== "undefined" &&
+        !window.YL_A11yModal &&
+        window.YL_UTILS &&
+        typeof window.YL_UTILS.loadModule === "function"
+      ) {
+        window.YL_UTILS.loadModule("modules/a11y-modal", "YL_A11yModal")
+          .then(function () {
+            if (!watchBannerResize && a11y && typeof a11y.createResizeWatcher === "function") {
+              watchBannerResize = a11y.createResizeWatcher(function () {
+                syncBannerHeight();
+              });
+              watchBannerResize([el]);
+            }
+          })
+          .catch(function () {});
+      } else {
+        watchBannerResize = a11y.createResizeWatcher(function () {
+          syncBannerHeight();
+        });
+      }
     }
     if (watchBannerResize) watchBannerResize([el]);
     syncBannerHeight(el);

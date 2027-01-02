@@ -16,6 +16,7 @@ const { Window } = require("happy-dom");
 
 const ROOT = path.resolve(__dirname, "..");
 const A11Y_SRC = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+const A11Y_MODAL_SRC = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-modal.js"), "utf8");
 const MODAL_SRC = fs.readFileSync(path.join(ROOT, "assets/js/welcome-modal.js"), "utf8");
 
 let passed = 0;
@@ -71,6 +72,7 @@ function createEnv() {
   global.document = doc;
   try {
     new Function("window", "document", A11Y_SRC)(win, doc);
+    new Function("window", "document", A11Y_MODAL_SRC)(win, doc);
     new Function("window", "document", MODAL_SRC)(win, doc);
   } finally {
     global.window = origWindow;

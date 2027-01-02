@@ -131,6 +131,11 @@
   function loadLazyModule(name, globalName, opts) {
     return utils.loadModule(name, globalName, Object.assign({ v: "2.0" }, opts));
   }
+  function loadA11yModal() {
+    return loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(function () {
+      return null;
+    });
+  }
 
   var ensureCssLoads = Object.create(null);
   function ensureCss(href, opts, cb) {
@@ -652,8 +657,9 @@
     navMQ.addEventListener?.("change", syncNavInertLight);
     navToggle.addEventListener("click", () => {
       if (mobileNav) return mobileNav.toggle();
-      loadLazyModule("mobile-nav", "YL_MOBILE_NAV")
-        .then((fn) => {
+      Promise.all([loadLazyModule("mobile-nav", "YL_MOBILE_NAV"), loadA11yModal()])
+        .then((res) => {
+          var fn = res[0];
           if (!mobileNav && typeof fn === "function") {
             mobileNav = fn({
               navToggle,
@@ -2637,6 +2643,7 @@
         labelStartClock,
         lazyLoadFail,
         liveStockEnabled,
+        loadA11yModal,
         loadLazyModule,
         loadLazyStylesheet,
         loadScentAlts,
@@ -2719,6 +2726,7 @@
     if (wishlistDrawer) return Promise.resolve(wishlistDrawer);
     return Promise.all([
       loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
+      loadA11yModal(),
       loadLazyStylesheet("wishlist-drawer")
     ]).then(function (res) {
       return ensureWishlistDrawerInstance(res[0]);
@@ -2796,7 +2804,7 @@
       });
       return;
     }
-    Promise.all([loadLazyModule("lightbox", "YL_LIGHTBOX"), cssReady])
+    Promise.all([loadLazyModule("lightbox", "YL_LIGHTBOX"), loadA11yModal(), cssReady])
       .then(function (res) {
         var fn = res[0];
         if (!lightboxCtrl && typeof fn === "function") {
@@ -2869,6 +2877,7 @@
       var reqId = ++pendingRestockReqId;
       Promise.all([
         loadLazyModule("restock-modal", "YL_RESTOCK_MODAL"),
+        loadA11yModal(),
         loadLazyStylesheet("restock-modal").catch(function () {})
       ])
         .then(function (res) {
@@ -4081,9 +4090,12 @@
   }
   function ensureSearchBootstrapLoaded() {
     if (searchBootstrap) return Promise.resolve(searchBootstrap);
-    return loadLazyModule("global-search-bootstrap", "YL_GLOBAL_SEARCH_BOOTSTRAP").then(
-      ensureSearchBootstrapInstance
-    );
+    return Promise.all([
+      loadLazyModule("global-search-bootstrap", "YL_GLOBAL_SEARCH_BOOTSTRAP"),
+      loadA11yModal()
+    ]).then(function (res) {
+      return ensureSearchBootstrapInstance(res[0]);
+    });
   }
   function ensureSearchIndexLoaded() {
     if (searchBootstrap) return searchBootstrap.ensureSearchIndexLoaded();

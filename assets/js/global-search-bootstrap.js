@@ -197,6 +197,9 @@
       if (globalSearch) return Promise.resolve(globalSearch);
       return Promise.all([
         loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+        loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(function () {
+          return null;
+        }),
         loadLazyStylesheet("global-search")
       ]).then(function (res) {
         return ensureGlobalSearchInstance(res[0]);

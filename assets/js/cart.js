@@ -1270,7 +1270,16 @@
     }
     return liveEl;
   };
-  var flashAdded = (b) => a11y?.flashInlineConfirm?.(b);
+  var hasA11yModal = () => !!(root.YL_A11yModal || cjsReq("./modules/a11y-modal.js"));
+  var ensureA11yModal = () => loadModule("modules/a11y-modal", "YL_A11yModal").catch(() => null);
+  var flashAdded = (b) => {
+    var target = b || (typeof document !== "undefined" ? document.activeElement : null);
+    if (hasA11yModal()) return a11y?.flashInlineConfirm?.(target);
+    ensureA11yModal().then((m) => {
+      if (m) a11y?.flashInlineConfirm?.(target);
+    });
+    return false;
+  };
 
   var drawerCtrl = null;
   var pendingOpenId = 0;
@@ -1462,6 +1471,7 @@
     var ready = Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
+      ensureA11yModal(),
       loadModule("cart-ops", "YL_CART_OPS"),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
       hasComp ? bgLoad("cart-composite", "YL_CART_COMPOSITE", () => false) : Promise.resolve(null),
@@ -1494,6 +1504,7 @@
     }
     var capturedOpener =
       a11y?.pickOpener?.(opener, null) ||
+      (opener && typeof opener.focus === "function" ? opener : null) ||
       (typeof document !== "undefined" ? document.activeElement : null);
     var openId = ++pendingOpenId;
     loadCartDrawer().then(
@@ -2303,6 +2314,7 @@
   var runPromo = (fn, fb) =>
     Promise.all([
       loadModule("promo-banner", "YL_PROMO_BANNER"),
+      ensureA11yModal(),
       getPromoMod() ? Promise.resolve(getPromoMod()) : loadPromo(),
       getRewardsMod() ? Promise.resolve(getRewardsMod()) : loadRewards().catch(() => null)
     ]).then(

@@ -249,7 +249,18 @@ function createBrowserSandbox(opts = {}) {
         if (child.tagName === "SCRIPT") {
           appendedScripts.push(child);
           if (typeof opts.onScriptAppend === "function") {
-            queueMicrotask(() => opts.onScriptAppend(child, ctx));
+            queueMicrotask(() => {
+              opts.onScriptAppend(child, ctx);
+              if (
+                child.src &&
+                child.src.includes("modules/a11y-modal.js") &&
+                !ctx.YL_A11yModal &&
+                child.parentNode
+              ) {
+                ctx.YL_A11yModal = {};
+                child.dispatchEvent("load");
+              }
+            });
           }
         } else if (child.tagName === "LINK") {
           appendedLinks.push(child);

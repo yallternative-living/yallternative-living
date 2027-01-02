@@ -1057,26 +1057,33 @@
         : typeof window !== "undefined" && typeof window.YL_LOAD_LAZY_STYLESHEET === "function"
           ? window.YL_LOAD_LAZY_STYLESHEET
           : loadGiftCardCssFallback;
-    return Promise.resolve(cssLoader("/assets/css/gift-card.css"))
-      .catch(function () {
+    var modalA11y =
+      typeof window !== "undefined" &&
+      window.YL_UTILS &&
+      typeof window.YL_UTILS.loadModule === "function"
+        ? window.YL_UTILS.loadModule("modules/a11y-modal", "YL_A11yModal").catch(function () {})
+        : Promise.resolve();
+    return Promise.all([
+      Promise.resolve(cssLoader("/assets/css/gift-card.css")).catch(function () {
         /* Fall back to opening the functional dialog if CSS fails to load. */
-      })
-      .then(function () {
-        if (typeof window !== "undefined" && window.YL_UTILS && window.YL_UTILS.hydrateDialog) {
-          window.YL_UTILS.hydrateDialog(modal);
-        }
-        if (typeof window !== "undefined" && typeof window.YL_INIT_GIFT_CARD === "function") {
-          window.YL_INIT_GIFT_CARD();
-        } else {
-          initGiftCardWidget();
-        }
-        modal._ylOpener = opener;
-        modal._ylCartHandoff = false;
-        if (!modal.open && typeof modal.showModal === "function") {
-          modal.showModal();
-        }
-        focusGiftModal(modal);
-      });
+      }),
+      modalA11y
+    ]).then(function () {
+      if (typeof window !== "undefined" && window.YL_UTILS && window.YL_UTILS.hydrateDialog) {
+        window.YL_UTILS.hydrateDialog(modal);
+      }
+      if (typeof window !== "undefined" && typeof window.YL_INIT_GIFT_CARD === "function") {
+        window.YL_INIT_GIFT_CARD();
+      } else {
+        initGiftCardWidget();
+      }
+      modal._ylOpener = opener;
+      modal._ylCartHandoff = false;
+      if (!modal.open && typeof modal.showModal === "function") {
+        modal.showModal();
+      }
+      focusGiftModal(modal);
+    });
   }
 
   function initGiftCardModal() {
