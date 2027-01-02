@@ -8234,6 +8234,317 @@ async function run() {
     }
   });
 
+  await test("multi-item GET hydrates live Stripe items and quantity/swap accept valid owned stripeItemId", async () => {
+    resetSchemaMemo();
+    const secret = "test-multi-inline-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_multi_inline",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const email = "multi-inline@example.com";
+    const emailHash = await hashEmail(email);
+    const now = Date.now();
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_multi_inline_1",
+      customerId: "cus_multi_inline_1",
+      emailHash,
+      status: "active",
+      productId: "shimmer-oil",
+      productName: "Shimmer Body Oil + 1 more",
+      variantLabel: "Seduction",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 3330,
+      currentPeriodEnd: now + 20 * 86400 * 1000,
+      cancelAtPeriodEnd: false,
+      now
+    });
+    await env.STATE_DB.prepare(
+      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind("shimmer-oil::seduction", 3, 3, now)
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind("shimmer-oil::y-all-means-all", 4, 4, now)
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind("shea-butter::4-oz", 4, 4, now)
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind("shea-butter::8-oz", 4, 4, now)
+      .run();
+
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+    const catalog = {
+      products: [
+        {
+          id: "shimmer-oil",
+          name: "Shimmer Body Oil",
+          category: "body",
+          price: 19,
+          inStock: true,
+          variants: {
+            label: "Scent",
+            options: [
+              { label: "Seduction", priceDelta: 0, stock: 5 },
+              { label: "Y'all Means All", priceDelta: 0, stock: 5 },
+              { label: "Coconut Barefoot & Dangerous", priceDelta: 0, stock: 0, soldOut: true }
+            ]
+          }
+        },
+        {
+          id: "shea-butter",
+          name: "Lavender Shea Body Butter",
+          category: "body",
+          price: 18,
+          inStock: true,
+          variants: {
+            label: "Size",
+            options: [
+              { label: "4 oz", priceDelta: 0, stock: 5 },
+              { label: "8 oz", priceDelta: 5, stock: 5 }
+            ]
+          }
+        }
+      ],
+      bundles: []
+    };
+
+    const stripePosts = [];
+    let liveSub = {
+      id: "sub_multi_inline_1",
+      status: "active",
+      metadata: {
+        yl_subscribe_items: JSON.stringify([
+          { id: "shimmer-oil", q: 1, v: "Seduction" },
+          { id: "shea-butter", q: 1, v: "4 oz" }
+        ])
+      },
+      items: {
+        data: [
+          {
+            id: "si_inline_1",
+            quantity: 1,
+            price: {
+              product: "prod_oil",
+              currency: "usd",
+              unit_amount: 1710,
+              recurring: { interval: "month", interval_count: 1 }
+            }
+          },
+          {
+            id: "si_inline_2",
+            quantity: 1,
+            price: {
+              product: "prod_shea",
+              currency: "usd",
+              unit_amount: 1620,
+              recurring: { interval: "month", interval_count: 1 }
+            }
+          }
+        ]
+      }
+    };
+
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/v1/invoiceitems")) {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/sub_multi_inline_1")) {
+        if (init && init.method === "POST") {
+          const bodyStr = String(init.body || "");
+          stripePosts.push(bodyStr);
+          const p = new URLSearchParams(bodyStr);
+          const targetId = p.get("items[0][id]");
+          const nextQty = p.get("items[0][quantity]") ? Number(p.get("items[0][quantity]")) : null;
+          const nextAmt = p.get("items[0][price_data][unit_amount]")
+            ? Number(p.get("items[0][price_data][unit_amount]"))
+            : null;
+          liveSub = {
+            ...liveSub,
+            metadata: {
+              ...liveSub.metadata,
+              ...(p.get("metadata[yl_subscribe_items]")
+                ? { yl_subscribe_items: p.get("metadata[yl_subscribe_items]") }
+                : {})
+            },
+            items: {
+              data: liveSub.items.data.map((it) =>
+                it.id === targetId
+                  ? {
+                      ...it,
+                      ...(nextQty ? { quantity: nextQty } : {}),
+                      ...(nextAmt ? { price: { ...it.price, unit_amount: nextAmt } } : {})
+                    }
+                  : it
+              )
+            }
+          };
+          return new Response(JSON.stringify(liveSub), { status: 200 });
+        }
+        return new Response(JSON.stringify(liveSub), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const nextIp = createIpGenerator("198.51.111");
+    const postAction = (ep, payload) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_multi_inline_1/${ep}`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify(payload)
+        }),
+        env,
+        collectingCtx()
+      );
+
+    try {
+      // 1. GET /api/orders/subscriptions hydrates live Stripe items for active multi-item plan
+      const listRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${tok}`, Origin: siteOrigin }
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(listRes.status, 200);
+      const listData = await listRes.json();
+      assert.strictEqual(listData.subscriptions.length, 1);
+      const hydrated = listData.subscriptions[0];
+      assert.strictEqual(hydrated.isMultiItem, true);
+      assert.strictEqual(hydrated.items.length, 2);
+      assert.deepStrictEqual(hydrated.items[0], {
+        stripeItemId: "si_inline_1",
+        productId: "shimmer-oil",
+        productName: "Shimmer Body Oil",
+        variantLabel: "Seduction",
+        quantity: 1,
+        unitAmountCents: 1710
+      });
+      assert.deepStrictEqual(hydrated.items[1], {
+        stripeItemId: "si_inline_2",
+        productId: "shea-butter",
+        productName: "Lavender Shea Body Butter",
+        variantLabel: "4 oz",
+        quantity: 1,
+        unitAmountCents: 1620
+      });
+
+      // 2. Invalid or unowned stripeItemId rejected with 400 / 404
+      assert.strictEqual(
+        (await postAction("quantity", { stripeItemId: "bad_id", quantity: 2 })).status,
+        400
+      );
+      assert.strictEqual(
+        (await postAction("quantity", { stripeItemId: "si_other_999", quantity: 2 })).status,
+        404
+      );
+      assert.strictEqual(
+        (await postAction("swap", { stripeItemId: "si_other_999", variantLabel: "8 oz" })).status,
+        404
+      );
+
+      // 3. Per-item quantity stock check rejects 5 when only 3 in stock
+      const stock409 = await postAction("quantity", { stripeItemId: "si_inline_1", quantity: 5 });
+      assert.strictEqual(stock409.status, 409);
+      assert.strictEqual(stripePosts.length, 0);
+
+      // 4. Per-item quantity update succeeds for si_inline_1 (1 -> 2), updates Stripe + D1 totals
+      const qtyRes = await postAction("quantity", { stripeItemId: "si_inline_1", quantity: 2 });
+      assert.strictEqual(qtyRes.status, 200);
+      const qtyData = await qtyRes.json();
+      assert.strictEqual(qtyData.subscription.quantity, 3);
+      assert.strictEqual(qtyData.subscription.unitAmountCents, 5040);
+      assert.strictEqual(qtyData.subscription.items[0].quantity, 2);
+      assert.strictEqual(qtyData.subscription.items[1].quantity, 1);
+      const qtyParams = new URLSearchParams(stripePosts[0]);
+      assert.strictEqual(qtyParams.get("items[0][id]"), "si_inline_1");
+      assert.strictEqual(qtyParams.get("items[0][quantity]"), "2");
+      assert.strictEqual(qtyParams.get("proration_behavior"), "none");
+      assert.strictEqual(qtyParams.get("metadata[yl_quantity]"), "3");
+      assert.strictEqual(qtyParams.get("metadata[yl_unit_amount_cents]"), "5040");
+      const d1AfterQty = await env.STATE_DB.prepare(
+        "SELECT quantity, unit_amount_cents, variant_label FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_inline_1")
+        .first();
+      assert.strictEqual(Number(d1AfterQty.quantity), 3);
+      assert.strictEqual(Number(d1AfterQty.unit_amount_cents), 5040);
+
+      // 5. Per-item variant swap on second item (si_inline_2: 4 oz -> 8 oz = 2070 cents)
+      // Total becomes 2*1710 + 1*2070 = 5490; D1 variant_label stays "Seduction" (first item)
+      const swap2Res = await postAction("swap", {
+        stripeItemId: "si_inline_2",
+        variantLabel: "8 oz"
+      });
+      assert.strictEqual(swap2Res.status, 200);
+      const swap2Data = await swap2Res.json();
+      assert.strictEqual(swap2Data.subscription.unitAmountCents, 5490);
+      assert.strictEqual(swap2Data.subscription.variantLabel, "Seduction");
+      assert.strictEqual(swap2Data.subscription.items[1].variantLabel, "8 oz");
+      assert.strictEqual(swap2Data.subscription.items[1].unitAmountCents, 2070);
+      const swap2Params = new URLSearchParams(stripePosts[1]);
+      assert.strictEqual(swap2Params.get("items[0][id]"), "si_inline_2");
+      assert.strictEqual(swap2Params.get("items[0][price_data][unit_amount]"), "2070");
+      assert.strictEqual(swap2Params.get("proration_behavior"), "none");
+      assert.strictEqual(swap2Params.get("metadata[yl_variant_label]"), null);
+      assert.strictEqual(swap2Params.get("metadata[yl_unit_amount_cents]"), "5490");
+
+      // 6. Per-item swap on first item (si_inline_1) updates D1 variant_label too; OOS rejected 409
+      const swapOos = await postAction("swap", {
+        stripeItemId: "si_inline_1",
+        variantLabel: "Coconut Barefoot & Dangerous"
+      });
+      assert.strictEqual(swapOos.status, 409);
+      const swap1Res = await postAction("swap", {
+        stripeItemId: "si_inline_1",
+        variantLabel: "Y'all Means All"
+      });
+      assert.strictEqual(swap1Res.status, 200);
+      const d1AfterSwap1 = await env.STATE_DB.prepare(
+        "SELECT variant_label, unit_amount_cents FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_multi_inline_1")
+        .first();
+      assert.strictEqual(d1AfterSwap1.variant_label, "Y'all Means All");
+      assert.strictEqual(Number(d1AfterSwap1.unit_amount_cents), 5490);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

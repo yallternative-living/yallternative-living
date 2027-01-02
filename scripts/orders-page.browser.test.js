@@ -8496,6 +8496,268 @@ async function main() {
       );
       await s31.context.close();
     }
+
+    // ------------------------------------------------------------------
+    // Scenario 32: Inline itemized multi-item subscription rows
+    // ------------------------------------------------------------------
+    {
+      console.log(
+        "\nScenario 32: inline itemized multi-item subscription rows, per-item quantity/swap, and cancel-save"
+      );
+      const multiVarProducts = catalog.products.filter(
+        (p) =>
+          p.inStock !== false &&
+          !["apparel", "gift-cards", "workshops", "bundles", "custom-boxes"].includes(p.category) &&
+          p.variants &&
+          Array.isArray(p.variants.options) &&
+          p.variants.options.filter((o) => o && !o.soldOut && o.inStock !== false).length >= 2
+      );
+      const pA = multiVarProducts.find((p) => p.id === "shimmer-oil") || multiVarProducts[0];
+      const pB =
+        multiVarProducts.find((p) => p.id === "shea-butter") ||
+        multiVarProducts.find((p) => p.id !== pA.id) ||
+        pA;
+      const optA0 = pA.variants.options.find((o) => o && !o.soldOut);
+      const optB0 = pB.variants.options.find((o) => o && !o.soldOut);
+      const optB1 = pB.variants.options.find((o) => o && !o.soldOut && o.label !== optB0.label);
+      const subCents = (p, o) =>
+        Math.max(50, Math.round(Math.round((p.price + (o.priceDelta || 0)) * 100) * 0.9));
+      const unitA = subCents(pA, optA0);
+      const unitB0 = subCents(pB, optB0);
+      const unitB1 = subCents(pB, optB1);
+
+      let stateItems = [
+        {
+          stripeItemId: "si_browser_1",
+          productId: pA.id,
+          productName: pA.name,
+          variantLabel: optA0.label,
+          quantity: 1,
+          unitAmountCents: unitA
+        },
+        {
+          stripeItemId: "si_browser_2",
+          productId: pB.id,
+          productName: pB.name,
+          variantLabel: optB0.label,
+          quantity: 1,
+          unitAmountCents: unitB0
+        }
+      ];
+      const sumCents = (arr) => arr.reduce((s, it) => s + it.unitAmountCents * it.quantity, 0);
+
+      const s32 = await pageWith(browser, base, {
+        mobile: "iphone",
+        list: {
+          status: 200,
+          body: {
+            ...ORDERS,
+            sessionToken: "v1.multi-items-sess.sig"
+          }
+        },
+        subscriptions: {
+          status: 200,
+          body: {
+            ok: true,
+            canOpenBillingPortal: true,
+            subscriptions: [
+              {
+                subscriptionId: "sub_multi_ui_1",
+                status: "active",
+                productId: pA.id,
+                productName: `${pA.name} + 1 more`,
+                variantLabel: optA0.label,
+                quantity: 2,
+                intervalKey: "every-30-days",
+                unitAmountCents: sumCents(stateItems),
+                currentPeriodEnd: Date.UTC(2027, 1, 1, 12, 0, 0),
+                isMultiItem: true,
+                items: stateItems
+              }
+            ]
+          }
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          if (pathname.endsWith("/quantity")) {
+            stateItems = stateItems.map((it) =>
+              it.stripeItemId === parsed.stripeItemId ? { ...it, quantity: parsed.quantity } : it
+            );
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                subscription: {
+                  subscriptionId: "sub_multi_ui_1",
+                  quantity: stateItems.reduce((s, it) => s + it.quantity, 0),
+                  unitAmountCents: sumCents(stateItems),
+                  isMultiItem: true,
+                  items: stateItems
+                }
+              }
+            };
+          }
+          if (pathname.endsWith("/swap")) {
+            stateItems = stateItems.map((it) =>
+              it.stripeItemId === parsed.stripeItemId
+                ? { ...it, variantLabel: parsed.variantLabel, unitAmountCents: unitB1 }
+                : it
+            );
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                subscription: {
+                  subscriptionId: "sub_multi_ui_1",
+                  unitAmountCents: sumCents(stateItems),
+                  isMultiItem: true,
+                  items: stateItems
+                }
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: {} } };
+        }
+      });
+
+      await s32.page.goto(`${base}/orders.html?token=v1.multi-items.sig`, {
+        waitUntil: "networkidle2"
+      });
+      await waitFor(s32.page, () => document.querySelectorAll(".orders-sub-item-row").length === 2);
+
+      const initMulti = await s32.page.evaluate(() => {
+        const card = document.querySelector('.orders-sub-card[data-sub-id="sub_multi_ui_1"]');
+        const rows = Array.from(card?.querySelectorAll(".orders-sub-item-row") || []);
+        return {
+          heading: card?.querySelector(".orders-sub-items-head")?.textContent?.trim(),
+          rowCount: rows.length,
+          names: rows.map((r) => r.querySelector(".orders-sub-item-name")?.textContent?.trim()),
+          decDisabled: rows.map(
+            (r) => r.querySelector('.orders-sub-item-qty-btn[data-qty="-1"]')?.disabled
+          ),
+          selectCount: card?.querySelectorAll(".orders-sub-item-variant").length || 0
+        };
+      });
+      check(
+        "Scenario 32: active multi-item card renders Items in this shipment with per-item steppers and variant dropdowns",
+        initMulti.heading === "Items in this shipment" &&
+          initMulti.rowCount === 2 &&
+          initMulti.decDisabled[0] === true &&
+          initMulti.decDisabled[1] === true &&
+          initMulti.selectCount === 2,
+        JSON.stringify(initMulti)
+      );
+
+      // Increment first item quantity (+1)
+      await s32.page.click(
+        '.orders-sub-item-row[data-item-id="si_browser_1"] .orders-sub-item-qty-btn[data-qty="1"]'
+      );
+      await waitFor(
+        s32.page,
+        () =>
+          document
+            .querySelector(
+              '.orders-sub-item-row[data-item-id="si_browser_1"] .orders-sub-item-qty-val'
+            )
+            ?.textContent?.trim() === "2"
+      );
+      const afterQty = await s32.page.evaluate(() => ({
+        decDisabled: document.querySelector(
+          '.orders-sub-item-row[data-item-id="si_browser_1"] .orders-sub-item-qty-btn[data-qty="-1"]'
+        )?.disabled,
+        meta: document.querySelector(".orders-sub-meta")?.textContent?.trim()
+      }));
+      check(
+        "Scenario 32: tapping + on item 1 POSTs { stripeItemId, quantity: 2 } and refreshes row + shipment total",
+        afterQty.decDisabled === false &&
+          s32.seen.subActions.some((a) => {
+            const b = JSON.parse(a.body || "{}");
+            return (
+              a.pathname === "/api/orders/subscriptions/sub_multi_ui_1/quantity" &&
+              b.stripeItemId === "si_browser_1" &&
+              b.quantity === 2
+            );
+          }),
+        JSON.stringify({ afterQty, actions: s32.seen.subActions })
+      );
+
+      // Select new variant on item 2 -> inline confirm banner -> confirm switch
+      await s32.page.select(
+        '.orders-sub-item-row[data-item-id="si_browser_2"] .orders-sub-item-variant',
+        optB1.label
+      );
+      const confirmTxt = await waitFor(s32.page, () => {
+        const box = document.querySelector(".orders-sub-confirm");
+        return box && !box.hidden
+          ? box.querySelector(".orders-sub-confirm-text")?.textContent?.trim()
+          : null;
+      });
+      check(
+        "Scenario 32: changing item 2 dropdown opens inline confirmation showing updated unit price and next shipment total",
+        Boolean(confirmTxt) &&
+          confirmTxt.includes(pB.name) &&
+          confirmTxt.includes(optB1.label) &&
+          /Next shipment total becomes \$/.test(confirmTxt),
+        String(confirmTxt)
+      );
+
+      await s32.page.click(".orders-sub-confirm-btn");
+      await waitFor(
+        s32.page,
+        () =>
+          document.querySelector(".orders-sub-confirm")?.hidden === true &&
+          /Updated/.test(document.querySelector(".orders-sub-feedback")?.textContent || "")
+      );
+      check(
+        "Scenario 32: confirming item 2 swap POSTs { stripeItemId, variantLabel } without 409",
+        s32.seen.subActions.some((a) => {
+          const b = JSON.parse(a.body || "{}");
+          return (
+            a.pathname === "/api/orders/subscriptions/sub_multi_ui_1/swap" &&
+            b.stripeItemId === "si_browser_2" &&
+            b.variantLabel === optB1.label
+          );
+        }),
+        JSON.stringify(s32.seen.subActions)
+      );
+
+      // Clicking Cancel plan shows Switch scent or size in retention bar and focuses first swappable dropdown
+      await s32.page.click(".orders-sub-cancel-plan-btn");
+      await waitFor(s32.page, () => Boolean(document.querySelector(".orders-sub-save-swap-btn")));
+      await s32.page.click(".orders-sub-save-swap-btn");
+      const focusedItemId = await s32.page.evaluate(
+        () => document.activeElement?.dataset?.itemId || ""
+      );
+      check(
+        "Scenario 32: Cancel plan on multi-item card offers Switch scent or size and focuses first swappable dropdown",
+        focusedItemId === "si_browser_1",
+        focusedItemId
+      );
+
+      // Mobile 390x844 overflow & 44px touch targets
+      const ov32 = await measureHorizontalOverflow(s32.page);
+      check(
+        "[mobile 390x844] multi-item subscription card has zero horizontal overflow",
+        !ov32.hasOverflow,
+        JSON.stringify(ov32)
+      );
+      const tc32 = await inspectTouchControls(
+        s32.page,
+        [".orders-sub-item-variant", ".orders-sub-item-qty-btn"],
+        { minHeight: 44, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] itemized variant selects and quantity stepper buttons meet 44px touch targets",
+        tc32.ok,
+        JSON.stringify(tc32.results)
+      );
+      check(
+        "Scenario 32 has zero uncaught page errors",
+        s32.pageErrors.length === 0,
+        s32.pageErrors.join(" | ")
+      );
+      await s32.context.close();
+    }
   } finally {
     await browser.close();
     server.close();

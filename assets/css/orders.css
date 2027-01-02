@@ -1815,7 +1815,8 @@
   min-height: var(--touch-target-min, 44px);
 }
 
-.orders-sub-qty-btn {
+.orders-sub-qty-btn,
+.orders-sub-item-qty-btn {
   min-width: var(--touch-target-min, 44px);
   min-height: var(--touch-target-min, 44px);
   padding: 0;
@@ -1831,17 +1832,20 @@
   justify-content: center;
 }
 
-.orders-sub-qty-btn:disabled {
+.orders-sub-qty-btn:disabled,
+.orders-sub-item-qty-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-.orders-sub-qty-btn:focus-visible {
+.orders-sub-qty-btn:focus-visible,
+.orders-sub-item-qty-btn:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
-.orders-sub-qty-val {
+.orders-sub-qty-val,
+.orders-sub-item-qty-val {
   min-width: 28px;
   text-align: center;
   font-size: 0.92rem;
@@ -1868,6 +1872,10 @@
 .orders-sub-pause-months:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+  border-color: var(--whiskey);
+}
+
+.orders-sub-item-variant.is-pending {
   border-color: var(--whiskey);
 }
 
@@ -1906,6 +1914,7 @@
   max-width: 100%;
 }
 
+.orders-sub-items,
 .orders-sub-addons,
 .orders-sub-picker-list {
   border: 1px solid var(--hide);
@@ -1913,11 +1922,13 @@
   background: var(--ink);
 }
 
+.orders-sub-items,
 .orders-sub-addons {
   margin-top: 14px;
   padding: 12px 14px;
 }
 
+.orders-sub-items-head,
 .orders-sub-addons-head {
   font-size: 0.88rem;
   font-weight: 600;
@@ -1925,6 +1936,7 @@
   padding-bottom: 8px;
 }
 
+.orders-sub-item-row,
 .orders-sub-addon-row,
 .orders-sub-picker-item {
   display: flex;
@@ -1933,6 +1945,42 @@
   justify-content: space-between;
   gap: 10px 14px;
   border-top: 1px solid var(--hide);
+}
+
+.orders-sub-item-row {
+  padding: 12px 0;
+}
+
+.orders-sub-item-row:last-child {
+  padding-bottom: 2px;
+}
+
+.orders-sub-item-info {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.orders-sub-item-name {
+  margin: 0 0 2px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-sub-item-price {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-sub-item-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .orders-sub-addon-row {
@@ -2170,6 +2218,7 @@
   .orders-sub-controls,
   .orders-sub-inputs,
   .orders-sub-actions,
+  .orders-sub-item-controls,
   .orders-sub-picker-controls {
     width: 100%;
   }

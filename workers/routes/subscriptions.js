@@ -835,7 +835,150 @@ async function listPendingAddonsForSubscription(env, sub) {
     .filter(Boolean);
 }
 
-export async function handleOrdersSubscriptionsGet(request, env, origin) {
+const MULTI_ITEM_NAME_RE = /(?:\(\+\d+\s+more\)|\s+\+\s+\d+\s+more\b)/i;
+const SUB_ITEM_ID_RE = /^si_[A-Za-z0-9_]{4,200}$/;
+
+function isMultiItemSummary(sub) {
+  return Boolean(sub && MULTI_ITEM_NAME_RE.test(String(sub.productName || "")));
+}
+
+function serializeSubscribeItemsMetadata(entries) {
+  if (!Array.isArray(entries) || !entries.length) return "";
+  const compact = JSON.stringify(
+    entries
+      .filter((it) => it && it.productId)
+      .map((it) => ({
+        id: it.productId,
+        q: Math.max(1, Math.min(MAX_SUB_QTY, Math.floor(Number(it.qty) || 1))),
+        ...(it.variantLabel ? { v: it.variantLabel } : {})
+      }))
+  );
+  return compact.length <= 490 ? compact : "";
+}
+
+function buildHydratedSubItems(live, sub, catalog) {
+  const stripeItems = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
+  if (!stripeItems.length) return [];
+  const liveMeta =
+    (live && live.metadata && typeof live.metadata === "object" && live.metadata) || {};
+  const parsedMeta = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items).items;
+  const fallbackFirstName = String((sub && sub.productName) || "")
+    .replace(/\s*(?:\(\+\d+\s+more\)|\+\s+\d+\s+more)$/i, "")
+    .trim();
+  const out = [];
+  for (let i = 0; i < stripeItems.length; i++) {
+    const si = stripeItems[i];
+    const stripeItemId = si && si.id ? String(si.id).trim() : "";
+    if (!stripeItemId) continue;
+    const metaItem = parsedMeta[i] || null;
+    const prodObj =
+      si && si.price && si.price.product && typeof si.price.product === "object"
+        ? si.price.product
+        : null;
+    const productId =
+      (metaItem && metaItem.productId) ||
+      String(
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_product_id) ||
+          (si && si.metadata && si.metadata.yl_product_id) ||
+          (i === 0 && sub ? sub.productId : "") ||
+          ""
+      ).trim();
+    const entry = catalog && productId ? findEntry(catalog, productId) : null;
+    const variantLabel = String(
+      (metaItem && metaItem.variantLabel) ||
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_variant_label) ||
+        (i === 0 && sub ? sub.variantLabel : "") ||
+        ""
+    ).trim();
+    const quantity = Math.max(
+      1,
+      Math.min(
+        MAX_SUB_QTY,
+        Math.floor(Number((si && si.quantity) || (metaItem && metaItem.qty) || 1)) || 1
+      )
+    );
+    const liveUnit = si && si.price ? Number(si.price.unit_amount) : NaN;
+    let unitAmountCents = Number.isFinite(liveUnit) && liveUnit > 0 ? Math.round(liveUnit) : 0;
+    if (!unitAmountCents && entry) {
+      const opt = variantLabel ? findVariantOption(entry, variantLabel) : null;
+      unitAmountCents = computeSubscriptionUnitCents(
+        entry.price,
+        (opt && opt.priceDelta) || 0,
+        SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
+      );
+    }
+    const productName =
+      (entry && entry.name) ||
+      (prodObj && prodObj.name ? String(prodObj.name).trim() : "") ||
+      (i === 0 ? fallbackFirstName : "") ||
+      productId ||
+      "Recurring item";
+    out.push({
+      stripeItemId,
+      productId,
+      productName,
+      variantLabel,
+      quantity,
+      unitAmountCents
+    });
+  }
+  return out;
+}
+
+function resolveSubscriptionItemTarget(
+  items,
+  parsedSubItems,
+  requestedItemId,
+  conflictMessage,
+  origin,
+  env
+) {
+  if (requestedItemId) {
+    if (!SUB_ITEM_ID_RE.test(requestedItemId)) {
+      throw new ClientError("Invalid subscription item.", 400);
+    }
+    const targetIndex = items.findIndex(
+      (it) => it && String(it.id || "").trim() === requestedItemId
+    );
+    if (targetIndex < 0) {
+      return { response: json({ error: "Subscription item not found." }, 404, origin, env) };
+    }
+    return { targetIndex, targetItem: items[targetIndex], itemId: requestedItemId };
+  }
+  if (items.length > 1 || parsedSubItems.rawCount > 1) {
+    return { response: json({ error: conflictMessage }, 409, origin, env) };
+  }
+  const item0 = items[0] || null;
+  const itemId = item0 && item0.id ? String(item0.id).trim() : "";
+  return { targetIndex: 0, targetItem: item0, itemId };
+}
+
+function alignSubscribeMetaItems(items, parsedSubItems, sub, liveMeta) {
+  return items.map((si, idx) => {
+    const m = parsedSubItems.items[idx] || null;
+    const prodObj =
+      si && si.price && si.price.product && typeof si.price.product === "object"
+        ? si.price.product
+        : null;
+    const productId = String(
+      (m && m.productId) ||
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_product_id) ||
+        (idx === 0 ? sub.productId || liveMeta.yl_product_id || "" : "")
+    ).trim();
+    const variantLabel = String(
+      (m && m.variantLabel) ||
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_variant_label) ||
+        (idx === 0 ? sub.variantLabel || liveMeta.yl_variant_label || "" : "")
+    ).trim();
+    const qty = Math.max(
+      1,
+      Math.min(MAX_SUB_QTY, Math.floor(Number((si && si.quantity) || (m && m.qty) || 1)) || 1)
+    );
+    return { productId, qty, variantLabel };
+  });
+}
+
+export async function handleOrdersSubscriptionsGet(request, env, origin, ctx = null) {
   const email = await requireOrdersSessionEmail(request, env);
   if (!email) return json({ error: "Unauthorized" }, 401, origin, env);
   if (!env.STATE_DB)
@@ -850,14 +993,36 @@ export async function handleOrdersSubscriptionsGet(request, env, origin) {
         .map((s) => s.customerId)
     )
   ];
+  const activeMultiSubs = rawSubs.filter(
+    (s) => s && s.status === "active" && !s.cancelAtPeriodEnd && isMultiItemSummary(s)
+  );
   const pendingByCustomer = new Map();
-  if (activeCustomerIds.length && env.STRIPE_SECRET_KEY) {
-    await Promise.all(
-      activeCustomerIds.map(async (cid) => {
-        const items = await fetchPendingInvoiceItemsByCustomer(env, cid).catch(() => []);
-        pendingByCustomer.set(cid, items);
-      })
-    );
+  const liveBySubId = new Map();
+  let catalog = null;
+  if (env.STRIPE_SECRET_KEY && (activeCustomerIds.length || activeMultiSubs.length)) {
+    const tasks = activeCustomerIds.map(async (cid) => {
+      const items = await fetchPendingInvoiceItemsByCustomer(env, cid).catch(() => []);
+      pendingByCustomer.set(cid, items);
+    });
+    if (activeMultiSubs.length) {
+      tasks.push(
+        loadCatalog(env, ctx)
+          .then((c) => {
+            catalog = c;
+          })
+          .catch(() => {})
+      );
+      for (const s of activeMultiSubs) {
+        tasks.push(
+          stripeGet(env, `/subscriptions/${encodeURIComponent(s.subscriptionId)}`)
+            .then((live) => {
+              if (live) liveBySubId.set(s.subscriptionId, live);
+            })
+            .catch(() => {})
+        );
+      }
+    }
+    await Promise.all(tasks);
   }
   const subscriptions = rawSubs.map((s) => {
     const isActive = s.status === "active" && !s.cancelAtPeriodEnd;
@@ -866,7 +1031,13 @@ export async function handleOrdersSubscriptionsGet(request, env, origin) {
       .filter((it) => it && !it.invoice && addonBelongsToSubscription(it, s.subscriptionId))
       .map(mapPendingAddonItem)
       .filter(Boolean);
-    return toPublicSubscription({ ...s, pendingAddons });
+    const live = isActive ? liveBySubId.get(s.subscriptionId) : null;
+    const hydratedItems = live ? buildHydratedSubItems(live, s, catalog) : [];
+    return toPublicSubscription({
+      ...s,
+      pendingAddons,
+      ...(hydratedItems.length ? { items: hydratedItems } : {})
+    });
   });
   return json(
     { ok: true, subscriptions, canOpenBillingPortal: subscriptions.length > 0 },
@@ -1165,54 +1336,85 @@ export async function handleOrdersSubscriptionQuantity(
     throw new ClientError(`Quantity must be a whole number between 1 and ${MAX_SUB_QTY}.`, 400);
   }
   const quantity = rawQty;
+  const requestedItemId = String((body && body.stripeItemId) || "").trim();
   const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
   const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
-  const itemId = items[0] && items[0].id ? String(items[0].id).trim() : "";
-  if (!live || !itemId) {
+  if (!live || !items.length) {
     return json({ error: "Could not update quantity right now." }, 502, origin, env);
   }
   const liveMeta = (live && live.metadata) || {};
   const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-  if (items.length > 1 || parsedSubItems.rawCount > 1) {
+  const target = resolveSubscriptionItemTarget(
+    items,
+    parsedSubItems,
+    requestedItemId,
+    "This subscription includes multiple items. Use the billing portal to update item quantities.",
+    origin,
+    env
+  );
+  if (target.response) return target.response;
+  const { targetIndex, targetItem, itemId } = target;
+  if (!itemId) {
+    return json({ error: "Could not update quantity right now." }, 502, origin, env);
+  }
+  const isMulti = items.length > 1 || parsedSubItems.rawCount > 1;
+  const metaList = alignSubscribeMetaItems(items, parsedSubItems, sub, liveMeta);
+  const targetMeta = metaList[targetIndex] || { productId: "", variantLabel: "", qty: 1 };
+  const currentQty = isMulti
+    ? Math.max(1, Number((targetItem && targetItem.quantity) || targetMeta.qty || 1))
+    : sub.quantity;
+  if (currentQty === quantity) {
+    const catalog = isMulti ? await loadCatalog(env, ctx).catch(() => null) : null;
+    const hydratedItems = isMulti ? buildHydratedSubItems(live, sub, catalog) : [];
     return json(
       {
-        error:
-          "This subscription includes multiple items. Use the billing portal to update item quantities."
+        ok: true,
+        subscription: toPublicSubscription({
+          ...sub,
+          ...(hydratedItems.length ? { items: hydratedItems } : {})
+        })
       },
-      409,
+      200,
       origin,
       env
     );
   }
-  if (sub.quantity === quantity) {
-    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
-  }
-  const singleMetaItem = parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null;
-  const stockProductId = (singleMetaItem && singleMetaItem.productId) || sub.productId;
+  const stockProductId = targetMeta.productId || (targetIndex === 0 ? sub.productId : "");
   const stockVariant =
-    (singleMetaItem && singleMetaItem.variantLabel) ||
-    sub.variantLabel ||
-    String(liveMeta.yl_variant_label || "").trim();
+    targetMeta.variantLabel ||
+    (targetIndex === 0 ? sub.variantLabel || String(liveMeta.yl_variant_label || "").trim() : "");
   await assertSubscriptionStock(
     env,
     [{ productId: stockProductId, variantLabel: stockVariant, qty: quantity }],
     ctx
   );
+  metaList[targetIndex] = { ...targetMeta, qty: quantity };
+  const nextTotalQty = isMulti
+    ? items.reduce(
+        (sum, it, j) =>
+          sum + (j === targetIndex ? quantity : Math.max(1, Number(it.quantity) || 1)),
+        0
+      )
+    : quantity;
+  const nextSummaryCents = isMulti
+    ? items.reduce((sum, it, j) => {
+        const unit = Math.max(0, Math.round(Number(it && it.price && it.price.unit_amount) || 0));
+        const q = j === targetIndex ? quantity : Math.max(1, Number(it.quantity) || 1);
+        return sum + unit * q;
+      }, 0)
+    : sub.unitAmountCents;
   const params = new URLSearchParams();
   params.append("items[0][id]", itemId);
   params.append("items[0][quantity]", String(quantity));
   params.append("proration_behavior", "none");
-  params.append("metadata[yl_quantity]", String(quantity));
-  if (singleMetaItem) {
-    const updatedSubItems = JSON.stringify([
-      {
-        id: singleMetaItem.productId,
-        q: quantity,
-        ...(singleMetaItem.variantLabel ? { v: singleMetaItem.variantLabel } : {})
-      }
-    ]);
-    if (updatedSubItems.length <= 490) {
-      params.append("metadata[yl_subscribe_items]", updatedSubItems);
+  params.append("metadata[yl_quantity]", String(nextTotalQty));
+  if (isMulti && nextSummaryCents > 0) {
+    params.append("metadata[yl_unit_amount_cents]", String(nextSummaryCents));
+  }
+  if (isMulti || parsedSubItems.items.length === 1) {
+    const serialized = serializeSubscribeItemsMetadata(metaList);
+    if (serialized) {
+      params.append("metadata[yl_subscribe_items]", serialized);
     }
   }
   const updated = await stripePost(
@@ -1223,9 +1425,37 @@ export async function handleOrdersSubscriptionQuantity(
   if (!updated || !updated.id) {
     return json({ error: "Could not update quantity right now." }, 502, origin, env);
   }
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, { quantity });
+  const d1Patch =
+    isMulti && nextSummaryCents > 0
+      ? { quantity: nextTotalQty, unitAmountCents: nextSummaryCents }
+      : { quantity: nextTotalQty };
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, d1Patch);
+  let hydratedItems = [];
+  if (isMulti) {
+    const catalog = await loadCatalog(env, ctx).catch(() => null);
+    const updatedLive = {
+      ...live,
+      metadata: {
+        ...liveMeta,
+        ...(serializeSubscribeItemsMetadata(metaList)
+          ? { yl_subscribe_items: serializeSubscribeItemsMetadata(metaList) }
+          : {})
+      },
+      items: {
+        data: items.map((it, j) => (j === targetIndex ? { ...it, quantity } : it))
+      }
+    };
+    hydratedItems = buildHydratedSubItems(updatedLive, sub, catalog);
+  }
   return json(
-    { ok: true, subscription: toPublicSubscription({ ...sub, quantity }) },
+    {
+      ok: true,
+      subscription: toPublicSubscription({
+        ...sub,
+        ...d1Patch,
+        ...(hydratedItems.length ? { items: hydratedItems } : {})
+      })
+    },
     200,
     origin,
     env
@@ -1479,31 +1709,33 @@ export async function handleOrdersSubscriptionSwap(
   if (!requestedVariant) {
     throw new ClientError("Please select a scent or size.", 400);
   }
+  const requestedItemId = String((body && body.stripeItemId) || "").trim();
   const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
   const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
-  const item0 = items[0] || null;
-  const itemId = item0 && item0.id ? String(item0.id).trim() : "";
-  if (!live || !itemId) {
+  if (!live || !items.length) {
     return json({ error: "Could not update this subscription right now." }, 502, origin, env);
   }
   const liveMeta = (live && live.metadata) || {};
   const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-  if (items.length > 1 || parsedSubItems.rawCount > 1) {
-    return json(
-      {
-        error:
-          "This subscription includes multiple items. Use the billing portal to update item options."
-      },
-      409,
-      origin,
-      env
-    );
+  const target = resolveSubscriptionItemTarget(
+    items,
+    parsedSubItems,
+    requestedItemId,
+    "This subscription includes multiple items. Use the billing portal to update item options.",
+    origin,
+    env
+  );
+  if (target.response) return target.response;
+  const { targetIndex, targetItem, itemId } = target;
+  if (!itemId || !targetItem) {
+    return json({ error: "Could not update this subscription right now." }, 502, origin, env);
   }
-  const singleMetaItem = parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null;
+  const isMulti = items.length > 1 || parsedSubItems.rawCount > 1;
+  const metaList = alignSubscribeMetaItems(items, parsedSubItems, sub, liveMeta);
+  const targetMeta = metaList[targetIndex] || { productId: "", variantLabel: "", qty: 1 };
   const productId =
-    (singleMetaItem && singleMetaItem.productId) ||
-    sub.productId ||
-    String(liveMeta.yl_product_id || "").trim();
+    targetMeta.productId ||
+    (targetIndex === 0 ? sub.productId || String(liveMeta.yl_product_id || "").trim() : "");
   const catalog = await loadCatalog(env, ctx);
   const entry = findEntry(catalog, productId);
   if (!entry || !isSubscribableProduct(entry)) {
@@ -1515,15 +1747,28 @@ export async function handleOrdersSubscriptionSwap(
   }
   const nextVariant = String(opt.label || requestedVariant).trim();
   const currentVariant = String(
-    sub.variantLabel ||
-      (singleMetaItem && singleMetaItem.variantLabel) ||
-      liveMeta.yl_variant_label ||
-      ""
+    (!isMulti ? sub.variantLabel : "") ||
+      targetMeta.variantLabel ||
+      (targetIndex === 0 ? sub.variantLabel || liveMeta.yl_variant_label || "" : "")
   ).trim();
   if (currentVariant && currentVariant.toLowerCase() === nextVariant.toLowerCase()) {
-    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
+    const hydratedItems = isMulti ? buildHydratedSubItems(live, sub, catalog) : [];
+    return json(
+      {
+        ok: true,
+        subscription: toPublicSubscription({
+          ...sub,
+          ...(hydratedItems.length ? { items: hydratedItems } : {})
+        })
+      },
+      200,
+      origin,
+      env
+    );
   }
-  const qty = Math.max(1, Number(sub.quantity) || (singleMetaItem && singleMetaItem.qty) || 1);
+  const qty = isMulti
+    ? Math.max(1, Number((targetItem && targetItem.quantity) || targetMeta.qty || 1))
+    : Math.max(1, Number(sub.quantity) || targetMeta.qty || 1);
   await assertSubscriptionStock(
     env,
     [{ productId: entry.id || productId, variantLabel: nextVariant, qty }],
@@ -1535,27 +1780,45 @@ export async function handleOrdersSubscriptionSwap(
     SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
   );
   const stripeProductId =
-    item0 && item0.price
-      ? typeof item0.price.product === "string"
-        ? item0.price.product.trim()
-        : String((item0.price.product && item0.price.product.id) || "").trim()
+    targetItem && targetItem.price
+      ? typeof targetItem.price.product === "string"
+        ? targetItem.price.product.trim()
+        : String((targetItem.price.product && targetItem.price.product.id) || "").trim()
       : "";
   const currency =
-    (item0 &&
-      item0.price &&
-      typeof item0.price.currency === "string" &&
-      item0.price.currency.trim().toLowerCase()) ||
+    (targetItem &&
+      targetItem.price &&
+      typeof targetItem.price.currency === "string" &&
+      targetItem.price.currency.trim().toLowerCase()) ||
     "usd";
   const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
   const interval =
-    (item0 && item0.price && item0.price.recurring && item0.price.recurring.interval) ||
+    (targetItem &&
+      targetItem.price &&
+      targetItem.price.recurring &&
+      targetItem.price.recurring.interval) ||
     spec.interval;
   const intervalCount =
-    Number(item0 && item0.price && item0.price.recurring && item0.price.recurring.interval_count) ||
-    spec.intervalCount;
+    Number(
+      targetItem &&
+        targetItem.price &&
+        targetItem.price.recurring &&
+        targetItem.price.recurring.interval_count
+    ) || spec.intervalCount;
   if (!stripeProductId) {
     return json({ error: "Could not update this subscription right now." }, 502, origin, env);
   }
+  metaList[targetIndex] = { productId: entry.id || productId, qty, variantLabel: nextVariant };
+  const nextSummaryCents = isMulti
+    ? items.reduce((sum, it, j) => {
+        const unit =
+          j === targetIndex
+            ? nextUnitCents
+            : Math.max(0, Math.round(Number(it && it.price && it.price.unit_amount) || 0));
+        const q = j === targetIndex ? qty : Math.max(1, Number(it.quantity) || 1);
+        return sum + unit * q;
+      }, 0)
+    : nextUnitCents;
   const params = new URLSearchParams();
   params.append("items[0][id]", itemId);
   params.append("items[0][price_data][currency]", currency);
@@ -1565,11 +1828,13 @@ export async function handleOrdersSubscriptionSwap(
   params.append("items[0][price_data][recurring][interval_count]", String(intervalCount));
   params.append("items[0][quantity]", String(qty));
   params.append("proration_behavior", "none");
-  params.append("metadata[yl_variant_label]", nextVariant);
-  params.append("metadata[yl_unit_amount_cents]", String(nextUnitCents));
-  const updatedSubItems = JSON.stringify([{ id: entry.id || productId, q: qty, v: nextVariant }]);
-  if (updatedSubItems.length <= 490) {
-    params.append("metadata[yl_subscribe_items]", updatedSubItems);
+  if (!isMulti || targetIndex === 0) {
+    params.append("metadata[yl_variant_label]", nextVariant);
+  }
+  params.append("metadata[yl_unit_amount_cents]", String(nextSummaryCents));
+  const serialized = serializeSubscribeItemsMetadata(metaList);
+  if (serialized) {
+    params.append("metadata[yl_subscribe_items]", serialized);
   }
   const updated = await stripePost(
     env,
@@ -1579,17 +1844,36 @@ export async function handleOrdersSubscriptionSwap(
   if (!updated || !updated.id) {
     return json({ error: "Could not update this subscription right now." }, 502, origin, env);
   }
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
-    variantLabel: nextVariant,
-    unitAmountCents: nextUnitCents
-  });
+  const d1Patch = {
+    unitAmountCents: nextSummaryCents,
+    ...(!isMulti || targetIndex === 0 ? { variantLabel: nextVariant } : {})
+  };
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, d1Patch);
+  let hydratedItems = [];
+  if (isMulti) {
+    const updatedLive = {
+      ...live,
+      metadata: {
+        ...liveMeta,
+        ...(serialized ? { yl_subscribe_items: serialized } : {})
+      },
+      items: {
+        data: items.map((it, j) =>
+          j === targetIndex
+            ? { ...it, quantity: qty, price: { ...(it.price || {}), unit_amount: nextUnitCents } }
+            : it
+        )
+      }
+    };
+    hydratedItems = buildHydratedSubItems(updatedLive, sub, catalog);
+  }
   return json(
     {
       ok: true,
       subscription: toPublicSubscription({
         ...sub,
-        variantLabel: nextVariant,
-        unitAmountCents: nextUnitCents
+        ...d1Patch,
+        ...(hydratedItems.length ? { items: hydratedItems } : {})
       })
     },
     200,

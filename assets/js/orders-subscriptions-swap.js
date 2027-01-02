@@ -83,8 +83,10 @@
   }
 
   function revert(card) {
-    var sel = card?.querySelector("." + P + "variant-select");
-    if (sel && sel.dataset.prev) sel.value = sel.dataset.prev;
+    card?.querySelectorAll("." + P + "variant-select").forEach((sel) => {
+      if (sel.dataset.prev) sel.value = sel.dataset.prev;
+      sel.classList.remove("is-pending");
+    });
   }
 
   function restoreStdConfirm(card, box, keepSwap) {
@@ -151,7 +153,7 @@
       "change",
       (ev) => {
         var sel = cl(ev.target, "variant-select");
-        if (!sel) return;
+        if (!sel || sel.dataset.itemId) return;
         ev.stopImmediatePropagation();
         var hit = ctx(ev);
         if (!hit) return;
@@ -210,7 +212,7 @@
           if (box.dataset.action === "swap") revert(card);
           return;
         }
-        if (cl(t, "confirm-btn") && box && box.dataset.action === "swap") {
+        if (cl(t, "confirm-btn") && box && box.dataset.action === "swap" && !box.dataset.itemId) {
           ev.stopImmediatePropagation();
           var nextVar = box.dataset.variant || q(card, "variant-select")?.value || "";
           if (!nextVar) return;
@@ -293,6 +295,14 @@
             () => null
           )
       ).then((m) => m?.renderAll?.(sec, subs, h, api));
+    }
+    if (subs.some((s) => s?.isMultiItem && s?.items?.length)) {
+      Promise.resolve(
+        root.YL_ORDERS_SUB_ITEMS ||
+          root.YL_UTILS?.loadModule?.("orders-subscriptions-items", "YL_ORDERS_SUB_ITEMS").catch(
+            () => null
+          )
+      ).then((m) => m?.bind?.(sec, subs, token, h, api));
     }
   }
 

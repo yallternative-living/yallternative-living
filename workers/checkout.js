@@ -2547,7 +2547,7 @@ export default {
     }
     if (route === "/orders/subscriptions" && request.method === "GET") {
       try {
-        return await handleOrdersSubscriptionsGet(request, env, origin);
+        return await handleOrdersSubscriptionsGet(request, env, origin, ctx);
       } catch (err) {
         console.error("orders subscriptions GET failed:", err && err.stack ? err.stack : err);
         return json({ error: "Failed to load subscriptions." }, 500, origin, env);
