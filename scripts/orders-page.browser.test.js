@@ -500,6 +500,21 @@ async function waitFor(page, fn, timeoutMs = 4000) {
   }
 }
 
+async function clickOrderLookupSubmit(page, timeoutMs = 4000) {
+  await waitFor(
+    page,
+    () => {
+      const btn = document.getElementById("orderLookupSubmitBtn");
+      return Boolean(btn && !btn.disabled);
+    },
+    timeoutMs
+  );
+  await page.$eval("#orderLookupSubmitBtn", (el) =>
+    el.scrollIntoView({ behavior: "instant", block: "center" })
+  );
+  await page.click("#orderLookupSubmitBtn");
+}
+
 async function formSnapshot(page) {
   return page.evaluate(() => {
     const card = document.getElementById("ordersRequestCard");
@@ -1434,10 +1449,7 @@ async function main() {
       JSON.stringify(redirState)
     );
     await redir.page.type("#orderEmailInput", "shopper@example.com");
-    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await redir.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(redir.page);
     const unavailableRendered = await waitFor(redir.page, () => {
       const el = document.querySelector("#orderTimelineContainer .order-lookup-unavailable");
       return el && !document.getElementById("orderStatusResultSection").hidden;
@@ -1450,10 +1462,7 @@ async function main() {
       el.scrollIntoView({ behavior: "instant", block: "center" });
     });
     await redir.page.type("#orderQueryInput", "NOT-A-CODE");
-    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await redir.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(redir.page);
     await waitFor(redir.page, () => {
       const err = document.getElementById("orderStatusError");
       return err && !err.hidden && err.textContent.trim().length > 0;
@@ -2212,10 +2221,7 @@ async function main() {
     );
 
     await singlePage.page.type("#orderEmailInput", "shopper@example.com");
-    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await singlePage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(singlePage.page);
     const singleCardReady = await waitFor(
       singlePage.page,
       () => !!document.querySelector("#orderTimelineContainer .order-status-result")
@@ -2297,10 +2303,7 @@ async function main() {
 
     // Re-lookup with existing cancellation hold + claim badge
     singleOrderMode = "cancel_hold";
-    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await singlePage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(singlePage.page);
     const holdBadges = await waitFor(singlePage.page, () => {
       const badges = Array.from(
         document.querySelectorAll("#orderTimelineContainer .orders-claim-badge")
@@ -2319,10 +2322,7 @@ async function main() {
 
     // Re-lookup as a shipped order with tracking link -> hides Cancel or edit address
     singleOrderMode = "shipped";
-    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await singlePage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(singlePage.page);
     const shippedState = await waitFor(singlePage.page, () => {
       const heading = document.querySelector(
         "#orderTimelineContainer .order-status-result-heading"
@@ -3936,10 +3936,7 @@ async function main() {
       waitUntil: "networkidle2"
     });
     await capPage.page.type("#orderEmailInput", "cap@example.com");
-    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await capPage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(capPage.page);
     const singlePickupBtn = await waitFor(capPage.page, () => {
       const btn = document.querySelector("#orderTimelineContainer .orders-change-btn");
       return btn
@@ -3958,10 +3955,7 @@ async function main() {
       const refInput = document.getElementById("orderQueryInput");
       if (refInput) refInput.value = "cs_test_capdigsent4444";
     });
-    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await capPage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(capPage.page);
     const singleSentState = await waitFor(capPage.page, () => {
       const heading = document.querySelector(
         "#orderTimelineContainer .order-status-result-heading"
@@ -6672,7 +6666,7 @@ async function main() {
     };
 
     const s24 = await pageWith(browser, base, { mobile: "iphone", list: mockPaged });
-    await s24.page.goto(`${base}/orders.html?token=v1.b58.sig`, { waitUntil: "domcontentloaded" });
+    await s24.page.goto(`${base}/orders.html?token=v1.b58.sig`, { waitUntil: "networkidle2" });
     await waitFor(s24.page, () => document.querySelectorAll(".orders-card").length === 20);
     const s24Init = await s24.page.evaluate(() => {
       const cards = Array.from(document.querySelectorAll(".orders-card"));
@@ -7542,10 +7536,10 @@ async function main() {
     );
     await s27Lookup.page.type("#orderQueryInput", "cs_test_lookupPickup99887766");
     await s27Lookup.page.type("#orderEmailInput", "shopper@example.com");
-    await s27Lookup.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(s27Lookup.page, 6000);
     await s27Lookup.page.evaluate(() => {
       const res = document.querySelector(".order-status-result .yl-pickup-card");
-      const form = document.getElementById("orderLookupForm");
+      const form = document.getElementById("orderStatusPageForm");
       const btn = document.getElementById("orderLookupSubmitBtn");
       if (!res && btn && !btn.disabled && form) {
         if (typeof form.requestSubmit === "function") form.requestSubmit(btn);
@@ -7958,7 +7952,7 @@ async function main() {
         }
       });
       await s29.page.goto(`${base}/orders.html?token=v1.s29.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(s29.page, () => document.querySelectorAll(".orders-card").length === 1);
       const s27BeforeClick = await s29.page.evaluate(() => ({
@@ -8053,7 +8047,7 @@ async function main() {
         })
       });
       await s29Exp.page.goto(`${base}/orders.html?token=v1.s27exp.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(s29Exp.page, () => Boolean(document.querySelector(".orders-item-review-link")));
       await s29Exp.page.click(".orders-item-review-link");
@@ -8196,7 +8190,7 @@ async function main() {
       });
 
       await s30.page.goto(`${base}/orders.html?token=v1.s30.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(
         s30.page,
@@ -8375,7 +8369,7 @@ async function main() {
       });
 
       await s31.page.goto(`${base}/orders.html?token=v1.s31.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(s31.page, () => Boolean(document.querySelector(".orders-sub-addon-btn")));
 
