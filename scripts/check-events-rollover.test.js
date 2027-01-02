@@ -14,7 +14,8 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 
 const rollover = require("./check-events-rollover.js");
-const { parseEventsData, findExpiredEvents, upcomingEvents, eventCutoff } = rollover;
+const { parseEventsData, findExpiredEvents, upcomingEvents, eventCutoff, isAutoRolloverEnabled } =
+  rollover;
 
 /** Builds a file body exactly the way scripts/build-site-data.js emits it. */
 function generatedFile(events) {
@@ -264,6 +265,72 @@ let passed = 0;
     const crashed = cli(["--require", boom, script]);
     assert.strictEqual(crashed.status, 2);
     assert.match(crashed.stderr, /boom/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  passed++;
+}
+
+// Test 19: CMS toggle (site.enableAutoEventRollover) gates scheduled rollover fail-closed
+{
+  assert.strictEqual(isAutoRolloverEnabled(null), false);
+  assert.strictEqual(isAutoRolloverEnabled({}), false);
+  assert.strictEqual(isAutoRolloverEnabled({ site: {} }), false);
+  assert.strictEqual(isAutoRolloverEnabled({ site: { enableAutoEventRollover: false } }), false);
+  assert.strictEqual(isAutoRolloverEnabled({ site: { enableAutoEventRollover: "true" } }), false);
+  assert.strictEqual(isAutoRolloverEnabled({ site: { enableAutoEventRollover: true } }), true);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yl-rollover-cms-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "scripts"));
+    fs.mkdirSync(path.join(tmp, "assets/js"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, "assets/data"), { recursive: true });
+    const script = path.join(tmp, "scripts/check-events-rollover.js");
+    fs.copyFileSync(path.join(__dirname, "check-events-rollover.js"), script);
+    const dataFile = path.join(tmp, "assets/js/events-data.js");
+    const contentFile = path.join(tmp, "assets/data/content.json");
+    const cli = (extraArgs) =>
+      spawnSync(process.execPath, [script, ...(extraArgs || [])], { encoding: "utf8" });
+
+    fs.writeFileSync(dataFile, generatedFile({ upcoming: [{ name: "Past", date: "2000-01-01" }] }));
+
+    // Missing content.json under --require-content exits 2 loudly
+    assert.strictEqual(cli(["--require-content"]).status, 2, "missing content.json exits 2");
+
+    // Disabled in CMS: skips rollover (exit 1) even when an event is expired
+    fs.writeFileSync(contentFile, JSON.stringify({ site: { enableAutoEventRollover: false } }));
+    const offRes = cli(["--require-content"]);
+    assert.strictEqual(offRes.status, 1, "disabled CMS toggle skips expired event rollover");
+    assert.match(offRes.stdout, /enableAutoEventRollover/);
+
+    // Omitted key in CMS: fails closed (exit 1)
+    fs.writeFileSync(contentFile, JSON.stringify({ site: {} }));
+    assert.strictEqual(cli(["--require-content"]).status, 1, "omitted CMS toggle fails closed");
+
+    // Enabled in CMS + expired event: triggers rollover (exit 0)
+    fs.writeFileSync(contentFile, JSON.stringify({ site: { enableAutoEventRollover: true } }));
+    assert.strictEqual(cli(["--require-content"]).status, 0, "enabled CMS toggle rolls over");
+
+    // Enabled in CMS + future event only: no rollover needed (exit 1)
+    fs.writeFileSync(
+      dataFile,
+      generatedFile({ upcoming: [{ name: "Future", date: "2999-01-01" }] })
+    );
+    assert.strictEqual(cli(["--require-content"]).status, 1, "enabled CMS toggle skips future");
+
+    // Malformed content.json: exits 2 loudly
+    fs.writeFileSync(contentFile, "{broken json");
+    assert.strictEqual(cli(["--require-content"]).status, 2, "malformed content.json exits 2");
+
+    // Explicit --content=<path> override works
+    const altContent = path.join(tmp, "alt-content.json");
+    fs.writeFileSync(altContent, JSON.stringify({ site: { enableAutoEventRollover: true } }));
+    fs.writeFileSync(dataFile, generatedFile({ upcoming: [{ name: "Past", date: "2000-01-01" }] }));
+    assert.strictEqual(
+      cli(["--require-content", `--content=${altContent}`]).status,
+      0,
+      "--content=<path> honors alternate content.json"
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

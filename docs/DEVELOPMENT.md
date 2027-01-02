@@ -426,6 +426,7 @@ after the footer, before `</body>`:
 <script src="assets/js/storefront-utils.js?v=2.0" defer></script>
 <script src="assets/js/event-time-utils.js?v=2.0" defer></script>
 <script src="assets/js/product-card-utils.js?v=2.0" defer></script>
+<script src="assets/js/product-card-helpers.js?v=2.0" defer></script>
 <script src="assets/js/workshop-utils.js?v=2.0" defer></script>
 <script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
@@ -1706,14 +1707,13 @@ drives the page with the Worker mocked, form, neutral confirmation (the DOM
 after a known and an unknown address is byte-identical), list rendering,
 token scrubbing, and a Reorder into the real cart.
 
-## 23. Automated Event Rollover & Cloudflare Deploy Workflow (TODO for Steven)
+## 23. Automated Event Rollover & Cloudflare Deploy Workflow
 
 **The challenge.** In `assets/data/events.json`, markets carry `date` and `endDate`. While visitor browsers running `assets/js/main.js` automatically roll over past events on page load (`todayInEastern()`), the pre-rendered static HTML (`events.html`, `assets/js/events-data.js`, `assets/js/search-data.js`) only updates when `node scripts/build-site-data.js` executes during a build.
 
 **The design:**
-1. `scripts/check-events-rollover.js` evaluates whether any compiled upcoming event in `assets/js/events-data.js` has expired against today's date in Eastern Time.
-2. `.github/workflows/daily-build-hook.yml` runs this check in GitHub Actions and dispatches `.github/workflows/deploy.yml` with `storefront_only=true` (`allow_same_sha=true`, `notify_indexnow=false`) when an event has expired and `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` are set.
-3. The workflow is **DORMANT** by default (`schedule:` commented out, `workflow_dispatch` only) until Steven is ready to activate it.
+1. `scripts/check-events-rollover.js --require-content` checks `site.enableAutoEventRollover` in `assets/data/content.json` (fail-closed; toggleable in `/admin` under **Site Settings** → **Switches & branding** → **Site · Auto-archive past market dates daily**, off by default) and evaluates whether any compiled upcoming event in `assets/js/events-data.js` has expired against today's date in Eastern Time.
+2. `.github/workflows/daily-build-hook.yml` (**Event Rollover Deploy**) runs daily at `09:00 UTC` (5:00 AM EDT / 4:00 AM EST) and dispatches `.github/workflows/deploy.yml` with `storefront_only=true` (`allow_same_sha=true`, `notify_indexnow=false`) when the CMS toggle is on and an event has expired (or when triggered manually via `workflow_dispatch` with `force_build: true`).
 
-See [`docs/TODO.md`](TODO.md) for the step-by-step activation checklist.
+See [`docs/TODO.md`](TODO.md) for the operations checklist.
 

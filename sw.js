@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v84bfd4d8d048";
+const CACHE_NAME = "yallternative-cache-v669a3918de93";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -46,6 +46,8 @@ const ASSETS_TO_CACHE = [
   '/offline.html',
   '/shop.html',
   '/assets/css/styles.css',
+  '/assets/css/hero.css',
+  '/assets/css/product-cards.css',
   '/assets/css/card-gallery.css',
   '/assets/css/home.css',
   '/assets/css/home-discovery.css',
@@ -56,18 +58,21 @@ const ASSETS_TO_CACHE = [
   '/assets/js/storefront-utils.js',
   '/assets/js/event-time-utils.js',
   '/assets/js/product-card-utils.js',
+  '/assets/js/product-card-helpers.js',
   '/assets/js/bundle-card-utils.js',
   '/assets/js/workshop-utils.js',
   '/assets/js/allergen-profile.js',
   '/assets/js/product-card-grid.js',
   '/assets/js/shop-filters.js',
   '/assets/js/shop-bundles.js',
+  '/assets/js/shop-tools-bootstrap.js',
   '/assets/js/shop-tools.js',
   '/assets/js/global-search-bootstrap.js',
   '/assets/js/global-search.js',
   '/assets/js/modules/a11y-focus-live.js',
   '/assets/js/main.js',
   '/assets/js/cart.js',
+  '/assets/js/cart-engine.js',
   '/assets/js/express-checkout.js',
   '/assets/js/content-data.js',
   '/assets/js/products-data.js',

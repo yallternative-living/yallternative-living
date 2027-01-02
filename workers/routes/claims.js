@@ -36,9 +36,9 @@ import { generateReferenceCode } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,
   emailP,
+  renderEmail,
   renderEmailList,
   renderEmailSectionLabel,
-  renderEmailShell,
   renderKeyValueTable
 } from "./email-shell.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, runOrderSelfService } from "./order-self-service.js";
@@ -286,12 +286,6 @@ function formatClaimItemHtml(item) {
   return `<li>${escapeHtml(item.name)}${ordered}${replacement} &times; ${escapeHtml(String(item.quantity))}</li>`;
 }
 
-function formatClaimItemText(item) {
-  const ordered = item.variant ? ` (${item.variant})` : "";
-  const replacement = item.requestedVariant ? ` -> ${item.requestedVariant}` : "";
-  return `- ${item.name}${ordered}${replacement} x ${item.quantity}`;
-}
-
 /** Builds the owner notification email (sent to ORDER_NOTIFY_EMAIL with attachments). */
 export function ownerClaimEmailBody({
   reference,
@@ -346,25 +340,14 @@ export function ownerClaimEmailBody({
       "</div></div>"
     : "";
 
-  const html = renderEmailShell({
-    preheader: `${typeLabel} claim ${reference} for order #${orderRef}`,
-    heading: `Order claim ${reference}`,
-    bodyHtml: tableHtml + itemsHtml + notesHtml,
-    footerHtml: "Self-serve order claim &middot; Y&#39;allternative Living, Landrum, SC"
-  });
-
-  const itemsText = items.map(formatClaimItemText).join("\n");
-
-  const text =
-    `Order claim ${reference}\n\n` +
-    rows.map((r) => `${r[0]}: ${r[1]}`).join("\n") +
-    `\n\nSelected items:\n${itemsText}\n` +
-    (notes ? `\nCustomer notes:\n${notes}\n` : "");
-
   return {
     subject: `[${isGiftRecipient ? "Gift Claim" : "Claim"} ${reference}] ${typeLabel}${orderRef ? ` — Order #${orderRef}` : ""}`,
-    html,
-    text
+    ...renderEmail({
+      preheader: `${typeLabel} claim ${reference} for order #${orderRef}`,
+      heading: `Order claim ${reference}`,
+      bodyHtml: tableHtml + itemsHtml + notesHtml,
+      footerHtml: "Self-serve order claim &middot; Y&#39;allternative Living, Landrum, SC"
+    })
   };
 }
 
@@ -396,9 +379,6 @@ export function buyerClaimConfirmationEmail(
       renderEmailList(exchangeItems.map(formatClaimItemHtml).join(""), "0", 14, 18) +
       "</div>"
     : "";
-  const exchangeText = exchangeItems.length
-    ? `Requested exchange:\n${exchangeItems.map(formatClaimItemText).join("\n")}\n\n`
-    : "";
   const bodyHtml =
     emailP(
       `Y&#39;allternative Living received your ${escapeHtml(typeLabel.toLowerCase())}${escapeHtml(orderLine)}.`
@@ -413,25 +393,13 @@ export function buyerClaimConfirmationEmail(
     ) +
     '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
 
-  const html = renderEmailShell({
-    preheader: `Claim received: ${reference}`,
-    heading: "Your claim is on file",
-    bodyHtml
-  });
-
-  const text =
-    `Y'allternative Living received your ${typeLabel.toLowerCase()}${orderLine}.\n\n` +
-    `Your claim reference number is ${reference}. Keep it handy — you can reply to this email ` +
-    `or write to ${CANONICAL_ORDERS_EMAIL} with that reference if you need to add anything.\n\n` +
-    exchangeText +
-    (giftPrivacyLine ? `${giftPrivacyLine}\n\n` : "") +
-    "A real person at the shop reviews every request and will follow up within 1-2 business days with next steps.\n\n" +
-    "— Y'allternative Living, Landrum, SC\n";
-
   return {
     subject: `Your claim is on file (${reference})`,
-    html,
-    text
+    ...renderEmail({
+      preheader: `Claim received: ${reference}`,
+      heading: "Your claim is on file",
+      bodyHtml
+    })
   };
 }
 
