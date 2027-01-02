@@ -3428,7 +3428,7 @@
     {
       "key": "pdp.addAllToCart",
       "text": "Add All to Cart",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "pdp.addAllToCart"
       ]
@@ -3436,7 +3436,7 @@
     {
       "key": "pdp.addItemToCart",
       "text": "Add Item to Cart",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "pdp.addItemToCart"
       ]
@@ -3553,7 +3553,7 @@
     {
       "key": "pdp.selectItems",
       "text": "Select Items",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "pdp.selectItems"
       ]
@@ -4752,7 +4752,7 @@
     {
       "key": "tpl.addSelectedToCart",
       "text": "Add Selected ({count}) to Cart",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "tpl.addSelectedToCart"
       ]

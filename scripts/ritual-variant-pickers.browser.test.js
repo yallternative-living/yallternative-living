@@ -251,13 +251,19 @@ async function run() {
     await soakPage.setViewport({ width: 1280, height: 900 });
     await soakPage.goto(`${base}${pricedPairRoute}`, { waitUntil: "networkidle2" });
 
-    // Main PDP radio -> This Item ritual radio
+    // Main PDP radio -> This Item ritual radio (scroll ritual section into view so lazy pdp-ritual.js initializes)
     await soakPage.evaluate((upgradeLabel) => {
       const r = Array.from(
         document.querySelectorAll('.pdp-details .pdp-variant-group input[type="radio"]')
       ).find((el) => el.value === upgradeLabel);
       r.click();
+      const sec = document.getElementById("pdpRitualSection");
+      if (sec) sec.scrollIntoView({ behavior: "instant", block: "center" });
     }, pricedUpgradeOpt.label);
+    await soakPage.waitForFunction(
+      () => Boolean(document.getElementById("pdpRitualSection")?._ylRitualInit),
+      { timeout: 3000 }
+    );
     const syncedFromRadio = await soakPage.evaluate((pricedId) => {
       const checked = document.querySelector(
         `#pdpRitualSection .pdp-ritual-variant-group[data-product-id="${pricedId}"] input[type="radio"]:checked`
