@@ -1,0 +1,457 @@
+/* ---- index.html, shop.html, 404.html, journal.html, products/*.html: base product cards ---- */
+
+.card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  /* min-height, not height. A card fills a cell whose height is known (a
+     grid row it was stretched into, a wrapper with a definite height), but
+     an explicit `height` -- even 100% of an auto-height parent -- is not
+     `auto`, and only an auto cross-size lets a flex row's
+     align-items: stretch work. `height: 100%` (a7bdeca) left the events
+     carousel's past-event cards at 280/276/276px instead of one height at
+     1200px, and an empty band under the shorter slides at 375px (red team,
+     2026-10-09). A percentage min-height against an indefinite parent is
+     simply ignored, so flex rows stretch again. */
+  min-height: 100%;
+  transition:
+    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
+
+  /* Keyboard focus styling of parent cards via :has() for superior keyboard accessibility */
+  &:hover,
+  &:has(:focus-visible) {
+    transform: translateY(-6px) scale(1.01);
+    border-color: var(--whiskey-dim);
+    box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.4);
+
+    :root[data-theme="light"] & {
+      box-shadow: 0 20px 40px -15px rgba(60, 40, 20, 0.15);
+    }
+  }
+}
+
+.card-media {
+  position: relative;
+  flex-shrink: 0;
+  aspect-ratio: 4/3.4;
+  overflow: hidden;
+  background: var(--ink-2);
+  cursor: pointer;
+
+  & picture {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  & img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.5s ease;
+
+    .card:hover & {
+      transform: scale(1.05);
+    }
+  }
+}
+
+/* Apparel crop and .card-media-link rules live in assets/css/card-gallery.css (and pdp.css). */
+
+/* The one badge a card wears on its photo (cardFlagHTML): Coming Soon, Sold
+   out, a sale label or Bestseller. Opaque fills with fixed colours, like the
+   heart opposite: it sits on a photograph in both themes, and a translucent
+   chip over an image is a contrast nobody can vouch for. Not a control, so
+   it lets the tap through to the photo link. */
+.card-flag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  max-width: calc(100% - 74px);
+  padding: 4px 9px;
+  border-radius: 20px;
+  background: #14100e;
+  color: #fff;
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+/* Coming Soon and Sold out share the neutral chip; a sale is the wine of
+   the Add to Cart button; Bestseller is the neutral chip in gold type. White
+   on #7d3140 is 8.8:1, #f0c48a on #14100e is 11.7:1. */
+.card-flag-sale {
+  background: #7d3140;
+}
+.card-flag-bestseller {
+  color: #f0c48a;
+}
+
+/* Product photo gallery rules live in assets/css/card-gallery.css. */
+
+.card-body {
+  padding: 20px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+
+  /* `text-wrap: balance` (set globally on h1-h4) evens out a heading's line
+     lengths. That is right for a big hero title and wrong for a card title in
+     a narrow column: it broke "Bug Off B*tch Natural Bug Spray" at 113px of an
+     available 242px on a 320px screen, leaving half the line empty and reading
+     like a bug rather than a choice. Fill the line instead.
+
+     Below 600px the cards are the narrowest they ever get (~288px on a 320px
+     screen, ~380px on a Pixel 7), which is the only place long product names
+     actually run out of room. Easing the title down there fits nearly all of
+     them on one line -- measured over all 26 products, wrapping goes 3/26 ->
+     0/26 on a Pixel 7 and 3/26 -> 1/26 on an iPhone 14. A 320px screen still
+     wraps 5; no type size fixes that without shrinking past legibility.
+
+     `pretty` rather than plain `wrap` for the same reason, one step finer: it
+     keeps the greedy line count and fill this rule is after, and only refuses
+     to leave a stub on the last line. Measured over all 27 shop cards at
+     375/430/768/1024/1280/1440: the number of titles that wrap is identical
+     under both, orphaned last lines drop 12 -> 1, and average fill gives up
+     0-3 points. (`balance` also clears the orphans but costs up to 7 points of
+     fill and produces the half-empty first lines described above.) The worst
+     case it fixes: "Y'allternative Living Unisex T-Shirt" broke to a 35px
+     last line -- one syllable, alone, under a 217px line. */
+  & h3 {
+    margin: 0;
+    font-family: var(--font-body);
+    font-weight: 700;
+    font-size: 1.02rem;
+    text-wrap: pretty;
+
+    @media (max-width: 600px) {
+      font-size: 0.9rem;
+    }
+  }
+  & p {
+    font-size: 0.88rem;
+    margin: 0;
+  }
+}
+
+.card-cat {
+  font-size: var(--font-size-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--whiskey);
+  font-weight: 700;
+}
+
+/* margin-top:auto is what keeps every price row in a grid row aligned, but
+   a card with neither a rating nor a stock/volume badge is ~60px shorter
+   than its row-mates and collected all of that slack as one visible hole
+   above the price (live audit nit). A hairline turns the space into a
+   deliberate footer rather than a rendering gap. */
+.card-foot {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+
+  & .card-foot-row {
+    margin-top: auto;
+    padding-top: 4px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+}
+
+/* Every action in a card's price row is a 44px target at every width. */
+.card-foot-row > .btn {
+  min-height: 44px;
+}
+
+.price {
+  font-family: var(--font-body);
+  font-weight: 600;
+  font-size: 1.15rem;
+  color: var(--paper);
+}
+
+/* ── Wishlist heart button on product cards & PDPs ─────── */
+@keyframes heartPop {
+  0% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.3);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.wish-btn {
+  top: 10px;
+  right: 10px;
+  z-index: 2;
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: rgba(20, 16, 14, 0.55);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #fff;
+  transition:
+    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.2s ease;
+
+  &:hover {
+    transform: scale(1.08);
+  }
+  & svg {
+    width: 18px;
+    height: 18px;
+  }
+  &.active {
+    background: #a93b4f;
+    border-color: rgba(255, 255, 255, 0.6);
+    animation: heartPop 0.3s ease-out;
+    & svg {
+      fill: currentColor;
+    }
+  }
+}
+
+.card-media > .wish-btn {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+}
+
+/* ── Product tag pills ────────────────────────────────── */
+.tag-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.35rem;
+}
+
+.tag-pill {
+  display: inline-block;
+  vertical-align: middle;
+  line-height: 1;
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: var(--paper-dim);
+  border: 1px solid var(--hide);
+  padding: 3px 10px 3px 6px;
+  border-radius: 20px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tag-pill > .yl-icon {
+  vertical-align: -0.15em;
+  margin-right: 4px;
+}
+
+/* ── Variant selector pills (cards & PDPs) ────────────── */
+.pdp-variant-group {
+  border: 0;
+  padding: 0;
+  margin: 16px 0 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.pdp-variant-group legend:not(.sr-only) {
+  width: 100%;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--paper-dim);
+  margin-bottom: 8px;
+  font-weight: 700;
+}
+.pdp-variant-current {
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--paper);
+  font-weight: 600;
+}
+.pdp-variant-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 14px;
+  border: 1.5px solid var(--control-border);
+  border-radius: 22px;
+  background: var(--ink-2);
+  color: var(--paper);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+.pdp-variant-option small {
+  margin-left: 6px;
+  color: var(--paper-dim);
+  font-weight: 500;
+  font-size: var(--font-size-micro);
+}
+.pdp-variant-option .pdp-variant-unit {
+  font-size: var(--font-size-micro-mobile);
+}
+.pdp-variant-option .pdp-variant-savings {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--whiskey);
+  color: var(--ink);
+  font-size: var(--font-size-micro-mobile);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.pdp-variant-option input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.pdp-variant-option:has(input:checked) {
+  border-color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.14);
+}
+.pdp-variant-option:has(input:focus-visible) {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.pdp-variant-option.is-sold-out {
+  border-style: dashed;
+  color: var(--paper-dim);
+  cursor: pointer;
+  text-decoration: line-through;
+  text-decoration-style: dashed;
+}
+.pdp-variant-option.is-sold-out small {
+  display: inline-block;
+  text-decoration: none;
+}
+.pdp-variant-option.is-sold-out:has(input:disabled) {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+.pdp-variant-option.is-sold-out:has(input:checked) {
+  border-style: solid;
+  color: var(--paper);
+}
+
+/* A title is one 18px line; its tap target is 44px (the same invisible
+   ::after the heart, the pills and the nav buttons use), so the card is no
+   taller for it. A block, so the target spans a title that wraps. */
+.card-title-link {
+  display: block;
+  position: relative;
+  color: inherit;
+  text-decoration: none;
+}
+.card-title-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 100%;
+  min-height: 44px;
+  transform: translateY(-50%);
+}
+.card-title-link:hover {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .card-title-link {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
+  }
+
+  .card-title-link::after {
+    content: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pdp-variant-option {
+    transition: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .card,
+  .pdp-variant-option {
+    border-width: 1.5px;
+  }
+}
+
+@media (forced-colors: active) {
+  .wish-btn,
+  .pdp-variant-option {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .card {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .pdp-variant-option:has(input:focus-visible) {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
+
+  .pdp-variant-option:has(input:checked) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+}

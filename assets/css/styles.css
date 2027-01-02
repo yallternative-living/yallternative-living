@@ -1333,120 +1333,9 @@ section {
 }
 
 /* =============== HERO =============== */
-/* A plain, unstyled wrapper around `.hero` -- ITS ONLY JOB is establishing
-   the `@container` size context every rule below queries. It cannot live on
-   `.hero` itself: a size container query is resolved against the nearest
-   ANCESTOR container, explicitly excluding the element that establishes the
-   containment, so `.hero { container-type: inline-size; @container (...) {
-   padding: ... } }` (querying itself) silently never matches -- confirmed
-   empirically in Chromium, not just per-spec. Wrapping keeps `.hero` and its
-   descendants (`.hero-grid`, `.hero-art`, the h1) all on equal footing as
-   descendants of `.hero-frame`, so every one of their container queries
-   resolves the same way. No layout impact: it carries no box styling beyond
-   containment, and `.hero`'s own width/margin are unchanged, so it sizes
-   identically to `.hero`'s old self-established container. */
-.hero-frame {
-  container-type: inline-size;
-}
-.hero {
-  position: relative;
-  display: flex;
-  align-items: center;
-  padding: 64px 0;
-  background:
-    radial-gradient(ellipse 55% 65% at 78% 50%, rgba(214, 155, 92, 0.08), transparent 70%),
-    var(--ink);
-  border-bottom: 1px solid var(--hide);
-
-  /* @container, not @media: `.hero-grid` stacks off `.hero-frame`'s inline
-     size (see above), keyed to the SAME ≤900px measure -- `.hero` queries
-     the very same wrapper. A `@media (max-width: 900px)` here instead keyed
-     off the viewport, and a classic (non-overlay) scrollbar eats ~15-17px of
-     that -- so a 901-916px viewport (900-916px container) fell between the
-     two: the grid had already stacked to one column but the hero kept its
-     two-column padding and min-height, mismatched (rendered audit M2). */
-  @container (max-width: 900px) {
-    min-height: auto;
-    padding: 36px 0 40px;
-  }
-  @container (max-width: 480px) {
-    padding: 26px 0 32px;
-  }
-
-  /* Scoped to .hero-grid, not .hero: 404, welcome and thank-you also use
-     .hero (as .tight-hero) with a full-width h1 and their own sizes
-     (.thank-you-title); a bare `& h1` was overriding those too (red-team M-1). */
-  & .hero-grid h1 {
-    margin-bottom: 0.45em;
-    font-size: clamp(2.6rem, 4.1vw, 3.65rem);
-    line-height: 1.1;
-
-    @container (max-width: 900px) {
-      font-size: clamp(1.85rem, 4.6vw, 2.6rem);
-    }
-  }
-  & .lede {
-    font-size: 1.125rem;
-    line-height: 1.6;
-    max-width: 58ch;
-    margin-bottom: 32px;
-    color: var(--paper-dim);
-    text-wrap: balance;
-  }
-
-  @container (max-width: 1050px) {
-    & .hero-actions {
-      gap: 12px;
-    }
-    & .hero-actions .btn {
-      padding: 13px 22px;
-    }
-  }
-
-  @container (max-width: 560px) {
-    & .hero-actions {
-      gap: 10px;
-    }
-    & .hero-actions .btn {
-      flex: 1 1 auto;
-      padding: 13px 20px;
-      font-size: 0.9rem;
-    }
-  }
-
-  @container (max-width: 480px) {
-    & .lede {
-      font-size: 1rem;
-      margin-bottom: 20px;
-    }
-    & .hero-actions .btn {
-      width: 100%;
-    }
-  }
-
-  @container (max-width: 420px) {
-    padding: 16px 0 28px;
-
-    & .shop-hero-header {
-      margin-top: 0;
-      margin-bottom: 10px;
-      gap: 4px 10px;
-    }
-    & .hero-grid {
-      gap: 18px;
-    }
-    & .hero-grid h1 {
-      line-height: 1.06;
-      margin-bottom: 0.35em;
-    }
-    & .lede {
-      margin-bottom: 14px;
-      line-height: 1.5;
-    }
-  }
-}
-
-/* Homepage-only .hero-grid and .hero-art rules live in assets/css/home.css (linked by index.html). */
+/* Asymmetric .hero-frame, .hero, and .tight-hero rules live in assets/css/hero.css
+   (linked by index.html, 404.html, thank-you.html, and welcome.html).
+   Homepage-only .hero-grid and .hero-art rules live in assets/css/home.css (linked by index.html). */
 
 .hero-actions {
   display: flex;
@@ -1459,22 +1348,6 @@ section {
     background-color: transparent;
     border-color: var(--control-border);
   }
-}
-
-.tag {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  font-size: var(--font-size-micro);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: var(--paper-dim);
-  border: 1px solid var(--hide);
-  padding: 8px 14px 6px 10px;
-  border-radius: 20px;
 }
 
 .shop-hero-header {
@@ -1662,160 +1535,9 @@ section {
   }
 }
 
-.card {
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  /* min-height, not height. A card fills a cell whose height is known (a
-     grid row it was stretched into, a wrapper with a definite height), but
-     an explicit `height` -- even 100% of an auto-height parent -- is not
-     `auto`, and only an auto cross-size lets a flex row's
-     align-items: stretch work. `height: 100%` (a7bdeca) left the events
-     carousel's past-event cards at 280/276/276px instead of one height at
-     1200px, and an empty band under the shorter slides at 375px (red team,
-     2026-10-09). A percentage min-height against an indefinite parent is
-     simply ignored, so flex rows stretch again. */
-  min-height: 100%;
-  transition:
-    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
-    border-color 0.3s ease,
-    box-shadow 0.3s ease;
-
-  /* Keyboard focus styling of parent cards via :has() for superior keyboard accessibility */
-  &:hover,
-  &:has(:focus-visible) {
-    transform: translateY(-6px) scale(1.01);
-    border-color: var(--whiskey-dim);
-    box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.4);
-
-    :root[data-theme="light"] & {
-      box-shadow: 0 20px 40px -15px rgba(60, 40, 20, 0.15);
-    }
-  }
-}
-
-.card-media {
-  position: relative;
-  flex-shrink: 0;
-  aspect-ratio: 4/3.4;
-  overflow: hidden;
-  background: var(--ink-2);
-  cursor: pointer;
-
-  & picture {
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-  & img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    transition: transform 0.5s ease;
-
-    .card:hover & {
-      transform: scale(1.05);
-    }
-  }
-}
-
-/* Apparel crop and .card-media-link rules live in assets/css/card-gallery.css (and pdp.css). */
-
-/* The one badge a card wears on its photo (cardFlagHTML): Coming Soon, Sold
-   out, a sale label or Bestseller. Opaque fills with fixed colours, like the
-   heart opposite: it sits on a photograph in both themes, and a translucent
-   chip over an image is a contrast nobody can vouch for. Not a control, so
-   it lets the tap through to the photo link. */
-.card-flag {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 2;
-  max-width: calc(100% - 74px);
-  padding: 4px 9px;
-  border-radius: 20px;
-  background: #14100e;
-  color: #fff;
-  font-size: var(--font-size-micro);
-  font-weight: 700;
-  line-height: 1.25;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-/* Coming Soon and Sold out share the neutral chip; a sale is the wine of
-   the Add to Cart button; Bestseller is the neutral chip in gold type. White
-   on #7d3140 is 8.8:1, #f0c48a on #14100e is 11.7:1. */
-.card-flag-sale {
-  background: #7d3140;
-}
-.card-flag-bestseller {
-  color: #f0c48a;
-}
-
-/* Product photo gallery rules live in assets/css/card-gallery.css. */
-
-.card-body {
-  padding: 20px 22px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex: 1 1 auto;
-
-  /* `text-wrap: balance` (set globally on h1-h4) evens out a heading's line
-     lengths. That is right for a big hero title and wrong for a card title in
-     a narrow column: it broke "Bug Off B*tch Natural Bug Spray" at 113px of an
-     available 242px on a 320px screen, leaving half the line empty and reading
-     like a bug rather than a choice. Fill the line instead.
-
-     Below 600px the cards are the narrowest they ever get (~288px on a 320px
-     screen, ~380px on a Pixel 7), which is the only place long product names
-     actually run out of room. Easing the title down there fits nearly all of
-     them on one line -- measured over all 26 products, wrapping goes 3/26 ->
-     0/26 on a Pixel 7 and 3/26 -> 1/26 on an iPhone 14. A 320px screen still
-     wraps 5; no type size fixes that without shrinking past legibility.
-
-     `pretty` rather than plain `wrap` for the same reason, one step finer: it
-     keeps the greedy line count and fill this rule is after, and only refuses
-     to leave a stub on the last line. Measured over all 27 shop cards at
-     375/430/768/1024/1280/1440: the number of titles that wrap is identical
-     under both, orphaned last lines drop 12 -> 1, and average fill gives up
-     0-3 points. (`balance` also clears the orphans but costs up to 7 points of
-     fill and produces the half-empty first lines described above.) The worst
-     case it fixes: "Y'allternative Living Unisex T-Shirt" broke to a 35px
-     last line -- one syllable, alone, under a 217px line. */
-  & h3 {
-    margin: 0;
-    font-family: var(--font-body);
-    font-weight: 700;
-    font-size: 1.02rem;
-    text-wrap: pretty;
-
-    @media (max-width: 600px) {
-      font-size: 0.9rem;
-    }
-  }
-  & p {
-    font-size: 0.88rem;
-    margin: 0;
-  }
-}
-
-.card-cat {
-  font-size: var(--font-size-micro);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--whiskey);
-  font-weight: 700;
-}
-
-/* Card topline, rating, and intensity badge rules live in assets/css/card-gallery.css. */
+/* Base product card rules (.card, .card-media, .card-flag, .card-body, .card-cat,
+   .card-foot, .price) live in assets/css/product-cards.css (linked by catalog, 404,
+   journal, and product pages). */
 
 /* Only ever rendered when Savanna has set a real p.stock number -- see
    stockBadgeHTML() in main.js. Never a fabricated urgency claim. */
@@ -1871,44 +1593,9 @@ section {
   font-size: 1.02rem;
 }
 
-/* margin-top:auto is what keeps every price row in a grid row aligned, but
-   a card with neither a rating nor a stock/volume badge is ~60px shorter
-   than its row-mates and collected all of that slack as one visible hole
-   above the price (live audit nit). A hairline turns the space into a
-   deliberate footer rather than a rendering gap. */
-.card-foot {
-  margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid var(--hide);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-
-  & .card-foot-row {
-    margin-top: auto;
-    padding-top: 4px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-}
-
-/* Every action in a card's price row is a 44px target at every width. */
-.card-foot-row > .btn {
-  min-height: 44px;
-}
-
-.price {
-  font-family: var(--font-body);
-  font-weight: 600;
-  font-size: 1.15rem;
-  color: var(--paper);
-}
-
-/* Product card price-block, notify toggle, card-meta, volume-pricing-note,
-   compact/desktop @container rules, and variant pickers live in assets/css/card-gallery.css. */
+/* .card-foot, .card-foot-row, and .price live in assets/css/product-cards.css;
+   price-block, notify toggle, card-meta, volume-pricing-note, compact/desktop @container
+   rules, and variant pickers live in assets/css/card-gallery.css. */
 
 /* =============== TESTIMONIALS =============== */
 .quote-card {
@@ -2670,69 +2357,7 @@ section {
 /* Events filter bar & market alert panel live in assets/css/events.css;
    dispatch badge lives in assets/css/card-gallery.css; shop-count & #resetFiltersBtn live in assets/css/shop.css. */
 /* =============== WISHLIST / SAVE FOR LATER =============== */
-@keyframes heartPop {
-  0% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.3);
-  }
-  100% {
-    transform: scale(1);
-  }
-}
-
-.wish-btn {
-  top: 10px;
-  right: 10px;
-  z-index: 2;
-  position: relative;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  background: rgba(20, 16, 14, 0.55);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  color: #fff;
-  transition:
-    transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1),
-    background 0.2s ease;
-
-  &:hover {
-    transform: scale(1.08);
-  }
-  & svg {
-    width: 18px;
-    height: 18px;
-  }
-  &.active {
-    background: #a93b4f;
-    border-color: rgba(255, 255, 255, 0.6);
-    animation: heartPop 0.3s ease-out;
-    & svg {
-      fill: currentColor;
-    }
-  }
-}
-/* On a product card the heart is pinned to the photo's top-right corner. The
-   rule above declared `position: absolute` and then `position: relative`
-   four lines later, and the second one won: every card's heart sat in normal
-   flow UNDER the photo, inside .card-media's overflow:hidden box, where it
-   was neither visible nor tappable from September to December 2026, and
-   tabbing to it scrolled the photo out of its own frame. (Relative is still
-   what the product page's in-flow heart, .wish-btn.pdp-wish-btn, gets.)
-   A full 44px circle here, not 38px plus an invisible margin: it is the
-   only control on a photo that is itself a link. */
-.card-media > .wish-btn {
-  position: absolute;
-  width: 44px;
-  height: 44px;
-}
+/* Product card & PDP .wish-btn rules live in assets/css/product-cards.css. */
 
 .wish-toggle,
 .cart-toggle,
@@ -2847,83 +2472,7 @@ section {
   color: var(--whiskey);
 }
 
-/* SW update toast — corner-docked on desktop, padded above footer/forms,
-   hidden behind open dialogs/drawers and welcome pill so controls stay clear. */
-.sw-update-toast {
-  position: fixed;
-  right: 20px;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  max-width: min(420px, calc(100vw - 40px));
-  transform: translateY(120%);
-  background: var(--ink-2);
-  color: var(--paper);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  padding: 12px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
-  z-index: 9999;
-  font-size: 0.9rem;
-  opacity: 0;
-  transition:
-    transform 0.3s cubic-bezier(0.25, 1, 0.5, 1),
-    opacity 0.25s ease;
-}
-.sw-update-toast.visible {
-  transform: translateY(0);
-  opacity: 1;
-}
-.sw-update-toast-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  margin-left: auto;
-}
-.sw-update-toast-dismiss {
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-@media (max-width: 767px) {
-  .sw-update-toast {
-    left: 12px;
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    max-width: none;
-    padding: 10px 14px;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-  }
-}
-@media (max-width: 1024px), (pointer: coarse) {
-  .sw-update-toast .btn {
-    min-height: 44px;
-    min-width: 44px;
-  }
-}
-html:has(.sw-update-toast.visible) {
-  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-}
-body:has(.sw-update-toast.visible) {
-  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
-}
-body:has(.sw-update-toast.visible) .yl-welcome-pill,
-body:has(dialog[open]) .sw-update-toast,
-body:has(.yl-cart-drawer:popover-open) .sw-update-toast,
-body:has(.yl-cart-drawer[data-open="true"]) .sw-update-toast,
-body:has(.wish-drawer.open) .sw-update-toast,
-body:has(.nav-links.open) .sw-update-toast {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
+/* SW update toast rules live in assets/css/sw-toast.css (lazy-loaded on controllerchange). */
 
 .event-empty {
   grid-column: 1 / -1;
@@ -3523,115 +3072,7 @@ hr.rule {
   outline-offset: 2px;
 }
 
-/* ── Floating Welcome 10% Off Teaser Pill ─────────────── */
-.yl-welcome-pill {
-  position: fixed;
-  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  left: 20px;
-  z-index: 88;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--touch-target-gap, 8px);
-  padding: 0 4px 0 8px;
-  border-radius: 999px;
-  background: var(--ink-2);
-  border: 1px solid var(--control-border);
-  box-shadow: var(--shadow);
-}
-
-.yl-welcome-pill-trigger {
-  background: transparent;
-  border: 0;
-  color: var(--whiskey);
-  font-family: var(--font-body);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  padding: 0 8px;
-  min-height: var(--touch-target-min, 44px);
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 0.2s ease;
-}
-
-.yl-welcome-pill-trigger:hover {
-  color: var(--paper);
-}
-
-.yl-welcome-pill-dismiss {
-  background: transparent;
-  border: 0;
-  color: var(--paper-dim);
-  font-size: 1.25rem;
-  line-height: 1;
-  min-width: var(--touch-target-min, 44px);
-  min-height: var(--touch-target-min, 44px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  cursor: pointer;
-  transition:
-    color 0.2s ease,
-    background-color 0.2s ease;
-}
-
-.yl-welcome-pill-dismiss:hover {
-  color: var(--whiskey);
-  background: var(--ink-3);
-}
-
-.yl-welcome-pill-trigger:focus-visible,
-.yl-welcome-pill-dismiss:focus-visible {
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-  box-shadow: var(--focus-ring-shadow);
-}
-
-body:has(.pdp-sticky-bar.is-visible) .yl-welcome-pill {
-  transform: translateY(-72px);
-}
-
-body:has(.yl-cart-drawer:popover-open) .yl-welcome-pill,
-body:has(.yl-cart-drawer[data-open="true"]) .yl-welcome-pill,
-body:has(.wish-drawer.open) .yl-welcome-pill,
-body:has(.nav-links.open) .yl-welcome-pill,
-body:has(dialog.shop-filter-sheet[open]) .yl-welcome-pill,
-body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-welcome-pill,
-body:has(.yl-promo-banner) .yl-welcome-pill,
-body:has(.yl-compare-bar:not([hidden])) .yl-welcome-pill {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-@media (min-height: 501px) {
-  body:has(.yl-welcome-pill) {
-    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-  }
-}
-
-@media (max-height: 500px) {
-  .yl-welcome-pill {
-    display: none;
-  }
-}
-
-@media (max-width: 600px) {
-  .yl-welcome-pill {
-    left: 12px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  }
-}
-
-@media print {
-  .yl-welcome-pill {
-    display: none !important;
-  }
-}
+/* Floating welcome teaser pill rules live in assets/css/welcome-pill.css (lazy-loaded by welcome-pill.js). */
 
 .events-countdown-banner {
   font-variant-numeric: tabular-nums;
@@ -3709,36 +3150,7 @@ body:has(.yl-compare-bar:not([hidden])) .yl-welcome-pill {
   max-width: 48ch;
 }
 
-/* ── Product tag pills ────────────────────────────────── */
-.tag-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  margin-top: 0.35rem;
-}
-
-.tag-pill {
-  display: inline-block;
-  vertical-align: middle;
-  line-height: 1;
-  font-size: var(--font-size-micro);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-weight: 600;
-  color: var(--paper-dim);
-  border: 1px solid var(--hide);
-  padding: 3px 10px 3px 6px;
-  border-radius: 20px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tag-pill > .yl-icon {
-  vertical-align: -0.15em;
-  margin-right: 4px;
-}
+/* Product tag pill rules (.tag-pills, .tag-pill) live in assets/css/product-cards.css. */
 
 /* ── Language Selector & Translation ──────────────────── */
 .lang-selector-wrap {
@@ -3882,150 +3294,11 @@ body:has(.yl-compare-bar:not([hidden])) .yl-welcome-pill {
 
 /* ── Print Styles live in assets/css/print.css (linked with media="print"). ── */
 
-/* ── Gift Card Modal (Native Dialog Styling) ── */
-@keyframes giftModalIn {
-  from {
-    transform: translate(-50%, -50%) scale(0.98);
-  }
-  to {
-    transform: translate(-50%, -50%) scale(1);
-  }
-}
-
-dialog.gift-modal {
-  background: var(--ink-2);
-  background-color: var(--ink-2);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  width: 100%;
-  max-width: 900px;
-  padding: 40px 48px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
-  color: var(--paper);
-  overflow-y: auto;
-  max-height: 90vh;
-  max-height: 90dvh;
-  overscroll-behavior: contain;
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%) scale(1);
-  margin: 0;
-  opacity: 1;
-}
-dialog.gift-modal[open] {
-  background-color: var(--ink-2);
-  opacity: 1;
-  transform: translate(-50%, -50%) scale(1);
-  animation: giftModalIn 0.16s ease-out;
-}
-@media (prefers-reduced-motion: reduce) {
-  dialog.gift-modal[open] {
-    animation: none;
-  }
-}
-
-dialog.gift-modal::backdrop {
-  background: rgba(10, 8, 7, 0.85);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  opacity: 1;
-}
-
-.gift-modal-close {
-  position: sticky;
-  top: 0;
-  margin-left: auto;
-  margin-bottom: -44px;
-  margin-right: -8px;
-  background: var(--ink-2);
-  border: 1px solid var(--control-border);
-  border-radius: 50%;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-  color: var(--paper);
-  font-size: 1.75rem;
-  line-height: 1;
-  cursor: pointer;
-  padding: 0;
-  width: var(--touch-target-min, 44px);
-  height: var(--touch-target-min, 44px);
-  min-width: var(--touch-target-min, 44px);
-  min-height: var(--touch-target-min, 44px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    color 0.2s ease,
-    border-color 0.2s ease;
-  z-index: 10;
-}
-:root[data-theme="light"] .gift-modal-close {
-  box-shadow: 0 2px 10px rgba(40, 30, 20, 0.16);
-}
-.gift-modal-close:hover {
-  color: var(--whiskey);
-  border-color: var(--whiskey);
-}
-.gift-modal-close:focus-visible {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 2px;
-}
-
-.gift-modal-header {
-  margin-bottom: 24px;
-  /* Leave room for the sticky close button so a long title does not run
-     underneath it on a phone. */
-  padding-right: 52px;
-}
-.gift-modal-header h2 {
-  font-size: 2rem;
-  margin: 0;
-  color: var(--paper);
-}
-.gift-modal-header p {
-  color: var(--paper-dim);
-  font-size: 0.9rem;
-  margin: 4px 0 0 0;
-}
-
-/* "Purchase Card" / "Check Balance" are .btn.btn-sm pills, so <=360px they
-   inherit .btn's global white-space: normal + text-wrap: balance and wrap
-   to a two-line 102x56px lozenge (audit L3) -- there is no long word here
-   that needs to wrap, only cramped padding. Shrink the padding and font and
-   hold the line instead. */
-@media (max-width: 480px) {
-  .gift-modal-tabs .btn {
-    padding: 7px 9px;
-    font-size: var(--font-size-micro);
-    letter-spacing: normal;
-    white-space: nowrap;
-  }
-}
+/* ── Gift Card Modal rules live in assets/css/gift-card.css. ── */
 
 ::placeholder {
   color: var(--paper-dim);
   opacity: 1;
-}
-@media (max-width: 600px) {
-  dialog.gift-modal {
-    padding: 18px 18px 24px;
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-    max-height: 92dvh;
-  }
-  .gift-modal-close {
-    top: 0;
-    margin-right: -4px;
-  }
-}
-
-@media (max-width: 1024px), (pointer: coarse) {
-  .journal-detail .back-link {
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-    display: inline-flex;
-    align-items: center;
-  }
 }
 
 /* Scoped and utility layout overrides for centralization */
@@ -4042,13 +3315,6 @@ dialog.gift-modal::backdrop {
 }
 .cta-band p a:hover {
   color: var(--paper);
-}
-.tight-hero {
-  min-height: 65vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 60px 0;
 }
 
 /* ── Alt-Points loyalty badge ─────────────────────────── */
@@ -4413,131 +3679,10 @@ dialog.gift-modal::backdrop {
   color: #f3ead9;
 }
 
-.pdp-variant-group {
-  border: 0;
-  padding: 0;
-  margin: 16px 0 6px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.pdp-variant-group legend:not(.sr-only) {
-  width: 100%;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--paper-dim);
-  margin-bottom: 8px;
-  font-weight: 700;
-}
-.pdp-variant-current {
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--paper);
-  font-weight: 600;
-}
-.pdp-variant-option {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  max-width: 100%;
-  padding: 8px 14px;
-  border: 1.5px solid var(--control-border);
-  border-radius: 22px;
-  background: var(--ink-2);
-  color: var(--paper);
-  font-size: 0.85rem;
-  font-weight: 600;
-  line-height: 1.3;
-  white-space: normal;
-  overflow-wrap: break-word;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 0.2s ease,
-    background 0.2s ease;
-}
-.pdp-variant-option small {
-  margin-left: 6px;
-  color: var(--paper-dim);
-  font-weight: 500;
-  font-size: var(--font-size-micro);
-}
-.pdp-variant-option .pdp-variant-unit {
-  font-size: var(--font-size-micro-mobile);
-}
-.pdp-variant-option .pdp-variant-savings {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--whiskey);
-  color: var(--ink);
-  font-size: var(--font-size-micro-mobile);
-  font-weight: 700;
-  white-space: nowrap;
-}
-.pdp-variant-option input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-  pointer-events: none;
-}
-.pdp-variant-option:has(input:checked) {
-  border-color: var(--whiskey);
-  background: oklch(from var(--whiskey) l c h / 0.14);
-}
-.pdp-variant-option:has(input:focus-visible) {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 2px;
-}
-.pdp-variant-option.is-sold-out {
-  border-style: dashed;
-  color: var(--paper-dim);
-  cursor: pointer;
-  text-decoration: line-through;
-  text-decoration-style: dashed;
-}
-.pdp-variant-option.is-sold-out small {
-  display: inline-block;
-  text-decoration: none;
-}
-.pdp-variant-option.is-sold-out:has(input:disabled) {
-  opacity: 0.62;
-  cursor: not-allowed;
-}
-.pdp-variant-option.is-sold-out:has(input:checked) {
-  border-style: solid;
-  color: var(--paper);
-}
-/* A title is one 18px line; its tap target is 44px (the same invisible
-   ::after the heart, the pills and the nav buttons use), so the card is no
-   taller for it. A block, so the target spans a title that wraps. */
-.card-title-link {
-  display: block;
-  position: relative;
-  color: inherit;
-  text-decoration: none;
-}
-.card-title-link::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 100%;
-  min-height: 44px;
-  transform: translateY(-50%);
-}
-.card-title-link:hover {
-  color: var(--whiskey);
-  text-decoration: underline;
-}
+/* Variant selector pills (.pdp-variant-group, .pdp-variant-option) and
+   .card-title-link live in assets/css/product-cards.css. */
 
-/* Native 44px touch targets placed after base .ugc-* and .card-title-link rules
+/* Native 44px touch targets placed after base .ugc-* rules
    so equal-specificity padding / display / ::after declarations win cleanly. */
 @media (max-width: 1024px), (pointer: coarse) {
   .ugc-product-tag {
@@ -4556,20 +3701,8 @@ dialog.gift-modal::backdrop {
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
-  .card-title-link {
-    display: flex;
-    align-items: center;
-    min-height: var(--touch-target-min);
-  }
-
-  .card-title-link::after {
-    content: none;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .pdp-thumb,
-  .pdp-variant-option,
   .pdp-wish-btn {
     transition: none;
   }
@@ -4690,9 +3823,6 @@ html {
 }
 html:has(.announcement-bar) {
   --sticky-top-offset: calc(var(--announcement-h) + 96px);
-}
-html:has(.yl-welcome-pill) {
-  --sticky-bottom-offset: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 html:has(.yl-compare-bar:not([hidden])) {
   --sticky-bottom-offset: calc(112px + env(safe-area-inset-bottom, 0px));
