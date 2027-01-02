@@ -315,6 +315,30 @@ export async function stripePostDetailed(env, pathname, params, idempotencyKey) 
   return { ok: true, status: res.status, data: parsed, errorCode: null };
 }
 
+/** DELETE a Stripe resource. Returns the parsed body on 2xx, or null on any failure. */
+export async function stripeDelete(env, pathAndQuery) {
+  let res;
+  try {
+    res = await stripeFetch(env, pathAndQuery, { method: "DELETE" });
+  } catch (err) {
+    console.error(
+      `stripe: DELETE ${pathAndQuery} network failure:`,
+      err && err.message ? err.message : err
+    );
+    return null;
+  }
+  if (!res || !res.ok) return null;
+  try {
+    return await res.json();
+  } catch (err) {
+    console.error(
+      `stripe: DELETE ${pathAndQuery} invalid JSON:`,
+      err && err.message ? err.message : err
+    );
+    return null;
+  }
+}
+
 /**
  * Delete the ephemeral coupon a gift-card redemption minted.
  *

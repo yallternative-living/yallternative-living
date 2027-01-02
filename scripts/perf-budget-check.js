@@ -140,6 +140,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/orders-subscriptions.js": 2.4,
   "assets/js/orders-subscriptions-actions.js": 2.0,
   "assets/js/orders-subscriptions-swap.js": 2.6,
+  "assets/js/orders-subscription-addons.js": 3.8,
   "assets/js/orders-waitlists.js": 2.5,
   "assets/js/orders-gift-cards.js": 4.9,
   "assets/js/orders-gift-receipt.js": 4.3,

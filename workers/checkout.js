@@ -298,10 +298,12 @@ import {
 } from "./routes/product-questions.js";
 import {
   handleOrdersBillingPortal,
+  handleOrdersSubscriptionAddAddon,
   handleOrdersSubscriptionCadence,
   handleOrdersSubscriptionOrderNow,
   handleOrdersSubscriptionPause,
   handleOrdersSubscriptionQuantity,
+  handleOrdersSubscriptionRemoveAddon,
   handleOrdersSubscriptionResume,
   handleOrdersSubscriptionSkip,
   handleOrdersSubscriptionSwap,
@@ -2433,7 +2435,7 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
     const subActionMatch =
-      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now|swap)$/.exec(
+      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)$/.exec(
         route
       );
     const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
@@ -2662,7 +2664,9 @@ export default {
           resume: handleOrdersSubscriptionResume,
           quantity: handleOrdersSubscriptionQuantity,
           "order-now": handleOrdersSubscriptionOrderNow,
-          swap: handleOrdersSubscriptionSwap
+          swap: handleOrdersSubscriptionSwap,
+          "add-addon": handleOrdersSubscriptionAddAddon,
+          "remove-addon": handleOrdersSubscriptionRemoveAddon
         };
         return await subHandlers[subActionMatch[2]](request, env, origin, subId, ctx);
       }

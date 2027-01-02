@@ -286,6 +286,14 @@
       },
       true
     );
+    if (subs.some((s) => s?.pendingAddons?.length)) {
+      Promise.resolve(
+        root.YL_ORDERS_SUB_ADDONS ||
+          root.YL_UTILS?.loadModule?.("orders-subscription-addons", "YL_ORDERS_SUB_ADDONS").catch(
+            () => null
+          )
+      ).then((m) => m?.renderAll?.(sec, subs, h, api));
+    }
   }
 
   var api = { bind };

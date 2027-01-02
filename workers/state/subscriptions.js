@@ -79,8 +79,8 @@ export function toPublicSubscription(sub) {
   return out;
 }
 
-/** Public-to-owner listing — intentionally omits raw `customer_id` / `email_hash`. */
-export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
+/** Internal listing retaining `customerId` for server-side Stripe lookups; callers must strip via `toPublicSubscription`. */
+export async function listSubscriptionsRawByEmailHash(db, emailHash, limit = 25) {
   const cap = Math.max(1, Math.min(50, Number(limit) || 25));
   const res = await db
     .prepare(
@@ -88,7 +88,13 @@ export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
     )
     .bind(String(emailHash), cap)
     .all();
-  return ((res && res.results) || []).map((r) => toPublicSubscription(rowToSub(r)));
+  return ((res && res.results) || []).map(rowToSub);
+}
+
+/** Public-to-owner listing — intentionally omits raw `customer_id` / `email_hash`. */
+export async function listSubscriptionsByEmailHash(db, emailHash, limit = 25) {
+  const rows = await listSubscriptionsRawByEmailHash(db, emailHash, limit);
+  return rows.map((r) => toPublicSubscription(r));
 }
 
 export async function getSubscriptionById(db, subscriptionId) {
