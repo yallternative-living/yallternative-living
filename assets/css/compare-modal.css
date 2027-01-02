@@ -1,0 +1,214 @@
+/* ---- Lazy-loaded on compare modal open: diff toolbar, scent intensity & allergen conflicts ---- */
+
+.yl-compare-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: 6px var(--space-5);
+  border-bottom: 1px solid var(--hide);
+  background: var(--ink-3);
+  flex: 0 0 auto;
+}
+
+.yl-compare-diff-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.yl-compare-diff-toggle:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.yl-compare-switch {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--hide);
+  transition: background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.yl-compare-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform 0.15s ease;
+}
+
+.yl-compare-diff-toggle[aria-pressed="true"] .yl-compare-switch {
+  background: var(--whiskey);
+}
+
+.yl-compare-diff-toggle[aria-pressed="true"] .yl-compare-switch::after {
+  transform: translateX(14px);
+  background: var(--ink);
+}
+
+.yl-compare-diff-status {
+  color: var(--paper-dim);
+  font-size: var(--font-size-xs);
+}
+
+.yl-compare-scent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.yl-compare-intensity {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.35;
+  background: rgba(243, 213, 155, 0.16);
+  border: 1px solid rgba(243, 213, 155, 0.45);
+  color: #f6d899;
+}
+
+:root[data-theme="light"] .yl-compare-intensity {
+  background: #f3d59b;
+  border-color: #d9a755;
+  color: #6e3b06;
+}
+
+.yl-compare-allergen-badge.yl-compare-allergen-conflict,
+:root[data-theme="light"] .yl-compare-allergen-badge.yl-compare-allergen-conflict {
+  gap: 4px;
+  background: #991b1b;
+  border-color: #7f1d1d;
+  color: #fff;
+}
+
+.yl-compare-warn-ico {
+  flex-shrink: 0;
+}
+
+.yl-compare-conflict-note {
+  margin-top: 6px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: #fca5a5;
+}
+
+:root[data-theme="light"] .yl-compare-conflict-note {
+  color: #991b1b;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .yl-compare-diff-toggle {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .yl-compare-toolbar {
+    padding: 0 var(--space-4);
+  }
+}
+
+@media (max-width: 380px) {
+  .yl-compare-modal {
+    max-height: min(94dvh, 820px);
+  }
+
+  .yl-compare-modal-head {
+    padding: 4px var(--space-4);
+  }
+
+  .yl-compare-toolbar {
+    gap: 2px var(--space-2);
+  }
+
+  .yl-compare-col-head {
+    gap: 4px;
+  }
+
+  .yl-compare-table img {
+    width: 36px;
+    height: 36px;
+  }
+
+  .yl-compare-table thead th {
+    padding: 4px 6px;
+  }
+
+  .yl-compare-table tbody th,
+  .yl-compare-table tbody td {
+    padding-block: 6px;
+  }
+}
+
+@media (max-height: 500px) {
+  .yl-compare-modal-head {
+    padding: 2px var(--space-4);
+  }
+
+  .yl-compare-toolbar {
+    padding: 0 var(--space-4);
+  }
+
+  .yl-compare-diff-toggle {
+    min-height: 30px;
+    padding: 2px 0;
+  }
+
+  .yl-compare-table img {
+    width: 38px;
+    height: 38px;
+  }
+
+  .yl-compare-col-head {
+    gap: 4px;
+  }
+
+  .yl-compare-scroll-hint {
+    padding: 2px var(--space-4);
+  }
+
+  .yl-compare-table thead th {
+    padding: 4px var(--space-2);
+  }
+
+  .yl-compare-table tbody th,
+  .yl-compare-table tbody td {
+    padding-block: 6px;
+  }
+}
+
+@media (forced-colors: active) {
+  .yl-compare-switch,
+  .yl-compare-intensity,
+  .yl-compare-allergen-badge.yl-compare-allergen-conflict {
+    border: 1px solid CanvasText;
+  }
+
+  .yl-compare-diff-toggle[aria-pressed="true"] .yl-compare-switch,
+  .yl-compare-allergen-badge.yl-compare-allergen-conflict {
+    border-color: Highlight;
+  }
+}

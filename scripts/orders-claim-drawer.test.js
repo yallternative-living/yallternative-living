@@ -143,7 +143,9 @@ function createHarness(opts = {}) {
     photoLabel(labelEl, claimType) {
       if (labelEl) {
         labelEl.textContent =
-          claimType === "exchange" ? "Photos (optional, up to 3)" : "Photos (required, up to 3)";
+          claimType === "damaged" || claimType === "wrong_item"
+            ? "Photos (required, up to 3)"
+            : "Photos (optional, up to 3)";
       }
     },
     renderPhotos(photoList, state) {
@@ -159,7 +161,31 @@ function createHarness(opts = {}) {
     api: {
       shortOrderRef,
       validateClaimPhotos,
-      paintClaimBadges: badgeRecorder.paintClaimBadges
+      paintClaimBadges: badgeRecorder.paintClaimBadges,
+      claimPolicyCopy(claimType) {
+        if (claimType === "missing_item") {
+          return {
+            opt: "Missing item from my package",
+            rule: "Missing items are on us within 7 days of delivery. Check your packing slip first — if something was left out, let us know below. A photo of the packing slip or open box is optional.",
+            placeholder: "Tell us which item was missing and whether the packing slip listed it."
+          };
+        }
+        if (claimType === "lost_in_transit") {
+          return {
+            opt: "Package lost in transit",
+            rule: "If USPS or UPS tracking shows no movement for 7+ days past the estimate, or a parcel never arrived, let us know and we'll file a carrier claim and send a replacement or refund. Orders marked delivered by the carrier cannot be refunded for porch theft — contact your local post office first.",
+            placeholder:
+              "Share when tracking last updated, or any details from USPS/UPS or your local post office."
+          };
+        }
+        if (claimType === "exchange") {
+          return {
+            placeholder:
+              "Optional — any extra notes (the replacement size or scent is selected above)."
+          };
+        }
+        return null;
+      }
     }
   });
 
@@ -802,6 +828,71 @@ async function main() {
       assert.strictEqual(h.requests.length, 1);
       const sentItems = JSON.parse(h.requests[0].body.get("items"));
       assert.strictEqual(sentItems[0].requestedVariant, undefined);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("missing_item and lost_in_transit allow zero photos and lost_in_transit pre-selects all items", async () => {
+    const h = createHarness();
+    try {
+      const orderA = h.makeOrderDom("cs_claim_nonreceipt_1", [
+        { name: "Sleep Salve", productId: "sleep-salve", variant: "", quantity: 1 },
+        { name: "Lavender Soak", productId: "lavender-soak", variant: "", quantity: 2 }
+      ]);
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      await flushMicrotasks();
+
+      const typeSelect = h.doc.getElementById("ordersClaimType");
+      const optionValues = Array.from(typeSelect.querySelectorAll("option")).map((o) => o.value);
+      assert.deepStrictEqual(optionValues, [
+        "damaged",
+        "wrong_item",
+        "missing_item",
+        "lost_in_transit",
+        "exchange"
+      ]);
+
+      // Multi-item order starts unchecked; switching to lost_in_transit checks all items
+      const checkboxes = Array.from(
+        h.doc.querySelectorAll('#ordersClaimItems input[type="checkbox"]')
+      );
+      assert.strictEqual(
+        checkboxes.every((cb) => !cb.checked),
+        true
+      );
+      typeSelect.value = "lost_in_transit";
+      typeSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+      assert.strictEqual(
+        checkboxes.every((cb) => cb.checked),
+        true,
+        "lost_in_transit pre-selects all order items"
+      );
+      assert.strictEqual(
+        h.doc.getElementById("ordersClaimPhotosLabel").textContent,
+        "Photos (optional, up to 3)",
+        "lost_in_transit marks photos optional"
+      );
+      assert.strictEqual(
+        h.mod.validateClaimPhotos([], "lost_in_transit"),
+        "",
+        "validateClaimPhotos allows 0 photos for lost_in_transit"
+      );
+      assert.strictEqual(
+        h.mod.validateClaimPhotos([], "missing_item"),
+        "",
+        "validateClaimPhotos allows 0 photos for missing_item"
+      );
+
+      // Submit missing_item with zero photos and 1 selected item
+      typeSelect.value = "missing_item";
+      typeSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+      checkboxes[1].checked = false;
+      h.dispatchSubmit();
+      await flushMicrotasks();
+      assert.strictEqual(h.requests.length, 1);
+      assert.strictEqual(h.requests[0].body.get("claim_type"), "missing_item");
+      assert.strictEqual(h.requests[0].body.getAll("photos").length, 0);
     } finally {
       h.cleanup();
     }

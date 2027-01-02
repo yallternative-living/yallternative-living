@@ -1832,6 +1832,380 @@ it("stockListeners skips search re-render for empty or unrelated ids and refresh
     );
   });
 
+  console.log("\n--- 15. Allergen Profile Enforcement in Global Search ---");
+
+  const makeBootstrap = require(path.join(ROOT, "assets", "js", "global-search-bootstrap.js"));
+
+  function createAllergenTestHarness(productsList, bundlesList) {
+    const pMap = new Map();
+    productsList.forEach((p) => pMap.set(p.id, p));
+    (bundlesList || []).forEach((b) => pMap.set("bundle-" + b.id, b));
+    const savedYLProducts = global.window.YL_PRODUCTS;
+    global.window.YL_PRODUCTS = { products: productsList, bundles: bundlesList || [] };
+    let capturedInstance = null;
+    const origAssign = global.window.YL_GLOBAL_SEARCH;
+    global.window.YL_GLOBAL_SEARCH = (deps) => {
+      capturedInstance = makeGlobalSearch(deps);
+      return capturedInstance;
+    };
+    const elements = new Map();
+    const byId = (id) => elements.get(id) || null;
+    const mockAttrEsc = (s) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    const boot = makeBootstrap({
+      SPANISH_SEARCH_ALIASES: {},
+      _S: { a: "", b: "", bag: "", book: "", help: "" },
+      attrEsc: mockAttrEsc,
+      bundleMembersAvailable: () => true,
+      bundlePriceFor: (b, base) => base,
+      bundleVariantMembers: () => [],
+      byId,
+      closeWishDrawer: () => {},
+      ensureMedicalQueryRouterLoaded: () => Promise.resolve(null),
+      formatMoney: (n) => "$" + Number(n || 0).toFixed(2),
+      getProductMap: () => pMap,
+      hasMedicalQueryRouter: () => true,
+      lazyLoadFail: () => {},
+      loadLazyModule: () => Promise.resolve(null),
+      loadLazyStylesheet: () => Promise.resolve(null),
+      medicalQueryRoute: () => null,
+      medicalQueryTerms: () => [],
+      normalizeSearchDiacritics: (s) => String(s || ""),
+      priceFromHTML: (n) => "From $" + Number(n || 0).toFixed(2),
+      pricePrefixFrom: () => null,
+      qs: () => null,
+      qsa: () => [],
+      renderMedicalNote: () => {},
+      rootAbsImage: (u) => u || "",
+      rootAbsLink: (u) => (String(u || "").startsWith("/") ? u : "/" + String(u || "")),
+      safeLinkUrl: (u) => u || "",
+      setMedicalNoindex: () => {},
+      stockListeners: [],
+      todayInEastern: () => "2027-01-01",
+      tr: (_k, _v, fb) => fb || "",
+      trapDialogTabFocus: () => {}
+    });
+    global.window.YL_GLOBAL_SEARCH = origAssign;
+    return {
+      boot,
+      gs: capturedInstance,
+      pMap,
+      elements,
+      cleanup: () => {
+        global.window.YL_PRODUCTS = savedYLProducts;
+      }
+    };
+  }
+
+  it("reads saved allergens directly from localStorage without window.YL_ALLERGEN_PROFILE and handles malformed/throwing storage", () => {
+    const savedProfile = global.window.YL_ALLERGEN_PROFILE;
+    const savedLS = global.localStorage;
+    delete global.window.YL_ALLERGEN_PROFILE;
+    const store = {};
+    global.localStorage = {
+      getItem: (k) => (Object.hasOwn(store, k) ? store[k] : null),
+      setItem: (k, v) => {
+        store[k] = String(v);
+      },
+      removeItem: (k) => {
+        delete store[k];
+      }
+    };
+    const h = createAllergenTestHarness([], []);
+    try {
+      store.yl_allergen_profile_v1 = JSON.stringify({
+        v: 1,
+        exclude: ["essential-oils", "BEESWAX", "essential-oils", "unknown-key"]
+      });
+      assert.deepStrictEqual(
+        h.gs.getSavedAllergens(),
+        ["essential-oils", "beeswax"],
+        "must parse versioned localStorage object, normalize case, deduplicate, and drop unknown keys"
+      );
+
+      store.yl_allergen_profile_v1 = JSON.stringify(["tree-nuts", "soy"]);
+      assert.deepStrictEqual(
+        h.gs.getSavedAllergens(),
+        ["tree-nuts", "soy"],
+        "must support plain array format in localStorage"
+      );
+
+      store.yl_allergen_profile_v1 = "{bad json";
+      assert.deepStrictEqual(
+        h.gs.getSavedAllergens(),
+        [],
+        "must safely fall back to [] on malformed JSON"
+      );
+
+      global.localStorage = {
+        getItem: () => {
+          throw new Error("storage blocked");
+        }
+      };
+      assert.deepStrictEqual(
+        h.gs.getSavedAllergens(),
+        [],
+        "must safely fall back to [] when localStorage throws"
+      );
+
+      global.window.YL_ALLERGEN_PROFILE = { get: () => ["lanolin"] };
+      assert.deepStrictEqual(
+        h.gs.getSavedAllergens(),
+        ["lanolin"],
+        "must prefer window.YL_ALLERGEN_PROFILE.get() when present"
+      );
+    } finally {
+      global.window.YL_ALLERGEN_PROFILE = savedProfile;
+      global.localStorage = savedLS;
+      h.cleanup();
+    }
+  });
+
+  it("getProductConflicts checks single product allergens and unions bundle member allergens", () => {
+    const h = createAllergenTestHarness(
+      [
+        {
+          id: "salve-a",
+          name: "Salve A",
+          price: 18,
+          url: "products/salve-a.html",
+          allergens: ["essential-oils", "beeswax"]
+        },
+        { id: "balm-b", name: "Balm B", price: 14, url: "products/balm-b.html", allergens: [] },
+        {
+          id: "soak-c",
+          name: "Soak C",
+          price: 16,
+          url: "products/soak-c.html",
+          allergens: ["tree-nuts"]
+        }
+      ],
+      [
+        {
+          id: "duo",
+          name: "Calm Duo",
+          price: 30,
+          url: "shop.html#bundles",
+          productIds: ["balm-b", "soak-c"]
+        }
+      ]
+    );
+    try {
+      assert.deepStrictEqual(
+        h.gs.getProductConflicts({ id: "salve-a" }, ["essential-oils", "soy"], h.pMap),
+        ["essential-oils"],
+        "single product conflict should match live product allergens"
+      );
+      assert.deepStrictEqual(
+        h.gs.getProductConflicts({ id: "balm-b" }, ["essential-oils"], h.pMap),
+        [],
+        "unflagged product should return no conflicts"
+      );
+      assert.deepStrictEqual(
+        h.gs.getProductConflicts({ id: "bundle-duo" }, ["tree-nuts", "beeswax"], h.pMap),
+        ["tree-nuts"],
+        "bundle conflict should union member allergens from getProductMap()"
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("renders allergen bar, conflict badge, View details link, Hide flagged empty state, and Clear recovery in modal DOM", () => {
+    const savedProfile = global.window.YL_ALLERGEN_PROFILE;
+    const savedLS = global.localStorage;
+    const savedIdx = global.window.YL_SEARCH_INDEX;
+    const savedDoc = global.document;
+    delete global.window.YL_ALLERGEN_PROFILE;
+    const store = {
+      yl_allergen_profile_v1: JSON.stringify({ v: 1, exclude: ["essential-oils"] })
+    };
+    global.localStorage = {
+      getItem: (k) => (Object.hasOwn(store, k) ? store[k] : null),
+      setItem: (k, v) => {
+        store[k] = String(v);
+      },
+      removeItem: (k) => {
+        delete store[k];
+      }
+    };
+    const prods = [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 18,
+        url: "products/frankincense-salve.html",
+        image: "/assets/img/salve.jpg",
+        allergens: ["essential-oils"],
+        inStock: true
+      },
+      {
+        id: "miracle-balm",
+        name: "Miracle Salve Balm",
+        price: 16,
+        url: "products/miracle-balm.html",
+        image: "/assets/img/balm.jpg",
+        allergens: [],
+        inStock: true
+      }
+    ];
+    global.window.YL_SEARCH_INDEX = {
+      products: prods,
+      journal: [],
+      events: [],
+      faq: [],
+      synonyms: {}
+    };
+    const h = createAllergenTestHarness(prods, []);
+    try {
+      const modal = createMockElement("dialog", { id: "global-search-modal" });
+      modal.showModal = function () {
+        this.setAttribute("open", "");
+      };
+      const wrapper = createMockElement("div", { id: "globalSearchResultsWrapper" });
+      const input = createMockElement("input", { id: "globalSearchInput" });
+      const clearBtn = createMockElement("button", { id: "globalSearchClearBtn" });
+      const closeBtn = createMockElement("button", { id: "globalSearchCloseBtn" });
+      const chipsSection = createMockElement("div", { id: "globalSearchChipsSection" });
+      const resultsList = createMockElement("div", { id: "globalSearchResultsList" });
+      const resultCount = createMockElement("div", { id: "globalSearchResultCount" });
+      wrapper.appendChild(resultsList);
+      [
+        ["global-search-modal", modal],
+        ["globalSearchResultsWrapper", wrapper],
+        ["globalSearchInput", input],
+        ["globalSearchClearBtn", clearBtn],
+        ["globalSearchCloseBtn", closeBtn],
+        ["globalSearchChipsSection", chipsSection],
+        ["globalSearchResultsList", resultsList],
+        ["globalSearchResultCount", resultCount]
+      ].forEach(([id, el]) => h.elements.set(id, el));
+
+      global.document = {
+        activeElement: null,
+        addEventListener: () => {},
+        createElement: (tag) => {
+          const el = createMockElement(tag);
+          const origSetId = Object.getOwnPropertyDescriptor(el, "id");
+          Object.defineProperty(el, "id", {
+            get: () => el._id || "",
+            set: (v) => {
+              el._id = v;
+              h.elements.set(v, el);
+            },
+            configurable: true
+          });
+          if (origSetId && origSetId.value) el.id = origSetId.value;
+          return el;
+        }
+      };
+
+      const api = h.gs.initGlobalSearchModal();
+      api.openModal("salve");
+
+      const bar = h.elements.get("globalSearchAllergenBar");
+      assert.ok(bar && !bar.hidden, "allergen bar must render and be visible");
+      assert.ok(
+        bar.innerHTML.includes("Avoiding: Essential Oils"),
+        "allergen bar must list avoided labels"
+      );
+      assert.ok(
+        bar.innerHTML.includes('aria-pressed="false"'),
+        "Hide flagged must start unpressed"
+      );
+      assert.ok(
+        resultsList.innerHTML.includes('data-allergen-conflict="true"'),
+        "conflicting product row must carry data-allergen-conflict=true"
+      );
+      assert.ok(
+        resultsList.innerHTML.includes("Contains Essential Oils"),
+        "conflicting product row must show factual Contains badge"
+      );
+      assert.ok(
+        resultsList.innerHTML.includes(
+          'class="btn btn-outline btn-sm search-notify-link search-view-details-link" href="/products/frankincense-salve.html">View details</a>'
+        ),
+        "conflicting product must replace + Add with View details link"
+      );
+      assert.ok(
+        resultsList.innerHTML.includes('data-item-id="miracle-balm"') &&
+          resultsList.innerHTML.includes(">+ Add</button>"),
+        "unflagged product must keep + Add button"
+      );
+
+      // Click Hide flagged
+      bar.dispatchEvent({
+        type: "click",
+        target: { closest: () => ({ getAttribute: () => "hide" }) }
+      });
+      assert.ok(
+        bar.innerHTML.includes('aria-pressed="true"'),
+        "Hide flagged must toggle aria-pressed=true"
+      );
+      assert.ok(
+        !resultsList.innerHTML.includes('data-allergen-conflict="true"'),
+        "Hide flagged must filter out conflicting products"
+      );
+      assert.ok(
+        resultsList.innerHTML.includes("Miracle Salve Balm"),
+        "Hide flagged must keep unflagged products visible"
+      );
+
+      // Search a query that matches ONLY the flagged product -> all-hidden empty state
+      input.value = "frankincense";
+      api.openModal("frankincense");
+      assert.ok(
+        resultsList.innerHTML.includes("All matching products are hidden."),
+        "all-hidden state must render clear message"
+      );
+      assert.ok(
+        resultsList.innerHTML.includes('data-allergen-action="show">Show flagged items</button>'),
+        "all-hidden state must render Show flagged items action"
+      );
+
+      // Click Show flagged items
+      resultsList.dispatchEvent({
+        type: "click",
+        preventDefault: () => {},
+        target: {
+          closest: (sel) =>
+            sel === "[data-allergen-action]" ? { getAttribute: () => "show" } : null
+        }
+      });
+      assert.ok(
+        resultsList.innerHTML.includes("Frankincense Salve"),
+        "Show flagged items must reveal flagged products"
+      );
+
+      // Click Clear
+      bar.dispatchEvent({
+        type: "click",
+        target: { closest: () => ({ getAttribute: () => "clear" }) }
+      });
+      assert.strictEqual(
+        store.yl_allergen_profile_v1,
+        undefined,
+        "Clear must remove yl_allergen_profile_v1 from localStorage"
+      );
+      assert.strictEqual(bar.hidden, true, "Clear must hide allergen status bar");
+      assert.ok(
+        resultsList.innerHTML.includes('data-item-id="frankincense-salve"') &&
+          resultsList.innerHTML.includes(">+ Add</button>"),
+        "Clear must restore + Add on previously flagged product"
+      );
+    } finally {
+      global.window.YL_ALLERGEN_PROFILE = savedProfile;
+      global.localStorage = savedLS;
+      global.window.YL_SEARCH_INDEX = savedIdx;
+      global.document = savedDoc;
+      h.cleanup();
+    }
+  });
+
   console.log(`\n==================================================`);
   console.log(`Global Search Tests: ${passed} passed, ${failed} failed.`);
   console.log(`==================================================\n`);

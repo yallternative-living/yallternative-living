@@ -904,7 +904,7 @@ const INTERACTIVE_STATES = [
     borderContrastRoot: "#yl-cart-drawer",
     placeholderContrastChecks: [
       {
-        revealToggle: "#yl-cart-giftorder-checkbox",
+        revealToggle: [".yl-cart-options-toggle", "#yl-cart-giftorder-checkbox"],
         selector: "#yl-cart-giftmessage-input"
       }
     ],
@@ -1761,31 +1761,66 @@ const MIN_PLACEHOLDER_CONTRAST = 4.5;
    on empty controls, so this closes the blind spot directly in Chromium. */
 async function checkPlaceholderContrast(page, checks, label) {
   await page.evaluate(installColorContrastHelpers);
+  const missing = [];
+  const readySelectors = [];
+
+  for (const spec of checks) {
+    const sel = typeof spec === "string" ? spec : spec.selector;
+    const rawToggle = typeof spec === "object" && spec ? spec.revealToggle : null;
+    const toggleSels = Array.isArray(rawToggle) ? rawToggle : rawToggle ? [rawToggle] : [];
+    let toggleMissing = false;
+    for (let i = 0; i < toggleSels.length; i++) {
+      const toggleSel = toggleSels[i];
+      if (i > 0) {
+        try {
+          await page.waitForSelector(toggleSel, { state: "attached", timeout: 5000 });
+        } catch {
+          missing.push(`${toggleSel} (reveal toggle not found)`);
+          toggleMissing = true;
+          break;
+        }
+      }
+      const clicked = await page.evaluate((s) => {
+        const toggle = document.querySelector(s);
+        if (!toggle) return false;
+        if (toggle.type === "checkbox") {
+          if (!toggle.checked) toggle.click();
+        } else if (toggle.getAttribute("aria-expanded") !== "true") {
+          toggle.click();
+        }
+        return true;
+      }, toggleSel);
+      if (!clicked) {
+        missing.push(`${toggleSel} (reveal toggle not found)`);
+        toggleMissing = true;
+        break;
+      }
+    }
+    if (toggleMissing) continue;
+    if (toggleSels.length) {
+      try {
+        await page.waitForSelector(sel, { state: "attached", timeout: 5000 });
+      } catch {
+        missing.push(`${sel} (not found)`);
+        continue;
+      }
+    }
+    readySelectors.push(sel);
+  }
+
   const report = await page.evaluate(
-    (specs, minRatio) => {
+    (selectors, minRatio) => {
       const { parseRgba, composite, contrastRatio, resolveSurfaceBg } = window.__a11yColorContrast;
 
       let checkedCount = 0;
       const ratios = [];
       const failures = [];
-      const missing = [];
+      const missingInDom = [];
 
-      specs.forEach((spec) => {
-        const sel = typeof spec === "string" ? spec : spec.selector;
-        const toggleSel = typeof spec === "object" && spec ? spec.revealToggle : null;
-        if (toggleSel) {
-          const toggle = document.querySelector(toggleSel);
-          if (!toggle) {
-            missing.push(`${toggleSel} (reveal toggle not found)`);
-            return;
-          }
-          if (toggle.type === "checkbox" && !toggle.checked) {
-            toggle.click();
-          }
-        }
+      selectors.forEach((sel) => {
         const el = document.querySelector(sel);
         if (!el) {
-          missing.push(`${sel} (not found)`);
+          missingInDom.push(`${sel} (not found)`);
           return;
         }
         const cs = window.getComputedStyle(el);
@@ -1796,11 +1831,11 @@ async function checkPlaceholderContrast(page, checks, label) {
           cs.display === "none" ||
           cs.visibility === "hidden"
         ) {
-          missing.push(`${sel} (not visible)`);
+          missingInDom.push(`${sel} (not visible)`);
           return;
         }
         if (!el.getAttribute("placeholder")) {
-          missing.push(`${sel} (missing placeholder attribute)`);
+          missingInDom.push(`${sel} (missing placeholder attribute)`);
           return;
         }
 
@@ -1840,15 +1875,16 @@ async function checkPlaceholderContrast(page, checks, label) {
         }
       });
 
-      return { checkedCount, ratios, failures, missing };
+      return { checkedCount, ratios, failures, missing: missingInDom };
     },
-    checks,
+    readySelectors,
     MIN_PLACEHOLDER_CONTRAST
   );
 
-  if (report.missing.length) {
+  const allMissing = missing.concat(report.missing);
+  if (allMissing.length) {
     throw new Error(
-      `Placeholder contrast check on ${label}: target(s) unavailable: ${report.missing.join(", ")}`
+      `Placeholder contrast check on ${label}: target(s) unavailable: ${allMissing.join(", ")}`
     );
   }
   if (!report.checkedCount) {

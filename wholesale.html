@@ -10,6 +10,7 @@
 <meta name="view-transition" content="same-origin">
 <title>Stockist &amp; Wholesale | Y'allternative Living</title>
 <meta name="description" content="Wholesale terms, opening minimums, lead times, and stockist inquiries for Y'allternative Living handmade botanical salves and mineral soaks.">
+<!--YL:wholesale.robots--><!--/YL:wholesale.robots-->
 <link rel="canonical" href="https://yallternativeliving.com/wholesale.html">
 
 <meta property="og:type" content="website">
@@ -207,6 +208,7 @@
         <!--YL:wholesale.marginTiersNote-->
         <p class="wholesale-tiers-note">Volume tiers: $200–$400 (50% off MSRP) &middot; $400–$750 (50% off MSRP + priority batch scheduling) &middot; $750+ (52% off MSRP + complimentary testers).</p>
         <!--/YL:wholesale.marginTiersNote-->
+        <!--YL:wholesale.portalCta--><!--/YL:wholesale.portalCta-->
       </div>
 
       <div class="reveal">
@@ -256,12 +258,13 @@
           <span class="glyph" aria-hidden="true">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" class="icon-check"><polyline points="20 6 9 17 4 12"/></svg>
           </span>
-          <span class="confirm-copy">Thank you. Your stockist inquiry has been received—Y'allternative Living will send the current wholesale line sheet within two business days.</span>
+          <span class="confirm-copy"><!--YL:wholesale.formConfirmMessage-->Thank you. Your stockist inquiry has been received—Y&#39;allternative Living will send the current wholesale line sheet within two business days.<!--/YL:wholesale.formConfirmMessage--></span>
         </p>
         <p id="contactFormError" class="contact-form-error" role="alert">
-          Couldn't send your stockist application through the form right now. Please try again or email <a href="mailto:wholesale@yallternativeliving.com">wholesale@yallternativeliving.com</a> directly.
+          Couldn't send your stockist application through the form right now. Please try again or email <!--YL:wholesale.errorEmailLink--><a href="mailto:wholesale@yallternativeliving.com">wholesale@yallternativeliving.com</a><!--/YL:wholesale.errorEmailLink--> directly.
         </p>
 
+        <!--YL:wholesale.pausedNotice--><!--/YL:wholesale.pausedNotice-->
         <form action="/api/contact" method="POST" class="contact-form wholesale-form" id="wholesaleInquiryForm" novalidate toolname="apply-wholesale-stockist" tooldescription="Submit a wholesale stockist account inquiry to Y'allternative Living.">
           <input type="hidden" id="topic" name="topic" value="wholesale">
           <p class="form-required-note"><span class="required-star" aria-hidden="true">*</span> Required fields</p>
@@ -292,11 +295,13 @@
             <div class="field">
               <label for="wholesaleRetailChannel">Retail Channel <span class="required-star" aria-hidden="true">*</span></label>
               <select id="wholesaleRetailChannel" name="retail_channel" required aria-required="true">
+                <!--YL:wholesale.retailChannelOptions-->
                 <option value="" disabled selected>Select channel</option>
                 <option value="Brick-and-Mortar Boutique">Brick-and-Mortar Boutique</option>
                 <option value="Online Store">Online Store</option>
                 <option value="Both">Both</option>
                 <option value="Pop-Up / Market">Pop-Up / Market</option>
+                <!--/YL:wholesale.retailChannelOptions-->
               </select>
             </div>
             <div class="field">
@@ -318,10 +323,12 @@
             <div class="field">
               <label for="wholesaleOrderTier">Estimated Order Tier <span class="required-star" aria-hidden="true">*</span></label>
               <select id="wholesaleOrderTier" name="estimated_order_tier" required aria-required="true">
+                <!--YL:wholesale.orderTierOptions-->
                 <option value="" disabled selected>Select tier</option>
                 <option value="$200–$400">$200–$400</option>
                 <option value="$400–$750">$400–$750</option>
                 <option value="$750+">$750+</option>
+                <!--/YL:wholesale.orderTierOptions-->
               </select>
             </div>
             <div class="field">
@@ -340,7 +347,7 @@
             <textarea id="wholesaleMessage" name="message" rows="4" placeholder="Share details about the shop, your customers, and which salves or soaks fit the shelves best." required aria-required="true"></textarea>
           </div>
 
-          <button type="submit" class="btn btn-primary btn-block">Request Wholesale Line Sheet</button>
+          <button type="submit" class="btn btn-primary btn-block"><!--YL:wholesale.formSubmitLabel-->Request Wholesale Line Sheet<!--/YL:wholesale.formSubmitLabel--></button>
           <div class="form-hp" aria-hidden="true" inert>
             <label for="wholesale_hp">Leave this field blank</label>
             <input type="text" id="wholesale_hp" name="_gotcha" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
@@ -406,7 +413,7 @@
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
-          <li><a href="/wholesale.html">Wholesale &amp; Stockists</a></li>
+          <!--YL:footer.wholesale--><li><a href="/wholesale.html">Wholesale &amp; Stockists</a></li><!--/YL:footer.wholesale-->
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>

@@ -582,7 +582,7 @@ async function main() {
         .sort()
         .find((name) => {
           const html = fs.readFileSync(path.join(productsDir, name), "utf8");
-          return html.includes('id="pdpQaHeading"') && html.includes('id="pdpSubscribeBtn"');
+          return html.includes('id="pdpQaHeading"') && html.includes('id="pdpSubscribeBox"');
         });
       check("found a built product page with Q&A and Subscribe & Save", Boolean(pdpFile));
       if (pdpFile) {
@@ -613,10 +613,10 @@ async function main() {
             es: "Suscríbete y ahorra 10%"
           },
           {
-            label: "Add Subscription to Cart button",
-            selector: "#pdpSubscribeBtn",
-            en: "Add Subscription to Cart",
-            es: "Agregar suscripción al carrito"
+            label: "Subscribe & Save reassurance note",
+            selector: "#pdpSubscribeReassurance",
+            en: "Skip, pause, or cancel anytime from your order link.",
+            es: "Omite, pausa o cancela en cualquier momento desde el enlace de tu pedido."
           }
         ]);
       }

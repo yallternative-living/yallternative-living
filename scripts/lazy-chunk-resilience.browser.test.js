@@ -762,18 +762,12 @@ async function run() {
           await page.click(".cart-toggle");
           drawerOpen = await waitFor(page, isDrawerOpenInDom, 8000);
         }
-        const hasPromoToggle = await waitFor(
+        const hasOptionsToggle = await waitFor(
           page,
-          () => !!document.querySelector(".yl-cart-promo-toggle"),
+          () => !!document.querySelector(".yl-cart-options-toggle"),
           8000
         );
-        check(
-          "cart drawer opens and renders .yl-cart-promo-toggle on mobile",
-          drawerOpen === true && hasPromoToggle === true,
-          JSON.stringify({ drawerOpen, hasPromoToggle })
-        );
-
-        if (hasPromoToggle) {
+        if (hasOptionsToggle) {
           const optionsCollapsed = await page.evaluate(() => {
             const opt = document.querySelector(".yl-cart-options-toggle");
             return !!(opt && opt.getAttribute("aria-expanded") === "false");
@@ -790,6 +784,19 @@ async function run() {
             );
             await page.click(".yl-cart-options-toggle");
           }
+        }
+        const hasPromoToggle = await waitFor(
+          page,
+          () => !!document.querySelector(".yl-cart-promo-toggle"),
+          8000
+        );
+        check(
+          "cart drawer opens and renders .yl-cart-promo-toggle on mobile",
+          drawerOpen === true && hasPromoToggle === true,
+          JSON.stringify({ drawerOpen, hasPromoToggle })
+        );
+
+        if (hasPromoToggle) {
           await page.evaluate(() => {
             const btn = document.querySelector(".yl-cart-promo-toggle");
             btn?.scrollIntoView?.({ behavior: "instant", block: "center" });
@@ -1331,6 +1338,15 @@ async function run() {
         // Retry tap: cart-rewards.js loads and drawer renders accurate shipping, total, promo, and loyalty controls
         await page.click(".cart-toggle");
         const drawerRecovered = await waitFor(page, isDrawerOpenInDom, 8000);
+        await page.evaluate(() => {
+          const opt = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+          if (opt && opt.getAttribute("aria-expanded") === "false") opt.click();
+        });
+        await waitFor(
+          page,
+          () => !!document.querySelector("#yl-cart-foot .yl-cart-promo-toggle"),
+          5000
+        );
         const recoveredState = await page.evaluate(() => ({
           hasRewardsGlobal: !!window.YL_CART_REWARDS,
           shippingText:

@@ -5338,6 +5338,310 @@
    * @param {Object} data - Plain JS entry data object
    * @param {Object} [context] - Optional cross-file context ({ products, productsById, draftProductsById, bundles, bundlesById, categoriesById, concernsById, siteReviews, reviewedProductIds, etsyListingIds, freeShippingThreshold, announcementText, liveDataUnavailable })
    */
+  var WHOLESALE_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  var WHOLESALE_PORTAL_URL_RE = /^(https:\/\/[^\s"'<>]+|\/assets\/[^\s"'<>]+)$/;
+
+  function validateWholesale(wholesale, context) {
+    var issues = [];
+    if (!wholesale || typeof wholesale !== "object") return issues;
+    var ctx = context || {};
+
+    var email = typeof wholesale.wholesaleEmail === "string" ? wholesale.wholesaleEmail.trim() : "";
+    if (!email || !WHOLESALE_EMAIL_RE.test(email)) {
+      issues.push(
+        makeIssue(
+          "wholesale-invalid-email",
+          "error",
+          "Wholesale email",
+          "wholesaleEmail",
+          email
+            ? "Wholesale email ('" + email + "') is not a valid email address."
+            : "Wholesale email is required.",
+          "Enter a valid email address such as wholesale@yallternativeliving.com."
+        )
+      );
+    }
+
+    var tiers = Array.isArray(wholesale.marginTiers) ? wholesale.marginTiers : [];
+    if (!tiers.length) {
+      issues.push(
+        makeIssue(
+          "wholesale-empty-margin-tiers",
+          "error",
+          "Volume margin tiers",
+          "marginTiers",
+          "At least one volume margin tier is required (it populates the stockist form's Estimated Order Tier dropdown).",
+          "Add at least one tier such as '$200–$400' with '50% off MSRP'."
+        )
+      );
+    } else {
+      var seenTiers = {};
+      for (var t = 0; t < tiers.length; t++) {
+        var tierRow = tiers[t];
+        var tierLabel = tierRow && typeof tierRow.tier === "string" ? tierRow.tier.trim() : "";
+        var tierMargin = tierRow && typeof tierRow.margin === "string" ? tierRow.margin.trim() : "";
+        if (!tierLabel) {
+          issues.push(
+            makeIssue(
+              "wholesale-tier-blank-label",
+              "error",
+              "Volume margin tiers",
+              "marginTiers." + t + ".tier",
+              "Margin tier #" + (t + 1) + " is missing an Order tier label.",
+              "Fill in an order range such as '$200–$400' or delete the empty row."
+            )
+          );
+        } else {
+          var tierKey = tierLabel.toLowerCase();
+          if (seenTiers[tierKey]) {
+            issues.push(
+              makeIssue(
+                "wholesale-tier-duplicate",
+                "error",
+                "Volume margin tiers",
+                "marginTiers." + t + ".tier",
+                "Duplicate volume margin tier '" + tierLabel + "'.",
+                "Keep each Order tier unique so the stockist form dropdown has no duplicate choices."
+              )
+            );
+          }
+          seenTiers[tierKey] = true;
+        }
+        if (!tierMargin) {
+          issues.push(
+            makeIssue(
+              "wholesale-tier-blank-margin",
+              "error",
+              "Volume margin tiers",
+              "marginTiers." + t + ".margin",
+              "Margin tier #" + (t + 1) + " is missing its Margin / perk wording.",
+              "Fill in the wholesale margin or perk (for example, '50% off MSRP')."
+            )
+          );
+        }
+      }
+    }
+
+    var featured = Array.isArray(wholesale.featuredProducts) ? wholesale.featuredProducts : [];
+    var seenFeatured = {};
+    for (var f = 0; f < featured.length; f++) {
+      var item = featured[f];
+      if (!item || typeof item !== "object") continue;
+      var pid = typeof item.id === "string" ? item.id.trim() : "";
+      var casePack = typeof item.casePack === "string" ? item.casePack.trim() : "";
+      if (!pid) {
+        issues.push(
+          makeIssue(
+            "wholesale-featured-blank-product",
+            "error",
+            "Featured wholesale-ready products",
+            "featuredProducts." + f + ".id",
+            "Featured wholesale SKU #" + (f + 1) + " has no product selected.",
+            "Pick a published product or remove the empty row."
+          )
+        );
+        continue;
+      }
+      if (seenFeatured[pid]) {
+        issues.push(
+          makeIssue(
+            "wholesale-featured-duplicate",
+            "error",
+            "Featured wholesale-ready products",
+            "featuredProducts." + f + ".id",
+            "Featured wholesale SKU '" + pid + "' is listed more than once.",
+            "Remove the duplicate row so each shelf staple appears once."
+          )
+        );
+      }
+      seenFeatured[pid] = true;
+      if (!casePack) {
+        issues.push(
+          makeIssue(
+            "wholesale-featured-blank-case-pack",
+            "warning",
+            "Featured wholesale-ready products",
+            "featuredProducts." + f + ".casePack",
+            "Featured wholesale SKU '" +
+              pid +
+              "' has no Case pack set (will fall back to '6-pack').",
+            "Enter a case pack such as '6-pack' or '12-pack'."
+          )
+        );
+      }
+      if (ctx.productsById) {
+        var prod = ctx.productsById[pid];
+        if (!prod) {
+          var draftProd = getDraftProduct(ctx, pid);
+          if (draftProd) {
+            issues.push(
+              makeIssue(
+                "wholesale-featured-draft",
+                "error",
+                "Featured wholesale-ready products",
+                "featuredProducts." + f + ".id",
+                "Featured wholesale SKU '" +
+                  (draftProd.name || pid) +
+                  "' is still a draft and is not published on the storefront.",
+                "Publish the product first or pick a live catalog item."
+              )
+            );
+          } else {
+            issues.push(
+              makeIssue(
+                "wholesale-featured-unknown",
+                "error",
+                "Featured wholesale-ready products",
+                "featuredProducts." + f + ".id",
+                "Featured wholesale SKU '" + pid + "' does not match any published product.",
+                "Choose a live product from the catalog or remove this entry."
+              )
+            );
+          }
+        } else if (prod.isGiftCard || pid === "yallternative-gift-card") {
+          issues.push(
+            makeIssue(
+              "wholesale-featured-gift-card",
+              "error",
+              "Featured wholesale-ready products",
+              "featuredProducts." + f + ".id",
+              "Digital gift card ('" +
+                (prod.name || pid) +
+                "') cannot be featured as a wholesale case-pack SKU.",
+              "Pick a physical small-batch product instead."
+            )
+          );
+        } else if (prod.comingSoon) {
+          issues.push(
+            makeIssue(
+              "wholesale-featured-coming-soon",
+              "error",
+              "Featured wholesale-ready products",
+              "featuredProducts." + f + ".id",
+              "Featured wholesale SKU '" +
+                (prod.name || pid) +
+                "' is marked Coming Soon and cannot be ordered yet.",
+              "Pick an active wholesale-ready product instead."
+            )
+          );
+        } else if (prod.inStock === false) {
+          issues.push(
+            makeIssue(
+              "wholesale-featured-sold-out",
+              "warning",
+              "Featured wholesale-ready products",
+              "featuredProducts." + f + ".id",
+              "Featured wholesale SKU '" +
+                (prod.name || pid) +
+                "' is currently marked out of stock.",
+              "Confirm you still want it showcased to stockists or swap in an in-stock staple."
+            )
+          );
+        }
+      }
+    }
+
+    if (Array.isArray(wholesale.additionalTerms)) {
+      for (var a = 0; a < wholesale.additionalTerms.length; a++) {
+        var extra = wholesale.additionalTerms[a];
+        var eLabel = extra && typeof extra.label === "string" ? extra.label.trim() : "";
+        var eValue = extra && typeof extra.value === "string" ? extra.value.trim() : "";
+        if (!eLabel || !eValue) {
+          issues.push(
+            makeIssue(
+              "wholesale-additional-term-incomplete",
+              "error",
+              "Additional policy & terms rows",
+              "additionalTerms." + a,
+              "Additional policy row #" +
+                (a + 1) +
+                " must include both a Term label and Term details.",
+              "Fill in both fields or delete the incomplete row."
+            )
+          );
+        }
+      }
+    }
+
+    if (Array.isArray(wholesale.retailChannels)) {
+      var nonEmptyChannels = 0;
+      var seenChannels = {};
+      for (var c = 0; c < wholesale.retailChannels.length; c++) {
+        var ch =
+          typeof wholesale.retailChannels[c] === "string" ? wholesale.retailChannels[c].trim() : "";
+        if (!ch) {
+          issues.push(
+            makeIssue(
+              "wholesale-retail-channel-blank",
+              "error",
+              "Form retail channel options",
+              "retailChannels." + c,
+              "Retail channel option #" + (c + 1) + " is blank.",
+              "Enter a channel name (for example, 'Brick-and-Mortar Boutique') or delete the blank row."
+            )
+          );
+          continue;
+        }
+        nonEmptyChannels++;
+        var chKey = ch.toLowerCase();
+        if (seenChannels[chKey]) {
+          issues.push(
+            makeIssue(
+              "wholesale-retail-channel-duplicate",
+              "error",
+              "Form retail channel options",
+              "retailChannels." + c,
+              "Duplicate retail channel option '" + ch + "'.",
+              "Remove the duplicate option."
+            )
+          );
+        }
+        seenChannels[chKey] = true;
+      }
+      if (nonEmptyChannels === 0) {
+        issues.push(
+          makeIssue(
+            "wholesale-retail-channels-empty",
+            "error",
+            "Form retail channel options",
+            "retailChannels",
+            "Form retail channel options cannot be empty.",
+            "Keep at least one option such as 'Brick-and-Mortar Boutique'."
+          )
+        );
+      }
+    }
+
+    var pLabel = typeof wholesale.portalLabel === "string" ? wholesale.portalLabel.trim() : "";
+    var pUrl = typeof wholesale.portalUrl === "string" ? wholesale.portalUrl.trim() : "";
+    if (pUrl && !WHOLESALE_PORTAL_URL_RE.test(pUrl)) {
+      issues.push(
+        makeIssue(
+          "wholesale-portal-invalid-url",
+          "error",
+          "Direct ordering / line sheet URL",
+          "portalUrl",
+          "Direct ordering / line sheet URL ('" + pUrl + "') must start with https:// or /assets/.",
+          "Use an https:// URL (such as your Faire Direct link) or a /assets/... PDF path."
+        )
+      );
+    }
+    if ((pLabel && !pUrl) || (!pLabel && pUrl)) {
+      issues.push(
+        makeIssue(
+          "wholesale-portal-incomplete",
+          "warning",
+          "Direct ordering / line sheet button",
+          pLabel ? "portalUrl" : "portalLabel",
+          "Both Direct ordering / line sheet button label and URL are needed for the button to appear on wholesale.html.",
+          "Fill in both fields or clear both to hide the button."
+        )
+      );
+    }
+
+    return issues;
+  }
+
   function validateEntry(target, data, context) {
     var issues = [];
     if (target === "products" || target === "product") {
@@ -5354,6 +5658,8 @@
       issues = [].concat(validateQuizCopy(data)).concat(validateQuizReferences(data, context));
     } else if (target === "reviews") {
       issues = validateReviews(data, context);
+    } else if (target === "wholesale") {
+      issues = validateWholesale(data, context);
     } else if (target === "socialFeed") {
       issues = validateSocialFeed(data, context);
     }
@@ -5417,6 +5723,7 @@
     validateWorkshopTicketing: validateWorkshopTicketing,
     validateBundles: validateBundles,
     validateJournalPost: validateJournalPost,
+    validateWholesale: validateWholesale,
     validateSocialFeed: validateSocialFeed,
     validateQuizCopy: validateQuizCopy,
     validateQuizReferences: validateQuizReferences,

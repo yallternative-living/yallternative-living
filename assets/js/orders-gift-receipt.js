@@ -156,7 +156,7 @@
         var jumpBtn = el(
           "button",
           "btn btn-outline btn-sm orders-claim-btn",
-          "Request exchange or report damage"
+          "Report an issue or exchange"
         );
         jumpBtn.type = "button";
         jumpBtn.addEventListener("click", function () {
@@ -218,7 +218,9 @@
       [
         ["exchange", "Exchange request"],
         ["damaged", "Item arrived damaged"],
-        ["wrong_item", "Wrong item received"]
+        ["wrong_item", "Wrong item received"],
+        ["missing_item", "Missing item from package"],
+        ["lost_in_transit", "Package lost in transit"]
       ].forEach(function (pair) {
         var opt = el("option", "", pair[1]);
         opt.value = pair[0];
@@ -321,7 +323,8 @@
       notesInput.id = "giftClaimNotes";
       notesInput.name = "notes";
       notesInput.maxLength = 2000;
-      notesInput.placeholder = "Tell us which scent/size you'd like or what arrived damaged.";
+      notesInput.placeholder =
+        "Share which scent/size you'd like, what arrived damaged or missing, or carrier details.";
       notesField.appendChild(notesLabel);
       notesField.appendChild(notesInput);
       form.appendChild(notesField);
@@ -362,8 +365,14 @@
 
       typeSelect.addEventListener("change", function () {
         var ch = getClaimMod();
-        if (ch) ch.updatePhotoLabel(photoLabel, typeSelect.value);
-        var targetRes = typeSelect.value === "exchange" ? "exchange" : "replacement";
+        var t = typeSelect.value;
+        if (ch) ch.updatePhotoLabel(photoLabel, t);
+        if (t === "lost_in_transit") {
+          itemsBox.querySelectorAll('input[type="checkbox"]').forEach(function (itemCb) {
+            itemCb.checked = true;
+          });
+        }
+        var targetRes = t === "exchange" ? "exchange" : "replacement";
         var radioMatch = form.querySelector('input[name="resolution"][value="' + targetRes + '"]');
         if (radioMatch) radioMatch.checked = true;
         clearClaimError(errorBox);

@@ -5994,7 +5994,8 @@ assert(
     "site.footerTagline",
     "site.newsletterTitle",
     "site.newsletterSubtext",
-    "footer.journal"
+    "footer.journal",
+    "footer.wholesale"
   ]) {
     assert(
       footerTemplate.includes(`<!--YL:${marker}-->`) &&
@@ -6015,6 +6016,20 @@ assert(
       '<!--YL:footer.journal--><li><a href="/journal.html">Journal</a></li><!--/YL:footer.journal-->'
     ),
     "applyFooterJournalGate restores /journal.html link when enableJournal is flipped back on"
+  );
+
+  const wsGatedOff = buildScript.applyFooterWholesaleGate(footerTemplate, false);
+  const wsGatedOn = buildScript.applyFooterWholesaleGate(wsGatedOff, true);
+  assert(
+    wsGatedOff.includes("<!--YL:footer.wholesale--><!--/YL:footer.wholesale-->") &&
+      !wsGatedOff.includes('href="/wholesale.html"'),
+    "applyFooterWholesaleGate omits /wholesale.html link when enableWholesale is false"
+  );
+  assert(
+    wsGatedOn.includes(
+      '<!--YL:footer.wholesale--><li><a href="/wholesale.html">Wholesale &amp; Stockists</a></li><!--/YL:footer.wholesale-->'
+    ),
+    "applyFooterWholesaleGate restores /wholesale.html link when enableWholesale is flipped back on"
   );
 
   const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf8");

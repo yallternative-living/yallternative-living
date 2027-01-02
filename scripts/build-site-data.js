@@ -5968,7 +5968,13 @@ function buildSiteData() {
   });
 
   const faqVisibleHtml = FAQ.map(function (item, i) {
-    const renderedAnswer = renderFaqAnswerHtml(item.answer);
+    let renderedAnswer = renderFaqAnswerHtml(item.answer);
+    if (SITE_CONFIG.enableWholesale === false) {
+      renderedAnswer = renderedAnswer.replace(
+        /\bhref=(["'])\/?wholesale\.html(?:\1)/gi,
+        'href="contact.html?topic=custom"'
+      );
+    }
     const category = (item.category && String(item.category).trim()) || "General";
     /* id="faq-N" is the anchor the search index links to (faq.html#faq-N,
        see the searchFaq entries above); without it every FAQ search result
@@ -7545,6 +7551,14 @@ function buildSiteData() {
       ["Small-Batch Lead Time", w.leadTime || "5 to 7 business days"],
       ["Testers & Display", w.testerPolicy || "1 free tester per 6-unit case"]
     ];
+    if (Array.isArray(w.additionalTerms)) {
+      w.additionalTerms.forEach(function (row) {
+        if (!row || typeof row !== "object") return;
+        const lbl = typeof row.label === "string" ? row.label.trim() : "";
+        const val = typeof row.value === "string" ? row.value.trim() : "";
+        if (lbl && val) termRows.push([lbl, val]);
+      });
+    }
     const termsHtml =
       '\n        <dl class="wholesale-terms-list">\n' +
       termRows
@@ -7577,6 +7591,26 @@ function buildSiteData() {
         ".</p>\n        "
       : "";
     replaceWholesaleSlot("marginTiersNote", tiersHtml);
+
+    const portalLabel = typeof w.portalLabel === "string" ? w.portalLabel.trim() : "";
+    const portalUrl = typeof w.portalUrl === "string" ? w.portalUrl.trim() : "";
+    const safePortalUrl = /^(https:\/\/[^\s"'<>]+|\/assets\/[^\s"'<>]+)$/.test(portalUrl)
+      ? portalUrl
+      : "";
+    const portalTarget = /^https:\/\//.test(safePortalUrl)
+      ? ' target="_blank" rel="noopener noreferrer"'
+      : "";
+    const portalHtml =
+      portalLabel && safePortalUrl
+        ? '\n        <p class="wholesale-portal-cta"><a class="btn btn-outline" href="' +
+          escapeHtml(safePortalUrl) +
+          '"' +
+          portalTarget +
+          ">" +
+          escapeHtml(portalLabel) +
+          "</a></p>\n        "
+        : "";
+    replaceWholesaleSlot("portalCta", portalHtml);
 
     const productById = {};
     PRODUCTS.forEach(function (p) {
@@ -7634,7 +7668,111 @@ function buildSiteData() {
         "\n        </div>\n        "
     );
 
-    const wEmail = w.wholesaleEmail || "wholesale@yallternativeliving.com";
+    const wEmail =
+      (typeof w.wholesaleEmail === "string" && w.wholesaleEmail.trim()) ||
+      "wholesale@yallternativeliving.com";
+    const defaultConfirmCopy =
+      "Thank you. Your stockist inquiry has been received\u2014Y'allternative Living will send the current wholesale line sheet within two business days.";
+    const confirmCopy =
+      (typeof w.formConfirmMessage === "string" && w.formConfirmMessage.trim()) ||
+      defaultConfirmCopy;
+    replaceWholesaleSlot("formConfirmMessage", escapeHtml(confirmCopy));
+    replaceWholesaleSlot(
+      "errorEmailLink",
+      '<a href="mailto:' + escapeHtml(wEmail) + '">' + escapeHtml(wEmail) + "</a>"
+    );
+    const submitLabel =
+      (typeof w.formSubmitLabel === "string" && w.formSubmitLabel.trim()) ||
+      "Request Wholesale Line Sheet";
+    replaceWholesaleSlot("formSubmitLabel", escapeHtml(submitLabel));
+
+    const defaultChannels = [
+      "Brick-and-Mortar Boutique",
+      "Online Store",
+      "Both",
+      "Pop-Up / Market"
+    ];
+    const channelList = [];
+    const seenChannel = new Set();
+    (Array.isArray(w.retailChannels) && w.retailChannels.length
+      ? w.retailChannels
+      : defaultChannels
+    ).forEach(function (ch) {
+      const s = typeof ch === "string" ? ch.trim() : "";
+      const key = s.toLowerCase();
+      if (s && !seenChannel.has(key)) {
+        seenChannel.add(key);
+        channelList.push(s);
+      }
+    });
+    const finalChannels = channelList.length ? channelList : defaultChannels;
+    const retailChannelOptionsHtml =
+      '\n                <option value="" disabled selected>Select channel</option>\n' +
+      finalChannels
+        .map(function (ch) {
+          const esc = escapeHtml(ch);
+          return '                <option value="' + esc + '">' + esc + "</option>";
+        })
+        .join("\n") +
+      "\n                ";
+    replaceWholesaleSlot("retailChannelOptions", retailChannelOptionsHtml);
+
+    const defaultOrderTiers = ["$200\u2013$400", "$400\u2013$750", "$750+"];
+    const orderTierList = [];
+    const seenTier = new Set();
+    tiers.forEach(function (t) {
+      const s = t && typeof t.tier === "string" ? t.tier.trim() : "";
+      const key = s.toLowerCase();
+      if (s && !seenTier.has(key)) {
+        seenTier.add(key);
+        orderTierList.push(s);
+      }
+    });
+    const finalOrderTiers = orderTierList.length ? orderTierList : defaultOrderTiers;
+    const orderTierOptionsHtml =
+      '\n                <option value="" disabled selected>Select tier</option>\n' +
+      finalOrderTiers
+        .map(function (tierLabel) {
+          const esc = escapeHtml(tierLabel);
+          return '                <option value="' + esc + '">' + esc + "</option>";
+        })
+        .join("\n") +
+      "\n                ";
+    replaceWholesaleSlot("orderTierOptions", orderTierOptionsHtml);
+
+    const acceptingInquiries = w.acceptingInquiries !== false;
+    const pausedTitle =
+      (typeof w.pausedTitle === "string" && w.pausedTitle.trim()) ||
+      "Wholesale Books Temporarily Paused";
+    const pausedMessage =
+      (typeof w.pausedMessage === "string" && w.pausedMessage.trim()) ||
+      "New stockist applications are temporarily paused while fresh market batches are on the stove. Email " +
+        wEmail +
+        " to join the waitlist for the next opening.";
+    const pausedNoticeHtml = acceptingInquiries
+      ? ""
+      : '\n        <div class="wholesale-paused-notice" role="status">\n' +
+        "          <h3>" +
+        escapeHtml(pausedTitle) +
+        "</h3>\n" +
+        "          <p>" +
+        escapeHtml(pausedMessage) +
+        "</p>\n" +
+        '          <a class="btn btn-outline" href="mailto:' +
+        escapeHtml(wEmail) +
+        '">Email ' +
+        escapeHtml(wEmail) +
+        "</a>\n" +
+        "        </div>\n        ";
+    replaceWholesaleSlot("pausedNotice", pausedNoticeHtml);
+    after = after.replace(
+      /<form\b([^>]*\bid="wholesaleInquiryForm"[^>]*)>/,
+      function (match, attrs) {
+        const cleaned = attrs.replace(/\s+(?:hidden|inert)(?=\s|$)/g, "");
+        return acceptingInquiries ? "<form" + cleaned + ">" : "<form" + cleaned + " hidden inert>";
+      }
+    );
+
     const supportHtml =
       '\n        <dl class="wholesale-support-list">\n' +
       '          <div class="wholesale-support-item">\n' +
@@ -7673,6 +7811,30 @@ function buildSiteData() {
     replaceWholesaleSlot("supportList", supportHtml);
 
     if (after !== before) writeFile("wholesale.html", after);
+
+    /* shop.html: when site.enableWholesale is off, point the custom/wholesale
+       band's primary CTA at contact.html?topic=custom so no shipped page links
+       to the withheld wholesale.html (404). Flipping the flag back on restores
+       wholesale.html in one build. */
+    const shopPath = path.join(ROOT, "shop.html");
+    if (fs.existsSync(shopPath)) {
+      const shopBefore = readText("shop.html", "shop.html page");
+      const targetHref =
+        SITE_CONFIG.enableWholesale === false ? "contact.html?topic=custom" : "wholesale.html";
+      const shopAfter = shopBefore.replace(
+        /(<!--YL:shop\.wholesaleCta-->)([\s\S]*?)(<!--\/YL:shop\.wholesaleCta-->)/g,
+        function (m, open, inner, close) {
+          return (
+            open +
+            inner.replace(/\bhref="[^"]*"/, function () {
+              return 'href="' + targetHref + '"';
+            }) +
+            close
+          );
+        }
+      );
+      if (shopAfter !== shopBefore) writeFile("shop.html", shopAfter);
+    }
   })();
 
   /* about.html: the two story photos link to the product they show, and the
@@ -7989,6 +8151,10 @@ function buildSiteData() {
     FOOTER_INNER,
     !!(CONTENT.site && CONTENT.site.enableJournal)
   );
+  FOOTER_INNER = applyFooterWholesaleGate(
+    FOOTER_INNER,
+    !(CONTENT.site && CONTENT.site.enableWholesale === false)
+  );
 
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
   /* welcome.html is the post-signup confirmation page, so omit the redundant
@@ -8131,7 +8297,6 @@ function buildSiteData() {
     { loc: "events.html", priority: "0.7" },
     { loc: "about.html", priority: "0.7" },
     { loc: "reviews.html", priority: "0.8" },
-    { loc: "wholesale.html", priority: "0.7" },
     { loc: "contact.html", priority: "0.6" },
     { loc: "faq.html", priority: "0.6" },
     // The MoCRA adverse-event page. Low priority for search, but it MUST be in
@@ -8142,6 +8307,9 @@ function buildSiteData() {
     { loc: "terms.html", priority: "0.3" },
     { loc: "policies.html", priority: "0.3" }
   ];
+  if (SITE_CONFIG.enableWholesale !== false) {
+    PAGES.splice(5, 0, { loc: "wholesale.html", priority: "0.7" });
+  }
   if (SITE_CONFIG.enableJournal) {
     PAGES.push({ loc: "journal.html", priority: "0.7" });
   }
@@ -8569,9 +8737,11 @@ function buildSiteData() {
     "- [FAQ](" +
     DOMAIN +
     "/faq.html): answers on shipping, free-shipping thresholds, local market pickup, returns, gift cards, promo codes, ingredients, sizing, and custom orders.\n" +
-    "- [Wholesale & Stockists](" +
-    DOMAIN +
-    "/wholesale.html): opening order minimums, wholesale margins, small-batch lead times, featured wholesale-ready products, and the stockist account inquiry form.\n" +
+    (SITE_CONFIG.enableWholesale !== false
+      ? "- [Wholesale & Stockists](" +
+        DOMAIN +
+        "/wholesale.html): opening order minimums, wholesale margins, small-batch lead times, featured wholesale-ready products, and the stockist account inquiry form.\n"
+      : "") +
     "- [Contact](" +
     DOMAIN +
     "/contact.html): contact form, direct email addresses, social links, and where to find the shop in person.\n" +
@@ -8800,18 +8970,23 @@ function buildSiteData() {
   (function injectGlobalConfigurations() {
     const content = readJson("assets/data/content.json");
     const site = content.site || {};
-    const ALL_HTML_PAGES = PAGES.map(function (p) {
-      return p.loc;
-    }).concat([
-      "404.html",
-      "thank-you.html",
-      "welcome.html",
-      "journal.html",
-      // The order-history page is noindexed (its URL carries a one-time
-      // token) and so not in PAGES/sitemap.xml, but it ships the same chrome.
-      "orders.html",
-      "assets/data/footer.html"
-    ]);
+    const ALL_HTML_PAGES = Array.from(
+      new Set(
+        PAGES.map(function (p) {
+          return p.loc;
+        }).concat([
+          "404.html",
+          "thank-you.html",
+          "welcome.html",
+          "journal.html",
+          "wholesale.html",
+          // The order-history page is noindexed (its URL carries a one-time
+          // token) and so not in PAGES/sitemap.xml, but it ships the same chrome.
+          "orders.html",
+          "assets/data/footer.html"
+        ])
+      )
+    );
 
     ALL_HTML_PAGES.forEach(function (page) {
       const filePath = path.join(ROOT, page);
@@ -8922,6 +9097,19 @@ function buildSiteData() {
           function () {
             const tag = site.enableJournal ? "" : '<meta name="robots" content="noindex, follow">';
             return "<!--YL:journal.robots-->" + tag + "<!--/YL:journal.robots-->";
+          }
+        );
+      }
+
+      if (page === "wholesale.html") {
+        updated = updated.replace(
+          /<!--YL:wholesale\.robots-->([\s\S]*?)<!--\/YL:wholesale\.robots-->/g,
+          function () {
+            const tag =
+              site.enableWholesale === false
+                ? '<meta name="robots" content="noindex, follow">'
+                : "";
+            return "<!--YL:wholesale.robots-->" + tag + "<!--/YL:wholesale.robots-->";
           }
         );
       }
@@ -9182,6 +9370,7 @@ function buildSiteData() {
         {
           manifest: pdpManifest,
           enableJournal: !!SITE_CONFIG.enableJournal,
+          enableWholesale: SITE_CONFIG.enableWholesale !== false,
           footerInner: pdpFooterInner,
           reviews: SITE_REVIEWS,
           products: PRODUCTS,
@@ -9272,6 +9461,7 @@ function buildSiteData() {
         productsById: PRODUCTS_BY_ID,
         categoryLabelMap: CATEGORY_LABEL,
         enableJournal: true,
+        enableWholesale: SITE_CONFIG.enableWholesale !== false,
         useBrandedOgCard: true,
         site: SITE_CONFIG,
         search: SEARCH_CONFIG,
@@ -11166,21 +11356,28 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
       ? '        <div class="pdp-subscribe-box" id="pdpSubscribeBox" data-product-id="' +
         escapeHtml(p.id) +
         '" data-discount="10">\n' +
-        '          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span></label>\n' +
-        '          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>\n' +
-        '          <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>\n' +
-        '            <label for="pdpSubscribeInterval" class="sr-only">Delivery cadence</label>\n' +
-        '            <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">\n' +
-        '              <option value="every-30-days">Every 30 days</option>\n' +
-        '              <option value="every-60-days">Every 60 days</option>\n' +
-        '              <option value="every-90-days">Every 90 days</option>\n' +
-        "            </select>\n" +
-        '            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Add Subscription to Cart</button>\n' +
-        '            <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>\n' +
+        '          <div class="pdp-subscribe-card is-active" data-mode="once">\n' +
+        '            <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span> <span class="pdp-subscribe-price" id="pdpOneTimePrice">' +
+        formatMoney(p.price) +
+        "</span></label>\n" +
+        "          </div>\n" +
+        '          <div class="pdp-subscribe-card" data-mode="subscribe">\n' +
+        '            <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>\n' +
+        '            <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>\n' +
+        '              <label for="pdpSubscribeInterval" class="pdp-subscribe-cadence-label">Delivery cadence</label>\n' +
+        '              <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">\n' +
+        '                <option value="every-30-days">Every 30 days</option>\n' +
+        '                <option value="every-60-days">Every 60 days</option>\n' +
+        '                <option value="every-90-days">Every 90 days</option>\n' +
+        "              </select>\n" +
+        '              <p class="pdp-subscribe-reassurance" id="pdpSubscribeReassurance">Skip, pause, or cancel anytime from your order link.</p>\n' +
+        '              <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>\n' +
+        "            </div>\n" +
         "          </div>\n" +
         "        </div>\n"
       : "";
   return (
+    subscribeHtml +
     '        <div class="pdp-actions">\n' +
     '          <div class="pdp-qty" role="group" aria-label="Quantity">\n' +
     '            <button type="button" class="pdp-qty-btn" data-qty-step="-1" aria-label="Decrease quantity">&minus;</button>\n' +
@@ -11212,7 +11409,6 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
     '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>\n' +
     pdpCompareBtn +
     "        </div>\n" +
-    subscribeHtml +
     '        <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>\n' +
     '        <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>\n'
   );
@@ -12115,6 +12311,28 @@ function applyFooterJournalGate(html, enableJournal) {
   );
 }
 
+/**
+ * Gate the shared footer's Wholesale & Stockists link on `site.enableWholesale`
+ * (defaults to true when omitted) so turning it off in `/admin` leaves zero
+ * links pointing at a withheld `/wholesale.html` (404), and turning it back on
+ * restores the link across every page in one build.
+ *
+ * @param {string} html
+ * @param {boolean=} enableWholesale
+ * @returns {string}
+ */
+function applyFooterWholesaleGate(html, enableWholesale) {
+  const on = enableWholesale !== false;
+  return String(html || "").replace(
+    /<!--YL:footer\.wholesale-->[\s\S]*?<!--\/YL:footer\.wholesale-->/g,
+    function () {
+      return on
+        ? '<!--YL:footer.wholesale--><li><a href="/wholesale.html">Wholesale &amp; Stockists</a></li><!--/YL:footer.wholesale-->'
+        : "<!--YL:footer.wholesale--><!--/YL:footer.wholesale-->";
+    }
+  );
+}
+
 function renderSiteHeaderHtml(manifest, opts) {
   const m = manifest || {};
   const o = opts || {};
@@ -12597,7 +12815,10 @@ function renderProductPdpHtml(
 
   const footerHtml = c.footerInner
     ? '  <footer class="site-footer">\n' +
-      applyFooterJournalGate(c.footerInner, !!c.enableJournal) +
+      applyFooterWholesaleGate(
+        applyFooterJournalGate(c.footerInner, !!c.enableJournal),
+        c.enableWholesale !== false
+      ) +
       "\n  </footer>\n"
     : "";
 
@@ -13689,7 +13910,10 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     : "";
   const footerHtml = c.footerInner
     ? '  <footer class="site-footer">\n' +
-      applyFooterJournalGate(c.footerInner, !!c.enableJournal) +
+      applyFooterWholesaleGate(
+        applyFooterJournalGate(c.footerInner, !!c.enableJournal),
+        c.enableWholesale !== false
+      ) +
       "\n  </footer>\n"
     : "";
   const clockSvg =
@@ -15227,6 +15451,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderStickyBarHtml: renderStickyBarHtml,
     renderProductPdpHtml: renderProductPdpHtml,
     applyFooterJournalGate: applyFooterJournalGate,
+    applyFooterWholesaleGate: applyFooterWholesaleGate,
     SUPPORTED_LOCALES: SUPPORTED_LOCALES,
     validateLocalesAndGlossary: validateLocalesAndGlossary,
     validateDictionaryCoverage: validateDictionaryCoverage,

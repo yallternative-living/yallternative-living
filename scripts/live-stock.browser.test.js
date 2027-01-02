@@ -328,6 +328,11 @@ async function run() {
       ids,
       boxChoices
     );
+    await page.waitForSelector(".yl-cart-options-toggle", { timeout: 5000 });
+    await page.evaluate(() => {
+      const toggle = document.querySelector(".yl-cart-options-toggle");
+      if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+    });
     await page.waitForSelector(".yl-cart-share-btn", { timeout: 5000 });
     const shared = await page.evaluate(() => {
       let url = "";
@@ -361,6 +366,12 @@ async function run() {
     check("...and is told one item could not come", /couldn't add.*: 1\./.test(notice), notice);
 
     console.log("\n8. a re-render does not eat a gift note");
+    await page.waitForSelector(".yl-cart-options-toggle", { timeout: 5000 });
+    await page.evaluate(() => {
+      const toggle = document.querySelector(".yl-cart-options-toggle");
+      if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+    });
+    await page.waitForSelector("#yl-cart-giftorder-checkbox", { timeout: 5000 });
     await page.evaluate(() => {
       const box = document.getElementById("yl-cart-giftorder-checkbox");
       if (!box.checked) box.click();
