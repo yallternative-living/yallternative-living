@@ -65,11 +65,6 @@
     function () {
       return false;
     };
-  var getCardFlag =
-    cardUtils.getCardFlag ||
-    function () {
-      return null;
-    };
   var cardHasPicker =
     cardUtils.cardHasPicker ||
     function () {
@@ -80,7 +75,6 @@
     function () {
       return null;
     };
-  var resolveVariantSalePricing = cardUtils.resolveVariantSalePricing;
   var matchVolumeRule = cardUtils.getMatchingVolumeRule;
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
@@ -1371,409 +1365,45 @@
     );
   }
 
-  /* Builds a <picture> element from assets/js/image-manifest.js (generated
-     by scripts/optimize-images.js), serving AVIF first (smallest, ~2026-
-     universal browser support), WebP second for the rare AVIF holdout,
-     and the original JPG last as a fallback for anything that supports
-     neither -- <picture> always uses the first <source> whose type the
-     browser understands, so listing them in that order is what makes the
-     preference order work. If a photo hasn't been run through the
-     optimizer yet (e.g. brand new, script not re-run), this just falls
-     back to a plain <img> -- nothing breaks. */
-  /* Product pages live under /products/, so a document-relative
-     "assets/img/x.jpg" resolves to /products/assets/... there and 404s.
-     Every image path this file renders goes through this: root-absolute is
-     correct from any page of the site. */
-  /**
-   * Generates responsive <picture> HTML using AVIF/WebP variants from image manifest.
-   * @param {!Object} p Product catalog item.
-   * @param {Object=} opts Options for sizing, loading, alt text, or alternate imagePath.
-   * @return {string} HTML markup string for <picture> or <img>.
-   */
-  function pictureHTML(p, opts) {
-    opts = opts || {};
-    // imagePath lets a caller render a photo OTHER than the product's
-    // primary p.image -- used by cardGalleryHTML() below to render each
-    // additional gallery photo through the same responsive <picture>
-    // markup/manifest lookup as the hero shot.
-    var imagePath = opts.imagePath || p.image;
-    var normalizedPath = (imagePath || "").replace(/^\/+/, "");
-    var manifest = window.YL_IMAGES && window.YL_IMAGES[normalizedPath];
-    /* An explicit alt="" is a real answer, not a missing one: the ritual
-       thumbnails sit right next to the product name, so the image is
-       decorative there. `opts.alt || p.name` swallowed that and printed the
-       name twice to a screen reader. */
-    var alt = attrEsc(opts.alt !== undefined ? opts.alt : p.imageAlt || p.name);
-    var imgAttrs =
-      ' alt="' +
-      alt +
-      '"' +
-      ' width="' +
-      (opts.width || 600) +
-      '"' +
-      ' height="' +
-      (opts.height || 510) +
-      '"' +
-      ' loading="' +
-      (opts.loading || "lazy") +
-      '"' +
-      ' decoding="' +
-      (opts.decoding || "async") +
-      '"' +
-      (opts.fetchpriority ? ' fetchpriority="' + opts.fetchpriority + '"' : "");
-
-    var avifVariants = manifest && manifest.variants && manifest.variants.avif;
-    var webpVariants = manifest && manifest.variants && manifest.variants.webp;
-    if (!avifVariants && !webpVariants) {
-      return '<img src="' + attrEsc(rootAbsImage(imagePath)) + '"' + imgAttrs + ">";
-    }
-
-    if (opts.single) {
-      // Fixed small size everywhere (wishlist thumbnail) -- one source
-      // per format is enough, no need for a full responsive srcset.
-      var sources = "";
-      if (avifVariants && avifVariants.length)
-        sources +=
-          '<source type="image/avif" srcset="' + attrEsc(rootAbsImage(avifVariants[0].file)) + '">';
-      if (webpVariants && webpVariants.length)
-        sources +=
-          '<source type="image/webp" srcset="' + attrEsc(rootAbsImage(webpVariants[0].file)) + '">';
-      return (
-        "<picture>" +
-        sources +
-        '<img src="' +
-        attrEsc(rootAbsImage(imagePath)) +
-        '"' +
-        imgAttrs +
-        "></picture>"
-      );
-    }
-
-    var sizes = opts.sizes || "(max-width: 600px) 100vw, (max-width: 980px) 50vw, 33vw";
-    var sourcesFull = "";
-    if (avifVariants && avifVariants.length) {
-      var avifSrcset = avifVariants
-        .map((v) => {
-          return attrEsc(rootAbsImage(v.file)) + " " + v.width + "w";
-        })
-        .join(", ");
-      sourcesFull +=
-        '<source type="image/avif" srcset="' + avifSrcset + '" sizes="' + attrEsc(sizes) + '">';
-    }
-    if (webpVariants && webpVariants.length) {
-      var webpSrcset = webpVariants
-        .map((v) => {
-          return attrEsc(rootAbsImage(v.file)) + " " + v.width + "w";
-        })
-        .join(", ");
-      sourcesFull +=
-        '<source type="image/webp" srcset="' + webpSrcset + '" sizes="' + attrEsc(sizes) + '">';
-    }
-    return (
-      "<picture>" +
-      sourcesFull +
-      '<img src="' +
-      attrEsc(rootAbsImage(imagePath)) +
-      '"' +
-      imgAttrs +
-      "></picture>"
-    );
-  }
-
-  function imgItemSrc(x) {
-    return typeof x === "string" ? x : (x && x.photo) || "";
-  }
-  function imgItemAlt(x) {
-    return x && typeof x === "object" && typeof x.alt === "string" ? x.alt.trim() : "";
-  }
-
-  /* ---------- "Add to Cart" button builder ----------
-     Emits the data-item-* attributes assets/js/cart.js reads at click time
-     (id, name, price, image, and -- for products with a size/scent/blend
-     choice -- data-item-custom1-name/-options/-value). The cart itself
-     re-validates every price server-side against products.json before
-     Stripe Checkout is ever created (see workers/checkout.js), so nothing
-     here needs to be trusted, just read. */
-  /**
-   * Finds a variant option object by its exact label.
-   * @param {!Object} p Product catalog item object.
-   * @param {string=} variantLabel Variant label to match.
-   * @return {?Object} Matching option object or null.
-   */
-  function findVariantOption(p, variantLabel) {
-    if (!p || !variantLabel || !p.variants || !Array.isArray(p.variants.options)) return null;
-    for (var i = 0; i < p.variants.options.length; i++) {
-      var o = p.variants.options[i];
-      if (o && o.label === variantLabel) return o;
-    }
-    return null;
-  }
-
-  /**
-   * Generates the "Add to Cart" button markup with data-item-* attributes.
-   * @param {!Object} p Product catalog item object.
-   * @param {string=} extraClass Optional additional CSS class names for the button.
-   * @param {{notifyOnly: (boolean|undefined), variantLabel: (string|undefined)}=} opts Optional rendering flags.
-   * @return {string} HTML markup string for the button or link.
-   */
-  function addToCartHTML(p, extraClass, opts) {
-    /* opts.notifyOnly (product cards): when the product cannot be bought and
-       restock alerts are on, the alert signup IS the action -- the inert
-       "Coming Soon" / "Sold Out" button above it said what the flag on the
-       photo already says and made the unbuyable cards the tallest in the
-       grid (2026-12 shop audit). With alerts off the inert button stays, so
-       the row is never empty. */
-    var notifyOnly = !!(opts && opts.notifyOnly);
-    var requestedVariant =
-      opts && typeof opts.variantLabel === "string" ? opts.variantLabel.trim() : "";
-    if (p.id === "yallternative-gift-card") {
-      return (
-        /* btn-outline, not btn-secondary: there is no .btn-secondary rule in
-           styles.css, and bare .btn carries no background and a transparent
-           border, so the gift card's "Configure Card" rendered as unstyled
-           inherited text in a row of solid buttons. btn-outline is this
-           design system's secondary variant (what the old class name was
-           reaching for) and keeps it visibly distinct from Add to Cart. */
-        /* The configurator dialog (#giftCardModal) only exists on shop.html.
-           Anywhere else, "#gift-cards" was a dead link that just rewrote the
-           URL; send those clicks to the shop, which opens the dialog on that
-           hash at load. */
-        '<a href="' +
-        (byId("giftCardModal")
-          ? "#gift-cards"
-          : typeof window !== "undefined" &&
-              window.location &&
-              /^\/(?:products|journal)\//.test(window.location.pathname || "")
-            ? "/shop.html#gift-cards"
-            : "shop.html#gift-cards") +
-        '" class="btn btn-outline btn-sm' +
-        (extraClass ? " " + extraClass : "") +
-        '">Configure Card</a>'
-      );
-    }
-
-    // Real Etsy listings for some products sell more than one size/scent/
-    // blend under a single listing (see p.variants, sourced from actual
-    // listing research). The data-item-customN-* attribute convention
-    // (a holdover naming scheme from this cart's Snipcart-era predecessor,
-    // kept because it already threads through every button and both cart.js
-    // and the checkout Worker read it) declares every choice and its price
-    // delta: data-item-customN-options lists them, data-item-customN-value
-    // is the one currently selected. variantSelectHTML()'s change handler
-    // keeps -value (and the base data-item-price for delta'd variants) in
-    // sync with whatever the shopper picks before they click this button.
-    // Sold-out options are left out of the cart attributes entirely: the
-    // picker (variantSelectHTML) shows them disabled for honesty, but the
-    // cart should never be able to resolve one. The checkout Worker
-    // re-rejects them server-side too (resolveUnitAmountCents), so a
-    // tampered button can't order a sold-out size either.
-    var variantAttrs = "";
-    var availableOptions =
-      p.variants && Array.isArray(p.variants.options)
-        ? p.variants.options.filter((o) => {
-            return !o.soldOut;
-          })
-        : [];
-    var requestedOpt = requestedVariant ? findVariantOption(p, requestedVariant) : null;
-    var selectedOpt =
-      requestedOpt && !requestedOpt.soldOut
-        ? requestedOpt
-        : availableOptions.length
-          ? availableOptions[0]
-          : null;
-    if (availableOptions.length && selectedOpt) {
-      var optionsStr = availableOptions
-        .map((o) => {
-          var delta = o.priceDelta || 0;
-          var sign = delta < 0 ? "-" : "+";
-          return attrEsc(o.label) + "[" + sign + Math.abs(delta).toFixed(2) + "]";
-        })
-        .join("|");
-      variantAttrs =
-        ' data-item-custom1-name="' +
-        attrEsc(p.variants.name) +
-        '"' +
-        ' data-item-custom1-options="' +
-        optionsStr +
-        '"' +
-        ' data-item-custom1-value="' +
-        attrEsc(selectedOpt.label) +
-        '"';
-    }
-
-    // Real, honest sold-out state: p.stock is a manually-maintained field
-    // in products-data.js (never fabricated -- undefined/null means "not
-    // tracked," not "unlimited," and the site never invents a number).
-    // When Savanna sets it to 0, the button becomes inert instead of
-    // silently accepting an order she can't fulfill.
-    var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    var enableAlerts = siteCfg.enableRestockAlerts !== false;
-    var notifyBtn;
-
-    if (p.comingSoon) {
-      notifyBtn = enableAlerts
-        ? '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
-          attrEsc(p.id) +
-          '" aria-expanded="false">Notify Me When in Stock</button>'
-        : "";
-      if (notifyOnly && notifyBtn) return notifyBtn;
-      return (
-        '<button type="button" class="btn btn-outline btn-sm' +
-        (extraClass ? " " + extraClass : "") +
-        '" disabled aria-disabled="true">Coming Soon</button>' +
-        notifyBtn
-      );
-    }
-
-    // Every size/scent option sold out counts as the product being sold out:
-    // there is nothing left to order, so render the same honest inert button
-    // (with its restock-alert signup) instead of an Add to Cart that could
-    // only ever produce an unfulfillable order.
-    var everyVariantSoldOut =
-      p.variants &&
-      Array.isArray(p.variants.options) &&
-      p.variants.options.length > 0 &&
-      !availableOptions.length;
-    var requestedVariantSoldOut = !!(requestedOpt && requestedOpt.soldOut);
-
-    if (p.stock === 0 || p.inStock === false || everyVariantSoldOut || requestedVariantSoldOut) {
-      notifyBtn = enableAlerts
-        ? '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
-          attrEsc(p.id) +
-          '"' +
-          (requestedVariantSoldOut
-            ? ' data-notify-variant="' + attrEsc(requestedOpt.label) + '"'
-            : "") +
-          ' aria-expanded="false">Notify Me When in Stock</button>'
-        : "";
-      if (notifyOnly && notifyBtn) return notifyBtn;
-      return (
-        '<button type="button" class="btn btn-outline btn-sm' +
-        (extraClass ? " " + extraClass : "") +
-        '" disabled aria-disabled="true">Sold Out</button>' +
-        notifyBtn
-      );
-    }
-
-    // data-item-max-quantity is a real, HTML-only per-order cap read by
-    // cart.js (which clamps to the lower of this and its own 99-unit hard
-    // ceiling) -- unlike a live decrementing counter, it doesn't need a
-    // backend to enforce. Only added when a real stock count exists.
-    /* ...the PRESELECTED size's count where sizes are counted separately
-       (syncVariantSelection moves it with the select), else the product's. */
-    var capLeft = sizeStockLeft(p, selectedOpt ? selectedOpt.label : null);
-    var stockAttrs =
-      typeof capLeft === "number" && capLeft > 0 ? ' data-item-max-quantity="' + capLeft + '"' : "";
-
-    return (
-      '<button type="button" class="btn btn-primary btn-sm yl-add-item' +
-      (extraClass ? " " + extraClass : "") +
-      '"' +
-      ' data-item-id="' +
-      attrEsc(p.id) +
-      '"' +
-      ' data-item-name="' +
-      attrEsc(p.name) +
-      '"' +
-      ' data-item-price="' +
-      p.price.toFixed(2) +
-      '"' +
-      ' data-item-description="' +
-      attrEsc(p.blurb) +
-      '"' +
-      ' data-item-image="' +
-      attrEsc(p.image) +
-      '"' +
-      ' data-item-categories="' +
-      attrEsc(p.category) +
-      '"' +
-      variantAttrs +
-      stockAttrs +
-      ">" +
-      "Add to Cart" +
-      "</button>"
-    );
-  }
-
-  /* Honest low-stock/sold-out badge -- only ever rendered when Savanna has
-     actually set a real p.stock number for that product. LOW_STOCK_THRESHOLD
-     is a common, reasonable urgency-signal convention (roughly the point a
-     shopper should worry it might sell out before they act), not a magic
-     number tied to real analytics. */
-
+  /* ---------- Product Card & Live Inventory Helpers (assets/js/product-card-helpers.js) ---------- */
   var LOW_STOCK_THRESHOLD = 5;
+  var LIVE_INVENTORY_URL = "/api/inventory";
+  var stockListeners = (typeof window !== "undefined" && window.__ylStockListeners) || [];
+  if (typeof window !== "undefined") window.__ylStockListeners = stockListeners;
 
-  /* The ONE badge a card wears on its photo, by priority: not for sale yet,
-     sold out, on sale, bestseller. Priority resolution lives in
-     storefront-utils.js (getCardFlag) so storefront cards and Sveltia CMS
-     previews never drift. Low stock sits by the price (stockBadgeHTML). */
-  function cardFlagHTML(p) {
-    var flag = getCardFlag(p);
-    return flag ? '<span class="' + flag.className + '">' + attrEsc(flag.label) + "</span>" : "";
-  }
-
-  /* The stock line beside a card's price: "Only N left" when a tracked count
-     is low, and a coming-soon product's batch date when it has one. Small
-     inline text, not a bar. Sold out and coming soon themselves are the photo
-     flag's job (cardFlagHTML). */
-  function stockBadgeHTML(p) {
-    if (p.comingSoon) {
-      return p.estimatedBatchDate && typeof p.estimatedBatchDate === "string"
-        ? '<span class="stock-badge badge-batch-date">Batch: ' +
-            attrEsc(p.estimatedBatchDate) +
-            "</span>"
-        : "";
+  var cardHelpers = null;
+  function getCardHelpers() {
+    if (!cardHelpers) {
+      cardHelpers =
+        (typeof window !== "undefined" && window.YL_CARD_HELPERS) ||
+        (cjsReq && cjsReq("./product-card-helpers.js")) ||
+        null;
     }
-    if (typeof p.stock !== "number" || isSoldOutProduct(p)) return "";
-    /* Sizes counted separately: "Only N left" is the preselected size's
-       count, not the sum across sizes (the tank top's card said "Only 4
-       left" for an L with 1). The wrapper is always there so
-       syncVariantSelection can redraw it when another size is picked. */
-    if (p.stockByOption === true) {
-      return '<span class="card-size-stock">' + sizeStockBadgeHTML(p, null) + "</span>";
-    }
-    if (p.stock <= LOW_STOCK_THRESHOLD) return lowStockBadgeHTML(p.stock);
-    return "";
+    return cardHelpers;
   }
-
-  /* What one size has left where sizes are counted separately (`label`, or
-     the first size on sale when `label` is missing or sold out); the
-     product's own count otherwise. The PDP (pdpStockLeft) and the shop card
-     both read it. */
-  function sizeStockLeft(p, label) {
-    if (!p || p.stockByOption !== true || !p.variants) return p ? p.stock : undefined;
-    var options = Array.isArray(p.variants.options) ? p.variants.options : [];
-    var chosen = null;
-    var firstOpen = null;
-    options.forEach((o) => {
-      if (!o) return;
-      if (label !== null && label !== undefined && o.label === label) chosen = o;
-      if (!firstOpen && !o.soldOut) firstOpen = o;
+  function ensureCardHelpers() {
+    var ch = getCardHelpers();
+    if (ch) return Promise.resolve(ch);
+    return loadLazyModule("product-card-helpers", "YL_CARD_HELPERS").then(function (mod) {
+      cardHelpers = mod || (typeof window !== "undefined" && window.YL_CARD_HELPERS) || null;
+      return cardHelpers;
     });
-    var opt = chosen && !chosen.soldOut ? chosen : firstOpen;
-    return opt && typeof opt.stock === "number" ? opt.stock : 0;
   }
+  var chFn =
+    (k) =>
+    (...a) =>
+      getCardHelpers()?.[k]?.(...a);
 
-  function sizeStockBadgeHTML(p, label) {
-    var left = sizeStockLeft(p, label);
-    return typeof left === "number" && left > 0 && left <= LOW_STOCK_THRESHOLD
-      ? lowStockBadgeHTML(left)
-      : "";
-  }
-
-  function lowStockBadgeHTML(n) {
-    return (
-      '<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars="' +
-      i18nVarsAttr({ count: n }) +
-      '">Only ' +
-      n +
-      " left</span>"
-    );
-  }
-
-  /* English into an element that outlives the write, with the template that
-     says it in the shopper's language. The translator's cached original is
-     cleared so it re-reads this text rather than restoring the last. */
+  var pictureHTML = chFn("pictureHTML");
+  var imgItemSrc = chFn("imgItemSrc");
+  var imgItemAlt = chFn("imgItemAlt");
+  var findVariantOption = chFn("findVariantOption");
+  var addToCartHTML = chFn("addToCartHTML");
+  var cardFlagHTML = chFn("cardFlagHTML");
+  var stockBadgeHTML = chFn("stockBadgeHTML");
+  var sizeStockLeft = chFn("sizeStockLeft");
+  var sizeStockBadgeHTML = chFn("sizeStockBadgeHTML");
+  var lowStockBadgeHTML = chFn("lowStockBadgeHTML");
   function setTpl(el, english, key, vars) {
     el.textContent = english;
     if (key) {
@@ -1783,707 +1413,178 @@
       el.removeAttribute("data-i18n-tpl");
     }
     el.__ylOriginalText = undefined;
-    var tx = window.YL_TRANSLATOR;
+    var tx = typeof window !== "undefined" && window.YL_TRANSLATOR;
     if (key && tx && typeof tx.translateNode === "function") {
       tx.translateNode(el, tx.getCurrentLanguage());
     }
   }
+  var applyLiveInventory = chFn("applyLiveInventory");
+  var applyLiveOptionCounts = chFn("applyLiveOptionCounts");
+  var isVariantElSoldOut = chFn("isVariantElSoldOut");
+  var markOptionSoldOut = chFn("markOptionSoldOut");
+  var liveStockEnabled = chFn("liveStockEnabled");
+  var readLiveSnapshot = chFn("readLiveSnapshot");
+  var writeLiveSnapshot = chFn("writeLiveSnapshot");
+  var tellStockChanged = chFn("tellStockChanged");
+  var fetchLiveInventory = chFn("fetchLiveInventory");
+  var lowestBuyablePrice = chFn("lowestBuyablePrice");
+  var pricePrefixFrom = chFn("pricePrefixFrom");
+  var priceFromHTML = chFn("priceFromHTML");
+  var priceHTML = chFn("priceHTML");
+  var cardDisplayPrice = chFn("cardDisplayPrice");
+  var cardPriceHTML = chFn("cardPriceHTML");
+  var variantSelectHTML = chFn("variantSelectHTML");
 
-  /* ---------- Live stock (GET /api/inventory) ----------
-     The CMS "Stock count" is where Savanna SETS a count; the checkout Worker
-     counts it down as orders are paid (workers/state/inventory.js) and
-     answers the live number here, for tracked products only. The static
-     catalog renders first and stays as it is when this fetch fails, is
-     switched off in the CMS (Site settings -> Shop -> Show live stock), or
-     the page is opened off disk -- a live number can only ever replace a
-     count the CMS already tracks, never invent one. */
-  var LIVE_INVENTORY_URL = "/api/inventory";
-  var LIVE_INVENTORY_RETRY_MS = 1500;
-
-  /**
-   * Patches the live `available` counts over the static `stock` of every
-   * tracked product in `products` (in place, so every later render reads the
-   * live number). Returns the ids whose count actually changed.
-   */
-  function applyLiveInventory(payload, products) {
-    var live = payload && payload.products;
-    var changed = [];
-    if (!live || typeof live !== "object" || !Array.isArray(products)) return changed;
-    products.forEach((p) => {
-      if (!p || !p.id || typeof p.stock !== "number") return;
-      var row = live[p.id];
-      if (!row || row.tracked !== true) return;
-      /* Only a NUMBER is a count. Number(null) is 0, and 0 means "Sold out":
-         a broken answer must leave the static stock alone, never stop sales. */
-      if (typeof row.available !== "number" || !isFinite(row.available) || row.available < 0)
-        return;
-      var moved = applyLiveOptionCounts(p, row.options);
-      var n = Math.floor(row.available);
-      if (p.stock !== n) {
-        p.stock = n;
-        moved = true;
-      }
-      if (moved) changed.push(p.id);
-    });
-    return changed;
-  }
-
-  /* Sizes counted separately (stockByOption, baked by build-site-data.js):
-     the live answer carries each size's own count under `options`, keyed by
-     the size's label. A size that reaches 0 is switched off exactly as the
-     build switches off one the CMS says is at 0 (`countSoldOut` marks that
-     the count did it), and comes back on when its count does; a size the
-     owner switched off by hand is never switched back on from here. Returns
-     true when anything moved. */
-  function applyLiveOptionCounts(p, liveOptions) {
-    if (!p || p.stockByOption !== true || !liveOptions || typeof liveOptions !== "object") {
-      return false;
-    }
-    var options = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var moved = false;
-    options.forEach((o) => {
-      if (!o || typeof o.stock !== "number") return;
-      var v = liveOptions[o.label];
-      if (typeof v !== "number" || !isFinite(v) || v < 0) return;
-      var n = Math.floor(v);
-      if (o.stock !== n) {
-        o.stock = n;
-        moved = true;
-      }
-      if (n <= 0 && !o.soldOut) {
-        o.soldOut = true;
-        o.countSoldOut = true;
-        moved = true;
-      } else if (n > 0 && o.countSoldOut === true) {
-        o.soldOut = false;
-        o.countSoldOut = false;
-        moved = true;
-      }
-    });
-    return moved;
-  }
-
-  function isVariantElSoldOut(el) {
-    if (!el) return false;
-    var lbl = el.closest && el.closest("label.pdp-variant-option");
-    return (
-      Boolean(el.disabled || el.soldOut) ||
-      (el.getAttribute && el.getAttribute("data-sold-out") === "true") ||
-      Boolean(lbl && lbl.classList.contains("is-sold-out"))
-    );
-  }
-
-  /* The product page of a product whose sizes are counted separately: a size
-     the live count has just sold out is marked sold out like one the page was
-     built with (remaining selectable for restock alerts), and if it was the
-     size selected, the first size still on sale takes its place (firing
-     `change`, so the price, the add buttons and the sticky bar follow as they
-     do for a tap). */
-  function markOptionSoldOut(radio, sold, lock) {
-    var label = radio.closest?.("label");
-    var small = label?.querySelector("small");
-    if (sold) {
-      radio.setAttribute("data-sold-out", "true");
-      if (lock) {
-        radio.disabled = true;
-        radio.setAttribute("aria-disabled", "true");
-      }
-      if (!label) return;
-      label.classList.add("is-sold-out");
-      if (!small) {
-        small = document.createElement("small");
-        label.querySelector("span")?.append?.(document.createTextNode(" "), small);
-      }
-      small.className = "";
-      small.textContent = "sold out";
-    } else if (radio.getAttribute("data-sold-out")) {
-      radio.removeAttribute("data-sold-out");
-      if (lock) {
-        radio.disabled = false;
-        radio.removeAttribute("aria-disabled");
-      }
-      label?.classList.remove("is-sold-out");
-      if (small?.textContent?.trim() === "sold out") small.remove();
-    }
-  }
-
-  function liveStockEnabled() {
-    var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    if (siteCfg.showLiveStock === false) return false;
-    if (window.location && window.location.protocol === "file:") return false;
-    return true;
-  }
-
-  /* The last live answer, kept for the next page. Only the shop, home and
-     product pages read /api/inventory on load; everywhere else the cart and
-     search fell back to the build's counts, so a sold-out deodorant was on
-     offer again one click away, and a line capped at 3 went to 4 (live audit
-     2026-12-11). Applied here, before anything on the page is drawn. */
-  var LIVE_SNAPSHOT_KEY = "yl_live_stock";
-  var LIVE_SNAPSHOT_MS = 10 * 60 * 1000;
-  var LIVE_RECHECK_MS = 60 * 1000;
-
-  function readLiveSnapshot() {
-    try {
-      var snap = JSON.parse(localStorage.getItem(LIVE_SNAPSHOT_KEY));
-      var age = Date.now() - snap.at;
-      return age >= 0 && age < LIVE_SNAPSHOT_MS ? snap : null;
-    } catch {
-      return null;
-    }
-  }
-
-  function writeLiveSnapshot(payload) {
-    try {
-      localStorage.setItem(
-        LIVE_SNAPSHOT_KEY,
-        JSON.stringify({ at: Date.now(), products: payload.products })
-      );
-    } catch {
-      /* storage blocked: this page still has the live counts */
-    }
-  }
-
-  var liveSnapshotAppliedTo = null;
-  function applyRememberedStock(data) {
-    var list = (data && data.products) || (window.YL_PRODUCTS && window.YL_PRODUCTS.products);
-    if (!Array.isArray(list) || !list.length || liveSnapshotAppliedTo === list) return [];
-    liveSnapshotAppliedTo = list;
-    if (!liveStockEnabled()) return [];
-    var changed = applyLiveInventory(readLiveSnapshot(), list);
-    if (changed.length) rememberedStock = changed;
-    return changed;
-  }
-
-  var catalogProducts = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-  var rememberedStock = [];
-  applyRememberedStock({ products: catalogProducts });
-  window.YL_APPLY_LIVE_SNAPSHOT = applyRememberedStock;
-  var stockListeners = [];
-  var liveReadPending = false;
-
-  function tellStockChanged(ids) {
-    stockListeners.forEach((listener) => {
-      listener(ids);
-    });
-    if (window.YLCart && typeof window.YLCart.refreshStock === "function") {
-      window.YLCart.refreshStock();
-    }
-  }
-
-  /* The cart drawer and search ask for this as they open: a fresh count,
-     unless one was read in the last minute. */
-  window.YL_REFRESH_STOCK = function () {
-    var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || catalogProducts;
-    var applied = applyRememberedStock({ products: products });
-    if (applied.length) tellStockChanged(applied);
-    var snap = readLiveSnapshot();
-    if (liveReadPending || (snap && Date.now() - snap.at < LIVE_RECHECK_MS)) return;
-    fetchLiveInventory(products);
-  };
-
-  /** One fetch per page load; `onChanged(ids)` only when a count moved. */
-  function fetchLiveInventory(products, onChanged) {
-    if (!liveStockEnabled()) return;
-    if (typeof onChanged === "function") {
-      stockListeners.push(onChanged);
-      /* A product page's markup still shows the build's count. */
-      if (rememberedStock.length) setTimeout(onChanged, 0, rememberedStock);
-    }
-    liveReadPending = true;
-    /* One retry. A single failed read used to leave the page on its
-       build-time counts for the whole visit, which is how a product the
-       ledger had sold out showed "Only 5 left" with a live Add to Cart
-       (live audit 2026-12-09: about one read in fourteen answered 503).
-       A 429 is the rate limiter and is not retried. */
-    var read = function (attempt) {
-      fetch(LIVE_INVENTORY_URL, { headers: { Accept: "application/json" }, cache: "no-store" })
-        .then((res) => {
-          if (res && res.ok) return res.json();
-          if (attempt === 0 && res && res.status !== 429) throw new Error("retry");
-          return null;
-        })
-        .then((payload) => {
-          liveReadPending = false;
-          if (!payload) return;
-          var target = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || products;
-          var changed = applyLiveInventory(payload, target);
-          if (payload.products) {
-            writeLiveSnapshot(payload);
-            if (Array.isArray(target) && target.length) liveSnapshotAppliedTo = target;
-          }
-          if (changed.length) tellStockChanged(changed);
-        })
-        .catch(() => {
-          /* Second failure: the static catalog stands. */
-          if (attempt === 0) setTimeout(read, LIVE_INVENTORY_RETRY_MS, 1);
-          else liveReadPending = false;
-        });
-    };
-    read(0);
-  }
-
-  /* Price with an honest markdown: when a category sale is active
-     (p.sale + p.originalPrice, both baked by build-site-data.js), show the
-     sale price with the pre-sale price struck through -- the exact pattern
-     bundlesHTML() already uses for a bundle's full price. No sale, no extra
-     markup: renders the same bytes it always did. */
-  /* The cheapest option a shopper can actually buy. Almost every variant
-     product here has priceDelta >= 0 from a base that IS the cheapest, so
-     this just returns p.price -- but frankincense-salve's 1oz option is
-     -$6.00, which made its card advertise $19.99 while its own AggregateOffer
-     floors at $13.99, so Google could surface "from $13.99" against a page
-     saying $19.99 (audit C, finding L8). Sold-out options are excluded unless
-     they are all sold out, matching variantPriceRange() in
-     scripts/build-site-data.js so the card and the JSON-LD agree. */
-  function lowestBuyablePrice(p) {
-    if (!p || typeof p.price !== "number") return null;
-    var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var open = opts.filter((o) => {
-      return o && !o.soldOut;
-    });
-    var pool = open.length ? open : opts;
-    if (!pool.length) return p.price;
-    return Math.min(
-      ...pool.map((o) => {
-        return p.price + (Number(o.priceDelta) || 0);
-      })
-    );
-  }
-
-  /* The floor price when the headline number would otherwise be the CEILING,
-     else null. Anything card-shaped runs through this before printing. */
-  function pricePrefixFrom(p) {
-    var low = lowestBuyablePrice(p);
-    return typeof low === "number" && low < p.price - 0.001 ? low : null;
-  }
-
-  /* "From $14" as a template, so the translator can say "Desde $14": a
-     sentence with the price baked in never matched any dictionary phrase,
-     so every "From" price stayed English on the Spanish site (2026-12 audit). */
-  function priceFromHTML(amount) {
-    var price = formatMoney(amount);
-    return (
-      '<span data-i18n-tpl="tpl.priceFrom" data-i18n-vars="' +
-      i18nVarsAttr({ price: price }) +
-      '">From ' +
-      price +
-      "</span>"
-    );
-  }
-
-  function priceHTML(p) {
-    if (p.id === "yallternative-gift-card") {
-      return '<span class="price">' + priceFromHTML(p.price) + "</span>";
-    }
-    var from = pricePrefixFrom(p);
-    var html =
-      '<span class="price">' + (from === null ? formatMoney(p.price) : priceFromHTML(from));
-    if (p.sale && typeof p.originalPrice === "number" && p.originalPrice > p.price) {
-      html += ' <s class="original-price">' + formatMoney(p.originalPrice) + "</s>";
-    }
-    return html + "</span>";
-  }
-
-  /* ---------- What a product CARD shows as its price ----------
-     Picker visibility (cardHasPicker) and default in-stock option selection
-     (cardDefaultOption) are shared from storefront-utils.js so storefront
-     cards and CMS previews agree. */
-
-  /* The number a card prints, which is also the number the shop sorts on. */
-  function cardDisplayPrice(p) {
-    var opt = cardDefaultOption(p);
-    if (opt) return p.price + (Number(opt.priceDelta) || 0);
-    var from = pricePrefixFrom(p);
-    return from === null ? p.price : from;
-  }
-
-  function cardPriceHTML(p, variantLabel) {
-    var opt = (variantLabel ? findVariantOption(p, variantLabel) : null) || cardDefaultOption(p);
-    if (!opt) return priceHTML(p);
-    var vp = resolveVariantSalePricing
-      ? resolveVariantSalePricing(p.price, p.originalPrice, opt.priceDelta, !!p.sale)
-      : {
-          price: p.price + (Number(opt.priceDelta) || 0),
-          showStrike:
-            !(Number(opt.priceDelta) || 0) &&
-            !!p.sale &&
-            typeof p.originalPrice === "number" &&
-            p.originalPrice > p.price,
-          originalPrice: p.originalPrice
-        };
-    var html = '<span class="price">' + formatMoney(vp.price);
-    if (vp.showStrike) {
-      html += ' <s class="original-price">' + formatMoney(vp.originalPrice) + "</s>";
-    }
-    return html + "</span>";
-  }
-
-  /* ---------- Size/scent/blend picker (only for products that have one) ----------
-     The <option> value doubles as the exact label the button's
-     data-item-custom1-value must match (see addToCartHTML() and cart.js's
-     deltaForLabel()); data-delta feeds the price-update math in the
-     change handler below. Real <select> means full keyboard/AT support
-     for free -- no custom listbox widget needed for something this simple. */
-  function variantSelectHTML(p, namePrefix) {
-    if (p.id === "yallternative-gift-card") return "";
-    if (!p.variants || !Array.isArray(p.variants.options) || !p.variants.options.length) return "";
-    var firstAvailableSelected = false;
-    var basePrice = typeof p.price === "number" ? p.price : 0;
-    var pricesDiffer = p.variants.options.some((o) => {
-      return o && Number(o.priceDelta);
-    });
-    var radioName = attrEsc((namePrefix || "variant-") + p.id);
-    var options = p.variants.options
-      .map((o) => {
-        var delta = Number(o.priceDelta) || 0;
-        var stateAttrs = "";
-        var suffixHtml = "";
-        if (o.soldOut) {
-          stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
-          suffixHtml = " <small>sold out</small>";
-        } else {
-          if (pricesDiffer && typeof p.price === "number") {
-            suffixHtml =
-              ' <small class="pdp-variant-price">&middot; ' +
-              formatMoney(basePrice + delta) +
-              "</small>";
-          }
-          if (!firstAvailableSelected) {
-            firstAvailableSelected = true;
-            stateAttrs = " checked";
-          }
-        }
-        return (
-          '<label class="pdp-variant-option' +
-          (o.soldOut ? " is-sold-out" : "") +
-          '">' +
-          '<input type="radio" class="variant-pill-input" name="' +
-          radioName +
-          '" value="' +
-          attrEsc(o.label) +
-          '" data-delta="' +
-          delta +
-          '"' +
-          stateAttrs +
-          ">" +
-          "<span>" +
-          attrEsc(o.label) +
-          suffixHtml +
-          "</span>" +
-          "</label>"
-        );
-      })
-      .join("");
-    return (
-      '<fieldset class="variant-pill-group pdp-variant-group" data-base-price="' +
-      p.price +
-      '" data-product-id="' +
-      attrEsc(p.id) +
-      '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
-      i18nVarsAttr({ variant: p.variants.name, product: p.name }) +
-      '" aria-label="' +
-      attrEsc(p.variants.name) +
-      " for " +
-      attrEsc(p.name) +
-      '">' +
-      '<legend class="variant-select-label">' +
-      attrEsc(p.variants.name) +
-      "</legend>" +
-      options +
-      "</fieldset>"
-    );
-  }
-
-  /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
-  var wishCache = null;
-  var wishSet = null;
-
-  function wishKey(id, variantLabel) {
-    return String(id || "") + "\u0000" + String(variantLabel || "");
-  }
-
-  function normalizeWishEntry(item) {
-    if (typeof item === "string") {
-      var s = item.trim();
-      return s ? { id: s, variantLabel: "" } : null;
-    }
-    if (item && typeof item === "object" && typeof item.id === "string") {
-      var id = item.id.trim();
-      if (!id) return null;
-      var v = typeof item.variantLabel === "string" ? item.variantLabel.trim() : "";
-      return { id: id, variantLabel: v };
-    }
-    return null;
-  }
-
-  function normalizeWishlist(list) {
-    if (!Array.isArray(list)) return [];
-    var seen = new Set();
-    var out = [];
-    for (var i = 0; i < list.length; i++) {
-      var entry = normalizeWishEntry(list[i]);
-      if (!entry) continue;
-      var key = wishKey(entry.id, entry.variantLabel);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(entry);
-    }
-    return out;
-  }
-
-  function buildWishSet(entries) {
-    var set = new Set();
-    for (var i = 0; i < entries.length; i++) {
-      set.add(wishKey(entries[i].id, entries[i].variantLabel));
-    }
-    return set;
-  }
-
-  function getActiveVariantForWishBtn(btn) {
-    if (!btn) return "";
-    if (typeof btn.closest === "function") {
-      var card = btn.closest(".card");
-      if (card && typeof card.querySelector === "function") {
-        var pill = card.querySelector('.variant-pill-group input[type="radio"]:checked');
-        if (pill && typeof pill.value === "string") return pill.value.trim();
-        var sel = card.querySelector(".variant-select");
-        if (sel && typeof sel.value === "string") return sel.value.trim();
-      }
-      var isPdp =
-        (btn.classList && btn.classList.contains("pdp-wish-btn")) || !!btn.closest(".pdp-details");
-      if (
-        isPdp &&
-        typeof document !== "undefined" &&
-        typeof document.querySelector === "function"
-      ) {
-        var checked =
-          document.querySelector('.pdp-details input[name="pdpVariant"]:checked') ||
-          document.querySelector('input[name="pdpVariant"]:checked');
-        if (checked && typeof checked.value === "string") return checked.value.trim();
-        var pdpSel = document.querySelector(".pdp-details .variant-select");
-        if (pdpSel && typeof pdpSel.value === "string") return pdpSel.value.trim();
-      }
-    }
-    var attr = btn?.getAttribute?.("data-variant") ?? "";
-    return attr ? attr.trim() : "";
-  }
-
-  /**
-   * Retrieves the current wishlist array from in-memory cache / localStorage.
-   * Migrates legacy bare string IDs into { id, variantLabel } objects on read.
-   *
-   * @return {!Array<{id: string, variantLabel: string}>} Normalized wishlist entries.
-   */
-  function getWishlist() {
-    if (wishCache === null) {
-      var hadLegacyStrings = false;
-      try {
-        var raw = localStorage.getItem(WISH_KEY);
-        var parsed = raw ? JSON.parse(raw) : [];
-        if (Array.isArray(parsed)) {
-          hadLegacyStrings = parsed.some((x) => {
-            return typeof x === "string";
-          });
-          wishCache = normalizeWishlist(parsed);
-        } else {
-          wishCache = [];
-        }
-      } catch {
-        wishCache = [];
-      }
-      wishSet = buildWishSet(wishCache);
-      if (hadLegacyStrings) {
-        try {
-          localStorage.setItem(WISH_KEY, JSON.stringify(wishCache));
-        } catch {
-          /* ignore storage restrictions */
-        }
-      }
-    }
-    return wishCache;
-  }
-
-  /**
-   * Saves the current wishlist array to localStorage and updates UI.
-   *
-   * @param {!Array<string|{id: string, variantLabel: (string|undefined)}>} list Wishlist entries.
-   */
-  function saveWishlist(list) {
-    wishCache = normalizeWishlist(list);
-    wishSet = buildWishSet(wishCache);
-    try {
-      localStorage.setItem(WISH_KEY, JSON.stringify(wishCache));
-    } catch {
-      /* storage unavailable -- badge/drawer below still reflect this
-         session's in-memory state, it just won't persist on reload */
-    }
-    updateWishBadge();
-    renderWishDrawer();
-  }
-
-  function isDefaultVariantOption(id, variantLabel) {
-    if (!id || !variantLabel) return false;
-    var p = getProductMap().get(id);
-    var def = p ? cardDefaultOption(p) : null;
-    return !!(def && def.label === variantLabel);
-  }
-
-  /**
-   * Checks if a product (and optional variant) is currently in the wishlist via O(1) Set lookup.
-   *
-   * @param {string} id The product ID string.
-   * @param {string=} variantLabel Optional variant label.
-   * @return {boolean} True if the product/variant is in the wishlist, false otherwise.
-   */
-  function isWished(id, variantLabel) {
-    if (wishSet === null) {
-      getWishlist();
-    }
-    var v = typeof variantLabel === "string" ? variantLabel.trim() : "";
-    if (wishSet.has(wishKey(id, v))) return true;
-    return !!(v && wishSet.has(wishKey(id, "")) && isDefaultVariantOption(id, v));
-  }
-
-  function syncWishButtons(id) {
-    var buttons = id
-      ? qsa('.wish-btn[data-id="' + cssAttrEsc(id) + '"]')
-      : qsa(".wish-btn[data-id]");
-
-    buttons.forEach(function (btn) {
-      var itemID = btn.getAttribute("data-id");
-      var active = isWished(itemID, getActiveVariantForWishBtn(btn));
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-pressed", active ? "true" : "false");
-      if (!btn.hasAttribute("aria-label")) return;
-
-      var product = getProductMap().get(itemID);
-      var name = product ? product.name : "";
-      var tplKey = active ? "tpl.removeFromSaved" : "tpl.saveForLater";
-      var englishLabel = active
-        ? "Remove " + name + " from saved items"
-        : "Save " + name + " for later";
-      /* Recompute from scratch and hand the whole thing back to
-         translator.js, instead of English string-replacing whatever is
-         currently in the attribute. Once this label can actually be
-         translated (tpl.saveForLater / tpl.removeFromSaved -- see
-         translator.js's file-header comment on templates), the attribute
-         holds Spanish/German/etc, not the literal words "Save "/"Remove ",
-         and a plain .replace() would silently stop matching -- the toggle
-         would freeze on whichever state it was first rendered in. Clearing
-         the cached original forces translateNode() to recapture this fresh
-         English text before translating it, exactly like a first render. */
-      btn.setAttribute("aria-label", englishLabel);
-      btn.setAttribute("data-i18n-tpl-aria-label", tplKey);
-      /* Raw JSON here, not i18nVarsAttr(): that helper entity-escapes for an
-         HTML string, and setAttribute() does no decoding -- the stored value
-         was `{&quot;product&quot;:…}`, JSON.parse threw, and every card's
-         save button read "Guardar {product} para más tarde" in five
-         languages (live audit 2026-09-03). */
-      btn.setAttribute("data-i18n-vars", JSON.stringify({ product: name }));
-      btn.__ylOriginalAriaLabel = undefined;
-      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.translateNode === "function") {
-        window.YL_TRANSLATOR.translateNode(btn, window.YL_TRANSLATOR.getCurrentLanguage());
-      }
-    });
-  }
-
-  /**
-   * Toggles the presence of a product (and optional variant) in the wishlist and updates UI states.
-   *
-   * @param {string} id The product ID string.
-   * @param {string=} variantLabel Optional variant label.
-   */
-  function toggleWish(id, variantLabel) {
-    var cleanId = typeof id === "string" ? id.trim() : "";
-    if (!cleanId) return;
-    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
-    var list = getWishlist().slice();
-    var idx = -1;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].id === cleanId && list[i].variantLabel === cleanVariant) {
-        idx = i;
-        break;
-      }
-    }
-    if (idx === -1 && cleanVariant && isDefaultVariantOption(cleanId, cleanVariant)) {
-      for (var j = 0; j < list.length; j++) {
-        if (list[j].id === cleanId && list[j].variantLabel === "") {
-          idx = j;
-          break;
-        }
-      }
-    }
-    var added = idx === -1;
-    if (added) list.push({ id: cleanId, variantLabel: cleanVariant });
-    else list.splice(idx, 1);
-    if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
-    saveWishlist(list);
-    syncWishButtons(cleanId);
-    /* Only the add half. A wishlist save is the strongest "I want this but not
-       today" signal the shop gets, and it is the natural companion to Product
-       View in a "looked, saved, never bought" report. The product id only --
-       no list contents, nothing that would describe this shopper. */
-    if (added && cleanId && typeof window.plausible === "function") {
-      window.plausible("Wishlist Add", { props: { product: cleanId } });
-    }
-  }
-
-  function addWish(id, variantLabel) {
-    var cleanId = typeof id === "string" ? id.trim() : "";
-    if (!cleanId) return false;
-    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
-    var list = getWishlist().slice();
-    var exists = list.some((e) => {
-      return (
-        e.id === cleanId &&
-        (e.variantLabel === cleanVariant ||
-          (cleanVariant && e.variantLabel === "" && isDefaultVariantOption(cleanId, cleanVariant)))
-      );
-    });
-    if (!exists) {
-      list.push({ id: cleanId, variantLabel: cleanVariant });
-      if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
-      saveWishlist(list);
-      syncWishButtons(cleanId);
-      if (window.plausible) {
-        window.plausible("Wishlist Add", { props: { product: cleanId } });
+  /* On catalog pages product-card-helpers.js is deferred before products-data.js,
+     so apply any remembered live-stock snapshot now that YL_PRODUCTS is ready.
+     On non-catalog pages, lazy-load it when a snapshot exists or YL_REFRESH_STOCK runs. */
+  if (typeof window !== "undefined") {
+    var existingCardHelpers = getCardHelpers();
+    if (existingCardHelpers) {
+      if (typeof existingCardHelpers.applyRememberedStock === "function") {
+        existingCardHelpers.applyRememberedStock();
       }
     } else {
-      updateWishBadge();
-      renderWishDrawer();
-      syncWishButtons(cleanId);
+      try {
+        if (localStorage.getItem("yl_live_stock")) {
+          ensureCardHelpers().catch(function () {});
+        }
+      } catch {
+        /* storage unavailable */
+      }
+      if (!window.YL_REFRESH_STOCK) {
+        window.YL_REFRESH_STOCK = function () {
+          ensureCardHelpers()
+            .then(function (ch) {
+              if (ch && ch.refreshStock) ch.refreshStock();
+            })
+            .catch(function () {});
+        };
+      }
+      if (!window.YL_APPLY_LIVE_SNAPSHOT) {
+        window.YL_APPLY_LIVE_SNAPSHOT = function (data) {
+          var ch = getCardHelpers();
+          if (ch && typeof ch.applyRememberedStock === "function") {
+            return ch.applyRememberedStock(data);
+          }
+          try {
+            if (localStorage.getItem("yl_live_stock")) {
+              ensureCardHelpers()
+                .then(function (loaded) {
+                  if (loaded && typeof loaded.applyRememberedStock === "function") {
+                    loaded.applyRememberedStock(data);
+                  }
+                })
+                .catch(function () {});
+            }
+          } catch {
+            /* storage unavailable */
+          }
+          return [];
+        };
+      }
     }
-    return !exists;
   }
 
-  function removeWish(id, variantLabel) {
-    var cleanId = typeof id === "string" ? id.trim() : "";
-    if (!cleanId) return false;
-    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
+  /* ---------- Wishlist Shim (full engine lazy-loaded from assets/js/wishlist-core.js) ---------- */
+  var wishlistCore = null;
+  function readWishRaw() {
+    try {
+      var r = JSON.parse(localStorage.getItem(WISH_KEY) || "[]");
+      return Array.isArray(r) ? r : [];
+    } catch {
+      return [];
+    }
+  }
+  function syncWishBadgeShim(count) {
+    var badge = byId("wishCount");
+    if (badge) badge.textContent = count > 0 ? String(count) : "";
+    var toggle = byId("wishToggle");
+    if (toggle) {
+      var base = toggle.getAttribute("data-base-aria-label") || "Open your saved items";
+      toggle.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
+    }
+  }
+  function normWishListShim(raw) {
+    return raw
+      .map((x) =>
+        typeof x === "string"
+          ? { id: x.trim(), variantLabel: "" }
+          : x && typeof x === "object" && typeof x.id === "string"
+            ? { id: x.id.trim(), variantLabel: String(x.variantLabel || "").trim() }
+            : null
+      )
+      .filter((x) => x && x.id);
+  }
+  function getWishlist() {
+    return wishlistCore ? wishlistCore.getWishlist() : normWishListShim(readWishRaw());
+  }
+  function saveWishlist(list) {
+    if (wishlistCore) return wishlistCore.saveWishlist(list);
+    var norm = normWishListShim(Array.isArray(list) ? list : []);
+    try {
+      localStorage.setItem(WISH_KEY, JSON.stringify(norm));
+    } catch {
+      /* ignore */
+    }
+    syncWishBadgeShim(norm.length);
+  }
+  function isWished(id, v) {
+    if (wishlistCore) return wishlistCore.isWished(id, v);
+    var cv = String(v || "").trim();
+    return getWishlist().some((e) => e.id === id && (e.variantLabel === cv || !e.variantLabel));
+  }
+  function addWish(id, v) {
+    if (wishlistCore) return wishlistCore.addWish(id, v);
+    var cid = String(id || "").trim();
+    if (!cid) return false;
+    var cv = String(v || "").trim();
     var list = getWishlist();
-    var next = list.filter(function (entry) {
-      if (entry.id !== cleanId) return true;
-      if (entry.variantLabel === cleanVariant) return false;
-      if (
-        cleanVariant &&
-        entry.variantLabel === "" &&
-        isDefaultVariantOption(cleanId, cleanVariant)
-      )
-        return false;
-      if (
-        !cleanVariant &&
-        entry.variantLabel &&
-        isDefaultVariantOption(cleanId, entry.variantLabel)
-      )
-        return false;
-      return true;
-    });
-    if (next.length === list.length) return false;
-    if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
-    saveWishlist(next);
-    syncWishButtons(cleanId);
+    if (list.some((e) => e.id === cid && e.variantLabel === cv)) return false;
+    list.push({ id: cid, variantLabel: cv });
+    saveWishlist(list);
+    ensureWishlistDrawerLoaded().catch(function () {});
     return true;
+  }
+  function removeWish(id, v) {
+    if (wishlistCore) return wishlistCore.removeWish(id, v);
+    var cid = String(id || "").trim();
+    if (!cid) return false;
+    var cv = String(v || "").trim();
+    var list = getWishlist();
+    var next = list.filter((e) => !(e.id === cid && (!cv || e.variantLabel === cv)));
+    if (next.length === list.length) return false;
+    saveWishlist(next);
+    ensureWishlistDrawerLoaded().catch(function () {});
+    return true;
+  }
+  function toggleWish(id, v) {
+    if (wishlistCore) return wishlistCore.toggleWish(id, v);
+    ensureWishlistDrawerLoaded()
+      .then(function () {
+        if (wishlistCore) wishlistCore.toggleWish(id, v);
+      })
+      .catch(function () {
+        lazyLoadFail("update your saved items");
+      });
+  }
+  function syncWishButtons(id) {
+    if (wishlistCore) wishlistCore.syncWishButtons(id);
+  }
+  function updateWishBadge() {
+    if (wishlistCore) wishlistCore.updateWishBadge();
+    else syncWishBadgeShim(readWishRaw().length);
+  }
+  function wishKey(id, v) {
+    return wishlistCore
+      ? wishlistCore.wishKey(id, v)
+      : String(id || "") + "\u0000" + String(v || "");
+  }
+  function normalizeWishlist(list) {
+    return wishlistCore ? wishlistCore.normalizeWishlist(list) : normWishListShim(list || []);
+  }
+  function getActiveVariantForWishBtn(btn) {
+    return wishlistCore ? wishlistCore.getActiveVariantForWishBtn(btn) : "";
   }
 
   window.YL_WISHLIST = {
@@ -2493,54 +1594,18 @@
     remove: removeWish
   };
 
-  /**
-   * Updates the text content of the header wishlist count badge and keeps
-   * #wishToggle's aria-label aligned with the visible badge text (WCAG 2.5.3).
-   */
-  function updateWishBadge() {
-    var badge = byId("wishCount");
-    var count = getWishlist().length;
-    if (badge) badge.textContent = count > 0 ? String(count) : "";
-    var toggle = document.getElementById("wishToggle");
-    if (toggle) {
-      var enBase =
-        toggle.getAttribute("data-base-aria-label") ||
-        toggle.getAttribute("aria-label") ||
-        "Open your saved items";
-      if (!toggle.getAttribute("data-base-aria-label")) {
-        toggle.setAttribute("data-base-aria-label", enBase);
-      }
-      var lang =
-        window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
-          ? window.YL_TRANSLATOR.getCurrentLanguage()
-          : "en";
-      var base =
-        lang &&
-        lang !== "en" &&
-        window.YL_TRANSLATOR &&
-        typeof window.YL_TRANSLATOR.t === "function"
-          ? window.YL_TRANSLATOR.t("nav.savedItems", enBase)
-          : enBase;
-      if (lang && lang !== "en") {
-        toggle.setAttribute("data-yl-localized", lang);
-        delete toggle.__ylOriginalAriaLabel;
-      } else {
-        toggle.removeAttribute("data-yl-localized");
-        delete toggle.__ylOriginalAriaLabel;
-      }
-      toggle.setAttribute("aria-label", count > 0 ? base + ", " + count : base);
-    }
-  }
-
   /* Cross-tab state synchronization for Wishlist, Recently Viewed & Theme */
   window.addEventListener("storage", (e) => {
     if (e.key === WISH_KEY) {
-      wishCache = null;
-      wishSet = null;
-      getWishlist();
-      updateWishBadge();
-      renderWishDrawer();
-      syncWishButtons();
+      if (wishlistCore) {
+        wishlistCore.onStorageChange();
+      } else {
+        var raw = readWishRaw();
+        syncWishBadgeShim(raw.length);
+        if (raw.length && qs(".wish-btn")) {
+          ensureWishlistDrawerLoaded().catch(function () {});
+        }
+      }
     } else if (e.key === "yl-recently-viewed" && browsingExtras) {
       browsingExtras._reset();
       getRecentlyViewed();
@@ -2549,7 +1614,9 @@
       applyTheme(e.newValue);
     }
   });
+
   function initWishNavButton() {
+    if (wishlistCore) return wishlistCore.initWishNavButton();
     var navCta = qs(".nav-cta");
     if (!navCta || byId("wishToggle")) return;
     var btn = document.createElement("button");
@@ -2563,7 +1630,7 @@
     btn.innerHTML = wishHeartSVG + '<span class="badge" id="wishCount" aria-live="polite"></span>';
     navCta.insertBefore(btn, navCta.firstChild);
     btn.addEventListener("click", openWishDrawer);
-    updateWishBadge();
+    syncWishBadgeShim(readWishRaw().length);
   }
   var DIALOG_FOCUSABLE_SELECTOR =
     'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not(:disabled)';
@@ -2590,6 +1657,8 @@
         a11y,
         addToCartHTML,
         addWish,
+        applyLiveInventory,
+        applyLiveOptionCounts,
         attachSwipe,
         attrEsc,
         bundleMembersAvailable,
@@ -2610,6 +1679,7 @@
         cssAttrEsc,
         damerauLevenshtein,
         dismissWelcomePill,
+        ensureCardHelpers,
         ensureCss,
         ensureGlobalSearchLoaded,
         ensureMedicalQueryRouterLoaded,
@@ -2668,6 +1738,7 @@
         loadLazyStylesheet,
         loadScentAlts,
         lowStockBadgeHTML,
+        lowestBuyablePrice,
         loyaltyPointsForPrice,
         markOptionSoldOut,
         markReveal,
@@ -2690,6 +1761,7 @@
         qs,
         qsa,
         quizVibeShopConcern,
+        readLiveSnapshot,
         renderMedicalNote,
         replaceSpanishSearchPhrases,
         resetFormTurnstile,
@@ -2710,6 +1782,7 @@
         stockListeners,
         submitNewsletterForm,
         syncWishButtons,
+        tellStockChanged,
         todayInEastern,
         toggleWish,
         tr,
@@ -2723,19 +1796,47 @@
         watchHeaderBottom,
         wireReveal,
         wishHeartSVG,
-        wishKey
+        wishKey,
+        writeLiveSnapshot
       };
     }
     return extra ? Object.assign({}, _sharedDeps, extra) : _sharedDeps;
   }
 
-  /* ---------- Wishlist drawer (lazy-loaded assets/js/wishlist-drawer.js) ---------- */
+  /* ---------- Wishlist core + drawer (lazy-loaded wishlist-core.js & wishlist-drawer.js) ---------- */
   var wishlistDrawer = null;
+  function ensureWishlistCoreInstance(fn) {
+    if (!wishlistCore && typeof fn === "function") {
+      wishlistCore = fn({
+        WISH_KEY,
+        wishHeartSVG,
+        byId,
+        qs,
+        qsa,
+        cssAttrEsc,
+        getProductMap,
+        cardDefaultOption,
+        openWishDrawer,
+        renderWishDrawer,
+        clearWishUndoState: function () {
+          if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
+        }
+      });
+      wishlistCore.updateWishBadge();
+      wishlistCore.syncWishButtons();
+    }
+    return wishlistCore;
+  }
   function ensureWishlistDrawerInstance(fn) {
     if (!wishlistDrawer && typeof fn === "function") {
       wishlistDrawer = fn(getSharedDeps());
     }
     return wishlistDrawer;
+  }
+  if (typeof window !== "undefined" && window.YL_WISHLIST_CORE) {
+    ensureWishlistCoreInstance(window.YL_WISHLIST_CORE);
+  } else if (cjsReq) {
+    ensureWishlistCoreInstance(cjsReq("./wishlist-core.js"));
   }
   if (typeof window !== "undefined" && window.YL_WISHLIST_DRAWER) {
     ensureWishlistDrawerInstance(window.YL_WISHLIST_DRAWER);
@@ -2743,7 +1844,7 @@
     ensureWishlistDrawerInstance(cjsReq("./wishlist-drawer.js"));
   }
   function ensureWishlistDrawerLoaded() {
-    if (wishlistDrawer) {
+    if (wishlistDrawer && wishlistCore) {
       return ensureProductsDataLoaded()
         .catch(function () {
           return null;
@@ -2753,13 +1854,16 @@
         });
     }
     return Promise.all([
+      loadLazyModule("wishlist-core", "YL_WISHLIST_CORE"),
       loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
       loadLazyStylesheet("wishlist-drawer"),
+      ensureCardHelpers(),
       ensureProductsDataLoaded().catch(function () {
         return null;
       })
     ]).then(function (res) {
-      return ensureWishlistDrawerInstance(res[0]);
+      ensureWishlistCoreInstance(res[0]);
+      return ensureWishlistDrawerInstance(res[1]);
     });
   }
   function hydrateSharedWishlist() {
@@ -2782,7 +1886,7 @@
   }
   var pendingWishOpenId = 0;
   function openWishDrawer(onOpened) {
-    if (wishlistDrawer) {
+    if (wishlistDrawer && wishlistCore) {
       wishlistDrawer.openWishDrawer();
       if (typeof onOpened === "function") onOpened();
       return;
@@ -2808,14 +1912,42 @@
   }
 
   document.addEventListener("click", (e) => {
+    var navBtn = e.target.closest(".wish-nav-btn");
+    if (navBtn) {
+      e.preventDefault();
+      openWishDrawer();
+      return;
+    }
     var btn = e.target.closest(".wish-btn");
     if (btn) {
       e.preventDefault();
-      toggleWish(btn.getAttribute("data-id"), getActiveVariantForWishBtn(btn));
+      if (wishlistCore) {
+        wishlistCore.toggleWish(
+          btn.getAttribute("data-id"),
+          wishlistCore.getActiveVariantForWishBtn(btn)
+        );
+      } else {
+        ensureWishlistDrawerLoaded()
+          .then(function () {
+            if (wishlistCore) {
+              wishlistCore.toggleWish(
+                btn.getAttribute("data-id"),
+                wishlistCore.getActiveVariantForWishBtn(btn)
+              );
+            }
+          })
+          .catch(function () {
+            lazyLoadFail("update your saved items");
+          });
+      }
     }
   });
   initWishNavButton();
-  syncWishButtons();
+  if (wishlistCore) {
+    syncWishButtons();
+  } else if (readWishRaw().length && qs(".wish-btn")) {
+    ensureWishlistDrawerLoaded().catch(function () {});
+  }
   hydrateSharedWishlist();
 
   /* ---------- Photo Lightbox Modal (lazy-loaded from assets/js/lightbox.js) ---------- */
@@ -2834,12 +1966,18 @@
       });
       return;
     }
-    Promise.all([loadLazyModule("lightbox", "YL_LIGHTBOX"), cssReady])
+    var cardHelpersReady = window.YL_IMAGES
+      ? ensureCardHelpers().catch(function () {
+          return null;
+        })
+      : Promise.resolve(null);
+    Promise.all([loadLazyModule("lightbox", "YL_LIGHTBOX"), cssReady, cardHelpersReady])
       .then(function (res) {
         var fn = res[0];
         if (!lightboxCtrl && typeof fn === "function") {
           lightboxCtrl = fn(
             getSharedDeps({
+              pictureHTML: getCardHelpers() ? pictureHTML : null,
               onClose: function () {
                 lightboxOpenSeq++;
               }
@@ -2855,8 +1993,9 @@
       });
   };
 
-  /* The box builder is in assets/js/shop-tools.js (loaded by shop.html); the
-     Apothecary Quiz bootstrap is in assets/js/shop-quiz-bootstrap.js (shop.html). */
+  /* The box builder is in assets/js/shop-tools.js (lazy-loaded on shop.html via
+     assets/js/shop-tools-bootstrap.js); the Apothecary Quiz bootstrap is in
+     assets/js/shop-quiz-bootstrap.js (shop.html). */
   var shopToolsDeps = null;
   function getShopToolsDeps() {
     if (!shopToolsDeps) {
@@ -2870,8 +2009,12 @@
     }
     return shopToolsDeps;
   }
-  var shopTools = bootMod("YL_SHOP_TOOLS", "./shop-tools.js", getShopToolsDeps());
-  if (shopTools) shopTools.initCustomBox();
+  var shopToolsBootstrap = bootMod(
+    "YL_SHOP_TOOLS_BOOTSTRAP",
+    "./shop-tools-bootstrap.js",
+    getSharedDeps()
+  );
+  if (shopToolsBootstrap) shopToolsBootstrap.initCustomBoxLazy();
 
   function loadScentAlts() {
     return Promise.all([
@@ -3173,6 +2316,14 @@
 
   var reviewsEngine = bootMod("YL_REVIEWS_ENGINE", "./reviews-engine.js", getSharedDeps());
   if (reviewsEngine) reviewsEngine.initReviewsEngine();
+  else {
+    var pdpReviewsBootstrap = bootMod(
+      "YL_PDP_REVIEWS_BOOTSTRAP",
+      "./pdp-reviews-bootstrap.js",
+      getSharedDeps()
+    );
+    if (pdpReviewsBootstrap) pdpReviewsBootstrap.initPdpReviewsLazy();
+  }
 
   /* ---------- Milestone 6: Dedicated Order Status Page Controller ----------
      Extracted to assets/js/order-status.js (loaded only by orders.html). */
@@ -3655,9 +2806,9 @@
     if (isWelcomePillSuppressedPath(window.location && window.location.pathname)) return null;
     if (isNewsletterSubscribed() || isWelcomePillDismissed()) return null;
     var boot = function () {
-      loadWelcomePill()
-        .then(function (mod) {
-          if (mod) mod.initWelcomeOfferPill();
+      Promise.all([loadWelcomePill(), loadLazyStylesheet("welcome-pill").catch(function () {})])
+        .then(function (res) {
+          if (res[0]) res[0].initWelcomeOfferPill();
         })
         .catch(function () {});
     };
@@ -3720,77 +2871,82 @@
       } catch {
         /* sessionStorage unavailable */
       }
-      var toast = byId("sw-update-toast");
-      if (!toast) {
-        toast = document.createElement("div");
-        toast.id = "sw-update-toast";
-        toast.className = "sw-update-toast";
-        toast.setAttribute("role", "status");
-        toast.setAttribute("aria-live", "polite");
-        /* Both buttons used to carry inline click attributes, which the CSP
-           blocks outright -- so the only way to dismiss this toast, or to act
-           on it, was to reload the page by hand. Wired as listeners now. */
-        var toastText = document.createElement("span");
-        toastText.textContent = "A new version is available!";
-        toast.appendChild(toastText);
+      if (byId("sw-update-toast")) return;
+      Promise.resolve(loadLazyStylesheet("sw-toast"))
+        .catch(function () {})
+        .then(function () {
+          var toast = byId("sw-update-toast");
+          if (!toast) {
+            toast = document.createElement("div");
+            toast.id = "sw-update-toast";
+            toast.className = "sw-update-toast";
+            toast.setAttribute("role", "status");
+            toast.setAttribute("aria-live", "polite");
+            /* Both buttons used to carry inline click attributes, which the CSP
+               blocks outright -- so the only way to dismiss this toast, or to act
+               on it, was to reload the page by hand. Wired as listeners now. */
+            var toastText = document.createElement("span");
+            toastText.textContent = "A new version is available!";
+            toast.appendChild(toastText);
 
-        var actions = document.createElement("div");
-        actions.className = "sw-update-toast-actions";
+            var actions = document.createElement("div");
+            actions.className = "sw-update-toast-actions";
 
-        var updateBtn = document.createElement("button");
-        updateBtn.type = "button";
-        updateBtn.className = "btn btn-sm btn-primary";
-        updateBtn.textContent = "Update now";
-        updateBtn.addEventListener("click", function () {
-          try {
-            if (window.sessionStorage) window.sessionStorage.removeItem(SW_TOAST_DISMISSED_KEY);
-          } catch {
-            /* sessionStorage unavailable */
-          }
-          /* Umami sends with keepalive:true, so this survives the reload that
-             follows on the very next line -- and the reload is not waiting on
-             it either way. */
-          if (window.plausible) window.plausible("App Updated");
-          window.location.reload();
-        });
-        actions.appendChild(updateBtn);
+            var updateBtn = document.createElement("button");
+            updateBtn.type = "button";
+            updateBtn.className = "btn btn-sm btn-primary";
+            updateBtn.textContent = "Update now";
+            updateBtn.addEventListener("click", function () {
+              try {
+                if (window.sessionStorage) window.sessionStorage.removeItem(SW_TOAST_DISMISSED_KEY);
+              } catch {
+                /* sessionStorage unavailable */
+              }
+              /* Umami sends with keepalive:true, so this survives the reload that
+                 follows on the very next line -- and the reload is not waiting on
+                 it either way. */
+              if (window.plausible) window.plausible("App Updated");
+              window.location.reload();
+            });
+            actions.appendChild(updateBtn);
 
-        function dismissSwToast() {
-          try {
-            if (window.sessionStorage) {
-              window.sessionStorage.setItem(SW_TOAST_DISMISSED_KEY, swToastToken());
+            function dismissSwToast() {
+              try {
+                if (window.sessionStorage) {
+                  window.sessionStorage.setItem(SW_TOAST_DISMISSED_KEY, swToastToken());
+                }
+              } catch {
+                /* sessionStorage unavailable */
+              }
+              if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
             }
-          } catch {
-            /* sessionStorage unavailable */
+
+            var dismissBtn = document.createElement("button");
+            dismissBtn.type = "button";
+            dismissBtn.className = "btn btn-sm btn-outline sw-update-toast-dismiss";
+            dismissBtn.setAttribute("aria-label", "Dismiss");
+            dismissBtn.innerHTML =
+              '<svg class="yl-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
+            dismissBtn.addEventListener("click", dismissSwToast);
+            actions.appendChild(dismissBtn);
+
+            toast.addEventListener("keydown", function (ev) {
+              if (ev.key === "Escape") dismissSwToast();
+            });
+            toast.appendChild(actions);
+
+            /* Inside the main landmark when there is one: axe's "region" rule flags
+               page content outside landmarks, and the toast is fixed-position so
+               its place in the DOM does not matter visually. */
+            (qs("main") || document.body).appendChild(toast);
+            // Animate in
+            requestAnimationFrame(function () {
+              requestAnimationFrame(function () {
+                toast.classList.add("visible");
+              });
+            });
           }
-          if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
-        }
-
-        var dismissBtn = document.createElement("button");
-        dismissBtn.type = "button";
-        dismissBtn.className = "btn btn-sm btn-outline sw-update-toast-dismiss";
-        dismissBtn.setAttribute("aria-label", "Dismiss");
-        dismissBtn.innerHTML =
-          '<svg class="yl-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
-        dismissBtn.addEventListener("click", dismissSwToast);
-        actions.appendChild(dismissBtn);
-
-        toast.addEventListener("keydown", function (ev) {
-          if (ev.key === "Escape") dismissSwToast();
         });
-        toast.appendChild(actions);
-
-        /* Inside the main landmark when there is one: axe's "region" rule flags
-           page content outside landmarks, and the toast is fixed-position so
-           its place in the DOM does not matter visually. */
-        (qs("main") || document.body).appendChild(toast);
-        // Animate in
-        requestAnimationFrame(function () {
-          requestAnimationFrame(function () {
-            toast.classList.add("visible");
-          });
-        });
-      }
     });
 
     function registerSW() {
@@ -4352,15 +3508,25 @@
       return;
     }
     if (!qs("script[data-yl-browsing-extras]")) {
+      var needsCardHelpers = Boolean(
+        byId("recently-viewed-section") || byId("pdpRecentlyViewedSection")
+      );
+      var chReady = needsCardHelpers
+        ? ensureCardHelpers().catch(function () {
+            return null;
+          })
+        : Promise.resolve(null);
       var s = document.createElement("script");
       s.src = "/assets/js/browsing-extras.js?v=2.0";
       s.async = true;
       s.setAttribute("data-yl-browsing-extras", "1");
       s.onload = function () {
-        if (ensureBrowsingExtras(window.YL_BROWSING_EXTRAS)) {
-          browsingExtras.initRecentlyViewed();
-          browsingExtras.initHoverPrefetch();
-        }
+        chReady.then(function () {
+          if (ensureBrowsingExtras(window.YL_BROWSING_EXTRAS)) {
+            browsingExtras.initRecentlyViewed();
+            browsingExtras.initHoverPrefetch();
+          }
+        });
       };
       s.onerror = function () {
         if (s.parentNode) s.parentNode.removeChild(s);
@@ -4846,8 +4012,7 @@
       pickNotFoundPopular: pgExport.pickNotFoundPopular,
       renderNotFoundPopular: pgExport.renderNotFoundPopular,
       _resetState: function () {
-        wishCache = null;
-        wishSet = null;
+        if (wishlistCore && wishlistCore._reset) wishlistCore._reset();
         if (wishlistDrawer && wishlistDrawer._reset) wishlistDrawer._reset();
         cachedTheme = null;
         ensureCssLoads = Object.create(null);

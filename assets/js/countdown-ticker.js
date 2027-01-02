@@ -286,7 +286,7 @@
             var placePart = [nextEvt.venue, nextEvt.location].filter(Boolean).join(", ");
             var liveSub =
               [placePart, nextEvt.dateLabel].filter(Boolean).join(" \u00b7 ") ||
-              "Come find our table today.";
+              "Come find the booth today.";
             bannerContainer.innerHTML =
               '<div class="countdown-card is-live">' +
               '<div class="countdown-card-main">' +

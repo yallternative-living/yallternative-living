@@ -3305,6 +3305,7 @@ async function run() {
           document.head.appendChild(link);
         });
       await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-product-cards-css", "/assets/css/product-cards.css");
       await loadStylesheet("test-card-parity-card-gallery-css", "/assets/css/card-gallery.css");
       await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
 
@@ -3698,7 +3699,7 @@ async function run() {
         return host ? host.outerHTML : "";
       });
       await hybridPage.setContent(
-        `<!doctype html><html><head><link rel="stylesheet" href="http://localhost:${port}/assets/css/styles.css"><link rel="stylesheet" href="http://localhost:${port}/admin/preview.css"></head><body>${cardHostHtml}</body></html>`,
+        `<!doctype html><html><head><link rel="stylesheet" href="http://localhost:${port}/assets/css/styles.css"><link rel="stylesheet" href="http://localhost:${port}/assets/css/product-cards.css"><link rel="stylesheet" href="http://localhost:${port}/admin/preview.css"></head><body>${cardHostHtml}</body></html>`,
         { waitUntil: "networkidle0" }
       );
       const hybridMetrics = await hybridPage.evaluate(async () => {
@@ -3742,6 +3743,8 @@ async function run() {
       [
         "test-card-parity-host",
         "test-card-parity-styles-css",
+        "test-card-parity-product-cards-css",
+        "test-card-parity-card-gallery-css",
         "test-card-parity-preview-css"
       ].forEach((id) => {
         const el = document.getElementById(id);
@@ -4330,6 +4333,8 @@ async function run() {
           document.head.appendChild(link);
         });
       await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-product-cards-css", "/assets/css/product-cards.css");
+      await loadStylesheet("test-card-parity-card-gallery-css", "/assets/css/card-gallery.css");
       await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
 
       const host = document.createElement("div");
@@ -4597,6 +4602,8 @@ async function run() {
           document.head.appendChild(link);
         });
       await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-product-cards-css", "/assets/css/product-cards.css");
+      await loadStylesheet("test-card-parity-card-gallery-css", "/assets/css/card-gallery.css");
       await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
 
       const host = document.createElement("div");

@@ -747,12 +747,14 @@ assert(
     'href="mailto:hello@yallternativeliving.com?subject=Measurement%20request%3A%20Y&#39;allternative%20Fit%20Tee"';
   assert(
     teePdp.indexOf('class="pdp-fit-help"') !== -1 &&
+      teePdp.indexOf('<link rel="stylesheet" href="/assets/css/pdp-fit-help.css">') !== -1 &&
+      teePdp.indexOf("pdp-allergen.css") === -1 &&
       teePdp.indexOf("Need exact measurements?") !== -1 &&
       teePdp.indexOf(expectedMailto) !== -1 &&
       teePdp.indexOf('href="../contact.html">Contact form</a>') !== -1 &&
       teePdp.indexOf("customer covers exchange shipping") !== -1 &&
       teePdp.indexOf('href="../policies.html">Full shipping &amp; returns policy</a>') !== -1,
-    "uncharted apparel PDP: includes measurement-inquiry fallback with encoded/escaped mailto, contact link, and exchange-shipping policy notice"
+    "uncharted apparel PDP: includes measurement-inquiry fallback, emits pdp-fit-help.css, omits static pdp-allergen.css, and includes encoded/escaped mailto, contact link, and exchange-shipping policy notice"
   );
   assert(
     /value="S"[^>]* data-sold-out="true">/.test(group) &&

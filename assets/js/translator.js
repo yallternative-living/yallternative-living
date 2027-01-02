@@ -23,9 +23,9 @@
     "</svg>";
 
   let currentLang = "en";
-  let reqSeq = 0;
   let ensureLocaleOverride = null;
   let engine = null;
+  let menu = null;
   const nodeRegistry = {};
   const loads = {};
 
@@ -124,85 +124,6 @@
   const callEng = (m, a) =>
     engine ? engine[m](a) : ensureEngine().then((eng) => (eng ? eng[m](a) : false));
 
-  function ensureLocalesFor(code) {
-    if (code === "en") return Promise.resolve(true);
-    const dataTask = loadScript("/assets/js/locales-data.js?v=2.0", () =>
-      Boolean(win()?.YL_BRAND_GLOSSARY || G.YL_BRAND_GLOSSARY)
-    );
-    return Promise.all([dataTask, callEng("ensureLocalesFor", code)]).then(([dataOk, dictOk]) => {
-      if (!dataOk || !dictOk || !engine) return false;
-      engine.buildLookupIndices();
-      return true;
-    });
-  }
-
-  function toggleLabelFor(code) {
-    const upper = String(code || "en").toUpperCase();
-    const name = LANGUAGES.find((l) => l.code === code)?.name || code;
-    const loc = t("tpl.selectLanguageCurrent", { code: upper, name }, code);
-    return loc && loc !== "tpl.selectLanguageCurrent"
-      ? loc
-      : `Select language, current language ${upper}, ${name}`;
-  }
-
-  const navLabelFor = (code) => lookupByKey("nav.selectLanguage", code) || "Select language";
-
-  function updateUIState(langCode) {
-    const d = doc();
-    if (!d) return;
-    d.querySelectorAll(".lang-option").forEach((btn) => {
-      const sel = btn.getAttribute("data-lang") === langCode;
-      btn.classList.toggle("active", sel);
-      btn.setAttribute("aria-selected", String(sel));
-    });
-    const ind = d.querySelector(".lang-current-code");
-    if (ind) ind.textContent = langCode.toUpperCase();
-    d.querySelector(".lang-toggle")?.setAttribute?.("aria-label", toggleLabelFor(langCode));
-    (d.getElementById?.("langDropdown") || d.querySelector("#langDropdown"))?.setAttribute?.(
-      "aria-label",
-      navLabelFor(langCode)
-    );
-  }
-
-  async function setLanguage(langCode, options) {
-    const target = isKnown(langCode) ? langCode : "en";
-    const prevLang = currentLang;
-    const id = ++reqSeq;
-    if (target !== "en" && !(await ensureLocalesFor(target))) return currentLang;
-    if (id !== reqSeq) return currentLang;
-
-    currentLang = target;
-
-    const d = doc();
-    if (d?.documentElement) {
-      document.documentElement.setAttribute("lang", target);
-      d.documentElement.setAttribute("dir", "ltr");
-      d.documentElement.setAttribute("data-yl-lang", target);
-    }
-
-    if (options?.persist !== false) tryGet(() => G.localStorage?.setItem("yl-lang", target));
-    updateUIState(target);
-
-    if (engine) {
-      if (target !== "en") engine.initMutationObserver();
-      engine.applyLanguage(target);
-    }
-
-    if (d?.dispatchEvent && typeof G.CustomEvent === "function") {
-      d.dispatchEvent(
-        new G.CustomEvent("yl-language-changed", { detail: { lang: target, prevLang } })
-      );
-    }
-    if (
-      typeof window !== "undefined" &&
-      typeof window.plausible === "function" &&
-      prevLang !== target
-    ) {
-      window.plausible("Language Changed", { props: { language: target } });
-    }
-    return target;
-  }
-
   function makeEl(d, tag, cls, attrs) {
     const el = d.createElement(tag);
     el.className = cls;
@@ -214,6 +135,42 @@
     return el;
   }
 
+  function attachMenu(factory) {
+    if (!menu && typeof factory === "function") {
+      menu = factory({
+        LANGUAGES,
+        lookupByKey,
+        t,
+        loadScript,
+        makeEl,
+        callEng,
+        getEngine: () => engine,
+        getLang: () => currentLang,
+        setLang: (c) => {
+          currentLang = c;
+        }
+      });
+    }
+    return menu;
+  }
+
+  const ensureMenu = () =>
+    menu
+      ? Promise.resolve(menu)
+      : loadScript("/assets/js/translator-menu.js?v=2.0", () =>
+          Boolean(menu || win()?.__YL_TM)
+        ).then((ok) => (ok ? attachMenu(win()?.__YL_TM) || menu : null));
+
+  const callMenu = (m, ...a) =>
+    menu
+      ? menu[m](...a)
+      : ensureMenu().then((x) => (x ? x[m](...a) : m === "setLanguage" ? currentLang : false));
+
+  const ensureLocalesFor = (code) =>
+    code === "en" ? Promise.resolve(true) : callMenu("ensureLocalesFor", code);
+
+  const setLanguage = (langCode, options) => callMenu("setLanguage", langCode, options);
+
   function initUI() {
     const d = doc();
     const navCta = d?.querySelector(".nav-cta");
@@ -221,98 +178,48 @@
 
     const wrap = makeEl(d, "div", "lang-selector-wrap notranslate", { id: "langSelectorWrap" });
     const toggleBtn = makeEl(d, "button", "lang-toggle", {
-      "aria-label": toggleLabelFor(currentLang),
+      "aria-label": menu
+        ? menu.toggleLabelFor(currentLang)
+        : "Select language, current language EN, English",
       "aria-expanded": "false",
       "aria-haspopup": "listbox",
       "aria-controls": "langDropdown"
     });
     toggleBtn.innerHTML = `${globeSVG}<span class="lang-current-code">${currentLang.toUpperCase()}</span>`;
 
-    const dropdown = makeEl(d, "div", "lang-dropdown", {
-      id: "langDropdown",
-      role: "listbox",
-      "aria-label": navLabelFor(currentLang)
-    });
-
-    const opts = [];
-    const setOpen = (open, last) => {
-      dropdown.classList.toggle("open", open);
-      toggleBtn.setAttribute("aria-expanded", String(open));
-      if (open && opts.length) {
-        (last
-          ? opts[opts.length - 1]
-          : dropdown.querySelector(".lang-option.active") || opts[0]
-        )?.focus?.();
-      }
-    };
-
-    for (const lang of LANGUAGES) {
-      const active = lang.code === currentLang;
-      const btn = makeEl(d, "button", `lang-option${active ? " active" : ""}`, {
-        role: "option",
-        "aria-selected": String(active),
-        "data-lang": lang.code,
-        lang: lang.code
-      });
-      btn.textContent = lang.name;
-      btn.addEventListener("click", async () => {
-        setOpen(false);
-        await setLanguage(lang.code);
-        toggleBtn.focus();
-      });
-      dropdown.appendChild(btn);
-      opts.push(btn);
-    }
-
     wrap.appendChild(toggleBtn);
-    wrap.appendChild(dropdown);
 
     const themeToggle = d.getElementById("themeToggle");
     if (themeToggle?.parentNode === navCta) navCta.insertBefore(wrap, themeToggle);
     else navCta.appendChild(wrap);
 
-    toggleBtn.addEventListener("click", (e) => {
+    if (menu) {
+      menu.mountDropdown(wrap, toggleBtn);
+      return;
+    }
+
+    let pending;
+    const activate = (openLast) =>
+      (pending ||= ensureMenu().then((m) => {
+        pending = null;
+        m?.mountDropdown(wrap, toggleBtn)?.(true, openLast);
+      }));
+    const onClick = (e) => {
       e.stopPropagation();
-      setOpen(!dropdown.classList.contains("open"));
-    });
-
-    toggleBtn.addEventListener("keydown", (e) => {
-      const k = e.key;
-      if (k === "ArrowDown" || k === "Enter" || k === " " || k === "ArrowUp") {
+      activate(false);
+    };
+    const onKey = (e) => {
+      if (["ArrowDown", "Enter", " ", "ArrowUp"].includes(e.key)) {
         e.preventDefault();
-        setOpen(true, k === "ArrowUp");
+        activate(e.key === "ArrowUp");
       }
-    });
-
-    dropdown.addEventListener("keydown", (e) => {
-      const k = e.key;
-      const len = opts.length;
-      if (k === "Tab") return setOpen(false);
-      if (k === "Escape") {
-        e.preventDefault();
-        setOpen(false);
-        return toggleBtn.focus();
-      }
-      const idx = opts.indexOf(d.activeElement);
-      const next =
-        k === "ArrowDown"
-          ? (idx + 1) % len
-          : k === "ArrowUp"
-            ? (idx - 1 + len) % len
-            : k === "Home"
-              ? 0
-              : k === "End"
-                ? len - 1
-                : -1;
-      if (next >= 0 && len) {
-        e.preventDefault();
-        opts[next].focus();
-      }
-    });
-
-    d.addEventListener("click", (e) => {
-      if (!wrap.contains(e.target)) setOpen(false);
-    });
+    };
+    toggleBtn.addEventListener("click", onClick);
+    toggleBtn.addEventListener("keydown", onKey);
+    toggleBtn.__ylOff = () => {
+      toggleBtn.removeEventListener("click", onClick);
+      toggleBtn.removeEventListener("keydown", onKey);
+    };
   }
 
   function detectBrowserLanguage() {
@@ -352,7 +259,7 @@
     currentLang = "en";
 
     initUI();
-    updateUIState("en");
+    if (menu) menu.updateUIState("en");
 
     engine?.buildLookupIndices();
     engine?.initMutationObserver();
@@ -364,6 +271,7 @@
 
   if (typeof module !== "undefined" && module.exports && typeof require === "function") {
     tryGet(() => attachEngine(require("./translator-engine.js")));
+    tryGet(() => attachMenu(require("./translator-menu.js")));
   }
 
   const YL_TRANSLATOR = {
@@ -392,6 +300,7 @@
     _resetInternalState: () => {
       currentLang = "en";
       engine?.reset();
+      menu?.reset();
     }
   };
   for (const m of [

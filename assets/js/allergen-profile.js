@@ -43,17 +43,22 @@
     return (cu && cu.ALLERGEN_MAP) || FALLBACK_MAP;
   };
 
+  var mk = (d, tag, cls, txt) => {
+    var el = d.createElement(tag);
+    if (cls) el.className = cls;
+    if (txt) el.textContent = txt;
+    return el;
+  };
+
   var normalize = (list) => {
     if (!Array.isArray(list)) return [];
     var map = getMap();
     var out = [];
     for (var i = 0; i < list.length; i++) {
-      var k = String(list[i] == null ? "" : list[i])
+      var k = String(list[i] ?? "")
         .trim()
         .toLowerCase();
-      if (k && Object.prototype.hasOwnProperty.call(map, k) && out.indexOf(k) === -1) {
-        out.push(k);
-      }
+      if (k && Object.hasOwn(map, k) && !out.includes(k)) out.push(k);
     }
     return out;
   };
@@ -153,7 +158,7 @@
     if (!list.length) return;
     stepEl.querySelectorAll(".quiz-option-checkbox").forEach((cb) => {
       var isExcl = cb.dataset?.exclusive === "true" || cb.value === "none";
-      cb.checked = isExcl ? false : list.indexOf(cb.value) !== -1;
+      cb.checked = isExcl ? false : list.includes(cb.value);
     });
   };
 
@@ -166,11 +171,9 @@
     if (!btn) {
       var doc = allergenRow.ownerDocument;
       if (!doc || !hasSaved) return;
-      btn = doc.createElement("button");
+      btn = mk(doc, "button", "allergen-clear-saved", "Clear saved preferences");
       btn.type = "button";
       btn.id = "shopClearSavedAllergensBtn";
-      btn.className = "allergen-clear-saved";
-      btn.textContent = "Clear saved preferences";
       btn.addEventListener("click", () => {
         clear();
         if (typeof onClear === "function") onClear();
@@ -214,9 +217,7 @@
         var sep = labels.length === 2 ? " and " : idx === labels.length - 1 ? ", and " : ", ";
         parent.appendChild(doc.createTextNode(sep));
       }
-      var strong = doc.createElement("strong");
-      strong.textContent = lbl;
-      parent.appendChild(strong);
+      parent.appendChild(mk(doc, "strong", "", lbl));
     });
   };
 
@@ -229,11 +230,11 @@
       var key = String(el.getAttribute("data-allergen") || "")
         .trim()
         .toLowerCase();
-      var hit = key && saved.indexOf(key) !== -1;
+      var hit = key && saved.includes(key);
       el.classList.toggle("ing-badge--matched", !!hit);
       if (hit) {
         el.setAttribute("data-allergen-conflict", "true");
-        if (matched.indexOf(key) === -1) matched.push(key);
+        if (!matched.includes(key)) matched.push(key);
       } else {
         el.removeAttribute("data-allergen-conflict");
       }
@@ -243,7 +244,7 @@
     if (rawProdAllergens && saved.length) {
       rawProdAllergens.split(",").forEach((raw) => {
         var k = raw.trim().toLowerCase();
-        if (k && saved.indexOf(k) !== -1 && matched.indexOf(k) === -1) matched.push(k);
+        if (k && saved.includes(k) && !matched.includes(k)) matched.push(k);
       });
     }
     var prods = root?.YL_PRODUCTS?.products;
@@ -254,7 +255,7 @@
         var conflict =
           saved.length > 0 &&
           Array.isArray(prod?.allergens) &&
-          prod.allergens.some((a) => saved.indexOf(a) !== -1);
+          prod.allergens.some((a) => saved.includes(a));
         if (conflict) {
           row.setAttribute("data-allergen-conflict", "true");
           var cb = row.querySelector('input[type="checkbox"]:not(:disabled)');
@@ -279,32 +280,28 @@
     }
 
     if (!details) return matched;
+    root?.YL_ENSURE_CSS?.("/assets/css/pdp-allergen.css");
     var anchor =
       details.querySelector(".pdp-variant-group") ||
       details.querySelector(".pdp-actions") ||
       details.querySelector(".pdp-price-row");
 
-    var banner = existing || doc.createElement("div");
+    var banner = existing || mk(doc, "div");
     banner.id = "pdpAllergenBanner";
     banner.className = "pdp-allergen-banner";
     banner.setAttribute("role", "region");
     banner.setAttribute("aria-labelledby", "pdpAllergenBannerTitle");
     banner.innerHTML = "";
 
-    var iconWrap = doc.createElement("span");
-    iconWrap.className = "pdp-allergen-icon-wrap";
+    var iconWrap = mk(doc, "span", "pdp-allergen-icon-wrap");
     iconWrap.innerHTML = WARN_SVG;
 
-    var body = doc.createElement("div");
-    body.className = "pdp-allergen-body";
+    var body = mk(doc, "div", "pdp-allergen-body");
 
-    var title = doc.createElement("h2");
+    var title = mk(doc, "h2", "pdp-allergen-title", "Matches your saved sensitivities");
     title.id = "pdpAllergenBannerTitle";
-    title.className = "pdp-allergen-title";
-    title.textContent = "Matches your saved sensitivities";
 
-    var copy = doc.createElement("p");
-    copy.className = "pdp-allergen-copy";
+    var copy = mk(doc, "p", "pdp-allergen-copy");
     copy.appendChild(doc.createTextNode("This formula includes "));
     appendFormattedList(doc, copy, matched);
     copy.appendChild(
@@ -314,22 +311,17 @@
       )
     );
 
-    var actions = doc.createElement("div");
-    actions.className = "pdp-allergen-actions";
+    var actions = mk(doc, "div", "pdp-allergen-actions");
 
-    var altLink = doc.createElement("a");
-    altLink.className = "pdp-allergen-alt-link";
+    var altLink = mk(doc, "a", "pdp-allergen-alt-link");
     altLink.href = "/shop.html?exclude=" + encodeURIComponent(saved.join(",")).replace(/%2C/g, ",");
     altLink.appendChild(doc.createTextNode("Browse alternatives without these"));
-    var arrowWrap = doc.createElement("span");
-    arrowWrap.className = "pdp-allergen-arrow-wrap";
+    var arrowWrap = mk(doc, "span", "pdp-allergen-arrow-wrap");
     arrowWrap.innerHTML = ARROW_SVG;
     altLink.appendChild(arrowWrap);
 
-    var clearBtn = doc.createElement("button");
+    var clearBtn = mk(doc, "button", "pdp-allergen-clear-btn", "Clear saved preferences");
     clearBtn.type = "button";
-    clearBtn.className = "pdp-allergen-clear-btn";
-    clearBtn.textContent = "Clear saved preferences";
     clearBtn.addEventListener("click", () => {
       clear();
       syncPdpConflicts(doc);

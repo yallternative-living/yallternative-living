@@ -24,6 +24,7 @@
     var byId = S.byId;
     var cjsReq = S.cjsReq;
     var closeWishDrawer = S.closeWishDrawer;
+    var ensureCardHelpers = S.ensureCardHelpers;
     var ensureMedicalQueryRouterLoaded = S.ensureMedicalQueryRouterLoaded;
     var ensureProductsDataLoaded =
       S.ensureProductsDataLoaded ||
@@ -266,6 +267,7 @@
         }
       }
       ensureSearchIndexLoaded();
+      if (ensureCardHelpers) ensureCardHelpers().catch(function () {});
       ensureGlobalSearchLoaded()
         .then(function (mod) {
           if (!mod) return;

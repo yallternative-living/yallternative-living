@@ -203,33 +203,43 @@
       return true;
     }
 
-    function reloadScript(src) {
+    function injectScript(src, checkReady, onFail) {
       if (typeof document === "undefined" || !document.createElement) return Promise.resolve(false);
       return new Promise(function (resolve) {
-        var done = false;
-        var s = document.createElement("script");
-        var tmr =
-          typeof setTimeout === "function"
-            ? setTimeout(function () {
-                if (!done) ((done = true), s.remove?.(), resolve(false));
-              }, LOCALE_FETCH_TIMEOUT_MS)
-            : null;
-        var fin = function (ok) {
-          if (done) return;
-          done = true;
-          if (tmr !== null) clearTimeout(tmr);
-          if (!ok) s.remove?.();
+        var settled = false;
+        var timer = null;
+        var script = document.createElement("script");
+        function finish(loaded) {
+          if (settled) return;
+          settled = true;
+          if (timer !== null) {
+            try {
+              clearTimeout(timer);
+            } catch {
+              // ignore
+            }
+          }
+          var ok = checkReady ? Boolean(checkReady()) : Boolean(loaded);
+          if (!ok) {
+            if (onFail) onFail();
+            script.parentNode?.removeChild?.(script);
+          }
           resolve(ok);
+        }
+        script.src = src;
+        script.async = false;
+        script.onload = function () {
+          finish(true);
         };
-        s.src = src;
-        s.async = false;
-        s.onload = function () {
-          fin(true);
+        script.onerror = function () {
+          finish(false);
         };
-        s.onerror = function () {
-          fin(false);
-        };
-        (document.head || document.body || document.documentElement).appendChild(s);
+        if (typeof setTimeout === "function") {
+          timer = setTimeout(function () {
+            finish(false);
+          }, LOCALE_FETCH_TIMEOUT_MS);
+        }
+        (document.head || document.body || document.documentElement).appendChild(script);
       });
     }
 
@@ -275,38 +285,15 @@
       }
 
       if (localeLoads[code]) return localeLoads[code];
-      localeLoads[code] = new Promise(function (resolve) {
-        var settled = false;
-        var timer = null;
-        var script = document.createElement("script");
-        function finish() {
-          if (settled) return;
-          settled = true;
-          if (timer !== null) {
-            try {
-              clearTimeout(timer);
-            } catch {
-              // ignore
-            }
-          }
-          var registered = isLocaleRegistered(code);
-          if (!registered) {
-            delete localeLoads[code];
-            script.parentNode?.removeChild?.(script);
-          }
-          resolve(registered);
+      localeLoads[code] = injectScript(
+        "/assets/js/locales/" + code + ".js?v=2.0",
+        function () {
+          return isLocaleRegistered(code);
+        },
+        function () {
+          delete localeLoads[code];
         }
-        script.src = "/assets/js/locales/" + code + ".js?v=2.0";
-        script.async = false;
-        script.onload = finish;
-        script.onerror = finish;
-        if (typeof setTimeout === "function") {
-          timer = setTimeout(function () {
-            finish();
-          }, LOCALE_FETCH_TIMEOUT_MS);
-        }
-        (document.head || document.body || document.documentElement).appendChild(script);
-      });
+      );
       return localeLoads[code];
     }
 
@@ -339,12 +326,12 @@
         var hash = entry && entry._keyHash;
         if (!hash || getEnsureLocaleOverride()) return false;
         var q = "?v=" + encodeURIComponent(hash);
-        return reloadScript("/assets/js/locales/en.js" + q).then(function (ok) {
+        return injectScript("/assets/js/locales/en.js" + q).then(function (ok) {
           if (!ok) return false;
           var next = locales && locales.en;
           var needIdx = !next || (next._indexKeyHash && next._indexKeyHash !== hash);
           return (
-            needIdx ? reloadScript("/assets/js/locales/en-index.js" + q) : Promise.resolve(true)
+            needIdx ? injectScript("/assets/js/locales/en-index.js" + q) : Promise.resolve(true)
           ).then(function () {
             if (!hydrateLocale(code)) return false;
             buildLookupIndices();
@@ -607,6 +594,77 @@
       });
     }
 
+    function translateAttr(node, targetLang, attr, cacheProp) {
+      var hasAttrFn = typeof node.hasAttribute === "function";
+      var getAttrFn = typeof node.getAttribute === "function";
+      var isPlaceholder = attr === "placeholder";
+      var isAlt = attr === "alt";
+      if (isAlt && (node.tagName ? node.tagName.toUpperCase() : "") !== "IMG") return;
+      if (
+        isPlaceholder
+          ? hasAttrFn
+            ? !node.hasAttribute(attr)
+            : node.placeholder === undefined
+          : !hasAttrFn || !node.hasAttribute(attr)
+      ) {
+        return;
+      }
+      var tplAttr = "data-i18n-tpl-" + attr;
+      var setVal = function (val) {
+        if (typeof node.setAttribute === "function") node.setAttribute(attr, val);
+        if (isPlaceholder) node.placeholder = val;
+      };
+      if (targetLang === "en") {
+        if (attr === "aria-label" && getAttrFn) {
+          var enTplKey = node.getAttribute(tplAttr);
+          var enRendered = enTplKey ? t(enTplKey, parseI18nVars(node), "en") : "";
+          if (enRendered && enRendered !== enTplKey) {
+            setVal(enRendered);
+            return;
+          }
+        }
+        var cached = node[cacheProp];
+        if (cached !== undefined && (isAlt ? cached.trim() : cached)) {
+          setVal(cached);
+        }
+        return;
+      }
+      var tplKey = getAttrFn ? node.getAttribute(tplAttr) : null;
+      var key = getAttrFn ? node.getAttribute("data-i18n-" + attr) : null;
+      var current =
+        (getAttrFn && node.getAttribute(attr)) || (isPlaceholder ? node.placeholder : "") || "";
+      if (
+        node[cacheProp] === undefined &&
+        !tplKey &&
+        !key &&
+        current.trim() &&
+        (isElementLocalizedFor(node, targetLang) || isKnownTargetText(current, targetLang))
+      ) {
+        noteLang(node, true);
+        return;
+      }
+      if (node[cacheProp] === undefined) {
+        node[cacheProp] = current;
+      }
+      var orig = node[cacheProp] ? node[cacheProp].trim() : "";
+      if (isAlt ? !orig : !node[cacheProp]) return;
+      var trans = tplKey
+        ? t(tplKey, parseI18nVars(node), targetLang)
+        : key
+          ? lookupByKey(key, targetLang)
+          : lookupPhrase(orig, targetLang);
+      if (trans && trans !== tplKey) {
+        setVal(trans);
+        if (trans !== orig) {
+          noteLang(node, true);
+        } else if (hasTranslatableText(orig)) {
+          noteLang(node, false);
+        }
+      } else if (hasTranslatableText(orig)) {
+        noteLang(node, false);
+      }
+    }
+
     function translateNode(node, targetLang) {
       if (!node) return;
 
@@ -727,205 +785,10 @@
           }
         }
 
-        var hasPlaceholder =
-          typeof node.hasAttribute === "function"
-            ? node.hasAttribute("placeholder")
-            : node.placeholder !== undefined;
-        if (hasPlaceholder) {
-          if (targetLang === "en") {
-            if (node.__ylOriginalPlaceholder !== undefined && node.__ylOriginalPlaceholder) {
-              if (typeof node.setAttribute === "function") {
-                node.setAttribute("placeholder", node.__ylOriginalPlaceholder);
-              }
-              node.placeholder = node.__ylOriginalPlaceholder;
-            }
-          } else {
-            var pTplKey =
-              typeof node.getAttribute === "function"
-                ? node.getAttribute("data-i18n-tpl-placeholder")
-                : null;
-            var pKey =
-              typeof node.getAttribute === "function"
-                ? node.getAttribute("data-i18n-placeholder")
-                : null;
-            var pCurrent =
-              (typeof node.getAttribute === "function" && node.getAttribute("placeholder")) ||
-              node.placeholder ||
-              "";
-            if (
-              node.__ylOriginalPlaceholder === undefined &&
-              !pTplKey &&
-              !pKey &&
-              pCurrent.trim() &&
-              (isElementLocalizedFor(node, targetLang) || isKnownTargetText(pCurrent, targetLang))
-            ) {
-              noteLang(node, true);
-            } else {
-              if (node.__ylOriginalPlaceholder === undefined) {
-                node.__ylOriginalPlaceholder = pCurrent;
-              }
-              if (node.__ylOriginalPlaceholder) {
-                var pOrig = node.__ylOriginalPlaceholder.trim();
-                var pTrans = pTplKey
-                  ? t(pTplKey, parseI18nVars(node), targetLang)
-                  : pKey
-                    ? lookupByKey(pKey, targetLang)
-                    : lookupPhrase(pOrig, targetLang);
-                if (pTrans && pTrans !== pTplKey) {
-                  if (typeof node.setAttribute === "function") {
-                    node.setAttribute("placeholder", pTrans);
-                  }
-                  node.placeholder = pTrans;
-                  if (pTrans !== pOrig) {
-                    noteLang(node, true);
-                  } else if (hasTranslatableText(pOrig)) {
-                    noteLang(node, false);
-                  }
-                } else if (hasTranslatableText(pOrig)) {
-                  noteLang(node, false);
-                }
-              }
-            }
-          }
-        }
-
-        if (typeof node.hasAttribute === "function" && node.hasAttribute("aria-label")) {
-          if (targetLang === "en") {
-            var enATplKey = node.getAttribute("data-i18n-tpl-aria-label");
-            var enARendered = enATplKey ? t(enATplKey, parseI18nVars(node), "en") : "";
-            if (enARendered && enARendered !== enATplKey) {
-              node.setAttribute("aria-label", enARendered);
-            } else if (node.__ylOriginalAriaLabel !== undefined && node.__ylOriginalAriaLabel) {
-              node.setAttribute("aria-label", node.__ylOriginalAriaLabel);
-            }
-          } else {
-            var aTplKey = node.getAttribute("data-i18n-tpl-aria-label");
-            var aKey = node.getAttribute("data-i18n-aria-label");
-            var aCurrent = node.getAttribute("aria-label") || "";
-            if (
-              node.__ylOriginalAriaLabel === undefined &&
-              !aTplKey &&
-              !aKey &&
-              aCurrent.trim() &&
-              (isElementLocalizedFor(node, targetLang) || isKnownTargetText(aCurrent, targetLang))
-            ) {
-              noteLang(node, true);
-            } else {
-              if (node.__ylOriginalAriaLabel === undefined) {
-                node.__ylOriginalAriaLabel = aCurrent;
-              }
-              if (node.__ylOriginalAriaLabel) {
-                var aOrig = node.__ylOriginalAriaLabel.trim();
-                var aTrans = aTplKey
-                  ? t(aTplKey, parseI18nVars(node), targetLang)
-                  : aKey
-                    ? lookupByKey(aKey, targetLang)
-                    : lookupPhrase(aOrig, targetLang);
-                if (aTrans && aTrans !== aTplKey) {
-                  node.setAttribute("aria-label", aTrans);
-                  if (aTrans !== aOrig) {
-                    noteLang(node, true);
-                  } else if (hasTranslatableText(aOrig)) {
-                    noteLang(node, false);
-                  }
-                } else if (hasTranslatableText(aOrig)) {
-                  noteLang(node, false);
-                }
-              }
-            }
-          }
-        }
-
-        if (typeof node.hasAttribute === "function" && node.hasAttribute("title")) {
-          if (targetLang === "en") {
-            if (node.__ylOriginalTitle !== undefined && node.__ylOriginalTitle) {
-              node.setAttribute("title", node.__ylOriginalTitle);
-            }
-          } else {
-            var tTplKey = node.getAttribute("data-i18n-tpl-title");
-            var tKey = node.getAttribute("data-i18n-title");
-            var tCurrent = node.getAttribute("title") || "";
-            if (
-              node.__ylOriginalTitle === undefined &&
-              !tTplKey &&
-              !tKey &&
-              tCurrent.trim() &&
-              (isElementLocalizedFor(node, targetLang) || isKnownTargetText(tCurrent, targetLang))
-            ) {
-              noteLang(node, true);
-            } else {
-              if (node.__ylOriginalTitle === undefined) {
-                node.__ylOriginalTitle = tCurrent;
-              }
-              if (node.__ylOriginalTitle) {
-                var tOrig = node.__ylOriginalTitle.trim();
-                var tTrans = tTplKey
-                  ? t(tTplKey, parseI18nVars(node), targetLang)
-                  : tKey
-                    ? lookupByKey(tKey, targetLang)
-                    : lookupPhrase(tOrig, targetLang);
-                if (tTrans && tTrans !== tTplKey) {
-                  node.setAttribute("title", tTrans);
-                  if (tTrans !== tOrig) {
-                    noteLang(node, true);
-                  } else if (hasTranslatableText(tOrig)) {
-                    noteLang(node, false);
-                  }
-                } else if (hasTranslatableText(tOrig)) {
-                  noteLang(node, false);
-                }
-              }
-            }
-          }
-        }
-
-        var imgTag = node.tagName ? node.tagName.toUpperCase() : "";
-        if (
-          imgTag === "IMG" &&
-          typeof node.hasAttribute === "function" &&
-          node.hasAttribute("alt")
-        ) {
-          if (targetLang === "en") {
-            if (node.__ylOriginalAlt !== undefined && node.__ylOriginalAlt.trim()) {
-              node.setAttribute("alt", node.__ylOriginalAlt);
-            }
-          } else {
-            var altTplKey = node.getAttribute("data-i18n-tpl-alt");
-            var altKey = node.getAttribute("data-i18n-alt");
-            var altCurrent = node.getAttribute("alt") || "";
-            if (
-              node.__ylOriginalAlt === undefined &&
-              !altTplKey &&
-              !altKey &&
-              altCurrent.trim() &&
-              (isElementLocalizedFor(node, targetLang) || isKnownTargetText(altCurrent, targetLang))
-            ) {
-              noteLang(node, true);
-            } else {
-              if (node.__ylOriginalAlt === undefined) {
-                node.__ylOriginalAlt = altCurrent;
-              }
-              var altOrig = node.__ylOriginalAlt.trim();
-              if (altOrig) {
-                var altTrans = altTplKey
-                  ? t(altTplKey, parseI18nVars(node), targetLang)
-                  : altKey
-                    ? lookupByKey(altKey, targetLang)
-                    : lookupPhrase(altOrig, targetLang);
-                if (altTrans && altTrans !== altTplKey) {
-                  node.setAttribute("alt", altTrans);
-                  if (altTrans !== altOrig) {
-                    noteLang(node, true);
-                  } else if (hasTranslatableText(altOrig)) {
-                    noteLang(node, false);
-                  }
-                } else if (hasTranslatableText(altOrig)) {
-                  noteLang(node, false);
-                }
-              }
-            }
-          }
-        }
+        translateAttr(node, targetLang, "placeholder", "__ylOriginalPlaceholder");
+        translateAttr(node, targetLang, "aria-label", "__ylOriginalAriaLabel");
+        translateAttr(node, targetLang, "title", "__ylOriginalTitle");
+        translateAttr(node, targetLang, "alt", "__ylOriginalAlt");
       }
     }
 

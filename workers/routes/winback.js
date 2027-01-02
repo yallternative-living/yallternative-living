@@ -13,7 +13,7 @@
  */
 
 import { escapeHtml } from "./http.js";
-import { emailP, renderCodeWell, renderEmailButton, renderEmailShell } from "./email-shell.js";
+import { emailP, renderCodeWell, renderEmail, renderEmailButton } from "./email-shell.js";
 import { createPromotionCode, stripeGet } from "./stripe.js";
 import { retentionConfig, shopDateParts } from "./retention-emails.js";
 import { loadSiteSettings } from "../state/site-data.js";
@@ -168,23 +168,13 @@ export function winbackEmail(code, siteOrigin, intro, discount) {
     );
 
   const heading = `Hey y'all, here's ${off} your next order`;
-  const html = renderEmailShell({
-    preheader: `A one-time code for ${off} your next Y'allternative Living order, good for 30 days.`,
-    heading,
-    bodyHtml
-  });
-
-  const text =
-    `${heading}.\n\n` +
-    `${lead}\n\n` +
-    `Your welcome-back code: ${code}\n` +
-    `${terms.charAt(0).toUpperCase() + terms.slice(1)} The link below applies it automatically, or enter it at checkout.\n\n` +
-    shopUrl;
-
   return {
     subject: `Your ${off} code for Y'allternative Living`,
-    html,
-    text
+    ...renderEmail({
+      preheader: `A one-time code for ${off} your next Y'allternative Living order, good for 30 days.`,
+      heading,
+      bodyHtml
+    })
   };
 }
 

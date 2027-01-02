@@ -374,6 +374,138 @@
   }
 }
 
+/* ── Gift Card Modal (Native Dialog Styling) ── */
+@keyframes giftModalIn {
+  from {
+    transform: translate(-50%, -50%) scale(0.98);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+dialog.gift-modal {
+  background-color: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  width: 100%;
+  max-width: 900px;
+  padding: 40px 48px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  color: var(--paper);
+  overflow-y: auto;
+  max-height: 90vh;
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(1);
+  margin: 0;
+  opacity: 1;
+}
+dialog.gift-modal[open] {
+  background-color: var(--ink-2);
+  opacity: 1;
+  transform: translate(-50%, -50%) scale(1);
+  animation: giftModalIn 0.16s ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.gift-modal[open] {
+    animation: none;
+  }
+}
+
+dialog.gift-modal::backdrop {
+  background: rgba(10, 8, 7, 0.85);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  opacity: 1;
+}
+
+.gift-modal-close {
+  position: sticky;
+  top: 0;
+  margin-left: auto;
+  margin-bottom: -44px;
+  margin-right: -8px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  border-radius: 50%;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  color: var(--paper);
+  font-size: 1.75rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  width: var(--touch-target-min, 44px);
+  height: var(--touch-target-min, 44px);
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+  z-index: 10;
+}
+:root[data-theme="light"] .gift-modal-close {
+  box-shadow: 0 2px 10px rgba(40, 30, 20, 0.16);
+}
+.gift-modal-close:hover {
+  color: var(--whiskey);
+  border-color: var(--whiskey);
+}
+.gift-modal-close:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+
+.gift-modal-header {
+  margin-bottom: 24px;
+  /* Leave room for the sticky close button so a long title does not run
+     underneath it on a phone. */
+  padding-right: 52px;
+}
+.gift-modal-header h2 {
+  font-size: 2rem;
+  margin: 0;
+  color: var(--paper);
+}
+.gift-modal-header p {
+  color: var(--paper-dim);
+  font-size: 0.9rem;
+  margin: 4px 0 0 0;
+}
+
+/* "Purchase Card" / "Check Balance" are .btn.btn-sm pills, so <=360px they
+   inherit .btn's global white-space: normal + text-wrap: balance and wrap
+   to a two-line 102x56px lozenge (audit L3) -- there is no long word here
+   that needs to wrap, only cramped padding. Shrink the padding and font and
+   hold the line instead. */
+@media (max-width: 480px) {
+  .gift-modal-tabs .btn {
+    padding: 7px 9px;
+    font-size: var(--font-size-micro);
+    letter-spacing: normal;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 600px) {
+  dialog.gift-modal {
+    padding: 18px 18px 24px;
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    max-height: 92dvh;
+  }
+  .gift-modal-close {
+    top: 0;
+    margin-right: -4px;
+  }
+}
+
 @media (forced-colors: active) {
   .theme-swatch,
   .preset-btn {
@@ -389,5 +521,10 @@
     background-color: Highlight;
     color: HighlightText;
     border: 2px solid Highlight;
+  }
+
+  dialog.gift-modal {
+    border: 1px solid CanvasText;
+    box-shadow: none;
   }
 }

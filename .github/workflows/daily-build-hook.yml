@@ -1,17 +1,17 @@
-name: Event Rollover Deploy (Dormant)
+name: Event Rollover Deploy
 
 # Rebuilds dist/ and deploys `yallternative-site` to Cloudflare Workers Static
 # Assets to refresh time-sensitive static content (e.g. archiving past events in
-# events.html) ONLY when an upcoming event has actually expired.
+# events.html) ONLY when:
+# 1. Automated daily rollover is turned on in Sveltia CMS (`/admin` ->
+#    Site Settings -> Switches & branding ->
+#    `Site · Auto-archive past market dates daily`, i.e.
+#    `site.enableAutoEventRollover: true` in `assets/data/content.json`), AND
+# 2. At least one upcoming event date has actually passed.
 #
-# Kept DORMANT by default (the `schedule:` cron is commented out) to avoid
-# unnecessary GitHub Actions runs until explicitly activated by the owner.
-#
-# When ready to enable automated rollover deploys:
-# 1. Set `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and
-#    `CLOUDFLARE_ACCOUNT_ID` in the `main-publish` environment (consumed by
-#    `deploy.yml`).
-# 2. Uncomment the `schedule:` cron block below.
+# Runs daily at 09:00 UTC (5:00 AM EDT / 4:00 AM EST) and can also be triggered
+# manually via `workflow_dispatch` (`force_build: true` overrides the CMS toggle
+# and expiry check when an operator explicitly requests a rebuild).
 
 on:
   workflow_dispatch:
@@ -22,14 +22,12 @@ on:
         default: false
         type: boolean
       force_build:
-        description: "Force Cloudflare deploy even if no events expired"
+        description: "Force Cloudflare deploy even if no events expired or CMS auto-rollover is off"
         required: false
         default: false
         type: boolean
-  # To enable automated daily checks (e.g. 5:00 AM EDT / 09:00 UTC),
-  # uncomment the following schedule lines once Cloudflare secrets are configured:
-  # schedule:
-  #   - cron: "0 9 * * *"
+  schedule:
+    - cron: "0 9 * * *" # 09:00 UTC = 5:00 AM EDT / 4:00 AM EST daily
 
 permissions:
   contents: read
@@ -61,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           set +e
-          node scripts/check-events-rollover.js
+          node scripts/check-events-rollover.js --require-content
           code=$?
           set -e
           case "$code" in
@@ -72,7 +70,7 @@ jobs:
               echo "rollover_needed=false" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              echo "::error title=Event rollover check could not run::scripts/check-events-rollover.js exited with code $code (expected 0 = rollover needed or 1 = nothing expired; 2 = assets/js/events-data.js is missing or malformed). Regenerate it with 'node scripts/build-site-data.js' and re-run."
+              echo "::error title=Event rollover check could not run::scripts/check-events-rollover.js exited with code $code (expected 0 = rollover needed or 1 = auto-rollover off or nothing expired; 2 = assets/data/content.json or assets/js/events-data.js is missing or malformed). Regenerate with 'node scripts/build-site-data.js' and re-run."
               exit 1
               ;;
           esac
@@ -80,7 +78,7 @@ jobs:
       - name: Log Skipping Notice
         if: steps.check-events.outputs.rollover_needed != 'true' && inputs.force_build != true
         run: |
-          echo "Skipping deploy: all upcoming events are current."
+          echo "Skipping deploy: auto-rollover is turned off in Site Settings or all upcoming events are current."
 
   dispatch-deploy:
     name: Dispatch Storefront Deploy

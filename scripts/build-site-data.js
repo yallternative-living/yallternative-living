@@ -12682,7 +12682,13 @@ function renderProductPdpHtml(
     preloadFromManifest(product.image, manifest, "(max-width: 820px) 100vw, 50vw") +
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
+    '  <link rel="stylesheet" href="/assets/css/product-cards.css">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    (ritualSectionHtml ? '  <link rel="stylesheet" href="/assets/css/pdp-ritual.css">\n' : "") +
+    (bundlesSectionHtml ? '  <link rel="stylesheet" href="/assets/css/pdp-bundles.css">\n' : "") +
+    (pdpFitGuideTarget(product) === "pdpFitGuide"
+      ? '  <link rel="stylesheet" href="/assets/css/pdp-fit-help.css">\n'
+      : "") +
     (sizeChartHtml ? '  <link rel="stylesheet" href="/assets/css/pdp-size-chart.css">\n' : "") +
     (!product.comingSoon && isSoldOut(product)
       ? '  <link rel="stylesheet" href="/assets/css/pdp-alternatives.css">\n'
@@ -12823,12 +12829,13 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/product-card-helpers.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
     ((c.reviews || []).some(function (r) {
       return r && r.productId === product.id && Number(r.rating) >= 1;
     })
-      ? '  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>\n'
+      ? '  <script src="/assets/js/pdp-reviews-bootstrap.js?v=2.0" defer></script>\n'
       : "") +
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
