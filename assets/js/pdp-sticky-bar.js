@@ -16,6 +16,7 @@
     var qs = deps.qs || ((sel) => document.querySelector(sel));
     var getHdrBottom = deps.getHdrBottom || (() => 0);
     var watchHeaderBottom = deps.watchHeaderBottom || ((cb) => cb(0));
+    var loadA11yModal = deps.loadA11yModal;
     var trapDialogTabFocus = deps.trapDialogTabFocus || (() => {});
     var syncVariant = deps.syncVariant || (() => {});
     var setCtaRewatch = deps.setCtaRewatch || (() => {});
@@ -84,6 +85,7 @@
       stickySheet.hidden = !open;
       stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
       if (open) {
+        loadA11yModal?.();
         var target =
           (stickyGroup &&
             stickyGroup.querySelector('input[type="radio"]:checked:not(:disabled)')) ||
@@ -115,7 +117,11 @@
       if (show && isStickyViewport()) {
         stickyWantVisible = true;
         if (typeof window !== "undefined" && typeof window.YL_ENSURE_CSS === "function") {
-          window.YL_ENSURE_CSS(stickyCssHref, applyStickyVisible);
+          var m = stickySheet && !window.YL_A11yModal && loadA11yModal?.();
+          window.YL_ENSURE_CSS(
+            stickyCssHref,
+            m ? () => m.then(applyStickyVisible) : applyStickyVisible
+          );
         } else {
           applyStickyVisible();
         }

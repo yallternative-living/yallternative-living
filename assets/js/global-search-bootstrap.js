@@ -245,6 +245,9 @@
       if (globalSearch) return P.resolve(globalSearch);
       return P.all([
         S.loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+        S.loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(function () {
+          return null;
+        }),
         S.loadLazyStylesheet("global-search")
       ]).then(function (res) {
         return ensureGlobalSearchInstance(res[0]);

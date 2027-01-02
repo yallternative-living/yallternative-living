@@ -133,6 +133,11 @@
       ? utils.ensureProductsDataLoaded()
       : loadLazyModule("products-data", "YL_PRODUCTS", { script: 1 });
   }
+  function loadA11yModal() {
+    return loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(function () {
+      return null;
+    });
+  }
 
   var ensureCssLoads = Object.create(null);
   function ensureCss(href, opts, cb) {
@@ -654,8 +659,9 @@
     navMQ.addEventListener?.("change", syncNavInertLight);
     navToggle.addEventListener("click", () => {
       if (mobileNav) return mobileNav.toggle();
-      loadLazyModule("mobile-nav", "YL_MOBILE_NAV")
-        .then((fn) => {
+      Promise.all([loadLazyModule("mobile-nav", "YL_MOBILE_NAV"), loadA11yModal()])
+        .then((res) => {
+          var fn = res[0];
           if (!mobileNav && typeof fn === "function") {
             mobileNav = fn({
               navToggle,
@@ -1734,6 +1740,7 @@
         labelStartClock,
         lazyLoadFail,
         liveStockEnabled,
+        loadA11yModal,
         loadLazyModule,
         loadLazyStylesheet,
         loadScentAlts,
@@ -1856,6 +1863,7 @@
     return Promise.all([
       loadLazyModule("wishlist-core", "YL_WISHLIST_CORE"),
       loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
+      loadA11yModal(),
       loadLazyStylesheet("wishlist-drawer"),
       ensureCardHelpers(),
       ensureProductsDataLoaded().catch(function () {
@@ -1971,7 +1979,12 @@
           return null;
         })
       : Promise.resolve(null);
-    Promise.all([loadLazyModule("lightbox", "YL_LIGHTBOX"), cssReady, cardHelpersReady])
+    Promise.all([
+      loadLazyModule("lightbox", "YL_LIGHTBOX"),
+      loadA11yModal(),
+      cssReady,
+      cardHelpersReady
+    ])
       .then(function (res) {
         var fn = res[0];
         if (!lightboxCtrl && typeof fn === "function") {
@@ -2050,6 +2063,7 @@
       var reqId = ++pendingRestockReqId;
       Promise.all([
         loadLazyModule("restock-modal", "YL_RESTOCK_MODAL"),
+        loadA11yModal(),
         loadLazyStylesheet("restock-modal").catch(function () {})
       ])
         .then(function (res) {
@@ -3280,9 +3294,12 @@
   }
   function ensureSearchBootstrapLoaded() {
     if (searchBootstrap) return Promise.resolve(searchBootstrap);
-    return loadLazyModule("global-search-bootstrap", "YL_GLOBAL_SEARCH_BOOTSTRAP").then(
-      ensureSearchBootstrapInstance
-    );
+    return Promise.all([
+      loadLazyModule("global-search-bootstrap", "YL_GLOBAL_SEARCH_BOOTSTRAP"),
+      loadA11yModal()
+    ]).then(function (res) {
+      return ensureSearchBootstrapInstance(res[0]);
+    });
   }
   function ensureSearchIndexLoaded() {
     if (searchBootstrap) return searchBootstrap.ensureSearchIndexLoaded();
