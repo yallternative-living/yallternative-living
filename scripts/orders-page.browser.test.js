@@ -388,9 +388,29 @@ async function pageWith(browser, base, scenario) {
       };
       return respond(answer.status, answer.body);
     }
+    if (pathname === "/api/orders/billing-portal") {
+      seen.subActions.push({
+        method: req.method(),
+        pathname,
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.billingPortal === "function"
+          ? scenario.billingPortal({
+              method: req.method(),
+              pathname,
+              auth: req.headers().authorization || ""
+            })
+          : scenario.billingPortal || {
+              status: 200,
+              body: { ok: true, url: `${base}/orders.html#portal` }
+            };
+      return respond(answer.status, answer.body);
+    }
     if (
       pathname &&
-      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now)$/.test(
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap)$/.test(
         pathname
       )
     ) {
@@ -7194,6 +7214,288 @@ async function main() {
       s26.pageErrors.join(" | ")
     );
     await s26.context.close();
+
+    /* --------------------------------------------------------------- 27 */
+    console.log(
+      "\nScenario 27: inline variant swap, cancel-save bar, and Update payment method button"
+    );
+    const s27 = await pageWith(browser, base, {
+      mobile: "iphone",
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "v1.sub-swap-session.sig"
+        }
+      },
+      subscriptions: {
+        status: 200,
+        body: {
+          ok: true,
+          canOpenBillingPortal: true,
+          subscriptions: [
+            {
+              subscriptionId: "sub_swap_1",
+              productId: "frankincense-salve",
+              productName: "Y'all Heal Now Miracle Frankincense Salve",
+              variantLabel: "2 oz",
+              quantity: 1,
+              intervalKey: "every-30-days",
+              unitAmountCents: 1800,
+              status: "active",
+              currentPeriodEnd: Date.UTC(2027, 1, 14, 12, 0, 0)
+            },
+            {
+              subscriptionId: "sub_swap_2",
+              productId: "shimmer-oil",
+              productName: "Shimmer Body Oil",
+              variantLabel: "Seduction",
+              quantity: 1,
+              intervalKey: "every-30-days",
+              unitAmountCents: 1710,
+              status: "active",
+              currentPeriodEnd: Date.UTC(2027, 1, 20, 12, 0, 0)
+            }
+          ]
+        }
+      },
+      billingPortal: {
+        status: 500,
+        body: { error: "Portal preview intercepted" }
+      },
+      subscriptionAction: ({ pathname, body }) => {
+        const parsed = JSON.parse(body || "{}");
+        if (pathname.endsWith("/swap")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_swap_1",
+                variantLabel: parsed.variantLabel,
+                unitAmountCents: 1260
+              }
+            }
+          };
+        }
+        if (pathname.endsWith("/skip")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_swap_2",
+                currentPeriodEnd: Date.UTC(2027, 2, 20, 12, 0, 0)
+              }
+            }
+          };
+        }
+        if (pathname.endsWith("/pause")) {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              subscription: {
+                subscriptionId: "sub_swap_2",
+                status: "paused",
+                currentPeriodEnd: Date.UTC(2027, 3, 20, 12, 0, 0)
+              }
+            }
+          };
+        }
+        return { status: 200, body: { ok: true, subscription: {} } };
+      }
+    });
+    await s27.page.goto(`${base}/orders.html?token=v1.swap.sig`, { waitUntil: "networkidle2" });
+    await waitFor(
+      s27.page,
+      () =>
+        document.querySelectorAll(".orders-sub-card").length === 2 &&
+        Boolean(document.querySelector(".orders-sub-variant-select")) &&
+        Boolean(document.querySelector(".orders-sub-cancel-plan-btn"))
+    );
+
+    const s27Init = await s27.page.evaluate(() => {
+      const c1 = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"]');
+      const c2 = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_2"]');
+      return {
+        c1Opts: Array.from(c1?.querySelectorAll(".orders-sub-variant-select option") || []).map(
+          (o) => ({ value: o.value, text: o.textContent.trim(), disabled: o.disabled })
+        ),
+        c2Opts: Array.from(c2?.querySelectorAll(".orders-sub-variant-select option") || []).map(
+          (o) => o.value
+        ),
+        hasCancelPlan1: Boolean(c1?.querySelector(".orders-sub-cancel-plan-btn")),
+        footerBtnText: document.querySelector("#ordersBillingPortalBtn")?.textContent?.trim()
+      };
+    });
+    check(
+      "Scenario 27: multi-variant cards render Scent or size dropdown, Cancel plan button, and Update payment method footer",
+      s27Init.c1Opts.length === 2 &&
+        s27Init.c1Opts.some((o) => o.value === "1 oz" && /\$12\.60/.test(o.text)) &&
+        s27Init.c2Opts.length === 3 &&
+        s27Init.hasCancelPlan1 &&
+        s27Init.footerBtnText === "Update payment method",
+      JSON.stringify(s27Init)
+    );
+
+    // Selecting 1 oz opens inline swap confirmation previewing $12.60; Keep current reverts without firing /swap
+    await s27.page.select(
+      '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-variant-select',
+      "1 oz"
+    );
+    const swapPreview = await waitFor(s27.page, () => {
+      const box = document.querySelector(
+        '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-confirm'
+      );
+      return box && !box.hidden ? box.querySelector(".orders-sub-confirm-text")?.textContent : null;
+    });
+    check(
+      "Scenario 27: selecting a different variant previews discounted recurring price ($12.60) before firing /swap",
+      /1 oz/.test(swapPreview || "") &&
+        /\$12\.60/.test(swapPreview || "") &&
+        !s27.seen.subActions.some((a) => a.pathname.endsWith("/swap")),
+      String(swapPreview)
+    );
+    await s27.page.click('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-cancel-btn');
+    const revertedVal = await s27.page.$eval(
+      '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-variant-select',
+      (el) => el.value
+    );
+    check(
+      "Scenario 27: canceling variant swap reverts dropdown to previous value",
+      revertedVal === "2 oz",
+      revertedVal
+    );
+
+    // Confirming variant swap posts /swap and updates card title and price
+    await s27.page.select(
+      '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-variant-select',
+      "1 oz"
+    );
+    await waitFor(
+      s27.page,
+      () =>
+        !document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-confirm')
+          ?.hidden
+    );
+    await s27.page.click('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-confirm-btn');
+    await waitFor(s27.page, () =>
+      /\(1 oz\)/.test(
+        document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-name')
+          ?.textContent || ""
+      )
+    );
+    const afterSwap = await s27.page.evaluate(() => {
+      const c = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"]');
+      return {
+        name: c?.querySelector(".orders-sub-name")?.textContent?.trim(),
+        meta: c?.querySelector(".orders-sub-meta")?.textContent?.trim(),
+        fb: c?.querySelector(".orders-sub-feedback")?.textContent?.trim()
+      };
+    });
+    check(
+      "Scenario 27: confirming variant swap posts /swap and updates card title, unit price, and feedback",
+      s27.seen.subActions.some(
+        (a) =>
+          a.pathname === "/api/orders/subscriptions/sub_swap_1/swap" &&
+          JSON.parse(a.body).variantLabel === "1 oz"
+      ) &&
+        /\(1 oz\)/.test(afterSwap.name || "") &&
+        /\$12\.60 each/.test(afterSwap.meta || "") &&
+        /1 oz/.test(afterSwap.fb || ""),
+      JSON.stringify(afterSwap)
+    );
+
+    // Clicking Cancel plan opens inline cancel-save bar with skip, pause 1 month, switch scent/size, continue to cancel, keep plan
+    await s27.page.click('.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-cancel-plan-btn');
+    await waitFor(
+      s27.page,
+      () =>
+        !document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-save-actions'
+        )?.hidden
+    );
+    const saveBarInfo = await s27.page.evaluate(() => {
+      const c = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_2"]');
+      return {
+        hasSkip: Boolean(c?.querySelector(".orders-sub-save-skip-btn")),
+        hasPause: Boolean(c?.querySelector(".orders-sub-save-pause-btn")),
+        hasSwap: Boolean(c?.querySelector(".orders-sub-save-swap-btn")),
+        hasPortal: Boolean(c?.querySelector(".orders-sub-save-portal-btn")),
+        hasKeep: Boolean(c?.querySelector(".orders-sub-save-keep-btn"))
+      };
+    });
+    check(
+      "Scenario 27: Cancel plan opens inline save bar with skip, pause 1 month, switch scent or size, continue to cancel, and keep plan",
+      saveBarInfo.hasSkip &&
+        saveBarInfo.hasPause &&
+        saveBarInfo.hasSwap &&
+        saveBarInfo.hasPortal &&
+        saveBarInfo.hasKeep,
+      JSON.stringify(saveBarInfo)
+    );
+
+    // Mobile 390x844 overflow & 44px touch targets with save bar open
+    const ov27 = await measureHorizontalOverflow(s27.page);
+    check(
+      "[mobile 390x844] subscription cards with variant select and cancel-save bar have zero horizontal overflow",
+      !ov27.hasOverflow,
+      JSON.stringify(ov27)
+    );
+    const tc27 = await inspectTouchControls(
+      s27.page,
+      [
+        ".orders-sub-variant-select",
+        ".orders-sub-cancel-plan-btn",
+        ".orders-sub-save-skip-btn",
+        ".orders-sub-save-pause-btn",
+        ".orders-sub-save-swap-btn",
+        ".orders-sub-save-portal-btn",
+        ".orders-sub-save-keep-btn",
+        "#ordersBillingPortalBtn"
+      ],
+      { minHeight: 44, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] variant select, cancel-save controls, and footer button meet 44px touch targets",
+      tc27.ok,
+      JSON.stringify(tc27.results)
+    );
+
+    // One-click Skip next shipment from save bar
+    await s27.page.click('.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-save-skip-btn');
+    await waitFor(s27.page, () =>
+      /Mar 20, 2027/.test(
+        document.querySelector('.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-next-date')
+          ?.textContent || ""
+      )
+    );
+    check(
+      "Scenario 27: one-click Skip next shipment from save bar posts /skip and updates next date",
+      s27.seen.subActions.some((a) => a.pathname === "/api/orders/subscriptions/sub_swap_2/skip"),
+      JSON.stringify(s27.seen.subActions)
+    );
+
+    // Clicking Update payment method in footer posts /api/orders/billing-portal directly without opening save bar
+    await s27.page.click("#ordersBillingPortalBtn");
+    await waitFor(s27.page, () =>
+      /Portal preview intercepted/.test(
+        document.querySelector("#ordersSubStatus")?.textContent || ""
+      )
+    );
+    check(
+      "Scenario 27: Update payment method button posts /api/orders/billing-portal directly",
+      s27.seen.subActions.some((a) => a.pathname === "/api/orders/billing-portal"),
+      JSON.stringify(s27.seen.subActions)
+    );
+
+    check(
+      "Scenario 27 has zero uncaught page errors",
+      s27.pageErrors.length === 0,
+      s27.pageErrors.join(" | ")
+    );
+    await s27.context.close();
   } finally {
     await browser.close();
     server.close();

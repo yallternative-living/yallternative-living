@@ -7126,6 +7126,280 @@ async function run() {
     }
   });
 
+  await test("POST /api/orders/subscriptions/:id/swap swaps variant in Stripe and D1, rejects OOS and multi-item with 409", async () => {
+    resetSchemaMemo();
+    const secret = "test-magic-link-secret-swap-0123456789";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    const { default: worker } = await import("../workers/checkout.js");
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    await ensureSchema(env.STATE_DB);
+
+    const email = "swapbuyer@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_swap_salve",
+      customerId: "cus_swap_1",
+      emailHash,
+      status: "active",
+      productId: "frankincense-salve",
+      productName: "Y'all Heal Now Miracle Frankincense Salve",
+      variantLabel: "2 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: Date.UTC(2027, 2, 14, 12, 0, 0)
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_swap_oil",
+      customerId: "cus_swap_1",
+      emailHash,
+      status: "active",
+      productId: "shimmer-oil",
+      productName: "Shimmer Body Oil",
+      variantLabel: "Seduction",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1710,
+      currentPeriodEnd: Date.UTC(2027, 2, 20, 12, 0, 0)
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_swap_multi",
+      customerId: "cus_swap_1",
+      emailHash,
+      status: "active",
+      productId: "frankincense-salve",
+      productName: "Y'all Heal Now Miracle Frankincense Salve (+1 more)",
+      variantLabel: "2 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 3510,
+      currentPeriodEnd: Date.UTC(2027, 2, 25, 12, 0, 0)
+    });
+
+    const catalog = {
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Y'all Heal Now Miracle Frankincense Salve",
+          category: "salves",
+          price: 20,
+          inStock: true,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "1 oz", priceDelta: -6 }
+            ]
+          }
+        },
+        {
+          id: "shimmer-oil",
+          name: "Shimmer Body Oil",
+          category: "body",
+          price: 19,
+          inStock: true,
+          variants: {
+            name: "Scent",
+            options: [
+              { label: "Seduction", priceDelta: 0 },
+              { label: "Y'all Means All", priceDelta: 0 },
+              { label: "Coconut Barefoot & Dangerous", priceDelta: 0, soldOut: true }
+            ]
+          }
+        }
+      ],
+      bundles: []
+    };
+
+    const stripePosts = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/subscriptions/sub_swap_salve")) {
+        if ((init && init.method) === "POST") {
+          stripePosts.push({ subId: "sub_swap_salve", body: String(init.body) });
+          return new Response(JSON.stringify({ id: "sub_swap_salve", status: "active" }), {
+            status: 200
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            id: "sub_swap_salve",
+            status: "active",
+            metadata: {
+              yl_product_id: "frankincense-salve",
+              yl_variant_label: "2 oz",
+              yl_subscribe_items: JSON.stringify([{ id: "frankincense-salve", q: 1, v: "2 oz" }])
+            },
+            items: {
+              data: [
+                {
+                  id: "si_salve_1",
+                  price: {
+                    product: "prod_salve_1",
+                    currency: "usd",
+                    unit_amount: 1800,
+                    recurring: { interval: "month", interval_count: 1 }
+                  }
+                }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/sub_swap_oil")) {
+        if ((init && init.method) === "POST") {
+          stripePosts.push({ subId: "sub_swap_oil", body: String(init.body) });
+          return new Response(JSON.stringify({ id: "sub_swap_oil", status: "active" }), {
+            status: 200
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            id: "sub_swap_oil",
+            status: "active",
+            metadata: {
+              yl_product_id: "shimmer-oil",
+              yl_variant_label: "Seduction",
+              yl_subscribe_items: JSON.stringify([{ id: "shimmer-oil", q: 1, v: "Seduction" }])
+            },
+            items: {
+              data: [
+                {
+                  id: "si_oil_1",
+                  price: {
+                    product: "prod_oil_1",
+                    currency: "usd",
+                    unit_amount: 1710,
+                    recurring: { interval: "month", interval_count: 1 }
+                  }
+                }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/sub_swap_multi")) {
+        return new Response(
+          JSON.stringify({
+            id: "sub_swap_multi",
+            status: "active",
+            metadata: {
+              yl_subscribe_items: JSON.stringify([
+                { id: "frankincense-salve", q: 1, v: "2 oz" },
+                { id: "shimmer-oil", q: 1, v: "Seduction" }
+              ])
+            },
+            items: {
+              data: [
+                { id: "si_m1", price: { product: "prod_1", currency: "usd", unit_amount: 1800 } },
+                { id: "si_m2", price: { product: "prod_2", currency: "usd", unit_amount: 1710 } }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const nextIp = createIpGenerator("198.51.100");
+      const postSwap = (subId, payload) =>
+        worker.fetch(
+          new Request(`https://yallternativeliving.com/api/orders/subscriptions/${subId}/swap`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: "https://yallternativeliving.com",
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify(payload)
+          }),
+          env,
+          collectingCtx()
+        );
+
+      // 1. Valid size swap (2 oz -> 1 oz): $20 - $6 = $14 -> 10% off = 1260 cents
+      const resSalve = await postSwap("sub_swap_salve", { variantLabel: "1 oz" });
+      assert.strictEqual(resSalve.status, 200);
+      const salveData = await resSalve.json();
+      assert.strictEqual(salveData.ok, true);
+      assert.strictEqual(salveData.subscription.variantLabel, "1 oz");
+      assert.strictEqual(salveData.subscription.unitAmountCents, 1260);
+      assert.strictEqual(stripePosts.length, 1);
+      const p1 = new URLSearchParams(stripePosts[0].body);
+      assert.strictEqual(p1.get("items[0][id]"), "si_salve_1");
+      assert.strictEqual(p1.get("items[0][price_data][unit_amount]"), "1260");
+      assert.strictEqual(p1.get("proration_behavior"), "none");
+      assert.strictEqual(p1.get("metadata[yl_variant_label]"), "1 oz");
+      assert.strictEqual(p1.get("metadata[yl_unit_amount_cents]"), "1260");
+      assert.deepStrictEqual(JSON.parse(p1.get("metadata[yl_subscribe_items]")), [
+        { id: "frankincense-salve", q: 1, v: "1 oz" }
+      ]);
+      const d1Salve = await env.STATE_DB.prepare(
+        "SELECT variant_label, unit_amount_cents FROM subscriptions WHERE subscription_id = ?"
+      )
+        .bind("sub_swap_salve")
+        .first();
+      assert.strictEqual(d1Salve.variant_label, "1 oz");
+      assert.strictEqual(Number(d1Salve.unit_amount_cents), 1260);
+
+      // 2. Idempotent swap to already-active variant makes no Stripe POST
+      const resSame = await postSwap("sub_swap_salve", { variantLabel: "1 oz" });
+      assert.strictEqual(resSame.status, 200);
+      assert.strictEqual(stripePosts.length, 1);
+
+      // 3. Out-of-stock variant rejected with 409
+      const resOos = await postSwap("sub_swap_oil", {
+        variantLabel: "Coconut Barefoot & Dangerous"
+      });
+      assert.strictEqual(resOos.status, 409);
+      const oosData = await resOos.json();
+      assert.strictEqual(oosData.errorCode, "sold_out");
+
+      // 4. Multi-item subscription rejected with 409 pointing to billing portal
+      const resMulti = await postSwap("sub_swap_multi", { variantLabel: "1 oz" });
+      assert.strictEqual(resMulti.status, 409);
+      const multiData = await resMulti.json();
+      assert.ok(/billing portal/i.test(multiData.error || ""));
+
+      // 5. Unknown variant rejected with 400
+      const resBad = await postSwap("sub_swap_oil", { variantLabel: "No Such Scent" });
+      assert.strictEqual(resBad.status, 400);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

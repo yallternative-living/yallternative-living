@@ -437,7 +437,7 @@
     "orders.loyaltyActivityRefunded": "Order refunded",
     "orders.loyaltyActivityRestored": "Points restored",
     "orders.loyaltyActivityUsed": "Points used",
-    "orders.manageSubscriptions": "Manage payment & cancel",
+    "orders.manageSubscriptions": "Update payment method",
     "orders.needHelp": "Need help?",
     "orders.needHelpAria": "Need help? Contact us about order {ref}",
     "orders.needHelpDateAria": "Need help? Contact us about order placed {date}",

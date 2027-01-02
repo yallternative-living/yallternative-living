@@ -1052,7 +1052,7 @@
   "orders.subConfirmSkip": "Confirm skip",
   "orders.subKeepDate": "Keep date",
   "orders.subNextSkipped": "Next shipment skipped.",
-  "orders.subPortalHint": "Update card details or cancel in Stripe Billing Portal.",
+  "orders.subPortalHint": "Update your card or billing details in Stripe Billing Portal.",
   "orders.subSkipNext": "Skip next shipment",
   "orders.subSkippingNext": "Skipping next shipment…",
   "orders.subStatusActive": "Active",

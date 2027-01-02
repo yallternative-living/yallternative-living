@@ -548,8 +548,8 @@ async function main() {
     await page.waitForSelector("#ordersSubscriptionsSection", { timeout: 5000 });
     const subText = await page.$eval("#ordersSubscriptionsSection", (el) => el.textContent);
     check(
-      "Orders Portal renders Active Subscriptions & Manage payment & cancel button",
-      subText.includes(SUB_PRODUCT.name) && subText.includes("Manage payment & cancel"),
+      "Orders Portal renders Active Subscriptions & Update payment method button",
+      subText.includes(SUB_PRODUCT.name) && subText.includes("Update payment method"),
       subText
     );
 

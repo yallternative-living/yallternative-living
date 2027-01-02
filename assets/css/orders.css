@@ -1712,6 +1712,7 @@
 }
 
 .orders-sub-select,
+.orders-sub-variant-select,
 .orders-sub-pause-months {
   min-height: var(--touch-target-min, 44px);
   max-width: 100%;
@@ -1725,6 +1726,7 @@
 }
 
 .orders-sub-select:focus-visible,
+.orders-sub-variant-select:focus-visible,
 .orders-sub-pause-months:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -1746,11 +1748,27 @@
 .orders-sub-pause-btn,
 .orders-sub-order-now-btn,
 .orders-sub-resume-btn,
+.orders-sub-cancel-plan-btn,
 .orders-sub-confirm-btn,
 .orders-sub-cancel-btn,
+.orders-sub-save-actions .btn,
 #ordersBillingPortalBtn {
   min-height: var(--touch-target-min, 44px);
   max-width: 100%;
+}
+
+.orders-sub-cancel-plan-btn,
+.orders-sub-save-portal-btn {
+  border-color: var(--hide);
+  color: var(--paper-dim);
+}
+
+.orders-sub-cancel-plan-btn:hover,
+.orders-sub-cancel-plan-btn:focus-visible,
+.orders-sub-save-portal-btn:hover,
+.orders-sub-save-portal-btn:focus-visible {
+  border-color: var(--control-border);
+  color: var(--paper);
 }
 
 .orders-sub-confirm {
@@ -1776,6 +1794,8 @@
 }
 
 .orders-sub-confirm[hidden],
+.orders-sub-confirm-actions[hidden],
+.orders-sub-save-actions[hidden],
 .orders-sub-feedback[hidden],
 .orders-sub-status[hidden] {
   display: none;
@@ -1788,7 +1808,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.orders-sub-confirm-actions {
+.orders-sub-confirm-actions,
+.orders-sub-save-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--touch-target-gap, 8px);
@@ -1827,6 +1848,7 @@
 
 @media (max-width: 767px), (pointer: coarse) {
   .orders-sub-select,
+  .orders-sub-variant-select,
   .orders-sub-pause-months {
     font-size: 1rem;
   }
@@ -1846,11 +1868,14 @@
   }
   .orders-sub-field,
   .orders-sub-select,
+  .orders-sub-variant-select,
   .orders-sub-pause-months,
   .orders-sub-skip-btn,
   .orders-sub-pause-btn,
   .orders-sub-order-now-btn,
-  .orders-sub-resume-btn {
+  .orders-sub-resume-btn,
+  .orders-sub-cancel-plan-btn,
+  .orders-sub-save-actions .btn {
     width: 100%;
   }
   .orders-sub-qty {

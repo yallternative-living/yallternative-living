@@ -2167,9 +2167,11 @@
         renderOrders(listEl, res.data);
         var subTok = sessTok || (usingSession ? token : "");
         if (subTok && utils?.loadModule) {
-          utils
-            .loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS")
-            .then((m) => m?.mount?.(listEl, subTok))
+          Promise.all([
+            utils.loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS"),
+            utils.loadModule("orders-subscriptions-swap", "YL_ORDERS_SUB_SWAP").catch(() => null)
+          ])
+            .then(([m]) => m?.mount?.(listEl, subTok))
             .catch(() => {});
         }
         var h = listEl.querySelector("h2");

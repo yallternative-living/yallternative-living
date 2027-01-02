@@ -3867,22 +3867,22 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "**60 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,",
+          "**61 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,",
           "**39 active backend endpoints** (`/checkout`, the 38 entries in `ROUTES`,"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "60 active backend endpoints"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "61 active backend endpoints"]
     },
     {
       name: "stale 35 /api/* paths in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) => s.replace("all 60 `/api/*` paths", "all 35 `/api/*` paths"),
+      mutate: (s) => s.replace("all 61 `/api/*` paths", "all 35 `/api/*` paths"),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "/api/*"]
     },
     {
       name: "stale 35-route inventory in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
-      mutate: (s) => s.replace("60-route inventory", "35-route inventory"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "60-route inventory"]
+      mutate: (s) => s.replace("61-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "61-route inventory"]
     },
     {
       name: "swapped workshop reminders before pickup reminders in docs/STATE-LAYER.md",
@@ -7631,8 +7631,8 @@ test("checkWorkerRouteParity detects undocumented parameterized subscription act
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
-      "(skip|cadence|pause|resume|quantity|order-now)",
-      "(skip|cadence|pause|resume|quantity|order-now|reactivate)"
+      "(skip|cadence|pause|resume|quantity|order-now|swap)",
+      "(skip|cadence|pause|resume|quantity|order-now|swap|reactivate)"
     );
     assert.notStrictEqual(mutated, src, "subActionMatch mutation must apply");
     fs.writeFileSync(checkoutPath, mutated, "utf8");

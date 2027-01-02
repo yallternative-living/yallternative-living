@@ -137,9 +137,9 @@
   function setBusy(card, busy, qty) {
     card.querySelectorAll("select,button").forEach((el) => (el.disabled = busy));
     if (!busy && qty) {
-      var b = card.querySelectorAll(".orders-sub-qty-btn");
-      if (b[0]) b[0].disabled = qty <= 1;
-      if (b[1]) b[1].disabled = qty >= 10;
+      var [d, u0] = card.querySelectorAll(".orders-sub-qty-btn");
+      if (d) d.disabled = qty <= 1;
+      if (u0) u0.disabled = qty >= 10;
     }
   }
 
@@ -164,8 +164,8 @@
           "</div>" +
           (data.canOpenBillingPortal
             ? '<div class="orders-sub-footer"><button type="button" class="btn btn-outline btn-sm" id="ordersBillingPortalBtn">' +
-              esc(tr("orders.manageSubscriptions", "Manage payment & cancel")) +
-              '</button><p class="orders-sub-portal-hint muted">Update card details or cancel in Stripe Billing Portal.</p></div>'
+              esc(tr("orders.manageSubscriptions", "Update payment method")) +
+              '</button><p class="orders-sub-portal-hint muted">Update your card or billing details in Stripe Billing Portal.</p></div>'
             : "") +
           '<p class="muted orders-sub-status" id="ordersSubStatus" role="status" aria-live="polite" hidden></p>';
         container.prepend(sec);
