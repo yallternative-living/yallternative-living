@@ -14,10 +14,8 @@
       : {});
 
   function defaultSafeUrl(url) {
-    if (!url) return "";
-    var trimmed = String(url).trim();
-    if (/^(https?:)?\/\//i.test(trimmed) || /^\//.test(trimmed)) return trimmed;
-    return "";
+    var trimmed = url ? String(url).trim() : "";
+    return /^((https?:)?\/\/|\/)/i.test(trimmed) ? trimmed : "";
   }
 
   function makeEventHelpers(deps) {
@@ -30,34 +28,27 @@
     var eventStartMs = deps.eventStartMs || clock.eventStartMs || timeUtils.eventStartMs;
     var eventEndMs = deps.eventEndMs || clock.eventEndMs || timeUtils.eventEndMs;
     var safeUrl = deps.safeUrl || clock.safeUrl || defaultSafeUrl;
+    var DEFAULT_LOC = "Landrum, SC";
+    var clean = (v) => (typeof v === "string" ? v.trim() : "");
+    var pad2 = (n) => String(n).padStart(2, "0");
 
     function getEventDateParts(dateStr) {
       if (!dateStr) return null;
-      var dateOnly = String(dateStr).slice(0, 10);
-      var parts = dateOnly.split("-").map(Number);
-      if (parts.length !== 3 || isNaN(parts[0]) || isNaN(parts[1]) || isNaN(parts[2])) {
-        return null;
-      }
-      var y = String(parts[0]);
-      var m = String(parts[1]).padStart(2, "0");
-      var d = String(parts[2]).padStart(2, "0");
+      var parts = String(dateStr).slice(0, 10).split("-").map(Number);
+      if (parts.length !== 3 || parts.some(isNaN)) return null;
       return {
         year: parts[0],
         month: parts[1],
         day: parts[2],
-        str: y + m + d
+        str: String(parts[0]) + pad2(parts[1]) + pad2(parts[2])
       };
     }
 
     function getNextDayStr(dateStr) {
       var p = getEventDateParts(dateStr);
       if (!p) return "";
-      var d = new Date(Date.UTC(p.year, p.month - 1, p.day));
-      d.setUTCDate(d.getUTCDate() + 1);
-      var y = d.getUTCFullYear();
-      var m = String(d.getUTCMonth() + 1).padStart(2, "0");
-      var day = String(d.getUTCDate()).padStart(2, "0");
-      return "" + y + m + day;
+      var d = new Date(Date.UTC(p.year, p.month - 1, p.day + 1));
+      return "" + d.getUTCFullYear() + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate());
     }
 
     function getCalendarDates(ev) {
@@ -65,20 +56,16 @@
       var startStr = startP ? startP.str : "";
       var lastDayStr =
         ev && (ev.endDate || ev.date) ? String(ev.endDate || ev.date).slice(0, 10) : "";
-      var endStr = lastDayStr ? getNextDayStr(lastDayStr) : startStr;
-      return { start: startStr, end: endStr };
+      return { start: startStr, end: lastDayStr ? getNextDayStr(lastDayStr) : startStr };
     }
 
     function calendarLocation(ev) {
-      if (!ev) return "Landrum, SC";
-      var clean = function (p) {
-        return typeof p === "string" ? p.trim() : "";
-      };
+      if (!ev) return DEFAULT_LOC;
       var venue = clean(ev.venue);
       var address = clean(ev.address);
       var city = clean(ev.location);
       if (!venue && !address) {
-        if (!city) return "Landrum, SC";
+        if (!city) return DEFAULT_LOC;
         return ev.name ? ev.name + ", " + city : city;
       }
       var where = [venue, address, city].filter(Boolean).join(", ");
@@ -89,21 +76,15 @@
     function getCalendarTimes(ev) {
       if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ""))) return null;
       if (ev.endDate && String(ev.endDate).slice(0, 10) !== String(ev.date)) return null;
-      var plain = {};
-      Object.keys(ev).forEach((k) => {
-        plain[k] = ev[k];
+      var plain = Object.assign({}, ev, {
+        dateLabel: String(ev.dateLabel || "").replace(/\([^)]*\)/g, " ")
       });
-      plain.dateLabel = String(ev.dateLabel || "").replace(/\([^)]*\)/g, " ");
       if (!labelStartClock || !labelEndClock || !eventStartMs || !eventEndMs) return null;
       if (!labelStartClock(plain.dateLabel) || !labelEndClock(plain.dateLabel)) return null;
       var startMs = eventStartMs(plain);
       var endMs = eventEndMs(plain);
       if (endMs === null || isNaN(startMs) || isNaN(endMs) || endMs <= startMs) return null;
-      var stamp = function (ms) {
-        return (
-          new Date(ms).toISOString().slice(0, 19).split("-").join("").split(":").join("") + "Z"
-        );
-      };
+      var stamp = (ms) => new Date(ms).toISOString().slice(0, 19).replace(/[-:]/g, "") + "Z";
       return { start: stamp(startMs), end: stamp(endMs) };
     }
 
@@ -113,14 +94,28 @@
         : "";
     }
 
+    function eventTitle(ev) {
+      return ev.name && ev.name.includes("Y'allternative")
+        ? ev.name
+        : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
+    }
+
+    function eventSlug(ev, fallback) {
+      return (
+        ((ev && (ev.id || ev.name)) || fallback || "event")
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-|-$/g, "") ||
+        fallback ||
+        "event"
+      );
+    }
+
     function generateGoogleCalendarUrl(ev) {
       if (!ev) return "";
       var dates = getCalendarDates(ev);
       var times = getCalendarTimes(ev);
-      var title =
-        ev.name && ev.name.includes("Y'allternative")
-          ? ev.name
-          : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
+      var title = eventTitle(ev);
       var details =
         calendarHoursLine(ev) + (ev.note || "Handmade small-batch apothecary goods & apparel.");
       if (ev.url) {
@@ -186,15 +181,9 @@
     function generateIcsContent(ev) {
       if (!ev) return "";
       var dates = getCalendarDates(ev);
-      var title =
-        ev.name && ev.name.includes("Y'allternative")
-          ? ev.name
-          : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
-      var slug = (ev.id || ev.name || "event")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      var uid = "yl-event-" + (slug || "market") + "-" + dates.start + "@yallternativeliving.com";
+      var title = eventTitle(ev);
+      var uid =
+        "yl-event-" + eventSlug(ev, "market") + "-" + dates.start + "@yallternativeliving.com";
       var dtstamp = (dates.start || "19700101") + "T000000Z";
       var description =
         calendarHoursLine(ev) +
@@ -234,100 +223,107 @@
     }
 
     function getEventIcsFilename(ev) {
-      var slug = ((ev && (ev.id || ev.name)) || "event")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      return (slug || "event") + ".ics";
+      return eventSlug(ev, "event") + ".ics";
+    }
+
+    function noteAddress(ev) {
+      var match =
+        ev && ev.note && ev.zip && String(ev.note).includes(ev.zip)
+          ? String(ev.note).match(/^([^.]+?\b\d{5}\b)/)
+          : null;
+      return match ? match[1].trim() : "";
     }
 
     function formatEventMapDestination(ev) {
-      if (!ev) return "Landrum, SC";
-      if (ev.coordinates) {
-        if (typeof ev.coordinates === "string" && ev.coordinates.trim()) {
-          return ev.coordinates.trim();
-        }
-        if (typeof ev.coordinates === "object" && ev.coordinates !== null) {
-          var lat = ev.coordinates.lat != null ? ev.coordinates.lat : ev.coordinates.latitude;
-          var lng =
-            ev.coordinates.lng != null
-              ? ev.coordinates.lng
-              : ev.coordinates.lon != null
-                ? ev.coordinates.lon
-                : ev.coordinates.longitude;
-          if (lat != null && lng != null) {
-            return lat + "," + lng;
-          }
+      if (!ev) return DEFAULT_LOC;
+      var coords = ev.coordinates;
+      if (coords) {
+        if (clean(coords)) return clean(coords);
+        if (typeof coords === "object") {
+          var lat = coords.lat ?? coords.latitude;
+          var lng = coords.lng ?? coords.lon ?? coords.longitude;
+          if (lat != null && lng != null) return lat + "," + lng;
         }
       }
       if (ev.address) {
         var addr = String(ev.address).trim();
         var addrParts = [];
-        if (ev.venue && !addr.includes(ev.venue)) {
-          addrParts.push(String(ev.venue).trim());
-        }
+        if (ev.venue && !addr.includes(ev.venue)) addrParts.push(String(ev.venue).trim());
         addrParts.push(addr);
-        if (ev.location && !addr.includes(ev.location)) {
-          addrParts.push(ev.location);
-        }
+        if (ev.location && !addr.includes(ev.location)) addrParts.push(ev.location);
         if (ev.zip && !addr.includes(ev.zip) && (!ev.location || !ev.location.includes(ev.zip))) {
           addrParts.push(ev.zip);
         }
         return addrParts.join(", ");
       }
-      if (ev.note && ev.zip && ev.note.includes(ev.zip)) {
-        var match = ev.note.match(/^([^.]+?\b\d{5}\b)/);
-        if (match) return match[1].trim();
-      }
-      var parts = [];
-      if (ev.venue) {
-        parts.push(ev.venue);
-      } else if (ev.name) {
-        parts.push(ev.name);
-      }
-      if (ev.location) parts.push(ev.location);
+      var fromNote = noteAddress(ev);
+      if (fromNote) return fromNote;
+      var parts = [ev.venue || ev.name, ev.location].filter(Boolean);
       if (ev.zip && (!ev.location || !ev.location.includes(ev.zip))) parts.push(ev.zip);
-      return parts.length ? parts.join(", ") : "Landrum, SC";
+      return parts.length ? parts.join(", ") : DEFAULT_LOC;
     }
 
     function getEventStreetAddress(ev) {
       if (ev && ev.address) return String(ev.address).trim();
-      if (!ev || !ev.note || !ev.zip) return "";
-      var note = String(ev.note);
-      if (!/^\d/.test(note.trim()) || !note.includes(ev.zip)) return "";
-      var match = note.match(/^([^.]+?\b\d{5}\b)/);
-      if (!match) return "";
-      var full = match[1].trim();
+      if (!ev || !ev.note || !/^\d/.test(String(ev.note).trim())) return "";
+      var full = noteAddress(ev);
+      if (!full) return "";
       var commaIdx = full.indexOf(",");
       return commaIdx > 0 ? full.slice(0, commaIdx).trim() : full;
     }
 
     function generateGoogleMapsDirUrl(ev) {
-      var dest = formatEventMapDestination(ev);
-      return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(dest);
+      return (
+        "https://www.google.com/maps/dir/?api=1&destination=" +
+        encodeURIComponent(formatEventMapDestination(ev))
+      );
     }
 
     function generateAppleMapsDirUrl(ev) {
-      var dest = formatEventMapDestination(ev);
-      return "https://maps.apple.com/?daddr=" + encodeURIComponent(dest);
+      return "https://maps.apple.com/?daddr=" + encodeURIComponent(formatEventMapDestination(ev));
+    }
+
+    function resolveMarketEvent(marketLabel, eventsData) {
+      var raw = clean(marketLabel);
+      var data = eventsData || (root && root.YL_EVENTS);
+      if (!raw || !data) return null;
+      var needle = raw.toLowerCase();
+      var byName = null;
+      for (var arr of [data.upcoming, data.past]) {
+        if (!Array.isArray(arr)) continue;
+        for (var ev of arr) {
+          if (!ev) continue;
+          var full =
+            (ev.name || "Pop-up Market") +
+            " \u2014 " +
+            (ev.dateLabel || "") +
+            " (" +
+            (ev.location || DEFAULT_LOC) +
+            ")";
+          if (full.toLowerCase() === needle) return ev;
+          if (!byName && clean(ev.name).toLowerCase() === needle) byName = ev;
+        }
+      }
+      return byName;
     }
 
     return {
-      getEventDateParts: getEventDateParts,
-      getNextDayStr: getNextDayStr,
-      getCalendarDates: getCalendarDates,
-      calendarLocation: calendarLocation,
-      getCalendarTimes: getCalendarTimes,
-      generateGoogleCalendarUrl: generateGoogleCalendarUrl,
-      escapeIcsText: escapeIcsText,
-      foldIcsLine: foldIcsLine,
-      generateIcsContent: generateIcsContent,
-      generateIcsDataUri: generateIcsDataUri,
-      getEventIcsFilename: getEventIcsFilename,
-      formatEventMapDestination: formatEventMapDestination,
-      getEventStreetAddress: getEventStreetAddress,
-      generateGoogleMapsDirUrl: generateGoogleMapsDirUrl,
-      generateAppleMapsDirUrl: generateAppleMapsDirUrl
+      getEventDateParts,
+      getNextDayStr,
+      getCalendarDates,
+      calendarLocation,
+      getCalendarTimes,
+      generateGoogleCalendarUrl,
+      escapeIcsText,
+      foldIcsLine,
+      generateIcsContent,
+      generateIcsDataUri,
+      getEventIcsFilename,
+      formatEventMapDestination,
+      getEventStreetAddress,
+      generateGoogleMapsDirUrl,
+      generateAppleMapsDirUrl,
+      resolveMarketEvent
     };
   }
 

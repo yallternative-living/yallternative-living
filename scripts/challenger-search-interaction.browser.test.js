@@ -1738,6 +1738,233 @@ function recordFail(msg) {
     } else {
       recordFail("Could not locate about.html link on index.html");
     }
+
+    // =========================================================================
+    // SUITE 10: Saved Allergen Profile Enforcement on Root (/index.html) & Shop (/shop.html)
+    // =========================================================================
+    console.log(
+      "\n--------------------------------------------------------------------------------"
+    );
+    console.log("VECTOR 10: Saved Allergen Profile Enforcement in Global Search");
+    console.log("--------------------------------------------------------------------------------");
+
+    // 10A. Root page (/index.html) without allergen-profile.js loaded
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle0" });
+    await page.evaluate(() => {
+      localStorage.setItem(
+        "yl_allergen_profile_v1",
+        JSON.stringify({ v: 1, exclude: ["essential-oils"] })
+      );
+    });
+    await page.reload({ waitUntil: "networkidle0" });
+
+    const noEagerAllergenScript = await page.evaluate(
+      () => typeof window.YL_ALLERGEN_PROFILE === "undefined"
+    );
+    if (noEagerAllergenScript) {
+      recordPass("/index.html does not eagerly load window.YL_ALLERGEN_PROFILE");
+    } else {
+      recordFail("/index.html unexpectedly loaded window.YL_ALLERGEN_PROFILE");
+    }
+
+    await ensureSearchModalOpen(page);
+    await page.type("#globalSearchInput", "salve");
+    await waitForCondition(
+      page,
+      () =>
+        Boolean(document.getElementById("globalSearchAllergenBar")) &&
+        document.querySelectorAll("#globalSearchResultsList .search-result-item").length > 0,
+      { timeout: 5000 }
+    );
+
+    const indexState = await page.evaluate(() => {
+      const bar = document.getElementById("globalSearchAllergenBar");
+      const flaggedRows = Array.from(
+        document.querySelectorAll(
+          '#globalSearchResultsList .search-result-item[data-allergen-conflict="true"]'
+        )
+      );
+      const unflaggedRows = Array.from(
+        document.querySelectorAll(
+          '#globalSearchResultsList .search-result-item:not([data-allergen-conflict="true"])'
+        )
+      );
+      const flaggedBadgesOk =
+        flaggedRows.length > 0 &&
+        flaggedRows.some((r) => Boolean(r.querySelector("a.search-view-details-link"))) &&
+        flaggedRows.every((r) => {
+          const b = r.querySelector(".search-allergen-badge");
+          const link = r.querySelector("a.search-view-details-link, a.search-notify-link");
+          const addBtn = r.querySelector("button.search-add-btn");
+          return (
+            b &&
+            b.textContent.includes("Contains Essential Oils") &&
+            link &&
+            link.getAttribute("href") &&
+            !addBtn
+          );
+        });
+      const miracleRow = unflaggedRows.find((r) => r.textContent.includes("Miracle Balm"));
+      const miracleHasAdd = Boolean(
+        miracleRow && miracleRow.querySelector("button.search-add-btn")
+      );
+      const desktopOverflow =
+        document.documentElement.scrollWidth > document.documentElement.clientWidth;
+      return {
+        barText: bar ? bar.textContent : "",
+        barVisible: Boolean(bar && !bar.hidden),
+        hidePressed: bar
+          ? bar.querySelector('[data-allergen-action="hide"]')?.getAttribute("aria-pressed")
+          : null,
+        flaggedCount: flaggedRows.length,
+        flaggedBadgesOk,
+        miracleHasAdd,
+        desktopOverflow
+      };
+    });
+
+    if (
+      indexState.barVisible &&
+      indexState.barText.includes("Avoiding: Essential Oils") &&
+      indexState.hidePressed === "false"
+    ) {
+      recordPass(
+        "/index.html shows allergen bar with Avoiding: Essential Oils and unpressed Hide flagged"
+      );
+    } else {
+      recordFail(`Unexpected allergen bar state on /index.html: ${JSON.stringify(indexState)}`);
+    }
+
+    if (indexState.flaggedBadgesOk && indexState.miracleHasAdd) {
+      recordPass(
+        `/index.html flags ${indexState.flaggedCount} conflicting salve(s) with View details while keeping + Add on unflagged Miracle Balm`
+      );
+    } else {
+      recordFail(`Flagged/unflagged row mismatch on /index.html: ${JSON.stringify(indexState)}`);
+    }
+
+    if (!indexState.desktopOverflow) {
+      recordPass("Zero horizontal overflow at 1280px desktop with active allergen bar");
+    } else {
+      recordFail("Horizontal overflow detected at 1280px desktop with active allergen bar");
+    }
+
+    // Mobile 375px overflow check
+    await page.setViewport({ width: 375, height: 812 });
+    await waitForAnimationFrames(page, 2);
+    const mobileOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+    );
+    if (!mobileOverflow) {
+      recordPass("Zero horizontal overflow at 375px mobile with active allergen bar");
+    } else {
+      recordFail("Horizontal overflow detected at 375px mobile with active allergen bar");
+    }
+    await page.setViewport({ width: 1280, height: 800 });
+
+    // Toggle Hide flagged
+    await page.click('#globalSearchAllergenBar [data-allergen-action="hide"]');
+    await waitForCondition(
+      page,
+      () =>
+        document
+          .querySelector('#globalSearchAllergenBar [data-allergen-action="hide"]')
+          ?.getAttribute("aria-pressed") === "true",
+      { timeout: 3000 }
+    );
+    const afterHide = await page.evaluate(() => ({
+      flaggedCount: document.querySelectorAll(
+        '#globalSearchResultsList .search-result-item[data-allergen-conflict="true"]'
+      ).length,
+      totalRows: document.querySelectorAll("#globalSearchResultsList .search-result-item").length
+    }));
+    if (afterHide.flaggedCount === 0 && afterHide.totalRows > 0) {
+      recordPass("Hide flagged hides all conflicting rows while keeping unflagged items visible");
+    } else {
+      recordFail(`Hide flagged filtering failed: ${JSON.stringify(afterHide)}`);
+    }
+
+    // Keyboard navigation still works after filtering
+    await page.focus("#globalSearchInput");
+    await page.keyboard.press("ArrowDown");
+    const kbSelected = await page.evaluate(() =>
+      Boolean(
+        document.querySelector('#globalSearchResultsList .search-result-item[aria-selected="true"]')
+      )
+    );
+    if (kbSelected) {
+      recordPass("ArrowDown keyboard navigation works on allergen-filtered search results");
+    } else {
+      recordFail("ArrowDown keyboard navigation failed on allergen-filtered search results");
+    }
+
+    // Clear removes preference and restores + Add
+    await page.click('#globalSearchAllergenBar [data-allergen-action="clear"]');
+    await waitForCondition(
+      page,
+      () => {
+        const bar = document.getElementById("globalSearchAllergenBar");
+        return !bar || bar.hidden;
+      },
+      { timeout: 3000 }
+    );
+    const afterClear = await page.evaluate(() => ({
+      stored: localStorage.getItem("yl_allergen_profile_v1"),
+      flaggedCount: document.querySelectorAll(
+        '#globalSearchResultsList .search-result-item[data-allergen-conflict="true"]'
+      ).length,
+      addButtons: document.querySelectorAll("#globalSearchResultsList button.search-add-btn").length
+    }));
+    if (afterClear.stored === null && afterClear.flaggedCount === 0 && afterClear.addButtons >= 2) {
+      recordPass("Clear removes yl_allergen_profile_v1 and restores + Add buttons");
+    } else {
+      recordFail(`Clear action failed: ${JSON.stringify(afterClear)}`);
+    }
+
+    // 10B. Shop page (/shop.html) with window.YL_ALLERGEN_PROFILE live subscribe + all-hidden empty state
+    await page.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle0" });
+    await ensureSearchModalOpen(page);
+    await page.type("#globalSearchInput", "frankincense");
+    await waitForCondition(
+      page,
+      () => document.querySelectorAll("#globalSearchResultsList .search-result-item").length > 0,
+      { timeout: 5000 }
+    );
+    await page.evaluate(() => {
+      if (window.YL_ALLERGEN_PROFILE && typeof window.YL_ALLERGEN_PROFILE.set === "function") {
+        window.YL_ALLERGEN_PROFILE.set(["essential-oils"]);
+      }
+    });
+    await waitForCondition(
+      page,
+      () =>
+        document
+          .getElementById("globalSearchAllergenBar")
+          ?.textContent?.includes("Avoiding: Essential Oils"),
+      { timeout: 3000 }
+    );
+    recordPass("/shop.html live-refreshes open search modal when YL_ALLERGEN_PROFILE changes");
+
+    // Toggle Hide flagged on frankincense -> all matching products hidden -> Show flagged items
+    await page.click('#globalSearchAllergenBar [data-allergen-action="hide"]');
+    await waitForCondition(
+      page,
+      () =>
+        Boolean(document.querySelector('#globalSearchResultsList [data-allergen-action="show"]')),
+      { timeout: 3000 }
+    );
+    await page.click('#globalSearchResultsList [data-allergen-action="show"]');
+    await waitForCondition(
+      page,
+      () =>
+        document.querySelectorAll(
+          '#globalSearchResultsList .search-result-item[data-allergen-conflict="true"]'
+        ).length > 0,
+      { timeout: 3000 }
+    );
+    recordPass("/shop.html shows all-hidden empty state and recovers via Show flagged items");
+    await page.evaluate(() => localStorage.removeItem("yl_allergen_profile_v1"));
   } catch (err) {
     console.error("FATAL ERROR in test execution:", err);
     failedChecks++;

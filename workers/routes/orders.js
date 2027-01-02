@@ -77,7 +77,8 @@ import {
   hasOrders,
   MAX_ORDERS_LISTED,
   ORDER_STATUS_FILTERS,
-  queryOrders
+  queryOrders,
+  shortOrderRef
 } from "../state/orders.js";
 import { fetchStripeOrder, isOrderId } from "./stripe.js";
 import { listClaimsForOrders } from "../state/claims.js";
@@ -544,6 +545,37 @@ export async function handleOrdersVerifyCode(request, env, origin, ctx) {
   );
 }
 
+async function listReviewedProductsByOrderRef(db, emailHash) {
+  const byRef = new Map();
+  if (!db || !emailHash) return byRef;
+  try {
+    const res = await db
+      .prepare(
+        "SELECT categories AS order_ref, product_ids AS product_id FROM order_signals WHERE email_hash = ?"
+      )
+      .bind(`review:${emailHash}`)
+      .all();
+    for (const row of (res && res.results) || []) {
+      const ref = String((row && row.order_ref) || "")
+        .trim()
+        .toUpperCase();
+      const pid = String((row && row.product_id) || "")
+        .trim()
+        .toLowerCase();
+      if (!ref || !pid) continue;
+      let set = byRef.get(ref);
+      if (!set) {
+        set = new Set();
+        byRef.set(ref, set);
+      }
+      set.add(pid);
+    }
+  } catch (err) {
+    console.error("orders: failed to read review signals:", err && err.message);
+  }
+  return byRef;
+}
+
 /* ----------------------------------------------------------- GET /api/orders */
 
 export async function handleOrdersList(request, env, origin, ctx) {
@@ -612,10 +644,11 @@ export async function handleOrdersList(request, env, origin, ctx) {
   });
   const orders = paged.orders;
   const sessionIds = orders.map((o) => o.sessionId);
-  const [claims, changeRequests, giftCardDeliveries] = await Promise.all([
+  const [claims, changeRequests, giftCardDeliveries, reviewedByRef] = await Promise.all([
     listClaimsForOrders(env.STATE_DB, emailHash, sessionIds),
     listChangeRequestsForOrders(env.STATE_DB, emailHash, sessionIds),
-    listGiftCardDeliveriesForOrders(env.STATE_DB, emailHash, sessionIds)
+    listGiftCardDeliveriesForOrders(env.STATE_DB, emailHash, sessionIds),
+    listReviewedProductsByOrderRef(env.STATE_DB, emailHash)
   ]);
   const claimsBySession = new Map();
   for (const claim of claims) {
@@ -657,13 +690,16 @@ export async function handleOrdersList(request, env, origin, ctx) {
         changeRequests: orderChangeRequests,
         giftCardDeliveries: orderGiftCards
       });
+      const orderRef = shortOrderRef(order.sessionId);
+      const reviewedSet = orderRef ? reviewedByRef.get(orderRef.toUpperCase()) : null;
       const baseOrder = {
         ...order,
         claims: claimsBySession.get(order.sessionId) || [],
         changeRequests: orderChangeRequests,
         giftCardDeliveries: orderGiftCards,
         allowedChangeActions,
-        changeRequestEligible: allowedChangeActions.length > 0
+        changeRequestEligible: allowedChangeActions.length > 0,
+        reviewedProductIds: reviewedSet ? Array.from(reviewedSet) : []
       };
       if ((order.isGiftOrder || order.hidePrices) && config.signingSecret) {
         try {

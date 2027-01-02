@@ -8519,7 +8519,7 @@ runTest(
 );
 
 runTest(
-  "ContentPreview omitted-flag defaults match all 29 boolean defaults in admin/config.yml",
+  "ContentPreview omitted-flag defaults match all 30 boolean defaults in admin/config.yml",
   () => {
     const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
     const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
@@ -8529,8 +8529,8 @@ runTest(
     );
     assert.strictEqual(
       schemaFlagFields.length,
-      29,
-      `Expected 29 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
+      30,
+      `Expected 30 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
     );
 
     const vdomOmitted = new ContentPreview({ entry: { data: { site: {} } } }).render();
@@ -9378,6 +9378,58 @@ runTest(
       "componentWillUnmount must unsubscribe WholesalePreview from future catalog updates"
     );
     resetCatalogData();
+  }
+);
+
+runTest(
+  "WholesalePreview renders additionalTerms, sanitized portalUrl CTA, retailChannels, formSubmitLabel, and paused banner",
+  () => {
+    const activeVdom = new WholesalePreview({
+      entry: {
+        data: {
+          openingMinimum: "$250",
+          additionalTerms: [{ label: "Payment Terms", value: "Net 30 after 3 orders" }],
+          portalLabel: "Order on Faire Direct",
+          portalUrl: "https://faire.com/direct/yallternative",
+          acceptingInquiries: true,
+          retailChannels: ["Boutique", "Apothecary"],
+          formSubmitLabel: "Send Stockist Application"
+        }
+      }
+    }).render();
+    const activeText = extractText(activeVdom);
+    assert(activeText.includes("Payment Terms"), "additionalTerms label must render");
+    assert(activeText.includes("Net 30 after 3 orders"), "additionalTerms value must render");
+    assert(activeText.includes("Order on Faire Direct"), "valid https portalLabel must render");
+    assert(activeText.includes("Boutique · Apothecary"), "retailChannels summary must render");
+    assert(activeText.includes("Send Stockist Application"), "formSubmitLabel must render");
+    assert.strictEqual(
+      findNodesByClass(activeVdom, "cms-wholesale-paused-banner").length,
+      0,
+      "Paused banner must not render when acceptingInquiries is true"
+    );
+
+    const pausedHostileVdom = new WholesalePreview({
+      entry: {
+        data: {
+          portalLabel: "Bad Link",
+          portalUrl: "javascript:alert(1)",
+          acceptingInquiries: false,
+          pausedTitle: "Books Paused for Pride",
+          pausedMessage: "Back open next month."
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(pausedHostileVdom, "cms-wholesale-portal-cta").length,
+      0,
+      "javascript: portalUrl must be stripped from WholesalePreview"
+    );
+    const pausedBanners = findNodesByClass(pausedHostileVdom, "cms-wholesale-paused-banner");
+    assert.strictEqual(pausedBanners.length, 1, "Paused banner must render when paused");
+    const pausedText = extractText(pausedBanners[0]);
+    assert(pausedText.includes("Books Paused for Pride"), "Custom pausedTitle must render");
+    assert(pausedText.includes("Back open next month."), "Custom pausedMessage must render");
   }
 );
 

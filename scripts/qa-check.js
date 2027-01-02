@@ -7789,6 +7789,31 @@ async function runFullQa() {
           (hasJournalRedirect ? " (journal redirects present)" : " (no /journal rules)")
       );
     }
+
+    var wholesaleEnabled = prepMod.isWholesaleEnabled(ROOT);
+    if (prepMod.WHOLESALE_GATED_ENTRIES.indexOf("wholesale.html") !== -1) {
+      ok("prepare-publish.js gates wholesale.html via WHOLESALE_GATED_ENTRIES");
+    } else {
+      fail("prepare-publish.js gates wholesale.html", "missing from WHOLESALE_GATED_ENTRIES");
+    }
+    var hasWholesaleRedirect = /^\/wholesale(\/|\s)/m.test(redirects);
+    if (!wholesaleEnabled && hasWholesaleRedirect) {
+      fail(
+        "wholesale is disabled but _redirects still contains /wholesale rules",
+        "re-run npm run build-security-headers"
+      );
+    } else if (wholesaleEnabled && !hasWholesaleRedirect) {
+      fail(
+        "wholesale is enabled but _redirects is missing /wholesale rule",
+        "re-run npm run build-security-headers"
+      );
+    } else {
+      ok(
+        "_redirects matches site.enableWholesale=" +
+          wholesaleEnabled +
+          (hasWholesaleRedirect ? " (/wholesale redirect present)" : " (no /wholesale rules)")
+      );
+    }
   })();
 
   section("security.txt (RFC 9116)");
@@ -9735,6 +9760,56 @@ async function runFullQa() {
         journalOn
           ? "storefront pages missing footer Journal link while site.enableJournal=true"
           : "shipped storefront pages link to /journal.html while site.enableJournal=false",
+        bad.slice(0, 15).join(", ") + (bad.length > 15 ? " (+" + (bad.length - 15) + " more)" : "")
+      );
+    }
+  })();
+
+  section("Footer Wholesale link matches site.enableWholesale");
+  (function () {
+    var contentPath = path.join(ROOT, "assets/data/content.json");
+    var footerPath = path.join(ROOT, "assets/data/footer.html");
+    var contentJson = JSON.parse(fs.readFileSync(contentPath, "utf8"));
+    var wholesaleOn = !(contentJson.site && contentJson.site.enableWholesale === false);
+    var footerTpl = fs.readFileSync(footerPath, "utf8");
+    if (
+      footerTpl.indexOf("<!--YL:footer.wholesale-->") !== -1 &&
+      footerTpl.indexOf("<!--/YL:footer.wholesale-->") !== -1
+    ) {
+      ok("assets/data/footer.html carries <!--YL:footer.wholesale--> markers");
+    } else {
+      fail("assets/data/footer.html missing <!--YL:footer.wholesale--> markers");
+    }
+    var targets = PAGES.filter(function (p) {
+      return p !== "wholesale.html";
+    }).concat(generatedPages("products"));
+    var wholesaleHrefRe = /<a\b[^>]*\bhref\s*=\s*["']\/?wholesale\.html(?:[?#][^"']*)?["']/i;
+    var footerRe = /<footer\b[^>]*class=["'][^"']*site-footer[^"']*["'][^>]*>([\s\S]*?)<\/footer>/i;
+    var bad = [];
+    targets.forEach(function (rel) {
+      var full = path.join(ROOT, rel);
+      if (!fs.existsSync(full)) return;
+      var html = readTextCached(full);
+      if (!wholesaleOn) {
+        if (wholesaleHrefRe.test(html)) bad.push(rel);
+      } else {
+        var fm = footerRe.exec(html);
+        if (!fm || !wholesaleHrefRe.test(fm[1])) bad.push(rel);
+      }
+    });
+    if (bad.length === 0) {
+      ok(
+        wholesaleOn
+          ? "all " + targets.length + " storefront pages include the footer Wholesale link"
+          : "no shipped storefront page (" +
+              targets.length +
+              " scanned) links to disabled /wholesale.html"
+      );
+    } else {
+      fail(
+        wholesaleOn
+          ? "storefront pages missing footer Wholesale link while site.enableWholesale=true"
+          : "shipped storefront pages link to /wholesale.html while site.enableWholesale=false",
         bad.slice(0, 15).join(", ") + (bad.length > 15 ? " (+" + (bad.length - 15) + " more)" : "")
       );
     }

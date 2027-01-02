@@ -1620,7 +1620,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-error-ink);
 }
 
-.fulfillment-workspace .order-hold-note-input {
+.fulfillment-workspace .order-hold-note-input,
+.fulfillment-workspace .order-hold-market-input {
   width: 100%;
   min-height: 36px;
   padding: 6px 10px;
@@ -1632,7 +1633,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   box-sizing: border-box;
 }
 
-.fulfillment-workspace .order-hold-note-input:focus-visible {
+.fulfillment-workspace .order-hold-note-input:focus-visible,
+.fulfillment-workspace .order-hold-market-input:focus-visible {
   outline: 2px solid var(--fw-focus-ring);
   outline-offset: 1px;
 }
@@ -2781,6 +2783,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .order-hold-confirm-btn,
   .fulfillment-workspace .order-hold-cancel-btn,
   .fulfillment-workspace .order-hold-note-input,
+  .fulfillment-workspace .order-hold-market-input,
   .fulfillment-workspace .order-claim-btn,
   .fulfillment-workspace .order-claim-confirm-btn,
   .fulfillment-workspace .order-claim-cancel-btn,
@@ -2815,6 +2818,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .fulfillment-form select,
   .fulfillment-workspace .inventory-input,
   .fulfillment-workspace .order-hold-note-input,
+  .fulfillment-workspace .order-hold-market-input,
   .fulfillment-workspace .order-claim-note-input,
   .fulfillment-workspace .fulfillment-qa-answer {
     font-size: 16px;

@@ -9,7 +9,7 @@
 import { isNoSuchTable } from "./migrations.js";
 import { findOrderForEmailHash, text, whole } from "./orders.js";
 
-export const CLAIM_TYPES = ["damaged", "wrong_item", "exchange"];
+export const CLAIM_TYPES = ["damaged", "wrong_item", "missing_item", "lost_in_transit", "exchange"];
 export const CLAIM_RESOLUTIONS = ["replacement", "refund", "exchange"];
 export const CLOSED_CLAIM_STATUSES = ["resolved", "closed", "rejected"];
 export const UPDATABLE_CLAIM_STATUSES = [

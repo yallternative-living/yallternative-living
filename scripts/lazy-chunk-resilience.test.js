@@ -37,6 +37,7 @@ const EVENT_TIME_UTILS_SRC = fs.readFileSync(
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 const CART_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-engine.js"), "utf8");
 const CART_DRAWER_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.js"), "utf8");
+const CART_OPTIONS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-options.js"), "utf8");
 const CART_REWARDS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-rewards.js"), "utf8");
 const CART_CHECKOUT_FLOW_SRC = fs.readFileSync(
   path.join(ROOT, "assets/js/cart-checkout-flow.js"),
@@ -1799,6 +1800,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("cart-options.js")) {
+          vm.runInContext(CART_OPTIONS_SRC, ctx, { filename: "cart-options.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("modules/a11y-drawer.js")) {
           ctx.YL_A11yDrawer = {
             bindPopoverDrawer: () => {},
@@ -1827,6 +1833,11 @@ async function run() {
         }
         if (scriptEl.src.includes("cart-pickup.js")) {
           vm.runInContext(CART_PICKUP_SRC, ctx, { filename: "cart-pickup.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-options.js")) {
+          vm.runInContext(CART_OPTIONS_SRC, ctx, { filename: "cart-options.js" });
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -1866,6 +1877,11 @@ async function run() {
       await flushMicrotasks();
 
       const footEl = drawerEnv.document.getElementById("yl-cart-foot");
+      const optsToggle = footEl && footEl.querySelector(".yl-cart-options-toggle");
+      if (optsToggle) {
+        optsToggle.dispatchEvent({ type: "click" });
+        await flushMicrotasks();
+      }
       const promoToggle = footEl && footEl.querySelector(".yl-cart-promo-toggle");
       assert.ok(promoToggle, "cart-drawer must render .yl-cart-promo-toggle when promos enabled");
 
@@ -2557,6 +2573,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("cart-options.js")) {
+          vm.runInContext(CART_OPTIONS_SRC, ctx, { filename: "cart-options.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("events-data.js")) {
           ctx.YL_EVENTS = { upcoming: [], past: [] };
           scriptEl.dispatchEvent("load");
@@ -2611,6 +2632,11 @@ async function run() {
         ),
         `expected $30 estimated total in drawer footer, got: ${footEl.innerHTML}`
       );
+      const optsToggle = footEl.querySelector(".yl-cart-options-toggle");
+      if (optsToggle) {
+        optsToggle.dispatchEvent({ type: "click" });
+        await flushMicrotasks();
+      }
       assert.ok(
         footEl.querySelector(".yl-cart-promo-toggle"),
         "retry must render .yl-cart-promo-toggle"

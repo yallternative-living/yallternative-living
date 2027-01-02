@@ -72,9 +72,18 @@
     var isWholesaleTopic = (t) => t === "wholesale" || t === "custom";
     var getContactFallbackEmail = (form) => {
       var sel = form?.querySelector?.('select[name="topic"], input[name="topic"], #topic');
-      return sel && isWholesaleTopic(normalizeContactTopic(sel.value))
-        ? WHOLESALE_EMAIL
-        : HELLO_EMAIL;
+      if (sel && isWholesaleTopic(normalizeContactTopic(sel.value))) {
+        var doc = form?.ownerDocument || (typeof document !== "undefined" ? document : null);
+        var link = doc?.querySelector?.(".wholesale-email-link");
+        var href = String(link?.getAttribute?.("href") || "");
+        var fromHref = href.toLowerCase().startsWith("mailto:")
+          ? href.slice(7).split("?")[0].trim()
+          : "";
+        var candidate = fromHref || String(link?.textContent || "").trim();
+        if (candidate && EMAIL_RE.test(candidate)) return candidate;
+        return WHOLESALE_EMAIL;
+      }
+      return HELLO_EMAIL;
     };
     function syncContactTopic(form, searchStr) {
       var sel = form?.querySelector?.('select[name="topic"], input[name="topic"], #topic');

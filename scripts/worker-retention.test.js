@@ -755,6 +755,18 @@ async function testTemplates() {
     1,
     "multi-item review email deduplicates repeated product IDs"
   );
+  assert(
+    multiReview.html.includes(`href="${SITE}/orders.html"`),
+    "multi-item review email HTML includes primary link to /orders.html with zero query params or PII"
+  );
+  assert(
+    multiReview.text.includes(`${SITE}/orders.html`),
+    "multi-item review email plain text includes /orders.html link"
+  );
+  assert(
+    !multiReview.html.includes("/orders.html?") && !multiReview.text.includes("/orders.html?"),
+    "multi-item review email /orders.html link carries zero query parameters, tokens, or PII"
+  );
   const multiLower = `${multiReview.subject} ${multiReview.html} ${multiReview.text}`.toLowerCase();
   for (const word of bannedInReviewCopy) {
     assert(!multiLower.includes(word), `multi-item review email never says "${word}"`);

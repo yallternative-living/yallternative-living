@@ -6260,6 +6260,113 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   }
   console.log("✓ shop.freeGift validation & product draft reference warnings verified");
 
+  // --- Wholesale & Stockists validation ---
+  {
+    const liveWholesale = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/wholesale.json"), "utf8")
+    );
+    const wholesaleCtx = {
+      productsById: {
+        "frankincense-salve": {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          inStock: true
+        },
+        "backroad-soak": { id: "backroad-soak", name: "Backroad Soak", inStock: true },
+        "sleep-salve": { id: "sleep-salve", name: "Sleep Salve", inStock: true },
+        "sold-out-salve": { id: "sold-out-salve", name: "Sold Out Salve", inStock: false },
+        "soon-salve": { id: "soon-salve", name: "Soon Salve", comingSoon: true, inStock: false },
+        "yallternative-gift-card": {
+          id: "yallternative-gift-card",
+          name: "Gift Card",
+          isGiftCard: true,
+          inStock: true
+        }
+      },
+      draftProductsById: {
+        "draft-salve": { id: "draft-salve", name: "Draft Salve", draft: true }
+      }
+    };
+
+    const liveRes = rules.validateEntry("wholesale", liveWholesale, wholesaleCtx);
+    assert.strictEqual(
+      liveRes.errors.length,
+      0,
+      `Live wholesale.json must have 0 validation errors, got: ${JSON.stringify(liveRes.errors)}`
+    );
+    assert.strictEqual(
+      liveRes.warnings.length,
+      0,
+      `Live wholesale.json must have 0 validation warnings, got: ${JSON.stringify(liveRes.warnings)}`
+    );
+
+    const badRes = rules.validateEntry(
+      "wholesale",
+      {
+        wholesaleEmail: "not-an-email",
+        marginTiers: [],
+        featuredProducts: [
+          { id: "frankincense-salve", casePack: "" },
+          { id: "frankincense-salve", casePack: "6-pack" },
+          { id: "draft-salve", casePack: "6-pack" },
+          { id: "yallternative-gift-card", casePack: "6-pack" },
+          { id: "soon-salve", casePack: "6-pack" },
+          { id: "sold-out-salve", casePack: "6-pack" }
+        ],
+        additionalTerms: [{ label: "Payment Terms", value: "" }],
+        retailChannels: [],
+        portalLabel: "Order on Faire",
+        portalUrl: "javascript:alert(1)"
+      },
+      wholesaleCtx
+    );
+    const badRuleIds = new Set(badRes.issues.map((i) => i.ruleId));
+    for (const expectedId of [
+      "wholesale-invalid-email",
+      "wholesale-empty-margin-tiers",
+      "wholesale-featured-duplicate",
+      "wholesale-featured-blank-case-pack",
+      "wholesale-featured-draft",
+      "wholesale-featured-gift-card",
+      "wholesale-featured-coming-soon",
+      "wholesale-featured-sold-out",
+      "wholesale-additional-term-incomplete",
+      "wholesale-retail-channels-empty",
+      "wholesale-portal-invalid-url"
+    ]) {
+      assert(
+        badRuleIds.has(expectedId),
+        `validateEntry('wholesale') must emit ${expectedId}; got ${[...badRuleIds].join(", ")}`
+      );
+    }
+
+    const dupTierRes = rules.validateEntry(
+      "wholesale",
+      {
+        wholesaleEmail: "wholesale@yallternativeliving.com",
+        marginTiers: [
+          { tier: "$200–$400", margin: "50% off MSRP" },
+          { tier: "$200–$400", margin: "52% off MSRP" }
+        ],
+        retailChannels: ["Boutique", "boutique"],
+        portalLabel: "Order on Faire",
+        portalUrl: ""
+      },
+      wholesaleCtx
+    );
+    const dupRuleIds = new Set(dupTierRes.issues.map((i) => i.ruleId));
+    assert(dupRuleIds.has("wholesale-tier-duplicate"), "Duplicate margin tier must error");
+    assert(
+      dupRuleIds.has("wholesale-retail-channel-duplicate"),
+      "Duplicate retail channel must error"
+    );
+    assert(
+      dupRuleIds.has("wholesale-portal-incomplete"),
+      "Portal label without URL must emit warning"
+    );
+  }
+  console.log("✓ wholesale validation rules verified");
+
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");
   console.log("==================================================");

@@ -63,6 +63,9 @@ const PUBLISHED_ENTRIES = [
 /* Entries withheld only while site.enableJournal is false in content.json. */
 const JOURNAL_GATED_ENTRIES = ["journal", "journal.html", "feed.xml"];
 
+/* Entries withheld only while site.enableWholesale is false in content.json. */
+const WHOLESALE_GATED_ENTRIES = ["wholesale.html"];
+
 /* Served, by shape: every top-level page, feed/sitemap and text file
    (robots.txt, llms.txt, the IndexNow key file). */
 const PUBLISHED_PATTERNS = [/^[^.][^/]*\.html$/, /^[^.][^/]*\.xml$/, /^[^.][^/]*\.txt$/];
@@ -126,6 +129,25 @@ function isJournalEnabled(root) {
 }
 
 /**
+ * Returns whether the Wholesale & Stockists page is enabled in `assets/data/content.json`.
+ * Defaults to true when omitted or unreadable so a transient parse error cannot hide live content.
+ *
+ * @param {string} root
+ * @return {boolean}
+ */
+function isWholesaleEnabled(root) {
+  try {
+    const content = JSON.parse(
+      fs.readFileSync(path.join(root || DEFAULT_ROOT, "assets/data/content.json"), "utf8")
+    );
+    return !(content && content.site && content.site.enableWholesale === false);
+  } catch (e) {
+    void e;
+    return true;
+  }
+}
+
+/**
  * @param {string} name A top-level entry name.
  * @return {"publish"|"withhold"|"unknown"}
  */
@@ -167,6 +189,8 @@ function forbiddenNames() {
 function verifyPublishDir(outDir, options) {
   const opts = options || {};
   const journalEnabled = opts.journalEnabled !== undefined ? Boolean(opts.journalEnabled) : true;
+  const wholesaleEnabled =
+    opts.wholesaleEnabled !== undefined ? Boolean(opts.wholesaleEnabled) : true;
   const problems = [];
   for (const rel of REQUIRED_OUTPUT) {
     const file = path.join(outDir, rel);
@@ -188,11 +212,14 @@ function verifyPublishDir(outDir, options) {
   }
   const forbidden = forbiddenNames();
   const journalForbidden = new Set(JOURNAL_GATED_ENTRIES.map((name) => name.toLowerCase()));
+  const wholesaleForbidden = new Set(WHOLESALE_GATED_ENTRIES.map((name) => name.toLowerCase()));
   for (const name of entries) {
     const lower = name.toLowerCase();
     if (forbidden.has(lower)) problems.push("withheld entry was published: " + name);
     else if (!journalEnabled && journalForbidden.has(lower)) {
       problems.push("disabled journal entry was published: " + name);
+    } else if (!wholesaleEnabled && wholesaleForbidden.has(lower)) {
+      problems.push("disabled wholesale entry was published: " + name);
     } else if (/\.md$/.test(lower)) problems.push("top-level Markdown was published: " + name);
     else if (lower.startsWith(".") && lower !== ".well-known") {
       problems.push("dot-entry was published: " + name);
@@ -214,6 +241,7 @@ function preparePublish(options) {
   const outDir = path.resolve(opts.outDir || path.join(root, PUBLISH_DIR_NAME));
   const log = opts.log || function () {};
   const journalEnabled = isJournalEnabled(root);
+  const wholesaleEnabled = isWholesaleEnabled(root);
 
   if (outDir === root || root.startsWith(outDir + path.sep)) {
     throw new Error("prepare-publish: refusing to publish into " + outDir);
@@ -236,7 +264,11 @@ function preparePublish(options) {
   for (const name of fs.readdirSync(root).sort()) {
     if (name === outName) continue;
     const kind = classifyEntry(name);
-    if (kind === "withhold" || (!journalEnabled && JOURNAL_GATED_ENTRIES.includes(name))) {
+    if (
+      kind === "withhold" ||
+      (!journalEnabled && JOURNAL_GATED_ENTRIES.includes(name)) ||
+      (!wholesaleEnabled && WHOLESALE_GATED_ENTRIES.includes(name))
+    ) {
       withheld.push(name);
       continue;
     }
@@ -274,7 +306,7 @@ function preparePublish(options) {
     withheld,
     unknown,
     files,
-    problems: verifyPublishDir(outDir, { journalEnabled })
+    problems: verifyPublishDir(outDir, { journalEnabled, wholesaleEnabled })
   };
 }
 
@@ -315,10 +347,12 @@ module.exports = {
   verifyPublishDir,
   classifyEntry,
   isJournalEnabled,
+  isWholesaleEnabled,
   PUBLISH_DIR_NAME,
   PUBLISHED_ENTRIES,
   PUBLISHED_PATTERNS,
   JOURNAL_GATED_ENTRIES,
+  WHOLESALE_GATED_ENTRIES,
   WITHHELD_ENTRIES,
   LOCAL_ONLY_ENTRIES,
   REQUIRED_OUTPUT

@@ -159,6 +159,7 @@ async function pageWith(browser, base, scenario) {
     loyaltyBalance: [],
     receiptTotals: [],
     subActions: [],
+    reviews: [],
     analytics: []
   };
   const pageErrors = [];
@@ -246,6 +247,23 @@ async function pageWith(browser, base, scenario) {
           }
         }
       };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/review") {
+      const postBody = req.postData() || "";
+      seen.reviews.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: postBody
+      });
+      const answer =
+        typeof scenario.review === "function"
+          ? scenario.review({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: postBody
+            })
+          : scenario.review || { status: 200, body: { ok: true, sent: true, d1Verified: true } };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/change-request") {
@@ -388,9 +406,29 @@ async function pageWith(browser, base, scenario) {
       };
       return respond(answer.status, answer.body);
     }
+    if (pathname === "/api/orders/billing-portal") {
+      seen.subActions.push({
+        method: req.method(),
+        pathname,
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.billingPortal === "function"
+          ? scenario.billingPortal({
+              method: req.method(),
+              pathname,
+              auth: req.headers().authorization || ""
+            })
+          : scenario.billingPortal || {
+              status: 200,
+              body: { ok: true, url: `${base}/orders.html#portal` }
+            };
+      return respond(answer.status, answer.body);
+    }
     if (
       pathname &&
-      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now)$/.test(
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap)$/.test(
         pathname
       )
     ) {
@@ -1042,11 +1080,15 @@ async function main() {
     await claimPage.page.goto(`${base}/orders.html?token=v1.claim-flow.sig`, {
       waitUntil: "networkidle2"
     });
-    const claimBtnReady = await waitFor(
-      claimPage.page,
-      () => !!document.querySelector(".orders-claim-btn")
+    const claimBtnText = await waitFor(claimPage.page, () => {
+      const btn = document.querySelector(".orders-claim-btn");
+      return btn ? btn.textContent.trim() : null;
+    });
+    check(
+      "each order card renders a Report an issue or exchange button",
+      claimBtnText === "Report an issue or exchange",
+      JSON.stringify(claimBtnText)
     );
-    check("each order card renders a Request exchange or report damage button", !!claimBtnReady);
 
     // Ensure claimToken is kept strictly in memory (never URL, localStorage, or sessionStorage)
     const tokenLeaked = await claimPage.page.evaluate(() => {
@@ -1252,6 +1294,63 @@ async function main() {
 
     // Check first item again before switching to exchange and submitting
     await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+
+    // Verify all 5 claim types, optional photos, policy notes, and lost_in_transit auto-select
+    await claimPage.page.select("#ordersClaimType", "missing_item");
+    const missingMode = await claimPage.page.evaluate(() => {
+      const opts = Array.from(document.querySelectorAll("#ordersClaimType option")).map(
+        (o) => o.value
+      );
+      const box = document.getElementById("ordersClaimPolicyNote");
+      const photoLbl = document.querySelector('label[for="ordersClaimPhotos"]');
+      const notes = document.getElementById("ordersClaimNotes");
+      return {
+        opts,
+        policy: box ? box.textContent : "",
+        photoLabel: photoLbl ? photoLbl.textContent : "",
+        placeholder: notes ? notes.placeholder : ""
+      };
+    });
+    check(
+      "claim drawer offers all 5 claim types and missing_item shows optional photos + packing-slip policy",
+      missingMode.opts.join(",") === "damaged,wrong_item,missing_item,lost_in_transit,exchange" &&
+        /packing slip/i.test(missingMode.policy) &&
+        /optional/i.test(missingMode.photoLabel) &&
+        /packing slip/i.test(missingMode.placeholder),
+      JSON.stringify(missingMode)
+    );
+
+    await claimPage.page.select("#ordersClaimType", "lost_in_transit");
+    const lostMode = await claimPage.page.evaluate(() => {
+      const cbs = Array.from(document.querySelectorAll('#ordersClaimItems input[type="checkbox"]'));
+      const box = document.getElementById("ordersClaimPolicyNote");
+      const photoLbl = document.querySelector('label[for="ordersClaimPhotos"]');
+      const notes = document.getElementById("ordersClaimNotes");
+      const scratch = document.createElement("div");
+      if (window.YL_ORDERS_PAGE && window.YL_ORDERS_PAGE.paintClaimBadges) {
+        window.YL_ORDERS_PAGE.paintClaimBadges(scratch, [
+          { id: "YL-RC-MISS-0001", claimType: "missing_item", status: "submitted" },
+          { id: "YL-RC-LOST-0002", claimType: "lost_in_transit", status: "submitted" }
+        ]);
+      }
+      return {
+        allChecked: cbs.length > 0 && cbs.every((cb) => cb.checked),
+        policy: box ? box.textContent : "",
+        photoLabel: photoLbl ? photoLbl.textContent : "",
+        placeholder: notes ? notes.placeholder : "",
+        badgesText: scratch.textContent || ""
+      };
+    });
+    check(
+      "lost_in_transit pre-selects all items, shows carrier policy note, optional photos, and badge labels",
+      lostMode.allChecked &&
+        /USPS|UPS/i.test(lostMode.policy) &&
+        /optional/i.test(lostMode.photoLabel) &&
+        /tracking/i.test(lostMode.placeholder) &&
+        /Missing item/i.test(lostMode.badgesText) &&
+        /Lost in transit/i.test(lostMode.badgesText),
+      JSON.stringify(lostMode)
+    );
 
     // Switch to exchange -> shows hygiene final-sale notice, postage rule, and Need help? link
     await claimPage.page.select("#ordersClaimType", "exchange");
@@ -2133,12 +2232,12 @@ async function main() {
       )
     );
     check(
-      "single-order lookup shows Reorder, Print Receipt, Cancel or edit address, and Request exchange or report damage",
+      "single-order lookup shows Reorder, Print Receipt, Cancel or edit address, and Report an issue or exchange",
       singleButtons.length === 4 &&
         singleButtons[0].text === "Reorder" &&
         singleButtons[1].text === "Print Receipt" &&
         singleButtons[2].text === "Cancel or edit address" &&
-        singleButtons[3].text === "Request exchange or report damage" &&
+        singleButtons[3].text === "Report an issue or exchange" &&
         /Cancel or edit address for order/i.test(singleButtons[2].aria),
       JSON.stringify(singleButtons)
     );
@@ -2238,14 +2337,14 @@ async function main() {
       };
     });
     check(
-      "shipped single-order lookup shows Track this shipment, Reorder, Print Receipt, Request exchange or report damage, and hides Cancel or edit address",
+      "shipped single-order lookup shows Track this shipment, Reorder, Print Receipt, Report an issue or exchange, and hides Cancel or edit address",
       shippedState &&
         shippedState.hasTrack === true &&
         shippedState.hasChangeBtn === false &&
         shippedState.buttons.length === 3 &&
         shippedState.buttons[0] === "Reorder" &&
         shippedState.buttons[1] === "Print Receipt" &&
-        shippedState.buttons[2] === "Request exchange or report damage",
+        shippedState.buttons[2] === "Report an issue or exchange",
       JSON.stringify(shippedState)
     );
     check(
@@ -7194,6 +7293,779 @@ async function main() {
       s26.pageErrors.join(" | ")
     );
     await s26.context.close();
+
+    /* --------------------------------------------------------------- 27 */
+    // Scenario 27: Resolved & unresolved pickup venue/maps/calendar links on
+    // magic-link Orders list + receipt lookup, closed-order calendar omission,
+    // zero PII/tokens in hrefs, and mobile 44px touch targets without overflow.
+    const s27Label =
+      "The Black Lantern Bazaar — January 30, 2027 · Saturday, 11am–3pm (Rock Hill, SC)";
+    const s27UnresolvedLabel = "Cancelled Autumn Pop-Up — October 31, 2099 (Landrum, SC)";
+    const s27Events = {
+      upcoming: [
+        {
+          id: "black-lantern-bazaar-2027-01-30",
+          name: "The Black Lantern Bazaar",
+          date: "2027-01-30",
+          dateLabel: "January 30, 2027 · Saturday, 11am–3pm",
+          venue: "The Pour Market",
+          address: "378 Technology Center Way",
+          location: "Rock Hill, SC",
+          zip: "29730",
+          note: "Oddities, occult, ritual goods & tarot."
+        }
+      ],
+      past: []
+    };
+    const s27Orders = {
+      orders: [
+        {
+          sessionId: "cs_test_pickup_resolved_a4f82c19",
+          placedAt: 1798848000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          items: [
+            {
+              name: "Cedar & Sage Tallow Balm (4 oz)",
+              quantity: 1,
+              unitCents: 2400,
+              productId: plainProduct.id,
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_pickup_unresolved_11223344",
+          placedAt: 1798847000,
+          amountTotalCents: 1800,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickupMarket: s27UnresolvedLabel,
+          items: [
+            {
+              name: "Backroad Soak",
+              quantity: 1,
+              unitCents: 1800,
+              productId: plainProduct.id,
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_pickup_pickedup_55667788",
+          placedAt: 1798846000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "fulfilled",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1, unitCents: 2400 }]
+        },
+        {
+          sessionId: "cs_test_pickup_refunded_9900aabb",
+          placedAt: 1798845000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "refunded",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1, unitCents: 2400 }]
+        },
+        {
+          sessionId: "cs_test_pickup_converted_ccddeeff",
+          placedAt: 1798844000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          changeRequests: [
+            {
+              id: "YL-CR-CONV-1",
+              requestType: "convert_to_shipping",
+              status: "pending"
+            }
+          ],
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1, unitCents: 2400 }]
+        }
+      ],
+      claims: [],
+      claimToken: "v1.secret-claim-token-s27.sig"
+    };
+    const s27 = await pageWith(browser, base, {
+      mobile: "iphone",
+      events: s27Events,
+      list: () => ({ status: 200, body: s27Orders })
+    });
+    await s27.page.goto(`${base}/orders.html?token=v1.secret-magic-token-s27.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(s27.page, () => document.querySelectorAll(".orders-card").length === 5);
+
+    const s27Audit = await s27.page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll(".orders-card"));
+      const inspectCard = (card) => {
+        const pickup = card?.querySelector(".yl-pickup-card");
+        const links = Array.from(pickup?.querySelectorAll(".yl-pickup-action-link") || []).map(
+          (a) => {
+            const rect = a.getBoundingClientRect();
+            return {
+              text: a.textContent.trim(),
+              href: a.getAttribute("href") || "",
+              target: a.getAttribute("target") || "",
+              rel: a.getAttribute("rel") || "",
+              download: a.getAttribute("download") || "",
+              width: Math.round(rect.width),
+              height: Math.round(rect.height)
+            };
+          }
+        );
+        return {
+          market: pickup?.querySelector(".yl-pickup-value")?.textContent?.trim() || "",
+          date: pickup?.querySelector(".yl-pickup-date")?.textContent?.trim() || "",
+          venue: pickup?.querySelector(".yl-pickup-venue")?.textContent?.trim() || "",
+          fallbackHref: pickup?.querySelector(".yl-pickup-fallback a")?.getAttribute("href") || "",
+          hasReminder: Boolean(pickup?.querySelector(".yl-pickup-reminder")),
+          hasCalendarRow: Boolean(pickup?.querySelector(".yl-pickup-calendar-row")),
+          links
+        };
+      };
+      return cards.map(inspectCard);
+    });
+
+    const resolvedCard = s27Audit[0];
+    const gMapsLink = resolvedCard.links.find((l) => l.text === "Google Maps");
+    const aMapsLink = resolvedCard.links.find((l) => l.text === "Apple Maps");
+    const gCalLink = resolvedCard.links.find((l) => l.text === "Google Calendar");
+    const icsLink = resolvedCard.links.find((l) => l.text === "Download .ics");
+    const allResolvedHrefs = resolvedCard.links.map((l) => l.href).join("\n");
+    check(
+      "Scenario 27: resolved pickup card renders date/hours, venue address, Google/Apple Maps, Google Calendar, .ics download, and 24h reminder",
+      resolvedCard.date === "January 30, 2027 · Saturday, 11am–3pm" &&
+        resolvedCard.venue === "The Pour Market, 378 Technology Center Way, Rock Hill, SC 29730" &&
+        Boolean(gMapsLink) &&
+        gMapsLink.href.startsWith("https://www.google.com/maps/dir/?api=1&destination=") &&
+        gMapsLink.target === "_blank" &&
+        gMapsLink.rel === "noopener noreferrer" &&
+        Boolean(aMapsLink) &&
+        aMapsLink.href.startsWith("https://maps.apple.com/?daddr=") &&
+        aMapsLink.target === "_blank" &&
+        aMapsLink.rel === "noopener noreferrer" &&
+        Boolean(gCalLink) &&
+        gCalLink.href.startsWith("https://calendar.google.com/calendar/render?") &&
+        gCalLink.target === "_blank" &&
+        gCalLink.rel === "noopener noreferrer" &&
+        Boolean(icsLink) &&
+        icsLink.href.startsWith("data:text/calendar;charset=utf-8,") &&
+        icsLink.download === "black-lantern-bazaar-2027-01-30.ics" &&
+        resolvedCard.hasReminder,
+      JSON.stringify(resolvedCard)
+    );
+    check(
+      "Scenario 27: generated map and calendar hrefs contain zero customer PII, order IDs, or tokens",
+      !/secret-magic-token|secret-claim-token|cs_test_pickup|@gmail\.com|@example\.com/i.test(
+        allResolvedHrefs
+      ),
+      allResolvedHrefs
+    );
+    check(
+      "Scenario 27: unresolved market falls back to raw market name, 24h reminder, and events.html link with no map/calendar links",
+      s27Audit[1].market === s27UnresolvedLabel &&
+        s27Audit[1].hasReminder &&
+        s27Audit[1].fallbackHref === "events.html" &&
+        s27Audit[1].links.length === 0,
+      JSON.stringify(s27Audit[1])
+    );
+    check(
+      "Scenario 27: picked-up, refunded, and convert_to_shipping orders omit calendar export links while keeping market label and venue",
+      [s27Audit[2], s27Audit[3], s27Audit[4]].every(
+        (c) =>
+          c.market === s27Label &&
+          c.venue.includes("378 Technology Center Way") &&
+          !c.hasCalendarRow &&
+          !c.hasReminder
+      ),
+      JSON.stringify(s27Audit.slice(2))
+    );
+
+    const s27Overflow = await measureHorizontalOverflow(s27.page);
+    const s27TouchOk = resolvedCard.links.every((l) => l.height >= 44 && l.width >= 44);
+    check(
+      "Scenario 27: mobile Orders pickup action links meet 44px touch targets with zero horizontal overflow",
+      s27TouchOk && s27Overflow.overflowPx === 0,
+      JSON.stringify({ overflow: s27Overflow, links: resolvedCard.links })
+    );
+    check(
+      "Scenario 27 (magic-link list) has zero uncaught page errors",
+      s27.pageErrors.length === 0,
+      s27.pageErrors.join(" | ")
+    );
+    await s27.context.close();
+
+    // Scenario 27b: Single-order receipt lookup renders pickup card with venue, maps, and calendar
+    const s27Lookup = await pageWith(browser, base, {
+      mobile: "iphone",
+      events: s27Events,
+      orderStatus: () => ({
+        status: 200,
+        body: {
+          found: true,
+          sessionId: "cs_test_lookupPickup99887766",
+          status: "complete",
+          paymentStatus: "paid",
+          delivery: "pickup",
+          pickupMarket: "The Black Lantern Bazaar",
+          amountTotalCents: 2400,
+          currency: "usd",
+          placedAt: 1798848000,
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1 }],
+          fulfillment: { status: "processing", trackingUrl: null, shippedAt: null }
+        }
+      })
+    });
+    await s27Lookup.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    await s27Lookup.page.click("#ordersReceiptLookup summary");
+    await s27Lookup.page.type("#orderQueryInput", "cs_test_lookupPickup99887766");
+    await s27Lookup.page.type("#orderEmailInput", "shopper@example.com");
+    await s27Lookup.page.click("#orderLookupSubmitBtn");
+    await waitFor(s27Lookup.page, () =>
+      Boolean(document.querySelector(".order-status-result .yl-pickup-card"))
+    );
+    const lookupPickupInfo = await s27Lookup.page.evaluate(() => {
+      const pickup = document.querySelector(".order-status-result .yl-pickup-card");
+      const links = Array.from(pickup?.querySelectorAll(".yl-pickup-action-link") || []).map(
+        (a) => ({
+          text: a.textContent.trim(),
+          href: a.getAttribute("href") || "",
+          download: a.getAttribute("download") || "",
+          height: Math.round(a.getBoundingClientRect().height)
+        })
+      );
+      return {
+        market: pickup?.querySelector(".yl-pickup-value")?.textContent?.trim() || "",
+        date: pickup?.querySelector(".yl-pickup-date")?.textContent?.trim() || "",
+        venue: pickup?.querySelector(".yl-pickup-venue")?.textContent?.trim() || "",
+        hasReminder: Boolean(pickup?.querySelector(".yl-pickup-reminder")),
+        links
+      };
+    });
+    const lookupOverflow = await measureHorizontalOverflow(s27Lookup.page);
+    const lookupHrefs = lookupPickupInfo.links.map((l) => l.href).join("\n");
+    check(
+      "Scenario 27b: receipt lookup renders resolved pickup card with venue, hours, maps, calendar, 44px touch targets, and zero PII/overflow",
+      lookupPickupInfo.market === "The Black Lantern Bazaar" &&
+        lookupPickupInfo.date === "January 30, 2027 · Saturday, 11am–3pm" &&
+        lookupPickupInfo.venue ===
+          "The Pour Market, 378 Technology Center Way, Rock Hill, SC 29730" &&
+        lookupPickupInfo.links.length === 4 &&
+        lookupPickupInfo.links.every((l) => l.height >= 44) &&
+        lookupPickupInfo.hasReminder &&
+        !/shopper@example\.com|cs_test_lookup_pickup/i.test(lookupHrefs) &&
+        lookupOverflow.overflowPx === 0,
+      JSON.stringify({ lookupPickupInfo, lookupOverflow })
+    );
+    check(
+      "Scenario 27b (receipt lookup) has zero uncaught page errors",
+      s27Lookup.pageErrors.length === 0,
+      s27Lookup.pageErrors.join(" | ")
+    );
+    await s27Lookup.context.close();
+
+    /* --------------------------------------------------------------- 28 */
+    {
+      console.log(
+        "\nScenario 28: inline variant swap, cancel-save bar, and Update payment method button"
+      );
+      const s28 = await pageWith(browser, base, {
+        mobile: "iphone",
+        list: {
+          status: 200,
+          body: {
+            ...ORDERS,
+            sessionToken: "v1.sub-swap-session.sig"
+          }
+        },
+        subscriptions: {
+          status: 200,
+          body: {
+            ok: true,
+            canOpenBillingPortal: true,
+            subscriptions: [
+              {
+                subscriptionId: "sub_swap_1",
+                productId: "frankincense-salve",
+                productName: "Y'all Heal Now Miracle Frankincense Salve",
+                variantLabel: "2 oz",
+                quantity: 1,
+                intervalKey: "every-30-days",
+                unitAmountCents: 1800,
+                status: "active",
+                currentPeriodEnd: Date.UTC(2027, 1, 14, 12, 0, 0)
+              },
+              {
+                subscriptionId: "sub_swap_2",
+                productId: "shimmer-oil",
+                productName: "Shimmer Body Oil",
+                variantLabel: "Seduction",
+                quantity: 1,
+                intervalKey: "every-30-days",
+                unitAmountCents: 1710,
+                status: "active",
+                currentPeriodEnd: Date.UTC(2027, 1, 20, 12, 0, 0)
+              }
+            ]
+          }
+        },
+        billingPortal: {
+          status: 500,
+          body: { error: "Portal preview intercepted" }
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          if (pathname.endsWith("/swap")) {
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                subscription: {
+                  subscriptionId: "sub_swap_1",
+                  variantLabel: parsed.variantLabel,
+                  unitAmountCents: 1260
+                }
+              }
+            };
+          }
+          if (pathname.endsWith("/skip")) {
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                subscription: {
+                  subscriptionId: "sub_swap_2",
+                  currentPeriodEnd: Date.UTC(2027, 2, 20, 12, 0, 0)
+                }
+              }
+            };
+          }
+          if (pathname.endsWith("/pause")) {
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                subscription: {
+                  subscriptionId: "sub_swap_2",
+                  status: "paused",
+                  currentPeriodEnd: Date.UTC(2027, 3, 20, 12, 0, 0)
+                }
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: {} } };
+        }
+      });
+      await s28.page.goto(`${base}/orders.html?token=v1.swap.sig`, { waitUntil: "networkidle2" });
+      await waitFor(
+        s28.page,
+        () =>
+          document.querySelectorAll(".orders-sub-card").length === 2 &&
+          Boolean(document.querySelector(".orders-sub-variant-select")) &&
+          Boolean(document.querySelector(".orders-sub-cancel-plan-btn"))
+      );
+
+      const s27Init = await s28.page.evaluate(() => {
+        const c1 = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"]');
+        const c2 = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_2"]');
+        return {
+          c1Opts: Array.from(c1?.querySelectorAll(".orders-sub-variant-select option") || []).map(
+            (o) => ({ value: o.value, text: o.textContent.trim(), disabled: o.disabled })
+          ),
+          c2Opts: Array.from(c2?.querySelectorAll(".orders-sub-variant-select option") || []).map(
+            (o) => o.value
+          ),
+          hasCancelPlan1: Boolean(c1?.querySelector(".orders-sub-cancel-plan-btn")),
+          footerBtnText: document.querySelector("#ordersBillingPortalBtn")?.textContent?.trim()
+        };
+      });
+      check(
+        "Scenario 28: multi-variant cards render Scent or size dropdown, Cancel plan button, and Update payment method footer",
+        s27Init.c1Opts.length === 2 &&
+          s27Init.c1Opts.some((o) => o.value === "1 oz" && /\$12\.60/.test(o.text)) &&
+          s27Init.c2Opts.length === 3 &&
+          s27Init.hasCancelPlan1 &&
+          s27Init.footerBtnText === "Update payment method",
+        JSON.stringify(s27Init)
+      );
+
+      // Selecting 1 oz opens inline swap confirmation previewing $12.60; Keep current reverts without firing /swap
+      await s28.page.select(
+        '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-variant-select',
+        "1 oz"
+      );
+      const swapPreview = await waitFor(s28.page, () => {
+        const box = document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-confirm'
+        );
+        return box && !box.hidden
+          ? box.querySelector(".orders-sub-confirm-text")?.textContent
+          : null;
+      });
+      check(
+        "Scenario 28: selecting a different variant previews discounted recurring price ($12.60) before firing /swap",
+        /1 oz/.test(swapPreview || "") &&
+          /\$12\.60/.test(swapPreview || "") &&
+          !s28.seen.subActions.some((a) => a.pathname.endsWith("/swap")),
+        String(swapPreview)
+      );
+      await s28.page.click('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-cancel-btn');
+      const revertedVal = await s28.page.$eval(
+        '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-variant-select',
+        (el) => el.value
+      );
+      check(
+        "Scenario 28: canceling variant swap reverts dropdown to previous value",
+        revertedVal === "2 oz",
+        revertedVal
+      );
+
+      // Confirming variant swap posts /swap and updates card title and price
+      await s28.page.select(
+        '.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-variant-select',
+        "1 oz"
+      );
+      await waitFor(
+        s28.page,
+        () =>
+          !document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-confirm')
+            ?.hidden
+      );
+      await s28.page.click('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-confirm-btn');
+      await waitFor(s28.page, () =>
+        /\(1 oz\)/.test(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"] .orders-sub-name')
+            ?.textContent || ""
+        )
+      );
+      const afterSwap = await s28.page.evaluate(() => {
+        const c = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_1"]');
+        return {
+          name: c?.querySelector(".orders-sub-name")?.textContent?.trim(),
+          meta: c?.querySelector(".orders-sub-meta")?.textContent?.trim(),
+          fb: c?.querySelector(".orders-sub-feedback")?.textContent?.trim()
+        };
+      });
+      check(
+        "Scenario 28: confirming variant swap posts /swap and updates card title, unit price, and feedback",
+        s28.seen.subActions.some(
+          (a) =>
+            a.pathname === "/api/orders/subscriptions/sub_swap_1/swap" &&
+            JSON.parse(a.body).variantLabel === "1 oz"
+        ) &&
+          /\(1 oz\)/.test(afterSwap.name || "") &&
+          /\$12\.60 each/.test(afterSwap.meta || "") &&
+          /1 oz/.test(afterSwap.fb || ""),
+        JSON.stringify(afterSwap)
+      );
+
+      // Clicking Cancel plan opens inline cancel-save bar with skip, pause 1 month, switch scent/size, continue to cancel, keep plan
+      await s28.page.click(
+        '.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-cancel-plan-btn'
+      );
+      await waitFor(
+        s28.page,
+        () =>
+          !document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-save-actions'
+          )?.hidden
+      );
+      const saveBarInfo = await s28.page.evaluate(() => {
+        const c = document.querySelector('.orders-sub-card[data-sub-id="sub_swap_2"]');
+        return {
+          hasSkip: Boolean(c?.querySelector(".orders-sub-save-skip-btn")),
+          hasPause: Boolean(c?.querySelector(".orders-sub-save-pause-btn")),
+          hasSwap: Boolean(c?.querySelector(".orders-sub-save-swap-btn")),
+          hasPortal: Boolean(c?.querySelector(".orders-sub-save-portal-btn")),
+          hasKeep: Boolean(c?.querySelector(".orders-sub-save-keep-btn"))
+        };
+      });
+      check(
+        "Scenario 28: Cancel plan opens inline save bar with skip, pause 1 month, switch scent or size, continue to cancel, and keep plan",
+        saveBarInfo.hasSkip &&
+          saveBarInfo.hasPause &&
+          saveBarInfo.hasSwap &&
+          saveBarInfo.hasPortal &&
+          saveBarInfo.hasKeep,
+        JSON.stringify(saveBarInfo)
+      );
+
+      // Mobile 390x844 overflow & 44px touch targets with save bar open
+      const ov27 = await measureHorizontalOverflow(s28.page);
+      check(
+        "[mobile 390x844] subscription cards with variant select and cancel-save bar have zero horizontal overflow",
+        !ov27.hasOverflow,
+        JSON.stringify(ov27)
+      );
+      const tc27 = await inspectTouchControls(
+        s28.page,
+        [
+          ".orders-sub-variant-select",
+          ".orders-sub-cancel-plan-btn",
+          ".orders-sub-save-skip-btn",
+          ".orders-sub-save-pause-btn",
+          ".orders-sub-save-swap-btn",
+          ".orders-sub-save-portal-btn",
+          ".orders-sub-save-keep-btn",
+          "#ordersBillingPortalBtn"
+        ],
+        { minHeight: 44, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] variant select, cancel-save controls, and footer button meet 44px touch targets",
+        tc27.ok,
+        JSON.stringify(tc27.results)
+      );
+
+      // One-click Skip next shipment from save bar
+      await s28.page.click('.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-save-skip-btn');
+      await waitFor(s28.page, () =>
+        /Mar 20, 2027/.test(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_swap_2"] .orders-sub-next-date')
+            ?.textContent || ""
+        )
+      );
+      check(
+        "Scenario 28: one-click Skip next shipment from save bar posts /skip and updates next date",
+        s28.seen.subActions.some((a) => a.pathname === "/api/orders/subscriptions/sub_swap_2/skip"),
+        JSON.stringify(s28.seen.subActions)
+      );
+
+      // Clicking Update payment method in footer posts /api/orders/billing-portal directly without opening save bar
+      await s28.page.click("#ordersBillingPortalBtn");
+      await waitFor(s28.page, () =>
+        /Portal preview intercepted/.test(
+          document.querySelector("#ordersSubStatus")?.textContent || ""
+        )
+      );
+      check(
+        "Scenario 28: Update payment method button posts /api/orders/billing-portal directly",
+        s28.seen.subActions.some((a) => a.pathname === "/api/orders/billing-portal"),
+        JSON.stringify(s28.seen.subActions)
+      );
+
+      check(
+        "Scenario 28 has zero uncaught page errors",
+        s28.pageErrors.length === 0,
+        s28.pageErrors.join(" | ")
+      );
+      await s28.context.close();
+    }
+
+    /* --------------------------------------------------------------- 29 */
+    {
+      console.log("\nScenario 29: lazy-loaded multi-item review drawer & 401 expired session");
+      const boxProducts = catalog.products
+        .filter((p) => p && p.category !== "gift-cards" && p.category !== "workshops")
+        .slice(0, 5);
+      const boxOrder = {
+        sessionId: "cs_test_box_drawer_A1B2C3D4",
+        placedAt: 1735000000,
+        currency: "usd",
+        amountTotalCents: 6500,
+        status: "delivered",
+        delivery: "shipping",
+        trackingUrl: "",
+        shippedAt: 1735086400,
+        reviewedProductIds: [boxProducts[0].id],
+        items: [
+          {
+            productId: "pick-and-mix",
+            name: "Pick & Mix 5-Item Box",
+            quantity: 1,
+            unitCents: 6500,
+            reorderable: false,
+            boxProductIds: boxProducts.map((p) => p.id)
+          }
+        ],
+        claims: [],
+        changeRequests: [],
+        giftCardDeliveries: [],
+        allowedChangeActions: [],
+        changeRequestEligible: false
+      };
+      let rejectNextReview401 = false;
+      const s29 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: {
+            orders: [boxOrder],
+            totalCount: 1,
+            totalAllCount: 1,
+            hasMore: false,
+            nextOffset: null,
+            statusCounts: { all: 1, processing: 0, shipped: 0, delivered: 1, cancelled: 0 },
+            claims: [],
+            changeRequests: [],
+            claimToken: "v1.mock-claim.sig",
+            sessionToken: "v1.mock-orders-review-session.sig"
+          }
+        },
+        review: () => {
+          if (rejectNextReview401) {
+            return {
+              status: 401,
+              body: {
+                ok: false,
+                sent: false,
+                error: "Your order session has expired. Request a fresh sign-in link."
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, sent: true, d1Verified: true } };
+        }
+      });
+      await s29.page.setViewport({ width: 1280, height: 860 });
+      await s29.page.setBypassServiceWorker(true);
+      const s27Assets = [];
+      s29.page.on("request", (req) => {
+        const u = req.url();
+        if (u.includes("orders-review-drawer") || u.includes("orders-panels.css")) {
+          s27Assets.push(u);
+        }
+      });
+      await s29.page.goto(`${base}/orders.html?token=v1.s29.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(s29.page, () => document.querySelectorAll(".orders-card").length === 1);
+      const s27BeforeClick = await s29.page.evaluate(() => ({
+        hasReviewBtn: Boolean(document.querySelector(".orders-review-btn")),
+        reviewedBadges: document.querySelectorAll(".orders-item-reviewed-badge").length,
+        reviewLinks: document.querySelectorAll(".orders-item-review-link").length,
+        drawerLoaded: Boolean(window.YL_ORDERS_REVIEW_DRAWER)
+      }));
+      check(
+        "Scenario 29: initial load defers review drawer JS/CSS and renders Review items + Reviewed badge",
+        s27BeforeClick.hasReviewBtn &&
+          s27BeforeClick.reviewedBadges === 1 &&
+          s27BeforeClick.reviewLinks === 4 &&
+          !s27BeforeClick.drawerLoaded &&
+          s27Assets.length === 0,
+        JSON.stringify({ s27BeforeClick, s27Assets })
+      );
+
+      await s29.page.click(".orders-review-btn");
+      await waitFor(s29.page, () => Boolean(document.getElementById("ordersReviewDialog")?.open));
+      check(
+        "Scenario 29: clicking Review items lazy-loads orders-review-drawer.js and orders-panels.css",
+        s27Assets.some((u) => u.includes("orders-review-drawer.js")) &&
+          s27Assets.some((u) => u.includes("orders-panels.css")),
+        JSON.stringify(s27Assets)
+      );
+
+      await s29.page.type("#ordersReviewDisplayName", "Morgan R.");
+      // Submit remaining 4 items in one session without Turnstile prompts
+      for (let idx = 1; idx < boxProducts.length; idx++) {
+        await waitFor(s29.page, () =>
+          Boolean(document.querySelector(".orders-review-star[data-star='5']"))
+        );
+        await s29.page.click(".orders-review-star[data-star='5']");
+        await s29.page.type(
+          "#ordersReviewTextarea",
+          `Loved ${boxProducts[idx].name} — rich texture and clean scent.`
+        );
+        if (idx === 1) {
+          await s29.page.click('.orders-review-pill[data-scent-feel="Subtle"]');
+        }
+        await s29.page.click("#ordersReviewSubmitBtn");
+        await s29.page.waitForFunction(
+          (expectedCount) =>
+            document.querySelectorAll(".orders-item-reviewed-badge").length === expectedCount,
+          { timeout: 4000 },
+          idx + 1
+        );
+      }
+
+      const s27AfterAll = await s29.page.evaluate(() => ({
+        reviewedBadges: document.querySelectorAll(".orders-item-reviewed-badge").length,
+        remainingLinks: document.querySelectorAll(".orders-item-review-link").length,
+        doneHeading:
+          document.querySelector(".orders-review-already-done h3")?.textContent?.trim() || "",
+        ftcNote: document.querySelector(".orders-review-ftc-note")?.textContent?.trim() || ""
+      }));
+      check(
+        "Scenario 29: submitting remaining 4 items sends Bearer session token and marks all 5 Reviewed",
+        s29.seen.reviews.length === 4 &&
+          s29.seen.reviews.every((r) => r.auth === "Bearer v1.mock-orders-review-session.sig") &&
+          s27AfterAll.reviewedBadges === 5 &&
+          s27AfterAll.remainingLinks === 0 &&
+          s27AfterAll.doneHeading === "All items reviewed",
+        JSON.stringify({ seenCount: s29.seen.reviews.length, s27AfterAll })
+      );
+
+      // Close drawer with Escape
+      await s29.page.keyboard.press("Escape");
+      await waitFor(s29.page, () => !document.getElementById("ordersReviewDialog")?.open);
+
+      // Expired session (401) preserves typed text and displays clear sign-in message
+      const s29Exp = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: {
+            orders: [{ ...boxOrder, reviewedProductIds: [] }],
+            totalCount: 1,
+            totalAllCount: 1,
+            hasMore: false,
+            nextOffset: null,
+            statusCounts: { all: 1, processing: 0, shipped: 0, delivered: 1, cancelled: 0 },
+            claims: [],
+            changeRequests: [],
+            claimToken: "v1.mock-claim.sig",
+            sessionToken: "v1.expired-orders-session.sig"
+          }
+        },
+        review: () => ({
+          status: 401,
+          body: { ok: false, sent: false, error: "Expired" }
+        })
+      });
+      await s29Exp.page.goto(`${base}/orders.html?token=v1.s27exp.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(s29Exp.page, () => Boolean(document.querySelector(".orders-item-review-link")));
+      await s29Exp.page.click(".orders-item-review-link");
+      await waitFor(s29Exp.page, () =>
+        Boolean(document.getElementById("ordersReviewDialog")?.open)
+      );
+      await s29Exp.page.type("#ordersReviewDisplayName", "Morgan R.");
+      await s29Exp.page.click(".orders-review-star[data-star='4']");
+      const preservedText = "My carefully written review that must not be lost on 401.";
+      await s29Exp.page.type("#ordersReviewTextarea", preservedText);
+      await s29Exp.page.click("#ordersReviewSubmitBtn");
+      await waitFor(
+        s29Exp.page,
+        () => document.getElementById("ordersReviewError")?.hidden === false
+      );
+      const expState = await s29Exp.page.evaluate(() => ({
+        errorText: document.getElementById("ordersReviewError")?.textContent?.trim() || "",
+        textareaValue: document.getElementById("ordersReviewTextarea")?.value || ""
+      }));
+      check(
+        "Scenario 29: HTTP 401 shows expired-session alert and preserves typed review text",
+        /fresh sign-in link/i.test(expState.errorText) && expState.textareaValue === preservedText,
+        JSON.stringify(expState)
+      );
+      check(
+        "Scenario 29 has zero uncaught page errors",
+        s29.pageErrors.length === 0 && s29Exp.pageErrors.length === 0,
+        [...s29.pageErrors, ...s29Exp.pageErrors].join(" | ")
+      );
+      await s29.context.close();
+      await s29Exp.context.close();
+    }
   } finally {
     await browser.close();
     server.close();

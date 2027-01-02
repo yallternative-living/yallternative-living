@@ -395,6 +395,24 @@
             <span>24 oz <small class="pdp-variant-price">&middot; $18</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$0.75&quot;}">$0.75 per oz</small> <small class="pdp-variant-savings" data-i18n-tpl="tpl.savePct" data-i18n-vars="{&quot;pct&quot;:&quot;25&quot;}">Save 25%</small></span>
           </label>
         </fieldset>
+        <div class="pdp-subscribe-box" id="pdpSubscribeBox" data-product-id="backroad-soak" data-discount="10">
+          <div class="pdp-subscribe-card is-active" data-mode="once">
+            <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span> <span class="pdp-subscribe-price" id="pdpOneTimePrice">$10</span></label>
+          </div>
+          <div class="pdp-subscribe-card" data-mode="subscribe">
+            <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>
+            <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>
+              <label for="pdpSubscribeInterval" class="pdp-subscribe-cadence-label">Delivery cadence</label>
+              <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">
+                <option value="every-30-days">Every 30 days</option>
+                <option value="every-60-days">Every 60 days</option>
+                <option value="every-90-days">Every 90 days</option>
+              </select>
+              <p class="pdp-subscribe-reassurance" id="pdpSubscribeReassurance">Skip, pause, or cancel anytime from your order link.</p>
+              <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>
+            </div>
+          </div>
+        </div>
         <div class="pdp-actions">
           <div class="pdp-qty" role="group" aria-label="Quantity">
             <button type="button" class="pdp-qty-btn" data-qty-step="-1" aria-label="Decrease quantity">&minus;</button>
@@ -405,20 +423,6 @@
           <button type="button" class="btn btn-outline btn-lg pdp-buy-now-btn yl-buy-now" id="pdpBuyNow" data-item-id="backroad-soak" data-item-name="Backroad Recovery Epsom Salt Soak" data-item-price="10.00" data-item-image="/assets/img/backroad-soak.jpg" data-item-categories="Soaks" data-item-custom1-name="Size" data-item-custom1-options="10 oz[+0.00]|24 oz[+8.00]" data-item-custom1-value="10 oz" data-item-max-quantity="16" data-item-quantity="1">Buy Now</button>
           <button type="button" class="wish-btn pdp-wish-btn" data-id="backroad-soak" aria-pressed="false" data-i18n-tpl-aria-label="tpl.saveForLater" data-i18n-vars="{&quot;product&quot;:&quot;Backroad Recovery Epsom Salt Soak&quot;}" aria-label="Save Backroad Recovery Epsom Salt Soak for later"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>
           <button type="button" class="card-compare-btn pdp-compare-btn" data-id="backroad-soak" data-compare-id="backroad-soak" aria-pressed="false" aria-label="Compare Backroad Recovery Epsom Salt Soak"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg><span>Compare</span></button>
-        </div>
-        <div class="pdp-subscribe-box" id="pdpSubscribeBox" data-product-id="backroad-soak" data-discount="10">
-          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span></label>
-          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>
-          <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>
-            <label for="pdpSubscribeInterval" class="sr-only">Delivery cadence</label>
-            <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">
-              <option value="every-30-days">Every 30 days</option>
-              <option value="every-60-days">Every 60 days</option>
-              <option value="every-90-days">Every 90 days</option>
-            </select>
-            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Add Subscription to Cart</button>
-            <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>
-          </div>
         </div>
         <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>
         <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>
@@ -909,7 +913,7 @@
           <li><a href="/faq.html">FAQ</a></li>
           <li><a href="/reviews.html">Customer Reviews</a></li>
           <li><a href="/orders.html" class="orders-history-link">Your Orders</a></li>
-          <li><a href="/wholesale.html">Wholesale &amp; Stockists</a></li>
+          <!--YL:footer.wholesale--><li><a href="/wholesale.html">Wholesale &amp; Stockists</a></li><!--/YL:footer.wholesale-->
           <li><a href="/contact.html">Contact</a></li>
         </ul>
       </div>

@@ -8,23 +8,19 @@
 ((root) => {
   "use strict";
 
+  var cjsReq =
+    typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require
+      : null;
+
   var getBundleUtils = () =>
-    (root && root.YL_BUNDLE_UTILS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./bundle-card-utils.js")
-      : null);
+    (root && root.YL_BUNDLE_UTILS) || (cjsReq ? cjsReq("./bundle-card-utils.js") : null);
 
   var getCardUtils = () =>
-    (root && root.YL_CARD_UTILS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./product-card-utils.js")
-      : null);
+    (root && root.YL_CARD_UTILS) || (cjsReq ? cjsReq("./product-card-utils.js") : null);
 
   var getScentAlts = () =>
-    (root && root.YL_SCENT_ALTS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./scent-alternatives.js")
-      : null);
+    (root && root.YL_SCENT_ALTS) || (cjsReq ? cjsReq("./scent-alternatives.js") : null);
 
   var makePdpEngine = (S) => {
     S = S || {};
@@ -433,75 +429,6 @@
       );
     }
 
-    /**
-     * Initializes the PDP ritual section, dynamic bundle pricing, and 1-click add to cart.
-     */
-    /* A cart line for a ritual/cross-sell add. Reads the tile's inline variant
-     <select> first so shoppers confirm sizes, scents, or blends directly inside
-     the ritual card; falls back to the checked PDP variant radio on the
-     product's own page, or the first in-stock option. */
-    function ritualCartLine(product, section) {
-      var line = {
-        id: product.id,
-        name: product.name,
-        price: product.price,
-        image: product.image,
-        category: product.category,
-        qty: 1
-      };
-      if (typeof product.stock === "number" && product.stock > 0) {
-        line.maxQty = product.stock;
-      }
-      var variants = product.variants;
-      if (!variants || !Array.isArray(variants.options) || !variants.options.length) return line;
-      var chosen = null;
-      var tileRow = null;
-      if (section && typeof section.querySelectorAll === "function") {
-        var rows = section.querySelectorAll(".pdp-ritual-item");
-        for (var ri = 0; ri < rows.length; ri++) {
-          if (rows[ri].getAttribute("data-product-id") === product.id) {
-            tileRow = rows[ri];
-            break;
-          }
-        }
-      }
-      var inlineRadio = tileRow
-        ? tileRow.querySelector('.pdp-ritual-variant-group input[type="radio"]:checked')
-        : null;
-      if (inlineRadio && inlineRadio.value) {
-        var radioVal = inlineRadio.value;
-        chosen = variants.options.find(function (o) {
-          return o && o.label === radioVal && !o.soldOut;
-        });
-      }
-      if (!chosen) {
-        var thisItem = section ? section.querySelector(".pdp-ritual-checkbox[disabled]") : null;
-        var thisRow = thisItem?.closest?.(".pdp-ritual-item");
-        var current = thisRow ? thisRow.getAttribute("data-product-id") : null;
-        var radio = qs('.pdp-variant-group input[type="radio"]:checked');
-        if (radio && document.body.classList.contains("pdp-page") && current === product.id) {
-          var radioLabel = radio.value;
-          chosen = variants.options.find(function (o) {
-            return o && o.label === radioLabel && !o.soldOut;
-          });
-        }
-      }
-      if (!chosen) {
-        chosen = variants.options.find(function (o) {
-          return o && !o.soldOut;
-        });
-      }
-      if (!chosen) return line;
-      var delta = Number(chosen.priceDelta) || 0;
-      line.variantName = variants.name || "Option";
-      line.variantLabel = chosen.label;
-      line.variantDelta = delta;
-      /* Keep base product.price because cart.js computes unitPrice as
-       item.price + item.variantDelta; adding delta here would double-apply it. */
-      line.price = product.price;
-      return line;
-    }
-
     var pdpRitualRefresh = null;
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       document.addEventListener("yl-language-changed", function () {
@@ -509,535 +436,168 @@
       });
     }
 
+    /**
+     * Lazy-loads assets/js/pdp-ritual.js when #pdpRitualSection nears the viewport
+     * (300px IntersectionObserver margin) or receives pointerdown/focusin, or loads
+     * synchronously via CommonJS in Node unit tests.
+     */
     function initPdpRitualSection(containerEl) {
       if (typeof document === "undefined") return;
       var section = containerEl || byId("pdpRitualSection");
       if (!section) return;
 
-      var checkboxes = section.querySelectorAll(".pdp-ritual-checkbox");
-      var variantRadios = section.querySelectorAll(".pdp-ritual-variant-radio");
-      var totalPriceEl =
-        section.querySelector("#pdpRitualTotalPrice") ||
-        section.querySelector(".pdp-ritual-total-price");
-      var btnPriceEl = section.querySelector(".ritual-btn-price");
-      var addBtn =
-        section.querySelector("#pdpRitualAddBtn") || section.querySelector(".pdp-ritual-add-btn");
-      var shippingBadge =
-        section.querySelector("#pdpRitualShippingBadge") ||
-        section.querySelector(".pdp-ritual-shipping-badge");
-
-      function syncThisItemSelectFromPdp() {
-        if (containerEl || !document.body.classList.contains("pdp-page")) return;
-        var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
-        var thisRow = thisCb?.closest?.(".pdp-ritual-item");
-        var thisGroup = thisRow ? thisRow.querySelector(".pdp-ritual-variant-group") : null;
-        if (!thisGroup) return;
-        var radio = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
-        if (radio && radio.value) {
-          Array.from(thisGroup.querySelectorAll('input[type="radio"]')).forEach(function (r) {
-            if (r.value === radio.value && !r.checked && !r.disabled) r.checked = true;
-          });
+      var ritualDeps = {
+        _S,
+        attrEsc,
+        formatMoney,
+        getProductMap,
+        qs,
+        qsa,
+        stockListeners,
+        tr,
+        setRitualRefresh: (fn) => {
+          pdpRitualRefresh = fn;
         }
+      };
+
+      var loaded = root?.YL_PDP_RITUAL || (cjsReq && cjsReq("./pdp-ritual.js"));
+      if (loaded?.init) {
+        loaded.init(section, ritualDeps, containerEl);
+        return;
       }
 
-      /* Prices come from the line Add All would put in the cart, so the size on
-       screen is the size in the total: the block quoted $30 and added $38
-       after a size picked in the sticky bar, and the photo viewer always
-       quoted the default size (live audit 2026-12-11). A partner that has
-       sold out leaves the block; if this product has, the block goes. */
-      function priceItems() {
-        var pMap = getProductMap();
-        checkboxes = [...checkboxes].filter(function (cb) {
-          var row = cb.closest(".pdp-ritual-item");
-          var product = row && pMap ? pMap.get(row.getAttribute("data-product-id")) : null;
-          if (!product) return true;
-          if (product.comingSoon || product.inStock === false || product.stock === 0) {
-            if (cb.disabled) {
-              section.hidden = true;
-              return true;
-            }
-            var plus = row.previousElementSibling;
-            if (plus && plus.classList.contains("pdp-ritual-plus")) plus.remove();
-            row.remove();
-            return false;
-          }
-          var line = ritualCartLine(product, section);
-          var price = Math.max(0, (Number(line.price) || 0) + (Number(line.variantDelta) || 0));
-          var priceEl = row.querySelector(".pdp-ritual-item-price");
-          cb.setAttribute("data-price", price.toFixed(2));
-          if (priceEl) priceEl.textContent = formatMoney(price);
-          return true;
-        });
-        if (checkboxes.length < 2) section.hidden = true;
-      }
-
-      function updateTotals() {
-        var sum = 0;
-        var count = 0;
-        syncThisItemSelectFromPdp();
-        priceItems();
-        var totalAvailable = checkboxes.length;
-        checkboxes.forEach(function (cb) {
-          var tile = cb.closest(".pdp-ritual-item");
-          var tileGroup = tile ? tile.querySelector(".pdp-ritual-variant-group") : null;
-          if (cb.checked) {
-            sum += parseFloat(cb.getAttribute("data-price")) || 0;
-            count++;
-            if (tile) tile.classList.add("is-checked");
-            if (tileGroup) tileGroup.disabled = false;
-          } else {
-            if (tile) tile.classList.remove("is-checked");
-            if (tileGroup) tileGroup.disabled = true;
-          }
-        });
-
-        if (totalPriceEl) totalPriceEl.textContent = formatMoney(sum);
-        if (btnPriceEl) btnPriceEl.textContent = formatMoney(sum);
-
-        if (addBtn) {
-          var iconSvg =
-            '<svg class="yl-icon" width="18" height="18" ' + _S.a + ">" + _S.cart + "</svg>";
-          var label =
-            count === totalAvailable
-              ? tr("pdp.addAllToCart", null, "Add All to Cart")
-              : count > 1
-                ? tr(
-                    "tpl.addSelectedToCart",
-                    { count: count },
-                    "Add Selected (" + count + ") to Cart"
-                  )
-                : count === 1
-                  ? tr("pdp.addItemToCart", null, "Add Item to Cart")
-                  : tr("pdp.selectItems", null, "Select Items");
-          addBtn.innerHTML =
-            iconSvg +
-            "<span>" +
-            attrEsc(label) +
-            ' · <span class="ritual-btn-price">' +
-            (count > 0 ? formatMoney(sum) : "$0") +
-            "</span></span>";
-          addBtn.disabled = count === 0;
+      var u = root?.YL_UTILS;
+      if (!u?.loadModule) return;
+      var started = false;
+      var io = null;
+      var pendingAddClicks = 0;
+      var onPreChange = (e) => {
+        if (section._ylRitualInit) return;
+        var t = e?.target;
+        if (t?.classList?.contains("pdp-ritual-checkbox")) {
+          var tile = t.closest?.(".pdp-ritual-item");
+          if (tile) tile.classList.toggle("is-checked", !!t.checked);
         }
-
-        if (shippingBadge) {
-          var rawShipThresh =
-            window.YL_PRODUCTS && window.YL_PRODUCTS.shop
-              ? window.YL_PRODUCTS.shop.freeShippingThreshold
-              : undefined;
-          var shipThresh =
-            rawShipThresh === null || rawShipThresh === undefined || rawShipThresh === ""
-              ? 40
-              : isFinite(Number(rawShipThresh))
-                ? Number(rawShipThresh)
-                : 40;
-          if (shipThresh > 0 && sum >= shipThresh) {
-            shippingBadge.hidden = false;
-            shippingBadge.removeAttribute("hidden");
-          } else {
-            shippingBadge.hidden = true;
-            shippingBadge.setAttribute("hidden", "");
-          }
-        }
-      }
-
-      checkboxes.forEach(function (cb) {
-        cb.addEventListener("change", updateTotals);
-      });
-
-      variantRadios.forEach(function (rad) {
-        rad.addEventListener("change", function () {
-          if (!rad.checked) return;
-          var row = rad.closest ? rad.closest(".pdp-ritual-item") : null;
-          var isThisItem = Boolean(row && row.querySelector(".pdp-ritual-checkbox[disabled]"));
-          if (isThisItem && !containerEl && document.body.classList.contains("pdp-page")) {
-            var radios = qsa('.pdp-details .pdp-variant-group input[type="radio"]');
-            for (var i = 0; i < radios.length; i++) {
-              if (radios[i].value === rad.value) {
-                if (!radios[i].checked) {
-                  radios[i].checked = true;
-                  radios[i].dispatchEvent(new Event("change", { bubbles: true }));
-                }
-                return;
+        bootRitual();
+      };
+      var onPreClick = (e) => {
+        if (section._ylRitualInit) return;
+        var btn = e?.target?.closest?.("#pdpRitualAddBtn, .pdp-ritual-add-btn");
+        if (!btn) return;
+        pendingAddClicks++;
+        bootRitual();
+      };
+      var bootRitual = () => {
+        if (started) return;
+        started = true;
+        io?.disconnect?.();
+        io = null;
+        section.removeEventListener("pointerdown", bootRitual);
+        section.removeEventListener("focusin", bootRitual);
+        u.loadModule("pdp-ritual", "YL_PDP_RITUAL")
+          .then((mod) => {
+            section.removeEventListener("change", onPreChange);
+            section.removeEventListener("click", onPreClick);
+            mod?.init?.(section, ritualDeps, containerEl);
+            if (pendingAddClicks > 0) {
+              var n = pendingAddClicks;
+              pendingAddClicks = 0;
+              var btn =
+                section.querySelector("#pdpRitualAddBtn") ||
+                section.querySelector(".pdp-ritual-add-btn");
+              if (btn) {
+                for (var i = 0; i < n; i++) btn.click();
               }
             }
-          }
-          updateTotals();
-        });
-      });
-
-      /* The page's own block follows the size picker, the sticky bar's picker
-       (syncVariant, which fires no event) and the live count. */
+          })
+          .catch(() => {
+            started = false;
+            pendingAddClicks = 0;
+          });
+      };
       if (!containerEl) {
-        pdpRitualRefresh = updateTotals;
-        stockListeners.push(updateTotals);
-        qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
-          radio.addEventListener("change", updateTotals);
-        });
-      }
-
-      if (addBtn) {
-        addBtn.addEventListener("click", function () {
-          var itemsToAdd = [];
-          var pMap = getProductMap();
-          checkboxes.forEach(function (cb) {
-            if (cb.checked) {
-              var itemLabel = cb.closest(".pdp-ritual-item");
-              var prodId = itemLabel ? itemLabel.getAttribute("data-product-id") : null;
-              if (!prodId && cb.hasAttribute("data-product-id")) {
-                prodId = cb.getAttribute("data-product-id");
-              }
-              var product = pMap ? pMap.get(prodId) : null;
-              if (
-                !product &&
-                window.YL_SEARCH_INDEX &&
-                Array.isArray(window.YL_SEARCH_INDEX.products)
-              ) {
-                product = window.YL_SEARCH_INDEX.products.find(function (p) {
-                  return p && p.id === prodId;
-                });
-              }
-              if (
-                product &&
-                !product.comingSoon &&
-                product.inStock !== false &&
-                product.stock !== 0
-              ) {
-                itemsToAdd.push(ritualCartLine(product, section));
-              }
-            }
-          });
-
-          if (itemsToAdd.length) {
-            if (window.YLCart && typeof window.YLCart.addItems === "function") {
-              window.YLCart.addItems(itemsToAdd);
-            } else if (window.YLCart && typeof window.YLCart.addItem === "function") {
-              itemsToAdd.forEach(function (item) {
-                window.YLCart.addItem(item);
-              });
+        stockListeners.push(() => {
+          if (section._ylRitualInit || started) return;
+          var map = getProductMap();
+          var items = section.querySelectorAll(".pdp-ritual-item[data-product-id]");
+          for (var i = 0; i < items.length; i++) {
+            var p = map.get(items[i].getAttribute("data-product-id"));
+            if (p && (p.soldOut || p.stock === 0)) {
+              bootRitual();
+              return;
             }
           }
         });
       }
+      if (u.observeNear) {
+        io = u.observeNear(section, bootRitual, "300px");
+      } else if (typeof IntersectionObserver === "function") {
+        io = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((e) => e.isIntersecting)) bootRitual();
+          },
+          { rootMargin: "300px" }
+        );
+        io.observe(section);
+      } else {
+        bootRitual();
+        return;
+      }
+      section.addEventListener("pointerdown", bootRitual, { passive: true, once: true });
+      section.addEventListener("focusin", bootRitual, { once: true });
+      section.addEventListener("change", onPreChange);
+      section.addEventListener("click", onPreClick);
+    }
 
-      updateTotals();
+    function syncVariant(selectedOpt, selectEl, targetSelect) {
+      if (!selectedOpt) return;
+      var val = selectedOpt.value;
+      var delta = parseFloat(selectedOpt.getAttribute("data-delta")) || 0;
+      var basePrice = parseFloat(selectEl.getAttribute("data-base-price")) || 0;
+      var newPrice = basePrice + delta;
+
+      if (targetSelect && targetSelect.value !== val) {
+        targetSelect.value = val;
+      }
+      var mainGroup = qs(".pdp-details .pdp-variant-group");
+      var stickyBar = byId("pdpStickyBar");
+      var stickyGroup = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-group");
+      if (mainGroup) {
+        mainGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
+          if (r.value === val && !r.checked) r.checked = true;
+        });
+      }
+      if (stickyGroup) {
+        stickyGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
+          if (r.value === val && !r.checked) r.checked = true;
+        });
+      }
+      updatePdpVariantDom(
+        val,
+        newPrice,
+        basePrice,
+        selectedOpt.getAttribute ? selectedOpt.getAttribute("data-image") : "",
+        isVariantElSoldOut(selectedOpt),
+        true
+      );
+      if (pdpStockRefresh) pdpStockRefresh();
+      if (pdpRitualRefresh) pdpRitualRefresh();
     }
 
     /**
-     * Initializes Mobile Sticky Add-to-Cart Bottom Bar on PDPs (R1).
-     * Observes primary purchase CTA container via IntersectionObserver to toggle sticky bar visibility,
-     * provides two-way variant selection and price synchronization, and interfaces with cart.js.
+     * Initializes main PDP variant sync listeners immediately and lazy-loads
+     * assets/js/pdp-sticky-bar.js on mobile viewports (<768px) when #pdpStickyBar
+     * exists (or synchronously via CommonJS in Node unit tests).
      */
     function initPdpStickyBar() {
       if (typeof document === "undefined") return;
       var stickyBar = byId("pdpStickyBar");
       if (!stickyBar) return;
-      /* The bar is 65-141px tall depending on its variant control; the body
-       reserve was a fixed 72px, so on narrow phones the bar sat over the last
-       footer line for good. Measure it instead. */
-      function syncStickyReserve() {
-        var isVisible = stickyBar.classList.contains("is-visible");
-        var h = isVisible ? stickyBar.offsetHeight || 0 : 0;
-        /* At >=768px the bar is display:none (offsetHeight === 0), and while the
-         bar is hidden (initial load or primary CTA in view) no reserve is
-         needed; clear inline bottom padding and --pdp-sticky-h so nothing
-         leaves stale dead space under the PDP footer. */
-        if (!h) {
-          document.body.style.paddingBottom = "";
-          document.documentElement.style.removeProperty("--pdp-sticky-h");
-          return;
-        }
-        document.body.style.paddingBottom = h + 12 + "px";
-        /* For whatever else is pinned to the bottom edge (styles.css lifts the
-         compare tray and the update toast, and reserves root scroll-padding-bottom,
-         using this measured height). */
-        document.documentElement.style.setProperty("--pdp-sticky-h", h + "px");
-      }
 
-      /* Show the sticky bar on mobile only after the shopper scrolls past the
-       primary buy button (or #giftCardConfigurator on the gift card PDP) above
-       the sticky header. Keeping it hidden on initial load avoids clipping
-       above-the-fold variant pills and prevents bottom chrome stacking before
-       scrolling. What is watched is the button itself, not the .pdp-actions
-       row around it: "on screen" means at least 60% of the button is visible
-       below the sticky header, so the bar and real button never double up. */
-      var stickyAddLink = stickyBar.querySelector(".pdp-sticky-add-btn");
-      var isGiftCardAnchor =
-        !!stickyAddLink &&
-        typeof stickyAddLink.getAttribute === "function" &&
-        stickyAddLink.getAttribute("href") === "#giftCardConfigurator";
-
-      function findPrimaryCta() {
-        if (isGiftCardAnchor) {
-          var configurator = byId("giftCardConfigurator");
-          if (configurator) return configurator;
-        }
-        return (
-          qs(".pdp-actions .pdp-cta-btn:not([hidden])") ||
-          qs(".pdp-actions .pdp-cta-btn") ||
-          qs(".pdp-actions") ||
-          qs(".pdp-cta-btn") ||
-          qs(".pdp-details")
-        );
-      }
-      var primaryCta = findPrimaryCta();
-      var ctaObserver = null;
-      var observedHeaderBottom = -1;
-
-      var stickyTrigger = stickyBar.querySelector(".pdp-sticky-variant-trigger");
-      var stickySheet = stickyBar.querySelector(".pdp-sticky-variant-sheet");
-      var stickySheetClose = stickyBar.querySelector(".pdp-sticky-variant-sheet-close");
-      var stickyGroup = stickyBar.querySelector(".pdp-sticky-variant-group");
       var stickySelect = stickyBar.querySelector(".pdp-sticky-variant-select");
-
-      function setStickySheetOpen(open, restoreFocus) {
-        if (!stickySheet || !stickyTrigger) return;
-        stickySheet.hidden = !open;
-        stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
-        if (open) {
-          loadA11yModal?.();
-          (
-            stickyGroup?.querySelector('input[type="radio"]:checked:not(:disabled)') ||
-            stickyGroup?.querySelector('input[type="radio"]:not(:disabled)') ||
-            stickySheetClose
-          )?.focus?.();
-        } else if (restoreFocus) {
-          stickyTrigger.focus?.();
-        }
-      }
-
-      function isStickyViewport() {
-        if (typeof window === "undefined") return true;
-        var h = window.innerHeight;
-        return window.innerWidth < 768 && (typeof h !== "number" || h === 0 || h > 500);
-      }
-
-      var stickyCssHref = "/assets/css/pdp-sticky-bar.css";
-      var stickyWantVisible = false;
-
-      function applyStickyVisible() {
-        if (!stickyWantVisible || !isStickyViewport()) return;
-        stickyBar.classList.add("is-visible");
-        syncStickyReserve();
-        stickyBar.setAttribute("aria-hidden", "false");
-      }
-
-      function setStickyVisible(show) {
-        if (show && isStickyViewport()) {
-          stickyWantVisible = true;
-          if (typeof window !== "undefined" && window.YL_ENSURE_CSS) {
-            var m = stickySheet && !window.YL_A11yModal && loadA11yModal?.();
-            window.YL_ENSURE_CSS(
-              stickyCssHref,
-              m ? () => m.then(applyStickyVisible) : applyStickyVisible
-            );
-          } else {
-            applyStickyVisible();
-          }
-        } else {
-          stickyWantVisible = false;
-          setStickySheetOpen(false, false);
-          stickyBar.classList.remove("is-visible");
-          stickyBar.setAttribute("aria-hidden", "true");
-          syncStickyReserve();
-        }
-      }
-
-      function observePrimaryCta(headerBottom) {
-        if (!primaryCta || typeof IntersectionObserver === "undefined") return;
-        if (typeof headerBottom !== "number" || headerBottom < 0) {
-          headerBottom = getHdrBottom() >= 0 ? getHdrBottom() : 0;
-        }
-        if (ctaObserver && headerBottom === observedHeaderBottom) return;
-        if (ctaObserver) ctaObserver.disconnect();
-        observedHeaderBottom = headerBottom;
-        var useConfiguratorThreshold =
-          isGiftCardAnchor && primaryCta && primaryCta.id === "giftCardConfigurator";
-        ctaObserver = new IntersectionObserver(
-          function (entries) {
-            var replaced = false;
-            entries.forEach(function (entry) {
-              /* applyLiveStockToPdp swaps a sold-out page's button for an inert
-               one. The observer would go on reporting the detached button as
-               off screen for ever, so pick up the one that replaced it. */
-              if (entry.target && entry.target.isConnected === false) {
-                replaced = true;
-                return;
-              }
-              var isMobile = isStickyViewport();
-              var ctaOnScreen = useConfiguratorThreshold
-                ? entry.isIntersecting
-                : entry.isIntersecting && entry.intersectionRatio >= 0.6;
-              var scrolledPastCta = Boolean(
-                entry.boundingClientRect && entry.boundingClientRect.top < headerBottom
-              );
-              setStickyVisible(isMobile && !ctaOnScreen && scrolledPastCta);
-            });
-            if (replaced) {
-              primaryCta = findPrimaryCta();
-              observedHeaderBottom = -1;
-              observePrimaryCta(getHdrBottom() >= 0 ? getHdrBottom() : 0);
-            }
-          },
-          {
-            threshold: useConfiguratorThreshold ? 0 : [0, 0.6],
-            rootMargin: "-" + headerBottom + "px 0px 0px 0px"
-          }
-        );
-        ctaObserver.observe(primaryCta);
-      }
-      watchHeaderBottom(observePrimaryCta);
-
-      /* IntersectionObserver does not fire when a fast scroll or anchor jump
-       moves primaryCta from below the fold directly above the viewport (0 -> 0)
-       or back to top; a rAF-throttled passive scroll check covers those jumps. */
-      var stickyScrollRaf = 0;
-      function syncStickyFromPosition() {
-        stickyScrollRaf = 0;
-        if (!primaryCta || !primaryCta.isConnected) return;
-        if (typeof primaryCta.getBoundingClientRect !== "function") return;
-        var rect = primaryCta.getBoundingClientRect();
-        var vh = typeof window !== "undefined" ? window.innerHeight || 0 : 0;
-        var hb =
-          observedHeaderBottom >= 0
-            ? observedHeaderBottom
-            : getHdrBottom() >= 0
-              ? getHdrBottom()
-              : 0;
-        var seen = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, hb));
-        var ratio = rect.height > 0 ? seen / rect.height : 0;
-        var isIntersecting = seen > 0;
-        var isMobile = isStickyViewport();
-        var useCfg = isGiftCardAnchor && primaryCta.id === "giftCardConfigurator";
-        var ctaOnScreen = useCfg ? isIntersecting : isIntersecting && ratio >= 0.6;
-        setStickyVisible(isMobile && !ctaOnScreen && rect.top < hb);
-      }
-      window.addEventListener(
-        "scroll",
-        function () {
-          if (stickyScrollRaf) return;
-          stickyScrollRaf =
-            typeof window.requestAnimationFrame === "function"
-              ? window.requestAnimationFrame(syncStickyFromPosition)
-              : setTimeout(syncStickyFromPosition, 16);
-        },
-        { passive: true }
-      );
-      /* Selling out swaps the page's button. If the old one was off screen the
-       observer had nothing more to report, and the bar stayed up over the new
-       one: two "Sold Out" at once (live audit 2026-12-11). */
-      pdpCtaRewatch = function () {
-        var next = findPrimaryCta();
-        if (primaryCta && primaryCta.isConnected && primaryCta === next) return;
-        primaryCta = next;
-        observedHeaderBottom = -1;
-        observePrimaryCta(getHdrBottom() >= 0 ? getHdrBottom() : 0);
-      };
-
-      window.addEventListener(
-        "resize",
-        function () {
-          if (!isStickyViewport()) {
-            setStickyVisible(false);
-          } else {
-            syncStickyFromPosition();
-            syncStickyReserve();
-          }
-        },
-        { passive: true }
-      );
-
       var mainSelect = qs(".pdp-details .variant-select");
       var mainGroup = qs(".pdp-details .pdp-variant-group");
       var variantCurrent = byId("pdpVariantCurrent");
-
-      function syncVariant(selectedOpt, selectEl, targetSelect) {
-        if (!selectedOpt) return;
-        var val = selectedOpt.value;
-        var delta = parseFloat(selectedOpt.getAttribute("data-delta")) || 0;
-        var basePrice = parseFloat(selectEl.getAttribute("data-base-price")) || 0;
-        var newPrice = basePrice + delta;
-
-        if (targetSelect && targetSelect.value !== val) {
-          targetSelect.value = val;
-        }
-        [mainGroup, stickyGroup].forEach(function (g) {
-          g?.querySelectorAll('input[type="radio"]').forEach(function (r) {
-            if (r.value === val && !r.checked) r.checked = true;
-          });
-        });
-        updatePdpVariantDom(
-          val,
-          newPrice,
-          basePrice,
-          selectedOpt.getAttribute?.("data-image") || "",
-          isVariantElSoldOut(selectedOpt),
-          true
-        );
-        pdpStockRefresh?.();
-        pdpRitualRefresh?.();
-      }
-
-      if (stickyTrigger && stickySheet) {
-        stickyTrigger.addEventListener("click", function () {
-          setStickySheetOpen(stickySheet.hidden, false);
-        });
-        stickySheetClose?.addEventListener("click", function () {
-          setStickySheetOpen(false, true);
-        });
-        stickySheet.addEventListener("keydown", function (e) {
-          if (e.key === "Escape") {
-            e.preventDefault();
-            setStickySheetOpen(false, true);
-          } else if (e.key === "Tab") {
-            trapDialogTabFocus(e, stickySheet);
-          } else if ((e.key === "Enter" || e.key === " ") && e.target?.type === "radio") {
-            e.preventDefault();
-            if (!e.target.disabled && !e.target.checked) {
-              e.target.checked = true;
-              syncVariant(e.target, stickyGroup, mainSelect);
-            }
-            setStickySheetOpen(false, true);
-          }
-        });
-        document.addEventListener("keydown", function (e) {
-          if (e.key !== "Escape" || stickySheet.hidden) return;
-          e.preventDefault();
-          setStickySheetOpen(false, true);
-        });
-        document.addEventListener("click", function (e) {
-          if (stickySheet.hidden) return;
-          if (stickySheet.contains(e.target) || stickyTrigger.contains(e.target)) return;
-          setStickySheetOpen(false, false);
-        });
-      }
-
-      if (stickyGroup) {
-        stickyGroup.addEventListener("change", function (e) {
-          var radio = e.target;
-          if (!radio || radio.type !== "radio" || !radio.checked) return;
-          syncVariant(radio, stickyGroup, mainSelect);
-        });
-        stickyGroup.addEventListener("click", function (e) {
-          if (!(e.detail > 0) || !stickySheet || stickySheet.hidden) return;
-          var opt = e.target?.closest?.(".pdp-variant-option");
-          if (!opt) return;
-          var radio = opt.querySelector ? opt.querySelector('input[type="radio"]') : null;
-          if (!radio || radio.disabled) return;
-          if (typeof e.preventDefault === "function") e.preventDefault();
-          if (!radio.checked) {
-            radio.checked = true;
-            syncVariant(radio, stickyGroup, mainSelect);
-          }
-          setStickySheetOpen(false, true);
-        });
-      }
-
-      if (stickySelect) {
-        stickySelect.addEventListener("change", function () {
-          var opt = stickySelect.options[stickySelect.selectedIndex];
-          syncVariant(opt, stickySelect, mainSelect);
-        });
-      }
 
       if (mainSelect) {
         mainSelect.addEventListener("change", function () {
@@ -1054,6 +614,69 @@
         });
         var checked = mainGroup.querySelector('input[type="radio"]:checked');
         if (checked && variantCurrent) variantCurrent.textContent = ": " + checked.value;
+      }
+
+      var stickyDeps = {
+        byId: byId,
+        qs: qs,
+        getHdrBottom: getHdrBottom,
+        watchHeaderBottom: watchHeaderBottom,
+        loadA11yModal: loadA11yModal,
+        trapDialogTabFocus: trapDialogTabFocus,
+        syncVariant: syncVariant,
+        setCtaRewatch: function (fn) {
+          pdpCtaRewatch = fn;
+        }
+      };
+
+      var loaded = root && root.YL_PDP_STICKY_BAR;
+      if (!loaded && cjsReq) loaded = cjsReq("./pdp-sticky-bar.js");
+      if (loaded && typeof loaded.init === "function") {
+        loaded.init(stickyBar, stickyDeps);
+        return;
+      }
+
+      var mql =
+        typeof window !== "undefined" && typeof window.matchMedia === "function"
+          ? window.matchMedia("(max-width: 767px)")
+          : null;
+      var stickyLoaded = false;
+      var bootSticky = function () {
+        if (stickyLoaded) return;
+        stickyLoaded = true;
+        var u = root && root.YL_UTILS;
+        if (!u || typeof u.loadModule !== "function") {
+          stickyLoaded = false;
+          return;
+        }
+        u.loadModule("pdp-sticky-bar", "YL_PDP_STICKY_BAR")
+          .then(function (mod) {
+            if (mod && typeof mod.init === "function") mod.init(stickyBar, stickyDeps);
+          })
+          .catch(function () {
+            stickyLoaded = false;
+          });
+      };
+
+      var isNarrow = mql ? mql.matches : typeof window !== "undefined" && window.innerWidth < 768;
+      if (isNarrow) {
+        bootSticky();
+      } else if (mql) {
+        var onMqlChange = function (e) {
+          if (e && e.matches) {
+            if (typeof mql.removeEventListener === "function") {
+              mql.removeEventListener("change", onMqlChange);
+            } else if (typeof mql.removeListener === "function") {
+              mql.removeListener(onMqlChange);
+            }
+            bootSticky();
+          }
+        };
+        if (typeof mql.addEventListener === "function") {
+          mql.addEventListener("change", onMqlChange);
+        } else if (typeof mql.addListener === "function") {
+          mql.addListener(onMqlChange);
+        }
       }
     }
 
