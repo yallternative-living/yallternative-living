@@ -125,7 +125,8 @@ const liveChecks = [
   ["Test and CI runner docs parity", docParity.checkTestAndCiRunnerDocsParity],
   ["Guides contract parity", docParity.checkGuidesContractParity],
   ["Deploy and CI docs parity", docParity.checkDeployAndCiDocsParity],
-  ["State README & Wrangler config parity", docParity.checkStateAndWranglerConfigParity]
+  ["State README & Wrangler config parity", docParity.checkStateAndWranglerConfigParity],
+  ["Batch 76 doc sync parity", docParity.checkBatch76DocSyncParity]
 ];
 
 console.log(
@@ -3866,22 +3867,32 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "**54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`",
-          "**39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`"
+          "**60 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,",
+          "**39 active backend endpoints** (`/checkout`, the 38 entries in `ROUTES`,"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "54 active backend endpoints"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "60 active backend endpoints"]
     },
     {
       name: "stale 35 /api/* paths in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) => s.replace("all 54 `/api/*` paths", "all 35 `/api/*` paths"),
+      mutate: (s) => s.replace("all 60 `/api/*` paths", "all 35 `/api/*` paths"),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "/api/*"]
     },
     {
       name: "stale 35-route inventory in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
-      mutate: (s) => s.replace("54-route inventory", "35-route inventory"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "54-route inventory"]
+      mutate: (s) => s.replace("60-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "60-route inventory"]
+    },
+    {
+      name: "swapped workshop reminders before pickup reminders in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "pickup reminders\n(`runPickupReminders`), workshop reminders (`runWorkshopReminders`)",
+          "workshop reminders\n(`runWorkshopReminders`), pickup reminders (`runPickupReminders`)"
+        ),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "runPickupReminders"]
     },
     {
       name: "stale loyalty/redeem {email, token} claim in workers/README.md",
@@ -7589,7 +7600,340 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 40 parity checks and exits 0", () => {
+test("checkBrowserAnalyticsParity scans assets/js/promo-banner.js for undocumented events", () => {
+  withTempDir((dir) => {
+    copyRel(dir, "assets/js/main.js");
+    copyRel(dir, "assets/js/telemetry.js");
+    copyRel(dir, "docs/ANALYTICS.md");
+    const promoPath = copyRel(dir, "assets/js/promo-banner.js");
+    const src = fs.readFileSync(promoPath, "utf8");
+    const mutated = src.replace(
+      'ctx.track("Promo Code Rejected"',
+      'ctx.track("Undocumented Promo Banner Event"'
+    );
+    assert.notStrictEqual(mutated, src, "promo-banner.js mutation must apply");
+    fs.writeFileSync(promoPath, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkBrowserAnalyticsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("Undocumented Promo Banner Event") && f.includes("promo-banner.js")
+      ),
+      "expected promo-banner.js analytics parity failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+});
+
+test("checkWorkerRouteParity detects undocumented parameterized subscription action and vacuous extraction", () => {
+  withTempDir((dir) => {
+    const checkoutPath = copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/README.md");
+    const src = fs.readFileSync(checkoutPath, "utf8");
+    const mutated = src.replace(
+      "(skip|cadence|pause|resume|quantity|order-now)",
+      "(skip|cadence|pause|resume|quantity|order-now|reactivate)"
+    );
+    assert.notStrictEqual(mutated, src, "subActionMatch mutation must apply");
+    fs.writeFileSync(checkoutPath, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerRouteParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("/api/orders/subscriptions/:id/reactivate")),
+      "expected undocumented parameterized subscription route failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+
+  withTempDir((dir) => {
+    const checkoutPath = copyRel(dir, "workers/checkout.js");
+    copyRel(dir, "workers/README.md");
+    const src = fs.readFileSync(checkoutPath, "utf8");
+    const mutated = src.replace(/^.*orders\\\/subscriptions\\\/.*$/m, "      null;");
+    assert.notStrictEqual(mutated, src, "vacuous subActionMatch mutation must apply");
+    fs.writeFileSync(checkoutPath, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerRouteParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("/orders/subscriptions/:id/*")),
+      "expected vacuous subActionMatch extraction failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0);
+  });
+});
+
+test("checkBatch76DocSyncParity positive, negative, and vacuous-extraction coverage (G01-G20)", () => {
+  const fixtureFiles = [
+    ".github/workflows/test.yml",
+    "scripts/a11y-check.js",
+    "scripts/perf-budget-check.js",
+    "scripts/claims-review.js",
+    "workers/schema.sql",
+    "workers/migrations/v34.sql",
+    "workers/state/orders.js",
+    "workers/state/change-requests.js",
+    "workers/routes/restock.js",
+    "workers/state/restock-signups.js",
+    "workers/routes/market-alerts.js",
+    "workers/routes/pickup-reminders.js",
+    "workers/routes/workshop-reminders.js",
+    "workers/routes/reaction-export.js",
+    "workers/routes/fulfillment.js",
+    "workers/routes/stripe-webhook.js",
+    "workers/wrangler.toml",
+    "AGENTS.md",
+    "TEST_INFRA.md",
+    "workers/README.md",
+    "workers/state/README.md",
+    "docs/STATE-LAYER.md",
+    "docs/DEVELOPMENT.md",
+    "docs/SETUP-GUIDE.md"
+  ];
+  function seedBatch76Fixture(dir) {
+    fixtureFiles.forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive control
+  withTempDir((dir) => {
+    seedBatch76Fixture(dir);
+    const c = makeCollector();
+    docParity.checkBatch76DocSyncParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.strictEqual(c.oks.length, 1);
+  });
+
+  // Negative doc/config drift cases
+  const driftCases = [
+    {
+      name: "G01: stale cached Playwright engines in AGENTS.md",
+      file: "AGENTS.md",
+      mutate: (s) =>
+        s.replace(
+          "in the `mcr.microsoft.com/playwright:v1.66.1-noble` Docker container with preinstalled Chromium, Firefox, and WebKit engines.",
+          "across cached Playwright Chromium, Firefox, and WebKit engines."
+        ),
+      token: "mcr.microsoft.com/playwright"
+    },
+    {
+      name: "G02: missing local node_modules/@sveltia/cms in AGENTS.md",
+      file: "AGENTS.md",
+      mutate: (s) => s.replace(/node_modules\/@sveltia\/cms/g, "cdn.example.com"),
+      token: "node_modules/@sveltia/cms"
+    },
+    {
+      name: "G03: missing admin/ JS and CSS budgets in AGENTS.md",
+      file: "AGENTS.md",
+      mutate: (s) =>
+        s.replace(
+          "storefront assets, `admin/` JS and CSS budgets (`admin/*.js`, `admin/*.css`),",
+          "storefront assets,"
+        ),
+      token: "admin/ JS and CSS budgets"
+    },
+    {
+      name: "G04: missing wholesale.json and stale five CMS files in TEST_INFRA.md",
+      file: "TEST_INFRA.md",
+      mutate: (s) =>
+        s
+          .replace("of the six\nCMS-written data files", "of the five\nCMS-written data files")
+          .replace("assets/data/wholesale.json", "assets/data/removed.json"),
+      token: "assets/data/wholesale.json"
+    },
+    {
+      name: "G06: stale 21 columns in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("22 columns total", "21 columns total"),
+      token: "22 columns total"
+    },
+    {
+      name: "G06: missing pickup_market in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace(/pickup_market/g, "legacy_col"),
+      token: "pickup_market"
+    },
+    {
+      name: "G07: missing in_ prefix in workers/state/README.md",
+      file: "workers/state/README.md",
+      mutate: (s) => s.replace("(`in_`)", "(removed)"),
+      token: "`in_`"
+    },
+    {
+      name: "G08: missing convert_to_shipping in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("`convert_to_shipping`", "`legacy_req`"),
+      token: "`convert_to_shipping`"
+    },
+    {
+      name: "G08: missing reschedule_pickup in workers/state/README.md",
+      file: "workers/state/README.md",
+      mutate: (s) => s.replace("`reschedule_pickup`", "`legacy_req`"),
+      token: "`reschedule_pickup`"
+    },
+    {
+      name: "G09: missing 4-hour cooldown in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("4-hour cooldown", "no cooldown"),
+      token: "4-hour cooldown"
+    },
+    {
+      name: "G10: stale INSERT OR IGNORE in workers/state/README.md restock-signups.js",
+      file: "workers/state/README.md",
+      mutate: (s) =>
+        s.replace(
+          "`ON CONFLICT(product_id, variant, email) DO UPDATE` reactivates",
+          "`INSERT OR IGNORE` deduplicates"
+        ),
+      token: "ON CONFLICT DO UPDATE"
+    },
+    {
+      name: "G11: stale all four RESEND_API_KEY in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "| `RESEND_API_KEY` (secret)                                                                           | all six",
+          "| `RESEND_API_KEY` (secret)                                                                           | all four"
+        ),
+      token: "all four"
+    },
+    {
+      name: "G12-G18: stale delayed fulfillment wording in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "Dashboard saves send\nimmediately on save; manual Stripe Dashboard metadata edits send within the hour.",
+          "Expect the customer's email within the hour of the save, not within seconds."
+        ),
+      token: "stale delayed-sweep"
+    },
+    {
+      name: "G12-G18: missing immediate on-save fulfillment in docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) => s.replace("immediately on save", "on the hourly sweep"),
+      token: "docs/DEVELOPMENT.md"
+    },
+    {
+      name: "G12-G18: missing ready_for_pickup in docs/SETUP-GUIDE.md",
+      file: "docs/SETUP-GUIDE.md",
+      mutate: (s) => s.replace("`ready_for_pickup`", "`legacy_status`"),
+      token: "docs/SETUP-GUIDE.md"
+    },
+    {
+      name: "G19: missing subscription_update in invoice.paid bullet of workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("`subscription_update`", "`legacy_reason`"),
+      token: "subscription_update"
+    },
+    {
+      name: "G20: stale unset coupon ids above in workers/wrangler.toml",
+      file: "workers/wrangler.toml",
+      mutate: (s) =>
+        s.replace(
+          "# Unset is a defined state: the webhook logs once and books nothing, rather",
+          "# Unset is a defined state: the webhook logs once and books nothing, exactly like the unset coupon ids above."
+        ),
+      token: "unset coupon ids above"
+    }
+  ];
+
+  for (const tc of driftCases) {
+    withTempDir((dir) => {
+      seedBatch76Fixture(dir);
+      const target = path.join(dir, tc.file);
+      const orig = fs.readFileSync(target, "utf8");
+      const mutated = tc.mutate(orig);
+      assert.notStrictEqual(mutated, orig, `mutation must apply for ${tc.name}`);
+      fs.writeFileSync(target, mutated, "utf8");
+      const c = makeCollector();
+      docParity.checkBatch76DocSyncParity(dir, c);
+      assert.ok(
+        c.fails.some((f) => f.includes(tc.token)),
+        `${tc.name}: expected failure containing "${tc.token}", got: ${c.fails.join("; ")}`
+      );
+      assert.strictEqual(c.oks.length, 0, `${tc.name}: expected 0 oks`);
+    });
+  }
+
+  // Vacuous-extraction guards
+  const vacuousCases = [
+    {
+      file: ".github/workflows/test.yml",
+      content: "jobs:\n  qa:\n",
+      token: "Playwright container image"
+    },
+    {
+      file: "scripts/a11y-check.js",
+      content: "export default {};\n",
+      token: "assertZoomableViewport"
+    },
+    {
+      file: "scripts/perf-budget-check.js",
+      content: "const x = 1;\n",
+      token: "ADMIN_BUDGETS_GZ_KB"
+    },
+    {
+      file: "scripts/claims-review.js",
+      content: "const FILE_SOURCES = [];\n",
+      token: "FILE_SOURCES"
+    },
+    {
+      file: "workers/schema.sql",
+      content: "CREATE TABLE empty (id TEXT);\n",
+      token: "pickup_market"
+    },
+    {
+      file: "workers/state/orders.js",
+      content: "export function recordOrderRow() {}\n",
+      token: "sessionId prefix"
+    },
+    {
+      file: "workers/state/change-requests.js",
+      content: "export const CHANGE_REQUEST_TYPES = [];\n",
+      token: "CHANGE_REQUEST_TYPES"
+    },
+    {
+      file: "workers/routes/restock.js",
+      content: "export const x = 1;\n",
+      token: "RESTOCK_WAVE_MULTIPLIER"
+    },
+    {
+      file: "workers/state/restock-signups.js",
+      content: "export function addRestockSignup() {}\n",
+      token: "ON CONFLICT DO UPDATE"
+    },
+    {
+      file: "workers/routes/pickup-reminders.js",
+      content: "export function runPickupReminders() {}\n",
+      token: "enablePickupReminders"
+    },
+    {
+      file: "workers/routes/fulfillment.js",
+      content: "export function handleFulfillOrder() {}\n",
+      token: "mergeShipment"
+    },
+    {
+      file: "workers/routes/stripe-webhook.js",
+      content: "export function handleStripeWebhook() {}\n",
+      token: "invoice.paid"
+    },
+    { file: "workers/wrangler.toml", content: 'name = "empty"\n', token: "UMAMI_WEBSITE_ID" }
+  ];
+
+  for (const vc of vacuousCases) {
+    withTempDir((dir) => {
+      seedBatch76Fixture(dir);
+      writeRel(dir, vc.file, vc.content);
+      const c = makeCollector();
+      docParity.checkBatch76DocSyncParity(dir, c);
+      assert.ok(
+        c.fails.some((f) => f.includes(vc.token)),
+        `vacuous ${vc.file}: expected failure containing "${vc.token}", got: ${c.fails.join("; ")}`
+      );
+      assert.strictEqual(c.oks.length, 0, `vacuous ${vc.file}: expected 0 oks`);
+    });
+  }
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 41 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -7603,42 +7947,14 @@ test("node scripts/qa-check.js --hygiene-only runs all 40 parity checks and exit
     res.stdout.includes("Code-to-documentation contract parity"),
     "expected doc parity section in --hygiene-only output"
   );
-  assert.ok(
-    res.stdout.includes("Worker HTTP route parity") &&
-      res.stdout.includes("D1 schema parity") &&
-      res.stdout.includes("Owner alert parity") &&
-      res.stdout.includes("Development guide parity") &&
-      res.stdout.includes("Project i18n parity") &&
-      res.stdout.includes("Test infra parity") &&
-      res.stdout.includes("Accessibility gate doc parity") &&
-      res.stdout.includes("Gift card ledger RPC parity") &&
-      res.stdout.includes("Gift card deliveries export parity") &&
-      res.stdout.includes("State layer contract parity") &&
-      res.stdout.includes("Setup guide Stripe webhook parity") &&
-      res.stdout.includes("Setup guide hidden fields parity") &&
-      res.stdout.includes("Owner guide login label parity") &&
-      res.stdout.includes("Fulfillment unfulfilled status parity") &&
-      res.stdout.includes("Promo redemptions parity") &&
-      res.stdout.includes("Stripe orders lookup parity") &&
-      res.stdout.includes("Retired Netlify & loyalty parity") &&
-      res.stdout.includes("Editing guide parity") &&
-      res.stdout.includes("Journal redirect doc parity") &&
-      res.stdout.includes("Editor docs hidden-key & drift guard") &&
-      res.stdout.includes("Cloudflare build & minifier parity") &&
-      res.stdout.includes("Worker runtime contract parity") &&
-      res.stdout.includes("Project quiz and ritual parity") &&
-      res.stdout.includes("Developer guides font, shipping, and CMS parity") &&
-      res.stdout.includes("Local QA & git hooks parity") &&
-      res.stdout.includes("CMS & README docs parity") &&
-      res.stdout.includes("Worker & Stripe docs parity") &&
-      res.stdout.includes("Frontend module and test stack parity") &&
-      res.stdout.includes("Checkout module attribution parity") &&
-      res.stdout.includes("Lazy-module frontend docs parity") &&
-      res.stdout.includes("Test and CI runner docs parity") &&
-      res.stdout.includes("Guides contract parity") &&
-      res.stdout.includes("Deploy and CI docs parity") &&
-      res.stdout.includes("State README & Wrangler config parity"),
-    "expected all parity checks in --hygiene-only output"
+  assert.strictEqual(liveChecks.length, 41, "expected 41 active parity checks in liveChecks");
+  const missingGateNames = liveChecks
+    .map(([name]) => name)
+    .filter((name) => !res.stdout.includes(name));
+  assert.deepStrictEqual(
+    missingGateNames,
+    [],
+    "missing active parity gate name(s) in --hygiene-only stdout: " + missingGateNames.join(", ")
   );
 });
 

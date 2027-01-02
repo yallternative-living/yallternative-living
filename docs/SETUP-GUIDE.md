@@ -192,10 +192,13 @@ per-transaction fee.
 
    Also enable **Customer Portal** in Stripe Dashboard (**Settings → Billing → Customer portal**) so subscribers can pause, update payment methods, or cancel from `orders.html`.
 
-   (You will not find a `payment_intent.updated` event: Stripe has none. The
-   "your order is on its way" email is sent by the Worker's hourly check when
-   you mark an order shipped, see "Marking an order shipped" in
-   `workers/README.md`.)
+   (You will not find a `payment_intent.updated` event: Stripe has none. Saving
+   a fulfillment status in `/admin/fulfillment.html` (`POST /api/fulfill-order`
+   in `workers/routes/fulfillment.js`, supporting both `payment_intent` and
+   `session_id`) updates D1 and sends milestone emails (`shipped`, `delivered`,
+   `fulfilled`, `ready_for_pickup`) immediately on save, while manual Stripe
+   Dashboard metadata edits are picked up by the Worker's hourly sweep; see
+   "Marking an order shipped" in `workers/README.md`.)
 
    Do **not** also tick `refund.created`: it fires for the same money and the
    code deliberately ignores it. Then copy the **Signing secret**

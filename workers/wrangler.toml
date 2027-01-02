@@ -89,8 +89,8 @@ TURNSTILE_HOSTNAMES = "yallternativeliving.com,www.yallternativeliving.com"
 # build changed would be the worst kind of failure. It is an id, not a secret --
 # it is on every page of the site in the tracker tag.
 #
-# Unset is a defined state: the webhook logs once and books nothing, exactly
-# like the unset coupon ids above. If the id is ever rotated in the CMS, change
+# Unset is a defined state: the webhook logs once and books nothing, rather
+# than failing the order. If the id is ever rotated in the CMS, change
 # it in BOTH places in the same commit; scripts/worker-analytics.test.js fails
 # the build when the two disagree.
 UMAMI_WEBSITE_ID = "a134e5d8-e8e5-4a8e-90e9-c21e9dba5acb"

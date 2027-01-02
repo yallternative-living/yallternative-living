@@ -463,6 +463,31 @@ function checkWorkerRouteParity(root, { ok, fail }) {
   while ((m = keyRe.exec(cleanBlock)) !== null) {
     liveRoutes.add(m[1]);
   }
+  const cleanSrc = stripJsComments(src);
+  const subActionRe = /\/\^\\\/orders\\\/subscriptions\\\/\(\[\^\/\]\+\)\\\/\(([^)]+)\)\$\//.exec(
+    cleanSrc
+  );
+  if (!subActionRe) {
+    fail(
+      "Worker route parity",
+      `could not extract parameterized /orders/subscriptions/:id/* route pattern from ${srcPath}`
+    );
+    return;
+  }
+  const subActions = subActionRe[1]
+    .split("|")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (subActions.length === 0) {
+    fail(
+      "Worker route parity",
+      `extracted 0 parameterized /orders/subscriptions/:id/* actions from ${srcPath}`
+    );
+    return;
+  }
+  for (const action of subActions) {
+    liveRoutes.add(`/orders/subscriptions/:id/${action}`);
+  }
 
   if (liveRoutes.size === 0) {
     fail("Worker route parity", `extracted 0 routes from ${srcPath}`);
@@ -1195,6 +1220,7 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/pdp-engine.js",
     "assets/js/shop-tools.js",
     "assets/js/apothecary-quiz.js",
+    "assets/js/promo-banner.js",
     "assets/js/restock-modal.js",
     "assets/js/thank-you.js",
     "assets/js/translator.js"
@@ -6530,9 +6556,10 @@ function checkCloudflareBuildAndMinifierParity(root, { ok, fail }) {
 
 /**
  * 28. Worker runtime contract parity across `workers/README.md`,
- *     `workers/state/README.md`, and `docs/STATE-LAYER.md`:
+ *     `workers/state/README.md`, `docs/STATE-LAYER.md`, `docs/ANALYTICS.md`,
+ *     and `docs/DEVELOPMENT.md`:
  *     verifies endpoint and cron counts/ordering, loyalty auth and webhook
- *     debits, the 5-route / 2-table order history contract (plus state line
+ *     debits, the 7-route / 2-table order history contract (plus state line
  *     fields and `referral_codes` fallback), `clientIp()` last-hop parsing,
  *     restock D1 inventory / `events.json` / variant-slug key contracts,
  *     `sendToUmami()` `AbortSignal.timeout()` deadline, and `reportRevenue()`
@@ -6628,8 +6655,25 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     );
     return;
   }
+  const cleanCheckoutSrc = stripJsComments(checkoutSrc);
+  const subActionRe = /\/\^\\\/orders\\\/subscriptions\\\/\(\[\^\/\]\+\)\\\/\(([^)]+)\)\$\//.exec(
+    cleanCheckoutSrc
+  );
+  const subActions = subActionRe
+    ? subActionRe[1]
+        .split("|")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+  if (subActions.length === 0) {
+    fail(
+      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+      `could not extract parameterized /orders/subscriptions/:id/* routes from ${checkoutPath}`
+    );
+    return;
+  }
   const routesCount = routeKeys.length;
-  const totalEndpoints = routesCount + 1;
+  const totalEndpoints = routesCount + 1 + subActions.length;
 
   const schedIdx = checkoutSrc.indexOf("async scheduled(");
   const stepsMatch =
@@ -6692,10 +6736,18 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const restockIdx = allCronJobs.indexOf("restock alerts");
   const lowStockIdx = allCronJobs.indexOf("low-stock check");
   const digestIdx = allCronJobs.indexOf("order digest");
-  if (restockIdx === -1 || lowStockIdx === -1 || digestIdx === -1) {
+  const pickupRemindersIdx = allCronJobs.indexOf("pickup reminders");
+  const workshopRemindersIdx = allCronJobs.indexOf("workshop reminders");
+  if (
+    restockIdx === -1 ||
+    lowStockIdx === -1 ||
+    digestIdx === -1 ||
+    pickupRemindersIdx === -1 ||
+    workshopRemindersIdx === -1
+  ) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
-      `could not locate restock alerts, low-stock check, and order digest in scheduled() in ${checkoutPath}`
+      `could not locate restock alerts, low-stock check, order digest, pickup reminders, and workshop reminders in scheduled() in ${checkoutPath}`
     );
     return;
   }
@@ -7083,6 +7135,17 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
       `missing "${totalEndpoints}-route inventory" in ${stateLayerDocPath}`
     );
     foundFailure = true;
+  }
+  if (pickupRemindersIdx < workshopRemindersIdx) {
+    const pickupDocIdx = stateLayerDoc.indexOf("runPickupReminders");
+    const workshopDocIdx = stateLayerDoc.indexOf("runWorkshopReminders");
+    if (pickupDocIdx === -1 || workshopDocIdx === -1 || pickupDocIdx > workshopDocIdx) {
+      fail(
+        `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+        `cron order mismatch in ${stateLayerDocPath}: expected pickup reminders (runPickupReminders) before workshop reminders (runWorkshopReminders)`
+      );
+      foundFailure = true;
+    }
   }
 
   // B) Loyalty auth & webhook debit contracts
@@ -7568,7 +7631,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   if (foundFailure) return;
 
   ok(
-    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), /api/health schema_version probe, loyalty auth/webhook debits, ${liveOrderRouteCount}-route/2-table order history, REVIEW_VOTE_SALT secret, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
+    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), /api/health schema_version probe, loyalty auth/webhook debits, ${liveOrderRouteCount}-route/2-table order history, REVIEW_VOTE_SALT secret, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, ${analyticsDocPath}, and ${devDocPath}`
   );
 }
 
@@ -7865,8 +7928,9 @@ function fontMentionedInSnippet(snippet, fontFile) {
  *     - Metric-matched `@font-face` fallback names (`size-adjust:` blocks in
  *       `assets/css/styles.css`) match `docs/DEVELOPMENT.md` §15 and
  *       `docs/SELF-HOSTING-FONTS.md`.
- *     - Inline flat-rate `shippingCents` assignment in `workers/checkout.js`
- *       matches `docs/DEVELOPMENT.md` §8 (no nonexistent `flatShippingRateCents`).
+ *     - Inline flat-rate `shippingCents` assignment in `workers/checkout.js` /
+ *       `workers/checkout-internals.js` matches `docs/DEVELOPMENT.md` §8
+ *       (no nonexistent `flatShippingRateCents`).
  *     - `admin/config.yml` `events` collection label matches `docs/DEVELOPMENT.md`
  *       and `docs/SETUP-GUIDE.md` (no retired `Markets, Fairs & Pride Dates`).
  */
@@ -9298,8 +9362,8 @@ function checkWorkerStripeDocsParity(root, reporters) {
 
 /**
  * 34. Frontend module ownership, Spanish search aliases, and browser test stack
- *     parity across `PROJECT.md`, `AGENTS.md`, `docs/DEVELOPMENT.md`, and
- *     `TEST_INFRA.md`.
+ *     parity across `PROJECT.md`, `AGENTS.md`, `docs/DEVELOPMENT.md`,
+ *     `TEST_INFRA.md`, and `workers/README.md`.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -12227,7 +12291,617 @@ function checkStateAndWranglerConfigParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all forty zero-dependency code-to-documentation parity checks.
+ * 41. Batch 76 doc sync parity across `AGENTS.md`, `TEST_INFRA.md`,
+ *     `workers/README.md`, `workers/state/README.md`, `docs/STATE-LAYER.md`,
+ *     `docs/DEVELOPMENT.md`, `docs/SETUP-GUIDE.md`, and `workers/wrangler.toml`:
+ *     guards Playwright Docker container, admin/ perf budgets, local Sveltia
+ *     a11y scope, 6 CMS claims-review files, 22-column orders (v34
+ *     `pickup_market`), `cs_`/`pi_`/`in_` order prefixes, 5 change-request
+ *     types, 2x-stock FIFO restock wave batching, `ON CONFLICT DO UPDATE`
+ *     restock reactivation, 6 cron switches, immediate fulfillment D1/email
+ *     timing, `invoice.paid` `subscription_update` + inventory deduction, and
+ *     `UMAMI_WEBSITE_ID` comment hygiene.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkBatch76DocSyncParity(root, { ok, fail }) {
+  const testWorkflowPath = ".github/workflows/test.yml";
+  const a11yCheckPath = "scripts/a11y-check.js";
+  const perfCheckPath = "scripts/perf-budget-check.js";
+  const claimsReviewPath = "scripts/claims-review.js";
+  const schemaPath = "workers/schema.sql";
+  const v34MigrationPath = "workers/migrations/v34.sql";
+  const ordersStatePath = "workers/state/orders.js";
+  const changeReqStatePath = "workers/state/change-requests.js";
+  const restockRoutePath = "workers/routes/restock.js";
+  const restockStatePath = "workers/state/restock-signups.js";
+  const marketAlertsRoutePath = "workers/routes/market-alerts.js";
+  const pickupRemindersRoutePath = "workers/routes/pickup-reminders.js";
+  const workshopRemindersRoutePath = "workers/routes/workshop-reminders.js";
+  const reactionExportRoutePath = "workers/routes/reaction-export.js";
+  const fulfillmentRoutePath = "workers/routes/fulfillment.js";
+  const stripeWebhookPath = "workers/routes/stripe-webhook.js";
+  const wranglerPath = "workers/wrangler.toml";
+
+  const agentsDocPath = "AGENTS.md";
+  const testInfraDocPath = "TEST_INFRA.md";
+  const workersDocPath = "workers/README.md";
+  const stateDocPath = "workers/state/README.md";
+  const stateLayerDocPath = "docs/STATE-LAYER.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+  const setupDocPath = "docs/SETUP-GUIDE.md";
+
+  const testWorkflowSrc = readRel(root, testWorkflowPath, { fail });
+  const a11yCheckSrc = readRel(root, a11yCheckPath, { fail });
+  const perfCheckSrc = readRel(root, perfCheckPath, { fail });
+  const claimsReviewSrc = readRel(root, claimsReviewPath, { fail });
+  const schemaSrc = readRel(root, schemaPath, { fail });
+  const v34MigrationSrc = readRel(root, v34MigrationPath, { fail });
+  const ordersStateSrc = readRel(root, ordersStatePath, { fail });
+  const changeReqStateSrc = readRel(root, changeReqStatePath, { fail });
+  const restockRouteSrc = readRel(root, restockRoutePath, { fail });
+  const restockStateSrc = readRel(root, restockStatePath, { fail });
+  const marketAlertsRouteSrc = readRel(root, marketAlertsRoutePath, { fail });
+  const pickupRemindersRouteSrc = readRel(root, pickupRemindersRoutePath, { fail });
+  const workshopRemindersRouteSrc = readRel(root, workshopRemindersRoutePath, { fail });
+  const reactionExportRouteSrc = readRel(root, reactionExportRoutePath, { fail });
+  const fulfillmentRouteSrc = readRel(root, fulfillmentRoutePath, { fail });
+  const stripeWebhookSrc = readRel(root, stripeWebhookPath, { fail });
+  const wranglerSrc = readRel(root, wranglerPath, { fail });
+
+  const agentsDoc = readRel(root, agentsDocPath, { fail });
+  const testInfraDoc = readRel(root, testInfraDocPath, { fail });
+  const workersDoc = readRel(root, workersDocPath, { fail });
+  const stateDoc = readRel(root, stateDocPath, { fail });
+  const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  const setupDoc = readRel(root, setupDocPath, { fail });
+
+  if (
+    testWorkflowSrc === null ||
+    a11yCheckSrc === null ||
+    perfCheckSrc === null ||
+    claimsReviewSrc === null ||
+    schemaSrc === null ||
+    v34MigrationSrc === null ||
+    ordersStateSrc === null ||
+    changeReqStateSrc === null ||
+    restockRouteSrc === null ||
+    restockStateSrc === null ||
+    marketAlertsRouteSrc === null ||
+    pickupRemindersRouteSrc === null ||
+    workshopRemindersRouteSrc === null ||
+    reactionExportRouteSrc === null ||
+    fulfillmentRouteSrc === null ||
+    stripeWebhookSrc === null ||
+    wranglerSrc === null ||
+    agentsDoc === null ||
+    testInfraDoc === null ||
+    workersDoc === null ||
+    stateDoc === null ||
+    stateLayerDoc === null ||
+    devDoc === null ||
+    setupDoc === null
+  ) {
+    return;
+  }
+
+  // --- Non-vacuous source extractions ---
+
+  // 1) G01: cross-browser Playwright Docker image in .github/workflows/test.yml
+  const crossBrowserBlockMatch =
+    /\bcross-browser:\s*[\r\n]+([\s\S]*?)(?:\r?\n\s{2}[a-z][a-z0-9_-]*:|$)/.exec(testWorkflowSrc);
+  const playwrightImageMatch = crossBrowserBlockMatch
+    ? /image:\s*(mcr\.microsoft\.com\/playwright:[^\s#]+)/.exec(crossBrowserBlockMatch[1])
+    : null;
+  if (!playwrightImageMatch) {
+    fail(
+      `Batch 76 doc sync parity (${testWorkflowPath} -> ${agentsDocPath})`,
+      `could not extract Playwright container image from cross-browser job in ${testWorkflowPath}`
+    );
+    return;
+  }
+  const playwrightImage = playwrightImageMatch[1];
+
+  // 2) G02: admin/index.html scoped assertZoomableViewport + local Sveltia asset serving
+  const cleanA11ySrc = stripJsComments(a11yCheckSrc);
+  const hasAdminViewportScope =
+    /if\s*\(\s*pageName\s*===\s*["']admin\/index\.html["']\s*\)\s*\{\s*await\s+assertZoomableViewport\s*\(/.test(
+      cleanA11ySrc
+    );
+  const hasLocalSveltia = /\bmatchLocalSveltiaAsset\b/.test(cleanA11ySrc);
+  if (!hasAdminViewportScope || !hasLocalSveltia) {
+    fail(
+      `Batch 76 doc sync parity (${a11yCheckPath} -> ${agentsDocPath})`,
+      `could not verify admin/index.html assertZoomableViewport scope and matchLocalSveltiaAsset in ${a11yCheckPath}`
+    );
+    return;
+  }
+
+  // 3) G03: admin/ JS & CSS budgets in scripts/perf-budget-check.js
+  const cleanPerfSrc = stripJsComments(perfCheckSrc);
+  const adminBudgetsMatch = /\bconst\s+ADMIN_BUDGETS_GZ_KB\s*=\s*\{/.exec(cleanPerfSrc);
+  const adminBudgetsBlock = adminBudgetsMatch
+    ? extractBalancedBlock(
+        cleanPerfSrc,
+        adminBudgetsMatch.index + adminBudgetsMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  const hasAdminRoots =
+    /dir:\s*["']admin["']\s*,\s*ext:\s*["']\.js["']/.test(cleanPerfSrc) &&
+    /dir:\s*["']admin["']\s*,\s*ext:\s*["']\.css["']/.test(cleanPerfSrc);
+  if (!adminBudgetsBlock || !hasAdminRoots) {
+    fail(
+      `Batch 76 doc sync parity (${perfCheckPath} -> ${agentsDocPath})`,
+      `could not extract ADMIN_BUDGETS_GZ_KB and admin/ .js/.css STOREFRONT_ASSET_ROOTS from ${perfCheckPath}`
+    );
+    return;
+  }
+
+  // 4) G04: CMS data files in FILE_SOURCES of scripts/claims-review.js
+  const cleanClaimsSrc = stripJsComments(claimsReviewSrc);
+  const fileSourcesMatch = /\bconst\s+FILE_SOURCES\s*=\s*\[/.exec(cleanClaimsSrc);
+  const fileSourcesBlock = fileSourcesMatch
+    ? extractBalancedBlock(
+        cleanClaimsSrc,
+        fileSourcesMatch.index + fileSourcesMatch[0].length - 1,
+        "[",
+        "]"
+      )
+    : null;
+  const claimsFiles = [];
+  if (fileSourcesBlock) {
+    const fileRe = /\bfile:\s*["']([^"']+)["']/g;
+    let fm;
+    while ((fm = fileRe.exec(fileSourcesBlock)) !== null) {
+      claimsFiles.push(fm[1]);
+    }
+  }
+  if (claimsFiles.length === 0) {
+    fail(
+      `Batch 76 doc sync parity (${claimsReviewPath} -> ${testInfraDocPath})`,
+      `could not extract FILE_SOURCES file list from ${claimsReviewPath}`
+    );
+    return;
+  }
+
+  // 5) G06: orders column count + v34 pickup_market in workers/schema.sql & v34.sql
+  const ordersTableMatch = /CREATE TABLE IF NOT EXISTS orders\s*\(([\s\S]*?)\)\s*;/i.exec(
+    schemaSrc
+  );
+  const ordersColumns = ordersTableMatch
+    ? ordersTableMatch[1]
+        .split(/\r?\n/)
+        .map((line) => line.replace(/--.*$/, "").trim())
+        .filter((line) => line && !/^(?:PRIMARY|UNIQUE|CHECK|FOREIGN|CONSTRAINT)\b/i.test(line))
+        .map((line) => /^([a-z_][a-z0-9_]*)\b/i.exec(line))
+        .filter(Boolean)
+        .map((match) => match[1])
+    : [];
+  const hasV34PickupMarket =
+    /ALTER\s+TABLE\s+orders\s+ADD\s+COLUMN\s+pickup_market\b/i.test(v34MigrationSrc) &&
+    ordersColumns.includes("pickup_market");
+  if (ordersColumns.length === 0 || !hasV34PickupMarket) {
+    fail(
+      `Batch 76 doc sync parity (${schemaPath}, ${v34MigrationPath} -> ${workersDocPath}, ${stateLayerDocPath})`,
+      `could not extract orders columns and v34 pickup_market migration from ${schemaPath} and ${v34MigrationPath}`
+    );
+    return;
+  }
+
+  // 6) G07: cs_/pi_/in_ session_id prefixes in workers/state/orders.js
+  const cleanOrdersStateSrc = stripJsComments(ordersStateSrc);
+  const prefixMatch = /\(\?:([a-z|]+)\)_/.exec(cleanOrdersStateSrc);
+  const orderPrefixes = prefixMatch ? prefixMatch[1].split("|").filter(Boolean) : [];
+  if (orderPrefixes.length < 3) {
+    fail(
+      `Batch 76 doc sync parity (${ordersStatePath} -> ${stateDocPath}, ${stateLayerDocPath})`,
+      `could not extract cs_/pi_/in_ sessionId prefix regex from ${ordersStatePath}`
+    );
+    return;
+  }
+
+  // 7) G08: CHANGE_REQUEST_TYPES in workers/state/change-requests.js
+  const cleanChangeReqSrc = stripJsComments(changeReqStateSrc);
+  const crMatch = /\bexport\s+const\s+CHANGE_REQUEST_TYPES\s*=\s*\[([\s\S]*?)\]/.exec(
+    cleanChangeReqSrc
+  );
+  const changeRequestTypes = [];
+  if (crMatch) {
+    const strRe = /["']([a-z_]+)["']/g;
+    let cm;
+    while ((cm = strRe.exec(crMatch[1])) !== null) {
+      changeRequestTypes.push(cm[1]);
+    }
+  }
+  if (changeRequestTypes.length === 0) {
+    fail(
+      `Batch 76 doc sync parity (${changeReqStatePath} -> ${workersDocPath}, ${stateDocPath})`,
+      `could not extract CHANGE_REQUEST_TYPES from ${changeReqStatePath}`
+    );
+    return;
+  }
+
+  // 8) G09 & G10: restock wave batching + ON CONFLICT DO UPDATE reactivation
+  const cleanRestockRouteSrc = stripJsComments(restockRouteSrc);
+  const waveMultMatch = /\bRESTOCK_WAVE_MULTIPLIER\s*=\s*(\d+)/.exec(cleanRestockRouteSrc);
+  const waveCooldownMatch =
+    /\bRESTOCK_WAVE_COOLDOWN_MS\s*=\s*(\d+)\s*\*\s*60\s*\*\s*60\s*\*\s*1000/.exec(
+      cleanRestockRouteSrc
+    );
+  if (!waveMultMatch || !waveCooldownMatch) {
+    fail(
+      `Batch 76 doc sync parity (${restockRoutePath} -> ${workersDocPath})`,
+      `could not extract RESTOCK_WAVE_MULTIPLIER and RESTOCK_WAVE_COOLDOWN_MS from ${restockRoutePath}`
+    );
+    return;
+  }
+  const waveMultiplier = Number(waveMultMatch[1]);
+  const waveCooldownHours = Number(waveCooldownMatch[1]);
+
+  const cleanRestockStateSrc = stripJsComments(restockStateSrc);
+  const hasRestockUpsert =
+    /ON CONFLICT\s*\(\s*product_id,\s*variant,\s*email\s*\)\s*DO UPDATE/i.test(
+      cleanRestockStateSrc
+    ) && /WHERE\s+restock_signups\.notified_at\s+IS\s+NOT\s+NULL/i.test(cleanRestockStateSrc);
+  if (!hasRestockUpsert) {
+    fail(
+      `Batch 76 doc sync parity (${restockStatePath} -> ${stateDocPath})`,
+      `could not verify ON CONFLICT DO UPDATE reactivation SQL in ${restockStatePath}`
+    );
+    return;
+  }
+
+  // 9) G11: 6 cron email switches across route modules
+  const cronSwitchChecks = [
+    ["enableRestockAlerts", stripJsComments(restockRouteSrc), restockRoutePath],
+    ["enableLowStockAlerts", stripJsComments(restockRouteSrc), restockRoutePath],
+    ["enableMarketReminders", stripJsComments(marketAlertsRouteSrc), marketAlertsRoutePath],
+    ["enablePickupReminders", stripJsComments(pickupRemindersRouteSrc), pickupRemindersRoutePath],
+    [
+      "enableWorkshopReminders",
+      stripJsComments(workshopRemindersRouteSrc),
+      workshopRemindersRoutePath
+    ],
+    ["enableReactionExport", stripJsComments(reactionExportRouteSrc), reactionExportRoutePath]
+  ];
+  for (const [switchName, src, relPath] of cronSwitchChecks) {
+    if (!new RegExp(`\\b${switchName}\\b`).test(src)) {
+      fail(
+        `Batch 76 doc sync parity (${relPath} -> ${workersDocPath})`,
+        `could not locate cron switch ${switchName} in ${relPath}`
+      );
+      return;
+    }
+  }
+
+  // 10) G12-G18: immediate D1 writes & milestone emails in workers/routes/fulfillment.js
+  const cleanFulfillmentSrc = stripJsComments(fulfillmentRouteSrc);
+  const requiredFulfillmentTokens = [
+    "mergeShipment",
+    "mergeShipmentBySession",
+    "emailShipNotice",
+    "emailSessionFulfillmentNotice",
+    "ready_for_pickup"
+  ];
+  for (const token of requiredFulfillmentTokens) {
+    if (!cleanFulfillmentSrc.includes(token)) {
+      fail(
+        `Batch 76 doc sync parity (${fulfillmentRoutePath} -> ${workersDocPath}, ${devDocPath}, ${setupDocPath})`,
+        `could not locate ${token} in ${fulfillmentRoutePath}`
+      );
+      return;
+    }
+  }
+
+  // 11) G19: invoice.paid subscription_update + D1 order + inventory deduction in stripe-webhook.js
+  const cleanWebhookSrc = stripJsComments(stripeWebhookSrc);
+  const invoicePaidIdx = cleanWebhookSrc.indexOf('event.type === "invoice.paid"');
+  const invoiceUpcomingIdx = cleanWebhookSrc.indexOf('event.type === "invoice.upcoming"');
+  const invoicePaidSlice =
+    invoicePaidIdx >= 0 && invoiceUpcomingIdx > invoicePaidIdx
+      ? cleanWebhookSrc.slice(invoicePaidIdx, invoiceUpcomingIdx)
+      : "";
+  if (
+    !invoicePaidSlice.includes('"subscription_update"') ||
+    !invoicePaidSlice.includes("recordOrderRow") ||
+    !/UPDATE\s+inventory\s+SET\s+on_hand/i.test(invoicePaidSlice) ||
+    !invoicePaidSlice.includes("tellRegister")
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${stripeWebhookPath} -> ${workersDocPath})`,
+      `could not verify subscription_update, recordOrderRow, UPDATE inventory, and tellRegister in invoice.paid handler of ${stripeWebhookPath}`
+    );
+    return;
+  }
+
+  // 12) G20: configured coupons below UMAMI_WEBSITE_ID in workers/wrangler.toml
+  const umamiIdx = wranglerSrc.search(/^UMAMI_WEBSITE_ID\s*=/m);
+  const welcomeCouponIdx = wranglerSrc.search(/^STRIPE_WELCOME_COUPON_ID\s*=/m);
+  const birthdayCouponIdx = wranglerSrc.search(/^STRIPE_BIRTHDAY_COUPON_ID\s*=/m);
+  if (umamiIdx === -1 || welcomeCouponIdx <= umamiIdx || birthdayCouponIdx <= umamiIdx) {
+    fail(
+      `Batch 76 doc sync parity (${wranglerPath})`,
+      `could not verify UMAMI_WEBSITE_ID followed by configured STRIPE_WELCOME_COUPON_ID and STRIPE_BIRTHDAY_COUPON_ID in ${wranglerPath}`
+    );
+    return;
+  }
+
+  // --- Documentation & config assertions ---
+  let hadFailure = false;
+
+  // G01
+  if (!agentsDoc.includes(playwrightImage)) {
+    fail(
+      `Batch 76 doc sync parity (${testWorkflowPath} -> ${agentsDocPath})`,
+      `missing Playwright container image "${playwrightImage}" in ${agentsDocPath}`
+    );
+    hadFailure = true;
+  }
+  if (/cached\s+Playwright\s+Chromium,\s+Firefox,\s+and\s+WebKit/i.test(agentsDoc)) {
+    fail(
+      `Batch 76 doc sync parity (${testWorkflowPath} -> ${agentsDocPath})`,
+      `stale "cached Playwright Chromium, Firefox, and WebKit" claim in ${agentsDocPath}`
+    );
+    hadFailure = true;
+  }
+
+  // G02
+  const a11ySection = extractMarkdownSection(agentsDoc, /^### Accessibility Gate\b/m, /^##/m);
+  if (
+    !a11ySection ||
+    !a11ySection.includes("node_modules/@sveltia/cms") ||
+    !/For `admin\/index\.html`[^.\n]*assertZoomableViewport\(\)/.test(a11ySection)
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${a11yCheckPath} -> ${agentsDocPath})`,
+      `missing admin/index.html assertZoomableViewport() scope or local node_modules/@sveltia/cms note in ### Accessibility Gate of ${agentsDocPath}`
+    );
+    hadFailure = true;
+  }
+
+  // G03
+  const perfRow = agentsDoc
+    .split(/\r?\n/)
+    .find((line) => line.includes("`npm run test:perf`") && line.includes("perf-budget-check.js"));
+  if (!perfRow || !/`admin\/`\s+JS\s+and\s+CSS\s+budgets/i.test(perfRow)) {
+    fail(
+      `Batch 76 doc sync parity (${perfCheckPath} -> ${agentsDocPath})`,
+      `missing "admin/ JS and CSS budgets" in npm run test:perf row of ${agentsDocPath}`
+    );
+    hadFailure = true;
+  }
+
+  // G04
+  const claimsSection = extractMarkdownSection(
+    testInfraDoc,
+    /^## What it reads, and what it deliberately does not\b/m,
+    /^## /m
+  );
+  if (!claimsSection) {
+    fail(
+      `Batch 76 doc sync parity (${claimsReviewPath} -> ${testInfraDocPath})`,
+      `could not locate claims-review files section in ${testInfraDocPath}`
+    );
+    hadFailure = true;
+  } else {
+    if (/\bfive\s+CMS-written\s+data\s+files\b/i.test(claimsSection)) {
+      fail(
+        `Batch 76 doc sync parity (${claimsReviewPath} -> ${testInfraDocPath})`,
+        `stale "five CMS-written data files" count in ${testInfraDocPath} (live count: ${claimsFiles.length})`
+      );
+      hadFailure = true;
+    }
+    for (const file of claimsFiles) {
+      if (!claimsSection.includes(file)) {
+        fail(
+          `Batch 76 doc sync parity (${claimsReviewPath} -> ${testInfraDocPath})`,
+          `missing CMS claims-review file "${file}" in ${testInfraDocPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // G06
+  const ordersColPhrase = `${ordersColumns.length} columns total`;
+  for (const [docContent, docRel] of [
+    [workersDoc, workersDocPath],
+    [stateLayerDoc, stateLayerDocPath]
+  ]) {
+    if (!docContent.includes("pickup_market") || !docContent.includes(ordersColPhrase)) {
+      fail(
+        `Batch 76 doc sync parity (${schemaPath}, ${v34MigrationPath} -> ${docRel})`,
+        `missing "${ordersColPhrase}" or "pickup_market" in ${docRel}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // G07
+  for (const [docContent, docRel] of [
+    [stateDoc, stateDocPath],
+    [stateLayerDoc, stateLayerDocPath]
+  ]) {
+    for (const prefix of orderPrefixes) {
+      if (!docContent.includes(`\`${prefix}_\``)) {
+        fail(
+          `Batch 76 doc sync parity (${ordersStatePath} -> ${docRel})`,
+          `missing order row prefix \`${prefix}_\` in ${docRel}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // G08
+  for (const [docContent, docRel] of [
+    [workersDoc, workersDocPath],
+    [stateDoc, stateDocPath]
+  ]) {
+    for (const crType of changeRequestTypes) {
+      if (!docContent.includes(`\`${crType}\``)) {
+        fail(
+          `Batch 76 doc sync parity (${changeReqStatePath} -> ${docRel})`,
+          `missing change-request type \`${crType}\` in ${docRel}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // G09 & G10
+  if (
+    !workersDoc.includes(`\`${waveMultiplier}x\``) ||
+    !workersDoc.includes(`${waveCooldownHours}-hour cooldown`) ||
+    !workersDoc.includes("FIFO")
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${restockRoutePath} -> ${workersDocPath})`,
+      `missing ${waveMultiplier}x FIFO wave batching or ${waveCooldownHours}-hour cooldown in ${workersDocPath}`
+    );
+    hadFailure = true;
+  }
+  const restockStateSection = extractMarkdownSection(
+    stateDoc,
+    /^## `restock-signups\.js`/m,
+    /^## /m
+  );
+  if (
+    !restockStateSection ||
+    !/ON CONFLICT/i.test(restockStateSection) ||
+    !/DO UPDATE/i.test(restockStateSection) ||
+    /\bINSERT OR IGNORE\b/.test(restockStateSection)
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${restockStatePath} -> ${stateDocPath})`,
+      `missing ON CONFLICT DO UPDATE reactivation (or stale INSERT OR IGNORE) in restock-signups.js section of ${stateDocPath}`
+    );
+    hadFailure = true;
+  }
+
+  // G11 (cron switches)
+  for (const [switchName] of cronSwitchChecks) {
+    if (!workersDoc.includes(switchName)) {
+      fail(
+        `Batch 76 doc sync parity (${workersDocPath})`,
+        `missing cron switch "${switchName}" in ${workersDocPath}`
+      );
+      hadFailure = true;
+    }
+  }
+  if (/\|\s*`RESEND_API_KEY`\s*\(secret\)\s*\|\s*all four\b/i.test(workersDoc)) {
+    fail(
+      `Batch 76 doc sync parity (${workersDocPath})`,
+      `stale "all four" count on RESEND_API_KEY cron table row in ${workersDocPath} (expected all six)`
+    );
+    hadFailure = true;
+  }
+
+  // G12-G18 (fulfillment immediate D1 & milestone emails)
+  const fulfillRow = workersDoc
+    .split(/\r?\n/)
+    .find((line) => /^\|\s*`POST \/api\/fulfill-order`/.test(line));
+  if (
+    !fulfillRow ||
+    !fulfillRow.includes("session_id") ||
+    !fulfillRow.includes("ready_for_pickup") ||
+    !/immediately/i.test(fulfillRow)
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${fulfillmentRoutePath} -> ${workersDocPath})`,
+      `POST /api/fulfill-order row in ${workersDocPath} must document session_id, ready_for_pickup, and immediate D1/email behavior`
+    );
+    hadFailure = true;
+  }
+  if (
+    /Only the\s+first save sends/i.test(workersDoc) ||
+    /within the hour of the save,\s+not within seconds/i.test(workersDoc)
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${fulfillmentRoutePath} -> ${workersDocPath})`,
+      `stale delayed-sweep or first-save-only fulfillment wording in ${workersDocPath}`
+    );
+    hadFailure = true;
+  }
+  if (
+    !workersDoc.includes("mergeShipmentBySession") ||
+    !workersDoc.includes("emailSessionFulfillmentNotice")
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${fulfillmentRoutePath} -> ${workersDocPath})`,
+      `missing mergeShipmentBySession or emailSessionFulfillmentNotice in ${workersDocPath}`
+    );
+    hadFailure = true;
+  }
+  const devOrdersWhere = extractMarkdownSection(
+    devDoc,
+    /^\*\*Where the data lives\.\*\*/m,
+    /^\*\*What the owner controls\.\*\*/m
+  );
+  if (
+    !devOrdersWhere ||
+    !devOrdersWhere.includes("schema v9") ||
+    !devOrdersWhere.includes("ready_for_pickup") ||
+    !devOrdersWhere.includes("session_id") ||
+    !/immediately on save/i.test(devOrdersWhere)
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${fulfillmentRoutePath} -> ${devDocPath})`,
+      `missing immediate on-save fulfillment (ready_for_pickup, session_id) or historical schema v9 in ${devDocPath}`
+    );
+    hadFailure = true;
+  }
+  if (
+    !setupDoc.includes("ready_for_pickup") ||
+    !setupDoc.includes("session_id") ||
+    !/immediately on save/i.test(setupDoc)
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${fulfillmentRoutePath} -> ${setupDocPath})`,
+      `missing immediate on-save fulfillment (ready_for_pickup, session_id) in ${setupDocPath}`
+    );
+    hadFailure = true;
+  }
+
+  // G19 (invoice.paid)
+  const invoicePaidBullet = /- `invoice\.paid`,[\s\S]*?(?=\n- `invoice\.upcoming`)/.exec(
+    workersDoc
+  );
+  if (
+    !invoicePaidBullet ||
+    !invoicePaidBullet[0].includes("subscription_update") ||
+    !invoicePaidBullet[0].includes("`orders`") ||
+    !invoicePaidBullet[0].includes("tellRegister")
+  ) {
+    fail(
+      `Batch 76 doc sync parity (${stripeWebhookPath} -> ${workersDocPath})`,
+      `invoice.paid bullet in ${workersDocPath} must document subscription_update, D1 orders insert, and D1/Square inventory deduction (tellRegister)`
+    );
+    hadFailure = true;
+  }
+
+  // G20 (workers/wrangler.toml)
+  if (/unset\s+coupon\s+ids\s+above/i.test(wranglerSrc)) {
+    fail(
+      `Batch 76 doc sync parity (${wranglerPath})`,
+      `stale "unset coupon ids above" comment in ${wranglerPath} (coupons are configured below)`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Batch 76 doc sync parity: ${playwrightImage}, admin/ perf budgets, local @sveltia/cms a11y scope, ${claimsFiles.length} claims-review CMS files, ${ordersColumns.length}-column orders (v34 pickup_market, ${orderPrefixes.map((p) => `${p}_`).join("/")}), ${changeRequestTypes.length} change-request types, ${waveMultiplier}x/${waveCooldownHours}h restock waves + ON CONFLICT DO UPDATE, ${cronSwitchChecks.length} cron switches, immediate fulfillment D1/email saves, invoice.paid subscription_update + inventory deduction, and wrangler.toml comment hygiene match live sources`
+    );
+  }
+}
+
+/**
+ * Runs all forty-one zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -12273,6 +12947,7 @@ function runDocParityChecks(root, reporters) {
   checkGuidesContractParity(root, reporters);
   checkDeployAndCiDocsParity(root, reporters);
   checkStateAndWranglerConfigParity(root, reporters);
+  checkBatch76DocSyncParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -12322,5 +12997,6 @@ module.exports = {
   checkGuidesContractParity,
   checkDeployAndCiDocsParity,
   checkStateAndWranglerConfigParity,
+  checkBatch76DocSyncParity,
   runDocParityChecks
 };

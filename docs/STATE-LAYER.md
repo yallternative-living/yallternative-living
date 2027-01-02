@@ -141,7 +141,7 @@ works either way (§6.1).
 
 ### 4.2 The route contract and envelope
 
-For the complete 54-route inventory (methods, request shapes, and status codes),
+For the complete 60-route inventory (methods, request shapes, and status codes),
 see the route table in [`workers/README.md`](../workers/README.md). Every route
 shares these architectural guarantees:
 
@@ -293,8 +293,8 @@ hourly `inventory_holds` sweep (`sweepStaleHolds`), and then the scheduled
 domain jobs: Square POS reconciliation (`runSquareReconcile`), ship-notice sweep
 (`runShipNoticeSweep`), birthday club (`runBirthdayClub`), winback (`runWinback`), restock alerts
 (`runRestockAlerts`), low-stock check (`runLowStockCheck`), daily order digest
-(`runOrderDigest`), market reminders (`runMarketReminders`), workshop reminders
-(`runWorkshopReminders`), pickup reminders (`runPickupReminders`), monthly reaction export (`runReactionExport`),
+(`runOrderDigest`), market reminders (`runMarketReminders`), pickup reminders
+(`runPickupReminders`), workshop reminders (`runWorkshopReminders`), monthly reaction export (`runReactionExport`),
 scheduled gift card deliveries (`runScheduledGiftCardDeliveries`), and the
 email-queue drain (`drainEmailQueue`). Every step is idempotent and independently try/caught, so a
 failure in one job (such as minting a birthday code) never blocks later steps.
@@ -452,10 +452,10 @@ by the same webhook that recorded it.
 ### 4.10 The order history (schema version 9)
 
 Two additive tables — `orders` (extended with `shipped_at` and `delivery` in
-schema v15, `is_gift_order` and `hide_prices` gift columns in schema v23, plus
+schema v15, `is_gift_order` and `hide_prices` gift columns in schema v23,
 itemized financial breakdown columns `amount_subtotal`, `amount_discount`,
 `discount_code`, `gift_card_applied`, `amount_shipping`, `amount_tax`, and
-`order_note` in schema v28)
+`order_note` in schema v28, and `pickup_market` in schema v34 — 22 columns total)
 and `order_auth_codes` (schema v24, swept daily by `sweepExpiredOrderAuthCodes`)
 — and seven routes (`POST /api/orders/request-link`,
 `POST /api/orders/request-code`, `POST /api/orders/verify-code`,
@@ -463,9 +463,9 @@ and `order_auth_codes` (schema v24, swept daily by `sweepExpiredOrderAuthCodes`)
 `POST /api/orders/email-preferences`, and `POST /api/orders/restock-cancel` in
 `workers/routes/orders.js`).
 
-| Table    | Holds                                                                                              | Idempotency                                   |
-| -------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `orders` | one row per paid Checkout Session: address HASH, PaymentIntent, date, total, status, lines, tracking | PK on `session_id`; the sweep's UPDATE is conditional |
+| Table    | Holds                                                                                                              | Idempotency                                   |
+| -------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| `orders` | one row per paid order (`cs_` Checkout Session, `pi_` Express PaymentIntent, or `in_` subscription Invoice): address HASH, PaymentIntent, date, total, status, lines, tracking, `pickup_market` | PK on `session_id`; the sweep's UPDATE is conditional |
 
 **Why a copy, when Stripe is the record.** `/api/order-status` is one order
 at a time and needs the `cs_…` reference plus the address for every lookup , 
