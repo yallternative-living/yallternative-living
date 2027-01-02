@@ -339,7 +339,7 @@
             changeMeta.ariaLabel
           );
         }
-        addDrawerBtn("claim", "Request exchange or report damage", ordersApi.openClaimDrawer);
+        addDrawerBtn("claim", "Report an issue or exchange", ordersApi.openClaimDrawer);
       }
 
       card.appendChild(actions);

@@ -744,7 +744,7 @@
     if (order.sessionId) {
       var claimBtn = mkBtn(
         "btn btn-outline btn-sm orders-claim-btn",
-        tr("orders.requestClaim", "Request exchange or report damage")
+        tr("orders.requestClaim", "Report an issue or exchange")
       );
       claimBtn.setAttribute("data-session-id", String(order.sessionId));
       label(
@@ -753,9 +753,9 @@
           ? tr(
               "orders.requestClaimAria",
               { ref: ref },
-              "Request exchange or report damage for order " + ref
+              "Report an issue or exchange for order " + ref
             )
-          : tr("orders.requestClaim", "Request exchange or report damage")
+          : tr("orders.requestClaim", "Report an issue or exchange")
       );
       claimBtn.addEventListener("click", () => {
         openClaimDrawer(order, badgesWrap, claimBtn);
@@ -930,8 +930,43 @@
   function claimTypeLabel(type) {
     if (type === "damaged") return tr("orders.claimTypeDamaged", "Damaged item");
     if (type === "wrong_item") return tr("orders.claimTypeWrong", "Wrong item");
+    if (type === "missing_item") return tr("orders.claimTypeMissing", "Missing item");
+    if (type === "lost_in_transit") return tr("orders.claimTypeLost", "Lost in transit");
     if (type === "exchange") return tr("orders.claimTypeExchange", "Exchange");
     return String(type || "Claim");
+  }
+
+  function claimPolicyCopy(type) {
+    if (type === "missing_item") {
+      return {
+        opt: tr("orders.claimOptMissing", "Missing item from package (7-day guarantee)"),
+        rule: tr(
+          "orders.claimMissingRule",
+          "Missing an item from your parcel? Select what was left out below and Y'allternative Living will send a replacement or issue a refund. Photos of the packing slip are optional."
+        ),
+        placeholder: tr(
+          "orders.claimNotesMissing",
+          "Share any helpful notes about your parcel or packing slip..."
+        )
+      };
+    }
+    if (type === "lost_in_transit") {
+      return {
+        opt: tr("orders.claimOptLost", "Package lost in transit"),
+        rule: tr(
+          "orders.claimLostRule",
+          "If your parcel stalled before the carrier marked it delivered, Y'allternative Living will work with USPS or UPS to trace it or make it right. Once the carrier confirms delivery, porch theft is not covered, though the shop will gladly share carrier claim details."
+        ),
+        placeholder: tr(
+          "orders.claimNotesLost",
+          "Share your last tracking scan date or any carrier details..."
+        )
+      };
+    }
+    if (type === "exchange") {
+      return { placeholder: "Add extra notes (replacement selected above)." };
+    }
+    return null;
   }
 
   function claimStatusLabel(status) {
@@ -2235,6 +2270,7 @@
     openClaimDrawer: openClaimDrawer,
     openChangeRequestDrawer: openChangeRequestDrawer,
     paintClaimBadges: paintClaimBadges,
+    claimPolicyCopy: claimPolicyCopy,
     reorder: reorder,
     printOrderCard: printOrderCard,
     enhanceGiftOrderCard: enhanceGiftOrderCard,

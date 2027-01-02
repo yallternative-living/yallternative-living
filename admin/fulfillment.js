@@ -1648,6 +1648,8 @@
   var CLAIM_TYPE_LABELS_MAP = {
     damaged: "Damaged item",
     wrong_item: "Wrong item",
+    missing_item: "Missing item",
+    lost_in_transit: "Lost in transit",
     exchange: "Exchange"
   };
   var CLAIM_RES_LABELS_MAP = {

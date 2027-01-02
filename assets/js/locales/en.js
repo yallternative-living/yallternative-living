@@ -283,18 +283,24 @@
     "orders.claimCancel": "Cancel",
     "orders.claimClose": "Close claim dialog",
     "orders.claimDamageRule": "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund.",
-    "orders.claimDialogTitle": "Request exchange or report damage",
+    "orders.claimDialogTitle": "Report an issue or exchange",
     "orders.claimDone": "Done",
     "orders.claimExchangeRule": "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer.",
     "orders.claimFailed": "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com.",
     "orders.claimHygieneRule": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons and cannot be returned. Special question? ",
     "orders.claimItemsLabel": "Select items from this order",
+    "orders.claimLostRule": "If your parcel stalled before the carrier marked it delivered, Y'allternative Living will work with USPS or UPS to trace it or make it right. Once the carrier confirms delivery, porch theft is not covered, though the shop will gladly share carrier claim details.",
+    "orders.claimMissingRule": "Missing an item from your parcel? Select what was left out below and Y'allternative Living will send a replacement or issue a refund. Photos of the packing slip are optional.",
     "orders.claimNoItems": "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number.",
     "orders.claimNoSession": "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com.",
     "orders.claimNotesLabel": "Details (optional)",
+    "orders.claimNotesLost": "Share your last tracking scan date or any carrier details...",
+    "orders.claimNotesMissing": "Share any helpful notes about your parcel or packing slip...",
     "orders.claimNotesPlaceholder": "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful.",
     "orders.claimOptDamaged": "Item arrived broken or damaged (7-day guarantee)",
     "orders.claimOptExchange": "Exchange unworn apparel or sealed item (14 days)",
+    "orders.claimOptLost": "Package lost in transit",
+    "orders.claimOptMissing": "Missing item from package (7-day guarantee)",
     "orders.claimOptWrong": "Wrong item received (7-day guarantee)",
     "orders.claimOver14Days": "Heads up: this order was placed {days} days ago, which may be past the 14-day delivery window.",
     "orders.claimOver7Days": "Heads up: this order was placed {days} days ago. If it arrived more than 7 days ago, include delivery details in your notes or use \"Need help?\".",
@@ -329,6 +335,8 @@
     "orders.claimTypeDamaged": "Damaged item",
     "orders.claimTypeExchange": "Exchange",
     "orders.claimTypeLabel": "What happened?",
+    "orders.claimTypeLost": "Lost in transit",
+    "orders.claimTypeMissing": "Missing item",
     "orders.claimTypeWrong": "Wrong item",
     "orders.claimUpdatedOn": "Updated {date}",
     "orders.comingSoon": "Coming soon",
@@ -491,8 +499,8 @@
     "orders.reorder": "Reorder",
     "orders.reorderedAll": "Added to your cart. Same order, same good stuff.",
     "orders.reorderedSomeNamed": "Added {count} to your cart. {skipped} could not be re-added:",
-    "orders.requestClaim": "Request exchange or report damage",
-    "orders.requestClaimAria": "Request exchange or report damage for order {ref}",
+    "orders.requestClaim": "Report an issue or exchange",
+    "orders.requestClaimAria": "Report an issue or exchange for order {ref}",
     "orders.rewardAmountOff": "{amount} off",
     "orders.rewardAppliedNotice": "Applied {code} to your cart.",
     "orders.rewardExpiresDays": "Expires in {days} days",
@@ -947,7 +955,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "85daf99600b5";
+    LOCALE._keyHash = "ce6de25aa50d";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -970,7 +978,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "85daf99600b5",
+      _keyHash: "ce6de25aa50d",
       _hasFullIndex: true
     };
   }

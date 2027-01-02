@@ -1261,7 +1261,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(claimBtns.length, 1, "Renders claim button when claimToken is present");
   assert.strictEqual(
     claimBtns[0].textContent,
-    "Request exchange or report damage",
+    "Report an issue or exchange",
     "Claim button label matches"
   );
 
@@ -1314,7 +1314,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(
     findBtn(shippedOrderContainer, "orders-claim-btn").length,
     1,
-    "Shipped order still renders Request exchange or report damage"
+    "Shipped order still renders Report an issue or exchange"
   );
 
   // Cancel-only (pickup / unsent digital) order uses getChangeActionMeta label and aria-label

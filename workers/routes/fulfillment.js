@@ -1248,6 +1248,8 @@ const CLAIM_STATUS_EMAIL_LABELS = {
 const CLAIM_TYPE_EMAIL_LABELS = {
   damaged: "Damaged item",
   wrong_item: "Wrong item",
+  missing_item: "Missing item",
+  lost_in_transit: "Lost in transit",
   exchange: "Exchange"
 };
 

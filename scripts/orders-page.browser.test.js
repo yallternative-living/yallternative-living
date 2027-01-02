@@ -1042,11 +1042,15 @@ async function main() {
     await claimPage.page.goto(`${base}/orders.html?token=v1.claim-flow.sig`, {
       waitUntil: "networkidle2"
     });
-    const claimBtnReady = await waitFor(
-      claimPage.page,
-      () => !!document.querySelector(".orders-claim-btn")
+    const claimBtnText = await waitFor(claimPage.page, () => {
+      const btn = document.querySelector(".orders-claim-btn");
+      return btn ? btn.textContent.trim() : null;
+    });
+    check(
+      "each order card renders a Report an issue or exchange button",
+      claimBtnText === "Report an issue or exchange",
+      JSON.stringify(claimBtnText)
     );
-    check("each order card renders a Request exchange or report damage button", !!claimBtnReady);
 
     // Ensure claimToken is kept strictly in memory (never URL, localStorage, or sessionStorage)
     const tokenLeaked = await claimPage.page.evaluate(() => {
@@ -1252,6 +1256,63 @@ async function main() {
 
     // Check first item again before switching to exchange and submitting
     await claimPage.page.click('#ordersClaimItems input[type="checkbox"]');
+
+    // Verify all 5 claim types, optional photos, policy notes, and lost_in_transit auto-select
+    await claimPage.page.select("#ordersClaimType", "missing_item");
+    const missingMode = await claimPage.page.evaluate(() => {
+      const opts = Array.from(document.querySelectorAll("#ordersClaimType option")).map(
+        (o) => o.value
+      );
+      const box = document.getElementById("ordersClaimPolicyNote");
+      const photoLbl = document.querySelector('label[for="ordersClaimPhotos"]');
+      const notes = document.getElementById("ordersClaimNotes");
+      return {
+        opts,
+        policy: box ? box.textContent : "",
+        photoLabel: photoLbl ? photoLbl.textContent : "",
+        placeholder: notes ? notes.placeholder : ""
+      };
+    });
+    check(
+      "claim drawer offers all 5 claim types and missing_item shows optional photos + packing-slip policy",
+      missingMode.opts.join(",") === "damaged,wrong_item,missing_item,lost_in_transit,exchange" &&
+        /packing slip/i.test(missingMode.policy) &&
+        /optional/i.test(missingMode.photoLabel) &&
+        /packing slip/i.test(missingMode.placeholder),
+      JSON.stringify(missingMode)
+    );
+
+    await claimPage.page.select("#ordersClaimType", "lost_in_transit");
+    const lostMode = await claimPage.page.evaluate(() => {
+      const cbs = Array.from(document.querySelectorAll('#ordersClaimItems input[type="checkbox"]'));
+      const box = document.getElementById("ordersClaimPolicyNote");
+      const photoLbl = document.querySelector('label[for="ordersClaimPhotos"]');
+      const notes = document.getElementById("ordersClaimNotes");
+      const scratch = document.createElement("div");
+      if (window.YL_ORDERS_PAGE && window.YL_ORDERS_PAGE.paintClaimBadges) {
+        window.YL_ORDERS_PAGE.paintClaimBadges(scratch, [
+          { id: "YL-RC-MISS-0001", claimType: "missing_item", status: "submitted" },
+          { id: "YL-RC-LOST-0002", claimType: "lost_in_transit", status: "submitted" }
+        ]);
+      }
+      return {
+        allChecked: cbs.length > 0 && cbs.every((cb) => cb.checked),
+        policy: box ? box.textContent : "",
+        photoLabel: photoLbl ? photoLbl.textContent : "",
+        placeholder: notes ? notes.placeholder : "",
+        badgesText: scratch.textContent || ""
+      };
+    });
+    check(
+      "lost_in_transit pre-selects all items, shows carrier policy note, optional photos, and badge labels",
+      lostMode.allChecked &&
+        /USPS|UPS/i.test(lostMode.policy) &&
+        /optional/i.test(lostMode.photoLabel) &&
+        /tracking/i.test(lostMode.placeholder) &&
+        /Missing item/i.test(lostMode.badgesText) &&
+        /Lost in transit/i.test(lostMode.badgesText),
+      JSON.stringify(lostMode)
+    );
 
     // Switch to exchange -> shows hygiene final-sale notice, postage rule, and Need help? link
     await claimPage.page.select("#ordersClaimType", "exchange");
@@ -2133,12 +2194,12 @@ async function main() {
       )
     );
     check(
-      "single-order lookup shows Reorder, Print Receipt, Cancel or edit address, and Request exchange or report damage",
+      "single-order lookup shows Reorder, Print Receipt, Cancel or edit address, and Report an issue or exchange",
       singleButtons.length === 4 &&
         singleButtons[0].text === "Reorder" &&
         singleButtons[1].text === "Print Receipt" &&
         singleButtons[2].text === "Cancel or edit address" &&
-        singleButtons[3].text === "Request exchange or report damage" &&
+        singleButtons[3].text === "Report an issue or exchange" &&
         /Cancel or edit address for order/i.test(singleButtons[2].aria),
       JSON.stringify(singleButtons)
     );
@@ -2238,14 +2299,14 @@ async function main() {
       };
     });
     check(
-      "shipped single-order lookup shows Track this shipment, Reorder, Print Receipt, Request exchange or report damage, and hides Cancel or edit address",
+      "shipped single-order lookup shows Track this shipment, Reorder, Print Receipt, Report an issue or exchange, and hides Cancel or edit address",
       shippedState &&
         shippedState.hasTrack === true &&
         shippedState.hasChangeBtn === false &&
         shippedState.buttons.length === 3 &&
         shippedState.buttons[0] === "Reorder" &&
         shippedState.buttons[1] === "Print Receipt" &&
-        shippedState.buttons[2] === "Request exchange or report damage",
+        shippedState.buttons[2] === "Report an issue or exchange",
       JSON.stringify(shippedState)
     );
     check(

@@ -978,6 +978,130 @@ async function main() {
     });
   }
 
+  // ── 12. missing_item & lost_in_transit claims (0 photos + review-email suppression) ──
+  console.log("\n12. missing_item & lost_in_transit claims (0 photos + review-email suppression)");
+  {
+    const nrEnv = await makeEnv();
+    const email = "nonreceipt@example.com";
+    const missingSid = "cs_test_claim_missing_1";
+    const lostSid = "cs_test_claim_lost_1";
+    const emailHash = await seedOrder(nrEnv, { sessionId: missingSid, email });
+    await seedOrder(nrEnv, { sessionId: lostSid, email });
+
+    // Seed pending post-purchase review emails for both orders
+    for (const sid of [missingSid, lostSid]) {
+      await nrEnv.STATE_DB.prepare(
+        `INSERT INTO email_queue (id, kind, email, payload, send_after, status, attempts, created_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)`
+      )
+        .bind(
+          `review-request:${sid}`,
+          "review-request",
+          email,
+          JSON.stringify({ orderId: sid }),
+          Date.now() + 86400_000,
+          Date.now()
+        )
+        .run();
+    }
+
+    await withMocks(async (calls) => {
+      const minted = await mintOrdersLinkToken(emailHash, { purpose: "order_claim" });
+      const nrToken = minted.token;
+
+      // Submit missing_item with zero photos
+      const missingRes = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: missingSid,
+            claimType: "missing_item",
+            resolution: "replacement",
+            items: [{ index: 0, quantity: 1 }],
+            notes: "Packing slip listed 2 jars, box had 1."
+          }),
+          nrToken
+        ),
+        nrEnv,
+        noCtx
+      );
+      eq(missingRes.status, 200, "missing_item claim with 0 photos returns 200");
+      const missingBody = await missingRes.json();
+      assert(
+        /^YL-RC-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(missingBody.reference),
+        "missing_item returns YL-RC reference"
+      );
+      eq(missingBody.claim.claimType, "missing_item", "missing_item claimType persisted");
+      eq(missingBody.claim.photoCount, 0, "missing_item records photoCount = 0");
+
+      const missingRow = await nrEnv.STATE_DB.prepare("SELECT status FROM email_queue WHERE id = ?")
+        .bind(`review-request:${missingSid}`)
+        .first();
+      eq(
+        missingRow && missingRow.status,
+        "skipped",
+        "missing_item claim suppresses pending review-request email"
+      );
+
+      // Duplicate active missing_item claim on same order is rejected with 409
+      const dupMissing = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: missingSid,
+            claimType: "missing_item",
+            resolution: "refund",
+            items: [{ index: 0, quantity: 1 }]
+          }),
+          nrToken
+        ),
+        nrEnv,
+        noCtx
+      );
+      eq(dupMissing.status, 409, "duplicate active missing_item claim returns 409");
+
+      // Submit lost_in_transit with zero photos
+      const lostRes = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: lostSid,
+            claimType: "lost_in_transit",
+            resolution: "replacement",
+            items: [{ index: 0, quantity: 2 }],
+            notes: "Last USPS scan was 10 days ago."
+          }),
+          nrToken
+        ),
+        nrEnv,
+        noCtx
+      );
+      eq(lostRes.status, 200, "lost_in_transit claim with 0 photos returns 200");
+      const lostBody = await lostRes.json();
+      assert(
+        /^YL-RC-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(lostBody.reference),
+        "lost_in_transit returns YL-RC reference"
+      );
+      eq(lostBody.claim.claimType, "lost_in_transit", "lost_in_transit claimType persisted");
+      eq(lostBody.claim.photoCount, 0, "lost_in_transit records photoCount = 0");
+
+      const lostRow = await nrEnv.STATE_DB.prepare("SELECT status FROM email_queue WHERE id = ?")
+        .bind(`review-request:${lostSid}`)
+        .first();
+      eq(
+        lostRow && lostRow.status,
+        "skipped",
+        "lost_in_transit claim suppresses pending review-request email"
+      );
+
+      assert(
+        calls.resend.some((c) => /Missing item/.test(c.message.subject || "")),
+        "owner email includes Missing item label"
+      );
+      assert(
+        calls.resend.some((c) => /Lost in transit/.test(c.message.subject || "")),
+        "owner email includes Lost in transit label"
+      );
+    });
+  }
+
   console.log(`\nworker-claims.test.js: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }
