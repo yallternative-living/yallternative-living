@@ -2556,6 +2556,16 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       expectedToken: "enableWinbackEmails"
     },
     {
+      name: "missing customer email setting (reward expiry reminders)",
+      mutate: (doc) =>
+        doc.replace(
+          "**Emails to customers · Remind shoppers before reward codes expire**",
+          "**Removed reward expiry reminders**"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableRewardExpiryReminders"
+    },
+    {
       name: "missing Automated Email Messages field (Order confirmation email)",
       mutate: (doc) =>
         doc.replace("**Order confirmation email**", "**Removed confirmation email**"),
@@ -2743,6 +2753,14 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       mutate: (src) => src.replace("name: enableWinbackEmails", "name: removedWinbackEmails"),
       expectedSource: "admin/config.yml",
       expectedToken: "enableWinbackEmails"
+    },
+    {
+      name: "removed enableRewardExpiryReminders from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace("name: enableRewardExpiryReminders", "name: removedRewardExpiryReminders"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableRewardExpiryReminders"
     },
     {
       name: "removed automations object from admin/config.yml",

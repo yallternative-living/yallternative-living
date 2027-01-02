@@ -208,6 +208,29 @@ async function withMocks(fn, options = {}) {
       };
     }
     if (u.includes("api.stripe.com/v1/promotion_codes")) {
+      const getMatch =
+        (!opts || !opts.method || opts.method === "GET") &&
+        /\/v1\/promotion_codes\/([^/?]+)/.exec(u);
+      if (getMatch) {
+        const promoId = decodeURIComponent(getMatch[1]);
+        calls.stripe.push({ method: "GET", url: u, promoId });
+        if (typeof options.promoGet === "function") {
+          const custom = options.promoGet(promoId);
+          if (custom === null) {
+            return {
+              ok: false,
+              status: 404,
+              json: async () => ({ error: { message: "not found" } })
+            };
+          }
+          return { ok: true, status: 200, json: async () => custom };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: promoId, active: true, times_redeemed: 0 })
+        };
+      }
       const params = new URLSearchParams(body);
       calls.promoBodies.push({ params, headers: (opts && opts.headers) || {} });
       if (
@@ -3116,8 +3139,8 @@ async function testWebhookWiring() {
   const kinds = queued.results.map((r) => r.kind).sort();
   eq(
     kinds,
-    ["loyalty-reward", "replenishment", "review-request", "usage-guide"],
-    "all post-purchase sends are queued -- plus the payout, because this order crossed the threshold"
+    ["loyalty-reward", "replenishment", "review-request", "reward-expiry-reminder", "usage-guide"],
+    "all post-purchase sends are queued -- plus the payout and its expiry reminder, because this order crossed the threshold"
   );
   // $50 x 2 points/dollar = 100 points, which IS the threshold, so the Worker
   // spends them on the customer's behalf in the same webhook.
@@ -8024,6 +8047,537 @@ async function testPickupRemindersHardening() {
   );
 }
 
+async function testRewardExpiryReminders() {
+  const state = await import("../workers/state/retention.js");
+  const mod = await import("../workers/routes/retention-emails.js");
+  const { handleLoyaltyRedeem } = await import("../workers/routes/retention.js");
+  const { attributeReferralForOrder } = await import("../workers/routes/referrals.js");
+  const { saveReferralCode, markReferralRewardRedeemed, markReferralAttributionRevoked } =
+    await import("../workers/state/referrals.js");
+  const { credit, markRewardStatus } = await import("../workers/state/loyalty.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { reservePromoRedemption, commitPromoRedemption } =
+    await import("../workers/state/promo-redemptions.js");
+
+  // 1. EMAIL_KINDS, EMAIL_KIND_TOPICS, and kill switch defaults
+  assert(
+    state.EMAIL_KINDS.includes("reward-expiry-reminder"),
+    "EMAIL_KINDS includes reward-expiry-reminder"
+  );
+  eq(
+    state.EMAIL_KIND_TOPICS["reward-expiry-reminder"],
+    "lifecycle",
+    "reward-expiry-reminder maps to lifecycle topic by default"
+  );
+  eq(
+    mod.rewardExpiryRemindersEnabled({}),
+    false,
+    "absent enableRewardExpiryReminders fails closed (off)"
+  );
+  eq(
+    mod.rewardExpiryRemindersEnabled({ enableRewardExpiryReminders: false }),
+    false,
+    "enableRewardExpiryReminders=false is off"
+  );
+  eq(
+    mod.rewardExpiryRemindersEnabled({ enableRewardExpiryReminders: true }),
+    true,
+    "enableRewardExpiryReminders=true is on"
+  );
+
+  // 2. Shared reminder email template: code well, discount, exact expiry date, shop?promo=, neutral voice, no reviews
+  const sampleExpiresAt = Math.floor(Date.UTC(2027, 4, 15, 16, 0, 0) / 1000); // May 15, 2027
+  const rendered = mod.rewardExpiryReminderEmail({
+    source: "loyalty",
+    code: "LOYAL500",
+    amountCents: 500,
+    expiresAt: sampleExpiresAt,
+    siteOrigin: "https://yallternativeliving.com"
+  });
+  assert(rendered.subject.includes("$5 off"), "reminder subject states discount value");
+  assert(rendered.subject.includes("May 15, 2027"), "reminder subject states exact expiry date");
+  assert(rendered.html.includes("LOYAL500"), "reminder HTML renders the code");
+  assert(
+    rendered.html.includes("https://yallternativeliving.com/shop.html?promo=LOYAL500"),
+    "reminder HTML includes shop.html?promo=<CODE> CTA link"
+  );
+  assert(rendered.html.includes("May 15, 2027"), "reminder HTML includes exact expiry date");
+  assert(
+    rendered.html.includes("Y&#39;allternative Living") && rendered.html.includes("the shop"),
+    "reminder uses neutral 3-tier shop phrasing"
+  );
+  assert(
+    !/\b(I|me|my|mine|I'm|I've|I'll)\b/.test(rendered.text),
+    "reminder omits maker first-person pronouns"
+  );
+  assert(
+    !/review|rating|five stars/i.test(`${rendered.subject} ${rendered.html} ${rendered.text}`),
+    "reminder contains no review requests, rating prompts, or review links (FTC 16 CFR 465)"
+  );
+
+  // 3. Minting in all 5 flows enqueues one idempotent reward-expiry-reminder 5 days before expires_at
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+  const baseNow = Date.UTC(2027, 3, 1, 14, 0, 0); // 2027-04-01 10:00 America/New_York
+  const leadMs = mod.REWARD_EXPIRY_REMINDER_LEAD_MS;
+  eq(leadMs, 5 * 86400000, "reminder lead time is 5 days");
+
+  // 3a. Welcome code (45 days -> reminder at day 40)
+  await withMocks(async () => {
+    const res = await mod.mintAndSendWelcomeCode(
+      env,
+      "welcome.user@example.com",
+      state.canonicalEmailForDedupe("welcome.user@example.com"),
+      mod.retentionConfig(env),
+      { now: baseNow, skipRateLimit: true }
+    );
+    eq(res.ok, true, "welcome code minted");
+  });
+  const welcomeHash = await state.hashEmail(
+    state.canonicalEmailForDedupe("welcome.user@example.com")
+  );
+  const welcomeRow = await db
+    .prepare("SELECT * FROM email_queue WHERE id = ?")
+    .bind(`reward-expiry-reminder:welcome:${welcomeHash}`)
+    .first();
+  assert(Boolean(welcomeRow), "welcome code mint enqueues reward-expiry-reminder");
+  eq(welcomeRow.kind, "reward-expiry-reminder", "welcome reminder has right kind");
+  const welcomePayload = JSON.parse(welcomeRow.payload);
+  eq(welcomePayload.source, "welcome", "welcome reminder payload source is welcome");
+  eq(
+    welcomeRow.send_after,
+    welcomePayload.expiresAt * 1000 - leadMs,
+    "welcome reminder scheduled 5 days before expires_at"
+  );
+
+  // Idempotency retry check
+  const dupSchedule = await mod.scheduleRewardExpiryReminder(
+    db,
+    {
+      id: welcomeRow.id,
+      email: "welcome.user@example.com",
+      source: "welcome",
+      code: welcomePayload.code,
+      promoId: welcomePayload.promoId,
+      discount: "10% off",
+      expiresAt: welcomePayload.expiresAt
+    },
+    baseNow + 1000
+  );
+  eq(dupSchedule.queued, false, "deterministic queue ID prevents duplicate reminders");
+
+  // 3b. Birthday club (30 days -> reminder at day 25)
+  await state.saveBirthday(db, { email: "bday@example.com", monthDay: "04-01" }, baseNow);
+  await withMocks(async () => {
+    const res = await mod.runBirthdayClub(env, noCtx, baseNow);
+    eq(res.minted, 1, "birthday code minted");
+  });
+  const bdayHash = await state.hashEmail("bday@example.com");
+  const bdayRow = await db
+    .prepare("SELECT * FROM email_queue WHERE id = ?")
+    .bind(`reward-expiry-reminder:birthday:${bdayHash}:2027`)
+    .first();
+  assert(Boolean(bdayRow), "runBirthdayClub enqueues reward-expiry-reminder");
+  const bdayPayload = JSON.parse(bdayRow.payload);
+  eq(bdayPayload.source, "birthday", "birthday reminder source is birthday");
+  eq(
+    bdayRow.send_after,
+    bdayPayload.expiresAt * 1000 - leadMs,
+    "birthday reminder scheduled 5 days before expires_at"
+  );
+
+  // 3c. Auto-loyalty payout (30 days -> reminder at day 25)
+  await credit(
+    db,
+    { email: "auto.loyal@example.com", points: 100, orderId: "cs_auto_exp" },
+    baseNow
+  );
+  await withMocks(async () => {
+    const paid = await mod.payOutLoyalty(
+      env,
+      db,
+      { email: "auto.loyal@example.com", orderId: "cs_auto_exp" },
+      baseNow
+    );
+    eq(paid.paid, true, "auto-loyalty paid out");
+  });
+  const autoLoyalRow = await db
+    .prepare("SELECT * FROM email_queue WHERE id = ?")
+    .bind("reward-expiry-reminder:loyalty:loyalty-cs_auto_exp")
+    .first();
+  assert(Boolean(autoLoyalRow), "payOutLoyalty enqueues reward-expiry-reminder");
+  const autoLoyalPayload = JSON.parse(autoLoyalRow.payload);
+  eq(autoLoyalPayload.source, "loyalty", "auto-loyalty reminder source is loyalty");
+  eq(
+    autoLoyalRow.send_after,
+    autoLoyalPayload.expiresAt * 1000 - leadMs,
+    "auto-loyalty reminder scheduled 5 days before expires_at"
+  );
+
+  // 3d. Manual on-demand loyalty redeem (30 days -> reminder at day 25)
+  const manualEmail = "manual.loyal@example.com";
+  await state.recordOrder(
+    db,
+    { orderId: "cs_manual_src", email: manualEmail, productIds: ["sleep-salve"] },
+    baseNow
+  );
+  await credit(db, { email: manualEmail, points: 100, orderId: "cs_manual_src" }, baseNow);
+  const manualHash = await state.hashEmail(manualEmail);
+  const { token: sessionToken } = await signToken(env.MAGIC_LINK_SECRET, {
+    subject: await sealSubject(env.MAGIC_LINK_SECRET, manualHash),
+    purpose: "orders-session",
+    ttlSeconds: 1800
+  });
+  await withMocks(
+    async () => {
+      const req = new Request("https://yallternativeliving.com/api/loyalty/redeem", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`
+        },
+        body: JSON.stringify({ idempotencyKey: "manualkey1234" })
+      });
+      const res = await handleLoyaltyRedeem(req, env, "https://yallternativeliving.com", noCtx);
+      eq(res.status, 200, "handleLoyaltyRedeem succeeded");
+    },
+    { content: { site: { enableLoyaltyPoints: true, enablePromoCodes: true } } }
+  );
+  const manualRefId = `loyalty-redeem-${manualHash.slice(0, 16)}-manualkey1234`;
+  const manualLoyalRow = await db
+    .prepare("SELECT * FROM email_queue WHERE id = ?")
+    .bind(`reward-expiry-reminder:loyalty:${manualRefId}`)
+    .first();
+  assert(Boolean(manualLoyalRow), "handleLoyaltyRedeem enqueues reward-expiry-reminder");
+  const manualLoyalPayload = JSON.parse(manualLoyalRow.payload);
+  eq(manualLoyalPayload.source, "loyalty", "manual-loyalty reminder source is loyalty");
+  eq(
+    manualLoyalRow.send_after,
+    manualLoyalPayload.expiresAt * 1000 - leadMs,
+    "manual-loyalty reminder scheduled 5 days before expires_at"
+  );
+
+  // 3e. Referral reward (30 days -> reminder at day 25)
+  const referrerEmail = "referrer@example.com";
+  const referrerHash = await state.hashEmail(referrerEmail);
+  await saveReferralCode(
+    db,
+    {
+      canonicalEmail: state.canonicalEmailForDedupe(referrerEmail),
+      email: referrerEmail,
+      emailHash: referrerHash,
+      code: "FRIEND5CODE",
+      promoId: "promo_friend_ref_1"
+    },
+    baseNow
+  );
+  await withMocks(async () => {
+    const res = await attributeReferralForOrder(
+      env,
+      noCtx,
+      {
+        id: "cs_ref_order_exp",
+        amount_subtotal: 3000,
+        customer_details: { email: "newfriend@example.com" },
+        discounts: [{ promotion_code: "promo_friend_ref_1" }],
+        total_details: {
+          breakdown: {
+            discounts: [{ discount: { promotion_code: "promo_friend_ref_1" } }]
+          }
+        }
+      },
+      baseNow
+    );
+    eq(res.attributed, true, "referral reward attributed");
+  });
+  const refRow = await db
+    .prepare("SELECT * FROM email_queue WHERE id = ?")
+    .bind(`reward-expiry-reminder:referral:${referrerHash}:cs_ref_order_exp`)
+    .first();
+  assert(Boolean(refRow), "attributeReferralForOrder enqueues reward-expiry-reminder");
+  const refPayload = JSON.parse(refRow.payload);
+  eq(refPayload.source, "referral", "referral reminder source is referral");
+  eq(
+    refRow.send_after,
+    refPayload.expiresAt * 1000 - leadMs,
+    "referral reminder scheduled 5 days before expires_at"
+  );
+
+  // 4. Drain-time checks: kill switch, happy path, D1 status/redemption, Stripe live check, topic opt-out
+  // Helper to seed one reminder row into a fresh DB and drain it
+  const runDrainCase = async ({
+    source,
+    email = "shopper@example.com",
+    promoId = "promo_live_1",
+    code = "REMIND5",
+    expiresAtSec,
+    drainNow,
+    site = { enableRewardExpiryReminders: true },
+    promoGet,
+    beforeDrain
+  }) => {
+    const caseEnv = await makeEnv();
+    const caseDb = caseEnv.STATE_DB;
+    const id = `reward-expiry-reminder:${source}:case`;
+    const exp = expiresAtSec || Math.floor(baseNow / 1000) + 30 * 86400;
+    const drainAt = drainNow !== undefined ? drainNow : exp * 1000 - leadMs + 1000;
+    await mod.scheduleRewardExpiryReminder(
+      caseDb,
+      {
+        id,
+        email,
+        source,
+        code,
+        promoId,
+        discount: source === "welcome" ? "10% off" : undefined,
+        amountCents: source === "welcome" ? undefined : 500,
+        minimumAmountCents: source === "birthday" ? 2000 : undefined,
+        rewardId: source === "loyalty" ? "loyalty-case-1" : undefined,
+        sessionId: source === "referral" ? "cs_ref_case_1" : undefined,
+        expiresAt: exp
+      },
+      baseNow
+    );
+    if (beforeDrain) await beforeDrain(caseDb, caseEnv, exp);
+    let summary;
+    let resendCalls = [];
+    let stripeCalls = [];
+    await withMocks(
+      async (calls) => {
+        summary = await mod.drainEmailQueue(caseEnv, noCtx, drainAt, 25);
+        resendCalls = calls.resend;
+        stripeCalls = calls.stripe;
+      },
+      { content: { site }, promoGet }
+    );
+    const row = await caseDb
+      .prepare("SELECT status FROM email_queue WHERE id = ?")
+      .bind(id)
+      .first();
+    return { summary, status: row && row.status, resendCalls, stripeCalls };
+  };
+
+  // 4a. CMS kill switch off skips without calling Stripe or Resend
+  const offCase = await runDrainCase({
+    source: "birthday",
+    site: { enableRewardExpiryReminders: false }
+  });
+  eq(offCase.status, "skipped", "kill switch off marks reminder skipped");
+  eq(offCase.resendCalls.length, 0, "kill switch off sends no email");
+  eq(offCase.stripeCalls.length, 0, "kill switch off makes no Stripe lookup");
+
+  // 4b. Happy path sends email with List-Unsubscribe headers and shop?promo= link
+  const okCase = await runDrainCase({ source: "loyalty", code: "KEEPME5", promoId: "promo_ok_1" });
+  eq(okCase.status, "sent", "active unredeemed loyalty reminder is sent");
+  eq(okCase.resendCalls.length, 1, "Resend called once");
+  eq(okCase.stripeCalls.length, 1, "Stripe GET /promotion_codes/{id} called once");
+  assert(
+    okCase.resendCalls[0].message.html.includes("shop.html?promo=KEEPME5"),
+    "sent reminder contains working shop.html?promo=<CODE> link"
+  );
+  assert(
+    okCase.resendCalls[0].message.headers &&
+      okCase.resendCalls[0].message.headers["List-Unsubscribe"] &&
+      okCase.resendCalls[0].message.headers["List-Unsubscribe-Post"] ===
+        "List-Unsubscribe=One-Click",
+    "sent reminder includes RFC 8058 List-Unsubscribe headers"
+  );
+
+  // 4c. Expired code is skipped without calling Resend
+  const expSec = Math.floor(baseNow / 1000) + 30 * 86400;
+  const expiredCase = await runDrainCase({
+    source: "birthday",
+    expiresAtSec: expSec,
+    drainNow: expSec * 1000 + 1000
+  });
+  eq(expiredCase.status, "skipped", "expired code is skipped");
+  eq(expiredCase.resendCalls.length, 0, "expired code sends no email");
+
+  // 4d. Redeemed or revoked loyalty_rewards is skipped
+  for (const badStatus of ["redeemed", "revoked"]) {
+    const loyalCase = await runDrainCase({
+      source: "loyalty",
+      promoId: `promo_loyal_${badStatus}`,
+      beforeDrain: async (caseDb, _caseEnv, exp) => {
+        const { recordReward } = await import("../workers/state/loyalty.js");
+        await recordReward(
+          caseDb,
+          {
+            id: "loyalty-case-1",
+            email: "shopper@example.com",
+            code: "REMIND5",
+            promoId: `promo_loyal_${badStatus}`,
+            amountCents: 500,
+            pointsSpent: 100,
+            orderId: "cs_src",
+            expiresAt: exp
+          },
+          baseNow
+        );
+        await markRewardStatus(caseDb, { id: "loyalty-case-1" }, badStatus, baseNow + 1000);
+      }
+    });
+    eq(loyalCase.status, "skipped", `loyalty_rewards status=${badStatus} skips reminder`);
+    eq(loyalCase.resendCalls.length, 0, `loyalty_rewards status=${badStatus} sends no email`);
+  }
+
+  // 4e. Redeemed or revoked referral_attributions is skipped
+  for (const mode of ["redeemed", "revoked"]) {
+    const refCase = await runDrainCase({
+      source: "referral",
+      promoId: `promo_ref_${mode}`,
+      beforeDrain: async (caseDb, _caseEnv, exp) => {
+        const { saveReferralAttribution } = await import("../workers/state/referrals.js");
+        await saveReferralAttribution(
+          caseDb,
+          {
+            referredSessionId: "cs_ref_case_1",
+            referrerCanonical: "shopper@example.com",
+            referrerEmailHash: await state.hashEmail("shopper@example.com"),
+            referredCanonicalHash: await state.hashEmail("friend@example.com"),
+            friendCode: "FRIEND5",
+            friendPromoId: "promo_f_1",
+            rewardPromoId: `promo_ref_${mode}`,
+            rewardCode: "REMIND5",
+            rewardEmailId: null,
+            rewardExpiresAt: exp,
+            status: "rewarded"
+          },
+          baseNow
+        );
+        if (mode === "redeemed") {
+          await markReferralRewardRedeemed(caseDb, `promo_ref_${mode}`, baseNow + 1000);
+        } else {
+          await markReferralAttributionRevoked(caseDb, "cs_ref_case_1", baseNow + 1000, "revoked");
+        }
+      }
+    });
+    eq(refCase.status, "skipped", `referral_attributions status=${mode} skips reminder`);
+    eq(refCase.resendCalls.length, 0, `referral_attributions status=${mode} sends no email`);
+  }
+
+  // 4f. Welcome code skipped when shopper placed an order in order_signals
+  const welcomeOrderCase = await runDrainCase({
+    source: "welcome",
+    promoId: "promo_welcome_ordered",
+    beforeDrain: async (caseDb) => {
+      await state.recordOrder(
+        caseDb,
+        { orderId: "cs_first_order", email: "shopper@example.com", productIds: ["sleep-salve"] },
+        baseNow + 5000
+      );
+    }
+  });
+  eq(
+    welcomeOrderCase.status,
+    "skipped",
+    "welcome reminder skipped when order_signals has an order"
+  );
+  eq(welcomeOrderCase.resendCalls.length, 0, "welcome reminder sends no email after order");
+
+  // 4g. Birthday code skipped when redeemed in promo_redemptions
+  const bdayRedeemedCase = await runDrainCase({
+    source: "birthday",
+    promoId: "promo_bday_d1_used",
+    beforeDrain: async (caseDb) => {
+      await reservePromoRedemption(
+        caseDb,
+        {
+          sessionId: "cs_bday_stack",
+          promoId: "promo_bday_d1_used",
+          code: "REMIND5",
+          maxPromoRedemptions: 1
+        },
+        baseNow + 2000
+      );
+      await commitPromoRedemption(caseDb, "cs_bday_stack", baseNow + 3000);
+    }
+  });
+  eq(
+    bdayRedeemedCase.status,
+    "skipped",
+    "birthday reminder skipped when redeemed in promo_redemptions"
+  );
+  eq(
+    bdayRedeemedCase.resendCalls.length,
+    0,
+    "birthday reminder sends no email when redeemed in D1"
+  );
+
+  // 4h. Stripe live check: active=false or times_redeemed>0 skips without calling Resend
+  const stripeInactive = await runDrainCase({
+    source: "loyalty",
+    promoId: "promo_stripe_off",
+    promoGet: () => ({ id: "promo_stripe_off", active: false, times_redeemed: 0 })
+  });
+  eq(stripeInactive.status, "skipped", "Stripe active=false skips reminder");
+  eq(stripeInactive.resendCalls.length, 0, "Stripe active=false sends no email");
+
+  const stripeRedeemed = await runDrainCase({
+    source: "birthday",
+    promoId: "promo_stripe_used",
+    promoGet: () => ({ id: "promo_stripe_used", active: true, times_redeemed: 1 })
+  });
+  eq(stripeRedeemed.status, "skipped", "Stripe times_redeemed>0 skips reminder");
+  eq(stripeRedeemed.resendCalls.length, 0, "Stripe times_redeemed>0 sends no email");
+
+  // 4i. Topic opt-outs: birthday topic controls birthday reminders; lifecycle controls welcome/loyalty/referral
+  const bdayOptOut = await runDrainCase({
+    source: "birthday",
+    beforeDrain: async (caseDb) => {
+      await state.setEmailPreferences(
+        caseDb,
+        "shopper@example.com",
+        { lifecycle: true, restock: true, market: true, birthday: false },
+        baseNow + 1000
+      );
+    }
+  });
+  eq(bdayOptOut.status, "skipped", "opting out of birthday skips birthday expiry reminder");
+  eq(bdayOptOut.resendCalls.length, 0, "opting out of birthday sends no birthday reminder");
+
+  const lifecycleOptOutBdayOk = await runDrainCase({
+    source: "birthday",
+    beforeDrain: async (caseDb) => {
+      await state.setEmailPreferences(
+        caseDb,
+        "shopper@example.com",
+        { lifecycle: false, restock: true, market: true, birthday: true },
+        baseNow + 1000
+      );
+    }
+  });
+  eq(
+    lifecycleOptOutBdayOk.status,
+    "sent",
+    "opting out of lifecycle does NOT block birthday expiry reminder"
+  );
+
+  for (const lifecycleSource of ["welcome", "loyalty", "referral"]) {
+    const lcOptOut = await runDrainCase({
+      source: lifecycleSource,
+      beforeDrain: async (caseDb) => {
+        await state.setEmailPreferences(
+          caseDb,
+          "shopper@example.com",
+          { lifecycle: false, restock: true, market: true, birthday: true },
+          baseNow + 1000
+        );
+      }
+    });
+    eq(
+      lcOptOut.status,
+      "skipped",
+      `opting out of lifecycle skips ${lifecycleSource} expiry reminder`
+    );
+    eq(
+      lcOptOut.resendCalls.length,
+      0,
+      `opting out of lifecycle sends no ${lifecycleSource} expiry reminder`
+    );
+  }
+}
+
 (async () => {
   await testRetentionState();
   await testCreatePromotionCode();
@@ -8045,6 +8599,7 @@ async function testPickupRemindersHardening() {
   await testItemizedRecoveryAndFollowup();
   await testWinbackFlow();
   await testPickupRemindersHardening();
+  await testRewardExpiryReminders();
   testConfig();
   await testFrontEnd();
 

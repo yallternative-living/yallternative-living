@@ -57,7 +57,7 @@ import {
   resolveSessionPromoIds,
   stripeGet
 } from "./stripe.js";
-import { retentionConfig } from "./retention-emails.js";
+import { retentionConfig, scheduleRewardExpiryReminder } from "./retention-emails.js";
 import { resolveEmailForOrdersSession, verifyOrdersSession } from "./orders-session.js";
 
 export const REFERRAL_RATE_LIMIT = { limit: 10, period: 60 };
@@ -514,6 +514,20 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
       now
     );
   }
+  await scheduleRewardExpiryReminder(
+    db,
+    {
+      id: `reward-expiry-reminder:referral:${referral.email_hash}:${session.id}`,
+      email: referral.email,
+      source: "referral",
+      sessionId: session.id,
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: REFERRAL_DISCOUNT_CENTS,
+      expiresAt: rewardExpiresAt
+    },
+    now
+  );
 
   return {
     attributed: true,

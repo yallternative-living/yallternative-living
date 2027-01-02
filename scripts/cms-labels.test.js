@@ -3969,8 +3969,8 @@ const customerEmailIndices = visibleSiteFields
   .filter((idx) => idx !== -1);
 assert.strictEqual(
   customerEmailIndices.length,
-  7,
-  "Expected 7 'Emails to customers ·' fields in content.site"
+  8,
+  "Expected 8 'Emails to customers ·' fields in content.site"
 );
 assert.strictEqual(
   customerEmailIndices[customerEmailIndices.length - 1] - customerEmailIndices[0] + 1,
@@ -3983,6 +3983,8 @@ for (const expectedName of [
   "usageGuideDelayDays",
   "enableReplenishmentEmails",
   "replenishmentDelayDays",
+  "enableWinbackEmails",
+  "enableRewardExpiryReminders",
   "enableMarketReminders",
   "enableWorkshopReminders"
 ]) {
