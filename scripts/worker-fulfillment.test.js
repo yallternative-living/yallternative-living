@@ -2645,6 +2645,211 @@ async function main() {
     );
   }
 
+  /* --- 18. No-PI Stripe Invoice (in_...) fulfillment: D1 persistence, 409 guards, 500 on dropped writes, idempotency, /invoices/ fallback --- */
+  {
+    const { orderEmailSent, SHIP_NOTICE } = await import(
+      "file://" + process.cwd() + "/workers/state/order-emails.js"
+    );
+    const { hashEmail } = await import("file://" + process.cwd() + "/workers/state/retention.js");
+
+    const invDb = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(invDb);
+    const invBuyerHash = await hashEmail("renewal-buyer@example.com");
+
+    for (const [sid, status] of [
+      ["in_renewal_ship_01", "processing"],
+      ["in_renewal_refunded_01", "refunded"],
+      ["in_renewal_disputed_01", "disputed"],
+      ["in_renewal_lost_01", "disputed_lost"],
+      ["in_renewal_dropped_01", "processing"]
+    ]) {
+      await invDb
+        .prepare(
+          "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+            "VALUES (?, NULL, ?, 1780000000, 2200, 'usd', ?, 'ship', 0, 0, '[]', 1780000000)"
+        )
+        .bind(sid, invBuyerHash, status)
+        .run();
+    }
+
+    const invResendSent = [];
+    const stripePathsHit = [];
+    const invSavedFetch = globalThis.fetch;
+    const invToken = freshOwnerToken();
+    const invAuth = [["Authorization", `Bearer ${invToken}`]];
+    const invEnv = {
+      ...env,
+      STATE_DB: invDb,
+      RESEND_API_KEY: "re_test_invoice_key"
+    };
+
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        const parsed = JSON.parse((init && init.body) || "{}");
+        const idem = (init && init.headers && init.headers["Idempotency-Key"]) || "";
+        invResendSent.push({ body: parsed, idempotencyKey: idem });
+        return new Response(JSON.stringify({ id: "re_inv_msg_" + invResendSent.length }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (s.includes("api.stripe.com/v1/")) {
+        const pathPart = s.split("api.stripe.com/v1")[1];
+        stripePathsHit.push(pathPart);
+        if (pathPart === "/invoices/in_renewal_ship_01") {
+          return new Response(
+            JSON.stringify({
+              id: "in_renewal_ship_01",
+              customer_email: "renewal-buyer@example.com",
+              customer_shipping: { address: { city: "Landrum", state: "SC", country: "US" } },
+              metadata: {}
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({ error: { message: "Not found" } }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return invSavedFetch(url, init);
+    };
+
+    try {
+      const todayIso = new Date().toISOString().split("T")[0];
+
+      // 1) Eligible in_ order updates D1, fetches /invoices/{id} fallback, emails buyer, returns 200
+      const invOkRes = await handleFulfillOrder(
+        request(invAuth, {
+          session_id: "in_renewal_ship_01",
+          tracking_url: "https://tools.usps.com/go/inv01",
+          status: "shipped"
+        }),
+        invEnv,
+        ORIGIN
+      );
+      assert(invOkRes.status === 200, "POST /api/fulfill-order for in_ order returns 200");
+      const persistedRow = await invDb
+        .prepare("SELECT status, tracking_url, shipped_at FROM orders WHERE session_id = ?")
+        .bind("in_renewal_ship_01")
+        .first();
+      assert(
+        persistedRow &&
+          persistedRow.status === "shipped" &&
+          persistedRow.tracking_url === "https://tools.usps.com/go/inv01" &&
+          persistedRow.shipped_at === todayIso,
+        "in_ fulfillment persists status, tracking_url, and shipped_at in D1"
+      );
+      assert(
+        stripePathsHit.includes("/invoices/in_renewal_ship_01") &&
+          !stripePathsHit.some((p) => p.includes("/checkout/sessions/in_renewal_ship_01")),
+        "in_ fulfillment uses Stripe /invoices/ fallback instead of /checkout/sessions/"
+      );
+      assert(
+        invResendSent.length === 1 &&
+          invResendSent[0].body.to === "renewal-buyer@example.com" &&
+          invResendSent[0].idempotencyKey === "ship-notice-in_renewal_ship_01",
+        "in_ fulfillment sends SHIP_NOTICE to invoice customer_email"
+      );
+      assert(
+        await orderEmailSent(invDb, SHIP_NOTICE, "in_renewal_ship_01"),
+        "in_ SHIP_NOTICE recorded in order_emails"
+      );
+
+      // 2) Identical retry succeeds idempotently (200) without sending a duplicate email
+      const retryRes = await handleFulfillOrder(
+        request(invAuth, {
+          session_id: "in_renewal_ship_01",
+          tracking_url: "https://tools.usps.com/go/inv01",
+          status: "shipped"
+        }),
+        invEnv,
+        ORIGIN
+      );
+      assert(retryRes.status === 200, "identical in_ fulfillment retry returns 200");
+      assert(invResendSent.length === 1, "identical in_ retry sends zero duplicate emails");
+
+      // 3) Refunded, disputed, and disputed_lost in_ orders return HTTP 409 and send zero emails
+      for (const [blockedId, blockedStatus] of [
+        ["in_renewal_refunded_01", "refunded"],
+        ["in_renewal_disputed_01", "disputed"],
+        ["in_renewal_lost_01", "disputed_lost"]
+      ]) {
+        const emailsBefore = invResendSent.length;
+        const blockedRes = await handleFulfillOrder(
+          request(invAuth, {
+            session_id: blockedId,
+            tracking_url: "https://tools.usps.com/go/nope",
+            status: "shipped"
+          }),
+          invEnv,
+          ORIGIN
+        );
+        assert(
+          blockedRes.status === 409,
+          `in_ order with status=${blockedStatus} returns HTTP 409`
+        );
+        assert(
+          invResendSent.length === emailsBefore,
+          `in_ order with status=${blockedStatus} sends zero emails`
+        );
+        const stillBlocked = await invDb
+          .prepare("SELECT status, tracking_url FROM orders WHERE session_id = ?")
+          .bind(blockedId)
+          .first();
+        assert(
+          stillBlocked &&
+            stillBlocked.status === blockedStatus &&
+            stillBlocked.tracking_url === null,
+          `in_ order with status=${blockedStatus} remains unchanged in D1`
+        );
+      }
+
+      // 4) Dropped D1 write (0 rows changed on a non-matching row) returns HTTP 500 and sends zero emails
+      const droppedWriteDb = {
+        prepare(sql) {
+          const stmt = invDb.prepare(sql);
+          if (/^\s*UPDATE\s+orders\b/i.test(sql)) {
+            return {
+              bind(...args) {
+                stmt.bind(...args);
+                return {
+                  async run() {
+                    return { success: true, meta: { changes: 0 } };
+                  }
+                };
+              }
+            };
+          }
+          return stmt;
+        },
+        batch: invDb.batch ? invDb.batch.bind(invDb) : undefined,
+        exec: invDb.exec ? invDb.exec.bind(invDb) : undefined
+      };
+      const emailsBeforeDropped = invResendSent.length;
+      const droppedRes = await handleFulfillOrder(
+        request(invAuth, {
+          session_id: "in_renewal_dropped_01",
+          tracking_url: "https://tools.usps.com/go/dropped",
+          status: "shipped"
+        }),
+        { ...invEnv, STATE_DB: droppedWriteDb },
+        ORIGIN
+      );
+      assert(
+        droppedRes.status === 500,
+        "dropped D1 write on non-matching in_ row returns HTTP 500"
+      );
+      assert(
+        invResendSent.length === emailsBeforeDropped,
+        "dropped D1 write skips emailSessionFulfillmentNotice and sends zero emails"
+      );
+    } finally {
+      globalThis.fetch = invSavedFetch;
+    }
+  }
+
   if (failed === 0) {
     console.log(`✓ worker-fulfillment.test.js passed (${passed} assertions)`);
   } else {

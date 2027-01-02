@@ -547,6 +547,107 @@ async function testOrdersState() {
   );
   eq(await mod.mergeShipment(db, { status: "shipped" }), false, "no intent: no-op");
 
+  // mergeShipmentBySession: accepts both cs_ and in_ no-PI rows, skips refunded/disputed/disputed_lost
+  await mod.recordOrderRow(db, {
+    sessionId: "in_test_renewal_01",
+    email: "renewal@example.com",
+    paymentIntent: null,
+    amountTotal: 2200,
+    delivery: "ship",
+    items: []
+  });
+  await mod.recordOrderRow(db, {
+    sessionId: "cs_test_zero_merge_01",
+    email: "zeromerge@example.com",
+    paymentIntent: null,
+    amountTotal: 0,
+    delivery: "ship",
+    items: []
+  });
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "in_test_renewal_01",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/in01",
+      shippedAt: "2027-01-02"
+    }),
+    true,
+    "mergeShipmentBySession persists status, tracking_url, and shipped_at for in_ invoice rows"
+  );
+  const invMerged = await db
+    .prepare("SELECT status, tracking_url, shipped_at FROM orders WHERE session_id = ?")
+    .bind("in_test_renewal_01")
+    .first();
+  eq(invMerged.status, "shipped", "in_ row status persisted");
+  eq(invMerged.tracking_url, "https://tools.usps.com/go/in01", "in_ row tracking_url persisted");
+  eq(invMerged.shipped_at, "2027-01-02", "in_ row shipped_at persisted");
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "in_test_renewal_01",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/in01",
+      shippedAt: "2027-01-02"
+    }),
+    false,
+    "mergeShipmentBySession spends no write when repeating identical in_ values"
+  );
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "cs_test_zero_merge_01",
+      status: "ready_for_pickup",
+      trackingUrl: null,
+      shippedAt: "2027-01-02"
+    }),
+    true,
+    "mergeShipmentBySession persists status and shipped_at for cs_ no-PI rows"
+  );
+  for (const blockedStatus of ["refunded", "disputed", "disputed_lost"]) {
+    const blockedId = `in_test_${blockedStatus}_01`;
+    await mod.recordOrderRow(db, {
+      sessionId: blockedId,
+      email: `${blockedStatus}@example.com`,
+      paymentIntent: null,
+      amountTotal: 1800,
+      status: blockedStatus,
+      delivery: "ship",
+      items: []
+    });
+    eq(
+      await mod.mergeShipmentBySession(db, {
+        sessionId: blockedId,
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/blocked",
+        shippedAt: "2027-01-02"
+      }),
+      false,
+      `mergeShipmentBySession leaves ${blockedStatus} in_ row untouched`
+    );
+    const blockedRow = await db
+      .prepare("SELECT status, tracking_url, shipped_at FROM orders WHERE session_id = ?")
+      .bind(blockedId)
+      .first();
+    eq(blockedRow.status, blockedStatus, `${blockedStatus} row keeps its status`);
+    eq(blockedRow.tracking_url, null, `${blockedStatus} row keeps null tracking_url`);
+  }
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "cs_test_one",
+      status: "delivered",
+      shippedAt: "2027-01-02"
+    }),
+    false,
+    "mergeShipmentBySession refuses rows with a non-null payment_intent"
+  );
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "pi_not_a_session",
+      status: "shipped",
+      shippedAt: "2027-01-02"
+    }),
+    false,
+    "mergeShipmentBySession rejects non-cs_/in_ prefixes"
+  );
+
   eq(await mod.emailForHash(db, hash), null, "emailForHash has nothing without an order signal");
   const retention = await import("../workers/state/retention.js");
   await retention.recordOrder(db, { orderId: "cs_test_one", email: "buyer@example.com" }, 1);
@@ -2351,7 +2452,9 @@ async function testExpressPaymentIntentPostPurchase() {
   const shipSent = [];
   let stripeSessionLookups = 0;
   let stripeSessionGetLookups = 0;
+  let stripeInvoiceGetLookups = 0;
   const stripeSessionsById = new Map();
+  const stripeInvoicesById = new Map();
   const origFetch2 = global.fetch;
   global.fetch = async (url, init) => {
     const u = String(url);
@@ -2365,6 +2468,16 @@ async function testExpressPaymentIntentPostPurchase() {
       const sid = decodeURIComponent(sessionMatch[1]);
       if (stripeSessionsById.has(sid)) {
         const handler = stripeSessionsById.get(sid);
+        return typeof handler === "function" ? handler() : handler;
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+    const invoiceMatch = u.match(/\/invoices\/([^/?]+)/);
+    if (invoiceMatch) {
+      stripeInvoiceGetLookups++;
+      const invId = decodeURIComponent(invoiceMatch[1]);
+      if (stripeInvoicesById.has(invId)) {
+        const handler = stripeInvoicesById.get(invId);
         return typeof handler === "function" ? handler() : handler;
       }
       return { ok: false, status: 404, json: async () => ({}) };
@@ -2752,6 +2865,115 @@ async function testExpressPaymentIntentPostPurchase() {
       shipSent[sentBeforeFallback].body.subject.includes(stripeFallbackMarket) &&
         shipSent[sentBeforeFallback].body.text.includes(stripeFallbackMarket),
       "$0 pickup-ready email uses Stripe Checkout Session metadata when D1 lacks pickupMarket"
+    );
+
+    // 5e-invoice: in_ renewal order lacking D1 email calls Stripe /invoices/ (never /checkout/sessions/)
+    const invoiceShipId = "in_test_renewal_ship_fallback";
+    await recordOrderRow(db, {
+      sessionId: invoiceShipId,
+      email: "renewal-ship@example.com",
+      paymentIntent: null,
+      amountTotal: 2200,
+      delivery: "ship",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 2200,
+          productId: "sleep-salve",
+          kind: "subscription"
+        }
+      ]
+    });
+    stripeInvoicesById.set(invoiceShipId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: invoiceShipId,
+        customer_email: "renewal-ship@example.com",
+        customer_shipping: { address: { city: "Landrum", state: "SC", country: "US" } },
+        metadata: {}
+      })
+    });
+    const sessionLookupsBeforeInvShip = stripeSessionGetLookups;
+    const invoiceLookupsBeforeInvShip = stripeInvoiceGetLookups;
+    const invShipOut = await ship.emailSessionFulfillmentNotice(
+      {
+        sessionId: invoiceShipId,
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/inship1"
+      },
+      env,
+      noCtx,
+      shippedAt + 7000
+    );
+    eq(
+      invShipOut.emailed,
+      "renewal-ship@example.com",
+      "in_ order without D1 email resolves customer_email from Stripe /invoices/"
+    );
+    eq(invShipOut.kind, SHIP_NOTICE, "in_ order sends SHIP_NOTICE");
+    eq(
+      stripeInvoiceGetLookups,
+      invoiceLookupsBeforeInvShip + 1,
+      "in_ fallback calls Stripe /invoices/{id} once"
+    );
+    eq(
+      stripeSessionGetLookups,
+      sessionLookupsBeforeInvShip,
+      "in_ fallback does not call Stripe /checkout/sessions/"
+    );
+
+    // in_ pickup order lacking D1 email & pickupMarket resolves both from Stripe /invoices/ metadata
+    const invoicePickupId = "in_test_renewal_pickup_fallback";
+    const invoicePickupMarket = "Landrum Autumn Market — Nov 6, 2027";
+    await recordOrderRow(db, {
+      sessionId: invoicePickupId,
+      email: "renewal-pickup@example.com",
+      paymentIntent: null,
+      amountTotal: 2200,
+      delivery: null,
+      pickupMarket: "",
+      items: []
+    });
+    stripeInvoicesById.set(invoicePickupId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: invoicePickupId,
+        customer_email: "renewal-pickup@example.com",
+        metadata: { pickup_market: invoicePickupMarket }
+      })
+    });
+    const sessionLookupsBeforeInvPickup = stripeSessionGetLookups;
+    const invoiceLookupsBeforeInvPickup = stripeInvoiceGetLookups;
+    const sentBeforeInvPickup = shipSent.length;
+    const invPickupOut = await ship.emailSessionFulfillmentNotice(
+      { sessionId: invoicePickupId, status: "ready_for_pickup" },
+      env,
+      noCtx,
+      shippedAt + 8000
+    );
+    eq(
+      invPickupOut.emailed,
+      "renewal-pickup@example.com",
+      "in_ pickup order resolves customer_email from Stripe /invoices/"
+    );
+    eq(invPickupOut.kind, PICKUP_READY, "in_ pickup order sends PICKUP_READY");
+    eq(
+      stripeInvoiceGetLookups,
+      invoiceLookupsBeforeInvPickup + 1,
+      "in_ pickup fallback calls Stripe /invoices/{id} once"
+    );
+    eq(
+      stripeSessionGetLookups,
+      sessionLookupsBeforeInvPickup,
+      "in_ pickup fallback does not call Stripe /checkout/sessions/"
+    );
+    assert(
+      shipSent[sentBeforeInvPickup].body.subject.includes(invoicePickupMarket) &&
+        shipSent[sentBeforeInvPickup].body.text.includes(invoicePickupMarket),
+      "in_ pickup-ready email uses pickup_market from Stripe /invoices/ metadata"
     );
   } finally {
     global.fetch = origFetch2;

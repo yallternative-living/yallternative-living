@@ -86,6 +86,7 @@ import {
   findOrderByPaymentIntent,
   mergeShipment,
   mergeShipmentBySession,
+  SESSION_FALLBACK_ID_RE,
   shortOrderRef
 } from "../state/orders.js";
 import {
@@ -207,8 +208,6 @@ export const FULFILLMENT_STATUSES = [...SHIPPED_STATUSES, PICKUP_READY_STATUS];
 /** Stripe PaymentIntent ids: `pi_` + alphanumerics. Anything else is not a path segment. */
 const PAYMENT_INTENT_RE = /^pi_[A-Za-z0-9]{1,255}$/;
 
-/** Stripe Checkout Session or Invoice ids, for $0 / gift-card / renewal orders with no PaymentIntent. */
-const SESSION_ID_RE = /^(?:cs|in)_[A-Za-z0-9_]{1,255}$/;
 /** Checkout Session (`cs_...`), Express PaymentIntent (`pi_...`), or Invoice (`in_...`) ids stored in `orders.session_id`. */
 const ORDER_SESSION_ID_RE = /^(?:cs|pi|in)_[A-Za-z0-9_]{1,255}$/;
 
@@ -1492,7 +1491,7 @@ export async function handleFulfillOrder(request, env, origin, ctx) {
     if (!PAYMENT_INTENT_RE.test(rawPaymentIntent)) {
       throw new ClientError("payment_intent is not a Stripe PaymentIntent id.");
     }
-  } else if (!SESSION_ID_RE.test(rawSessionId)) {
+  } else if (!SESSION_FALLBACK_ID_RE.test(rawSessionId)) {
     throw new ClientError("session_id is not a Stripe Checkout Session id.");
   }
 
@@ -1517,8 +1516,9 @@ export async function handleFulfillOrder(request, env, origin, ctx) {
 
   if (useSessionFallback) {
     if (!env.STATE_DB) return json({ error: "No database available" }, 503, origin, env);
+    await ensureSchema(env.STATE_DB);
     const existing = await env.STATE_DB.prepare(
-      "SELECT payment_intent, status FROM orders WHERE session_id = ? LIMIT 1"
+      "SELECT payment_intent, status, tracking_url, shipped_at FROM orders WHERE session_id = ? LIMIT 1"
     )
       .bind(rawSessionId)
       .first();
@@ -1526,20 +1526,46 @@ export async function handleFulfillOrder(request, env, origin, ctx) {
     if (existing.payment_intent) {
       throw new ClientError("Order has a PaymentIntent and must be fulfilled by payment_intent.");
     }
+    const existingStatus = String(existing.status || "")
+      .trim()
+      .toLowerCase();
+    if (
+      existingStatus === "refunded" ||
+      existingStatus === "disputed" ||
+      existingStatus === "disputed_lost"
+    ) {
+      return json(
+        { error: `Order cannot be fulfilled while status is ${existingStatus}.` },
+        409,
+        origin,
+        env
+      );
+    }
     const activeHold = await findActiveChangeRequest(env.STATE_DB, rawSessionId);
     if (activeHold) {
       return buildHoldConflictResponse(activeHold, origin, env);
     }
-    await mergeShipmentBySession(env.STATE_DB, {
+    const normalizedTrackingUrl = trackingUrl || null;
+    const alreadyMatches =
+      existingStatus === status &&
+      (existing.tracking_url || null) === normalizedTrackingUrl &&
+      (existing.shipped_at || null) === shippedAt;
+    const persisted = await mergeShipmentBySession(env.STATE_DB, {
       sessionId: rawSessionId,
       status,
-      trackingUrl: trackingUrl || null,
+      trackingUrl: normalizedTrackingUrl,
       shippedAt
     });
+    if (!persisted && !alreadyMatches) {
+      console.error(
+        `fulfillment: mergeShipmentBySession updated 0 rows for ${rawSessionId} (status=${status})`
+      );
+      return json({ error: "Failed to persist fulfillment update." }, 500, origin, env);
+    }
     if (env.RESEND_API_KEY) {
       try {
         await emailSessionFulfillmentNotice(
-          { sessionId: rawSessionId, status, trackingUrl: trackingUrl || null },
+          { sessionId: rawSessionId, status, trackingUrl: normalizedTrackingUrl },
           env,
           ctx
         );
