@@ -34,14 +34,13 @@ const BUDGETS_GZ_KB = {
   "assets/js/main.js": 23,
   "assets/js/cart.js": 16.5,
   "assets/js/telemetry.js": 4.2,
-  "assets/js/products-data.js": 20,
   "assets/js/content-data.js": 2.5,
   "assets/js/porch-light.js": 0.8,
   "assets/js/locales/en.js": 16.5,
   "assets/js/translator.js": 3.15
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 100;
 const WORKER_BUNDLE_GZ_BUDGET_KB = 205;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
@@ -103,6 +102,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/cart-saved.js": 2.1,
   "assets/js/cart-composite.js": 2.8,
   "assets/js/cart-attendees.js": 3,
+  "assets/js/products-data.js": 20,
   "assets/js/products-details-data.js": 2.5,
   "assets/js/events-data.js": 3.5,
   "assets/js/event-time-utils.js": 2.1,

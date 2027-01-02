@@ -65,6 +65,7 @@ const EXPECTED_HELPERS = [
   "siteFlagEnabled",
   "deltaForLabel",
   "loadModule",
+  "ensureProductsDataLoaded",
   "showLazyLoadAlert",
   "postJson",
   "freeShipThreshold",
@@ -1491,6 +1492,39 @@ Promise.all([
     "freeShipThreshold defaults on NaN"
   );
   eq(utils.freeShipThreshold({}), 40, "freeShipThreshold defaults when field missing");
+  (function testFreeShipContentFallbackAndEnsureProductsData() {
+    const prevProducts = globalThis.YL_PRODUCTS;
+    const prevContent = globalThis.YL_CONTENT;
+    try {
+      delete globalThis.YL_PRODUCTS;
+      globalThis.YL_CONTENT = { site: { freeShippingThreshold: 65 } };
+      eq(
+        utils.freeShipThreshold(),
+        65,
+        "freeShipThreshold reads YL_CONTENT.site.freeShippingThreshold when YL_PRODUCTS is absent"
+      );
+      globalThis.YL_PRODUCTS = { shop: { freeShippingThreshold: 50 }, products: [] };
+      eq(
+        utils.freeShipThreshold(),
+        50,
+        "freeShipThreshold prefers YL_PRODUCTS.shop over YL_CONTENT.site when both exist"
+      );
+      let resolved = null;
+      utils.ensureProductsDataLoaded().then((v) => {
+        resolved = v;
+      });
+      assert(
+        typeof utils.ensureProductsDataLoaded === "function",
+        "ensureProductsDataLoaded is exported on YL_UTILS"
+      );
+      void resolved;
+    } finally {
+      if (prevProducts === undefined) delete globalThis.YL_PRODUCTS;
+      else globalThis.YL_PRODUCTS = prevProducts;
+      if (prevContent === undefined) delete globalThis.YL_CONTENT;
+      else globalThis.YL_CONTENT = prevContent;
+    }
+  })();
 
   eq(
     cartMod.getStripePublishableKey({ site: { stripePublishableKey: "  pk_test_1234567890  " } }),

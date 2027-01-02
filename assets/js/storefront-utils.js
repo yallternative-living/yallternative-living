@@ -332,6 +332,13 @@
         }));
     },
 
+    ensureProductsDataLoaded() {
+      var p = resolveGlobal("YL_PRODUCTS");
+      return p
+        ? P.resolve(p)
+        : api.loadModule("products-data", "YL_PRODUCTS", { v: "2.0", script: 1 });
+    },
+
     observeNear(el, fn, margin) {
       if (!el) return null;
       var doc = G.document,
@@ -366,7 +373,9 @@
       );
     },
 
-    freeShipThreshold(shop = resolveGlobal("YL_PRODUCTS")?.shop) {
+    freeShipThreshold(
+      shop = resolveGlobal("YL_PRODUCTS")?.shop || resolveGlobal("YL_CONTENT")?.site
+    ) {
       var r = shop?.freeShippingThreshold;
       if (r == null || r === "") return DEFAULT_FREE_SHIP;
       var n = +r;

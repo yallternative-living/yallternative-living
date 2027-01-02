@@ -972,7 +972,7 @@
           : null;
         if (!opt || isOptionSoldOut(opt)) return dropped++;
       }
-      if (it.id === "custom-box") {
+      if (it.id === "custom-box" && getCatalog()) {
         var boxCfg = root.YL_PRODUCTS?.shop?.customBox;
         var minBox = isNum(boxCfg?.minItems) ? boxCfg.minItems : 1;
         var maxBox = isNum(boxCfg?.maxItems) ? boxCfg.maxItems : 12;
@@ -1424,6 +1424,13 @@
     );
   var ensureAttendeesLoaded = () =>
     ensureLazy(state.items.some(isTkt), getAttendeesMod(), "cart-attendees", "YL_CART_ATTENDEES");
+  var ensureProductsDataLoaded = () =>
+    getCatalog()
+      ? Promise.resolve(getCatalog())
+      : (isFn(utils.ensureProductsDataLoaded)
+          ? utils.ensureProductsDataLoaded()
+          : utils.loadModule("products-data", "YL_PRODUCTS", { v: "2.0", script: 1 })
+        ).catch(() => null);
   var ensureProductDetailsLoaded = () =>
     root.YL_PRODUCT_DETAILS
       ? Promise.resolve(root.YL_PRODUCT_DETAILS)
@@ -1448,9 +1455,10 @@
     var existing = getDrawer();
     if (existing) {
       warmDrawerDeps();
-      return calendarUpcoming()
-        ? Promise.resolve(existing)
-        : ensureEventsLoaded().then(() => existing);
+      var deps = [];
+      if (!getCatalog()) deps.push(ensureProductsDataLoaded());
+      if (!calendarUpcoming()) deps.push(ensureEventsLoaded());
+      return deps.length ? Promise.all(deps).then(() => existing) : Promise.resolve(existing);
     }
     var hasComp = state.items.some(
       (it) => it?.id === "custom-box" || (!catalogEntry(it?.id) && catalogBundle(it?.id))
@@ -1467,6 +1475,7 @@
       hasComp ? bgLoad("cart-composite", "YL_CART_COMPOSITE", () => false) : Promise.resolve(null),
       ensureAttendeesLoaded(),
       ensureEventsLoaded(),
+      ensureProductsDataLoaded(),
       loadRewards(),
       state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
@@ -2094,6 +2103,14 @@
     initialized = true;
     load();
     updateBadges();
+    if (state.items.length && !getCatalog()) {
+      ensureProductsDataLoaded().then((d) => {
+        if (!d) return;
+        load();
+        updateBadges();
+        if (isDrawerOpen()) render();
+      });
+    }
     if (state.isPickup && (!calendarUpcoming() || !getPickupMod())) {
       ensureEventsLoaded().then(() => isDrawerOpen() && render());
     }

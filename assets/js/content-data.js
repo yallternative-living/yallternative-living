@@ -65,7 +65,8 @@ window.YL_CONTENT = {
     "dispatch": {
       "cutoffHour": 14,
       "cutoffMinute": 0
-    }
+    },
+    "freeShippingThreshold": 40
   },
   "shop": {
     "safetyNotes": {

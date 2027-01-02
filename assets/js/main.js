@@ -131,6 +131,14 @@
   function loadLazyModule(name, globalName, opts) {
     return utils.loadModule(name, globalName, Object.assign({ v: "2.0" }, opts));
   }
+  function ensureProductsDataLoaded() {
+    if (typeof window !== "undefined" && window.YL_PRODUCTS) {
+      return Promise.resolve(window.YL_PRODUCTS);
+    }
+    return typeof utils.ensureProductsDataLoaded === "function"
+      ? utils.ensureProductsDataLoaded()
+      : loadLazyModule("products-data", "YL_PRODUCTS", { script: 1 });
+  }
 
   var ensureCssLoads = Object.create(null);
   function ensureCss(href, opts, cb) {
@@ -1957,7 +1965,7 @@
   window.YL_REFRESH_STOCK = function () {
     var snap = readLiveSnapshot();
     if (liveReadPending || (snap && Date.now() - snap.at < LIVE_RECHECK_MS)) return;
-    fetchLiveInventory(catalogProducts);
+    fetchLiveInventory((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || catalogProducts);
   };
 
   /** One fetch per page load; `onChanged(ids)` only when a count moved. */
@@ -2588,6 +2596,7 @@
         ensureGlobalSearchLoaded,
         ensureMedicalQueryRouterLoaded,
         ensureProductDetailsLoaded,
+        ensureProductsDataLoaded,
         ensureSearchIndexLoaded,
         ensureShopSearchUiLoaded,
         escapeRegExp,
@@ -2716,10 +2725,21 @@
     ensureWishlistDrawerInstance(cjsReq("./wishlist-drawer.js"));
   }
   function ensureWishlistDrawerLoaded() {
-    if (wishlistDrawer) return Promise.resolve(wishlistDrawer);
+    if (wishlistDrawer) {
+      return ensureProductsDataLoaded()
+        .catch(function () {
+          return null;
+        })
+        .then(function () {
+          return wishlistDrawer;
+        });
+    }
     return Promise.all([
       loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
-      loadLazyStylesheet("wishlist-drawer")
+      loadLazyStylesheet("wishlist-drawer"),
+      ensureProductsDataLoaded().catch(function () {
+        return null;
+      })
     ]).then(function (res) {
       return ensureWishlistDrawerInstance(res[0]);
     });
@@ -3443,7 +3463,12 @@
 
     if (!message && !seasonalActive) {
       var data = window.YL_PRODUCTS;
-      var threshold = data && data.shop && data.shop.freeShippingThreshold;
+      var threshold =
+        data && data.shop && data.shop.freeShippingThreshold != null
+          ? data.shop.freeShippingThreshold
+          : window.YL_CONTENT &&
+            window.YL_CONTENT.site &&
+            window.YL_CONTENT.site.freeShippingThreshold;
       if (!threshold || threshold <= 0) return;
       /* "or more", not "over": workers/checkout.js waives shipping at
          >= the threshold, so a cart of exactly $40.00 ships free while the
@@ -4092,9 +4117,16 @@
     });
   }
   function ensureGlobalSearchLoaded() {
-    if (searchBootstrap) return searchBootstrap.ensureGlobalSearchLoaded();
-    return ensureSearchBootstrapLoaded().then(function (b) {
-      return b ? b.ensureGlobalSearchLoaded() : null;
+    var productsReady = ensureProductsDataLoaded().catch(function () {
+      return null;
+    });
+    var searchReady = searchBootstrap
+      ? searchBootstrap.ensureGlobalSearchLoaded()
+      : ensureSearchBootstrapLoaded().then(function (b) {
+          return b ? b.ensureGlobalSearchLoaded() : null;
+        });
+    return Promise.all([searchReady, productsReady]).then(function (res) {
+      return res[0];
     });
   }
   function ensureShopSearchUiLoaded() {
@@ -4537,6 +4569,9 @@
       );
     }
     parent.appendChild(s);
+    ensureProductsDataLoaded().catch(function () {
+      return null;
+    });
     ensureProductDetailsLoaded().catch(function () {
       return null;
     });

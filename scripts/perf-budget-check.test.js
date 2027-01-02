@@ -248,6 +248,7 @@ async function run() {
     );
     assert.ok(Object.hasOwn(BUDGETS_GZ_KB, "assets/js/porch-light.js"));
     assert.ok(Object.hasOwn(BUDGETS_GZ_KB, "assets/js/content-data.js"));
+    assert.ok(Object.hasOwn(PAGE_BUDGETS_GZ_KB, "assets/js/products-data.js"));
     assert.ok(Object.hasOwn(PAGE_BUDGETS_GZ_KB, "assets/js/locales/es.js"));
     assert.ok(Object.hasOwn(PAGE_BUDGETS_GZ_KB, "assets/js/locales/en-index.js"));
     assert.ok(Object.hasOwn(ADMIN_BUDGETS_GZ_KB, "admin/admin.css"));

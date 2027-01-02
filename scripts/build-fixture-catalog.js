@@ -175,7 +175,7 @@ function compileFixtureCatalogBundles(options = {}) {
     "events-data.js": emitEventsDataBundle(events, emitOpts),
     "events-past-data.js": emitEventsPastDataBundle(events, emitOpts),
     "site-reviews-data.js": emitSiteReviewsDataBundle(siteReviews, emitOpts),
-    "content-data.js": emitContentDataBundle(content, emitOpts),
+    "content-data.js": emitContentDataBundle(content, Object.assign({}, emitOpts, { catalog })),
     "quiz-data.js": emitQuizDataBundle(content.quiz, emitOpts),
     "journal-data.js": emitJournalDataBundle(journal, {
       preamble: FIXTURE_PREAMBLE,

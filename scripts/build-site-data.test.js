@@ -5432,7 +5432,22 @@ assert(
     expectedPresentSiteKeys,
     "projectRuntimeContent emits exactly the allowlisted site keys present in content.json"
   );
-  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 35, "RUNTIME_CONTENT_SITE_KEYS has 35 entries");
+  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 36, "RUNTIME_CONTENT_SITE_KEYS has 36 entries");
+
+  const emittedWithCatalog = buildScript.emitContentDataBundle(fullContent, {
+    catalog: { shop: { freeShippingThreshold: 55 } }
+  });
+  assert(
+    emittedWithCatalog.includes('"freeShippingThreshold": 55'),
+    "emitContentDataBundle mirrors catalog.shop.freeShippingThreshold into YL_CONTENT.site"
+  );
+  const emittedDisabledShip = buildScript.emitContentDataBundle(fullContent, {
+    catalog: { shop: { freeShippingThreshold: 0 } }
+  });
+  assert(
+    emittedDisabledShip.includes('"freeShippingThreshold": 0'),
+    "emitContentDataBundle preserves freeShippingThreshold: 0 when disabled"
+  );
 
   for (const key of expectedPresentSiteKeys) {
     eq(projected.site[key], fullContent.site[key], `projectRuntimeContent preserves site.${key}`);

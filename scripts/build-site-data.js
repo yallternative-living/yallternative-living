@@ -3768,7 +3768,8 @@ const RUNTIME_CONTENT_SITE_KEYS = [
   "enableDispatchCountdown",
   "dispatch",
   "enableGiftOrders",
-  "enableShareCart"
+  "enableShareCart",
+  "freeShippingThreshold"
 ];
 
 const RUNTIME_CONTENT_SECTION_KEYS = {
@@ -4472,6 +4473,20 @@ function emitSiteReviewsDataBundle(siteReviews, opts) {
 function emitContentDataBundle(content, opts) {
   const preamble = (opts && opts.preamble) || "";
   const runtimeContent = projectRuntimeContent(content);
+  const catalogShop = opts && opts.catalog && opts.catalog.shop;
+  const rawThreshold =
+    opts && Object.hasOwn(opts, "freeShippingThreshold")
+      ? opts.freeShippingThreshold
+      : catalogShop && Object.hasOwn(catalogShop, "freeShippingThreshold")
+        ? catalogShop.freeShippingThreshold
+        : undefined;
+  if (rawThreshold !== undefined && rawThreshold !== null && rawThreshold !== "") {
+    const n = Number(rawThreshold);
+    if (Number.isFinite(n)) {
+      runtimeContent.site = runtimeContent.site || {};
+      runtimeContent.site.freeShippingThreshold = n > 0 ? n : 0;
+    }
+  }
   return (
     preamble +
     "/**\n" +
@@ -5333,7 +5348,7 @@ function buildSiteData() {
    journal, and search. Project through an explicit allowlist so build-only
    static HTML copy and Worker-only automation settings never leak into the
    core browser bundle. Shop-only quiz copy lives in assets/js/quiz-data.js. */
-  writeFile("assets/js/content-data.js", emitContentDataBundle(CONTENT));
+  writeFile("assets/js/content-data.js", emitContentDataBundle(CONTENT, { catalog: CATALOG }));
 
   /* ---------- assets/js/quiz-data.js ----------
    Shop-only runtime projection of assets/data/quiz.json, loaded on shop.html

@@ -25,6 +25,13 @@
     var cjsReq = S.cjsReq;
     var closeWishDrawer = S.closeWishDrawer;
     var ensureMedicalQueryRouterLoaded = S.ensureMedicalQueryRouterLoaded;
+    var ensureProductsDataLoaded =
+      S.ensureProductsDataLoaded ||
+      function () {
+        return typeof window !== "undefined" && window.YL_PRODUCTS
+          ? Promise.resolve(window.YL_PRODUCTS)
+          : loadLazyModule("products-data", "YL_PRODUCTS", { script: 1 });
+      };
     var formatMoney = S.formatMoney;
     var getProductMap = S.getProductMap;
     var hasMedicalQueryRouter = S.hasMedicalQueryRouter;
@@ -57,9 +64,10 @@
 
     function ensureSearchIndexLoaded() {
       var hasIdx = typeof window !== "undefined" && !!window.YL_SEARCH_INDEX;
+      var hasProducts = typeof window !== "undefined" && !!window.YL_PRODUCTS;
       var hasEvents = typeof window !== "undefined" && !!window.YL_EVENTS;
       var hasPastEvents = typeof window !== "undefined" && !!window.YL_EVENTS_PAST;
-      if (hasIdx && hasEvents && hasPastEvents && hasMedicalQueryRouter()) {
+      if (hasIdx && hasProducts && hasEvents && hasPastEvents && hasMedicalQueryRouter()) {
         if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
         return Promise.resolve(window.YL_SEARCH_INDEX);
       }
@@ -104,17 +112,22 @@
         });
       };
       var idxPromise =
-        hasIdx && hasEvents && hasPastEvents
+        hasIdx && hasProducts && hasEvents && hasPastEvents
           ? Promise.resolve(window.YL_SEARCH_INDEX)
-          : hasEvents && hasPastEvents
+          : hasProducts && hasEvents && hasPastEvents
             ? loadSearchDataScript(false)
-            : (hasEvents
-                ? Promise.resolve(window.YL_EVENTS)
-                : loadLazyModule("events-data", "YL_EVENTS", { script: 1 }).catch(function () {
-                    return null;
-                  })
-              )
-                .then(function () {
+            : Promise.all([
+                hasProducts
+                  ? Promise.resolve(window.YL_PRODUCTS)
+                  : ensureProductsDataLoaded().catch(function () {
+                      return null;
+                    }),
+                (hasEvents
+                  ? Promise.resolve(window.YL_EVENTS)
+                  : loadLazyModule("events-data", "YL_EVENTS", { script: 1 }).catch(function () {
+                      return null;
+                    })
+                ).then(function () {
                   if (typeof window === "undefined" || !window.YL_EVENTS || window.YL_EVENTS_PAST) {
                     return null;
                   }
@@ -124,14 +137,15 @@
                     }
                   );
                 })
-                .then(function () {
-                  var gotNewEvents =
-                    typeof window !== "undefined" &&
-                    ((!hasEvents && !!window.YL_EVENTS) ||
-                      (!hasPastEvents && !!window.YL_EVENTS_PAST));
-                  var reload = hasIdx && gotNewEvents;
-                  return hasIdx && !reload ? window.YL_SEARCH_INDEX : loadSearchDataScript(reload);
-                });
+              ]).then(function () {
+                var gotNewDeps =
+                  typeof window !== "undefined" &&
+                  ((!hasProducts && !!window.YL_PRODUCTS) ||
+                    (!hasEvents && !!window.YL_EVENTS) ||
+                    (!hasPastEvents && !!window.YL_EVENTS_PAST));
+                var reload = hasIdx && gotNewDeps;
+                return hasIdx && !reload ? window.YL_SEARCH_INDEX : loadSearchDataScript(reload);
+              });
       var medPromise = ensureMedicalQueryRouterLoaded().catch(function () {
         return null;
       });
