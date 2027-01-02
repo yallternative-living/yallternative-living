@@ -3865,7 +3865,7 @@ async function testFrontEnd() {
   await new Promise((r) => setImmediate(r));
   eq(
     networkErrTokenRun.elements.welcomeCodeStatus.textContent,
-    "We couldn't reach the server. Enter your email below to try again.",
+    "Couldn't reach the server. Enter your email below to try again.",
     "claimWithToken network error starts in English"
   );
   networkErrTokenRun.win.YL_T = networkErrTokenRun.translateEs;

@@ -77,7 +77,7 @@
  * token ever used.
  */
 
-import { bearerToken, cleanText, ClientError, escapeHtml, json, readJson } from "./http.js";
+import { bearerToken, cleanText, ClientError, json, readJson } from "./http.js";
 import { sha256Hex } from "../state/crypto.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { stripePost } from "./stripe.js";
@@ -122,6 +122,8 @@ import {
   emailP,
   renderEmail,
   renderEmailButton,
+  renderEmailNoteCard,
+  renderEmailSignoff,
   renderKeyValueTable
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
@@ -985,50 +987,60 @@ function serializeFulfillmentChangeRequest(req) {
   };
 }
 
-function changeRequestStatusUpdateEmail(req, siteOrigin) {
-  const statusLabel = CHANGE_REQUEST_STATUS_EMAIL_LABELS[req.status] || req.status;
-  const typeLabel = CHANGE_REQUEST_TYPE_EMAIL_LABELS[req.requestType] || "Change request";
-  const orderRef = shortOrderRef(req.sessionId);
+function renderStatusUpdateEmail({
+  refId,
+  sessionId,
+  kindLabel,
+  refLabel,
+  typeLabel,
+  statusLabel,
+  summaryLine,
+  note,
+  siteOrigin
+}) {
+  const orderRef = shortOrderRef(sessionId);
   const ordersUrl = `${siteOrigin || "https://yallternativeliving.com"}/orders.html`;
-  const note = req.resolutionNote || "";
-
-  const summaryLine =
-    req.status === "rejected"
-      ? `Y'allternative Living reviewed change request ${req.id} and marked it as declined.`
-      : `Y'allternative Living marked change request ${req.id} as resolved.`;
-
   const rows = [
-    ["Request reference", req.id],
+    [`${refLabel} reference`, refId],
     ...(orderRef ? [["Order", `#${orderRef}`]] : []),
-    ["Request type", typeLabel],
+    [`${refLabel} type`, typeLabel],
     ["Status", statusLabel]
   ];
-
-  const noteHtml = note
-    ? '<div class="yl-well" style="margin:18px 0;padding:14px 16px;background-color:#f4ecdc;border:1px solid #d8cbb4;border-radius:4px;">' +
-      '<div class="yl-subheading" style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#7f4a13;margin-bottom:6px;">Note from the shop</div>' +
-      `<p class="yl-body" style="margin:0;font-size:14px;line-height:1.55;color:#221a14;">${escapeHtml(note)}</p>` +
-      "</div>"
-    : "";
-
   const bodyHtml =
     emailP(summaryLine) +
     renderKeyValueTable(rows) +
-    noteHtml +
+    (note ? renderEmailNoteCard("Note from the shop", note) : "") +
     renderEmailButton(ordersUrl, "View your orders") +
     emailP(
-      `Questions about this update? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${req.id}.`
+      `Questions about this update? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${refId}.`
     ) +
-    '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
-
+    renderEmailSignoff();
   return {
-    subject: `Change request update (${req.id}): ${statusLabel}`,
+    subject: `${kindLabel} update (${refId}): ${statusLabel}`,
     ...renderEmail({
-      preheader: `Change request ${req.id}: ${statusLabel}`,
-      heading: `Change request update: ${statusLabel}`,
+      preheader: `${kindLabel} ${refId}: ${statusLabel}`,
+      heading: `${kindLabel} update: ${statusLabel}`,
       bodyHtml
     })
   };
+}
+
+function changeRequestStatusUpdateEmail(req, siteOrigin) {
+  const statusLabel = CHANGE_REQUEST_STATUS_EMAIL_LABELS[req.status] || req.status;
+  return renderStatusUpdateEmail({
+    refId: req.id,
+    sessionId: req.sessionId,
+    kindLabel: "Change request",
+    refLabel: "Request",
+    typeLabel: CHANGE_REQUEST_TYPE_EMAIL_LABELS[req.requestType] || "Change request",
+    statusLabel,
+    summaryLine:
+      req.status === "rejected"
+        ? `Y'allternative Living reviewed change request ${req.id} and marked it as declined.`
+        : `Y'allternative Living marked change request ${req.id} as resolved.`,
+    note: req.resolutionNote || "",
+    siteOrigin
+  });
 }
 
 /**
@@ -1258,11 +1270,6 @@ function serializeFulfillmentClaim(claim) {
 
 function claimStatusUpdateEmail(claim, siteOrigin) {
   const statusLabel = CLAIM_STATUS_EMAIL_LABELS[claim.status] || claim.status;
-  const typeLabel = CLAIM_TYPE_EMAIL_LABELS[claim.claimType] || "Order claim";
-  const orderRef = shortOrderRef(claim.sessionId);
-  const ordersUrl = `${siteOrigin || "https://yallternativeliving.com"}/orders.html`;
-  const note = claim.resolutionNote || "";
-
   let summaryLine = `The shop updated claim ${claim.id} to ${statusLabel}.`;
   if (claim.status === "under_review") {
     summaryLine = `Y'allternative Living is now reviewing claim ${claim.id}.`;
@@ -1273,39 +1280,17 @@ function claimStatusUpdateEmail(claim, siteOrigin) {
   } else if (claim.status === "rejected") {
     summaryLine = `Y'allternative Living reviewed claim ${claim.id} and marked it as declined.`;
   }
-
-  const rows = [
-    ["Claim reference", claim.id],
-    ...(orderRef ? [["Order", `#${orderRef}`]] : []),
-    ["Claim type", typeLabel],
-    ["Status", statusLabel]
-  ];
-
-  const noteHtml = note
-    ? '<div class="yl-well" style="margin:18px 0;padding:14px 16px;background-color:#f4ecdc;border:1px solid #d8cbb4;border-radius:4px;">' +
-      '<div class="yl-subheading" style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#7f4a13;margin-bottom:6px;">Note from the shop</div>' +
-      `<p class="yl-body" style="margin:0;font-size:14px;line-height:1.55;color:#221a14;">${escapeHtml(note)}</p>` +
-      "</div>"
-    : "";
-
-  const bodyHtml =
-    emailP(summaryLine) +
-    renderKeyValueTable(rows) +
-    noteHtml +
-    renderEmailButton(ordersUrl, "View your orders") +
-    emailP(
-      `Questions about this update? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${claim.id}.`
-    ) +
-    '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
-
-  return {
-    subject: `Claim update (${claim.id}): ${statusLabel}`,
-    ...renderEmail({
-      preheader: `Claim ${claim.id}: ${statusLabel}`,
-      heading: `Claim update: ${statusLabel}`,
-      bodyHtml
-    })
-  };
+  return renderStatusUpdateEmail({
+    refId: claim.id,
+    sessionId: claim.sessionId,
+    kindLabel: "Claim",
+    refLabel: "Claim",
+    typeLabel: CLAIM_TYPE_EMAIL_LABELS[claim.claimType] || "Order claim",
+    statusLabel,
+    summaryLine,
+    note: claim.resolutionNote || "",
+    siteOrigin
+  });
 }
 
 /**
