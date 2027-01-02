@@ -5125,6 +5125,21 @@ assert(
     ),
     "default callout renders singular 1 Alt-Point and 100 Alt-Points"
   );
+  assert(
+    defaultHtml.includes("<strong>Give $5, Get $5 Referrals:</strong>") &&
+      defaultHtml.includes('href="orders.html#loyalty"'),
+    "default callout renders Give $5, Get $5 Referrals side by side with link to orders.html#loyalty"
+  );
+
+  const noPromoHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    enablePromoCodes: false
+  });
+  assert(
+    !noPromoHtml.includes("Give $5, Get $5 Referrals") &&
+      noPromoHtml.includes('href="orders.html#loyalty"'),
+    "enablePromoCodes: false omits referral item while keeping orders.html#loyalty link"
+  );
 
   const customPluralHtml = buildScript.renderShopLoyaltyCalloutHtml({
     enableLoyaltyPoints: true,

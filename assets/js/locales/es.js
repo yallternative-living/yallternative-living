@@ -1271,7 +1271,7 @@
   "Próxima aparición en vivo",
   "Mercado nocturno",
   "No",
-  "Sin cuenta ni contraseña. Ingresa tu correo de compra para recibir un enlace con todos los pedidos hechos con él: qué compraste, dónde está y un botón para volver a pedir que llena tu carrito.",
+  "Sin cuenta ni contraseña. Ingresa tu correo de compra para recibir un enlace de un solo uso a tus pedidos anteriores, tu saldo de Alt-Points y tu enlace de recomendación Da $5, Recibe $5.",
   "Sin aceites esenciales, sin fragancia añadida. Contiene aceite de almendra dulce (fruto seco) y lanolina (derivada de la lana).",
   "Sin aceites esenciales, sin fragancia añadida.",
   "Sin aceites esenciales, sin fragancia añadida. Solo un bálsamo rico de 0.5 oz para labios, cutículas y cualquier zona donde la piel necesite apoyo. Hecho para uso familiar (supervisa a los niños pequeños).",

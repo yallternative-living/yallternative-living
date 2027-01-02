@@ -14289,11 +14289,25 @@ function renderShopLoyaltyCalloutHtml(siteConfig) {
   const safeName = escapeHtml(loyalty.name);
   const safeUnit = escapeHtml(unit);
   const safeRate = escapeHtml(rateText);
+  const referralsEnabled = !siteConfig || siteConfig.enablePromoCodes !== false;
+  const loyaltyLink = referralsEnabled
+    ? ""
+    : '\n            <a href="orders.html#loyalty">Check balance</a>';
+  const referralItem = referralsEnabled
+    ? '        <div class="shop-loyalty-item">\n' +
+      '          <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>\n' +
+      '          <p class="shop-loyalty-text">\n' +
+      "            <strong>Give $5, Get $5 Referrals:</strong> Send a friend $5 off their first $20+ order and get a $5 code when they buy.\n" +
+      '            <a href="orders.html#loyalty">View rewards &amp; referral link</a>\n' +
+      "          </p>\n" +
+      "        </div>\n"
+    : "";
   return (
     '      <div class="shop-loyalty-callout" id="shopLoyaltyCallout" role="note">\n' +
-    '        <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>\n' +
-    '        <p class="shop-loyalty-text">\n' +
-    "          <strong>" +
+    '        <div class="shop-loyalty-item">\n' +
+    '          <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>\n' +
+    '          <p class="shop-loyalty-text">\n' +
+    "            <strong>" +
     safeName +
     " Rewards:</strong> Earn " +
     safeRate +
@@ -14301,9 +14315,12 @@ function renderShopLoyaltyCalloutHtml(siteConfig) {
     safeUnit +
     " per whole dollar—hit 100 " +
     safeName +
-    " and a $5 off code lands in your inbox automatically. No account needed.\n" +
-    '          <a href="orders.html">Check balance</a>\n' +
-    "        </p>\n" +
+    " and a $5 off code lands in your inbox automatically. No account needed." +
+    loyaltyLink +
+    "\n" +
+    "          </p>\n" +
+    "        </div>\n" +
+    referralItem +
     "      </div>"
   );
 }

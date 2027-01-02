@@ -38,6 +38,7 @@ function loadOrdersSandbox(initialSite, lang) {
     readyState: "complete",
     documentElement: { lang: currentLang },
     createElement: createMockElement,
+    createTextNode: (t) => ({ nodeType: 3, textContent: String(t) }),
     getElementById: () => null,
     addEventListener: () => {}
   };
@@ -151,6 +152,33 @@ eq(
   blankFallback.children[0].textContent,
   "Alt-Points balance: 10",
   "renderLoyalty falls back to Alt-Points when loyaltyPointsName is blank"
+);
+
+// 6. renderOrders wraps loyalty and referral panels inside stable #loyalty anchor
+const { renderOrders } = env.sandbox.YL_ORDERS_PAGE;
+const container = createMockElement("div");
+renderOrders(container, {
+  orders: [],
+  loyalty: { balance: 40, pointsToReward: 60, rewardCents: 500 },
+  referral: {
+    code: "YALL-7K4M",
+    shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+    completedReferrals: 1,
+    earnedRewards: 1,
+    activeRewards: []
+  }
+});
+const loyaltyAnchor = container.children.find((n) => n && n.id === "loyalty");
+eq(Boolean(loyaltyAnchor), true, "renderOrders mounts a stable #loyalty anchor wrapper");
+eq(
+  Boolean(loyaltyAnchor && loyaltyAnchor.className.includes("orders-loyalty-anchor")),
+  true,
+  "#loyalty wrapper carries .orders-loyalty-anchor class"
+);
+eq(
+  loyaltyAnchor ? loyaltyAnchor.children.length : 0,
+  2,
+  "#loyalty wrapper contains both loyalty and referral sections"
 );
 
 console.log(`\norders-loyalty.test.js: ${passed} passed, ${failed} failed`);

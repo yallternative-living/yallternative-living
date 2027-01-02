@@ -419,6 +419,7 @@
      */
     function renderReferral(referral) {
       var box = el("section", "orders-referral");
+      box.setAttribute("data-referral-anchor", "true");
       box.setAttribute("aria-label", tr("orders.referralAria", "Refer a Friend"));
 
       var head = el("div", "orders-referral-head");

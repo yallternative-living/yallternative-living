@@ -953,14 +953,40 @@
     return inMemorySessionToken || "";
   }
 
-  function mountLazyPanel(name, globalName, cls, renderFn, skipCss, tag) {
+  function scrollToLoyaltyAnchor(root) {
+    var w = win();
+    if (!w || !w.location || w.location.hash !== "#loyalty") return false;
+    var target =
+      (root && isFn(root.querySelector) && root.querySelector("#loyalty")) || byId("loyalty");
+    if (!target) return false;
+    var reduced = Boolean(
+      isFn(w.matchMedia) && w.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+    if (isFn(target.focus)) {
+      try {
+        target.focus({ preventScroll: true });
+      } catch {
+        /* ignore */
+      }
+    }
+    if (isFn(target.scrollIntoView)) {
+      target.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    }
+    return true;
+  }
+
+  function mountLazyPanel(name, globalName, cls, renderFn, skipCss, tag, onMounted) {
     var m = getMod(name, globalName);
     if (m) return renderFn(m);
     var host = el(tag || "section", cls + " " + cls + "-loading");
     var load = () => {
       host.textContent = "";
       loadOrderModule(name, globalName, skipCss).then(
-        (i) => host.parentNode?.replaceChild(renderFn(i), host),
+        (i) => {
+          var next = renderFn(i);
+          host.parentNode?.replaceChild(next, host);
+          if (isFn(onMounted)) onMounted(next);
+        },
         () => showModuleLoadNotice(host, load)
       );
     };
@@ -968,23 +994,27 @@
     return host;
   }
 
-  function renderLoyalty(loyalty) {
+  function renderLoyalty(loyalty, onMounted) {
     return mountLazyPanel(
       "orders-loyalty",
       "YL_ORDERS_LOYALTY",
       "orders-loyalty",
       (m) => m.renderLoyalty(loyalty),
-      true
+      true,
+      null,
+      onMounted
     );
   }
 
-  function renderReferral(referral) {
+  function renderReferral(referral, onMounted) {
     return mountLazyPanel(
       "orders-loyalty",
       "YL_ORDERS_LOYALTY",
       "orders-referral",
       (m) => m.renderReferral(referral),
-      true
+      true,
+      null,
+      onMounted
     );
   }
 
@@ -1032,9 +1062,18 @@
           : tr("orders.none", "No orders yet")
       )
     );
-    if (data?.loyalty) add(renderLoyalty(data.loyalty));
-    if (data?.referral?.code && win()?.YL_CONTENT?.site?.enablePromoCodes !== false) {
-      add(renderReferral(data.referral));
+    var hasLoyalty = Boolean(data?.loyalty);
+    var hasReferral = Boolean(
+      data?.referral?.code && win()?.YL_CONTENT?.site?.enablePromoCodes !== false
+    );
+    if (hasLoyalty || hasReferral) {
+      var loyaltyWrap = el("div", "orders-loyalty-anchor");
+      loyaltyWrap.id = "loyalty";
+      loyaltyWrap.setAttribute("tabindex", "-1");
+      var onLoyaltyMounted = () => scrollToLoyaltyAnchor(container);
+      if (hasLoyalty) loyaltyWrap.appendChild(renderLoyalty(data.loyalty, onLoyaltyMounted));
+      if (hasReferral) loyaltyWrap.appendChild(renderReferral(data.referral, onLoyaltyMounted));
+      add(loyaltyWrap);
     }
     if (data?.emailPreferences && typeof data.emailPreferences === "object") {
       add(mountEmailPreferences(data));
@@ -1966,9 +2005,15 @@
     var errorEl = byId("ordersRequestError");
     var confirmEl = byId("ordersRequestConfirm");
     var card = byId("ordersRequestCard");
+    var perksStrip = byId("ordersPerksStrip");
     var resultSection = byId("ordersResultSection");
     var listEl = byId("ordersList");
     if (!form || !listEl) return;
+
+    function setRequestCardVisible(show) {
+      if (card) card.hidden = !show;
+      if (perksStrip) perksStrip.hidden = !show;
+    }
 
     /**
      * Unhides the result section containing orders and notices.
@@ -1980,7 +2025,7 @@
     }
 
     if (!siteFlagEnabled("enableOrderHistory")) {
-      if (card) card.hidden = true;
+      setRequestCardVisible(false);
       showList();
       renderNotice(listEl, tr("orders.off", "Order history is switched off right now."), true);
       return;
@@ -2239,7 +2284,7 @@
 
     var giftToken = getGiftReceiptTokenFromUrl();
     if (giftToken) {
-      if (card) card.hidden = true;
+      setRequestCardVisible(false);
       var statusSection = byId("orderStatusResultSection");
       if (statusSection) statusSection.hidden = true;
       var headerH1 = document.querySelector(".order-status-header h1");
@@ -2338,7 +2383,7 @@
     }
 
     /* The card comes back only if the link or session turns out not to work. */
-    if (card) card.hidden = true;
+    setRequestCardVisible(false);
     resultFirst();
     renderNotice(listEl, tr("orders.loading", "Opening your orders…"), false);
     loadOrders(token, usingSession).then((res) => {
@@ -2361,17 +2406,19 @@
             .then(([m]) => m?.mount?.(listEl, subTok))
             .catch(() => {});
         }
-        var h = listEl.querySelector("h2");
-        if (h) {
-          h.setAttribute("tabindex", "-1");
-          h.focus();
+        if (!scrollToLoyaltyAnchor(listEl)) {
+          var h = listEl.querySelector("h2");
+          if (h) {
+            h.setAttribute("tabindex", "-1");
+            h.focus();
+          }
         }
         return;
       }
       if (res.status === 403) {
         storeSession("clear");
         if (usingSession) storeFlag("clear");
-        if (card) card.hidden = false;
+        setRequestCardVisible(true);
         renderNotice(
           listEl,
           tr(
@@ -2384,7 +2431,7 @@
         return;
       }
       if (res.status === 404) {
-        if (card) card.hidden = true;
+        setRequestCardVisible(false);
         renderNotice(listEl, tr("orders.off", "Order history is switched off right now."), true);
         return;
       }
@@ -2395,7 +2442,7 @@
        may or may not have been spent, so both ways forward are offered:
        the mail link in the notice and the form underneath it. */
     function openFailed() {
-      if (card) card.hidden = false;
+      setRequestCardVisible(true);
       renderNotice(
         listEl,
         tr(
