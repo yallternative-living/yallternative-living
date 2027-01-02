@@ -1473,6 +1473,7 @@
     "orders.giftStateActive": "a733b809d2",
     "orders.giftStateScheduled": "1cd1bdad46",
     "orders.giftStateUsed": "02c0e4a1da",
+    "orders.giftStateVoided": "45aa9fef7a",
     "orders.giftViewHistory": "dd8f3bf9d9",
     "orders.heading": "e15dea0137",
     "orders.historyColActivity": "81c0d915fa",

@@ -1477,6 +1477,7 @@
     "orders.giftStateActive": "Activa",
     "orders.giftStateScheduled": "Programada",
     "orders.giftStateUsed": "Usada",
+    "orders.giftStateVoided": "Anulada",
     "orders.giftViewHistory": "Ver historial",
     "orders.heading": "Tus pedidos ({count})",
     "orders.historyColActivity": "Actividad",

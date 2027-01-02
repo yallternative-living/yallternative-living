@@ -652,6 +652,7 @@ async function enrichGiftCardWithLedger(env, card, { includeOrderRef = false, le
       balanceCents: Number(card.amountCents) || 0,
       pendingCents: 0,
       spentCents: 0,
+      voidedCents: 0,
       cardStatus: "scheduled",
       history: []
     };
@@ -662,11 +663,15 @@ async function enrichGiftCardWithLedger(env, card, { includeOrderRef = false, le
   const balanceCents = Number(ledger.snapshot.balanceCents) || 0;
   const pendingCents = Number(ledger.snapshot.pendingCents) || 0;
   const spentCents = Number(ledger.snapshot.spentCents) || 0;
+  const voidedCents = Number(ledger.snapshot.voidedCents) || 0;
+  const cardStatus =
+    balanceCents > 0 || pendingCents > 0 ? "active" : voidedCents > 0 ? "voided" : "used";
   return {
     balanceCents,
     pendingCents,
     spentCents,
-    cardStatus: balanceCents > 0 || pendingCents > 0 ? "active" : "used",
+    voidedCents,
+    cardStatus,
     history: sanitizeGiftCardHistory(ledger.historyResult, includeOrderRef)
   };
 }
@@ -872,14 +877,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
             theme: card.theme,
             status: card.status,
             sentAt: card.sentAt,
-            balanceCents:
-              typeof ledgerFields.balanceCents === "number"
-                ? ledgerFields.balanceCents
-                : card.amountCents,
-            pendingCents: ledgerFields.pendingCents || 0,
-            spentCents: ledgerFields.spentCents || 0,
-            cardStatus: ledgerFields.cardStatus || "active",
-            history: ledgerFields.history || []
+            ...ledgerFields
           };
         })
       );

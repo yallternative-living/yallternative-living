@@ -449,6 +449,7 @@
     "orders.giftStateActive": "Active",
     "orders.giftStateScheduled": "Scheduled",
     "orders.giftStateUsed": "Used",
+    "orders.giftStateVoided": "Voided",
     "orders.giftViewHistory": "View history",
     "orders.heading": "Your orders ({count})",
     "orders.historyColActivity": "Activity",
@@ -990,7 +991,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "7f342457c1cd";
+    LOCALE._keyHash = "fb36cc9ea417";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -1013,7 +1014,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "7f342457c1cd",
+      _keyHash: "fb36cc9ea417",
       _hasFullIndex: true
     };
   }

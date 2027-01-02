@@ -1477,6 +1477,7 @@
     "orders.giftStateActive": "Active",
     "orders.giftStateScheduled": "Scheduled",
     "orders.giftStateUsed": "Used",
+    "orders.giftStateVoided": "Voided",
     "orders.giftViewHistory": "View history",
     "orders.heading": "Your orders ({count})",
     "orders.historyColActivity": "Activity",

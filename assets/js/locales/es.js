@@ -448,6 +448,7 @@
   "Activa",
   "Programada",
   "Usada",
+  "Anulada",
   "Ver historial",
   "Tus pedidos ({count})",
   "Actividad",
@@ -2815,7 +2816,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "7f342457c1cd";
+  var KEY_HASH = "fb36cc9ea417";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;

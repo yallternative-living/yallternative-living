@@ -6015,6 +6015,224 @@ async function testGiftCardBalancesAndRecipientSignIn() {
   });
 }
 
+async function testGiftCardVoidedAndLedgerFailure() {
+  console.log("\n5i. Orders portal voided gift cards & Durable Object ledger failure fallback");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+  const { deriveGiftCardCode } = await import("../workers/routes/gift-cards.js");
+  const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const env = await makeEnv();
+  const buyerEmail = "void-buyer@example.com";
+  const recipientEmail = "void-recipient@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    email: buyerEmail,
+    created: 1764300000,
+    amountTotalCents: 12500,
+    currency: "usd",
+    status: "fulfilled",
+    items: [{ name: "Digital Gift Card", quantity: 3, unitCents: 5000, kind: "gift-card" }]
+  });
+
+  // 1) Partially spent then voided card ($50 issued, $15 spent, $35 voided -> cardStatus "voided")
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    unitKey: "0-0",
+    buyerEmailHash: buyerHash,
+    amountCents: 5000,
+    recipientEmail,
+    senderName: "Taylor K.",
+    status: "sent",
+    sentAt: 1764500000000
+  });
+  const voidedCode = await deriveGiftCardCode(
+    "cs_gc_void_order_1",
+    "0-0",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+  const voidedLedger = giftCardLedger(env, voidedCode);
+  await voidedLedger.issue({
+    code: voidedCode,
+    initialCents: 5000,
+    recipientEmail,
+    source: "stripe_checkout",
+    stripePromoId: "promo_gc_voided"
+  });
+  await voidedLedger.reserve({ sessionId: "cs_spend_partial_void", cents: 1500 });
+  await voidedLedger.commit({ sessionId: "cs_spend_partial_void", cents: 1500 });
+  await voidedLedger.void({ reason: "order_refunded", externalId: "re_void_01" });
+
+  // 2) Already fully spent ($25 of $25) then void() called -> voidedCents === 0, stays "used"
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    unitKey: "0-1",
+    buyerEmailHash: buyerHash,
+    amountCents: 2500,
+    recipientEmail,
+    senderName: "Taylor K.",
+    status: "sent",
+    sentAt: 1764400000000
+  });
+  const depletedThenVoidedCode = await deriveGiftCardCode(
+    "cs_gc_void_order_1",
+    "0-1",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+  const depletedLedger = giftCardLedger(env, depletedThenVoidedCode);
+  await depletedLedger.issue({
+    code: depletedThenVoidedCode,
+    initialCents: 2500,
+    recipientEmail,
+    source: "stripe_checkout",
+    stripePromoId: "promo_gc_depleted_void"
+  });
+  await depletedLedger.reserve({ sessionId: "cs_spend_all_before_void", cents: 2500 });
+  await depletedLedger.commit({ sessionId: "cs_spend_all_before_void", cents: 2500 });
+  await depletedLedger.void({ reason: "order_refunded", externalId: "re_void_02" });
+
+  // 3) Sent card whose DO ledger lookup fails (unissued / DO error)
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    unitKey: "0-2",
+    buyerEmailHash: buyerHash,
+    amountCents: 5000,
+    recipientEmail,
+    senderName: "Morgan P.",
+    status: "sent",
+    sentAt: 1764350000000
+  });
+  const failingCode = await deriveGiftCardCode(
+    "cs_gc_void_order_1",
+    "0-2",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+
+  // Wrap GIFT_CARD_LEDGER so lookups for failingCode throw a DO error
+  const realLedgerNs = env.GIFT_CARD_LEDGER;
+  const failingId = realLedgerNs.idFromName(failingCode);
+  const envWithFailingDo = {
+    ...env,
+    GIFT_CARD_LEDGER: {
+      idFromName: (name) => realLedgerNs.idFromName(name),
+      get: (id) => {
+        if (String(id) === String(failingId)) {
+          return {
+            fetch: async () => {
+              throw new Error("simulated Durable Object outage");
+            }
+          };
+        }
+        return realLedgerNs.get(id);
+      }
+    }
+  };
+
+  await withMocks(async (calls) => {
+    // Recipient magic link + GET /api/orders
+    await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: recipientEmail })
+      }),
+      envWithFailingDo,
+      {}
+    );
+    const recipTokenMatch = /orders\.html\?token=([^"&]+)/.exec(
+      (calls.resend[0].message && calls.resend[0].message.html) || ""
+    );
+    const recipToken = decodeURIComponent(recipTokenMatch[1]);
+    const recipRes = await worker.fetch(
+      new Request(
+        `https://yallternativeliving.com/api/orders?token=${encodeURIComponent(recipToken)}`,
+        { headers: { "CF-Connecting-IP": freshIp(), Origin: SITE } }
+      ),
+      envWithFailingDo,
+      collectingCtx().ctx
+    );
+    eq(recipRes.status, 200, "recipient GET /api/orders returns 200 even with DO failure");
+    const recipData = await recipRes.json();
+    eq(recipData.receivedGiftCards.length, 3, "recipient sees all 3 sent gift cards");
+
+    // Newest sentAt first: 0-0 (voided), 0-1 (depleted then voided -> used), 0-2 (DO failure)
+    const rVoided = recipData.receivedGiftCards[0];
+    eq(rVoided.balanceCents, 0, "voided received card has balanceCents 0");
+    eq(rVoided.spentCents, 1500, "voided received card preserves spentCents 1500");
+    eq(rVoided.voidedCents, 3500, "voided received card exposes voidedCents 3500");
+    eq(rVoided.cardStatus, "voided", "voided received card reports cardStatus voided");
+    eq(
+      rVoided.history.map((e) => [e.kind, e.deltaCents, e.balanceAfterCents]),
+      [
+        ["void", -3500, 0],
+        ["commit", -1500, 3500],
+        ["issue", 5000, 5000]
+      ],
+      "voided received card history includes void, commit, and issue"
+    );
+
+    const rDepleted = recipData.receivedGiftCards[1];
+    eq(rDepleted.balanceCents, 0, "depleted-then-voided received card has balanceCents 0");
+    eq(rDepleted.voidedCents, 0, "depleted-then-voided received card has voidedCents 0");
+    eq(rDepleted.cardStatus, "used", "depleted-then-voided received card stays used");
+
+    const rFailed = recipData.receivedGiftCards[2];
+    eq(rFailed.amountCents, 5000, "DO-failure received card keeps original amountCents");
+    eq(rFailed.senderName, "Morgan P.", "DO-failure received card keeps senderName");
+    eq("balanceCents" in rFailed, false, "DO-failure received card omits balanceCents");
+    eq("cardStatus" in rFailed, false, "DO-failure received card omits cardStatus");
+    eq("voidedCents" in rFailed, false, "DO-failure received card omits voidedCents");
+    eq("history" in rFailed, false, "DO-failure received card omits history");
+
+    // Buyer magic link + GET /api/orders
+    await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: buyerEmail })
+      }),
+      envWithFailingDo,
+      {}
+    );
+    const buyerTokenMatch = /orders\.html\?token=([^"&]+)/.exec(
+      (calls.resend[1].message && calls.resend[1].message.html) || ""
+    );
+    const buyerToken = decodeURIComponent(buyerTokenMatch[1]);
+    const buyerRes = await worker.fetch(
+      new Request(
+        `https://yallternativeliving.com/api/orders?token=${encodeURIComponent(buyerToken)}`,
+        { headers: { "CF-Connecting-IP": freshIp(), Origin: SITE } }
+      ),
+      envWithFailingDo,
+      collectingCtx().ctx
+    );
+    eq(buyerRes.status, 200, "buyer GET /api/orders returns 200 even with DO failure");
+    const buyerData = await buyerRes.json();
+    const deliveries = buyerData.orders[0].giftCardDeliveries;
+    eq(deliveries.length, 3, "buyer sees all 3 purchased gift cards");
+    eq(deliveries[0].balanceCents, 0, "buyer voided card has balanceCents 0");
+    eq(deliveries[0].voidedCents, 3500, "buyer voided card exposes voidedCents 3500");
+    eq(deliveries[0].cardStatus, "voided", "buyer voided card reports cardStatus voided");
+    eq(deliveries[1].balanceCents, 0, "buyer depleted-then-voided card has balanceCents 0");
+    eq(deliveries[1].voidedCents, 0, "buyer depleted-then-voided card has voidedCents 0");
+    eq(deliveries[1].cardStatus, "used", "buyer depleted-then-voided card stays used");
+    eq("balanceCents" in deliveries[2], false, "buyer DO-failure card omits balanceCents");
+    eq("cardStatus" in deliveries[2], false, "buyer DO-failure card omits cardStatus");
+  });
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -6035,6 +6253,7 @@ async function testGiftCardBalancesAndRecipientSignIn() {
   await testOrdersRestockWaitlists();
   await testOrderReceiptTotals();
   await testGiftCardBalancesAndRecipientSignIn();
+  await testGiftCardVoidedAndLedgerFailure();
   await testPickupRemindersCron();
   testDocsAndPages();
 

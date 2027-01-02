@@ -15,12 +15,18 @@
 "use strict";
 
 const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const { Window } = require("happy-dom");
 const {
   createTestRunner,
   flushMicrotasks,
   deferred,
   createOrdersVmHarness
 } = require("./lib/orders-drawer-test-harness.js");
+
+const ROOT = path.resolve(__dirname, "..");
 
 const { test, finish } = createTestRunner("orders-gift-cards.test.js");
 
@@ -517,6 +523,183 @@ async function main() {
       );
     } finally {
       h.cleanup();
+    }
+  });
+
+  await test("orders.js renders Voided status for voided cards and hides balance row when balanceCents is absent", async () => {
+    const win = new Window({ url: "https://yallternativeliving.com/orders.html" });
+    const doc = win.document;
+    try {
+      const sandbox = {
+        window: win,
+        document: doc,
+        console,
+        setTimeout,
+        clearTimeout,
+        Promise,
+        URL: win.URL,
+        URLSearchParams: win.URLSearchParams,
+        Event: win.Event,
+        CustomEvent: win.CustomEvent,
+        location: win.location,
+        history: win.history,
+        navigator: win.navigator,
+        fetch: async () => ({ status: 200, ok: true, json: async () => ({}) })
+      };
+      sandbox.window = sandbox;
+      sandbox.globalThis = sandbox;
+
+      for (const rel of [
+        "assets/js/storefront-utils.js",
+        "assets/js/order-fulfillment.js",
+        "assets/js/orders-gift-cards.js",
+        "assets/js/orders.js"
+      ]) {
+        const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+        vm.runInNewContext(src, sandbox, { filename: rel });
+      }
+
+      const host = doc.createElement("div");
+      doc.body.appendChild(host);
+
+      sandbox.YL_ORDERS_PAGE.renderOrders(host, {
+        orders: [
+          {
+            sessionId: "cs_gc_buyer_void_01",
+            placedAt: 1764300000,
+            amountTotalCents: 10000,
+            currency: "usd",
+            status: "fulfilled",
+            items: [{ name: "Digital Gift Card", quantity: 2, unitCents: 5000, kind: "gift-card" }],
+            giftCardDeliveries: [
+              {
+                sessionId: "cs_gc_buyer_void_01",
+                unitKey: "0-0",
+                recipientEmail: "sam@example.com",
+                amountCents: 5000,
+                balanceCents: 0,
+                pendingCents: 0,
+                spentCents: 1500,
+                voidedCents: 3500,
+                cardStatus: "voided",
+                status: "sent",
+                sentAt: 1764500000,
+                resendCount: 0,
+                maxResends: 5,
+                history: [
+                  { kind: "void", at: 1764800000, deltaCents: -3500, balanceAfterCents: 0 },
+                  { kind: "issue", at: 1764500000, deltaCents: 5000, balanceAfterCents: 5000 }
+                ]
+              },
+              {
+                sessionId: "cs_gc_buyer_void_01",
+                unitKey: "0-1",
+                recipientEmail: "alex@example.com",
+                amountCents: 5000,
+                status: "sent",
+                sentAt: 1764400000,
+                resendCount: 0,
+                maxResends: 5
+              }
+            ]
+          }
+        ],
+        receivedGiftCards: [
+          {
+            amountCents: 5000,
+            senderName: "Taylor K.",
+            status: "sent",
+            sentAt: 1764500000,
+            balanceCents: 0,
+            pendingCents: 0,
+            spentCents: 1500,
+            voidedCents: 3500,
+            cardStatus: "voided",
+            history: [
+              { kind: "void", at: 1764800000, deltaCents: -3500, balanceAfterCents: 0 },
+              { kind: "issue", at: 1764500000, deltaCents: 5000, balanceAfterCents: 5000 }
+            ]
+          },
+          {
+            amountCents: 3000,
+            senderName: "Casey L.",
+            status: "sent",
+            sentAt: 1764450000,
+            balanceCents: 0,
+            pendingCents: 0,
+            spentCents: 0,
+            voidedCents: 3000
+          },
+          {
+            amountCents: 5000,
+            senderName: "Morgan P.",
+            status: "sent",
+            sentAt: 1764350000
+          }
+        ],
+        totalCount: 1,
+        totalAllCount: 1,
+        hasMore: false
+      });
+      await flushMicrotasks();
+
+      const recvRows = host.querySelectorAll(".orders-received-gc-row");
+      assert.strictEqual(recvRows.length, 3, "renders all 3 received gift card rows");
+
+      // Row 0: explicit cardStatus "voided"
+      assert.strictEqual(
+        recvRows[0].querySelector(".orders-received-gc-balance").textContent,
+        "$0 remaining"
+      );
+      const pill0 = recvRows[0].querySelector(".orders-gift-state");
+      assert.strictEqual(pill0.textContent, "Voided");
+      assert.ok(pill0.className.includes("is-voided"), "voided pill has is-voided class");
+
+      // Row 1: omitted cardStatus with voidedCents > 0 falls back to "voided"
+      const pill1 = recvRows[1].querySelector(".orders-gift-state");
+      assert.strictEqual(pill1.textContent, "Voided");
+      assert.ok(pill1.className.includes("is-voided"), "inferred voided pill has is-voided class");
+
+      // Row 2: missing balanceCents (DO failure) hides balance row and never fabricates amountCents or Active
+      assert.strictEqual(
+        recvRows[2].querySelector(".orders-gift-balance-row"),
+        null,
+        "balance row is omitted when balanceCents is absent"
+      );
+      assert.strictEqual(
+        recvRows[2].querySelector(".orders-gift-state"),
+        null,
+        "state pill is omitted when balanceCents is absent"
+      );
+      assert.ok(
+        !recvRows[2].textContent.includes("remaining"),
+        "does not fabricate remaining balance text"
+      );
+      assert.ok(!recvRows[2].textContent.includes("Active"), "does not fabricate Active label");
+      assert.ok(
+        recvRows[2].querySelector(".orders-received-gc-sub").textContent.includes("$50 original") &&
+          recvRows[2]
+            .querySelector(".orders-received-gc-sub")
+            .textContent.includes("From Morgan P."),
+        "preserves original face value and sender metadata"
+      );
+
+      // Buyer giftCardDeliveries: voided card shows Voided pill; missing balanceCents keeps balanceRow hidden
+      const buyerRows = host.querySelectorAll(".orders-gift-card-row");
+      assert.strictEqual(buyerRows.length, 2, "renders both buyer gift card delivery rows");
+      const buyerPill0 = buyerRows[0].querySelector(".orders-gift-state");
+      assert.strictEqual(buyerPill0.textContent, "Voided");
+      assert.ok(
+        buyerPill0.className.includes("is-voided"),
+        "buyer voided pill has is-voided class"
+      );
+      assert.strictEqual(
+        buyerRows[1].querySelector(".orders-gift-balance-row").hidden,
+        true,
+        "buyer balance row stays hidden when balanceCents is absent"
+      );
+    } finally {
+      win.close();
     }
   });
 

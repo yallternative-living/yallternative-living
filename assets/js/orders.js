@@ -1746,6 +1746,7 @@
   }
 
   function gcStateLabel(status) {
+    if (status === "voided") return tr("orders.giftStateVoided", "Voided");
     if (status === "used") return tr("orders.giftStateUsed", "Used");
     if (status === "scheduled") return tr("orders.giftStateScheduled", "Scheduled");
     return tr("orders.giftStateActive", "Active");
@@ -1831,25 +1832,28 @@
       var c = list[i] || {};
       var row = el("div", "orders-received-gc-row");
       var info = el("div", "orders-gift-card-info");
-      var balRow = el("div", "orders-gift-balance-row");
-      var balVal = typeof c.balanceCents === "number" ? c.balanceCents : c.amountCents;
-      var cState =
-        c.cardStatus ||
-        (c.status === "scheduled"
-          ? "scheduled"
-          : balVal > 0 || c.pendingCents > 0
-            ? "active"
-            : "used");
-      var remStr = shortGcMoney(balVal, "usd");
-      balRow.appendChild(
-        el(
-          "span",
-          "orders-received-gc-balance",
-          tr("orders.giftRemaining", { amount: remStr }, remStr + " remaining")
-        )
-      );
-      balRow.appendChild(el("span", "orders-gift-state is-" + cState, gcStateLabel(cState)));
-      info.appendChild(balRow);
+      if (typeof c.balanceCents === "number") {
+        var balRow = el("div", "orders-gift-balance-row");
+        var cState =
+          c.cardStatus ||
+          (c.status === "scheduled"
+            ? "scheduled"
+            : c.balanceCents > 0 || Number(c.pendingCents) > 0
+              ? "active"
+              : Number(c.voidedCents) > 0
+                ? "voided"
+                : "used");
+        var remStr = shortGcMoney(c.balanceCents, "usd");
+        balRow.appendChild(
+          el(
+            "span",
+            "orders-received-gc-balance",
+            tr("orders.giftRemaining", { amount: remStr }, remStr + " remaining")
+          )
+        );
+        balRow.appendChild(el("span", "orders-gift-state is-" + cState, gcStateLabel(cState)));
+        info.appendChild(balRow);
+      }
       var origStr = shortGcMoney(c.amountCents, "usd");
       var subText = tr("orders.giftOriginal", { amount: origStr }, origStr + " original");
       if (c.senderName) {
@@ -1917,9 +1921,11 @@
                 state.cardStatus ||
                 (status === "scheduled"
                   ? "scheduled"
-                  : state.balanceCents > 0 || state.pendingCents > 0
+                  : state.balanceCents > 0 || Number(state.pendingCents) > 0
                     ? "active"
-                    : "used");
+                    : Number(state.voidedCents) > 0
+                      ? "voided"
+                      : "used");
               balanceText.textContent = tr(
                 "orders.giftRemainingOf",
                 { remaining: remStr, original: origStr },
