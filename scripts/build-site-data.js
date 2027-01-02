@@ -11151,21 +11151,28 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
       ? '        <div class="pdp-subscribe-box" id="pdpSubscribeBox" data-product-id="' +
         escapeHtml(p.id) +
         '" data-discount="10">\n' +
-        '          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span></label>\n' +
-        '          <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>\n' +
-        '          <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>\n' +
-        '            <label for="pdpSubscribeInterval" class="sr-only">Delivery cadence</label>\n' +
-        '            <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">\n' +
-        '              <option value="every-30-days">Every 30 days</option>\n' +
-        '              <option value="every-60-days">Every 60 days</option>\n' +
-        '              <option value="every-90-days">Every 90 days</option>\n' +
-        "            </select>\n" +
-        '            <button type="button" class="btn btn-outline btn-sm" id="pdpSubscribeBtn">Add Subscription to Cart</button>\n' +
-        '            <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>\n' +
+        '          <div class="pdp-subscribe-card is-active" data-mode="once">\n' +
+        '            <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="once" checked> <span>One-time purchase</span> <span class="pdp-subscribe-price" id="pdpOneTimePrice">' +
+        formatMoney(p.price) +
+        "</span></label>\n" +
+        "          </div>\n" +
+        '          <div class="pdp-subscribe-card" data-mode="subscribe">\n' +
+        '            <label class="pdp-subscribe-option"><input type="radio" name="pdpPurchaseMode" value="subscribe"> <span>Subscribe &amp; Save 10%</span> <span class="pdp-subscribe-price" id="pdpSubscribePrice"></span></label>\n' +
+        '            <div class="pdp-subscribe-controls" id="pdpSubscribeControls" hidden>\n' +
+        '              <label for="pdpSubscribeInterval" class="pdp-subscribe-cadence-label">Delivery cadence</label>\n' +
+        '              <select id="pdpSubscribeInterval" name="intervalKey" aria-label="Delivery cadence">\n' +
+        '                <option value="every-30-days">Every 30 days</option>\n' +
+        '                <option value="every-60-days">Every 60 days</option>\n' +
+        '                <option value="every-90-days">Every 90 days</option>\n' +
+        "              </select>\n" +
+        '              <p class="pdp-subscribe-reassurance" id="pdpSubscribeReassurance">Skip, pause, or cancel anytime from your order link.</p>\n' +
+        '              <p class="muted" id="pdpSubscribeStatus" role="status" aria-live="polite" hidden></p>\n' +
+        "            </div>\n" +
         "          </div>\n" +
         "        </div>\n"
       : "";
   return (
+    subscribeHtml +
     '        <div class="pdp-actions">\n' +
     '          <div class="pdp-qty" role="group" aria-label="Quantity">\n' +
     '            <button type="button" class="pdp-qty-btn" data-qty-step="-1" aria-label="Decrease quantity">&minus;</button>\n' +
@@ -11197,7 +11204,6 @@ function renderPdpPurchaseHtml(p, categoryLabel, opts) {
     '"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></button>\n' +
     pdpCompareBtn +
     "        </div>\n" +
-    subscribeHtml +
     '        <div class="pdp-express-mount" id="pdpExpressCheckout" hidden></div>\n' +
     '        <p class="pdp-express muted">Apple Pay, Google Pay, Link &amp; major cards at checkout via Stripe.</p>\n'
   );

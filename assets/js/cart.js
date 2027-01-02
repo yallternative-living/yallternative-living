@@ -1663,7 +1663,9 @@
       item.giftTheme = d.itemCustom6Value || "classic";
       item.maxQty = 1;
     }
-    commitAdd(item, startQty, btn);
+    var isSub = d.itemSubscribe === "true" && d.itemId !== GIFT_CARD_ID;
+    if (isSub) item.subscribe = true;
+    commitAdd(item, startQty, btn, isSub ? d.itemSubscribeInterval : undefined);
   };
 
   var attH = {

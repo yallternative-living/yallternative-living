@@ -152,7 +152,8 @@ async function testPdpSubscribe() {
     ` data-item-price="${basePrice}"` +
     ` data-item-image="/assets/images/test.webp"` +
     ` data-item-url="/products/${FIXTURE_SUB_PRODUCT.id}.html"` +
-    ` data-item-custom1-value="Default Size"></button>` +
+    ` data-item-custom1-value="Default Size">Add to Cart</button>` +
+    `<button id="pdpBuyNow" type="button">Buy Now</button>` +
     `</div>` +
     `<input id="pdpQty" type="number" value="1" />` +
     `<fieldset class="pdp-variant-group">` +
@@ -161,17 +162,25 @@ async function testPdpSubscribe() {
     `<input type="radio" name="pdpVariant" value="Sold Out Option" data-delta="5" data-sold-out="true" />` +
     `</fieldset>` +
     `<div id="pdpSubscribeBox" data-product-id="${FIXTURE_SUB_PRODUCT.id}" data-discount="10">` +
+    `<div class="pdp-subscribe-card is-active" data-mode="once">` +
     `<input type="radio" name="pdpPurchaseMode" value="once" checked />` +
+    `<span id="pdpOneTimePrice"></span>` +
+    `</div>` +
+    `<div class="pdp-subscribe-card" data-mode="subscribe">` +
     `<input type="radio" name="pdpPurchaseMode" value="subscribe" />` +
+    `<span id="pdpSubscribePrice"></span>` +
     `<div id="pdpSubscribeControls" hidden>` +
     `<select id="pdpSubscribeInterval">` +
     `<option value="every-30-days">Every 30 days</option>` +
     `<option value="every-60-days">Every 60 days</option>` +
     `</select>` +
-    `<span id="pdpSubscribePrice"></span>` +
-    `<button id="pdpSubscribeBtn" type="button">Add Subscription to Cart</button>` +
+    `<p id="pdpSubscribeReassurance">Skip, pause, or cancel anytime from your order link.</p>` +
     `<p id="pdpSubscribeStatus" hidden></p>` +
-    `</div></div>` +
+    `</div></div></div>` +
+    `</div>` +
+    `<div id="pdpStickyBar">` +
+    `<p class="pdp-sticky-price"></p>` +
+    `<button type="button" class="pdp-sticky-add-btn yl-add-item">Add to Cart</button>` +
     `</div>` +
     `<fieldset class="pdp-variant-group bundle-variant-group">` +
     `<input type="radio" name="bundleVar" value="Bundle Trap" data-delta="99" checked />` +
@@ -180,19 +189,15 @@ async function testPdpSubscribe() {
     `<input type="radio" name="ritualVar" value="Ritual Trap" data-delta="77" checked />` +
     `</fieldset>`;
 
-  const cartAddCalls = [];
-  win.YLCart = {
-    add(item) {
-      cartAddCalls.push(item);
-    }
-  };
-
   const { pdpSubscribe } = env.loadModules();
   const box = doc.getElementById("pdpSubscribeBox");
   const controls = doc.getElementById("pdpSubscribeControls");
+  const oneTimePriceEl = doc.getElementById("pdpOneTimePrice");
   const priceEl = doc.getElementById("pdpSubscribePrice");
-  const statusEl = doc.getElementById("pdpSubscribeStatus");
-  const btn = doc.getElementById("pdpSubscribeBtn");
+  const addBtn = doc.getElementById("pdpAddToCart");
+  const buyBtn = doc.getElementById("pdpBuyNow");
+  const stickyBtn = doc.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+  const stickyPriceEl = doc.querySelector("#pdpStickyBar .pdp-sticky-price");
   const qtyEl = doc.getElementById("pdpQty");
   const intervalSel = doc.getElementById("pdpSubscribeInterval");
   const varRadios = doc.querySelectorAll(
@@ -201,6 +206,8 @@ async function testPdpSubscribe() {
   const bundleTrapRadio = doc.querySelector('.bundle-variant-group input[type="radio"]');
   const ritualTrapRadio = doc.querySelector('.pdp-ritual-variant-group input[type="radio"]');
   const modeRadios = box.querySelectorAll('input[name="pdpPurchaseMode"]');
+  const onceCard = box.querySelector('.pdp-subscribe-card[data-mode="once"]');
+  const subCard = box.querySelector('.pdp-subscribe-card[data-mode="subscribe"]');
 
   // Safe null guard + idempotent init + single CSS link
   pdpSubscribe.init(null);
@@ -212,10 +219,26 @@ async function testPdpSubscribe() {
     "injects pdp-subscribe.css stylesheet exactly once"
   );
   check("starts with subscribe controls hidden in one-time mode", controls.hidden === true);
+  check("marks one-time card active initially", onceCard.classList.contains("is-active"));
+  check("keeps Buy Now visible in one-time mode", buyBtn.hidden === false);
+  check(
+    "starts without data-item-subscribe on primary or sticky CTA",
+    !addBtn.hasAttribute("data-item-subscribe") && !stickyBtn.hasAttribute("data-item-subscribe")
+  );
+  eq(
+    oneTimePriceEl.textContent,
+    "$" + (basePrice + delta0).toFixed(2).replace(/\.00$/, ""),
+    "computes initial regular one-time price"
+  );
   eq(
     priceEl.textContent,
     calcDiscountedPrice(basePrice, delta0, 10),
     "computes initial 10% discounted unit price"
+  );
+  eq(
+    stickyPriceEl.textContent,
+    "$" + (basePrice + delta0).toFixed(2).replace(/\.00$/, ""),
+    "shows regular unit price in sticky bar during one-time mode"
   );
 
   // Switch to subscribe mode (uncheck sibling radio to mirror native radio-group behavior)
@@ -223,8 +246,44 @@ async function testPdpSubscribe() {
   modeRadios[1].checked = true;
   modeRadios[1].dispatchEvent(new win.Event("change"));
   check("shows controls when switching to subscribe mode", controls.hidden === false);
+  check(
+    "activates subscribe card and deactivates one-time card",
+    subCard.classList.contains("is-active") && !onceCard.classList.contains("is-active")
+  );
+  check("hides #pdpBuyNow in subscribe mode", buyBtn.hidden === true);
+  eq(
+    addBtn.getAttribute("data-item-subscribe"),
+    "true",
+    "sets data-item-subscribe on #pdpAddToCart"
+  );
+  eq(
+    addBtn.getAttribute("data-item-subscribe-interval"),
+    "every-30-days",
+    "sets initial data-item-subscribe-interval on #pdpAddToCart"
+  );
+  eq(
+    addBtn.textContent,
+    "Add Subscription to Cart",
+    "updates #pdpAddToCart label in subscribe mode"
+  );
+  eq(
+    stickyBtn.getAttribute("data-item-subscribe"),
+    "true",
+    "sets data-item-subscribe on sticky CTA"
+  );
+  eq(
+    stickyBtn.getAttribute("data-item-subscribe-interval"),
+    "every-30-days",
+    "sets initial data-item-subscribe-interval on sticky CTA"
+  );
+  eq(stickyBtn.textContent, "Subscribe", "updates sticky CTA label in subscribe mode");
+  eq(
+    stickyPriceEl.textContent,
+    calcDiscountedPrice(basePrice, delta0, 10) + " · Every 30 days",
+    "updates sticky price with discounted price and cadence"
+  );
 
-  // Switch variant recalculates price
+  // Switch variant recalculates price and sticky price
   varRadios[0].checked = false;
   varRadios[1].checked = true;
   varRadios[1].dispatchEvent(new win.Event("change", { bubbles: true }));
@@ -232,6 +291,11 @@ async function testPdpSubscribe() {
     priceEl.textContent,
     calcDiscountedPrice(basePrice, delta1, 10),
     "recalculates discounted price on variant radio change"
+  );
+  eq(
+    stickyPriceEl.textContent,
+    calcDiscountedPrice(basePrice, delta1, 10) + " · Every 30 days",
+    "recalculates sticky bar price on variant radio change"
   );
 
   // Scoped selector ignores bundle-variant-group and pdp-ritual-variant-group radios
@@ -243,55 +307,48 @@ async function testPdpSubscribe() {
     "ignores bundle-variant-group and pdp-ritual-variant-group radio changes"
   );
 
-  // Change qty recalculates cleanly without throwing and clamps on add
-  qtyEl.value = "99";
+  // Cadence change syncs data-item-subscribe-interval and sticky price label
+  qtyEl.value = "2";
   qtyEl.dispatchEvent(new win.Event("change", { bubbles: true }));
   intervalSel.value = "every-60-days";
-
-  // Clicking #pdpSubscribeBtn adds subscribed item to YLCart
-  btn.click();
-  eq(cartAddCalls.length, 1, "calls YLCart.add on click");
+  intervalSel.dispatchEvent(new win.Event("change"));
   eq(
-    cartAddCalls[0],
-    {
-      id: FIXTURE_SUB_PRODUCT.id,
-      name: FIXTURE_SUB_PRODUCT.name,
-      price: basePrice,
-      image: "/assets/images/test.webp",
-      category: "",
-      variantName: "",
-      variantLabel: opt1.label,
-      variantDelta: delta1,
-      maxQty: null,
-      qty: 10,
-      subscribe: true,
-      subscribeInterval: "every-60-days"
-    },
-    "assembles YLCart.add payload with subscribe: true, variantLabel, variantDelta, clamped qty (10), and cadence"
+    addBtn.getAttribute("data-item-subscribe-interval"),
+    "every-60-days",
+    "syncs cadence change to #pdpAddToCart"
   );
-  check("keeps status hidden on successful YLCart.add", statusEl.hidden === true);
+  eq(
+    stickyBtn.getAttribute("data-item-subscribe-interval"),
+    "every-60-days",
+    "syncs cadence change to sticky CTA"
+  );
+  eq(
+    stickyPriceEl.textContent,
+    calcDiscountedPrice(basePrice, delta1, 10) + " · Every 60 days",
+    "syncs cadence change to sticky price label"
+  );
 
-  // Clamps qty below 1 up to 1
-  qtyEl.value = "0";
-  btn.click();
-  eq(cartAddCalls[1].qty, 1, "clamps qty below 1 up to 1");
-
-  // Selecting a sold-out PDP variant hides #pdpSubscribeBox and blocks adding to cart
+  // Selecting a sold-out PDP variant hides #pdpSubscribeBox and strips subscription attributes
   varRadios[1].checked = false;
   varRadios[2].checked = true;
   varRadios[2].dispatchEvent(new win.Event("change", { bubbles: true }));
   check("hides #pdpSubscribeBox when selected variant is data-sold-out=true", box.hidden === true);
-  const addsBeforeSoldOut = cartAddCalls.length;
-  btn.click();
-  eq(cartAddCalls.length, addsBeforeSoldOut, "blocks YLCart.add when selected variant is sold out");
-  // Restoring in-stock variant un-hides #pdpSubscribeBox
+  check(
+    "strips subscription attributes when variant is sold out",
+    !addBtn.hasAttribute("data-item-subscribe") && !stickyBtn.hasAttribute("data-item-subscribe")
+  );
+  // Restoring in-stock variant un-hides #pdpSubscribeBox and re-applies subscribe attrs
   varRadios[2].checked = false;
   varRadios[1].checked = true;
   varRadios[1].dispatchEvent(new win.Event("change", { bubbles: true }));
   check("restores #pdpSubscribeBox visibility on in-stock variant", box.hidden === false);
+  eq(
+    addBtn.getAttribute("data-item-subscribe"),
+    "true",
+    "re-applies data-item-subscribe when in-stock variant is restored"
+  );
 
   // Disabled #pdpAddToCart also hides #pdpSubscribeBox
-  const addBtn = doc.getElementById("pdpAddToCart");
   addBtn.disabled = true;
   varRadios[1].dispatchEvent(new win.Event("change", { bubbles: true }));
   check("hides #pdpSubscribeBox when #pdpAddToCart is disabled", box.hidden === true);
@@ -299,34 +356,45 @@ async function testPdpSubscribe() {
   varRadios[1].dispatchEvent(new win.Event("change", { bubbles: true }));
   check("re-shows #pdpSubscribeBox when #pdpAddToCart re-enables", box.hidden === false);
 
-  // Graceful error when YLCart is unavailable
-  delete win.YLCart;
-  btn.click();
-  check("shows error status when YLCart is unavailable", statusEl.hidden === false);
-  check("marks error status with contact-form-error", statusEl.className === "contact-form-error");
+  // Switching back to one-time restores primary CTA, Buy Now, and sticky bar
+  modeRadios[1].checked = false;
+  modeRadios[0].checked = true;
+  modeRadios[0].dispatchEvent(new win.Event("change"));
+  check("hides subscribe controls when switching back to one-time", controls.hidden === true);
+  check("restores #pdpBuyNow visibility in one-time mode", buyBtn.hidden === false);
+  check(
+    "removes subscription attributes in one-time mode",
+    !addBtn.hasAttribute("data-item-subscribe") &&
+      !addBtn.hasAttribute("data-item-subscribe-interval") &&
+      !stickyBtn.hasAttribute("data-item-subscribe") &&
+      !stickyBtn.hasAttribute("data-item-subscribe-interval")
+  );
+  eq(addBtn.textContent, "Add to Cart", "restores #pdpAddToCart label in one-time mode");
+  eq(stickyBtn.textContent, "Add to Cart", "restores sticky CTA label in one-time mode");
+  eq(
+    stickyPriceEl.textContent,
+    "$" + (basePrice + delta1).toFixed(2).replace(/\.00$/, ""),
+    "restores regular sticky price in one-time mode"
+  );
 
   // 50-cent floor rounding & custom data-item-custom1-value fallback
   const floorEnv = await createDomEnv();
   floorEnv.doc.body.innerHTML =
-    `<button id="pdpAddToCart" data-item-id="${FIXTURE_SIMPLE_PRODUCT.id}" data-item-name="Mini Salve" data-item-price="0.20" data-item-custom1-value="Mini"></button>` +
+    `<button id="pdpAddToCart" data-item-id="${FIXTURE_SIMPLE_PRODUCT.id}" data-item-name="Mini Salve" data-item-price="0.20" data-item-custom1-value="Mini">Add to Cart</button>` +
     `<input id="pdpQty" type="number" value="2" />` +
     `<div id="pdpSubscribeBox" data-product-id="${FIXTURE_SIMPLE_PRODUCT.id}" data-discount="25">` +
     `<input type="radio" name="pdpPurchaseMode" value="subscribe" checked />` +
-    `<div id="pdpSubscribeControls"><span id="pdpSubscribePrice"></span>` +
-    `<button id="pdpSubscribeBtn" type="button">Add Subscription to Cart</button></div></div>`;
-  const floorAdds = [];
-  floorEnv.win.YLCart = { add: (item) => floorAdds.push(item) };
+    `<div id="pdpSubscribeControls"><span id="pdpSubscribePrice"></span></div></div>`;
   floorEnv.loadModules().pdpSubscribe.init(floorEnv.doc.getElementById("pdpSubscribeBox"));
   eq(
     floorEnv.doc.getElementById("pdpSubscribePrice").textContent,
     "$0.50",
     "applies 50-cent minimum floor to discounted price"
   );
-  floorEnv.doc.getElementById("pdpSubscribeBtn").click();
   eq(
-    floorAdds[0].variantLabel,
-    "Mini",
-    "falls back to data-item-custom1-value when no variant radio is checked"
+    floorEnv.doc.getElementById("pdpAddToCart").getAttribute("data-item-subscribe"),
+    "true",
+    "syncs subscribe attribute when subscribe radio starts checked"
   );
 
   // Negative base price also floors to $0.50

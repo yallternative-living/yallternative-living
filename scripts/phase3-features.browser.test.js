@@ -251,16 +251,67 @@ async function main() {
       waitUntil: "networkidle2"
     });
     await page.waitForSelector("#pdpSubscribeBox", { timeout: 5000 });
+    const subOrderAndNoDup = await page.evaluate(() => {
+      const subBox = document.getElementById("pdpSubscribeBox");
+      const actions = document.querySelector(".pdp-actions");
+      const dupBtn = document.getElementById("pdpSubscribeBtn");
+      return {
+        beforeActions: Boolean(
+          subBox && actions && Boolean(subBox.compareDocumentPosition(actions) & 4)
+        ),
+        noDupBtn: !dupBtn
+      };
+    });
+    check(
+      "PDP renders #pdpSubscribeBox above .pdp-actions without duplicate #pdpSubscribeBtn",
+      subOrderAndNoDup.beforeActions && subOrderAndNoDup.noDupBtn,
+      JSON.stringify(subOrderAndNoDup)
+    );
     await page.click('input[name="pdpPurchaseMode"][value="subscribe"]');
     await page.waitForSelector("#pdpSubscribeControls:not([hidden])", { timeout: 5000 });
-    const subPrice = await page.$eval("#pdpSubscribePrice", (el) => el.textContent.trim());
+    const subState = await page.evaluate(() => {
+      const addBtn = document.getElementById("pdpAddToCart");
+      const buyBtn = document.getElementById("pdpBuyNow");
+      const stickyBtn = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+      const stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+      const reassurance = document.getElementById("pdpSubscribeReassurance");
+      return {
+        price: document.getElementById("pdpSubscribePrice")?.textContent?.trim() || "",
+        reassurance: reassurance?.textContent?.trim() || "",
+        buyNowHidden: Boolean(buyBtn && buyBtn.hidden),
+        addSubAttr: addBtn?.getAttribute("data-item-subscribe") || "",
+        addIntervalAttr: addBtn?.getAttribute("data-item-subscribe-interval") || "",
+        addLabel: addBtn?.textContent?.trim() || "",
+        stickySubAttr: stickyBtn?.getAttribute("data-item-subscribe") || "",
+        stickyIntervalAttr: stickyBtn?.getAttribute("data-item-subscribe-interval") || "",
+        stickyLabel: stickyBtn?.textContent?.trim() || "",
+        stickyPrice: stickyPrice?.textContent?.trim() || ""
+      };
+    });
     check(
       `PDP Subscribe-and-Save displays 10% discounted price (${EXPECTED_SUB_PRICE})`,
-      subPrice === EXPECTED_SUB_PRICE,
-      subPrice
+      subState.price === EXPECTED_SUB_PRICE,
+      subState.price
+    );
+    check(
+      "PDP Subscribe-and-Save shows skip/pause/cancel reassurance copy",
+      subState.reassurance.includes("Skip, pause, or cancel anytime"),
+      subState.reassurance
+    );
+    check(
+      "PDP Subscribe-and-Save syncs primary CTA, sticky bar, and hides #pdpBuyNow",
+      subState.buyNowHidden &&
+        subState.addSubAttr === "true" &&
+        subState.addIntervalAttr === "every-30-days" &&
+        subState.addLabel === "Add Subscription to Cart" &&
+        subState.stickySubAttr === "true" &&
+        subState.stickyIntervalAttr === "every-30-days" &&
+        subState.stickyLabel === "Subscribe" &&
+        subState.stickyPrice.includes(EXPECTED_SUB_PRICE),
+      JSON.stringify(subState)
     );
 
-    // Change variant (when multiple exist) and quantity before clicking #pdpSubscribeBtn
+    // Change variant (when multiple exist) and quantity before clicking unified #pdpAddToCart
     const variantInfo = await page.evaluate(() => {
       const radios = Array.from(
         document.querySelectorAll('.pdp-variant-group input[type="radio"]')
@@ -363,16 +414,16 @@ async function main() {
         if (typeof window.YLCart.close === "function") window.YLCart.close();
       }
     });
-    await page.$eval("#pdpSubscribeBtn", (el) =>
+    await page.$eval("#pdpAddToCart", (el) =>
       el.scrollIntoView({ behavior: "instant", block: "center" })
     );
-    const subBtnLabel = await page.$eval("#pdpSubscribeBtn", (el) => el.textContent.trim());
+    const subBtnLabel = await page.$eval("#pdpAddToCart", (el) => el.textContent.trim());
     check(
-      "PDP Subscribe-and-Save button reads 'Add Subscription to Cart'",
+      "PDP unified primary CTA reads 'Add Subscription to Cart' in subscribe mode",
       subBtnLabel === "Add Subscription to Cart",
       subBtnLabel
     );
-    await page.click("#pdpSubscribeBtn");
+    await page.click("#pdpAddToCart");
     await page.waitForSelector(".yl-cart-sub-disclosure", { timeout: 5000 });
     const cartStateAfterSub = await page.evaluate(() => {
       const items = window.YLCart?.items?.() || [];
@@ -416,6 +467,53 @@ async function main() {
       cartStateAfterSub.disclosure.includes("first delivery only") &&
         cartStateAfterSub.disclosure.includes("every 30 days"),
       cartStateAfterSub.disclosure
+    );
+
+    // Sticky bar subscribe add with cadence change & switching back to one-time
+    await page.evaluate(() => {
+      if (typeof window.YLCart?.close === "function") window.YLCart.close();
+      if (typeof window.YLCart?.clear === "function") window.YLCart.clear();
+      const sel = document.getElementById("pdpSubscribeInterval");
+      if (sel) {
+        sel.value = "every-60-days";
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      const stickyBtn = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+      if (stickyBtn) stickyBtn.click();
+    });
+    await page.waitForSelector(".yl-cart-sub-disclosure", { timeout: 5000 });
+    const stickySubState = await page.evaluate((subProductId) => {
+      const items = window.YLCart?.items?.() || [];
+      const stored = JSON.parse(localStorage.getItem("yl-cart-v1") || "{}");
+      if (typeof window.YLCart?.close === "function") window.YLCart.close();
+      const onceRadio = document.querySelector('input[name="pdpPurchaseMode"][value="once"]');
+      if (onceRadio) {
+        onceRadio.checked = true;
+        onceRadio.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      const addBtn = document.getElementById("pdpAddToCart");
+      const buyBtn = document.getElementById("pdpBuyNow");
+      const stickyBtn = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+      return {
+        hasSubItem: items.some((i) => i.id === subProductId && i.subscribe === true),
+        subscribeInterval: stored.subscribeInterval || "",
+        restoredOnce:
+          !addBtn?.hasAttribute("data-item-subscribe") &&
+          !stickyBtn?.hasAttribute("data-item-subscribe") &&
+          addBtn?.textContent?.trim() === "Add to Cart" &&
+          stickyBtn?.textContent?.trim() === "Add to Cart" &&
+          Boolean(buyBtn && !buyBtn.hidden)
+      };
+    }, SUB_PRODUCT.id);
+    check(
+      "Sticky bar CTA adds subscribed item with updated 60-day cadence",
+      stickySubState.hasSubItem && stickySubState.subscribeInterval === "every-60-days",
+      JSON.stringify(stickySubState)
+    );
+    check(
+      "Switching back to one-time restores primary CTA, sticky CTA, and #pdpBuyNow",
+      stickySubState.restoredOnce,
+      JSON.stringify(stickySubState)
     );
 
     // 2. Quiz Email My Routine

@@ -1693,7 +1693,7 @@
   "status.whatsInIt": "What's in it",
   "status.writeYourself": "Prefer to write it yourself? We're at",
   "sub.oneTime": "One-time purchase",
-  "sub.startBtn": "Add Subscription to Cart",
+  "sub.reassurance": "Skip, pause, or cancel anytime from your order link.",
   "thankYou.backToHome": "← Back To Home",
   "thankYou.birthdayBadDate": "Enter your birthday as month and day, like 06/14.",
   "thankYou.birthdayBadEmail": "Enter the email address to send your birthday treat to.",
@@ -1825,7 +1825,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
-    window.YL_LOCALES['en']._indexKeyHash = "85daf99600b5";
+    window.YL_LOCALES['en']._indexKeyHash = "11b016de5bff";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1841,6 +1841,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES, _keyHash: "85daf99600b5" };
+    module.exports = { phrases: PHRASES, _keyHash: "11b016de5bff" };
   }
 })();

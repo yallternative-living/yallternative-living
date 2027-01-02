@@ -643,6 +643,8 @@
     "sub.every60": "Every 60 days",
     "sub.every90": "Every 90 days",
     "sub.saveLabel": "Subscribe & Save 10%",
+    "sub.startBtn": "Add Subscription to Cart",
+    "sub.stickyBtn": "Subscribe",
     "thankYou.checkInbox": "Check the inbox",
     "thankYou.crossSellAddedStatus": "Added to cart.",
     "thankYou.crossSellEyebrow": "Pairs Well With Your Order",
@@ -947,7 +949,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "85daf99600b5";
+    LOCALE._keyHash = "11b016de5bff";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -970,7 +972,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "85daf99600b5",
+      _keyHash: "11b016de5bff",
       _hasFullIndex: true
     };
   }

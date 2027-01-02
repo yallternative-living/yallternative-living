@@ -642,6 +642,8 @@
   "Cada 60 días",
   "Cada 90 días",
   "Suscríbete y ahorra 10%",
+  "Agregar suscripción al carrito",
+  "Suscribirse",
   "Revisa tu bandeja de entrada",
   "Agregado al carrito.",
   "Combina bien con tu pedido",
@@ -2624,7 +2626,7 @@
   "Qué incluye",
   "¿Prefieres escribirlo tú? Estamos en",
   "Compra única",
-  "Agregar suscripción al carrito",
+  "Omite, pausa o cancela en cualquier momento desde el enlace de tu pedido.",
   "← Volver al inicio",
   "Escribe tu cumpleaños como mes y día, por ejemplo 06/14.",
   "Escribe el correo electrónico al que se enviará tu regalo de cumpleaños.",
@@ -2748,7 +2750,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "85daf99600b5";
+  var KEY_HASH = "11b016de5bff";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;
