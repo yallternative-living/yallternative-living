@@ -43,8 +43,8 @@ import {
   CANONICAL_ORDERS_EMAIL,
   emailLink,
   emailP,
-  renderEmailList,
-  renderEmailShell
+  renderEmail,
+  renderEmailList
 } from "./email-shell.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
 import { stripeFetch } from "./stripe.js";
@@ -368,36 +368,6 @@ export function digestEmail(orders, day) {
       ? `${count} order${count === 1 ? "" : "s"} to pack -- ${day}`
       : `${count} new order${count === 1 ? "" : "s"}, ${toPack} to pack -- ${day}`;
 
-  const textBlocks = orders.map((order) => {
-    const rows = order.lines.map((line) => {
-      const contents = line.contents.length
-        ? line.contents.map((name) => `\n      - ${name}`).join("")
-        : "";
-      return `  ${line.qty} x ${line.label}${contents}`;
-    });
-    if (order.pickupMarket) rows.push(`  PICKUP: ${order.pickupMarket}`);
-    if (order.isGift) {
-      rows.push(
-        order.giftNoteLink
-          ? `  GIFT -- print the note: ${order.giftNoteLink}`
-          : "  GIFT -- no note text on this one"
-      );
-    }
-    if (order.needsConfirmation.length) {
-      rows.push(
-        "  NEEDS SIZE/SCENT CONFIRMATION: " +
-          order.needsConfirmation.map((p) => `${p.name} (${p.options.join(" / ")})`).join("; ")
-      );
-    }
-    return `${orderHeading(order)}\n${rows.join("\n")}`;
-  });
-
-  const text = count
-    ? `${count} order${count === 1 ? "" : "s"} since the last digest.\n\n` +
-      textBlocks.join("\n\n") +
-      "\n\nAddresses, totals and everything else are on the orders in Stripe.\n"
-    : "No new orders since the last digest.\n";
-
   const htmlBlocks = orders.map((order) => {
     const rows = order.lines
       .map((line) => {
@@ -412,21 +382,21 @@ export function digestEmail(orders, day) {
     const notes = [];
     if (order.pickupMarket) {
       notes.push(
-        emailP(`<strong>Pickup:</strong> ${escapeHtml(order.pickupMarket)}`, { margin: "8px 0 0" })
+        emailP(`<strong>PICKUP:</strong> ${escapeHtml(order.pickupMarket)}`, { margin: "8px 0 0" })
       );
     }
     if (order.isGift) {
       notes.push(
         order.giftNoteLink
-          ? emailP(`<strong>Gift</strong> — ${emailLink(order.giftNoteLink, "print the note")}`, {
+          ? emailP(`<strong>GIFT</strong> -- ${emailLink(order.giftNoteLink, "print the note")}`, {
               margin: "8px 0 0"
             })
-          : emailP("<strong>Gift</strong> — no note text on this one", { margin: "8px 0 0" })
+          : emailP("<strong>GIFT</strong> -- no note text on this one", { margin: "8px 0 0" })
       );
     }
     if (order.needsConfirmation.length) {
       notes.push(
-        '<p class="yl-alert" style="margin:8px 0 0;font-size:14px;line-height:1.55;color:#8a2f1c;"><strong>Needs size/scent confirmation:</strong> ' +
+        '<p class="yl-alert" style="margin:8px 0 0;font-size:14px;line-height:1.55;color:#8a2f1c;"><strong>NEEDS SIZE/SCENT CONFIRMATION:</strong> ' +
           order.needsConfirmation
             .map((p) => escapeHtml(`${p.name} (${p.options.join(" / ")})`))
             .join("; ") +
@@ -450,14 +420,15 @@ export function digestEmail(orders, day) {
       })
     : emailP("No new orders since the last digest.", { margin: "0" });
 
-  const html = renderEmailShell({
-    preheader: subject,
-    heading: subject,
-    bodyHtml,
-    footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
-  });
-
-  return { subject, text, html };
+  return {
+    subject,
+    ...renderEmail({
+      preheader: subject,
+      heading: subject,
+      bodyHtml,
+      footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
+    })
+  };
 }
 
 /**
@@ -475,7 +446,7 @@ export function sizeConfirmationEmail(products, intro) {
       rows
         .map(
           (row) =>
-            `<li style="margin:0 0 8px;"><strong>${escapeHtml(row.name)}</strong> — ${escapeHtml(row.options)}</li>`
+            `<li style="margin:0 0 8px;"><strong>${escapeHtml(row.name)}:</strong> ${escapeHtml(row.options)}</li>`
         )
         .join(""),
       "0 0 18px",
@@ -486,19 +457,14 @@ export function sizeConfirmationEmail(products, intro) {
       { margin: "0" }
     );
 
-  const html = renderEmailShell({
-    preheader: "Reply with your preferred size or scent before we pack your order.",
-    heading: "One quick question about your order",
-    bodyHtml
-  });
-
-  const text =
-    `${lead}\n\n` +
-    rows.map((row) => `  - ${row.name}: ${row.options}`).join("\n") +
-    "\n\nJust hit reply and tell us which you want. Nothing ships until we hear " +
-    "back, and a real person reads it.\n";
-
-  return { subject: "Quick question before we pack your order", html, text };
+  return {
+    subject: "Quick question before we pack your order",
+    ...renderEmail({
+      preheader: "Reply with your preferred size or scent before we pack your order.",
+      heading: "One quick question about your order",
+      bodyHtml
+    })
+  };
 }
 
 /* -------------------------------------------------------------------- job */

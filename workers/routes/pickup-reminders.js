@@ -46,8 +46,8 @@ import {
   CANONICAL_ORDERS_EMAIL,
   emailLink,
   emailP,
+  renderEmail,
   renderEmailButton,
-  renderEmailShell,
   renderKeyValueTable
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
@@ -126,31 +126,16 @@ export function pickupReminderEmail(market, orderRef, siteOrigin, intro) {
       { muted: true, margin: "0" }
     );
 
-  const html = renderEmailShell({
+  const { html, text } = renderEmail({
     preheader: `Reminder: pick up your order tomorrow at ${name} (${when}).`,
     heading: `Tomorrow: ${name}`,
     bodyHtml
   });
 
-  const textLines = [
-    `Tomorrow: ${name}`,
-    "",
-    lead,
-    "",
-    ...detailRows.map((r) => `${r[0]}: ${r[1]}`),
-    ""
-  ];
-  if (mapsUrl) textLines.push(`Directions: ${mapsUrl}`);
-  textLines.push(
-    `Manage your pickup (reschedule, switch to shipping, or cancel): ${ordersUrl}`,
-    "",
-    "— Y'allternative Living, Landrum, SC"
-  );
-
   return {
     subject: `Pickup reminder: ${name} is tomorrow`,
     html,
-    text: textLines.join("\n") + "\n"
+    text
   };
 }
 

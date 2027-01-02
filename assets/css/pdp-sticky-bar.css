@@ -51,6 +51,10 @@
   margin: 0 auto;
 }
 
+.pdp-sticky-inner picture {
+  display: contents;
+}
+
 .pdp-sticky-thumb {
   width: 44px;
   height: 44px;

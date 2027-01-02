@@ -51,8 +51,8 @@ import {
   CANONICAL_ORDERS_EMAIL,
   emailLink,
   emailP,
+  renderEmail,
   renderEmailButton,
-  renderEmailShell,
   renderKeyValueTable
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
@@ -147,32 +147,16 @@ export function workshopReminderEmail(workshop, orderRef, siteOrigin, intro) {
       { muted: true, margin: "0" }
     );
 
-  const html = renderEmailShell({
+  const { html, text } = renderEmail({
     preheader: `Reminder: ${name} is tomorrow (${when}).`,
     heading: `Tomorrow: ${name}`,
     bodyHtml
   });
 
-  const textLines = [
-    `Tomorrow: ${name}`,
-    "",
-    lead,
-    "",
-    ...detailRows.map((r) => `${r[0]}: ${r[1]}`),
-    ""
-  ];
-  if (mapsUrl) textLines.push(`Directions: ${mapsUrl}`);
-  if (calUrl) textLines.push(`Add to Google Calendar: ${calUrl}`);
-  textLines.push(
-    `Manage your seat (transfer or cancel): ${ordersUrl}`,
-    "",
-    "— Y'allternative Living, Landrum, SC"
-  );
-
   return {
     subject: `Reminder: ${name} is tomorrow`,
     html,
-    text: textLines.join("\n") + "\n"
+    text
   };
 }
 

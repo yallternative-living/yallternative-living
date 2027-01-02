@@ -620,7 +620,7 @@ const EVENTS = {
   "Product View": [mainJs, ["product"]],
   "Add to Cart": [mainJs, ["product"]],
   "Variant Selected": [productCardGridJs, ["product", "variant"]],
-  "Wishlist Add": [mainJs, ["product"]],
+  "Wishlist Add": [read("assets/js/wishlist-core.js"), ["product"]],
   "Site Search": [shopFiltersJs, ["length", "hasResults"]],
   "Quiz Completed": [apothecaryQuizJs, ["result"]],
   "Newsletter Signup": [mainJs, []],
