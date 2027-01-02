@@ -17,14 +17,10 @@
     S = S || {};
     var W = typeof window !== "undefined" ? window : null;
     var P = Promise;
-    var isFn = function (f) {
-      return typeof f === "function";
-    };
+    var isFn = (f) => typeof f === "function";
     var isArr = Array.isArray;
-    var noop = function () {};
-    var loadScriptMod = function (n, g) {
-      return S.loadLazyModule(n, g, { script: 1 }).catch(noop);
-    };
+    var noop = () => {};
+    var loadScriptMod = (n, g) => S.loadLazyModule(n, g, { script: 1 }).catch(noop);
 
     var searchIndexLoadPromise = null;
     var globalSearch = null;
@@ -41,24 +37,23 @@
       var hasPE = !!w.YL_EVENTS_PAST;
       var hasAll = hasP && hasE && hasPE;
       if (hasIdx && hasAll && S.hasMedicalQueryRouter()) {
-        if (globalSearch) globalSearch.onIndexLoaded(w.YL_SEARCH_INDEX);
+        globalSearch?.onIndexLoaded(w.YL_SEARCH_INDEX);
         return P.resolve(w.YL_SEARCH_INDEX);
       }
-      if (!D || !isFn(D.createElement)) {
-        return P.resolve(getSearchIndex());
-      }
+      if (!D || !isFn(D.createElement)) return P.resolve(getSearchIndex());
       if (searchIndexLoadPromise) return searchIndexLoadPromise;
-      var loadSearchDataScript = function (replaceExisting) {
-        return new P(function (resolve) {
+      var loadSearchDataScript = (replaceExisting) =>
+        new P((resolve) => {
           var existing = isFn(D.querySelector) ? S.qs('script[src*="search-data.js"]') : null;
-          if (replaceExisting && existing && existing.parentNode) {
+          if (replaceExisting && existing?.parentNode) {
             existing.parentNode.removeChild(existing);
             existing = null;
           }
-          var finish = function () {
+          var el = existing || D.createElement("script");
+          var finish = (e) => {
+            if (e?.type === "error" || !w.YL_SEARCH_INDEX) el.parentNode?.removeChild?.(el);
             resolve(w.YL_SEARCH_INDEX || getSearchIndex());
           };
-          var el = existing || D.createElement("script");
           el.addEventListener("load", finish, { once: true });
           el.addEventListener("error", finish, { once: true });
           if (!existing) {
@@ -67,19 +62,18 @@
             (D.head || D.body || D.documentElement).appendChild(el);
           }
         });
-      };
       var idxPromise = hasAll
         ? hasIdx
           ? P.resolve(w.YL_SEARCH_INDEX)
           : loadSearchDataScript(false)
         : P.all([
-            hasP || (S.ensureProductsDataLoaded && S.ensureProductsDataLoaded().catch(noop)),
-            P.resolve(hasE || loadScriptMod("events-data", "YL_EVENTS")).then(function () {
-              return w.YL_EVENTS && !w.YL_EVENTS_PAST
+            hasP || S.ensureProductsDataLoaded?.().catch(noop),
+            P.resolve(hasE || loadScriptMod("events-data", "YL_EVENTS")).then(() =>
+              w.YL_EVENTS && !w.YL_EVENTS_PAST
                 ? loadScriptMod("events-past-data", "YL_EVENTS_PAST")
-                : 0;
-            })
-          ]).then(function () {
+                : 0
+            )
+          ]).then(() => {
             var reload =
               hasIdx &&
               ((!hasP && w.YL_PRODUCTS) || (!hasE && w.YL_EVENTS) || (!hasPE && w.YL_EVENTS_PAST));
@@ -88,11 +82,9 @@
       searchIndexLoadPromise = P.all([
         idxPromise,
         S.ensureMedicalQueryRouterLoaded().catch(noop)
-      ]).then(function (res) {
+      ]).then((res) => {
         searchIndexLoadPromise = null;
-        if (w.YL_SEARCH_INDEX && globalSearch) {
-          globalSearch.onIndexLoaded(w.YL_SEARCH_INDEX);
-        }
+        if (w.YL_SEARCH_INDEX) globalSearch?.onIndexLoaded(w.YL_SEARCH_INDEX);
         return res[0];
       });
       return searchIndexLoadPromise;
@@ -193,25 +185,20 @@
       if (!globalSearch && isFn(fn)) {
         globalSearch = fn(
           Object.assign({}, S, {
-            ensureSearchIndexLoaded: ensureSearchIndexLoaded,
-            isSearchIndexLoading: function () {
-              return !!searchIndexLoadPromise;
-            },
+            ensureSearchIndexLoaded,
+            isSearchIndexLoading: () => !!searchIndexLoadPromise,
             allergen: makeAllergenAdapter()
           })
         );
-        if (globalSearch && globalSearch.SPANISH_SEARCH_ALIASES && S.SPANISH_SEARCH_ALIASES) {
+        if (globalSearch?.SPANISH_SEARCH_ALIASES && S.SPANISH_SEARCH_ALIASES) {
           Object.assign(S.SPANISH_SEARCH_ALIASES, globalSearch.SPANISH_SEARCH_ALIASES);
         }
       }
       return globalSearch;
     }
 
-    if (W && W.YL_GLOBAL_SEARCH) {
-      ensureGlobalSearchInstance(W.YL_GLOBAL_SEARCH);
-    } else if (S.cjsReq) {
-      ensureGlobalSearchInstance(S.cjsReq("./global-search.js"));
-    }
+    if (W?.YL_GLOBAL_SEARCH) ensureGlobalSearchInstance(W.YL_GLOBAL_SEARCH);
+    else if (S.cjsReq) ensureGlobalSearchInstance(S.cjsReq("./global-search.js"));
 
     function ensureGlobalSearchLoaded() {
       return globalSearch
@@ -248,16 +235,16 @@
     }
 
     function getSearchIndex() {
-      return globalSearch
-        ? globalSearch.getSearchIndex()
-        : {
-            version: "fallback",
-            products: W?.PRODUCTS || [],
-            journal: [],
-            events: [],
-            faq: [],
-            synonyms: {}
-          };
+      if (globalSearch) return globalSearch.getSearchIndex();
+      var p = W?.YL_PRODUCTS?.products || W?.YL_PRODUCTS;
+      return {
+        version: "fallback",
+        products: isArr(p) ? p : [],
+        journal: [],
+        events: [],
+        faq: [],
+        synonyms: {}
+      };
     }
 
     function initGlobalSearchModal() {
@@ -284,38 +271,30 @@
             mod.openModal(act.query, act.focusEl, act.recordChip);
           }
         })
-        .catch(function () {
+        .catch(() => {
           pendingSearchAction = null;
           S.lazyLoadFail("load search");
         });
     }
 
     return {
-      ensureSearchIndexLoaded: ensureSearchIndexLoaded,
-      ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
-      ensureShopSearchUiLoaded: ensureShopSearchUiLoaded,
-      replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
-      damerauLevenshtein: damerauLevenshtein,
-      getSearchIndex: getSearchIndex,
-      initGlobalSearchModal: initGlobalSearchModal,
-      triggerLazySearch: triggerLazySearch,
-      getGlobalSearch: function () {
-        return globalSearch;
-      },
-      getShopSearchUi: function () {
-        return shopSearchUi;
-      },
-      isModalReady: function () {
-        return globalSearchModalReady;
-      },
-      getPending: function () {
-        return pendingSearchAction;
-      },
-      cancelPending: function () {
+      ensureSearchIndexLoaded,
+      ensureGlobalSearchLoaded,
+      ensureShopSearchUiLoaded,
+      replaceSpanishSearchPhrases,
+      damerauLevenshtein,
+      getSearchIndex,
+      initGlobalSearchModal,
+      triggerLazySearch,
+      getGlobalSearch: () => globalSearch,
+      getShopSearchUi: () => shopSearchUi,
+      isModalReady: () => globalSearchModalReady,
+      getPending: () => pendingSearchAction,
+      cancelPending: () => {
         pendingSearchAction = null;
       },
-      _reset: function () {
-        if (globalSearch && globalSearch._reset) globalSearch._reset();
+      _reset: () => {
+        globalSearch?._reset?.();
       }
     };
   }

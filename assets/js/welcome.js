@@ -51,7 +51,7 @@
   }
 
   var DEFAULT_MAYBE_SENT =
-    "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.";
+    "If that address is on the list and hasn't ordered here before, your code is on its way to its inbox.";
 
   /**
    * Translates a locale key using window.YL_T when available, falling back to
@@ -263,7 +263,7 @@
     setShopCtaPrimary(false);
     setLede(
       "welcome.codeGoesToInbox",
-      "Your 10% off code goes to your inbox, so it only ever reaches you. Tell us which one."
+      "Your 10% off code goes to your inbox, so it only ever reaches you. Tell me which one."
     );
     if (message && typeof message === "object" && message.key) {
       sayKey(message.key, message.fallbackEn, false);
@@ -370,7 +370,7 @@
       .catch(function () {
         showForm({
           key: "welcome.tokenDown",
-          fallbackEn: "We couldn't reach the server. Enter your email below to try again."
+          fallbackEn: "Couldn't reach the server. Enter your email below to try again."
         });
       });
   }
@@ -447,7 +447,7 @@
               ? { key: null, fallbackEn: workerSays }
               : {
                   key: "welcome.failed",
-                  fallbackEn: "We couldn't send your code just now. Try again in a moment."
+                  fallbackEn: "Couldn't send your code just now. Try again in a moment."
                 };
         if (fromForm) {
           if (messageSpec.key) sayKey(messageSpec.key, messageSpec.fallbackEn, true);
@@ -464,7 +464,7 @@
         }
         var messageSpec = {
           key: "welcome.down",
-          fallbackEn: "We couldn't reach the server. Try again in a moment."
+          fallbackEn: "Couldn't reach the server. Try again in a moment."
         };
         if (fromForm) sayKey(messageSpec.key, messageSpec.fallbackEn, true);
         else showForm(messageSpec);

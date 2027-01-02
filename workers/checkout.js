@@ -205,186 +205,6 @@
  */
 
 import {
-  ClientError,
-  clientErrorBody,
-  clientIp,
-  isAllowedOrigin,
-  json,
-  preflight,
-  readJson,
-  stripControlChars
-} from "./routes/http.js";
-import { checkRateLimit } from "./state/rate-limit.js";
-// The Stripe API version used to be "ONE VALUE, FOUR FILES" -- this file plus
-// three Netlify functions, all reading and writing the same Stripe objects,
-// each with its own copy of the string. The functions are retired and the
-// version is pinned once, in routes/stripe.js.
-import {
-  cancelPaymentIntent,
-  stripeFetch,
-  deleteCoupon,
-  stripePost,
-  stripePostDetailed
-} from "./routes/stripe.js";
-import {
-  ALERT_WINDOW_MS,
-  DAILY_ALERT_WINDOW_MS,
-  TRANSIENT_ALERT_MIN_FAILURES,
-  alertOwner,
-  clearTransientFailure,
-  recordTransientFailure
-} from "./routes/alerts.js";
-import { handleGiftCardBalance } from "./routes/gift-card-balance.js";
-import { copyFor as promoCopyFor, handlePromoPreview } from "./routes/promo-preview.js";
-import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
-import { handleOrderStatus } from "./routes/order-status.js";
-import { handleOrderSummary } from "./routes/order-summary.js";
-import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
-import { handleContact, handleReview } from "./routes/contact.js";
-import {
-  handleReviewHelpfulnessGet,
-  handleReviewHelpfulnessPost
-} from "./routes/review-helpfulness.js";
-import { handleSafetyReport } from "./routes/safety-report.js";
-import { handleGiftNote } from "./routes/gift-note.js";
-import { handleGiftReceipt } from "./routes/gift-receipt.js";
-import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
-import {
-  MAX_WORKSHOP_SEATS_PER_ORDER,
-  purgePastWorkshopAttendeePii,
-  releaseAttendeesForSession,
-  savePendingAttendees,
-  sweepExpiredPendingAttendees,
-  validateWorkshopAttendees
-} from "./state/workshop-attendees.js";
-import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
-import {
-  handleOrderReceiptTotals,
-  handleOrdersEmailPreferences,
-  handleOrdersRestockCancel,
-  handleOrdersList,
-  handleOrdersRequestCode,
-  handleOrdersRequestLink,
-  handleOrdersVerifyCode
-} from "./routes/orders.js";
-import { handleOrderClaim } from "./routes/claims.js";
-import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
-import {
-  handleGiftCardResend,
-  handleGiftCardUpdate,
-  runScheduledGiftCardDeliveries
-} from "./routes/gift-card-deliveries.js";
-import {
-  DEFAULT_GIFT_CARD_THEME,
-  validateGiftCardDeliverOn,
-  validateGiftCardTheme
-} from "./routes/gift-cards.js";
-import {
-  handleUnfulfilledOrders,
-  handleFulfillOrder,
-  handleFulfillmentInventoryGet,
-  handleFulfillmentInventorySet,
-  handleResolveChangeRequest,
-  handleUpdateClaimStatus,
-  sweepKnownTokens
-} from "./routes/fulfillment.js";
-import { handleHealth } from "./routes/health.js";
-import { handleQuizRoutineEmail } from "./routes/quiz-routine.js";
-import {
-  handleAdminQuestionModerate,
-  handleAdminQuestionsGet,
-  handleProductQuestionPost,
-  handleProductQuestionsGet
-} from "./routes/product-questions.js";
-import {
-  handleOrdersBillingPortal,
-  handleOrdersSubscriptionAddAddon,
-  handleOrdersSubscriptionCadence,
-  handleOrdersSubscriptionOrderNow,
-  handleOrdersSubscriptionPause,
-  handleOrdersSubscriptionQuantity,
-  handleOrdersSubscriptionRemoveAddon,
-  handleOrdersSubscriptionResume,
-  handleOrdersSubscriptionSkip,
-  handleOrdersSubscriptionSwap,
-  handleOrdersSubscriptionsGet,
-  handleSubscribeCheckout
-} from "./routes/subscriptions.js";
-import { handleClientReport } from "./routes/client-report.js";
-import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
-import {
-  handleBirthdayClub,
-  handleBirthdayConfirm,
-  handleBirthdayConfirmGet,
-  handleKitWebhook,
-  handleLoyaltyBalance,
-  handleLoyaltyRedeem,
-  handleNewsletterSignup,
-  handleUnsubscribe,
-  handleUnsubscribeGet,
-  handleWelcomeCode,
-  renderUnsubscribeErrorResponse,
-  wantsUnsubscribeHtml
-} from "./routes/retention.js";
-import { handleReferralIssue } from "./routes/referrals.js";
-import { sweepEmailQueue } from "./state/retention.js";
-import { giftCardLedger } from "./state/gift-card-ledger.js";
-import { releasePromoRedemption, sweepStalePromoHolds } from "./state/promo-redemptions.js";
-// Read-only and degrading (an unreachable content.json reads as "codes on"),
-// so the money path gains no new way to fail from it.
-import { loadSiteSettings } from "./state/site-data.js";
-import {
-  availabilityForCheckout,
-  handleInventory,
-  holdsFromAllocation,
-  releaseInventoryForSession,
-  TICKETS_UNCOUNTED_MESSAGE,
-  uncountedTickets,
-  unwindRefusedSession
-} from "./routes/inventory.js";
-import { findVariantOption, unitFor } from "./state/stock-units.js";
-import { sweepOldEvents } from "./state/webhook-events.js";
-import { sweepBurnedTokens } from "./state/magic-link.js";
-import { ensureSchema } from "./state/migrations.js";
-import {
-  d1ErrorMessage,
-  getJobState,
-  isTransientD1Error,
-  nyClock,
-  setJobState,
-  withD1Retry
-} from "./state/job-state.js";
-import { drainEmailQueue, runBirthdayClub } from "./routes/retention-emails.js";
-import { runWinback } from "./routes/winback.js";
-import { sweepExpiredOrderAuthCodes } from "./state/orders.js";
-import { sweepAnalyticsSends } from "./state/analytics-sends.js";
-import { sweepOrderEmails } from "./state/order-emails.js";
-import { sweepSquareSales } from "./state/square-sync.js";
-import { sweepStaleHolds } from "./state/inventory.js";
-import { runShipNoticeSweep } from "./routes/ship-notice.js";
-import { runOrderDigest } from "./routes/order-digest.js";
-import { runWorkshopReminders } from "./routes/workshop-reminders.js";
-import { runPickupReminders } from "./routes/pickup-reminders.js";
-import { runReactionExport } from "./routes/reaction-export.js";
-import {
-  MAX_GIFT_TEXT_LEN,
-  MAX_METADATA_KEYS,
-  applyGiftOptions,
-  applyOrderNote,
-  assertMetadataFits,
-  createEphemeralCheckoutCoupon,
-  evaluateCheckoutGiftCards,
-  evaluateCheckoutPromo,
-  extractPresentedGiftCards,
-  extractRawGiftCardCodes,
-  priorSessionIds,
-  priorSessionTokensOf,
-  reclaimPriorBrowserSessions,
-  reserveCheckoutHoldsAndPromos,
-  signReclaimToken,
-  truncate
-} from "./routes/checkout-discounts.js";
-import {
   CHECKOUT_RATE_LIMIT,
   CUSTOM_BOX_ID,
   FLAT_SHIPPING_CENTS,
@@ -420,6 +240,189 @@ import {
   unavailableDetails,
   validateGiftRecipientEmail
 } from "./checkout-internals.js";
+import {
+  MAX_GIFT_TEXT_LEN,
+  MAX_METADATA_KEYS,
+  applyGiftOptions,
+  applyOrderNote,
+  assertMetadataFits,
+  createFoldedPromoCoupon,
+  hasPromoInput,
+  evaluateCheckoutGiftCards,
+  evaluateCheckoutPromo,
+  extractPresentedGiftCards,
+  extractRawGiftCardCodes,
+  priorSessionIds,
+  priorSessionTokensOf,
+  reclaimPriorBrowserSessions,
+  reserveCheckoutHoldsAndPromos,
+  signReclaimToken,
+  truncate
+} from "./routes/checkout-discounts.js";
+import { runReactionExport } from "./routes/reaction-export.js";
+import { runPickupReminders } from "./routes/pickup-reminders.js";
+import { runWorkshopReminders } from "./routes/workshop-reminders.js";
+import { runOrderDigest } from "./routes/order-digest.js";
+import { runShipNoticeSweep } from "./routes/ship-notice.js";
+import { sweepStaleHolds } from "./state/inventory.js";
+import { sweepSquareSales } from "./state/square-sync.js";
+import { sweepOrderEmails } from "./state/order-emails.js";
+import { sweepAnalyticsSends } from "./state/analytics-sends.js";
+import { sweepExpiredOrderAuthCodes } from "./state/orders.js";
+import { runWinback } from "./routes/winback.js";
+import { drainEmailQueue, runBirthdayClub } from "./routes/retention-emails.js";
+import {
+  d1ErrorMessage,
+  getJobState,
+  isTransientD1Error,
+  nyClock,
+  setJobState,
+  withD1Retry
+} from "./state/job-state.js";
+import { ensureSchema } from "./state/migrations.js";
+import { sweepBurnedTokens } from "./state/magic-link.js";
+import { sweepOldEvents } from "./state/webhook-events.js";
+import { findVariantOption, unitFor } from "./state/stock-units.js";
+import {
+  availabilityForCheckout,
+  handleInventory,
+  holdsFromAllocation,
+  releaseInventoryForSession,
+  TICKETS_UNCOUNTED_MESSAGE,
+  uncountedTickets,
+  unwindRefusedSession
+} from "./routes/inventory.js";
+// Read-only and degrading (an unreachable content.json reads as "codes on"),
+// so the money path gains no new way to fail from it.
+import { loadSiteSettings } from "./state/site-data.js";
+import { releasePromoRedemption, sweepStalePromoHolds } from "./state/promo-redemptions.js";
+import { giftCardLedger } from "./state/gift-card-ledger.js";
+import { sweepEmailQueue } from "./state/retention.js";
+import { handleReferralIssue } from "./routes/referrals.js";
+import {
+  handleBirthdayClub,
+  handleBirthdayConfirm,
+  handleBirthdayConfirmGet,
+  handleKitWebhook,
+  handleLoyaltyBalance,
+  handleLoyaltyRedeem,
+  handleNewsletterSignup,
+  handleUnsubscribe,
+  handleUnsubscribeGet,
+  handleWelcomeCode,
+  renderUnsubscribeErrorResponse,
+  wantsUnsubscribeHtml
+} from "./routes/retention.js";
+import { handleCatalogJson, handleMerchantFeed } from "./routes/live-feeds.js";
+import { handleClientReport } from "./routes/client-report.js";
+import {
+  handleOrdersBillingPortal,
+  handleOrdersSubscriptionAddAddon,
+  handleOrdersSubscriptionApplyReward,
+  handleOrdersSubscriptionCadence,
+  handleOrdersSubscriptionOrderNow,
+  handleOrdersSubscriptionPause,
+  handleOrdersSubscriptionQuantity,
+  handleOrdersSubscriptionRemoveAddon,
+  handleOrdersSubscriptionResume,
+  handleOrdersSubscriptionSkip,
+  handleOrdersSubscriptionSwap,
+  handleOrdersSubscriptionsGet,
+  handleSubscribeCheckout
+} from "./routes/subscriptions.js";
+import {
+  handleAdminQuestionModerate,
+  handleAdminQuestionsGet,
+  handleProductQuestionPost,
+  handleProductQuestionsGet
+} from "./routes/product-questions.js";
+import { handleQuizRoutineEmail } from "./routes/quiz-routine.js";
+import { handleHealth } from "./routes/health.js";
+import {
+  handleUnfulfilledOrders,
+  handleFulfillOrder,
+  handleFulfillmentInventoryGet,
+  handleFulfillmentInventorySet,
+  handleResolveChangeRequest,
+  handleUpdateClaimStatus,
+  sweepKnownTokens
+} from "./routes/fulfillment.js";
+import {
+  DEFAULT_GIFT_CARD_THEME,
+  validateGiftCardDeliverOn,
+  validateGiftCardTheme
+} from "./routes/gift-cards.js";
+import {
+  handleGiftCardResend,
+  handleGiftCardUpdate,
+  runScheduledGiftCardDeliveries
+} from "./routes/gift-card-deliveries.js";
+import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
+import { handleOrderClaim } from "./routes/claims.js";
+import {
+  handleOrderReceiptTotals,
+  handleOrdersEmailPreferences,
+  handleOrdersRestockCancel,
+  handleOrdersList,
+  handleOrdersRequestCode,
+  handleOrdersRequestLink,
+  handleOrdersVerifyCode
+} from "./routes/orders.js";
+import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
+import {
+  MAX_WORKSHOP_SEATS_PER_ORDER,
+  purgePastWorkshopAttendeePii,
+  releaseAttendeesForSession,
+  savePendingAttendees,
+  sweepExpiredPendingAttendees,
+  validateWorkshopAttendees
+} from "./state/workshop-attendees.js";
+import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
+import { handleGiftReceipt } from "./routes/gift-receipt.js";
+import { handleGiftNote } from "./routes/gift-note.js";
+import { handleSafetyReport } from "./routes/safety-report.js";
+import {
+  handleReviewHelpfulnessGet,
+  handleReviewHelpfulnessPost
+} from "./routes/review-helpfulness.js";
+import { handleContact, handleReview } from "./routes/contact.js";
+import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
+import { handleOrderSummary } from "./routes/order-summary.js";
+import { handleOrderStatus } from "./routes/order-status.js";
+import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
+import { copyFor as promoCopyFor, handlePromoPreview } from "./routes/promo-preview.js";
+import { handleGiftCardBalance } from "./routes/gift-card-balance.js";
+import {
+  ALERT_WINDOW_MS,
+  DAILY_ALERT_WINDOW_MS,
+  TRANSIENT_ALERT_MIN_FAILURES,
+  alertOwner,
+  clearTransientFailure,
+  recordTransientFailure
+} from "./routes/alerts.js";
+// The Stripe API version used to be "ONE VALUE, FOUR FILES" -- this file plus
+// three Netlify functions, all reading and writing the same Stripe objects,
+// each with its own copy of the string. The functions are retired and the
+// version is pinned once, in routes/stripe.js.
+import {
+  cancelPaymentIntent,
+  stripeFetch,
+  deleteCoupon,
+  stripePost,
+  stripePostDetailed
+} from "./routes/stripe.js";
+import { checkRateLimit } from "./state/rate-limit.js";
+import {
+  ClientError,
+  clientErrorBody,
+  clientIp,
+  isAllowedOrigin,
+  json,
+  preflight,
+  readJson,
+  stripControlChars,
+  toFormParams
+} from "./routes/http.js";
 
 // Stripe product tax codes (https://docs.stripe.com/tax/tax-codes).
 // Only consulted when STRIPE_TAX_ENABLED is on -- see the file header.
@@ -1292,14 +1295,7 @@ async function handleCheckout(request, env, ctx, origin) {
       }
       const isEmbedded = uiMode === "embedded";
 
-      const hasPromoInput = Boolean(
-        body &&
-        ((typeof body.discount_code === "string" && body.discount_code.trim()) ||
-          (typeof body.discountCode === "string" && body.discountCode.trim()) ||
-          (Array.isArray(body.loyaltyRewardCodes) && body.loyaltyRewardCodes.length > 0) ||
-          (Array.isArray(body.loyalty_reward_codes) && body.loyalty_reward_codes.length > 0))
-      );
-      const siteSettingsPromise = hasPromoInput ? loadSiteSettings(env, ctx) : null;
+      const siteSettingsPromise = hasPromoInput(body) ? loadSiteSettings(env, ctx) : null;
       const [catalog, taxEnabled] = await Promise.all([
         loadCatalog(env, ctx),
         isTaxEnabled(env, ctx)
@@ -1518,36 +1514,15 @@ async function handleCheckout(request, env, ctx, origin) {
       const { gcShippingAppliedCents, activeGiftCardRedemptions } = gcResult;
       appliedGiftCardCouponId = gcResult.appliedGiftCardCouponId;
 
-      // When two or more promo/loyalty codes stack without gift cards, fold
-      // their combined goods discount into one single-use ephemeral coupon
-      // (Stripe Checkout allows at most one `discounts[0]` entry), capping
-      // cleanly at Stripe's $0.50 minimum charge when a tiny remainder is left.
-      if (!appliedGiftCardCouponId && allPromoMetas.length >= 2 && promoDiscountCents > 0) {
-        const effShipCents = hasPhysicalItems && !isPickup ? shippingCents : 0;
-        const dueBeforeCap = Math.max(0, totalCents - promoDiscountCents) + effShipCents;
-        const foldedDiscountCents =
-          dueBeforeCap > 0 && dueBeforeCap < STRIPE_MIN_CHARGE_CENTS
-            ? Math.max(0, totalCents + effShipCents - STRIPE_MIN_CHARGE_CENTS)
-            : promoDiscountCents;
-        if (foldedDiscountCents > 0) {
-          const couponName =
-            marketingPromoDiscountCents > 0 && loyaltyDiscountCents > 0
-              ? "Promo + Alt-Points Rewards"
-              : loyaltyDiscountCents > 0
-                ? `Alt-Points Rewards (${allPromoMetas.length})`
-                : "Combined Discounts";
-          const ephemeralCoupon = await createEphemeralCheckoutCoupon(env, {
-            amountOffCents: foldedDiscountCents,
-            name: couponName,
-            extraMetadata: { "metadata[promo_count]": String(allPromoMetas.length) }
-          });
-          if (!ephemeralCoupon || !ephemeralCoupon.id) {
-            throw new Error("Stripe refused the combined discount coupon");
-          }
-          appliedGiftCardCouponId = ephemeralCoupon.id;
-          metadata.gift_card_ephemeral_coupon_id = String(ephemeralCoupon.id);
-          metadata.promo_discount_cents = String(foldedDiscountCents);
-        }
+      if (!appliedGiftCardCouponId) {
+        appliedGiftCardCouponId = await createFoldedPromoCoupon(env, metadata, {
+          goodsTotalCents: totalCents,
+          shippingCents: hasPhysicalItems && !isPickup ? shippingCents : 0,
+          promoDiscountCents,
+          marketingPromoDiscountCents,
+          loyaltyDiscountCents,
+          allPromoMetas
+        });
       }
 
       // Only ask for a shipping address (and charge shipping) when there's
@@ -1754,29 +1729,16 @@ async function handleCheckout(request, env, ctx, origin) {
         { appliedGiftCardCouponId }
       );
 
-      const workshopAttendeeRows = lineItems.flatMap((li) =>
-        li.isTicket && Array.isArray(li.attendees) ? li.attendees : []
-      );
-      if (workshopAttendeeRows.length && env.STATE_DB) {
-        try {
-          await savePendingAttendees(env.STATE_DB, session.id, workshopAttendeeRows);
-        } catch (attErr) {
-          await releaseAttendeesForSession(env.STATE_DB, session.id).catch(() => {});
-          await unwindRefusedSession(env, session.id, appliedGiftCardCouponId).catch(() => {});
-          await releaseInventoryForSession({ id: session.id }, env, "attendee-unwind").catch(
-            () => {}
-          );
-          await releasePromoRedemption(env.STATE_DB, session.id).catch(() => {});
-          if (env.GIFT_CARD_LEDGER) {
-            for (const card of activeGiftCardRedemptions) {
-              await giftCardLedger(env, card.code)
-                .release({ sessionId: session.id, reason: "attendee-unwind" })
-                .catch(() => {});
-            }
-          }
-          throw attErr;
+      await persistWorkshopAttendeesOrUnwind(
+        env,
+        session.id,
+        lineItems,
+        activeGiftCardRedemptions,
+        {
+          unwindSession: true,
+          appliedGiftCardCouponId
         }
-      }
+      );
 
       const sessionReclaimToken = await signReclaimToken(env, session.id);
       const sessionBody = {
@@ -1854,16 +1816,15 @@ async function calculateExpressTax(env, lineItems, discountCents, shippingCents,
   const taxableLines = lineItems.filter((li) => !li.noTax && li.unitAmount > 0 && li.qty > 0);
   const grossTaxable = taxableLines.reduce((sum, li) => sum + li.unitAmount * li.qty, 0);
 
-  const params = new URLSearchParams();
-  params.append("currency", "usd");
-  params.append("customer_details[address][country]", address.country);
-  if (address.state) params.append("customer_details[address][state]", address.state);
-  if (address.postal_code) {
-    params.append("customer_details[address][postal_code]", address.postal_code);
-  }
-  if (address.city) params.append("customer_details[address][city]", address.city);
-  if (address.line1) params.append("customer_details[address][line1]", address.line1);
-  params.append("customer_details[address_source]", source === "billing" ? "billing" : "shipping");
+  const params = toFormParams({
+    currency: "usd",
+    "customer_details[address][country]": address.country,
+    "customer_details[address][state]": address.state || null,
+    "customer_details[address][postal_code]": address.postal_code || null,
+    "customer_details[address][city]": address.city || null,
+    "customer_details[address][line1]": address.line1 || null,
+    "customer_details[address_source]": source === "billing" ? "billing" : "shipping"
+  });
 
   let remainingDiscount = Math.min(Math.max(0, Math.round(discountCents || 0)), grossTaxable);
   let remainingGross = grossTaxable;
@@ -2113,13 +2074,9 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       shippingAddress.country &&
       shippingAddress.country !== "US"
     ) {
-      throw new ClientError(
-        "We currently ship physical orders within the United States only.",
-        400,
-        {
-          errorCode: "express_us_shipping_only"
-        }
-      );
+      throw new ClientError("Physical orders currently ship within the United States only.", 400, {
+        errorCode: "express_us_shipping_only"
+      });
     }
     if (
       action === "create" &&
@@ -2230,8 +2187,8 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           if (taxCalc.status === 400 || taxCalc.status === 422) {
             throw new ClientError(
               needsShipping
-                ? "We couldn't calculate sales tax for that shipping address. Please check your street, state, and ZIP code and try again."
-                : "We couldn't calculate sales tax for that billing address. Please check your address and try again.",
+                ? "Couldn't calculate sales tax for that shipping address. Please check your street, state, and ZIP code and try again."
+                : "Couldn't calculate sales tax for that billing address. Please check your address and try again.",
               400,
               {
                 taxError: true,
@@ -2375,26 +2332,7 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       { isExpress: true }
     );
 
-    const workshopAttendeeRows = lineItems.flatMap((li) =>
-      li.isTicket && Array.isArray(li.attendees) ? li.attendees : []
-    );
-    if (workshopAttendeeRows.length && env.STATE_DB) {
-      try {
-        await savePendingAttendees(env.STATE_DB, pi.id, workshopAttendeeRows);
-      } catch (attErr) {
-        await releaseAttendeesForSession(env.STATE_DB, pi.id).catch(() => {});
-        await releaseInventoryForSession({ id: pi.id }, env, "attendee-unwind").catch(() => {});
-        await releasePromoRedemption(env.STATE_DB, pi.id).catch(() => {});
-        if (env.GIFT_CARD_LEDGER) {
-          for (const card of activeGiftCardRedemptions) {
-            await giftCardLedger(env, card.code)
-              .release({ sessionId: pi.id, reason: "attendee-unwind" })
-              .catch(() => {});
-          }
-        }
-        throw attErr;
-      }
-    }
+    await persistWorkshopAttendeesOrUnwind(env, pi.id, lineItems, activeGiftCardRedemptions);
 
     const piReclaimToken = await signReclaimToken(env, pi.id);
     return json(
@@ -2423,6 +2361,152 @@ async function handleExpressCheckout(request, env, ctx, origin) {
   }
 }
 
+async function persistWorkshopAttendeesOrUnwind(
+  env,
+  sessionId,
+  lineItems,
+  activeGiftCardRedemptions,
+  opts = {}
+) {
+  const rows = lineItems.flatMap((li) =>
+    li.isTicket && Array.isArray(li.attendees) ? li.attendees : []
+  );
+  if (!rows.length || !env.STATE_DB) return;
+  try {
+    await savePendingAttendees(env.STATE_DB, sessionId, rows);
+  } catch (attErr) {
+    await releaseAttendeesForSession(env.STATE_DB, sessionId).catch(() => {});
+    if (opts.unwindSession) {
+      await unwindRefusedSession(env, sessionId, opts.appliedGiftCardCouponId).catch(() => {});
+    }
+    await releaseInventoryForSession({ id: sessionId }, env, "attendee-unwind").catch(() => {});
+    await releasePromoRedemption(env.STATE_DB, sessionId).catch(() => {});
+    if (env.GIFT_CARD_LEDGER) {
+      for (const card of activeGiftCardRedemptions) {
+        await giftCardLedger(env, card.code)
+          .release({ sessionId, reason: "attendee-unwind" })
+          .catch(() => {});
+      }
+    }
+    throw attErr;
+  }
+}
+
+const GET_ROUTES = {
+  "/gift-note": {
+    fn: (req, env) => handleGiftNote(req, env),
+    log: "gift-note",
+    err: "Something went wrong."
+  },
+  "/gift-receipt": {
+    fn: handleGiftReceipt,
+    log: "gift-receipt",
+    err: "Something went wrong. Please try again."
+  },
+  "/inventory": {
+    fn: handleInventory,
+    log: "inventory",
+    err: "Live stock is unavailable.",
+    status: 503
+  },
+  "/orders": {
+    fn: handleOrdersList,
+    log: "orders",
+    err: "Something went wrong. Please try again."
+  },
+  "/unfulfilled-orders": {
+    fn: handleUnfulfilledOrders,
+    admin: true,
+    log: "fulfillment orders",
+    err: "Failed to load unfulfilled orders."
+  },
+  "/fulfillment/orders": {
+    fn: handleUnfulfilledOrders,
+    admin: true,
+    log: "fulfillment orders",
+    err: "Failed to load unfulfilled orders."
+  },
+  "/fulfillment/inventory": {
+    fn: handleFulfillmentInventoryGet,
+    admin: true,
+    log: "fulfillment inventory GET",
+    err: "Failed to load inventory."
+  },
+  "/product-questions": {
+    fn: handleProductQuestionsGet,
+    clientErr: true,
+    log: "product questions GET",
+    err: "Product Q&A is temporarily unavailable."
+  },
+  "/fulfillment/questions": {
+    fn: handleAdminQuestionsGet,
+    admin: true,
+    log: "fulfillment questions GET",
+    err: "Failed to load questions."
+  },
+  "/orders/subscriptions": {
+    fn: handleOrdersSubscriptionsGet,
+    log: "orders subscriptions GET",
+    err: "Failed to load subscriptions."
+  },
+  "/reviews/helpfulness": {
+    fn: handleReviewHelpfulnessGet,
+    clientErr: true,
+    log: "reviews helpfulness GET",
+    err: "Review helpfulness is temporarily unavailable."
+  },
+  "/catalog.json": {
+    fn: (req, env, origin, ctx) => handleCatalogJson(req, env, origin, ctx, { loadCatalog }),
+    log: "catalog.json",
+    err: "Catalog is temporarily unavailable.",
+    status: 503
+  },
+  "/merchant-feed.xml": {
+    fn: (req, env, origin, ctx) => handleMerchantFeed(req, env, origin, ctx, { loadCatalog }),
+    log: "merchant-feed.xml",
+    onErr: () =>
+      new Response("Merchant feed is temporarily unavailable.", {
+        status: 503,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+      })
+  },
+  "/unsubscribe": {
+    fn: handleUnsubscribeGet,
+    log: "unsubscribe GET",
+    onErr: (req, env, _origin, ctx) => renderUnsubscribeErrorResponse(req, env, 500, { ctx })
+  },
+  "/birthday-club/confirm": {
+    fn: handleBirthdayConfirmGet,
+    log: "birthday confirm GET",
+    err: "That link is temporarily unavailable."
+  }
+};
+
+const GET_ONLY_ROUTES = new Set([
+  "/orders",
+  "/orders/subscriptions",
+  "/gift-receipt",
+  "/unfulfilled-orders",
+  "/fulfillment/orders",
+  "/fulfillment/questions",
+  "/health",
+  "/catalog.json",
+  "/merchant-feed.xml"
+]);
+const TOKEN_AUTH_POST_ROUTES = new Set(["/unsubscribe", "/birthday-club/confirm"]);
+const SUB_HANDLERS = {
+  skip: handleOrdersSubscriptionSkip,
+  cadence: handleOrdersSubscriptionCadence,
+  pause: handleOrdersSubscriptionPause,
+  resume: handleOrdersSubscriptionResume,
+  quantity: handleOrdersSubscriptionQuantity,
+  "order-now": handleOrdersSubscriptionOrderNow,
+  swap: handleOrdersSubscriptionSwap,
+  "add-addon": handleOrdersSubscriptionAddAddon,
+  "remove-addon": handleOrdersSubscriptionRemoveAddon,
+  "apply-reward": handleOrdersSubscriptionApplyReward
+};
+
 /**
  * The Worker entrypoint: one router in front of every endpoint on the money
  * path. JSON API routes share the CORS allowlist and `Cache-Control: no-store`
@@ -2435,214 +2519,48 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
     const subActionMatch =
-      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)$/.exec(
+      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon|apply-reward)$/.exec(
         route
       );
     const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
 
-    if (request.method === "OPTIONS") {
-      // Preflight for a route that does not exist still gets a CORS answer;
-      // the POST behind it is what 404s. Answering differently here would let
-      // an unauthenticated caller map the Worker's surface with OPTIONS alone.
-      return preflight(origin, env);
-    }
-    if (!known) {
-      return json({ error: "Not Found" }, 404, origin, env);
-    }
-    // GET /gift-note: the owner's printable gift note, opened from a signed link
-    // in the order email (routes/gift-note.js). Carries its own token check.
-    if (route === "/gift-note" && request.method === "GET") {
-      try {
-        return await handleGiftNote(request, env);
-      } catch (err) {
-        console.error("gift-note failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Something went wrong." }, 500, origin, env);
-      }
-    }
-    // GET /gift-receipt: price-free gift receipt summary for a recipient
-    // holding a signed gift_receipt HMAC token (routes/gift-receipt.js).
-    if (route === "/gift-receipt" && request.method === "GET") {
-      try {
-        return await handleGiftReceipt(request, env, origin, ctx);
-      } catch (err) {
-        console.error("gift-receipt failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
-      }
-    }
-    // GET /inventory: live stock counts (routes/inventory.js). Public and
-    // read-only, so the origin check below is not needed for it either.
-    if (route === "/inventory" && request.method === "GET") {
-      try {
-        return await handleInventory(request, env, origin, ctx);
-      } catch (err) {
-        console.error("inventory failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Live stock is unavailable." }, 503, origin, env);
-      }
-    }
-    // GET /orders: the order history behind a one-time link
-    // (routes/orders.js). The token is the credential; the origin check
-    // below is for POSTs from a browser, which this is not.
-    if (route === "/orders" && request.method === "GET") {
-      try {
-        return await handleOrdersList(request, env, origin, ctx);
-      } catch (err) {
-        console.error("orders failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Something went wrong. Please try again." }, 500, origin, env);
-      }
-    }
-    // GET /unfulfilled-orders and /fulfillment/orders: listing orders for admin
-    // fulfillment (routes/fulfillment.js), supporting ?scope=...
-    // Enforce the Origin allowlist here too so untrusted sites cannot burn the
-    // global admin-auth rate-limit bucket or trigger GitHub API round trips.
-    if (
-      (route === "/unfulfilled-orders" || route === "/fulfillment/orders") &&
-      request.method === "GET"
-    ) {
-      if (origin && !isAllowedOrigin(origin, env)) {
-        return json({ error: "Forbidden origin" }, 403, origin, env);
-      }
-      try {
-        return await handleUnfulfilledOrders(request, env, origin);
-      } catch (err) {
-        console.error("fulfillment orders failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Failed to load unfulfilled orders." }, 500, origin, env);
-      }
-    }
-    // Admin inventory listing (routes/fulfillment.js): same GitHub auth and
-    // Origin allowlist as /fulfillment/orders. POST updates live on-hand stock.
-    if (route === "/fulfillment/inventory" && request.method === "GET") {
-      if (origin && !isAllowedOrigin(origin, env)) {
-        return json({ error: "Forbidden origin" }, 403, origin, env);
-      }
-      try {
-        return await handleFulfillmentInventoryGet(request, env, origin, ctx);
-      } catch (err) {
-        console.error("fulfillment inventory GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Failed to load inventory." }, 500, origin, env);
-      }
-    }
-    // Review helpfulness counts & voter state (routes/review-helpfulness.js):
-    // public GET, no-store; POST toggles a vote via ROUTES below.
-    if (route === "/product-questions" && request.method === "GET") {
-      try {
-        return await handleProductQuestionsGet(request, env, origin);
-      } catch (err) {
-        if (err instanceof ClientError) {
-          return json(clientErrorBody(err), err.status || 400, origin, env);
-        }
-        console.error("product questions GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Product Q&A is temporarily unavailable." }, 500, origin, env);
-      }
-    }
-    if (route === "/fulfillment/questions" && request.method === "GET") {
-      if (origin && !isAllowedOrigin(origin, env)) {
-        return json({ error: "Forbidden origin" }, 403, origin, env);
-      }
-      try {
-        return await handleAdminQuestionsGet(request, env, origin);
-      } catch (err) {
-        console.error("fulfillment questions GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Failed to load questions." }, 500, origin, env);
-      }
-    }
-    if (route === "/orders/subscriptions" && request.method === "GET") {
-      try {
-        return await handleOrdersSubscriptionsGet(request, env, origin);
-      } catch (err) {
-        console.error("orders subscriptions GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Failed to load subscriptions." }, 500, origin, env);
-      }
-    }
-    if (route === "/reviews/helpfulness" && request.method === "GET") {
-      try {
-        return await handleReviewHelpfulnessGet(request, env, origin);
-      } catch (err) {
-        if (err instanceof ClientError) {
-          return json(clientErrorBody(err), err.status || 400, origin, env);
-        }
-        console.error("reviews helpfulness GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Review helpfulness is temporarily unavailable." }, 500, origin, env);
-      }
-    }
-    // Lightweight readiness check (routes/health.js): public GET/HEAD, no-store.
+    if (request.method === "OPTIONS") return preflight(origin, env);
+    if (!known) return json({ error: "Not Found" }, 404, origin, env);
+
     if (route === "/health" && (request.method === "GET" || request.method === "HEAD")) {
+      let res;
       try {
-        const res = await handleHealth(request, env, origin);
-        return request.method === "HEAD"
-          ? new Response(null, { status: res.status, headers: res.headers })
-          : res;
+        res = await handleHealth(request, env, origin);
       } catch (err) {
         console.error("health failed:", err && err.stack ? err.stack : err);
-        const failRes = json({ ok: false, service: "yallternative-checkout" }, 503, origin, env);
-        return request.method === "HEAD"
-          ? new Response(null, { status: failRes.status, headers: failRes.headers })
-          : failRes;
+        res = json({ ok: false, service: "yallternative-checkout" }, 503, origin, env);
       }
+      return request.method === "HEAD"
+        ? new Response(null, { status: res.status, headers: res.headers })
+        : res;
     }
-    // Live edge catalog JSON & Google Merchant Center RSS feed (routes/live-feeds.js).
-    if (route === "/catalog.json" && request.method === "GET") {
+
+    if (request.method === "GET" && Object.hasOwn(GET_ROUTES, route)) {
+      const spec = GET_ROUTES[route];
+      if (spec.admin && origin && !isAllowedOrigin(origin, env)) {
+        return json({ error: "Forbidden origin" }, 403, origin, env);
+      }
       try {
-        return await handleCatalogJson(request, env, origin, ctx, { loadCatalog });
+        return await spec.fn(request, env, origin, ctx);
       } catch (err) {
-        console.error("catalog.json failed:", err && err.stack ? err.stack : err);
-        return json({ error: "Catalog is temporarily unavailable." }, 503, origin, env);
+        if (spec.clientErr && err instanceof ClientError) {
+          return json(clientErrorBody(err), err.status || 400, origin, env);
+        }
+        console.error(`${spec.log} failed:`, err && err.stack ? err.stack : err);
+        return spec.onErr
+          ? await spec.onErr(request, env, origin, ctx)
+          : json({ error: spec.err }, spec.status || 500, origin, env);
       }
     }
-    if (route === "/merchant-feed.xml" && request.method === "GET") {
-      try {
-        return await handleMerchantFeed(request, env, origin, ctx, { loadCatalog });
-      } catch (err) {
-        console.error("merchant-feed.xml failed:", err && err.stack ? err.stack : err);
-        return new Response("Merchant feed is temporarily unavailable.", {
-          status: 503,
-          headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-        });
-      }
-    }
-    // Human-clickable unsubscribe confirmation page (GET renders a form that
-    // POSTs back here, so email link prefetchers never opt anyone out while
-    // human clicks in any mail client work cleanly).
-    if (route === "/unsubscribe" && request.method === "GET") {
-      try {
-        return await handleUnsubscribeGet(request, env, origin, ctx);
-      } catch (err) {
-        console.error("unsubscribe GET failed:", err && err.stack ? err.stack : err);
-        return await renderUnsubscribeErrorResponse(request, env, 500, { ctx });
-      }
-    }
-    // Same shape for the birthday-change link (routes/retention.js): the GET
-    // a mail scanner makes changes nothing; the button's POST does.
-    if (route === "/birthday-club/confirm" && request.method === "GET") {
-      try {
-        return await handleBirthdayConfirmGet(request, env, origin);
-      } catch (err) {
-        console.error("birthday confirm GET failed:", err && err.stack ? err.stack : err);
-        return json({ error: "That link is temporarily unavailable." }, 500, origin, env);
-      }
-    }
-    // GET-only routes must reject POST with 405 rather than falling through.
-    // Note: /inventory intentionally allows POST via ROUTES (see
-    // worker-inventory.test.js) and /gift-note stays unchanged.
-    const GET_ONLY_ROUTES = new Set([
-      "/orders",
-      "/orders/subscriptions",
-      "/gift-receipt",
-      "/unfulfilled-orders",
-      "/fulfillment/orders",
-      "/fulfillment/questions",
-      "/health",
-      "/catalog.json",
-      "/merchant-feed.xml"
-    ]);
+
     if (request.method !== "POST" || GET_ONLY_ROUTES.has(route)) {
       return json({ error: "Method Not Allowed" }, 405, origin, env);
     }
-    // Reject cross-site callers outright. A request with NO Origin header is
-    // allowed through (server-to-server traffic such as Stripe's webhook), and
-    // stateless HMAC-token-authenticated email actions (/unsubscribe,
-    // /birthday-club/confirm) are exempted so webmail / Origin: null form posts
-    // are still honored.
-    const TOKEN_AUTH_POST_ROUTES = new Set(["/unsubscribe", "/birthday-club/confirm"]);
     if (origin && !TOKEN_AUTH_POST_ROUTES.has(route) && !isAllowedOrigin(origin, env)) {
       return json({ error: "Forbidden origin" }, 403, origin, env);
     }
@@ -2657,18 +2575,7 @@ export default {
         } catch {
           return json({ error: "Subscription not found." }, 404, origin, env);
         }
-        const subHandlers = {
-          skip: handleOrdersSubscriptionSkip,
-          cadence: handleOrdersSubscriptionCadence,
-          pause: handleOrdersSubscriptionPause,
-          resume: handleOrdersSubscriptionResume,
-          quantity: handleOrdersSubscriptionQuantity,
-          "order-now": handleOrdersSubscriptionOrderNow,
-          swap: handleOrdersSubscriptionSwap,
-          "add-addon": handleOrdersSubscriptionAddAddon,
-          "remove-addon": handleOrdersSubscriptionRemoveAddon
-        };
-        return await subHandlers[subActionMatch[2]](request, env, origin, subId, ctx);
+        return await SUB_HANDLERS[subActionMatch[2]](request, env, origin, subId, ctx);
       }
       return await ROUTES[route](request, env, origin, ctx);
     } catch (err) {

@@ -24,6 +24,10 @@ const {
   measureHorizontalOverflow,
   inspectTouchControls
 } = require("./lib/mobile-viewport.js");
+const {
+  playwrightLocalOnlyContextOptions,
+  enableLocalOnlyRequestInterception
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const VIEWPORT = { width: 390, height: 844 };
@@ -368,12 +372,15 @@ async function run() {
       launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
     }
     browser = wrapBrowserWithErrorCollector(await chromium.launch(launchOpts));
-    const context = await browser.newContext({
-      viewport: VIEWPORT,
-      isMobile: true,
-      hasTouch: true
-    });
+    const context = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: VIEWPORT,
+        isMobile: true,
+        hasTouch: true
+      })
+    );
     const page = await context.newPage();
+    await enableLocalOnlyRequestInterception(page);
 
     // 1. shop.html with empty upcoming events
     await page.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
@@ -567,12 +574,15 @@ async function run() {
         { width: 360, height: 640, label: "360x640" },
         { width: 390, height: 844, label: "390x844" }
       ]) {
-        const lContext = await browser.newContext({
-          viewport: { width: vp.width, height: vp.height },
-          isMobile: true,
-          hasTouch: true
-        });
+        const lContext = await browser.newContext(
+          playwrightLocalOnlyContextOptions({
+            viewport: { width: vp.width, height: vp.height },
+            isMobile: true,
+            hasTouch: true
+          })
+        );
         const lPage = await lContext.newPage();
+        await enableLocalOnlyRequestInterception(lPage);
         try {
           await lPage.addInitScript((l) => {
             localStorage.setItem("yl-lang", l);
@@ -701,8 +711,11 @@ async function run() {
     ];
 
     for (const { preset, label } of motoG5Checks) {
-      const mContext = await browser.newContext(playwrightMobileContextOptions(preset));
+      const mContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions(playwrightMobileContextOptions(preset))
+      );
       const mPage = await mContext.newPage();
+      await enableLocalOnlyRequestInterception(mPage);
       try {
         // Home page: overflow + header .brand tap target
         await mPage.goto(emptyBase + "/index.html", { waitUntil: "networkidle" });
@@ -900,12 +913,15 @@ async function run() {
     }
 
     // 5b. Narrow mobile (320x568): wholesale CTA flex containers and buttons must not overflow
-    const narrowContext = await browser.newContext({
-      viewport: { width: 320, height: 568 },
-      isMobile: true,
-      hasTouch: true
-    });
+    const narrowContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 320, height: 568 },
+        isMobile: true,
+        hasTouch: true
+      })
+    );
     const narrowPage = await narrowContext.newPage();
+    await enableLocalOnlyRequestInterception(narrowPage);
     try {
       await narrowPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
       const narrowOverflow = await measureHorizontalOverflow(narrowPage);
@@ -973,12 +989,15 @@ async function run() {
 
     // 5b-es. Narrow mobile (320x568) Spanish filter sheet: #sortSelect and #scentSelect must shrink cleanly
     for (const theme of ["dark", "light"]) {
-      const esNarrowContext = await browser.newContext({
-        viewport: { width: 320, height: 568 },
-        isMobile: true,
-        hasTouch: true
-      });
+      const esNarrowContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions({
+          viewport: { width: 320, height: 568 },
+          isMobile: true,
+          hasTouch: true
+        })
+      );
       const esNarrowPage = await esNarrowContext.newPage();
+      await enableLocalOnlyRequestInterception(esNarrowPage);
       try {
         await esNarrowPage.addInitScript((t) => {
           localStorage.setItem("yl-lang", "es");
@@ -1072,12 +1091,15 @@ async function run() {
 
     // 5b-popover. Narrow mobile (320x568): sticky shop search popover stays within viewport and scrolls to every chip
     for (const lang of ["en", "es"]) {
-      const popContext = await browser.newContext({
-        viewport: { width: 320, height: 568 },
-        isMobile: true,
-        hasTouch: true
-      });
+      const popContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions({
+          viewport: { width: 320, height: 568 },
+          isMobile: true,
+          hasTouch: true
+        })
+      );
       const popPage = await popContext.newPage();
+      await enableLocalOnlyRequestInterception(popPage);
       try {
         await popPage.addInitScript((l) => {
           localStorage.setItem("yl-lang", l);
@@ -1136,12 +1158,15 @@ async function run() {
 
     // 5c. Short landscape mobile (667x375): .shop-controls unsticks and sticky chrome stays <= 20% of viewport height
     for (const theme of ["dark", "light"]) {
-      const lsContext = await browser.newContext({
-        viewport: { width: 667, height: 375 },
-        isMobile: true,
-        hasTouch: true
-      });
+      const lsContext = await browser.newContext(
+        playwrightLocalOnlyContextOptions({
+          viewport: { width: 667, height: 375 },
+          isMobile: true,
+          hasTouch: true
+        })
+      );
       const lsPage = await lsContext.newPage();
+      await enableLocalOnlyRequestInterception(lsPage);
       try {
         await lsPage.addInitScript((t) => {
           localStorage.setItem("yl-theme", t);
@@ -1215,12 +1240,15 @@ async function run() {
     }
 
     // 6. Desktop (1280x800, non-mobile/non-touch) preserves desktop input styling
-    const dContext = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      isMobile: false,
-      hasTouch: false
-    });
+    const dContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 1280, height: 800 },
+        isMobile: false,
+        hasTouch: false
+      })
+    );
     const dPage = await dContext.newPage();
+    await enableLocalOnlyRequestInterception(dPage);
     try {
       await dPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
       const desktopShop = await dPage.evaluate(() => {
@@ -1294,12 +1322,15 @@ async function run() {
       { width: 320, height: 909, cols: 1, label: "320x909" },
       { width: 400, height: 909, cols: 2, label: "400x909" }
     ]) {
-      const aCtx = await browser.newContext({
-        viewport: { width: auditVp.width, height: auditVp.height },
-        isMobile: true,
-        hasTouch: true
-      });
+      const aCtx = await browser.newContext(
+        playwrightLocalOnlyContextOptions({
+          viewport: { width: auditVp.width, height: auditVp.height },
+          isMobile: true,
+          hasTouch: true
+        })
+      );
       const aPage = await aCtx.newPage();
+      await enableLocalOnlyRequestInterception(aPage);
       try {
         await aPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
         await aPage.waitForSelector("#shopGrid > .card[data-id]", { timeout: 15000 });

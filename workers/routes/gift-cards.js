@@ -493,7 +493,7 @@ export function buyerEmailBody(code, amountCents, recipient, personalMessage, is
     ? `Thank you for your order. Your gift card for <strong>${escapeHtml(recipient)}</strong> is scheduled to be emailed on <strong>${escapeHtml(scheduledDateLabel)}</strong> at 9:00 AM ET.`
     : isSelfGift
       ? "Thank you for your order. Your gift card is ready to use whenever you are."
-      : `Thank you for your order. We sent your gift card to <strong>${escapeHtml(recipient)}</strong>.`;
+      : `Thank you for your order. I sent your gift card to <strong>${escapeHtml(recipient)}</strong>.`;
   const recordNote = deliverOn
     ? `Keep this email for your records. You can send the gift card early or resend it any time from ${emailLink("https://yallternativeliving.com/orders.html", "Your Orders")}.`
     : "Keep this email for your records. If your recipient has trouble finding theirs, you can share this code directly with them.";
@@ -506,7 +506,7 @@ export function buyerEmailBody(code, amountCents, recipient, personalMessage, is
       subline: `Value: $${amount} USD — unused balances carry over automatically.`
     }) +
     emailP(recordNote, { muted: true }) +
-    renderEmailButton("https://yallternativeliving.com/shop.html", "Visit our shop");
+    renderEmailButton("https://yallternativeliving.com/shop.html", "Visit the shop");
   return {
     subject: deliverOn
       ? `Gift Card Scheduled: $${amount} to ${recipient} (${deliverOn})`
@@ -559,10 +559,10 @@ export function balanceUpdateEmailBody(code, spentCents, remainingCents) {
     emailP(
       `Your Y&#39;allternative Living gift card (<strong>${safeCode}</strong>) has been fully used ($${escapeHtml(spent)} applied). Final balance: <strong>$0.00</strong>.`
     ) +
-    emailP("Thank you for shopping with us. We hope you love your small-batch goods.", {
+    emailP("Thank you for shopping with me. I hope you love your small-batch goods.", {
       muted: true
     }) +
-    renderEmailButton("https://yallternativeliving.com/shop.html", "Visit our shop");
+    renderEmailButton("https://yallternativeliving.com/shop.html", "Visit the shop");
   return {
     subject: `Gift Card Fully Redeemed: ${code}`,
     ...renderEmail({

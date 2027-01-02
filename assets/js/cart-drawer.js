@@ -218,7 +218,7 @@
         var action = btn.getAttribute("data-cart-action");
         if (action === "inc") {
           if (btn.getAttribute("aria-disabled") === "true") {
-            announce(tr("cart.maxReached", "That's all we have of this one."));
+            announce(tr("cart.maxReached", "That's all I have of this one right now."));
             return;
           }
           ctx.changeQty(key, 1);

@@ -1532,39 +1532,46 @@ function checkFixtureJsonSchemaParity(liveObj, fixtureObj, filename, allowedOpti
 }
 
 /**
- * Walk a Sveltia CMS `fields` list and collect every declared deep schema path
- * matching `collectDeepSchemaKeys()` notation.
+ * Walk a Sveltia CMS `fields` list and collect every optional (`required: false`)
+ * deep schema path matching `collectDeepSchemaKeys()` notation, propagating
+ * optionality from any `required: false` parent object or list field to its
+ * nested descendants. Fields with `required: true` or omitted `required`
+ * (Sveltia CMS's default) are excluded unless nested under an optional parent.
  * @param {!Array<!Object>} fields
  * @param {string=} prefix
  * @param {!Set<string>=} out
+ * @param {boolean=} parentOptional
  * @return {!Set<string>}
  */
-function collectCmsConfigFieldKeys(fields, prefix = "", out = new Set()) {
+function collectCmsConfigFieldKeys(fields, prefix = "", out = new Set(), parentOptional = false) {
   if (!Array.isArray(fields)) return out;
   for (const field of fields) {
     if (!field || typeof field !== "object" || typeof field.name !== "string") continue;
     const name = field.name.trim();
     if (!name) continue;
     const keyPath = prefix ? `${prefix}.${name}` : name;
-    out.add(keyPath);
+    const isOptional = parentOptional || field.required === false;
+    if (isOptional) out.add(keyPath);
     const widget = String(field.widget || "").toLowerCase();
     if (widget === "list") {
       if (Array.isArray(field.fields)) {
-        collectCmsConfigFieldKeys(field.fields, `${keyPath}[]`, out);
+        collectCmsConfigFieldKeys(field.fields, `${keyPath}[]`, out, isOptional);
       }
       if (field.field && typeof field.field === "object" && Array.isArray(field.field.fields)) {
-        collectCmsConfigFieldKeys(field.field.fields, `${keyPath}[]`, out);
+        const subOptional = isOptional || field.field.required === false;
+        collectCmsConfigFieldKeys(field.field.fields, `${keyPath}[]`, out, subOptional);
       }
       if (Array.isArray(field.types)) {
-        out.add(`${keyPath}[].type`);
+        if (isOptional) out.add(`${keyPath}[].type`);
         for (const t of field.types) {
           if (t && Array.isArray(t.fields)) {
-            collectCmsConfigFieldKeys(t.fields, `${keyPath}[]`, out);
+            const typeOptional = isOptional || t.required === false;
+            collectCmsConfigFieldKeys(t.fields, `${keyPath}[]`, out, typeOptional);
           }
         }
       }
     } else if (Array.isArray(field.fields)) {
-      collectCmsConfigFieldKeys(field.fields, keyPath, out);
+      collectCmsConfigFieldKeys(field.fields, keyPath, out, isOptional);
     }
   }
   return out;
@@ -1610,7 +1617,10 @@ function parseCmsAllowedSchemaKeys(configOrPath = path.join(ROOT_DIR, "admin", "
           const subdir = normalized.slice(DATA_PREFIX.length);
           if (subdir && !subdir.includes("/")) {
             const keys = collectCmsConfigFieldKeys(col.fields);
-            if (subdir === "products") keys.add("optionStock.*");
+            if (subdir === "products") {
+              keys.add("optionStock");
+              keys.add("optionStock.*");
+            }
             addKeys(`${subdir}/*.json`, keys);
           }
         }
@@ -2650,6 +2660,44 @@ if (require.main === module) {
       schemaIssues.some((m) => m.includes("home.discovery.title")),
       `Expected missing schema key violation, got: ${JSON.stringify(schemaIssues)}`
     );
+
+    const allowedByTarget = parseCmsAllowedSchemaKeys();
+    const contentAllowed = allowedByTarget.get("content.json");
+    const contentRequiredIssues = checkFixtureJsonSchemaParity(
+      { home: { discovery: { title: "x" } } },
+      { home: {} },
+      "content.json",
+      contentAllowed
+    );
+    assert(
+      contentRequiredIssues.some((m) => m.includes("home.discovery.title")),
+      `Expected missing required content.json key with CMS allowlist, got: ${JSON.stringify(contentRequiredIssues)}`
+    );
+    const emptyContentFixtureIssues = checkFixtureJsonSchemaParity(
+      { home: { discovery: { title: "x" } } },
+      {},
+      "content.json",
+      contentAllowed
+    );
+    assert(
+      emptyContentFixtureIssues.some((m) => m.includes("home.discovery.title")),
+      `Expected empty content.json fixture to fail with CMS allowlist, got: ${JSON.stringify(emptyContentFixtureIssues)}`
+    );
+    const optionalContentIssues = checkFixtureJsonSchemaParity(
+      {
+        home: { discovery: { title: "x" } },
+        site: { welcomeOffer: { enabled: true } },
+        search: { popularChips: [{ label: "Salves" }] }
+      },
+      { home: { discovery: { title: "x" } }, site: {} },
+      "content.json",
+      contentAllowed
+    );
+    assert.deepStrictEqual(
+      optionalContentIssues,
+      [],
+      `Expected optional CMS fields and children of required: false parents to pass parity, got: ${JSON.stringify(optionalContentIssues)}`
+    );
   });
 
   test("derives CMS manifest from admin/config.yml and flags omitted singletons, folders, wholesale reads, and folder schema drift", () => {
@@ -2755,6 +2803,212 @@ if (require.main === module) {
     assert(
       journalUnionIssues.some((m) => m.includes('missing live schema key "featuredProductId"')),
       `Expected missing journal/*.json union key, got: ${JSON.stringify(journalUnionIssues)}`
+    );
+
+    const allowedByTarget = parseCmsAllowedSchemaKeys();
+    const productAllowed = allowedByTarget.get("products/*.json");
+    const journalAllowed = allowedByTarget.get("journal/*.json");
+    const compiledProductsAllowed = allowedByTarget.get("products.json");
+
+    const requiredProductIssues = checkFixtureJsonSchemaParity(
+      mergeJsonSchemaUnion([
+        {
+          name: "Salve",
+          category: "salves",
+          price: 18,
+          image: "assets/img/salve.jpg",
+          blurb: "Soothing salve",
+          mpn: "YL-001",
+          bestseller: true,
+          originalPrice: 24,
+          optionStock: { Large: 3 },
+          rating: { value: 5, count: 2 },
+          images: [{ photo: "x.jpg" }]
+        }
+      ]),
+      {},
+      "products/*.json",
+      productAllowed
+    );
+    for (const reqKey of ["name", "category", "price", "image", "blurb", "mpn"]) {
+      assert(
+        requiredProductIssues.some((m) => m.includes(`missing live schema key "${reqKey}"`)),
+        `Expected empty products/*.json fixture to flag required key "${reqKey}", got: ${JSON.stringify(requiredProductIssues)}`
+      );
+    }
+    for (const optKey of [
+      "bestseller",
+      "originalPrice",
+      "optionStock.Large",
+      "rating",
+      "rating.value",
+      "rating.count",
+      "images",
+      "images[].photo"
+    ]) {
+      assert(
+        !requiredProductIssues.some((m) => m.includes(`missing live schema key "${optKey}"`)),
+        `Expected optional products/*.json key "${optKey}" to be allowed, got: ${JSON.stringify(requiredProductIssues)}`
+      );
+    }
+
+    const optionalProductOnlyIssues = checkFixtureJsonSchemaParity(
+      mergeJsonSchemaUnion([
+        {
+          name: "Salve",
+          category: "salves",
+          price: 18,
+          image: "assets/img/salve.jpg",
+          blurb: "Soothing salve",
+          mpn: "YL-001",
+          bestseller: true,
+          originalPrice: 24,
+          optionStock: { Large: 3 },
+          rating: { value: 5, count: 2 },
+          images: [{ photo: "x.jpg" }]
+        }
+      ]),
+      mergeJsonSchemaUnion([
+        {
+          name: "Fixture Salve",
+          category: "salves",
+          price: 18,
+          image: "assets/img/fixture.jpg",
+          blurb: "Fixture blurb",
+          mpn: "YL-FIX"
+        }
+      ]),
+      "products/*.json",
+      productAllowed
+    );
+    assert.deepStrictEqual(
+      optionalProductOnlyIssues,
+      [],
+      `Expected products/*.json parity to pass when only optional fields and optional-parent children are omitted, got: ${JSON.stringify(optionalProductOnlyIssues)}`
+    );
+
+    const compiledProductParityIssues = checkFixtureJsonSchemaParity(
+      {
+        products: [
+          {
+            name: "Salve",
+            category: "salves",
+            price: 18,
+            image: "assets/img/salve.jpg",
+            blurb: "Soothing salve",
+            mpn: "YL-001",
+            originalPrice: 24,
+            optionStock: { Large: 3 }
+          }
+        ]
+      },
+      {
+        products: [
+          {
+            name: "Fixture Salve",
+            category: "salves",
+            price: 18,
+            image: "assets/img/fixture.jpg",
+            blurb: "Fixture blurb",
+            mpn: "YL-FIX"
+          }
+        ]
+      },
+      "products.json",
+      compiledProductsAllowed
+    );
+    assert.deepStrictEqual(
+      compiledProductParityIssues,
+      [],
+      `Expected compiled products.json derived optional keys to pass parity, got: ${JSON.stringify(compiledProductParityIssues)}`
+    );
+
+    const compiledProductMissingReqIssues = checkFixtureJsonSchemaParity(
+      { products: [{ name: "Salve", price: 18 }] },
+      {},
+      "products.json",
+      compiledProductsAllowed
+    );
+    assert(
+      compiledProductMissingReqIssues.some((m) =>
+        m.includes('missing live schema key "products[].name"')
+      ) &&
+        compiledProductMissingReqIssues.some((m) =>
+          m.includes('missing live schema key "products[].price"')
+        ),
+      `Expected empty products.json fixture to fail on required product keys, got: ${JSON.stringify(compiledProductMissingReqIssues)}`
+    );
+
+    const journalRequiredIssues = checkFixtureJsonSchemaParity(
+      mergeJsonSchemaUnion([
+        {
+          title: "Post",
+          date: "2026-01-01",
+          excerpt: "Short summary",
+          content: "Body",
+          featuredProductId: "frankincense-salve"
+        }
+      ]),
+      {},
+      "journal/*.json",
+      journalAllowed
+    );
+    for (const reqKey of ["title", "date", "excerpt", "content"]) {
+      assert(
+        journalRequiredIssues.some((m) => m.includes(`missing live schema key "${reqKey}"`)),
+        `Expected empty journal/*.json fixture to flag required key "${reqKey}", got: ${JSON.stringify(journalRequiredIssues)}`
+      );
+    }
+    assert(
+      !journalRequiredIssues.some((m) => m.includes('missing live schema key "featuredProductId"')),
+      `Expected optional journal/*.json key "featuredProductId" to be allowed, got: ${JSON.stringify(journalRequiredIssues)}`
+    );
+
+    const syntheticAllowed = parseCmsAllowedSchemaKeys({
+      singletons: [
+        {
+          name: "sample",
+          file: "assets/data/sample.json",
+          fields: [
+            { name: "explicitReq", widget: "string", required: true },
+            { name: "defaultReq", widget: "string" },
+            { name: "optScalar", widget: "string", required: false },
+            {
+              name: "reqObj",
+              widget: "object",
+              fields: [
+                { name: "reqChild", widget: "string" },
+                { name: "optChild", widget: "string", required: false }
+              ]
+            },
+            {
+              name: "optObj",
+              widget: "object",
+              required: false,
+              fields: [{ name: "nestedChild", widget: "string", required: true }]
+            },
+            {
+              name: "optList",
+              widget: "list",
+              required: false,
+              fields: [{ name: "itemTitle", widget: "string" }]
+            }
+          ]
+        }
+      ]
+    }).get("sample.json");
+    assert(
+      !syntheticAllowed.has("explicitReq") &&
+        !syntheticAllowed.has("defaultReq") &&
+        !syntheticAllowed.has("reqObj") &&
+        !syntheticAllowed.has("reqObj.reqChild") &&
+        syntheticAllowed.has("optScalar") &&
+        syntheticAllowed.has("reqObj.optChild") &&
+        syntheticAllowed.has("optObj") &&
+        syntheticAllowed.has("optObj.nestedChild") &&
+        syntheticAllowed.has("optList") &&
+        syntheticAllowed.has("optList[].itemTitle"),
+      `Expected synthetic CMS allowlist to include only required: false fields and their descendants, got: ${JSON.stringify([...syntheticAllowed].sort())}`
     );
   });
 

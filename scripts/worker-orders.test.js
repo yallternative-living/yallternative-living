@@ -547,6 +547,107 @@ async function testOrdersState() {
   );
   eq(await mod.mergeShipment(db, { status: "shipped" }), false, "no intent: no-op");
 
+  // mergeShipmentBySession: accepts both cs_ and in_ no-PI rows, skips refunded/disputed/disputed_lost
+  await mod.recordOrderRow(db, {
+    sessionId: "in_test_renewal_01",
+    email: "renewal@example.com",
+    paymentIntent: null,
+    amountTotal: 2200,
+    delivery: "ship",
+    items: []
+  });
+  await mod.recordOrderRow(db, {
+    sessionId: "cs_test_zero_merge_01",
+    email: "zeromerge@example.com",
+    paymentIntent: null,
+    amountTotal: 0,
+    delivery: "ship",
+    items: []
+  });
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "in_test_renewal_01",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/in01",
+      shippedAt: "2027-01-02"
+    }),
+    true,
+    "mergeShipmentBySession persists status, tracking_url, and shipped_at for in_ invoice rows"
+  );
+  const invMerged = await db
+    .prepare("SELECT status, tracking_url, shipped_at FROM orders WHERE session_id = ?")
+    .bind("in_test_renewal_01")
+    .first();
+  eq(invMerged.status, "shipped", "in_ row status persisted");
+  eq(invMerged.tracking_url, "https://tools.usps.com/go/in01", "in_ row tracking_url persisted");
+  eq(invMerged.shipped_at, "2027-01-02", "in_ row shipped_at persisted");
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "in_test_renewal_01",
+      status: "shipped",
+      trackingUrl: "https://tools.usps.com/go/in01",
+      shippedAt: "2027-01-02"
+    }),
+    false,
+    "mergeShipmentBySession spends no write when repeating identical in_ values"
+  );
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "cs_test_zero_merge_01",
+      status: "ready_for_pickup",
+      trackingUrl: null,
+      shippedAt: "2027-01-02"
+    }),
+    true,
+    "mergeShipmentBySession persists status and shipped_at for cs_ no-PI rows"
+  );
+  for (const blockedStatus of ["refunded", "disputed", "disputed_lost"]) {
+    const blockedId = `in_test_${blockedStatus}_01`;
+    await mod.recordOrderRow(db, {
+      sessionId: blockedId,
+      email: `${blockedStatus}@example.com`,
+      paymentIntent: null,
+      amountTotal: 1800,
+      status: blockedStatus,
+      delivery: "ship",
+      items: []
+    });
+    eq(
+      await mod.mergeShipmentBySession(db, {
+        sessionId: blockedId,
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/blocked",
+        shippedAt: "2027-01-02"
+      }),
+      false,
+      `mergeShipmentBySession leaves ${blockedStatus} in_ row untouched`
+    );
+    const blockedRow = await db
+      .prepare("SELECT status, tracking_url, shipped_at FROM orders WHERE session_id = ?")
+      .bind(blockedId)
+      .first();
+    eq(blockedRow.status, blockedStatus, `${blockedStatus} row keeps its status`);
+    eq(blockedRow.tracking_url, null, `${blockedStatus} row keeps null tracking_url`);
+  }
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "cs_test_one",
+      status: "delivered",
+      shippedAt: "2027-01-02"
+    }),
+    false,
+    "mergeShipmentBySession refuses rows with a non-null payment_intent"
+  );
+  eq(
+    await mod.mergeShipmentBySession(db, {
+      sessionId: "pi_not_a_session",
+      status: "shipped",
+      shippedAt: "2027-01-02"
+    }),
+    false,
+    "mergeShipmentBySession rejects non-cs_/in_ prefixes"
+  );
+
   eq(await mod.emailForHash(db, hash), null, "emailForHash has nothing without an order signal");
   const retention = await import("../workers/state/retention.js");
   await retention.recordOrder(db, { orderId: "cs_test_one", email: "buyer@example.com" }, 1);
@@ -2351,7 +2452,9 @@ async function testExpressPaymentIntentPostPurchase() {
   const shipSent = [];
   let stripeSessionLookups = 0;
   let stripeSessionGetLookups = 0;
+  let stripeInvoiceGetLookups = 0;
   const stripeSessionsById = new Map();
+  const stripeInvoicesById = new Map();
   const origFetch2 = global.fetch;
   global.fetch = async (url, init) => {
     const u = String(url);
@@ -2365,6 +2468,16 @@ async function testExpressPaymentIntentPostPurchase() {
       const sid = decodeURIComponent(sessionMatch[1]);
       if (stripeSessionsById.has(sid)) {
         const handler = stripeSessionsById.get(sid);
+        return typeof handler === "function" ? handler() : handler;
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+    const invoiceMatch = u.match(/\/invoices\/([^/?]+)/);
+    if (invoiceMatch) {
+      stripeInvoiceGetLookups++;
+      const invId = decodeURIComponent(invoiceMatch[1]);
+      if (stripeInvoicesById.has(invId)) {
+        const handler = stripeInvoicesById.get(invId);
         return typeof handler === "function" ? handler() : handler;
       }
       return { ok: false, status: 404, json: async () => ({}) };
@@ -2752,6 +2865,158 @@ async function testExpressPaymentIntentPostPurchase() {
       shipSent[sentBeforeFallback].body.subject.includes(stripeFallbackMarket) &&
         shipSent[sentBeforeFallback].body.text.includes(stripeFallbackMarket),
       "$0 pickup-ready email uses Stripe Checkout Session metadata when D1 lacks pickupMarket"
+    );
+
+    // 5e-invoice: in_ renewal order lacking D1 email calls Stripe /invoices/ (never /checkout/sessions/)
+    const invoiceShipId = "in_test_renewal_ship_fallback";
+    await recordOrderRow(db, {
+      sessionId: invoiceShipId,
+      email: "renewal-ship@example.com",
+      paymentIntent: null,
+      amountTotal: 2200,
+      delivery: "ship",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 2200,
+          productId: "sleep-salve",
+          kind: "subscription"
+        }
+      ]
+    });
+    stripeInvoicesById.set(invoiceShipId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: invoiceShipId,
+        customer_email: "renewal-ship@example.com",
+        customer_shipping: { address: { city: "Landrum", state: "SC", country: "US" } },
+        metadata: {}
+      })
+    });
+    const sessionLookupsBeforeInvShip = stripeSessionGetLookups;
+    const invoiceLookupsBeforeInvShip = stripeInvoiceGetLookups;
+    const invShipOut = await ship.emailSessionFulfillmentNotice(
+      {
+        sessionId: invoiceShipId,
+        status: "shipped",
+        trackingUrl: "https://tools.usps.com/go/inship1"
+      },
+      env,
+      noCtx,
+      shippedAt + 7000
+    );
+    eq(
+      invShipOut.emailed,
+      "renewal-ship@example.com",
+      "in_ order without D1 email resolves customer_email from Stripe /invoices/"
+    );
+    eq(invShipOut.kind, SHIP_NOTICE, "in_ order sends SHIP_NOTICE");
+    eq(
+      stripeInvoiceGetLookups,
+      invoiceLookupsBeforeInvShip + 1,
+      "in_ fallback calls Stripe /invoices/{id} once"
+    );
+    eq(
+      stripeSessionGetLookups,
+      sessionLookupsBeforeInvShip,
+      "in_ fallback does not call Stripe /checkout/sessions/"
+    );
+
+    // in_ pickup order lacking D1 email & pickupMarket resolves both from Stripe /invoices/ metadata
+    const invoicePickupId = "in_test_renewal_pickup_fallback";
+    const invoicePickupMarket = "Landrum Autumn Market — Nov 6, 2027";
+    await recordOrderRow(db, {
+      sessionId: invoicePickupId,
+      email: "renewal-pickup@example.com",
+      paymentIntent: null,
+      amountTotal: 2200,
+      delivery: null,
+      pickupMarket: "",
+      items: []
+    });
+    stripeInvoicesById.set(invoicePickupId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: invoicePickupId,
+        customer_email: "renewal-pickup@example.com",
+        metadata: { pickup_market: invoicePickupMarket }
+      })
+    });
+    const sessionLookupsBeforeInvPickup = stripeSessionGetLookups;
+    const invoiceLookupsBeforeInvPickup = stripeInvoiceGetLookups;
+    const sentBeforeInvPickup = shipSent.length;
+    const invPickupOut = await ship.emailSessionFulfillmentNotice(
+      { sessionId: invoicePickupId, status: "ready_for_pickup" },
+      env,
+      noCtx,
+      shippedAt + 8000
+    );
+    eq(
+      invPickupOut.emailed,
+      "renewal-pickup@example.com",
+      "in_ pickup order resolves customer_email from Stripe /invoices/"
+    );
+    eq(invPickupOut.kind, PICKUP_READY, "in_ pickup order sends PICKUP_READY");
+    eq(
+      stripeInvoiceGetLookups,
+      invoiceLookupsBeforeInvPickup + 1,
+      "in_ pickup fallback calls Stripe /invoices/{id} once"
+    );
+    eq(
+      stripeSessionGetLookups,
+      sessionLookupsBeforeInvPickup,
+      "in_ pickup fallback does not call Stripe /checkout/sessions/"
+    );
+    assert(
+      shipSent[sentBeforeInvPickup].body.subject.includes(invoicePickupMarket) &&
+        shipSent[sentBeforeInvPickup].body.text.includes(invoicePickupMarket),
+      "in_ pickup-ready email uses pickup_market from Stripe /invoices/ metadata"
+    );
+
+    // Stripe Dahlia API shape: invoice.parent.subscription_details.metadata.pickup_market takes precedence over legacy
+    const dahliaPickupId = "in_test_dahlia_pickup_fallback";
+    const dahliaMarket = "Landrum Dahlia Market — Nov 13, 2027";
+    await recordOrderRow(db, {
+      sessionId: dahliaPickupId,
+      email: "dahlia-pickup@example.com",
+      paymentIntent: null,
+      amountTotal: 2200,
+      delivery: null,
+      pickupMarket: "",
+      items: []
+    });
+    stripeInvoicesById.set(dahliaPickupId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: dahliaPickupId,
+        customer_email: "dahlia-pickup@example.com",
+        metadata: {},
+        parent: {
+          subscription_details: {
+            metadata: { pickup_market: dahliaMarket }
+          }
+        },
+        subscription_details: {
+          metadata: { pickup_market: "Legacy Ignored Market" }
+        }
+      })
+    });
+    const sentBeforeDahlia = shipSent.length;
+    const dahliaOut = await ship.emailSessionFulfillmentNotice(
+      { sessionId: dahliaPickupId, status: "ready_for_pickup" },
+      env,
+      noCtx,
+      shippedAt + 9000
+    );
+    eq(dahliaOut.kind, PICKUP_READY, "Dahlia invoice pickup order sends PICKUP_READY");
+    assert(
+      shipSent[sentBeforeDahlia].body.subject.includes(dahliaMarket) &&
+        shipSent[sentBeforeDahlia].body.text.includes(dahliaMarket),
+      "in_ pickup-ready email prefers Dahlia invoice.parent.subscription_details.metadata.pickup_market"
     );
   } finally {
     global.fetch = origFetch2;
@@ -3410,6 +3675,15 @@ async function testInlineOrderCodeFlow() {
     assert(
       msg.html.includes(issuedCode),
       "request-code: HTML email contains the same 6-digit code"
+    );
+    assert(
+      msg.html.includes("view your Y&#39;allternative Living orders and Alt-Points:") ||
+        msg.html.includes("view your Y'allternative Living orders and Alt-Points:"),
+      "request-code: HTML email uses neutral orders and Alt-Points copy"
+    );
+    assert(
+      !/cart drawer/i.test(msg.html) && !/cart drawer/i.test(msg.text),
+      "request-code: email copy is not hardcoded to cart drawer"
     );
     assert(!/unsubscribe/i.test(msg.html), "request-code: transactional email has no unsubscribe");
   });
@@ -6015,6 +6289,224 @@ async function testGiftCardBalancesAndRecipientSignIn() {
   });
 }
 
+async function testGiftCardVoidedAndLedgerFailure() {
+  console.log("\n5i. Orders portal voided gift cards & Durable Object ledger failure fallback");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+  const { deriveGiftCardCode } = await import("../workers/routes/gift-cards.js");
+  const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const env = await makeEnv();
+  const buyerEmail = "void-buyer@example.com";
+  const recipientEmail = "void-recipient@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    email: buyerEmail,
+    created: 1764300000,
+    amountTotalCents: 12500,
+    currency: "usd",
+    status: "fulfilled",
+    items: [{ name: "Digital Gift Card", quantity: 3, unitCents: 5000, kind: "gift-card" }]
+  });
+
+  // 1) Partially spent then voided card ($50 issued, $15 spent, $35 voided -> cardStatus "voided")
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    unitKey: "0-0",
+    buyerEmailHash: buyerHash,
+    amountCents: 5000,
+    recipientEmail,
+    senderName: "Taylor K.",
+    status: "sent",
+    sentAt: 1764500000000
+  });
+  const voidedCode = await deriveGiftCardCode(
+    "cs_gc_void_order_1",
+    "0-0",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+  const voidedLedger = giftCardLedger(env, voidedCode);
+  await voidedLedger.issue({
+    code: voidedCode,
+    initialCents: 5000,
+    recipientEmail,
+    source: "stripe_checkout",
+    stripePromoId: "promo_gc_voided"
+  });
+  await voidedLedger.reserve({ sessionId: "cs_spend_partial_void", cents: 1500 });
+  await voidedLedger.commit({ sessionId: "cs_spend_partial_void", cents: 1500 });
+  await voidedLedger.void({ reason: "order_refunded", externalId: "re_void_01" });
+
+  // 2) Already fully spent ($25 of $25) then void() called -> voidedCents === 0, stays "used"
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    unitKey: "0-1",
+    buyerEmailHash: buyerHash,
+    amountCents: 2500,
+    recipientEmail,
+    senderName: "Taylor K.",
+    status: "sent",
+    sentAt: 1764400000000
+  });
+  const depletedThenVoidedCode = await deriveGiftCardCode(
+    "cs_gc_void_order_1",
+    "0-1",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+  const depletedLedger = giftCardLedger(env, depletedThenVoidedCode);
+  await depletedLedger.issue({
+    code: depletedThenVoidedCode,
+    initialCents: 2500,
+    recipientEmail,
+    source: "stripe_checkout",
+    stripePromoId: "promo_gc_depleted_void"
+  });
+  await depletedLedger.reserve({ sessionId: "cs_spend_all_before_void", cents: 2500 });
+  await depletedLedger.commit({ sessionId: "cs_spend_all_before_void", cents: 2500 });
+  await depletedLedger.void({ reason: "order_refunded", externalId: "re_void_02" });
+
+  // 3) Sent card whose DO ledger lookup fails (unissued / DO error)
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_void_order_1",
+    unitKey: "0-2",
+    buyerEmailHash: buyerHash,
+    amountCents: 5000,
+    recipientEmail,
+    senderName: "Morgan P.",
+    status: "sent",
+    sentAt: 1764350000000
+  });
+  const failingCode = await deriveGiftCardCode(
+    "cs_gc_void_order_1",
+    "0-2",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+
+  // Wrap GIFT_CARD_LEDGER so lookups for failingCode throw a DO error
+  const realLedgerNs = env.GIFT_CARD_LEDGER;
+  const failingId = realLedgerNs.idFromName(failingCode);
+  const envWithFailingDo = {
+    ...env,
+    GIFT_CARD_LEDGER: {
+      idFromName: (name) => realLedgerNs.idFromName(name),
+      get: (id) => {
+        if (String(id) === String(failingId)) {
+          return {
+            fetch: async () => {
+              throw new Error("simulated Durable Object outage");
+            }
+          };
+        }
+        return realLedgerNs.get(id);
+      }
+    }
+  };
+
+  await withMocks(async (calls) => {
+    // Recipient magic link + GET /api/orders
+    await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: recipientEmail })
+      }),
+      envWithFailingDo,
+      {}
+    );
+    const recipTokenMatch = /orders\.html\?token=([^"&]+)/.exec(
+      (calls.resend[0].message && calls.resend[0].message.html) || ""
+    );
+    const recipToken = decodeURIComponent(recipTokenMatch[1]);
+    const recipRes = await worker.fetch(
+      new Request(
+        `https://yallternativeliving.com/api/orders?token=${encodeURIComponent(recipToken)}`,
+        { headers: { "CF-Connecting-IP": freshIp(), Origin: SITE } }
+      ),
+      envWithFailingDo,
+      collectingCtx().ctx
+    );
+    eq(recipRes.status, 200, "recipient GET /api/orders returns 200 even with DO failure");
+    const recipData = await recipRes.json();
+    eq(recipData.receivedGiftCards.length, 3, "recipient sees all 3 sent gift cards");
+
+    // Newest sentAt first: 0-0 (voided), 0-1 (depleted then voided -> used), 0-2 (DO failure)
+    const rVoided = recipData.receivedGiftCards[0];
+    eq(rVoided.balanceCents, 0, "voided received card has balanceCents 0");
+    eq(rVoided.spentCents, 1500, "voided received card preserves spentCents 1500");
+    eq(rVoided.voidedCents, 3500, "voided received card exposes voidedCents 3500");
+    eq(rVoided.cardStatus, "voided", "voided received card reports cardStatus voided");
+    eq(
+      rVoided.history.map((e) => [e.kind, e.deltaCents, e.balanceAfterCents]),
+      [
+        ["void", -3500, 0],
+        ["commit", -1500, 3500],
+        ["issue", 5000, 5000]
+      ],
+      "voided received card history includes void, commit, and issue"
+    );
+
+    const rDepleted = recipData.receivedGiftCards[1];
+    eq(rDepleted.balanceCents, 0, "depleted-then-voided received card has balanceCents 0");
+    eq(rDepleted.voidedCents, 0, "depleted-then-voided received card has voidedCents 0");
+    eq(rDepleted.cardStatus, "used", "depleted-then-voided received card stays used");
+
+    const rFailed = recipData.receivedGiftCards[2];
+    eq(rFailed.amountCents, 5000, "DO-failure received card keeps original amountCents");
+    eq(rFailed.senderName, "Morgan P.", "DO-failure received card keeps senderName");
+    eq("balanceCents" in rFailed, false, "DO-failure received card omits balanceCents");
+    eq("cardStatus" in rFailed, false, "DO-failure received card omits cardStatus");
+    eq("voidedCents" in rFailed, false, "DO-failure received card omits voidedCents");
+    eq("history" in rFailed, false, "DO-failure received card omits history");
+
+    // Buyer magic link + GET /api/orders
+    await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: buyerEmail })
+      }),
+      envWithFailingDo,
+      {}
+    );
+    const buyerTokenMatch = /orders\.html\?token=([^"&]+)/.exec(
+      (calls.resend[1].message && calls.resend[1].message.html) || ""
+    );
+    const buyerToken = decodeURIComponent(buyerTokenMatch[1]);
+    const buyerRes = await worker.fetch(
+      new Request(
+        `https://yallternativeliving.com/api/orders?token=${encodeURIComponent(buyerToken)}`,
+        { headers: { "CF-Connecting-IP": freshIp(), Origin: SITE } }
+      ),
+      envWithFailingDo,
+      collectingCtx().ctx
+    );
+    eq(buyerRes.status, 200, "buyer GET /api/orders returns 200 even with DO failure");
+    const buyerData = await buyerRes.json();
+    const deliveries = buyerData.orders[0].giftCardDeliveries;
+    eq(deliveries.length, 3, "buyer sees all 3 purchased gift cards");
+    eq(deliveries[0].balanceCents, 0, "buyer voided card has balanceCents 0");
+    eq(deliveries[0].voidedCents, 3500, "buyer voided card exposes voidedCents 3500");
+    eq(deliveries[0].cardStatus, "voided", "buyer voided card reports cardStatus voided");
+    eq(deliveries[1].balanceCents, 0, "buyer depleted-then-voided card has balanceCents 0");
+    eq(deliveries[1].voidedCents, 0, "buyer depleted-then-voided card has voidedCents 0");
+    eq(deliveries[1].cardStatus, "used", "buyer depleted-then-voided card stays used");
+    eq("balanceCents" in deliveries[2], false, "buyer DO-failure card omits balanceCents");
+    eq("cardStatus" in deliveries[2], false, "buyer DO-failure card omits cardStatus");
+  });
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -6035,6 +6527,7 @@ async function testGiftCardBalancesAndRecipientSignIn() {
   await testOrdersRestockWaitlists();
   await testOrderReceiptTotals();
   await testGiftCardBalancesAndRecipientSignIn();
+  await testGiftCardVoidedAndLedgerFailure();
   await testPickupRemindersCron();
   testDocsAndPages();
 

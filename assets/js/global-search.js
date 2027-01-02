@@ -6,6 +6,7 @@
  */
 (function (root) {
   "use strict";
+  var isArr = Array.isArray;
 
   /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
      diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
@@ -67,7 +68,7 @@
   };
 
   function replaceSpanishSearchPhrases(tokens) {
-    if (!Array.isArray(tokens) || !tokens.length) return { tokens: [], changed: false };
+    if (!isArr(tokens) || !tokens.length) return { tokens: [], changed: false };
     var joined = " " + tokens.join(" ") + " ";
     var next = joined;
     Object.keys(SPANISH_SEARCH_PHRASES).forEach(function (phrase) {
@@ -111,44 +112,40 @@
   var MAX_RECENT_SEARCHES = 5;
 
   function makeGlobalSearch(deps) {
-    var byId = deps.byId;
-    var qs = deps.qs;
-    var qsa = deps.qsa;
-    var attrEsc = deps.attrEsc;
-    var i18nVarsAttr =
-      deps.i18nVarsAttr ||
-      function (vars) {
-        return attrEsc(JSON.stringify(vars));
-      };
-    var escapeSearchHtml = deps.attrEsc;
-    var formatMoney = deps.formatMoney;
-    var tr = deps.tr;
-    var safeLinkUrl = deps.safeLinkUrl;
-    var rootAbsImage = deps.rootAbsImage;
-    var rootAbsLink = deps.rootAbsLink;
-    var todayInEastern = deps.todayInEastern;
-    var _S = deps._S;
-    var normalizeSearchDiacritics = deps.normalizeSearchDiacritics;
-    var ensureSearchIndexLoaded = deps.ensureSearchIndexLoaded;
-    var isSearchIndexLoading = deps.isSearchIndexLoading;
-    var getProductMap = deps.getProductMap;
-    var bundlePriceFor = deps.bundlePriceFor;
-    var bundleMembersAvailable = deps.bundleMembersAvailable;
-    var bundleVariantMembers = deps.bundleVariantMembers;
-    var pricePrefixFrom = deps.pricePrefixFrom;
-    var priceFromHTML = deps.priceFromHTML;
-    var medicalQueryTerms = deps.medicalQueryTerms;
-    var medicalQueryRoute = deps.medicalQueryRoute;
-    var renderMedicalNote = deps.renderMedicalNote;
-    var setMedicalNoindex = deps.setMedicalNoindex;
-    var hasMedicalQueryRouter = deps.hasMedicalQueryRouter;
-    var stockListeners = deps.stockListeners;
-    var closeWishDrawer = deps.closeWishDrawer;
-    var trapDialogTabFocus = deps.trapDialogTabFocus;
-    var noop = function () {};
-    var emptyArr = function () {
-      return [];
-    };
+    var {
+      byId,
+      qs,
+      qsa,
+      attrEsc,
+      formatMoney,
+      tr,
+      safeLinkUrl,
+      rootAbsImage,
+      rootAbsLink,
+      todayInEastern,
+      _S,
+      normalizeSearchDiacritics,
+      ensureSearchIndexLoaded,
+      isSearchIndexLoading,
+      getProductMap,
+      bundlePriceFor,
+      bundleMembersAvailable,
+      bundleVariantMembers,
+      pricePrefixFrom,
+      priceFromHTML,
+      medicalQueryTerms,
+      medicalQueryRoute,
+      renderMedicalNote,
+      setMedicalNoindex,
+      hasMedicalQueryRouter,
+      stockListeners,
+      closeWishDrawer,
+      trapDialogTabFocus
+    } = deps;
+    var i18nVarsAttr = deps.i18nVarsAttr || ((vars) => attrEsc(JSON.stringify(vars)));
+    var escapeSearchHtml = attrEsc;
+    var noop = () => {};
+    var emptyArr = () => [];
     var allergen = deps.allergen || {
       get: emptyArr,
       labels: function (k) {
@@ -206,16 +203,14 @@
     function getSearchIndex() {
       if (searchIndexCache) return searchIndexCache;
       var w = getWin();
-      if (w && w.YL_SEARCH_INDEX) {
-        searchIndexCache = w.YL_SEARCH_INDEX;
-        return searchIndexCache;
-      }
+      if (w?.YL_SEARCH_INDEX) return (searchIndexCache = w.YL_SEARCH_INDEX);
+      var p = w?.YL_PRODUCTS?.products || w?.YL_PRODUCTS;
       return {
         version: "fallback",
-        products: (w && w.PRODUCTS) || [],
-        journal: (w && w.JOURNAL && (w.JOURNAL.articles || w.JOURNAL)) || [],
-        events: w && w.EVENTS ? (w.EVENTS.upcoming || []).concat(w.EVENTS.past || []) : [],
-        faq: (w && w.FAQ) || [],
+        products: isArr(p) ? p : [],
+        journal: w?.JOURNAL?.articles || w?.JOURNAL || [],
+        events: w?.EVENTS ? (w.EVENTS.upcoming || []).concat(w.EVENTS.past || []) : [],
+        faq: w?.FAQ || [],
         synonyms: {}
       };
     }
@@ -278,7 +273,7 @@
       function matchReverse(map, token) {
         if (!map) return;
         Object.keys(map).forEach(function (key) {
-          if (!Array.isArray(map[key])) return;
+          if (!isArr(map[key])) return;
           var keyStr = key.replace(/_/g, " ");
           map[key].forEach(function (variant) {
             var varTokens = tokenizeQuery(variant);
@@ -294,14 +289,14 @@
               varTokens.forEach(function (t) {
                 expanded.add(t);
               });
-              if (Array.isArray(synMap[key])) synMap[key].forEach(addToks);
+              if (isArr(synMap[key])) synMap[key].forEach(addToks);
             }
           });
         });
       }
 
       seedTokens.forEach(function (token) {
-        if (Array.isArray(synMap[token])) {
+        if (isArr(synMap[token])) {
           addToks(token.replace(/_/g, " "));
           synMap[token].forEach(addToks);
         }
@@ -394,7 +389,7 @@
         index.autoSynonyms
       );
       var sc = function (text, d, s) {
-        if (Array.isArray(text)) text = text.join(" ");
+        if (isArr(text)) text = text.join(" ");
         return text
           ? scoreTextMatch(text, queryTokens, expandedTokens, { direct: d, synonym: s })
           : 0;
@@ -452,7 +447,7 @@
             var prod = entry.item;
             var candidateFields = [
               { text: prod.name || "", weight: 1.8 },
-              { text: Array.isArray(prod.keywords) ? prod.keywords.join(" ") : "", weight: 1.4 },
+              { text: isArr(prod.keywords) ? prod.keywords.join(" ") : "", weight: 1.4 },
               { text: prod.scent || "", weight: 1.2 },
               { text: (prod.category || "") + " " + (prod.categoryLabel || ""), weight: 1.0 }
             ];
@@ -561,7 +556,7 @@
 
       var hasDeltas =
         prod.variants &&
-        Array.isArray(prod.variants.options) &&
+        isArr(prod.variants.options) &&
         prod.variants.options.some(function (o) {
           return (Number(o.priceDelta) || 0) !== 0;
         });
@@ -603,7 +598,7 @@
       if (
         !prod ||
         !prod.variants ||
-        !Array.isArray(prod.variants.options) ||
+        !isArr(prod.variants.options) ||
         prod.variants.options.length <= 1
       ) {
         return "";
@@ -692,7 +687,7 @@
 
     function getSearchChips() {
       var raw = window.YL_CONTENT && window.YL_CONTENT.search;
-      var list = raw && Array.isArray(raw.popularChips) ? raw.popularChips : [];
+      var list = raw && isArr(raw.popularChips) ? raw.popularChips : [];
       var chips = [];
       list.forEach(function (c) {
         if (!c || typeof c.label !== "string" || typeof c.query !== "string") return;
@@ -755,7 +750,7 @@
     function getRecentSearches() {
       try {
         var parsed = JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY) || "[]");
-        return Array.isArray(parsed)
+        return isArr(parsed)
           ? parsed
               .filter(function (q) {
                 return typeof q === "string" && q.trim().length > 0;
@@ -942,7 +937,7 @@
       }
 
       stockListeners.push(function (ids) {
-        if (!Array.isArray(ids) || !ids.length) return;
+        if (!isArr(ids) || !ids.length) return;
         if (modal.hasAttribute("open") && input && input.value.trim() && selectedIndex === -1) {
           if (modal.querySelector(".search-item-action.is-expanded")) return;
           var cards = modal.querySelectorAll(".search-item-action[data-product-id]");
@@ -1222,7 +1217,7 @@
               (!!liveSearchProd &&
                 (liveSearchProd.inStock === false ||
                   liveSearchProd.stock === 0 ||
-                  (Array.isArray(liveSearchProd.productIds) &&
+                  (isArr(liveSearchProd.productIds) &&
                     !bundleMembersAvailable(liveSearchProd, pMap))));
             var comingSoon = !!prod.comingSoon;
             var stockBadge = comingSoon
@@ -1235,7 +1230,7 @@
               !soldOut &&
               !comingSoon &&
               prod.variants &&
-              Array.isArray(prod.variants.options) &&
+              isArr(prod.variants.options) &&
               prod.variants.options.length > 1;
 
             var prodHref = attrEsc(rootAbsLink(prod.url));
@@ -1687,7 +1682,7 @@
         var bundle = searchBundleRecord(prod);
         var pMap = getProductMap();
         var price = prod.price;
-        if (bundle && Array.isArray(bundle.productIds)) {
+        if (bundle && isArr(bundle.productIds)) {
           var baseSum = 0;
           var deltaSum = 0;
           bundle.productIds.forEach(function (pid) {
@@ -1695,7 +1690,7 @@
             if (!member) return;
             baseSum += member.originalPrice || member.price || 0;
             var label = chosen[pid];
-            if (label && member.variants && Array.isArray(member.variants.options)) {
+            if (label && member.variants && isArr(member.variants.options)) {
               var opt = member.variants.options.find(function (o) {
                 return o && o.label === label;
               });
@@ -1915,46 +1910,46 @@
       bindSearchModalBody();
 
       activeModalApi = {
-        openModal: function (initialQuery, fallbackFocusEl, recordChip) {
+        openModal: (initialQuery, fallbackFocusEl, recordChip) => {
           openModal(initialQuery, fallbackFocusEl);
           if (recordChip && lastSuccessfulSearch) {
             recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
           }
         },
-        closeModal: closeModal
+        closeModal
       };
       return activeModalApi;
     }
 
     return {
-      SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
-      SPANISH_SEARCH_PHRASES: SPANISH_SEARCH_PHRASES,
-      replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
-      damerauLevenshtein: damerauLevenshtein,
-      getSearchIndex: getSearchIndex,
-      onIndexLoaded: onIndexLoaded,
-      tokenizeQuery: tokenizeQuery,
-      expandTokensWithSynonyms: expandTokensWithSynonyms,
-      searchGlobal: searchGlobal,
-      formatEventBadge: formatEventBadge,
-      formatVariantChipLabel: formatVariantChipLabel,
-      renderVariantChipsHtml: renderVariantChipsHtml,
-      renderNoResultsHtml: renderNoResultsHtml,
-      getSearchChips: getSearchChips,
-      renderSearchChipsHtml: renderSearchChipsHtml,
-      SEARCH_CHIP_ICONS: SEARCH_CHIP_ICONS,
-      DEFAULT_SEARCH_CHIPS: DEFAULT_SEARCH_CHIPS,
-      getRecentSearches: getRecentSearches,
-      recordRecentSearch: recordRecentSearch,
-      clearRecentSearches: clearRecentSearches,
-      getSavedAllergens: getSavedAllergens,
-      getProductConflicts: getProductConflicts,
-      initGlobalSearchModal: initGlobalSearchModal,
-      openModal: function (initialQuery, fallbackFocusEl, recordChip) {
+      SPANISH_SEARCH_ALIASES,
+      SPANISH_SEARCH_PHRASES,
+      replaceSpanishSearchPhrases,
+      damerauLevenshtein,
+      getSearchIndex,
+      onIndexLoaded,
+      tokenizeQuery,
+      expandTokensWithSynonyms,
+      searchGlobal,
+      formatEventBadge,
+      formatVariantChipLabel,
+      renderVariantChipsHtml,
+      renderNoResultsHtml,
+      getSearchChips,
+      renderSearchChipsHtml,
+      SEARCH_CHIP_ICONS,
+      DEFAULT_SEARCH_CHIPS,
+      getRecentSearches,
+      recordRecentSearch,
+      clearRecentSearches,
+      getSavedAllergens,
+      getProductConflicts,
+      initGlobalSearchModal,
+      openModal: (initialQuery, fallbackFocusEl, recordChip) => {
         if (!activeModalApi) initGlobalSearchModal();
-        if (activeModalApi) activeModalApi.openModal(initialQuery, fallbackFocusEl, recordChip);
+        activeModalApi?.openModal(initialQuery, fallbackFocusEl, recordChip);
       },
-      _reset: function () {
+      _reset: () => {
         searchIndexCache = null;
         tokenQueryCache.clear();
         expandCache.clear();

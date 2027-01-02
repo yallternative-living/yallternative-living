@@ -277,8 +277,10 @@ export async function listActiveReferralRewards(
       "SELECT reward_code, reward_promo_id, reward_expires_at, created_at FROM " +
         "referral_attributions WHERE referrer_canonical = ? AND status = 'rewarded' AND reward_code " +
         "IS NOT NULL AND reward_code != '' AND ( (reward_expires_at IS NOT NULL AND " +
-        "reward_expires_at > ?) OR (reward_expires_at IS NULL AND created_at + ? > ?) ) ORDER BY " +
-        "created_at DESC LIMIT ?"
+        "reward_expires_at > ?) OR (reward_expires_at IS NULL AND created_at + ? > ?) ) AND " +
+        "(reward_promo_id IS NULL OR NOT EXISTS (SELECT 1 FROM promo_redemptions pr WHERE " +
+        "pr.promo_id = referral_attributions.reward_promo_id AND (pr.state = 'committed' OR " +
+        "(pr.state = 'active' AND pr.session_id LIKE 'sub_%')))) ORDER BY created_at DESC LIMIT ?"
     )
     .bind(referrerCanonical, nowSec, fallbackTtlMs, now, cap)
     .all();
@@ -292,6 +294,37 @@ export async function listActiveReferralRewards(
         : Math.floor((Number(row.created_at) + fallbackTtlMs) / 1000),
     createdAt: Number(row.created_at) || 0
   }));
+}
+
+/**
+ * Looks up a referral reward owned by `referrerCanonical` by its promotion code
+ * string (case-insensitive).
+ */
+export async function findReferralRewardByCode(db, referrerCanonical, code, amountCents = 500) {
+  const cleanCode = typeof code === "string" ? code.trim().toUpperCase() : "";
+  if (!db || !referrerCanonical || !cleanCode) return null;
+  const fallbackTtlMs = 30 * 86400 * 1000;
+  const row = await db
+    .prepare(
+      "SELECT referred_session_id, status, reward_code, reward_promo_id, reward_expires_at, " +
+        "created_at FROM referral_attributions WHERE referrer_canonical = ? AND " +
+        "UPPER(reward_code) = ? ORDER BY created_at DESC LIMIT 1"
+    )
+    .bind(referrerCanonical, cleanCode)
+    .first();
+  if (!row) return null;
+  return {
+    referredSessionId: String(row.referred_session_id),
+    status: String(row.status),
+    code: String(row.reward_code || ""),
+    promoId: row.reward_promo_id ? String(row.reward_promo_id) : null,
+    amountCents: Number(amountCents) || 500,
+    expiresAt:
+      row.reward_expires_at != null
+        ? Number(row.reward_expires_at)
+        : Math.floor((Number(row.created_at) + fallbackTtlMs) / 1000),
+    createdAt: Number(row.created_at) || 0
+  };
 }
 
 /**

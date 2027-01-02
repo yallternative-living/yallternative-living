@@ -23,6 +23,10 @@ const { chromium } = require("playwright");
 const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
+  enableLocalOnlyRequestInterception,
+  playwrightLocalOnlyContextOptions
+} = require("./lib/browser-readiness.js");
+const {
   playwrightMobileContextOptions,
   measureHorizontalOverflow,
   inspectTouchControls
@@ -45,10 +49,12 @@ async function checkAsync(name, fn) {
 
 async function openEventsMobile(browser, baseUrl, routePath, viewportName = "iphone") {
   const context = await browser.newContext(
-    playwrightMobileContextOptions(viewportName, { serviceWorkers: "block" })
+    playwrightMobileContextOptions(viewportName, playwrightLocalOnlyContextOptions())
   );
   const page = await context.newPage();
 
+  // Block all external hosts and /sw.js; register before local fixture route (Playwright LIFO)
+  await enableLocalOnlyRequestInterception(page);
   // Keep #eventsMarketAlertForm deterministic regardless of live assets/data/events.json
   await page.route("**/assets/js/events-data.js*", (route) =>
     route.fulfill({
@@ -57,8 +63,6 @@ async function openEventsMobile(browser, baseUrl, routePath, viewportName = "iph
       body: "window.YL_EVENTS = { upcoming: [], past: [] };"
     })
   );
-  // Block external Turnstile script so zero traffic leaves loopback
-  await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
 
   await page.goto(`${baseUrl}${routePath}`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#eventsMarketAlertForm", { state: "visible", timeout: 10000 });
@@ -509,16 +513,17 @@ async function run() {
         for (const mode of [
           {
             label: "mobile 390x844",
-            opts: playwrightMobileContextOptions("iphone", { serviceWorkers: "block" })
+            opts: playwrightMobileContextOptions("iphone", playwrightLocalOnlyContextOptions())
           },
           {
             label: "desktop 1280x800",
-            opts: { viewport: { width: 1280, height: 800 }, serviceWorkers: "block" }
+            opts: playwrightLocalOnlyContextOptions({ viewport: { width: 1280, height: 800 } })
           }
         ]) {
           const context = await browser.newContext(mode.opts);
           const page = await context.newPage();
           try {
+            await enableLocalOnlyRequestInterception(page);
             await page.route("**/assets/js/events-data.js*", (route) =>
               route.fulfill({
                 status: 200,
@@ -526,7 +531,6 @@ async function run() {
                 body: `window.YL_EVENTS = ${JSON.stringify(fixtureEvents)};`
               })
             );
-            await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
             await page.goto(`${baseUrl}/events.html`, { waitUntil: "domcontentloaded" });
             await page.waitForSelector("#eventsCountdownBanner .countdown-card", {
               state: "visible",
@@ -592,10 +596,11 @@ async function run() {
           await checkAsync(
             `narrow desktop ${width}x900 (${lang}, ${theme}): pickup buttons never clip and icons keep width`,
             async () => {
-              const context = await browser.newContext({
-                viewport: { width, height: 900 },
-                serviceWorkers: "block"
-              });
+              const context = await browser.newContext(
+                playwrightLocalOnlyContextOptions({
+                  viewport: { width, height: 900 }
+                })
+              );
               const page = await context.newPage();
               try {
                 await page.addInitScript(
@@ -608,6 +613,7 @@ async function run() {
                   },
                   { initLang: lang, initTheme: theme }
                 );
+                await enableLocalOnlyRequestInterception(page);
                 await page.route("**/assets/js/events-data.js*", (route) =>
                   route.fulfill({
                     status: 200,
@@ -619,7 +625,6 @@ async function run() {
                     })};`
                   })
                 );
-                await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
                 await page.goto(`${baseUrl}/events.html`, { waitUntil: "domcontentloaded" });
                 await page.waitForSelector(".event-cta-main a.btn.btn-primary.btn-sm", {
                   state: "visible",

@@ -81,34 +81,7 @@
       return "";
     }
 
-    function ensureClaimPhotoStatusRegion(parentEl) {
-      var id = "ordersClaimPhotoStatus",
-        existing = byId(id);
-      if (existing) return existing;
-      var parent =
-          parentEl ||
-          byId("ordersClaimPhotos")?.parentNode ||
-          byId("ordersClaimDialog") ||
-          document.body,
-        a11y = getA11y();
-      if (a11y?.ensureLiveRegion) {
-        return a11y.ensureLiveRegion({
-          id,
-          className: "sr-only",
-          role: "status",
-          live: "polite",
-          atomic: true,
-          parent
-        });
-      }
-      var r = el("span", "sr-only");
-      r.id = id;
-      sa(r, "role", "status");
-      sa(r, "aria-live", "polite");
-      sa(r, "aria-atomic", "true");
-      parent?.appendChild?.(r);
-      return r;
-    }
+    var ensureClaimPhotoStatusRegion = (parentEl) => ctx.photoStatus?.(parentEl) || null;
 
     function clearClaimFieldErrors(itemsList, photoInput) {
       if (itemsList?.querySelectorAll) {
@@ -156,7 +129,7 @@
         tr(
           "orders.claimNotesPlaceholder",
           null,
-          "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
+          "Tell me what arrived damaged, which size you need for an exchange, or anything else helpful."
         );
     }
 
@@ -253,6 +226,7 @@
       successBox,
       typeSelect,
       resSelect,
+      creditNote,
       policyBox,
       photoLabel,
       photoInput,
@@ -355,10 +329,20 @@
         [
           ["replacement", tr("orders.claimResReplacement", null, "Replacement")],
           ["refund", tr("orders.claimResRefund", null, "Refund")],
-          ["exchange", tr("orders.claimResExchange", null, "Exchange")]
+          ["exchange", tr("orders.claimResExchange", null, "Exchange")],
+          ["store_credit", cp("store_credit")?.opt || "Store credit"]
         ]
       );
       resSelect = resPair[1];
+      creditNote = el(
+        "div",
+        "orders-claim-policy orders-claim-credit-note",
+        cp("store_credit")?.note || ""
+      );
+      creditNote.id = "ordersClaimCreditNote";
+      sa(creditNote, "role", "note");
+      creditNote.hidden = true;
+      resPair[0].appendChild(creditNote);
       form.appendChild(resPair[0]);
 
       photoInput = el("input", "");
@@ -404,11 +388,19 @@
 
       shell.mount();
 
+      var syncCreditNote = () => {
+        creditNote.hidden = resSelect.value !== "store_credit";
+      };
+      resSelect.addEventListener("change", syncCreditNote);
+
       typeSelect.addEventListener("change", () => {
         if (!activeClaimState) return;
         var t = typeSelect.value;
-        if (t === "exchange") resSelect.value = "exchange";
-        else if (resSelect.value === "exchange") resSelect.value = "replacement";
+        if (resSelect.value !== "store_credit") {
+          if (t === "exchange") resSelect.value = "exchange";
+          else if (resSelect.value === "exchange") resSelect.value = "replacement";
+        }
+        syncCreditNote();
         if (t === "lost_in_transit") {
           qa(itemsList, CB_SEL).forEach((cb) => {
             cb.checked = true;
@@ -530,7 +522,7 @@
         var failMsg = tr(
           "orders.claimFailed",
           null,
-          "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+          "Couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
         );
         var resetBtn = () => {
           submitBtn.disabled = !activeClaimState.order?.items?.length;
@@ -564,12 +556,12 @@
                     ? tr(
                         "orders.claimSavedEmailed",
                         null,
-                        "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
+                        "I've emailed this reference to the address on your order. I'll review it and follow up within 1–2 business days."
                       )
                     : tr(
                         "orders.claimSavedNoEmail",
                         null,
-                        "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
+                        "Keep this reference handy. I'll review your claim and follow up within 1–2 business days."
                       ),
                   closeClaimDrawer
                 );
@@ -602,12 +594,13 @@
         : null;
 
       var copy = cp(claimType);
-      if (claimType === "exchange") {
+      var isEx = claimType === "exchange";
+      if (isEx) {
         addP(
           tr(
             "orders.claimExchangeRule",
             null,
-            "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
+            "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless I made a mistake with your order, exchange return shipping is paid by the customer."
           )
         );
         var hygiene = addP(
@@ -620,38 +613,27 @@
         var helpA = el("a", "", tr("orders.needHelp", null, "Need help?"));
         helpA.href = helpHref;
         hygiene.appendChild(helpA);
-        if (ageDays > 14) {
-          addP(
-            tr(
-              "orders.claimOver14Days",
-              { days: ageDays },
-              "Placed " + ageDays + " days ago (>14d)."
-            ),
-            "muted"
-          );
-        }
-      } else if (claimType === "lost_in_transit") {
-        addP(copy?.rule || claimType);
       } else {
         addP(
-          claimType === "missing_item"
+          claimType === "missing_item" || claimType === "lost_in_transit"
             ? copy?.rule || claimType
             : tr(
                 "orders.claimDamageRule",
                 null,
-                "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
+                "Broken, damaged, or wrong items are on me within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and I'll make it right with a replacement or refund."
               )
         );
-        if (ageDays > 7) {
-          addP(
-            tr(
-              "orders.claimOver7Days",
-              { days: ageDays },
-              "Placed " + ageDays + " days ago (>7d)."
-            ),
-            "muted"
-          );
-        }
+      }
+      var maxDays = isEx ? 14 : 7;
+      if (claimType !== "lost_in_transit" && ageDays > maxDays) {
+        addP(
+          tr(
+            isEx ? "orders.claimOver14Days" : "orders.claimOver7Days",
+            { days: ageDays },
+            "Placed " + ageDays + " days ago (>" + maxDays + "d)."
+          ),
+          "muted"
+        );
       }
     }
 
@@ -666,6 +648,7 @@
       successBox.hidden = true;
       typeSelect.value = "damaged";
       resSelect.value = "replacement";
+      creditNote.hidden = true;
       notesInput.value = "";
       photoInput.value = "";
       var photoStatus = ensureClaimPhotoStatusRegion();

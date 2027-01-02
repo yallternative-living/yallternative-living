@@ -22,7 +22,14 @@
  *     referrer Promotion Code in Stripe, and marks the attribution `revoked`.
  */
 
-import { bearerToken, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
+import {
+  bearerToken,
+  clientIp,
+  json,
+  rateLimitResponse,
+  readJson,
+  resolveSiteOrigin
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadSiteSettings } from "../state/site-data.js";
@@ -57,7 +64,7 @@ import {
   resolveSessionPromoIds,
   stripeGet
 } from "./stripe.js";
-import { retentionConfig } from "./retention-emails.js";
+import { retentionConfig, scheduleRewardExpiryReminder } from "./retention-emails.js";
 import { resolveEmailForOrdersSession, verifyOrdersSession } from "./orders-session.js";
 
 export const REFERRAL_RATE_LIMIT = { limit: 10, period: 60 };
@@ -255,7 +262,7 @@ export async function handleReferralIssue(request, env, origin, ctx) {
     failOpen: true
   });
   if (!ipLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   let email;
@@ -514,6 +521,20 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
       now
     );
   }
+  await scheduleRewardExpiryReminder(
+    db,
+    {
+      id: `reward-expiry-reminder:referral:${referral.email_hash}:${session.id}`,
+      email: referral.email,
+      source: "referral",
+      sessionId: session.id,
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: REFERRAL_DISCOUNT_CENTS,
+      expiresAt: rewardExpiresAt
+    },
+    now
+  );
 
   return {
     attributed: true,

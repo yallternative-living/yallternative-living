@@ -31,6 +31,8 @@ import {
   htmlResponse,
   isFormContentType,
   json,
+  RATE_LIMIT_ERROR,
+  rateLimitResponse,
   readJson,
   readRequestBody,
   resolveSiteOrigin
@@ -72,6 +74,7 @@ import {
   mintAndSendWelcomeCode,
   retentionConfig,
   REWARD_CODE_DAYS,
+  scheduleRewardExpiryReminder,
   sendMarketingEmail,
   WELCOME_CLAIM_PURPOSE,
   WELCOME_CODE_EMAIL_RATE_LIMIT
@@ -329,36 +332,12 @@ export async function renderUnsubscribeErrorResponse(request, env, status = 500,
   const safeToken = status === 400 ? "" : safeTokenForUrl(token);
   const supportLink = emailLink(`mailto:${CANONICAL_HELLO_EMAIL}`, CANONICAL_HELLO_EMAIL);
 
-  let preheader;
-  let heading;
-  let bodyPrefix;
-  let bodySuffix;
-  let retryLabel = "";
-
-  if (status === 400) {
-    preheader = copy.error400Preheader;
-    heading = copy.error400Heading;
-    bodyPrefix = copy.error400BodyPrefix;
-    bodySuffix = copy.error400BodySuffix;
-  } else if (status === 429) {
-    preheader = copy.error429Preheader;
-    heading = copy.error429Heading;
-    bodyPrefix = copy.error429BodyPrefix;
-    bodySuffix = copy.error429BodySuffix;
-    retryLabel = copy.backToPrefsLink;
-  } else if (status === 503) {
-    preheader = copy.error503Preheader;
-    heading = copy.error503Heading;
-    bodyPrefix = copy.error503BodyPrefix;
-    bodySuffix = copy.error503BodySuffix;
-    retryLabel = copy.tryAgainLink;
-  } else {
-    preheader = copy.error500Preheader;
-    heading = copy.error500Heading;
-    bodyPrefix = copy.error500BodyPrefix;
-    bodySuffix = copy.error500BodySuffix;
-    retryLabel = copy.tryAgainLink;
-  }
+  const code = status === 400 || status === 429 || status === 503 ? status : 500;
+  const preheader = copy[`error${code}Preheader`];
+  const heading = copy[`error${code}Heading`];
+  const bodyPrefix = copy[`error${code}BodyPrefix`];
+  const bodySuffix = copy[`error${code}BodySuffix`];
+  const retryLabel = code === 400 ? "" : code === 429 ? copy.backToPrefsLink : copy.tryAgainLink;
 
   let bodyHtml = emailP(`${escapeHtml(bodyPrefix)} ${supportLink} ${escapeHtml(bodySuffix)}`, {
     margin: safeToken && retryLabel ? "0 0 15px" : "0"
@@ -380,18 +359,17 @@ export async function renderUnsubscribeErrorResponse(request, env, status = 500,
   });
 }
 
+const PREF_BTN_BASE =
+  "display:inline-block;border-radius:6px;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;";
+
 function renderPreferenceForm(action, topicsState, lang = "en", copy = FALLBACK_PREFERENCE_COPY) {
   const rows = copy.topics
     .map((item) => {
       const checked = topicsState && topicsState[item.id] ? " checked" : "";
       const inputId = `yl-topic-${item.id}`;
       return (
-        '<label for="' +
-        inputId +
-        '" class="yl-well" style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin:0 0 10px;' +
-        'background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;cursor:pointer;">' +
-        `<input id="${inputId}" type="checkbox" name="topics" value="${item.id}"${checked} ` +
-        'style="margin:3px 0 0;width:18px;height:18px;flex:0 0 18px;accent-color:#7f4a13;cursor:pointer;">' +
+        `<label for="${inputId}" class="yl-well" style="display:flex;align-items:flex-start;gap:12px;padding:12px 14px;margin:0 0 10px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;cursor:pointer;">` +
+        `<input id="${inputId}" type="checkbox" name="topics" value="${item.id}"${checked} style="margin:3px 0 0;width:18px;height:18px;flex:0 0 18px;accent-color:#7f4a13;cursor:pointer;">` +
         '<span style="display:block;">' +
         `<strong class="yl-heading" style="display:block;font-size:14px;line-height:1.35;color:#221a14;">${escapeHtml(item.label)}</strong>` +
         `<span class="yl-muted" style="display:block;margin-top:2px;font-size:13px;line-height:1.45;color:#5b4d3d;">${escapeHtml(item.description)}</span>` +
@@ -409,8 +387,8 @@ function renderPreferenceForm(action, topicsState, lang = "en", copy = FALLBACK_
     rows +
     "</fieldset>" +
     '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:18px 0 0;">' +
-    `<button type="submit" name="action" value="save" class="yl-btn" style="display:inline-block;padding:12px 22px;border:none;border-radius:6px;background:#7f4a13;color:#faf5ea;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">${escapeHtml(copy.saveButton)}</button>` +
-    `<button type="submit" name="action" value="unsubscribe_all" class="yl-well" style="display:inline-block;padding:11px 18px;border:1px solid #b8a68e;border-radius:6px;background:#faf5ea;color:#221a14;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">${escapeHtml(copy.unsubAllButton)}</button>` +
+    `<button type="submit" name="action" value="save" class="yl-btn" style="${PREF_BTN_BASE}padding:12px 22px;border:none;background:#7f4a13;color:#faf5ea;">${escapeHtml(copy.saveButton)}</button>` +
+    `<button type="submit" name="action" value="unsubscribe_all" class="yl-well" style="${PREF_BTN_BASE}padding:11px 18px;border:1px solid #b8a68e;background:#faf5ea;color:#221a14;">${escapeHtml(copy.unsubAllButton)}</button>` +
     "</div>" +
     "</form>"
   );
@@ -588,7 +566,7 @@ export async function handleUnsubscribe(request, env, origin, ctx) {
   }
 
   if (!queryToken && (await limited(request, env, "unsubscribe", UNSUBSCRIBE_RATE_LIMIT))) {
-    return errorResponse(429, "Too many requests. Please try again in a minute.");
+    return errorResponse(429, RATE_LIMIT_ERROR);
   }
 
   let parsed;
@@ -608,7 +586,7 @@ export async function handleUnsubscribe(request, env, origin, ctx) {
   }
 
   if (queryToken && (await limited(request, env, "unsubscribe", UNSUBSCRIBE_RATE_LIMIT))) {
-    return errorResponse(429, "Too many requests. Please try again in a minute.", token);
+    return errorResponse(429, RATE_LIMIT_ERROR, token);
   }
 
   await ensureSchema(env.STATE_DB);
@@ -727,7 +705,7 @@ export async function handleUnsubscribe(request, env, origin, ctx) {
       bounced: false,
       updated: wasUpdated,
       preferences: savedTopics,
-      message: "You're off the list. No more marketing email from us."
+      message: "You're off the list. No more marketing email from me."
     },
     200,
     origin,
@@ -742,7 +720,7 @@ export async function handleUnsubscribe(request, env, origin, ctx) {
  * which address. The code itself is never returned to an email-only request.
  */
 export const WELCOME_EMAILED_MESSAGE =
-  "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.";
+  "If that address is on the list and hasn't ordered here before, your code is on its way to its inbox.";
 
 /** Neutral confirmation returned by POST /api/newsletter-signup for every accepted address. */
 export const NEWSLETTER_SIGNED_UP_MESSAGE =
@@ -774,7 +752,7 @@ export async function handleWelcomeCode(request, env, origin) {
 
   if (rawToken) {
     if (await limited(request, env, "welcome-code", WELCOME_CODE_RATE_LIMIT)) {
-      return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+      return rateLimitResponse(origin, env);
     }
 
     const config = retentionConfig(env);
@@ -819,7 +797,7 @@ export async function handleWelcomeCode(request, env, origin) {
   }
 
   if (await limited(request, env, "welcome-code", WELCOME_CODE_RATE_LIMIT)) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const config = retentionConfig(env);
@@ -846,7 +824,7 @@ export async function handleWelcomeCode(request, env, origin) {
   if (kit === null) {
     console.error("welcome-code: Kit could not be asked whether the address subscribed");
     return json(
-      { error: "We could not check your subscription just now. Please try again shortly." },
+      { error: "Could not check your subscription just now. Please try again shortly." },
       503,
       origin,
       env
@@ -955,10 +933,7 @@ export async function handleNewsletterSignup(request, env, origin) {
   }
 
   if (await limited(request, env, "newsletter-signup", NEWSLETTER_SIGNUP_RATE_LIMIT)) {
-    return done(
-      { code: "rate_limited", error: "Too many requests. Please try again in a minute." },
-      429
-    );
+    return done({ code: "rate_limited", error: RATE_LIMIT_ERROR }, 429);
   }
 
   if (!env.STATE_DB) {
@@ -984,7 +959,7 @@ export async function handleNewsletterSignup(request, env, origin) {
     return done(
       {
         code: "service_unavailable",
-        error: "We could not complete your signup just now. Please try again shortly."
+        error: "Could not complete your signup just now. Please try again shortly."
       },
       503
     );
@@ -1150,7 +1125,7 @@ export async function handleKitWebhook(request, env, origin) {
 
 /** Every successful birthday-club answer, new member or not (see below). */
 export const BIRTHDAY_SAVED_MESSAGE =
-  "You're in. We'll send something your way on the day. If this address was already in the club with a different date, we've emailed it a link to confirm the change.";
+  "You're in. I'll send something your way on the day. If this address was already in the club with a different date, I've emailed it a link to confirm the change.";
 
 /** Change-confirmation emails one address may be sent per day. */
 export const BIRTHDAY_CHANGE_EMAIL_RATE_LIMIT = { limit: 3, period: 86400 };
@@ -1247,7 +1222,7 @@ export async function handleBirthdayClub(request, env, origin) {
   }
 
   if (await limited(request, env, "birthday-club", BIRTHDAY_RATE_LIMIT)) {
-    return done({ error: "Too many requests. Please try again in a minute." }, 429);
+    return done({ error: RATE_LIMIT_ERROR }, 429);
   }
   if (!env.STATE_DB) {
     return isForm
@@ -1359,76 +1334,45 @@ function birthdayConfirmPage(heading, bodyHtml, status) {
  * link does: mail scanners and link prefetchers fetch every URL in an email,
  * and a GET that wrote would let them confirm a change nobody asked for.
  */
-export async function handleBirthdayConfirmGet(request, env) {
+async function runBirthdayConfirm(request, env, isPost) {
   const config = retentionConfig(env);
   if (!env.STATE_DB || !config.signingSecret) {
     return birthdayConfirmPage(
       "Temporarily unavailable",
-      emailP("We could not process that link right now. Please try again later.", {
-        margin: "0"
-      }),
+      emailP("Could not process that link right now. Please try again later.", { margin: "0" }),
       503
     );
   }
   const token = new URL(request.url).searchParams.get("t") || "";
   const check = await readBirthdayChangeToken(env, token);
-  if (!check) {
+  if (isPost) await ensureSchema(env.STATE_DB);
+  if (!check || (isPost && !(await burnToken(env.STATE_DB, check.tokenId, check.expiresAt)))) {
     return birthdayConfirmPage(
       "This link isn't valid",
       emailP(
-        "That link has expired or is incomplete. Send the date again from the birthday club form and we will email a fresh one.",
+        `That link has expired or ${isPost ? "was already used" : "is incomplete"}. Send the date again from the birthday club form and I'll email a fresh one.`,
         { margin: "0" }
       ),
       400
     );
   }
   const [mm, dd] = check.monthDay.split("-");
-  const action = `/api/birthday-club/confirm?t=${encodeURIComponent(token)}`;
-  return birthdayConfirmPage(
-    "Confirm your birthday",
-    emailP(`Change the birthday on file to <strong>${escapeHtml(`${mm}/${dd}`)}</strong>?`) +
-      `<form method="POST" action="${escapeHtml(action)}" style="margin:20px 0 0;">` +
-      '<button type="submit" class="yl-btn" style="display:inline-block;padding:12px 24px;border:none;border-radius:6px;background:#7f4a13;color:#ffffff;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;cursor:pointer;">Yes, change it</button>' +
-      "</form>",
-    200
-  );
-}
-
-/**
- * POST /api/birthday-club/confirm?t=<token> -- applies the change. The token
- * is single-use (burnToken) and only ever minted into an email to the address
- * it names, so whoever clicks it can read that inbox.
- */
-export async function handleBirthdayConfirm(request, env) {
-  const config = retentionConfig(env);
-  if (!env.STATE_DB || !config.signingSecret) {
+  if (!isPost) {
+    const action = `/api/birthday-club/confirm?t=${encodeURIComponent(token)}`;
     return birthdayConfirmPage(
-      "Temporarily unavailable",
-      emailP("We could not process that link right now. Please try again later.", {
-        margin: "0"
-      }),
-      503
-    );
-  }
-  const token = new URL(request.url).searchParams.get("t") || "";
-  const check = await readBirthdayChangeToken(env, token);
-  await ensureSchema(env.STATE_DB);
-  if (!check || !(await burnToken(env.STATE_DB, check.tokenId, check.expiresAt))) {
-    return birthdayConfirmPage(
-      "This link isn't valid",
-      emailP(
-        "That link has expired or was already used. Send the date again from the birthday club form and we will email a fresh one.",
-        { margin: "0" }
-      ),
-      400
+      "Confirm your birthday",
+      emailP(`Change the birthday on file to <strong>${escapeHtml(`${mm}/${dd}`)}</strong>?`) +
+        `<form method="POST" action="${escapeHtml(action)}" style="margin:20px 0 0;">` +
+        `<button type="submit" class="yl-btn" style="${PREF_BTN_BASE}padding:12px 24px;border:none;background:#7f4a13;color:#ffffff;">Yes, change it</button>` +
+        "</form>",
+      200
     );
   }
   await updateBirthday(env.STATE_DB, { email: check.email, monthDay: check.monthDay });
-  const [mm, dd] = check.monthDay.split("-");
   return birthdayConfirmPage(
     "Birthday updated",
     emailP(
-      `Done. The birthday on file is now <strong>${escapeHtml(`${mm}/${dd}`)}</strong>, and we'll send something your way on the day.`
+      `Done. The birthday on file is now <strong>${escapeHtml(`${mm}/${dd}`)}</strong>, and I'll send something your way on the day.`
     ) +
       emailP(
         `<a class="yl-link" href="${escapeHtml(`${config.siteOrigin}/shop.html`)}">Back to the shop</a>`,
@@ -1436,6 +1380,14 @@ export async function handleBirthdayConfirm(request, env) {
       ),
     200
   );
+}
+
+export async function handleBirthdayConfirmGet(request, env) {
+  return runBirthdayConfirm(request, env, false);
+}
+
+export async function handleBirthdayConfirm(request, env) {
+  return runBirthdayConfirm(request, env, true);
 }
 
 /* -------------------------------------------------- POST /api/loyalty-balance */
@@ -1493,7 +1445,7 @@ export async function handleLoyaltyBalance(request, env, origin, ctx) {
   }
 
   if (await limited(request, env, "loyalty-balance", LOYALTY_BALANCE_RATE_LIMIT)) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const headerToken = bearerToken(request);
@@ -1562,6 +1514,7 @@ async function mintLoyaltyReward(env, config, email, hash, refId, expiresAt, now
     console.error(`loyalty: Stripe promo ${label} failed:`, err && err.message);
   }
   if (!promo || !promo.code || !promo.id) return { promo: null, reward: null };
+  const rewardExpiresAt = Number(promo.expiresAt) || expiresAt;
   const { reward } = await recordReward(
     env.STATE_DB,
     {
@@ -1572,7 +1525,21 @@ async function mintLoyaltyReward(env, config, email, hash, refId, expiresAt, now
       amountCents: config.loyaltyRewardCents,
       pointsSpent: config.loyaltyThreshold,
       orderId: null,
-      expiresAt: Number(promo.expiresAt) || expiresAt
+      expiresAt: rewardExpiresAt
+    },
+    now
+  );
+  await scheduleRewardExpiryReminder(
+    env.STATE_DB,
+    {
+      id: `reward-expiry-reminder:loyalty:${refId}`,
+      email,
+      source: "loyalty",
+      rewardId: refId,
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: config.loyaltyRewardCents,
+      expiresAt: rewardExpiresAt
     },
     now
   );
@@ -1611,7 +1578,7 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
   }
 
   if (await limited(request, env, "loyalty-redeem", LOYALTY_REDEEM_RATE_LIMIT)) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const headerToken = bearerToken(request);

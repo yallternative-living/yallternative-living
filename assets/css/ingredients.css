@@ -367,6 +367,20 @@ a.az-link.active {
   color: #6e1a2b;
 }
 
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .ingredients-legend-item {
+    background: #fbf1f3;
+    border-color: var(--rose);
+    color: #5c1927;
+  }
+
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .ing-dir-badge {
+    background: #faeef0;
+    border-color: var(--rose);
+    color: #6e1a2b;
+  }
+}
+
 .ingredient-card-def {
   margin: 0;
   font-size: 0.94rem;

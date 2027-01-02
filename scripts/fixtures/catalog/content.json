@@ -55,6 +55,7 @@
     "enableReplenishmentEmails": true,
     "replenishmentDelayDays": 40,
     "enableWinbackEmails": false,
+    "enableRewardExpiryReminders": false,
     "enableJournal": false,
     "enableWholesale": true,
     "enableSocialFeed": true,

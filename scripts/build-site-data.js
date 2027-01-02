@@ -12172,6 +12172,16 @@ function renderPdpReviewsHtml(p, reviews, options) {
             (isVerified ? '<span class="badge badge-verified">Verified buyer</span>' : "") +
             "</div>\n"
           : "";
+      const attrTagsHtml =
+        (r.skinType
+          ? '<span class="review-attr-badge">Skin: ' + escapeHtml(r.skinType) + "</span>"
+          : "") +
+        (r.scentFeel
+          ? '<span class="review-attr-badge">Scent: ' + escapeHtml(r.scentFeel) + "</span>"
+          : "");
+      const attrsHtml = attrTagsHtml
+        ? '            <div class="review-card-attrs">' + attrTagsHtml + "</div>\n"
+        : "";
       const ownerReplyHtml = r.ownerReply
         ? '            <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
           escapeHtml(r.ownerReply) +
@@ -12190,6 +12200,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         " out of 5</span>\n" +
         badgesHtml +
         "            </div>\n" +
+        attrsHtml +
         '            <blockquote class="review-text">' +
         escapeHtml(r.text) +
         "</blockquote>\n" +
@@ -12253,6 +12264,12 @@ function renderPdpReviewsHtml(p, reviews, options) {
         renderReviewsDistributionHtml(mine) +
         "</div>\n"
       : "";
+
+  const hasReviewAttrs = Boolean(
+    p && !["apparel", "gift-cards", "potions"].includes(String(p.category || "").toLowerCase())
+  );
+  const SKIN_TYPES = ["Dry", "Normal", "Sensitive", "Oily/Combo"];
+  const SCENT_FEELS = ["Subtle", "Balanced", "Bold"];
 
   let controlsHtml = "";
   if (count) {
@@ -12346,6 +12363,50 @@ function renderPdpReviewsHtml(p, reviews, options) {
         "            </select></span>\n";
     }
 
+    let attrFiltersHtml = "";
+    if (hasReviewAttrs) {
+      const renderAttrButtons = function (attrName, values) {
+        return values
+          .map(function (val) {
+            const matches = mine.filter(function (r) {
+              return (
+                r &&
+                typeof r[attrName] === "string" &&
+                r[attrName].trim().toLowerCase() === val.toLowerCase()
+              );
+            }).length;
+            return (
+              '<button class="filter-pill" type="button" data-attr="' +
+              attrName +
+              '" data-val="' +
+              escapeHtml(val) +
+              '" aria-pressed="false"' +
+              (matches === 0 ? ' disabled aria-disabled="true"' : "") +
+              ">" +
+              escapeHtml(val) +
+              '<span class="facet-count">(' +
+              matches +
+              ")</span></button>"
+            );
+          })
+          .join("");
+      };
+      attrFiltersHtml =
+        '          <div class="review-attr-filters">\n' +
+        '            <div class="review-attr-group" role="group" aria-label="Filter reviews by skin type">\n' +
+        '              <span class="review-attr-filter-label">Skin type:</span>\n' +
+        "              " +
+        renderAttrButtons("skinType", SKIN_TYPES) +
+        "\n            </div>\n" +
+        '            <span class="review-attr-divider" aria-hidden="true"></span>\n' +
+        '            <div class="review-attr-group" role="group" aria-label="Filter reviews by scent strength">\n' +
+        '              <span class="review-attr-filter-label">Scent:</span>\n' +
+        "              " +
+        renderAttrButtons("scentFeel", SCENT_FEELS) +
+        "\n            </div>\n" +
+        "          </div>\n";
+    }
+
     controlsHtml =
       '      <div class="pdp-reviews-controls">\n' +
       '        <div class="reviews-filter-container pdp-reviews-filter-bar">\n' +
@@ -12370,10 +12431,13 @@ function renderPdpReviewsHtml(p, reviews, options) {
       "            </select></span>\n" +
       "          </div>\n" +
       "        </div>\n" +
-      '        <div class="reviews-toolbar">\n' +
+      '        <div class="reviews-toolbar' +
+      (hasReviewAttrs ? " reviews-hub-chips" : "") +
+      '">\n' +
       '          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">' +
       chipHtml +
       "</div>\n" +
+      attrFiltersHtml +
       "        </div>\n" +
       '        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing ' +
       count +
@@ -12408,6 +12472,39 @@ function renderPdpReviewsHtml(p, reviews, options) {
           .join("") +
         "</select></div>\n"
       : "";
+
+  const formAttrPickersHtml = hasReviewAttrs
+    ? '          <div class="field">\n' +
+      '            <span class="review-attr-field-label" id="reviewSkinLabel">Skin Type <small class="muted">(optional)</small></span>\n' +
+      '            <input type="hidden" id="review_skin_type" name="skinType" value="">\n' +
+      '            <div class="review-attr-pills" role="group" aria-labelledby="reviewSkinLabel">\n' +
+      SKIN_TYPES.map(function (val) {
+        return (
+          '              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_skin_type" data-attr-value="' +
+          escapeHtml(val) +
+          '" aria-pressed="false">' +
+          escapeHtml(val) +
+          "</button>"
+        );
+      }).join("\n") +
+      "\n            </div>\n" +
+      "          </div>\n" +
+      '          <div class="field">\n' +
+      '            <span class="review-attr-field-label" id="reviewScentLabel">Scent Strength <small class="muted">(optional)</small></span>\n' +
+      '            <input type="hidden" id="review_scent_feel" name="scentFeel" value="">\n' +
+      '            <div class="review-attr-pills" role="group" aria-labelledby="reviewScentLabel">\n' +
+      SCENT_FEELS.map(function (val) {
+        return (
+          '              <button class="filter-pill review-attr-pill" type="button" data-attr-input="review_scent_feel" data-attr-value="' +
+          escapeHtml(val) +
+          '" aria-pressed="false">' +
+          escapeHtml(val) +
+          "</button>"
+        );
+      }).join("\n") +
+      "\n            </div>\n" +
+      "          </div>\n"
+    : "";
 
   return (
     '    <section class="pdp-reviews" id="pdpReviews" aria-labelledby="pdpReviewsHeading">\n' +
@@ -12448,6 +12545,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     '          <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" autocomplete="email" placeholder="you@email.com"></div>\n' +
     '          <div class="field field-wide"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="" data-i18n="reviews.selectRating">Select a rating</option><option value="5" data-i18n="reviews.star5">★★★★★ (5: loved it)</option><option value="4" data-i18n="reviews.star4">★★★★☆ (4: really good)</option><option value="3" data-i18n="reviews.star3">★★★☆☆ (3: it\'s fine)</option><option value="2" data-i18n="reviews.star2">★★☆☆☆ (2: not great)</option><option value="1" data-i18n="reviews.star1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
     formVariantHtml +
+    formAttrPickersHtml +
     '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="' +
     (p.id === "yallternative-gift-card"
       ? "How was sending or redeeming your gift card?"
@@ -15307,30 +15405,44 @@ function renderReviewsDistributionHtml(reviews) {
     const count = counts[star - 1];
     const pct = Math.round((count / total) * 100);
     summaryParts.push(count + " " + star + "-star");
+    const starAriaTpl = count === 1 ? "tpl.reviewsStarAriaOne" : "tpl.reviewsStarAria";
+    const starAriaVars = escapeHtml(JSON.stringify({ star: star, count: count }));
     rows +=
-      '<div class="review-dist-row">' +
-      '<span class="review-dist-label">' +
+      '<button type="button" class="review-dist-row" data-rating="' +
+      star +
+      '" aria-pressed="false"' +
+      (count === 0 ? ' disabled aria-disabled="true"' : "") +
+      ">" +
+      '<span class="review-dist-label" aria-hidden="true">' +
       star +
       "★</span>" +
-      '<span class="review-dist-track"><span class="review-dist-fill" style="width:' +
+      '<span class="review-dist-track" aria-hidden="true"><span class="review-dist-fill" style="width:' +
       pct +
       '%"></span></span>' +
-      '<span class="review-dist-count">' +
+      '<span class="review-dist-count" aria-hidden="true">' +
       count +
       "</span>" +
-      "</div>";
+      '<span class="sr-only" data-i18n-tpl="' +
+      starAriaTpl +
+      '" data-i18n-vars="' +
+      starAriaVars +
+      '">' +
+      star +
+      " star, " +
+      count +
+      (count === 1 ? " review" : " reviews") +
+      "</span>" +
+      "</button>";
   }
   return (
-    '<div class="review-distribution" role="img" aria-label="Rating breakdown out of ' +
+    '<div class="review-distribution" role="group" aria-label="Rating breakdown out of ' +
     total +
     " " +
     (total === 1 ? "review" : "reviews") +
     ": " +
     escapeHtml(summaryParts.join(", ")) +
     '">' +
-    '<div aria-hidden="true">' +
     rows +
-    "</div>" +
     "</div>"
   );
 }

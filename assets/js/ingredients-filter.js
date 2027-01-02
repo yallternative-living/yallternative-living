@@ -110,11 +110,19 @@
       }
     }
 
+    function decodeHashId(raw) {
+      try {
+        return decodeURIComponent(raw.slice(1));
+      } catch {
+        return "";
+      }
+    }
+
     function revealHashTarget(hashValue) {
       var raw =
         typeof hashValue === "string" ? hashValue : (window.location && window.location.hash) || "";
       if (!raw || raw.charAt(0) !== "#") return;
-      var id = decodeURIComponent(raw.slice(1));
+      var id = decodeHashId(raw);
       if (!id) return;
       var target = byId(id);
       if (!target) return;

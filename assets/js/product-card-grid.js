@@ -1037,7 +1037,7 @@
                       '<a href="/ingredients.html#' +
                       attrEsc(entry.s) +
                       '">Glossary entry</a>' +
-                      '<a href="shop.html?q=' +
+                      '<a href="/shop.html?q=' +
                       encodeURIComponent(qName) +
                       '">Shop matching products</a>' +
                       "</div>";
