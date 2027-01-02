@@ -953,6 +953,68 @@ async function testWorkerModules() {
     marketLabel,
     "pickupLabelFor rebuilds the exact label cart.js renders"
   );
+  {
+    const fs = require("fs");
+    const path = require("path");
+    const cartMod = require("../assets/js/cart.js");
+    const thankYouSrc = fs.readFileSync(
+      path.join(__dirname, "..", "assets/js/thank-you.js"),
+      "utf8"
+    );
+    const ordersChangeSrc = fs.readFileSync(
+      path.join(__dirname, "..", "assets/js/orders-change-request.js"),
+      "utf8"
+    );
+    eq(
+      /window\.YLCart[\s\S]{0,260}?pickupLabelFor/.test(thankYouSrc),
+      true,
+      "thank-you.js delegates pickupLabelFor to window.YLCart.pickupLabelFor"
+    );
+    eq(
+      /pickupLabelFor[\s\S]{0,120}Pop-up Market/.test(thankYouSrc),
+      false,
+      "thank-you.js has no duplicate inline pickupLabelFor formatter"
+    );
+    eq(
+      /YLCart\?\.pickupLabelFor|window\.YLCart[\s\S]{0,160}?pickupLabelFor/.test(ordersChangeSrc),
+      true,
+      "orders-change-request.js delegates pickup label formatting to window.YLCart.pickupLabelFor"
+    );
+    const parityEvents = [
+      taxEvents.upcoming[0],
+      { id: "defaults-only", date: "2027-06-12" },
+      {
+        id: "multiday",
+        name: "Mountain Heritage Festival",
+        date: "2027-06-18",
+        endDate: "2027-06-20",
+        dateLabel: "June 18–20, 2027",
+        location: "Tryon, NC"
+      },
+      {
+        id: "dateless",
+        name: "Standing Porch Pickup",
+        dateLabel: "Saturdays 9am–12pm",
+        location: "Landrum, SC"
+      }
+    ];
+    const parityCal = { upcoming: parityEvents, workshops: [], past: [] };
+    const beforeCutoffMs = Date.parse("2027-06-01T12:00:00-04:00");
+    for (const evt of parityEvents) {
+      const workerLabel = checkout.pickupLabelFor(evt);
+      const cartLabel = cartMod.pickupLabelFor(evt);
+      eq(cartLabel, workerLabel, `cart.js and Worker pickupLabelFor match for ${evt.id}`);
+      const lookup = checkout.lookupPickupEvent(parityCal, cartLabel, beforeCutoffMs);
+      eq(lookup.ok, true, `lookupPickupEvent accepts canonical label for ${evt.id}`);
+    }
+    const cutoffPassed = checkout.lookupPickupEvent(
+      parityCal,
+      cartMod.pickupLabelFor(parityEvents[1]),
+      Date.parse("2027-06-12T10:00:00-04:00")
+    );
+    eq(cutoffPassed.ok, false, "lookupPickupEvent rejects same-day post-cutoff market");
+    eq(cutoffPassed.reason, "cutoff_passed", "lookupPickupEvent returns cutoff_passed reason");
+  }
   eq(
     checkout.resolvePickupAddress(taxEvents, marketLabel),
     { state: "SC", postal_code: "29356", country: "US" },

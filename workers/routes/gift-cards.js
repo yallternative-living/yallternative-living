@@ -24,7 +24,8 @@
  * The alphabet is Crockford's base32: no I, L, O or U, so a handwritten code
  * cannot be read back wrong and the set cannot spell anything unfortunate.
  *
- * Being 2^5 symbols is not a coincidence either -- see randomGiftCardCode.
+ * Being 2^5 symbols is not a coincidence either -- see deriveGiftCardCode and
+ * generateReferenceCode.
  */
 
 import { escapeHtml } from "./http.js";
@@ -93,38 +94,6 @@ export function isGiftCardCode(value) {
 }
 
 /**
- * A fresh random code.
- *
- * Unbiased by construction. The old `digest[i] % 36` gave the first four
- * symbols of a 36-symbol alphabet a 8/256 chance against 7/256 for the rest --
- * small, but it is exactly the sort of skew that shrinks a search. Here the
- * alphabet is 32 symbols and 256 is a whole multiple of 32, so every byte maps
- * to exactly one symbol with equal probability.
- *
- * The rejection-sampling loop is kept even though it can never reject at 32
- * symbols: it is what makes the function still correct if the alphabet is ever
- * changed to a size that does not divide 256. `limit` is the largest multiple
- * of the alphabet size that fits in a byte; anything at or above it would fold
- * unevenly and is drawn again.
- */
-export function randomGiftCardCode(getRandomValues) {
-  const rng = getRandomValues || ((array) => crypto.getRandomValues(array)); /* WebCrypto CSPRNG */
-  const size = CODE_ALPHABET.length;
-  const limit = Math.floor(256 / size) * size;
-  let out = "";
-  while (out.length < CODE_LENGTH) {
-    const bytes = new Uint8Array(CODE_LENGTH);
-    rng(bytes);
-    for (const byte of bytes) {
-      if (out.length === CODE_LENGTH) break;
-      if (byte >= limit) continue; // would be biased -- draw again
-      out += CODE_ALPHABET[byte % size];
-    }
-  }
-  return formatGiftCardCode(out);
-}
-
-/**
  * The code for one purchased gift-card UNIT, derived rather than drawn.
  *
  * Stripe delivers `checkout.session.completed` at least once and retries for
@@ -138,8 +107,8 @@ export function randomGiftCardCode(getRandomValues) {
  * to be processed at all and it never leaves Cloudflare -- deriving from the
  * session id alone would let anyone who saw a `cs_…` in a URL compute the code.
  *
- * Same unbiased mapping as above: 256 is a whole multiple of 32, so `byte % 32`
- * is exactly `byte & 31` and every symbol is equally likely.
+ * Unbiased by construction: 256 is a whole multiple of 32, so `byte % 32` is
+ * exactly `byte & 31` and every symbol is equally likely.
  *
  * @param {string} sessionId Stripe Checkout Session id
  * @param {string} unitKey   "<line index>-<unit number>", stable per unit

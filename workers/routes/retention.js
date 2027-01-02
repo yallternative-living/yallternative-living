@@ -74,7 +74,6 @@ import {
   REWARD_CODE_DAYS,
   sendMarketingEmail,
   WELCOME_CLAIM_PURPOSE,
-  WELCOME_CLAIM_TTL_SECONDS,
   WELCOME_CODE_EMAIL_RATE_LIMIT
 } from "./retention-emails.js";
 import { kitSubscribe, kitSubscriberStatus } from "./kit.js";
@@ -749,7 +748,7 @@ export const WELCOME_EMAILED_MESSAGE =
 export const NEWSLETTER_SIGNED_UP_MESSAGE =
   "You're on the list, y'all! Keep an eye on your inbox for your welcome note.";
 
-export { WELCOME_CLAIM_PURPOSE, WELCOME_CLAIM_TTL_SECONDS, WELCOME_CODE_EMAIL_RATE_LIMIT };
+export { WELCOME_CLAIM_PURPOSE, WELCOME_CODE_EMAIL_RATE_LIMIT };
 
 /**
  * Mints ONE Stripe Promotion Code for a new subscriber and EMAILS it, OR

@@ -229,7 +229,9 @@ await mergeShipment(db, { paymentIntent, status, trackingUrl });
 const orders = await listOrders(db, await hashEmail(email)); // newest 25
 ```
 
-One row per paid Checkout Session, keyed by the SHA-256 of the address
+One row per paid order — Checkout Sessions (`cs_`), Express Checkout
+PaymentIntents (`pi_`), and Subscribe-and-Save renewal/immediate-shipment
+Invoices (`in_`) — keyed by the SHA-256 of the address
 (`retention.js` `hashEmail`) — the address itself is never written. Lines
 are stored as JSON `{name, quantity, unitCents, productId, variant, kind}`
 (plus optional `bundleVariants` and `boxProductIds` when present),
@@ -429,7 +431,9 @@ schema v11) for `POST /api/restock` and the hourly restock alert job.
 - **Key exports:** `RESTOCK_BATCH_LIMIT` (`50`), `addRestockSignup`,
   `pendingRestockCounts`, `pendingRestockCountsFor`, `pendingRestockSignups`,
   `markRestockNotified`.
-- **Contract:** `INSERT OR IGNORE` deduplicates repeat signups; `notified_at` is
+- **Contract:** `ON CONFLICT(product_id, variant, email) DO UPDATE` reactivates
+  a previously notified signup (`WHERE restock_signups.notified_at IS NOT NULL`)
+  while deduplicating already-pending rows; `notified_at` is
   set only after Resend accepts the email (or immediately for suppressed
   addresses) so failures retry cleanly on the next tick.
 
@@ -464,8 +468,8 @@ each customer once even as it re-scans the last 45 days of PaymentIntents.
 
 - **Key exports:** `SHIP_NOTICE`, `DELIVERED_NOTICE`, `PICKUP_READY`,
   `WORKSHOP_REMINDER`, `SUB_RENEWAL_NOTICE`, `SUB_PAYMENT_FAILED`,
-  `workshopReminderSendId`, `orderEmailSent`, `sentOrderEmailIds`,
-  `sentOrderEmailKeys`, `recordOrderEmail`, `sweepOrderEmails`.
+  `workshopReminderSendId`, `orderEmailSent`, `sentOrderEmailKeys`,
+  `recordOrderEmail`, `sweepOrderEmails`.
 - **Contract:** Written **after** Resend accepts the message (the opposite of
   `analytics-sends.js`), so a transient mail refusal retries on the next hour
   while Resend's `Idempotency-Key` closes the concurrent-tick window.
@@ -504,7 +508,8 @@ Owns `order_claims` for `POST /api/orders/claims` (`damaged`, `wrong_item`,
 ## `change-requests.js` — D1, pre-fulfillment order change requests
 
 Owns `order_change_requests` for `POST /api/orders/change-request`
-(`cancel_order`, `edit_address`, `transfer_seat`).
+(`cancel_order`, `edit_address`, `transfer_seat`, `reschedule_pickup`,
+`convert_to_shipping`).
 
 - **Key exports:** `CHANGE_REQUEST_TYPES`, `CLOSED_CHANGE_REQUEST_STATUSES`,
   `findOrderForChangeRequest`, `findActiveChangeRequest`, `recordChangeRequest`,

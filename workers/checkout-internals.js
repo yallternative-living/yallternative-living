@@ -16,14 +16,9 @@ import { alertOwner } from "./routes/alerts.js";
 import { pickupLabelFor } from "./routes/stripe-webhook.js";
 import { easternToday, ticketEntriesOf } from "./state/tickets.js";
 import { fetchCachedSiteResponse, responseServedAt } from "./state/site-fetch.js";
-import {
-  findVariantOption,
-  normalizeVariantLabel,
-  productStock,
-  unitFor
-} from "./state/stock-units.js";
+import { findVariantOption, productStock, unitFor } from "./state/stock-units.js";
 
-export { pickupLabelFor, findVariantOption, normalizeVariantLabel };
+export { pickupLabelFor, findVariantOption };
 
 export const MAX_QTY_PER_ITEM = 99;
 

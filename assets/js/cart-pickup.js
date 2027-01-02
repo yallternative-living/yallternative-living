@@ -66,13 +66,19 @@
     if (!list.length) return [];
     var w = env();
     var today = todayInEasternCart();
-    var cutoffCheck = w.YL_EVENT_TIME_UTILS?.isPickupCutoffPassed;
+    var tu = w.YL_EVENT_TIME_UTILS;
+    var cutoffCheck = tu?.isPickupCutoffPassed;
+    var onCalendar = tu?.isStillOnCalendar;
     return list.filter((evt) => {
       if (!evt) return false;
       var isOver = root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver;
       if (isFn(isOver) && isOver(evt, nowMs)) return false;
-      var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
-      if (/^\d{4}-\d{2}-\d{2}$/.test(lastDay) && lastDay < today) return false;
+      if (isFn(onCalendar)) {
+        if (!onCalendar(evt, today)) return false;
+      } else {
+        var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(lastDay) && lastDay < today) return false;
+      }
       if (isFn(cutoffCheck)) return !cutoffCheck(evt, nowMs);
       var firstDay = String(evt.date || "").slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDay)) return true;
