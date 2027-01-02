@@ -83,6 +83,7 @@
           variantDelta: opt?.priceDelta,
           maxQty: stk > 0 ? stk : null
         });
+      c.applyOptionStock?.(l, p);
       out.push([id, v, p, o, opt, l, s, s && !pOos && av?.length, !s && canFit(h, l)]);
     });
     return out;
@@ -171,10 +172,14 @@
     } else if (move) {
       (all ? saved : item ? [item] : []).forEach((s) => {
         if (!s[6] && canFit(h, s[5])) {
+          var before = h.state.items.reduce((n, x) => n + (+x.qty || 0), 0);
           h.state.items = c.addToList(h.state.items, s[5]);
-          wishMut(w, s[0], s[1]);
-          m++;
-          fk = fk || h.lineKey(s[5]);
+          var after = h.state.items.reduce((n, x) => n + (+x.qty || 0), 0);
+          if (after > before) {
+            wishMut(w, s[0], s[1]);
+            m++;
+            fk = fk || h.lineKey(s[5]);
+          } else sk++;
         } else sk++;
       });
       if (!m) return;
@@ -183,7 +188,8 @@
     h.render();
     if (nv) {
       if (item) h.announce(`${item[2].name} updated to ${nv}.`);
-      return fq(d.querySelector(`select[data-id="${id}"]`));
+      var escId = String(id).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+      return fq(d.querySelector(`select[data-id="${escId}"]`));
     }
     if (move) c.applyPendingPromo();
     if (all) h.announce(`Moved ${m} to bag${sk ? ` (${sk} sold out skipped)` : ""}.`);

@@ -27,6 +27,8 @@ const {
   waitForCartDrawerClosed,
   waitForScrollSettled,
   waitForAnimations,
+  isIdentityTransform,
+  waitForTransformAndLayoutSettled,
   waitForFontsReady,
   waitForIntentionalCooldown
 } = require("./lib/browser-readiness.js");
@@ -570,6 +572,205 @@ async function main() {
         })
       }),
       false
+    );
+  });
+
+  await test("isIdentityTransform distinguishes identity transforms from active scale/translate transforms", () => {
+    assert.strictEqual(isIdentityTransform("none"), true);
+    assert.strictEqual(isIdentityTransform(""), true);
+    assert.strictEqual(isIdentityTransform("matrix(1, 0, 0, 1, 0, 0)"), true);
+    assert.strictEqual(isIdentityTransform("matrix(1.0001, 0, 0, 0.9999, 0.0002, -0.0002)"), true);
+    assert.strictEqual(
+      isIdentityTransform("matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)"),
+      true
+    );
+    // Mid-animation searchModalFadeIn: translateY(-8px) scale(0.98)
+    assert.strictEqual(isIdentityTransform("matrix(0.98, 0, 0, 0.98, 0, -8)"), false);
+    assert.strictEqual(isIdentityTransform("matrix(0.98, 0, 0, 0.98, 0, 0)"), false);
+    assert.strictEqual(isIdentityTransform("matrix(1, 0, 0, 1, 0, -4)"), false);
+    assert.strictEqual(
+      isIdentityTransform("matrix3d(0.98, 0, 0, 0, 0, 0.98, 0, 0, 0, 0, 1, 0, 0, -8, 0, 1)"),
+      false
+    );
+    assert.strictEqual(isIdentityTransform("scale(0.98)"), false);
+    assert.strictEqual(isIdentityTransform(null), false);
+  });
+
+  await test("waitForTransformAndLayoutSettled supports Playwright and Puppeteer, awaits fonts and 2 rAFs, and rejects on timeout", async () => {
+    const pwWaitCalls = [];
+    const pwEvalCalls = [];
+    const pwPage = {
+      route: () => {},
+      waitForFunction: async (fn, arg, opts) => {
+        pwWaitCalls.push({ fn, arg, opts });
+        return true;
+      },
+      evaluate: async (fn, arg) => {
+        pwEvalCalls.push({ fn, arg });
+      }
+    };
+
+    await waitForTransformAndLayoutSettled(pwPage, "#global-search-modal", {
+      timeout: 2500,
+      fontTimeout: 4000
+    });
+    assert.strictEqual(pwWaitCalls.length, 1);
+    assert.deepStrictEqual(pwWaitCalls[0].arg, { sel: "#global-search-modal" });
+    assert.deepStrictEqual(pwWaitCalls[0].opts, { timeout: 2500, polling: "raf" });
+    // First evaluate is waitForFontsReady (fontTimeout), second is waitForAnimationFrames (2)
+    assert.strictEqual(pwEvalCalls.length, 2);
+    assert.strictEqual(pwEvalCalls[0].arg, 4000);
+    assert.strictEqual(pwEvalCalls[1].arg, 2);
+
+    const pupWaitCalls = [];
+    const pupEvalCalls = [];
+    const pupPage = {
+      setRequestInterception: () => {},
+      waitForFunction: async (fn, opts, arg) => {
+        pupWaitCalls.push({ fn, opts, arg });
+        return true;
+      },
+      evaluate: async (fn, arg) => {
+        pupEvalCalls.push({ fn, arg });
+      }
+    };
+
+    await waitForTransformAndLayoutSettled(pupPage, "#global-search-modal");
+    assert.strictEqual(pupWaitCalls.length, 1);
+    assert.deepStrictEqual(pupWaitCalls[0].opts, { timeout: 3000, polling: "raf" });
+    assert.deepStrictEqual(pupWaitCalls[0].arg, { sel: "#global-search-modal" });
+    assert.strictEqual(pupEvalCalls.length, 2);
+    assert.strictEqual(pupEvalCalls[0].arg, 5000);
+    assert.strictEqual(pupEvalCalls[1].arg, 2);
+
+    // Timeout rejects rather than resolving silently
+    const timingOutPage = {
+      route: () => {},
+      waitForFunction: async () => {
+        throw new Error("Timeout 1000ms exceeded");
+      },
+      evaluate: async () => {}
+    };
+    await assert.rejects(
+      () =>
+        waitForTransformAndLayoutSettled(timingOutPage, "#global-search-modal", {
+          timeout: 1000
+        }),
+      /Timed out waiting for "#global-search-modal" transform and animations to settle: Timeout 1000ms exceeded/
+    );
+
+    await assert.rejects(
+      () => waitForTransformAndLayoutSettled(pwPage, "   "),
+      /requires a non-empty CSS selector/
+    );
+  });
+
+  await test("waitForTransformAndLayoutSettled predicate rejects active animations and non-identity transforms, and passes when settled", async () => {
+    let settlePredicate = null;
+    const capturePage = {
+      route: () => {},
+      waitForFunction: async (fn) => {
+        settlePredicate = fn;
+        return true;
+      },
+      evaluate: async () => {}
+    };
+    await waitForTransformAndLayoutSettled(capturePage, "#global-search-modal");
+    assert.strictEqual(typeof settlePredicate, "function");
+
+    const runWithMockDom = ({
+      el,
+      transform = "none",
+      docAnims = [],
+      sel = "#global-search-modal"
+    }) => {
+      const prevDocument = global.document;
+      const prevGetComputedStyle = global.getComputedStyle;
+      global.document = {
+        querySelector: (s) => (s === sel ? el : null),
+        getAnimations: () => docAnims
+      };
+      global.getComputedStyle = () => ({ transform });
+      try {
+        return settlePredicate({ sel });
+      } finally {
+        global.document = prevDocument;
+        global.getComputedStyle = prevGetComputedStyle;
+      }
+    };
+
+    const makeEl = ({ anims = [] } = {}) => ({
+      getAnimations: () => anims,
+      contains: () => false
+    });
+
+    const finiteRunning = {
+      playState: "running",
+      effect: { getComputedTiming: () => ({ endTime: 200 }) }
+    };
+    const finishedAnim = {
+      playState: "finished",
+      effect: { getComputedTiming: () => ({ endTime: 200 }) }
+    };
+    const infiniteRunning = {
+      playState: "running",
+      effect: { getComputedTiming: () => ({ endTime: Infinity }) }
+    };
+
+    // Missing element fails
+    assert.strictEqual(runWithMockDom({ el: null }), false);
+    // Running finite animation fails even if transform is none
+    assert.strictEqual(
+      runWithMockDom({ el: makeEl({ anims: [finiteRunning] }), transform: "none" }),
+      false
+    );
+    // Running finite ::backdrop animation fails
+    const settledEl = makeEl();
+    assert.strictEqual(
+      runWithMockDom({
+        el: settledEl,
+        transform: "none",
+        docAnims: [
+          {
+            playState: "running",
+            effect: {
+              target: settledEl,
+              pseudoElement: "::backdrop",
+              getComputedTiming: () => ({ endTime: 200 })
+            }
+          }
+        ]
+      }),
+      false
+    );
+    // Mid-animation scale(0.98) transform fails even when getAnimations() is empty
+    assert.strictEqual(
+      runWithMockDom({
+        el: makeEl({ anims: [] }),
+        transform: "matrix(0.98, 0, 0, 0.98, 0, -8)"
+      }),
+      false
+    );
+    // Settled animations with transform: none passes
+    assert.strictEqual(
+      runWithMockDom({ el: makeEl({ anims: [finishedAnim] }), transform: "none" }),
+      true
+    );
+    // Settled animations with identity matrix(1, 0, 0, 1, 0, 0) passes (even with infinite animation)
+    assert.strictEqual(
+      runWithMockDom({
+        el: makeEl({ anims: [infiniteRunning] }),
+        transform: "matrix(1, 0, 0, 1, 0, 0)"
+      }),
+      true
+    );
+    // Settled animations with identity matrix3d passes
+    assert.strictEqual(
+      runWithMockDom({
+        el: makeEl(),
+        transform: "matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)"
+      }),
+      true
     );
   });
 

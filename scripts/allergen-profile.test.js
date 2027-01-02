@@ -23,6 +23,12 @@ const { Window } = require("happy-dom");
 const ROOT = path.resolve(__dirname, "..");
 const CARD_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/product-card-utils.js"), "utf8");
 const PROFILE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/allergen-profile.js"), "utf8");
+const CART_MILESTONES_SRC = fs.readFileSync(
+  path.join(ROOT, "assets/js/cart-milestones.js"),
+  "utf8"
+);
+const SCENT_ALTS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/scent-alternatives.js"), "utf8");
+const { compileProductAllergens, annotateIngredient } = require("./build-site-data.js");
 
 let passed = 0;
 let failed = 0;
@@ -104,11 +110,20 @@ function createEnv(opts = {}) {
   const ctx = vm.createContext(sandbox);
   vm.runInContext(CARD_UTILS_SRC, ctx, { filename: "product-card-utils.js" });
   vm.runInContext(PROFILE_SRC, ctx, { filename: "allergen-profile.js" });
+  if (opts.loadMilestones) {
+    vm.runInContext(CART_MILESTONES_SRC, ctx, { filename: "cart-milestones.js" });
+  }
+  if (opts.loadScentAlts) {
+    vm.runInContext(SCENT_ALTS_SRC, ctx, { filename: "scent-alternatives.js" });
+  }
 
   return {
     doc,
     store,
+    sandbox,
     profile: sandbox.YL_ALLERGEN_PROFILE,
+    milestones: sandbox.YL_CART_MILESTONES,
+    scentAlts: sandbox.YL_SCENT_ALTS,
     dispatchStorage(key, newValue) {
       storageListeners.forEach((fn) => fn({ key, newValue }));
     },
@@ -292,6 +307,275 @@ console.log("Running allergen-profile.js unit tests...");
     [...step.querySelectorAll("input:checked")].map((i) => i.value),
     ["tree-nuts", "lanolin"],
     "pre-selects saved exclusions on Step 4 and unchecks exclusive none option"
+  );
+  env.cleanup();
+}
+
+// 6. Build-time INCI allergen inference rules + potions category topical handling
+{
+  // Tree nuts INCI & common names
+  for (const ing of [
+    "Prunus amygdalus dulcis oil",
+    "Juglans regia (Walnut) oil",
+    "Corylus avellana (Hazelnut) oil",
+    "Macadamia ternifolia seed oil",
+    "Carya illinoinensis (Pecan) oil",
+    "Anacardium occidentale (Cashew) butter",
+    "Pistachio seed oil",
+    "Brazil nut oil",
+    "Bertholletia excelsa seed oil",
+    "Kukui nut oil"
+  ]) {
+    const ann = annotateIngredient(ing, { isTopical: true });
+    assert(
+      ann.allergens.some((a) => a.key === "tree-nuts"),
+      `detects tree-nuts for INCI/nut ingredient: ${ing}`
+    );
+  }
+
+  // Named essential oils (including INCI botanical names)
+  for (const ing of [
+    "Lavandula angustifolia oil",
+    "Peppermint oil",
+    "Mentha piperita oil",
+    "Boswellia oil",
+    "Frankincense oil",
+    "Melaleuca oil",
+    "Tea tree oil",
+    "Sweet orange oil",
+    "Eucalyptus oil",
+    "Clary sage oil",
+    "Rosmarinus oil",
+    "Rosemary oil"
+  ]) {
+    const ann = annotateIngredient(ing, { isTopical: true });
+    assert(
+      ann.allergens.some((a) => a.key === "essential-oils"),
+      `detects essential-oils for named/INCI oil: ${ing}`
+    );
+  }
+
+  // Lanolin INCI synonyms
+  for (const ing of ["Adeps lanae", "Wool wax"]) {
+    const ann = annotateIngredient(ing, { isTopical: true });
+    assert(
+      ann.allergens.some((a) => a.key === "lanolin"),
+      `detects lanolin for synonym: ${ing}`
+    );
+  }
+
+  // SLS INCI synonym
+  const sds = annotateIngredient("Sodium dodecyl sulfate", { isTopical: true });
+  assert(
+    sds.allergens.some((a) => a.key === "sls"),
+    "detects sls for Sodium dodecyl sulfate"
+  );
+
+  // "potions" category is no longer unconditionally skipped by NON_TOPICAL_CATEGORIES
+  eq(
+    compileProductAllergens({
+      id: "midnight-potion",
+      category: "potions",
+      ingredientsLabel: "Ingredients",
+      ingredients: ["Prunus amygdalus dulcis oil", "Lavender oil", "Adeps lanae"]
+    }),
+    ["tree-nuts", "essential-oils", "lanolin"],
+    "compiles topical allergens for potions category when ingredientsLabel is Ingredients"
+  );
+
+  // Apparel and gift-cards remain non-topical even if ingredientsLabel is Ingredients
+  eq(
+    compileProductAllergens({
+      id: "graphic-tee",
+      category: "apparel",
+      ingredientsLabel: "Ingredients",
+      ingredients: ["Walnut dyed cotton"]
+    }),
+    [],
+    "still skips topical allergen inference for apparel"
+  );
+  eq(
+    compileProductAllergens({
+      id: "digital-card",
+      category: "gift-cards",
+      ingredientsLabel: "Ingredients",
+      ingredients: ["Almond paper"]
+    }),
+    [],
+    "still skips topical allergen inference for gift-cards"
+  );
+}
+
+// 7. PDP data-product-allergens fallback + #pdpRitualSection partner conflict unchecking
+{
+  const pdpRitualHtml = `
+    <div class="pdp-details" data-product-allergens="beeswax,essential-oils">
+      <div class="pdp-price-row"><span class="price">$22</span></div>
+      <div class="pdp-actions"><button id="pdpAddToCart">Add to Cart</button></div>
+    </div>
+    <section id="pdpRitualSection">
+      <div class="pdp-ritual-item" data-product-id="partner-wax">
+        <input type="checkbox" checked>
+      </div>
+      <div class="pdp-ritual-item" data-product-id="partner-safe">
+        <input type="checkbox" checked>
+      </div>
+    </section>
+  `;
+  const env = createEnv({ html: pdpRitualHtml });
+  env.sandbox.YL_PRODUCTS = {
+    products: [
+      { id: "partner-wax", name: "Wax Partner", allergens: ["beeswax"] },
+      { id: "partner-safe", name: "Safe Partner", allergens: [] }
+    ]
+  };
+  const waxRow = env.doc.querySelector('[data-product-id="partner-wax"]');
+  const safeRow = env.doc.querySelector('[data-product-id="partner-safe"]');
+  const waxCb = waxRow.querySelector('input[type="checkbox"]');
+  const safeCb = safeRow.querySelector('input[type="checkbox"]');
+  let waxChangeEvents = 0;
+  waxCb.addEventListener("change", () => waxChangeEvents++);
+
+  env.profile.set(["beeswax", "essential-oils"]);
+  env.profile.initPdp(env.doc);
+
+  const banner = env.doc.getElementById("pdpAllergenBanner");
+  assert(
+    Boolean(banner) &&
+      banner.textContent.includes("Beeswax") &&
+      banner.textContent.includes("Essential Oils"),
+    "renders PDP conflict banner from data-product-allergens even without ingredient badges"
+  );
+  eq(
+    waxRow.getAttribute("data-allergen-conflict"),
+    "true",
+    "marks conflicting ritual partner row with data-allergen-conflict=true"
+  );
+  eq(waxCb.checked, false, "unchecks conflicting ritual partner checkbox");
+  eq(waxChangeEvents, 1, "dispatches change event when unchecking conflicting ritual partner");
+  eq(
+    safeRow.getAttribute("data-allergen-conflict"),
+    null,
+    "does not mark non-conflicting ritual partner row"
+  );
+  eq(safeCb.checked, true, "keeps non-conflicting ritual partner checkbox checked");
+
+  env.profile.clear();
+  env.profile.syncPdpConflicts(env.doc);
+  eq(
+    waxRow.getAttribute("data-allergen-conflict"),
+    null,
+    "removes data-allergen-conflict from ritual partner row when exclusions cleared"
+  );
+  env.cleanup();
+}
+
+// 8. cart-milestones avoids allergen-conflicting auto free gift
+{
+  const env = createEnv({ loadMilestones: true });
+  const fg = {
+    name: "Free Mini",
+    threshold: 65,
+    options: [
+      { id: "mini-wax-salve", name: "Mini Wax Salve", allergens: ["beeswax"] },
+      { id: "mini-sugar-scrub", name: "Mini Sugar Scrub", allergens: ["essential-oils"] },
+      { id: "mini-plain-soak", name: "Mini Plain Soak", allergens: [] }
+    ]
+  };
+
+  // Empty profile picks first option
+  eq(
+    env.milestones.selectedFreeGiftOption(fg, "")?.id,
+    "mini-wax-salve",
+    "cart-milestones picks first free gift option when allergen profile is empty"
+  );
+
+  // Excluding beeswax skips mini-wax-salve and auto-selects mini-sugar-scrub
+  env.profile.set(["beeswax"]);
+  eq(
+    env.milestones.selectedFreeGiftOption(fg, "")?.id,
+    "mini-sugar-scrub",
+    "cart-milestones skips beeswax-conflicting free gift option"
+  );
+
+  // Excluding both beeswax and essential-oils picks mini-plain-soak
+  env.profile.set(["beeswax", "essential-oils"]);
+  eq(
+    env.milestones.selectedFreeGiftOption(fg, "")?.id,
+    "mini-plain-soak",
+    "cart-milestones selects first safe free gift option across multiple exclusions"
+  );
+
+  // When all options conflict, returns null (fails closed instead of auto-adding allergen)
+  const allConflictFg = {
+    name: "Free Mini",
+    threshold: 65,
+    options: [
+      { id: "mini-wax-salve", name: "Mini Wax Salve", allergens: ["beeswax"] },
+      { id: "mini-eo-balm", name: "Mini EO Balm", allergens: ["essential-oils"] }
+    ]
+  };
+  eq(
+    env.milestones.selectedFreeGiftOption(allConflictFg, ""),
+    null,
+    "cart-milestones returns null when every free gift option conflicts with saved allergens"
+  );
+
+  // Explicit user choice is still honored
+  eq(
+    env.milestones.selectedFreeGiftOption(fg, "mini-wax-salve")?.id,
+    "mini-wax-salve",
+    "cart-milestones preserves explicit user freeGiftId override"
+  );
+  env.cleanup();
+}
+
+// 9. scent-alternatives excludes allergen-conflicting products
+{
+  const env = createEnv({ loadScentAlts: true });
+  const current = {
+    id: "sold-out-lavender",
+    name: "Sold Out Lavender Salve",
+    category: "salves",
+    scent: "Lavender",
+    inStock: false
+  };
+  const catalog = [
+    current,
+    {
+      id: "lav-beeswax",
+      name: "Lavender Beeswax Balm",
+      category: "salves",
+      scent: "Lavender",
+      inStock: true,
+      price: 18,
+      allergens: ["beeswax"]
+    },
+    {
+      id: "lav-vegan",
+      name: "Lavender Vegan Soak",
+      category: "soaks",
+      scent: "Lavender",
+      inStock: true,
+      price: 16,
+      allergens: []
+    }
+  ];
+
+  // With beeswax excluded, lav-beeswax is filtered out
+  env.profile.set(["beeswax"]);
+  eq(
+    env.scentAlts.findInStockAlternatives(current, catalog).map((p) => p.id),
+    ["lav-vegan"],
+    "scent-alternatives excludes products matching saved allergen exclusions"
+  );
+
+  // Clearing profile restores both candidates (same-category beeswax ranks first)
+  env.profile.clear();
+  eq(
+    env.scentAlts.findInStockAlternatives(current, catalog).map((p) => p.id),
+    ["lav-beeswax", "lav-vegan"],
+    "scent-alternatives restores all buyable candidates when allergen profile is cleared"
   );
   env.cleanup();
 }

@@ -305,10 +305,34 @@ assert(
   fulfillment.matchesStatusFilter("delivered", "shipped") &&
     fulfillment.matchesStatusFilter("fulfilled", "shipped") &&
     fulfillment.matchesStatusFilter("processing", "processing") &&
+    fulfillment.matchesStatusFilter("ready_for_pickup", "processing") &&
+    fulfillment.matchesStatusFilter("ready_for_pickup", "all") &&
+    !fulfillment.matchesStatusFilter("ready_for_pickup", "shipped") &&
     fulfillment.matchesStatusFilter("refunded", "refunded") &&
     fulfillment.matchesStatusFilter("disputed", "disputed") &&
     !fulfillment.matchesStatusFilter("shipped", "refunded"),
-  "matchesStatusFilter groups shipped/delivered/fulfilled and filters cleanly"
+  "matchesStatusFilter groups shipped/delivered/fulfilled, includes ready_for_pickup under processing, and filters cleanly"
+);
+
+eq(
+  fulfillment.statusDisplayLabel("ready_for_pickup"),
+  "Ready for Pickup",
+  "statusDisplayLabel maps ready_for_pickup to Ready for Pickup"
+);
+eq(
+  fulfillment.statusTone("ready_for_pickup"),
+  "ready",
+  "statusTone maps ready_for_pickup to distinct ready tone"
+);
+eq(
+  fulfillment.holdRequestLabel({ request_type: "reschedule_pickup" }),
+  "Pickup reschedule requested",
+  "holdRequestLabel maps reschedule_pickup to Pickup reschedule requested"
+);
+eq(
+  fulfillment.holdRequestLabel({ request_type: "convert_to_shipping" }),
+  "Switch to shipping requested",
+  "holdRequestLabel maps convert_to_shipping to Switch to shipping requested"
 );
 
 /* ============================================================================
@@ -3643,6 +3667,241 @@ async function runSessionRecoveryTests() {
           );
         }
       }
+    }
+
+    // Pickup-ready flow: dropdown defaults, ready_for_pickup badge on To Ship, in-place re-render,
+    // pickup hold labels, and immediate milestone email live announcement
+    {
+      const pickupFulfillPayloads = [];
+      const pickupOrders = [
+        {
+          session_id: "cs_pickup_unready_01",
+          payment_intent: "pi_pickup_unready_01",
+          email: "market-buyer@example.com",
+          created: 1764288000000,
+          amount_total: 3200,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickup_market: "Landrum Farmers Market",
+          line_items_json: JSON.stringify([{ name: "Moonlight Salve", quantity: 1 }])
+        },
+        {
+          session_id: "cs_pickup_ready_02",
+          payment_intent: "pi_pickup_ready_02",
+          email: "ready-buyer@example.com",
+          created: 1764288100000,
+          amount_total: 2400,
+          currency: "usd",
+          status: "ready_for_pickup",
+          delivery: "pickup",
+          pickup_market: null,
+          line_items_json: JSON.stringify([{ name: "Cedar Soak", quantity: 1 }])
+        },
+        {
+          session_id: "cs_ship_standard_03",
+          payment_intent: "pi_ship_standard_03",
+          email: "ship-buyer@example.com",
+          created: 1764288200000,
+          amount_total: 4500,
+          currency: "usd",
+          status: "processing",
+          delivery: "shipping",
+          line_items_json: JSON.stringify([{ name: "Pine Tallow", quantity: 1 }])
+        },
+        {
+          session_id: "cs_pickup_hold_04",
+          payment_intent: "pi_pickup_hold_04",
+          email: "resched-buyer@example.com",
+          created: 1764288300000,
+          amount_total: 1800,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickup_market: "Greenville Saturday Market",
+          fulfillment_hold: true,
+          change_request: {
+            id: "YL-CR-PICKUP-4444",
+            request_type: "reschedule_pickup",
+            status: "pending",
+            created_at: 1764288350
+          },
+          line_items_json: JSON.stringify([{ name: "Herb Balm", quantity: 1 }])
+        },
+        {
+          session_id: "cs_pickup_hold_05",
+          payment_intent: "pi_pickup_hold_05",
+          email: "switch-buyer@example.com",
+          created: 1764288400000,
+          amount_total: 2100,
+          currency: "usd",
+          status: "ready_for_pickup",
+          delivery: "pickup",
+          pickup_market: "Greenville Saturday Market",
+          fulfillment_hold: true,
+          change_request: {
+            id: "YL-CR-SWITCH-5555",
+            request_type: "convert_to_shipping",
+            status: "pending",
+            created_at: 1764288450
+          },
+          line_items_json: JSON.stringify([{ name: "Tallow Bar", quantity: 1 }])
+        }
+      ];
+
+      const h = createFulfillmentHarness({
+        initialToken: "gho_pickup_ready_test_token",
+        fetchImpl: async (url, init) => {
+          const u = String(url);
+          if (u.includes("/api/unfulfilled-orders") || u.includes("/api/fulfillment/orders")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ orders: pickupOrders, truncated: false, scope: "unfulfilled" })
+            };
+          }
+          if (u === "/api/fulfill-order") {
+            pickupFulfillPayloads.push(JSON.parse(init.body));
+            return { ok: true, status: 200, json: async () => ({ success: true }) };
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+      });
+
+      h.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+
+      const cards = h.els.app.querySelectorAll(".card");
+      eq(cards.length, 5, "pickup-ready flow renders all 5 unfulfilled cards");
+      eq(h.els["fulfillment-badge"].textContent, "5", "pending badge starts at 5");
+
+      // Card 0: unready pickup order with pickup_market
+      const unreadyCard = cards[0];
+      const unreadySelect = unreadyCard.querySelector('select[name="status"]');
+      const unreadyBtn = unreadyCard.querySelector('button[type="submit"]');
+      assert(
+        unreadyCard.innerHTML.includes("Pickup: Landrum Farmers Market"),
+        "unready pickup card displays pickup_market pill"
+      );
+      assert(
+        unreadyCard.innerHTML.includes('value="ready_for_pickup"'),
+        "status select includes ready_for_pickup option"
+      );
+      eq(
+        unreadySelect.value,
+        "ready_for_pickup",
+        "unready pickup order defaults status dropdown to ready_for_pickup"
+      );
+      eq(
+        unreadyBtn.textContent,
+        "Mark Ready for Pickup",
+        "unready pickup order submit button defaults to Mark Ready for Pickup"
+      );
+      eq(
+        unreadyCard.querySelector(".order-status-badge"),
+        null,
+        "processing card on To Ship tab does not render status badge"
+      );
+
+      // Card 1: already ready_for_pickup order with null pickup_market falls back to Local Pickup
+      const readyCard = cards[1];
+      const readySelect = readyCard.querySelector('select[name="status"]');
+      const readyBtn = readyCard.querySelector('button[type="submit"]');
+      const readyBadge = readyCard.querySelector(".order-status-badge--ready");
+      assert(
+        readyCard.innerHTML.includes("Local Pickup"),
+        "null pickup_market pickup order falls back to Local Pickup pill"
+      );
+      assert(
+        Boolean(readyBadge) && readyBadge.textContent.trim() === "Ready for Pickup",
+        "ready_for_pickup card shows Ready for Pickup badge on To Ship tab"
+      );
+      eq(
+        readySelect.value,
+        "fulfilled",
+        "ready_for_pickup order defaults status dropdown to fulfilled"
+      );
+      eq(
+        readyBtn.textContent,
+        "Mark Fulfilled",
+        "ready_for_pickup order submit button defaults to Mark Fulfilled"
+      );
+
+      // Card 2: standard shipping order still defaults to shipped
+      const shipCard = cards[2];
+      eq(
+        shipCard.querySelector('select[name="status"]').value,
+        "shipped",
+        "shipping order keeps shipped as default status"
+      );
+      eq(
+        shipCard.querySelector('button[type="submit"]').textContent,
+        "Mark Shipped",
+        "shipping order submit button defaults to Mark Shipped"
+      );
+
+      // Cards 3 & 4: pickup hold banners render specific pickup hold labels
+      const reschedBanner = cards[3].querySelector(".order-fulfillment-hold");
+      const switchBanner = cards[4].querySelector(".order-fulfillment-hold");
+      assert(
+        Boolean(reschedBanner) &&
+          (reschedBanner.textContent.includes("Pickup reschedule requested") ||
+            reschedBanner.innerHTML.includes("Pickup reschedule requested")),
+        "reschedule_pickup hold banner renders Pickup reschedule requested"
+      );
+      assert(
+        Boolean(switchBanner) &&
+          (switchBanner.textContent.includes("Switch to shipping requested") ||
+            switchBanner.innerHTML.includes("Switch to shipping requested")),
+        "convert_to_shipping hold banner renders Switch to shipping requested"
+      );
+
+      // Submitting unready pickup order as ready_for_pickup keeps card in place on To Ship tab,
+      // updates badge and default action, preserves pending count, and announces immediate email
+      unreadyCard.querySelector("form").submit();
+      await flushMicrotasks();
+
+      eq(pickupFulfillPayloads.length, 1, "submitting ready_for_pickup calls /api/fulfill-order");
+      eq(
+        pickupFulfillPayloads[0].status,
+        "ready_for_pickup",
+        "fulfill payload sends status=ready_for_pickup"
+      );
+      const liveText = h.els["fulfillment-status-live"].textContent;
+      assert(
+        liveText.includes("Ready for Pickup") && !liveText.toLowerCase().includes("hourly sweep"),
+        `live announcement uses Ready for Pickup and omits stale hourly sweep copy, got: ${liveText}`
+      );
+      const updatedCards = h.els.app.querySelectorAll(".card");
+      eq(
+        updatedCards.length,
+        5,
+        "marking ready_for_pickup on To Ship tab keeps card in place instead of removing it"
+      );
+      eq(
+        h.els["fulfillment-badge"].textContent,
+        "5",
+        "pending badge count stays unchanged when transitioning processing -> ready_for_pickup"
+      );
+      const replacedCard = updatedCards[0];
+      assert(
+        Boolean(replacedCard.querySelector(".order-status-badge--ready")),
+        "in-place re-rendered card displays .order-status-badge--ready"
+      );
+      eq(
+        replacedCard.querySelector('select[name="status"]').value,
+        "fulfilled",
+        "in-place re-rendered card advances default status to fulfilled"
+      );
+      eq(
+        replacedCard.querySelector('button[type="submit"]').textContent,
+        "Mark Fulfilled",
+        "in-place re-rendered card updates submit button to Mark Fulfilled"
+      );
+      assert(
+        Boolean(h.mockDoc.activeElement && replacedCard.contains(h.mockDoc.activeElement)),
+        "in-place re-render preserves focus inside the updated card"
+      );
     }
   }
 

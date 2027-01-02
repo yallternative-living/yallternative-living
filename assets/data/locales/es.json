@@ -887,8 +887,6 @@
     "events.emailMeNextMarketDate": "Envíame la fecha del próximo mercado por correo",
     "events.emptyBody": "Aún no hay próximos pop-ups en el calendario. Cada fecha confirmada aparece primero en esta página, y puedo enviarte un aviso breve antes del próximo.",
     "events.emptyTitle": "Entre temporadas de mercados",
-    "events.filterAllStates": "Todos los estados",
-    "events.filterAllTypes": "Todos los tipos",
     "events.filterState": "Estado",
     "events.filterType": "Tipo",
     "events.followText": "Entérate de anuncios de fechas, adelantos y novedades del puesto en Instagram, TikTok y Facebook.",

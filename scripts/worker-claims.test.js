@@ -857,6 +857,127 @@ async function main() {
     { products: staticProductsCatalog }
   );
 
+  console.log("\n10. Buyer vs gift-recipient claim isolation");
+  {
+    const { listClaimsForOrders, listClaimsForSession, recordClaim } =
+      await import("../workers/state/claims.js");
+
+    const giftBuyerHash = await seedOrder(env, {
+      sessionId: "cs_test_claim_gift_iso_1",
+      email: "giftbuyer@example.com"
+    });
+
+    await recordClaim(env.STATE_DB, {
+      id: "YL-RC-ISO1-BUY1",
+      sessionId: "cs_test_claim_gift_iso_1",
+      emailHash: giftBuyerHash,
+      claimType: "damaged",
+      resolution: "replacement",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          variant: ""
+        }
+      ],
+      photoCount: 1,
+      isGiftRecipient: false
+    });
+    await recordClaim(env.STATE_DB, {
+      id: "YL-RC-ISO1-GFT1",
+      sessionId: "cs_test_claim_gift_iso_1",
+      emailHash: giftBuyerHash,
+      claimType: "exchange",
+      resolution: "exchange",
+      items: [
+        {
+          name: "Y'all Tank Top (M)",
+          quantity: 1,
+          unitCents: 2800,
+          productId: "tank-top",
+          variant: "M",
+          requestedVariant: "L"
+        }
+      ],
+      photoCount: 0,
+      isGiftRecipient: true
+    });
+
+    // Buyer listClaimsForOrders excludes is_gift_recipient = 1 in BOTH SQL branches
+    const scopedBuyerClaims = await listClaimsForOrders(env.STATE_DB, giftBuyerHash, [
+      "cs_test_claim_gift_iso_1"
+    ]);
+    eq(
+      scopedBuyerClaims.map((c) => c.id),
+      ["YL-RC-ISO1-BUY1"],
+      "listClaimsForOrders with sessionIds excludes is_gift_recipient = 1 claims"
+    );
+
+    const unscopedBuyerClaims = await listClaimsForOrders(env.STATE_DB, giftBuyerHash);
+    eq(
+      unscopedBuyerClaims.map((c) => c.id),
+      ["YL-RC-ISO1-BUY1"],
+      "listClaimsForOrders without sessionIds excludes is_gift_recipient = 1 claims"
+    );
+
+    // Gift-recipient listClaimsForSession(..., { giftRecipientOnly: true }) isolates recipient claims & strips prices
+    const recipientOnlyClaims = await listClaimsForSession(
+      env.STATE_DB,
+      "cs_test_claim_gift_iso_1",
+      { giftRecipientOnly: true }
+    );
+    eq(
+      recipientOnlyClaims.map((c) => c.id),
+      ["YL-RC-ISO1-GFT1"],
+      "listClaimsForSession({ giftRecipientOnly: true }) returns only is_gift_recipient = 1 claims"
+    );
+    eq(
+      recipientOnlyClaims[0].items[0].unitCents,
+      undefined,
+      "gift-recipient claim items omit unitCents pricing"
+    );
+    eq(
+      recipientOnlyClaims[0].items[0].requestedVariant,
+      "L",
+      "gift-recipient claim items preserve requestedVariant"
+    );
+
+    // Default listClaimsForSession returns both claims for the session
+    const allSessionClaims = await listClaimsForSession(env.STATE_DB, "cs_test_claim_gift_iso_1");
+    eq(
+      allSessionClaims.map((c) => c.id).sort(),
+      ["YL-RC-ISO1-BUY1", "YL-RC-ISO1-GFT1"],
+      "listClaimsForSession without giftRecipientOnly returns all session claims"
+    );
+
+    // End-to-end GET /api/orders hides gift-recipient claims from buyer order history
+    await withMocks(async () => {
+      const link = await mintOrdersLinkToken(giftBuyerHash);
+      const res = await worker.fetch(
+        new Request(`${SITE}/api/orders?token=${encodeURIComponent(link.token)}`, {
+          method: "GET",
+          headers: { Accept: "application/json", "X-Forwarded-For": freshIp() }
+        }),
+        env,
+        noCtx
+      );
+      eq(res.status, 200, "GET /api/orders succeeds for gift buyer");
+      const data = await res.json();
+      eq(
+        data.claims.map((c) => c.id),
+        ["YL-RC-ISO1-BUY1"],
+        "GET /api/orders top-level claims exclude gift-recipient claims"
+      );
+      eq(
+        data.orders[0].claims.map((c) => c.id),
+        ["YL-RC-ISO1-BUY1"],
+        "GET /api/orders card claims exclude gift-recipient claims"
+      );
+    });
+  }
+
   console.log(`\nworker-claims.test.js: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }

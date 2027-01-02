@@ -297,24 +297,25 @@ async function main() {
   );
 
   runTest("R4.7: parseSharedCartParam supports bundles, with the choices they need", () => {
-    /* The set contains the frankincense salve and the hand scrub, which both
+    /* Discovery Flight contains frankincense salve and lavender soak, which both
        come in two sizes, so a shared bundle must carry a size for each (live
        audit 2026-09-02, B-C1). A token without them is dropped rather than
-       rebuilt as a size-less set. */
+       rebuilt as a size-less set, and unsolicited non-variant member choices are
+       stripped instead of stored on bundleVariants. */
     const choiceless = cart.parseSharedCartParam(
-      "starter-self-care-set:1,bundle-starter-self-care-set:1",
+      "discovery-flight:1,bundle-discovery-flight:1",
       catalogData
     );
     assert.strictEqual(choiceless.length, 0);
-    const choices = "~frankincense-salve=1%20oz|hand-scrub=2%20oz";
-    const bundleStr =
-      "starter-self-care-set:1:" + choices + ",bundle-starter-self-care-set:1:" + choices;
+    const choices = "~frankincense-salve=1%20oz|lavender-soak=24%20oz|bogus-member=XL";
+    const bundleStr = "discovery-flight:1:" + choices + ",bundle-discovery-flight:1:" + choices;
     const items = cart.parseSharedCartParam(bundleStr, catalogData);
     assert.strictEqual(items.length, 2);
-    assert.strictEqual(items[0].id, "bundle-starter-self-care-set");
-    assert.strictEqual(items[1].id, "bundle-starter-self-care-set");
+    assert.strictEqual(items[0].id, "bundle-discovery-flight");
+    assert.strictEqual(items[1].id, "bundle-discovery-flight");
     assert.strictEqual(items[0].bundleVariants["frankincense-salve"], "1 oz");
-    assert.strictEqual(items[1].bundleVariants["hand-scrub"], "2 oz");
+    assert.strictEqual(items[1].bundleVariants["lavender-soak"], "24 oz");
+    assert.strictEqual(items[0].bundleVariants["bogus-member"], undefined);
   });
 
   runTest(

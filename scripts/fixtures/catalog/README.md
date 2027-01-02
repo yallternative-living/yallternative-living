@@ -2,9 +2,9 @@
 
 Static fixture copies of `assets/data/products.json`, `assets/data/catalog-config.json`,
 `assets/data/content.json`, `assets/data/events.json`, `assets/data/quiz.json`,
-`assets/data/site-reviews.json`, `assets/data/social-feed.json`, sample entries in
-`assets/data/products/`, and the posts in `assets/data/journal/`, together with all 10
-compiled storefront JS data bundles:
+`assets/data/site-reviews.json`, `assets/data/social-feed.json`, `assets/data/wholesale.json`,
+representative entries in `assets/data/products/`, and the posts in `assets/data/journal/`,
+together with all 10 compiled storefront JS data bundles:
 
 - `products-data.js` (`window.YL_PRODUCTS` + `window.YL_INGREDIENT_GLOSSARY`)
 - `products-details-data.js` (`window.YL_PRODUCT_DETAILS`)
@@ -70,5 +70,8 @@ npm run build:fixtures
 
 `scripts/build-fixture-catalog.js` compiles all 10 `*-data.js` bundles deterministically
 using the shared `emit*DataBundle` helpers exported by `scripts/build-site-data.js`, and
-`scripts/live-data-test-policy.test.js` verifies overlay completeness, bundle contract
-parity, schema key parity, and exact JSON-to-JS sync.
+`scripts/live-data-test-policy.test.js` derives the expected CMS JSON singleton and folder
+collection manifest from `admin/config.yml` to verify policy coverage, overlay completeness
+(including `/assets/data/wholesale.json`), bundle contract parity, deep schema key parity
+across top-level singletons and folder-collection key unions (`products/*.json` and
+`journal/*.json`), and exact JSON-to-JS sync.

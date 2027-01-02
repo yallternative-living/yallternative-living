@@ -552,8 +552,8 @@
   function claimSession(sessionId) {
     if (!sessionId) return false;
     try {
-      if (window.localStorage.getItem(SEEN_KEY) === sessionId) return false;
-      window.localStorage.setItem(SEEN_KEY, sessionId);
+      if (window.sessionStorage.getItem(SEEN_KEY) === sessionId) return false;
+      window.sessionStorage.setItem(SEEN_KEY, sessionId);
     } catch {
       /* Storage blocked (private mode, locked-down webview): fall through and
          handle it, matching the pre-existing behaviour rather than dropping a
@@ -563,11 +563,43 @@
   }
 
   try {
-    var params = new URLSearchParams(window.location.search);
+    var rawSearch = window.location.search || "";
+    var params = new URLSearchParams(rawSearch);
+    var hadUrlToken = params.has("session_id") || params.has("payment_intent");
+    if (
+      !hadUrlToken &&
+      window.history &&
+      window.history.state &&
+      typeof window.history.state.ylThankYouSearch === "string"
+    ) {
+      params = new URLSearchParams(window.history.state.ylThankYouSearch);
+    }
     var sessionId = (params.get("session_id") || "").trim();
     var paymentIntentId = (params.get("payment_intent") || "").trim();
     if (!sessionId && PAYMENT_INTENT_ID_RE.test(paymentIntentId)) {
       sessionId = paymentIntentId;
+    }
+    if (hadUrlToken && window.history && typeof window.history.replaceState === "function") {
+      try {
+        var cleanParams = new URLSearchParams(rawSearch);
+        cleanParams.delete("session_id");
+        cleanParams.delete("payment_intent");
+        var rem = cleanParams.toString();
+        var nextState = Object.assign(
+          {},
+          window.history.state && typeof window.history.state === "object"
+            ? window.history.state
+            : null,
+          { ylThankYouSearch: rawSearch }
+        );
+        window.history.replaceState(
+          nextState,
+          "",
+          (window.location.pathname || "") + (rem ? "?" + rem : "") + (window.location.hash || "")
+        );
+      } catch {
+        /* ignore */
+      }
     }
     var isValidSession = SESSION_ID_RE.test(sessionId) || PAYMENT_INTENT_ID_RE.test(sessionId);
 

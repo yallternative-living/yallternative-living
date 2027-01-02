@@ -75,6 +75,57 @@ function readAdminCsp(rootDir = DEFAULT_ROOT) {
 }
 
 /**
+ * Creates a reusable offline responder that serves `@sveltia/cms` metadata and
+ * versioned assets from `node_modules/@sveltia/cms` with CORS headers and
+ * directory-traversal protection.
+ *
+ * @param {object} [options]
+ * @param {string} [options.rootDir]
+ * @param {string} [options.sveltiaVersion]
+ * @returns {(url: string) => { status: number, headers: Readonly<Record<string, string>>, contentType: string, body: string | Buffer } | null}
+ */
+function createLocalSveltiaResponder({ rootDir = DEFAULT_ROOT, sveltiaVersion } = {}) {
+  const resolvedSveltiaVersion = sveltiaVersion || readPackageSveltiaVersion(rootDir);
+  const localSveltiaRoot = path.resolve(rootDir, "node_modules", "@sveltia", "cms");
+
+  return function matchLocalSveltiaAsset(url) {
+    if (!url || typeof url !== "string") {
+      return null;
+    }
+    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
+      return {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ name: "@sveltia/cms", version: resolvedSveltiaVersion })
+      };
+    }
+    const localSveltiaMatch = url.match(
+      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
+    );
+    if (!localSveltiaMatch) {
+      return null;
+    }
+    const rel = localSveltiaMatch[1];
+    const abs = path.resolve(localSveltiaRoot, rel);
+    if (
+      !abs.startsWith(localSveltiaRoot + path.sep) ||
+      !fs.existsSync(abs) ||
+      !fs.statSync(abs).isFile()
+    ) {
+      return null;
+    }
+    const ext = path.extname(abs).toLowerCase();
+    return {
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
+      body: fs.readFileSync(abs)
+    };
+  };
+}
+
+/**
  * Installs offline Sveltia CMS asset serving and mocked GitHub REST/GraphQL
  * request interception on a Puppeteer page.
  *
@@ -98,8 +149,7 @@ function installGitHubMock(
     beforeRequest = null
   } = {}
 ) {
-  const resolvedSveltiaVersion = sveltiaVersion || readPackageSveltiaVersion(rootDir);
-  const localSveltiaRoot = path.resolve(rootDir, "node_modules", "@sveltia", "cms");
+  const matchLocalSveltiaAsset = createLocalSveltiaResponder({ rootDir, sveltiaVersion });
 
   const safeRespond = (req, payload) => {
     try {
@@ -136,33 +186,9 @@ function installGitHubMock(
         })
       });
     }
-    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ name: "@sveltia/cms", version: resolvedSveltiaVersion })
-      });
-    }
-    const localSveltiaMatch = url.match(
-      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
-    );
-    if (localSveltiaMatch) {
-      const rel = localSveltiaMatch[1];
-      const abs = path.resolve(localSveltiaRoot, rel);
-      if (
-        abs.startsWith(localSveltiaRoot + path.sep) &&
-        fs.existsSync(abs) &&
-        fs.statSync(abs).isFile()
-      ) {
-        const ext = path.extname(abs).toLowerCase();
-        return safeRespond(req, {
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
-          body: fs.readFileSync(abs)
-        });
-      }
+    const localSveltiaResponse = matchLocalSveltiaAsset(url);
+    if (localSveltiaResponse) {
+      return safeRespond(req, localSveltiaResponse);
     }
     if (typeof beforeRequest === "function") {
       const handled = beforeRequest({
@@ -308,5 +334,6 @@ module.exports = {
   LOCAL_SVELTIA_MIME,
   buildMockTree,
   readAdminCsp,
+  createLocalSveltiaResponder,
   installGitHubMock
 };

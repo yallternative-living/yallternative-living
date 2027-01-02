@@ -111,7 +111,9 @@ const mockCatalog = {
   shop: { freeShippingThreshold: 40 }
 };
 
-const mockContent = { site: { loyaltyPointsPerDollar: 2, welcomeCode: "YALL10" } };
+const mockContent = {
+  site: { loyaltyPointsPerDollar: 2, welcomeCode: "YALL10", enableWinbackEmails: true }
+};
 const mockPreferenceCopy = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/email-preference-copy.json"), "utf8")
 );
@@ -159,6 +161,24 @@ async function withMocks(fn, options = {}) {
       };
     }
     if (u.includes("content.json")) {
+      if (options.contentStatus && options.contentStatus >= 400) {
+        return {
+          ok: false,
+          status: options.contentStatus,
+          clone: () => ({ body: null }),
+          json: async () => ({})
+        };
+      }
+      if (options.contentMalformed) {
+        return {
+          ok: true,
+          status: 200,
+          clone: () => ({ body: null }),
+          json: async () => {
+            throw new SyntaxError("Unexpected token < in JSON");
+          }
+        };
+      }
       return {
         ok: true,
         clone: () => ({ body: null }),
@@ -7088,7 +7108,8 @@ async function testWinbackFlow() {
   assert(state.EMAIL_KINDS.includes("winback"), "EMAIL_KINDS includes winback");
   eq(state.EMAIL_KIND_TOPICS.winback, "lifecycle", "winback maps to lifecycle topic");
   eq(state.topicForEmailKind("winback"), "lifecycle", "topicForEmailKind('winback') is lifecycle");
-  eq(winback.winbackEnabled({}), true, "absent enableWinbackEmails means on");
+  eq(winback.winbackEnabled({}), false, "absent enableWinbackEmails fails closed (off)");
+  eq(winback.winbackEnabled(null), false, "null site settings fail closed (off)");
   eq(winback.winbackEnabled({ enableWinbackEmails: true }), true, "true means on");
   eq(winback.winbackEnabled({ enableWinbackEmails: false }), false, "false means off");
 
@@ -7730,6 +7751,251 @@ async function testWinbackFlow() {
     todayNy,
     "skipping malformed rows still advances job_state to todayNy"
   );
+
+  // --- 17l: runWinback and drainEmailQueue fail closed on content.json HTTP 500 or malformed JSON ---
+  for (const [label, mockOpts] of [
+    ["HTTP 500", { contentStatus: 500 }],
+    ["malformed JSON", { contentMalformed: true }]
+  ]) {
+    const fcEnv = await makeEnv({ STRIPE_WINBACK_COUPON_ID: "coupon_winback_fc" });
+    await state.recordOrder(
+      fcEnv.STATE_DB,
+      { orderId: "cs_wb_fc_1", email: "failclosed@example.com" },
+      morning - 90 * DAY
+    );
+    const fcRes = await withMocks(async (calls) => {
+      const res = await winback.runWinback(fcEnv, noCtx, morning);
+      eq(
+        calls.promoBodies.length,
+        0,
+        `content.json ${label}: runWinback mints zero Stripe promo codes`
+      );
+      return res;
+    }, mockOpts);
+    eq(fcRes.matched, 0, `content.json ${label}: runWinback fails closed before matching`);
+    eq(fcRes.minted, 0, `content.json ${label}: runWinback mints 0`);
+    eq(fcRes.queued, 0, `content.json ${label}: runWinback queues 0`);
+    eq(
+      await getJobState(fcEnv.STATE_DB, winback.WINBACK_JOB_NAME),
+      null,
+      `content.json ${label}: runWinback does not advance job_state`
+    );
+
+    const fcHash = await state.hashEmail("failclosed@example.com");
+    await state.enqueueEmail(
+      fcEnv.STATE_DB,
+      {
+        id: `winback:${fcHash}:cs_wb_fc_queued`,
+        kind: "winback",
+        email: "failclosed@example.com",
+        payload: {
+          code: "WB-FC",
+          discount: "15% off",
+          lastOrderId: "cs_wb_fc_queued",
+          lastPlacedAt: morning - 90 * DAY
+        },
+        sendAfter: morning
+      },
+      morning
+    );
+    await withMocks(async (calls) => {
+      const drained = await emails.drainEmailQueue(fcEnv, noCtx, morning + 5000);
+      eq(drained.sent, 0, `content.json ${label}: drainEmailQueue sends 0 winback emails`);
+      eq(drained.skipped, 1, `content.json ${label}: drainEmailQueue skips queued winback row`);
+      eq(calls.resend.length, 0, `content.json ${label}: Resend not called for winback`);
+    }, mockOpts);
+  }
+
+  // --- 17m: winback exclusions (+tag aliases, Display Name <...>, subdomains, notify/from envs) ---
+  const exclEnv = await makeEnv({
+    STRIPE_WINBACK_COUPON_ID: "coupon_winback_excl",
+    ALERT_NOTIFY_EMAIL: "Shop Owner <owner+alerts@example.net>",
+    ORDER_NOTIFY_EMAIL: "Display Name <owner+test@yallternativeliving.com>",
+    RESTOCK_NOTIFY_EMAIL: "restock+list@notify-test.org",
+    CONTACT_NOTIFY_EMAIL: "contact@notify-test.org",
+    REVIEW_NOTIFY_EMAIL: "reviews+mod@notify-test.org",
+    SAFETY_REPORT_EMAIL: "Safety Desk <safety+reports@safety-test.org>",
+    WHOLESALE_NOTIFY_EMAIL: "wholesale@partner-test.org",
+    RETENTION_FROM_EMAIL: "Y'allternative Living <hello+retention@sender-test.org>",
+    GIFT_CARD_FROM_EMAIL: "Y'allternative Living <gifts+cards@gift-sender.org>"
+  });
+  const excluded = winback.winbackExcludedEmails(exclEnv, SITE);
+  assert(
+    excluded.addresses.has("owner+alerts@example.net") &&
+      excluded.baseAddresses.has("owner@example.net"),
+    "winbackExcludedEmails extracts bare and +tag-stripped base from Display Name <...> notify email"
+  );
+  assert(
+    excluded.addresses.has("owner+test@yallternativeliving.com") &&
+      excluded.baseAddresses.has("owner@yallternativeliving.com"),
+    "winbackExcludedEmails extracts Display Name <owner+test@yallternativeliving.com>"
+  );
+  assert(
+    excluded.baseAddresses.has("hello@sender-test.org") &&
+      excluded.baseAddresses.has("gifts@gift-sender.org") &&
+      excluded.baseAddresses.has("safety@safety-test.org") &&
+      excluded.baseAddresses.has("wholesale@partner-test.org"),
+    "winbackExcludedEmails covers RETENTION_FROM_EMAIL, GIFT_CARD_FROM_EMAIL, SAFETY_REPORT_EMAIL, and WHOLESALE_NOTIFY_EMAIL"
+  );
+  assert(
+    excluded.domains.has("yallternativeliving.com"),
+    "winbackExcludedEmails tracks shop domain"
+  );
+
+  const exclDb = exclEnv.STATE_DB;
+  const exclInsert = exclDb.prepare(
+    "INSERT INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, ?, ?, '', '', ?)"
+  );
+  const excludedAddresses = [
+    ["cs_wb_ex_1", "owner+qa@example.net"],
+    ["cs_wb_ex_2", "owner@example.net"],
+    ["cs_wb_ex_3", "Display Name <owner+test@yallternativeliving.com>"],
+    ["cs_wb_ex_4", "owner+test@yallternativeliving.com"],
+    ["cs_wb_ex_5", "tester@mail.yallternativeliving.com"],
+    ["cs_wb_ex_6", "hello+test@sender-test.org"],
+    ["cs_wb_ex_7", "gifts@gift-sender.org"],
+    ["cs_wb_ex_8", "safety@safety-test.org"],
+    ["cs_wb_ex_9", "wholesale+buyer@partner-test.org"],
+    ["cs_wb_ex_10", "restock@notify-test.org"],
+    ["cs_wb_ex_11", "contact+qa@notify-test.org"],
+    ["cs_wb_ex_12", "reviews@notify-test.org"]
+  ];
+  for (const [oid, addr] of excludedAddresses) {
+    await exclInsert
+      .bind(oid, addr, await state.hashEmail(addr).catch(() => `h_${oid}`), morning - 90 * DAY)
+      .run();
+  }
+  await state.recordOrder(
+    exclDb,
+    { orderId: "cs_wb_ex_control", email: "real-buyer+vip@example.com" },
+    morning - 90 * DAY
+  );
+  const controlHash = await state.hashEmail("real-buyer+vip@example.com");
+  const exclRun = await withMocks(async (calls) => {
+    const res = await winback.runWinback(exclEnv, noCtx, morning);
+    eq(
+      calls.promoBodies.length,
+      1,
+      "all +tag aliases, Display Name forms, subdomains, and notify/from addresses are excluded; only control buyer mints"
+    );
+    eq(
+      calls.promoBodies[0].params.get("metadata[email_hash]"),
+      controlHash,
+      "control buyer with +tag on external domain still receives winback code"
+    );
+    return res;
+  });
+  eq(exclRun.minted, 1, "exclusion sweep mints exactly 1 code (control buyer)");
+  eq(exclRun.queued, 1, "exclusion sweep queues exactly 1 email (control buyer)");
+  eq(
+    exclRun.skipped,
+    excludedAddresses.length,
+    "all 12 shop/notify/from/subdomain/+tag/Display Name addresses are counted as skipped"
+  );
+}
+
+async function testPickupRemindersHardening() {
+  console.log("\n18. Pickup reminders hardening (ready_for_pickup inclusion)");
+  const { runPickupReminders } = await import("../workers/routes/pickup-reminders.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { recordChangeRequest } = await import("../workers/state/change-requests.js");
+
+  const env = await makeEnv();
+  const db = env.STATE_DB;
+  const tomorrowMarket = {
+    id: "landrum-farmers-2027-07-10",
+    name: "Landrum Farmers Market",
+    date: "2027-07-10",
+    dateLabel: "Saturday, July 10, 2027",
+    time: "8am-12pm",
+    venue: "Depot Pavilion",
+    address: "221 W Rutherford St",
+    location: "Landrum, SC",
+    zip: "29356",
+    kind: "market",
+    status: "upcoming"
+  };
+  const marketLabel = "Landrum Farmers Market — Saturday, July 10, 2027 (Landrum, SC)";
+  const nowMs = Date.parse("2027-07-09T14:00:00Z"); // 10:00 AM EDT Friday -> tomorrow is 2027-07-10
+
+  const seedPickup = async (sessionId, email, status) => {
+    const emailHash = await hashEmail(email);
+    await recordOrderRow(db, {
+      sessionId,
+      email,
+      created: nowMs - 86400000,
+      amountTotal: 2200,
+      currency: "usd",
+      status,
+      delivery: "pickup",
+      pickupMarket: marketLabel,
+      items: [{ name: "Sleep Salve", quantity: 1, unitCents: 2200 }]
+    });
+    await db
+      .prepare(
+        "INSERT INTO order_signals (order_id, email_hash, email, placed_at) VALUES (?, ?, ?, ?)"
+      )
+      .bind(sessionId, emailHash, email, nowMs - 86400000)
+      .run();
+    return emailHash;
+  };
+
+  await seedPickup("cs_pr_ready_1", "ready-pickup@example.com", "ready_for_pickup");
+  const cancelHash = await seedPickup("cs_pr_cancel_1", "cancel-pickup@example.com", "processing");
+  await recordChangeRequest(db, {
+    id: "YL-CR-PR-CAN1",
+    sessionId: "cs_pr_cancel_1",
+    emailHash: cancelHash,
+    requestType: "cancel_order"
+  });
+  const pendingReschedHash = await seedPickup(
+    "cs_pr_resched_pending",
+    "resched-pending@example.com",
+    "processing"
+  );
+  await recordChangeRequest(db, {
+    id: "YL-CR-PR-RP1",
+    sessionId: "cs_pr_resched_pending",
+    emailHash: pendingReschedHash,
+    requestType: "reschedule_pickup"
+  });
+  const resolvedReschedHash = await seedPickup(
+    "cs_pr_resched_resolved",
+    "resched-resolved@example.com",
+    "processing"
+  );
+  await recordChangeRequest(db, {
+    id: "YL-CR-PR-RP2",
+    sessionId: "cs_pr_resched_resolved",
+    emailHash: resolvedReschedHash,
+    requestType: "reschedule_pickup"
+  });
+  await db
+    .prepare("UPDATE order_change_requests SET status = 'resolved' WHERE id = ?")
+    .bind("YL-CR-PR-RP2")
+    .run();
+
+  await withMocks(
+    async (calls) => {
+      const res = await runPickupReminders(env, noCtx, nowMs);
+      eq(
+        res.sent,
+        2,
+        "runPickupReminders sends reminders for ready_for_pickup and resolved reschedule_pickup"
+      );
+      const recipients = calls.resend.map((c) => c.message.to).sort();
+      eq(
+        recipients,
+        ["ready-pickup@example.com", "resched-resolved@example.com"],
+        "ready_for_pickup and resolved reschedule_pickup receive reminders while cancel_order and pending reschedule_pickup stay suppressed"
+      );
+    },
+    {
+      events: { upcoming: [tomorrowMarket] },
+      content: { site: { enablePickupReminders: true, automations: {} } }
+    }
+  );
 }
 
 (async () => {
@@ -7752,6 +8018,7 @@ async function testWinbackFlow() {
   await testBatch57PerfOptimizations();
   await testItemizedRecoveryAndFollowup();
   await testWinbackFlow();
+  await testPickupRemindersHardening();
   testConfig();
   await testFrontEnd();
 

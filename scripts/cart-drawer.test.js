@@ -1347,6 +1347,337 @@ async function testSavedForLaterSection(env) {
   }
 }
 
+async function testRedTeamCartRegressions(env) {
+  console.log(
+    "\n=== 9. Red-team regressions (sanitizeStoredItems custom-box, cart-saved, cart-pickup, shared-cart) ==="
+  );
+  const { win, doc } = env;
+  const prevProducts = win.YL_PRODUCTS;
+  const prevContent = win.YL_CONTENT;
+  const prevEvents = win.YL_EVENTS;
+  const prevYLCart = win.YLCart;
+  const prevWishlist = win.YL_WISHLIST;
+
+  try {
+    // 9a. sanitizeStoredItems custom-box validation
+    const cartPath = require.resolve("../assets/js/cart.js");
+    delete require.cache[cartPath];
+    const syntheticCatalog = {
+      products: [
+        {
+          id: "salve-a",
+          name: "Salve A",
+          price: 20,
+          category: "salves",
+          inStock: true,
+          stock: 10
+        },
+        {
+          id: "soak-b",
+          name: "Soak B",
+          price: 16,
+          category: "soaks",
+          inStock: true,
+          stock: 10
+        },
+        {
+          id: "tee-apparel",
+          name: "Apparel Tee",
+          price: 30,
+          category: "apparel",
+          inStock: true,
+          stock: 10
+        },
+        {
+          id: "yallternative-gift-card",
+          name: "Gift Card",
+          price: 25,
+          category: "gift-cards",
+          inStock: true
+        }
+      ],
+      bundles: [],
+      shop: {
+        customBox: {
+          minItems: 3,
+          maxItems: 4,
+          discountPercent: 10,
+          eligibleCategories: ["salves", "soaks"]
+        }
+      }
+    };
+    win.YL_PRODUCTS = syntheticCatalog;
+    win.YL_CONTENT = { site: { enableCustomBoxBuilder: true } };
+    win.YL_UTILS.resetProductMapCache();
+    const cartMod = require(cartPath);
+
+    const makeBox = (boxProductIds) => ({
+      id: "custom-box",
+      name: "Build-Your-Own Box",
+      price: 1,
+      qty: 1,
+      boxProductIds
+    });
+
+    // Control: valid 3-item custom box survives and reprices from catalog (20+20+16 = 56, 10% off = 50.4)
+    const validRes = cartMod.sanitizeStoredItems([makeBox(["salve-a", "salve-a", "soak-b"])]);
+    eq(validRes.items.length, 1, "sanitizeStoredItems keeps valid custom-box");
+    eq(validRes.items[0].price, 50.4, "sanitizeStoredItems recalculates custom-box discount price");
+
+    // Disabled via site flag
+    win.YL_CONTENT = { site: { enableCustomBoxBuilder: false } };
+    const disabledRes = cartMod.sanitizeStoredItems([makeBox(["salve-a", "salve-a", "soak-b"])]);
+    eq(
+      disabledRes.items.length,
+      0,
+      "sanitizeStoredItems drops custom-box when enableCustomBoxBuilder === false"
+    );
+    eq(
+      disabledRes.dropped,
+      1,
+      "sanitizeStoredItems increments dropped count when builder disabled"
+    );
+    win.YL_CONTENT = { site: { enableCustomBoxBuilder: true } };
+
+    // Out-of-range counts: below minItems (2 < 3), above maxItems (5 > 4), missing boxProductIds
+    eq(
+      cartMod.sanitizeStoredItems([makeBox(["salve-a", "soak-b"])]).items.length,
+      0,
+      "sanitizeStoredItems drops custom-box with fewer items than minItems"
+    );
+    eq(
+      cartMod.sanitizeStoredItems([makeBox(["salve-a", "salve-a", "soak-b", "soak-b", "salve-a"])])
+        .items.length,
+      0,
+      "sanitizeStoredItems drops custom-box with more items than maxItems"
+    );
+    eq(
+      cartMod.sanitizeStoredItems([{ id: "custom-box", name: "Box", price: 30, qty: 1 }]).items
+        .length,
+      0,
+      "sanitizeStoredItems drops custom-box lacking boxProductIds array"
+    );
+
+    // Gift card inside custom-box
+    eq(
+      cartMod.sanitizeStoredItems([makeBox(["salve-a", "soak-b", "yallternative-gift-card"])]).items
+        .length,
+      0,
+      "sanitizeStoredItems drops custom-box containing gift card"
+    );
+
+    // Ineligible category inside custom-box
+    eq(
+      cartMod.sanitizeStoredItems([makeBox(["salve-a", "soak-b", "tee-apparel"])]).items.length,
+      0,
+      "sanitizeStoredItems drops custom-box containing ineligible category"
+    );
+
+    // 9b. cart-saved: applyOptionStock invocation & full-cart wishlist preservation
+    const savedPath = require.resolve("../assets/js/cart-saved.js");
+    delete require.cache[savedPath];
+    const cartSavedMod = require(savedPath);
+    win.YL_CART_SAVED = cartSavedMod;
+    delete win.YL_WISHLIST;
+
+    const variantProd = fixtureProducts.products.find(
+      (p) =>
+        p &&
+        p.inStock !== false &&
+        Array.isArray(p.variants?.options) &&
+        p.variants.options.length > 1
+    );
+    const firstLabel = variantProd.variants.options[0].label;
+    win.YL_PRODUCTS = fixtureProducts;
+    win.YL_UTILS.resetProductMapCache();
+    win.localStorage.setItem(
+      "yl-wishlist",
+      JSON.stringify([{ id: variantProd.id, variantLabel: firstLabel }])
+    );
+
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+    const applyStockCalls = [];
+    const fullCartHarness = createDrawerHarness(env, {
+      state: { items: [], savedOpen: true },
+      // Simulate full cart where addToList refuses to increase total qty
+      addToList: (list) => list.slice()
+    });
+    fullCartHarness.ctx.applyOptionStock = (line, prod) => {
+      applyStockCalls.push({ id: line.id, variantLabel: line.variantLabel, prodId: prod.id });
+      line.optionStockApplied = true;
+    };
+    fullCartHarness.drawerApi.openDrawer();
+    assert(
+      applyStockCalls.some((c) => c.id === variantProd.id && c.variantLabel === firstLabel),
+      "cart-saved readSaved invokes ctx.applyOptionStock(line, product)"
+    );
+
+    const moveBtn = fullCartHarness.drawerApi
+      .getDrawer()
+      .querySelector(`[data-cart-action="move-saved"][data-id="${variantProd.id}"]`);
+    assert(!!moveBtn && !moveBtn.disabled, "Move to bag renders before full-cart rejection");
+    moveBtn.click();
+    const preservedSingle = JSON.parse(win.localStorage.getItem("yl-wishlist"));
+    eq(
+      preservedSingle.length,
+      1,
+      "cart-saved preserves wishlist item when cart addToList does not increase total qty"
+    );
+    eq(preservedSingle[0].id, variantProd.id, "preserved wishlist item keeps original product ID");
+
+    // Also test bulk Move all when addToList rejects adding
+    const moveAllBtn = fullCartHarness.drawerApi
+      .getDrawer()
+      .querySelector('[data-cart-action="move-all-saved"]');
+    assert(!!moveAllBtn, "Move all button renders for saved item");
+    moveAllBtn.click();
+    const preservedBulk = JSON.parse(win.localStorage.getItem("yl-wishlist"));
+    eq(
+      preservedBulk.length,
+      1,
+      "cart-saved bulk Move all preserves wishlist item when cart is full"
+    );
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+
+    // 9c. cart-pickup: ignores URL pickup param when cart contains a subscribed item
+    const pickupPath = require.resolve("../assets/js/cart-pickup.js");
+    delete require.cache[pickupPath];
+    const cartPickupMod = require(pickupPath);
+    win.YL_EVENTS = {
+      upcoming: [
+        {
+          id: "landrum-sat",
+          name: "Landrum Farmers Market",
+          date: "2099-06-14",
+          dateLabel: "Sat, Jun 14, 2099",
+          location: "Landrum, SC"
+        }
+      ]
+    };
+    win.YLCart = {
+      pickupLabelFor: (evt) => (evt ? evt.name : "")
+    };
+
+    let subSaveCalls = 0;
+    let subRenderCalls = 0;
+    const subState = {
+      items: [{ id: "salve-a", qty: 1, subscribe: true }],
+      isPickup: false,
+      pickupMarket: ""
+    };
+    cartPickupMod.applyUrlPickup(
+      "landrum-sat",
+      subState,
+      () => subSaveCalls++,
+      () => subRenderCalls++
+    );
+    eq(
+      subState.isPickup,
+      false,
+      "cart-pickup applyUrlPickup ignores URL pickup when cart has subscribe: true"
+    );
+    eq(subState.pickupMarket, "", "cart-pickup leaves pickupMarket empty for subscription carts");
+    eq(subSaveCalls + subRenderCalls, 0, "cart-pickup skips save/render when subscription present");
+
+    let otpSaveCalls = 0;
+    let otpRenderCalls = 0;
+    const otpState = {
+      items: [{ id: "salve-a", qty: 1, subscribe: false }],
+      isPickup: false,
+      pickupMarket: ""
+    };
+    cartPickupMod.applyUrlPickup(
+      "landrum-sat",
+      otpState,
+      () => otpSaveCalls++,
+      () => otpRenderCalls++
+    );
+    eq(otpState.isPickup, true, "cart-pickup control: enables pickup for one-time carts");
+    eq(
+      otpState.pickupMarket,
+      "Landrum Farmers Market",
+      "cart-pickup control: selects matched upcoming market"
+    );
+    eq(otpSaveCalls, 1, "cart-pickup control: saves updated pickup state");
+    eq(otpRenderCalls, 1, "cart-pickup control: re-renders updated pickup state");
+
+    // 9d. shared-cart: drops invalid bundleChoices keys not belonging to matched bundle members
+    const sharedPath = require.resolve("../assets/js/shared-cart.js");
+    delete require.cache[sharedPath];
+    const sharedCartFactory = require(sharedPath);
+    const parseShared = sharedCartFactory({
+      GIFT_CARD_ID: "yallternative-gift-card",
+      normalizeBundleVariants: win.YL_UTILS.normalizeBundleVariants,
+      bundleVariantMembersFor: (b, cat) =>
+        (b.productIds || [])
+          .map((pid) => cat.products.find((p) => p.id === pid))
+          .filter((p) => p && Array.isArray(p.variants?.options) && p.variants.options.length)
+          .map((p) => ({ productId: p.id, options: p.variants.options })),
+      bundleLinePrice: () => 28,
+      clampQty: win.YL_UTILS.clampQty,
+      isUnavailableProduct: (p) => !p || p.inStock === false || p.comingSoon === true,
+      resolveBoxChoices: () => ({ missing: [], choices: null })
+    });
+    const sharedCatalog = {
+      products: [
+        {
+          id: "var-member",
+          name: "Variant Member",
+          price: 18,
+          inStock: true,
+          variants: { name: "Size", options: [{ label: "2 oz", priceDelta: 0 }] }
+        },
+        {
+          id: "plain-member",
+          name: "Plain Member",
+          price: 14,
+          inStock: true
+        },
+        {
+          id: "unrelated-sku",
+          name: "Unrelated SKU",
+          price: 22,
+          inStock: true,
+          variants: { name: "Size", options: [{ label: "Large", priceDelta: 4 }] }
+        }
+      ],
+      bundles: [
+        {
+          id: "ritual-duo",
+          name: "Ritual Duo",
+          price: 28,
+          productIds: ["var-member", "plain-member"]
+        }
+      ]
+    };
+    const parsedShared = parseShared(
+      "bundle-ritual-duo:1:~var-member=2%20oz|unrelated-sku=Large|plain-member=Bogus|__extra__=Evil",
+      sharedCatalog
+    );
+    eq(parsedShared.length, 1, "shared-cart parses valid bundle even with extra rogue choice keys");
+    eq(
+      parsedShared[0].bundleVariants,
+      { "var-member": "2 oz" },
+      "shared-cart drops invalid bundleChoices keys not in matched variant members"
+    );
+  } finally {
+    win.YL_PRODUCTS = prevProducts;
+    win.YL_CONTENT = prevContent;
+    if (prevEvents === undefined) delete win.YL_EVENTS;
+    else win.YL_EVENTS = prevEvents;
+    if (prevYLCart === undefined) delete win.YLCart;
+    else win.YLCart = prevYLCart;
+    if (prevWishlist === undefined) delete win.YL_WISHLIST;
+    else win.YL_WISHLIST = prevWishlist;
+    win.YL_UTILS.resetProductMapCache();
+    try {
+      win.localStorage.removeItem("yl-wishlist");
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 async function main() {
   const env = await setupDomEnvironment();
   await testMultiGiftCards(env);
@@ -1357,6 +1688,7 @@ async function main() {
   await testOptionalLazyChunkFallbacks(env);
   await testLazyPairsWithUpsells(env);
   await testSavedForLaterSection(env);
+  await testRedTeamCartRegressions(env);
 
   console.log(`\ncart-drawer.test.js: ${passed} passed, ${failed} failed`);
   try {

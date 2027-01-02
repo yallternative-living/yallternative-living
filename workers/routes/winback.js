@@ -39,12 +39,12 @@ export const WINBACK_MIN_ORDER_CENTS = 2000;
 export const WINBACK_BATCH_LIMIT = 500;
 
 /**
- * CMS kill switch (`site.enableWinbackEmails`). Absent means on, matching
- * `usageGuideEnabled` and `replenishmentEnabled`. Checked at both enqueue and
- * send time so turning it off halts queued sends too.
+ * CMS kill switch (`site.enableWinbackEmails`). Fails CLOSED (off) when absent
+ * or when `content.json` is unreachable so a transient fetch error can never
+ * mint promo codes or send disabled winback emails.
  */
 export function winbackEnabled(site) {
-  return (site || {}).enableWinbackEmails !== false;
+  return Boolean(site && site.enableWinbackEmails === true);
 }
 
 /**
@@ -66,38 +66,76 @@ export function winbackDiscountLabel(coupon) {
   return "";
 }
 
+function extractBareEmail(raw) {
+  const s = String(raw || "").trim();
+  const angle = /<([^<>]+)>/.exec(s);
+  return (angle ? angle[1] : s).trim().toLowerCase();
+}
+
+function stripPlusTag(email) {
+  const at = email.indexOf("@");
+  if (at <= 0) return email;
+  const local = email.slice(0, at);
+  const plus = local.indexOf("+");
+  return plus > 0 ? `${local.slice(0, plus)}${email.slice(at)}` : email;
+}
+
 /**
  * Shop-owned addresses never get a winback: the owner's own test orders land
- * in `order_signals` like anyone else's. Covers the shop's domain and every
- * notify/alert address the Worker is configured with.
+ * in `order_signals` like anyone else's. Covers the shop's domain (and
+ * subdomains) and every notify/alert/sender address the Worker is configured
+ * with, including `+tag` aliases and RFC 5322 `"Name <addr>"` strings.
  */
 export function winbackExcludedEmails(env, siteOrigin) {
   const set = new Set();
+  const baseSet = new Set();
   for (const key of [
     "ALERT_NOTIFY_EMAIL",
     "ORDER_NOTIFY_EMAIL",
     "RESTOCK_NOTIFY_EMAIL",
     "CONTACT_NOTIFY_EMAIL",
-    "REVIEW_NOTIFY_EMAIL"
+    "REVIEW_NOTIFY_EMAIL",
+    "SAFETY_REPORT_EMAIL",
+    "WHOLESALE_NOTIFY_EMAIL",
+    "RETENTION_FROM_EMAIL",
+    "GIFT_CARD_FROM_EMAIL"
   ]) {
     const raw = env && typeof env[key] === "string" ? env[key] : "";
     for (const part of raw.split(",")) {
-      const v = part.trim().toLowerCase();
-      if (v) set.add(v);
+      const v = extractBareEmail(part);
+      if (v) {
+        set.add(v);
+        baseSet.add(stripPlusTag(v));
+      }
     }
   }
-  let domain = "yallternativeliving.com";
+  const domains = new Set(["yallternativeliving.com"]);
   try {
-    if (siteOrigin) domain = new URL(siteOrigin).hostname.replace(/^www\./, "") || domain;
+    if (siteOrigin) {
+      const host = new URL(siteOrigin).hostname.replace(/^www\./, "").toLowerCase();
+      if (host) domains.add(host);
+    }
   } catch {
     /* keep the default */
   }
-  return { addresses: set, domain: domain.toLowerCase() };
+  return {
+    addresses: set,
+    baseAddresses: baseSet,
+    domain: "yallternativeliving.com",
+    domains
+  };
 }
 
 function isExcludedFromWinback(email, excluded) {
-  const e = String(email || "").toLowerCase();
-  return excluded.addresses.has(e) || e.endsWith(`@${excluded.domain}`);
+  const e = extractBareEmail(email);
+  if (!e) return false;
+  if (excluded.addresses.has(e)) return true;
+  if (excluded.baseAddresses && excluded.baseAddresses.has(stripPlusTag(e))) return true;
+  const domains = excluded.domains || new Set([excluded.domain]);
+  for (const d of domains) {
+    if (d && (e.endsWith(`@${d}`) || e.endsWith(`.${d}`))) return true;
+  }
+  return false;
 }
 
 /**
@@ -121,7 +159,7 @@ export function winbackEmail(code, siteOrigin, intro, discount) {
     renderCodeWell({
       label: "Your welcome-back code",
       value: code,
-      subline: escapeHtml(terms.charAt(0).toUpperCase() + terms.slice(1))
+      subline: terms.charAt(0).toUpperCase() + terms.slice(1)
     }) +
     renderEmailButton(shopUrl, "Back to the shop") +
     emailP(
@@ -170,6 +208,9 @@ export async function lapsedBuyersForWinback(db, now = Date.now(), limit = WINBA
         "AND s.status IN ('active', 'trialing', 'past_due')) " +
         "AND NOT EXISTS (SELECT 1 FROM email_queue q WHERE q.kind = 'winback' " +
         "AND q.email = o.email AND q.created_at >= ?) " +
+        "AND NOT EXISTS (SELECT 1 FROM email_suppression es WHERE es.email = o.email) " +
+        "AND NOT EXISTS (SELECT 1 FROM email_topic_preferences tp " +
+        "WHERE tp.email = o.email AND tp.topic = 'lifecycle' AND tp.subscribed = 0) " +
         "ORDER BY o.last_placed_at ASC LIMIT ?"
     )
     .bind(maxPlacedAt, minPlacedAt, cooldownSince, cap)

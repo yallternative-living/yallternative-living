@@ -1,11 +1,6 @@
 /* ---- events.html: markets, fairs, countdown & workshop cards ---- */
 
 /* =============== EVENTS =============== */
-.event-card {
-  & .card-body {
-    gap: 6px;
-  }
-}
 
 /* ── Past-events carousel ────────────────────────────── */
 
@@ -499,16 +494,16 @@
    render rather than rounded up -- over-reserving here would trade a
    downward shift for an equally expensive upward one. */
 #eventsCountdownBanner:not([hidden]):empty {
-  min-height: 191px;
+  min-height: 303px;
 }
-@media (min-width: 432px) {
+@media (min-width: 640px) {
   #eventsCountdownBanner:not([hidden]):empty {
-    min-height: 162px;
+    min-height: 186px;
   }
 }
-@media (min-width: 712px) {
+@media (min-width: 981px) {
   #eventsCountdownBanner:not([hidden]):empty {
-    min-height: 167px;
+    min-height: 148px;
   }
 }
 #upcomingEvents:not([hidden]):empty {
@@ -615,70 +610,80 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   margin-bottom: 0 !important;
 }
 
-/* .countdown-card shares the left alignment axis of the page hero and
-   .event-card below it; .event-location defaults to justify-content: center
-   unless overridden, which left the city pin floating in the middle of the
-   otherwise left-aligned countdown card. */
+/* .countdown-card mirrors the 3-column desktop / 2-column tablet / 1-column
+   mobile rhythm of #upcomingEvents directly below it so the banner spans the
+   container without an empty middle void or a flush-right dangling caption. */
 .countdown-card {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1.3fr) minmax(240px, 1fr) auto;
   align-items: center;
-  gap: 20px 36px;
+  gap: 20px 28px;
   background:
-    radial-gradient(ellipse at 100% 0%, rgba(214, 155, 92, 0.12), transparent 55%),
+    radial-gradient(ellipse at 100% 50%, rgba(214, 155, 92, 0.11), transparent 58%),
     var(--ink-2);
   color: var(--paper);
   border: 1px solid var(--hide);
   border-radius: var(--radius-lg);
-  padding: 24px 28px;
+  padding: 24px 30px;
   margin-bottom: 28px;
   text-align: left;
   box-shadow: var(--shadow);
 }
+.countdown-card.is-live {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .countdown-card-main {
   min-width: 0;
 }
-.countdown-eyebrow {
-  display: inline-block;
-  color: var(--whiskey);
-  font-size: var(--font-size-micro);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-weight: 700;
+.countdown-card-main > :last-child {
+  margin-bottom: 0;
 }
 .countdown-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 18px;
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   font-size: 0.9rem;
+  line-height: 1.45;
   color: var(--paper-dim);
+}
+.countdown-card > .countdown-meta,
+.countdown-timer-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-self: stretch;
+  padding-left: 28px;
+  border-left: 1px solid var(--hide);
+}
+.countdown-card > .countdown-meta {
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
 }
 .countdown-card .event-location,
 .countdown-card .event-when {
   display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-start;
+  gap: 8px;
   margin: 0;
   font-weight: 400;
   color: var(--paper-dim);
   width: auto;
+  text-align: left;
 }
 .countdown-card .event-location svg,
 .countdown-card .event-when svg {
   color: var(--whiskey);
   flex-shrink: 0;
+  margin-top: 2px;
 }
 .countdown-timer-panel {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
 }
 .countdown-units {
   display: flex;
-  align-items: stretch;
+  justify-content: center;
   gap: 10px;
 }
 .countdown-unit {
@@ -686,9 +691,9 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 72px;
+  min-width: 80px;
   padding: 10px 14px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
   background: var(--ink-3);
   border: 1px solid var(--hide);
 }
@@ -697,34 +702,56 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   font-size: clamp(1.5rem, 2.6vw, 2rem);
   line-height: 1;
   color: var(--paper);
-  font-variant-numeric: tabular-nums;
+}
+.countdown-label,
+.countdown-caption {
+  font-size: var(--font-size-micro);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 .countdown-label {
   margin-top: 4px;
-  font-size: var(--font-size-micro);
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
   color: var(--paper-dim);
 }
 .countdown-caption {
-  font-size: var(--font-size-micro);
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 700;
   color: var(--whiskey);
+  line-height: 1.2;
 }
-@media (max-width: 767px) {
+@media (max-width: 980px) {
+  .countdown-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 24px;
+    padding: 22px 24px;
+  }
+  .countdown-card > .countdown-meta {
+    grid-area: 2 / 1;
+    align-self: auto;
+    padding-left: 0;
+    border-left: 0;
+    gap: 6px;
+  }
+  .countdown-timer-panel {
+    grid-area: 1 / 2 / span 2;
+    padding-left: 24px;
+  }
+}
+@media (max-width: 639px) {
   .countdown-card {
     grid-template-columns: 1fr;
     padding: 20px;
-    gap: 16px;
+    gap: 12px;
   }
   .countdown-timer-panel {
-    align-items: flex-start;
+    grid-area: auto;
+    padding: 14px 0 0;
+    border-left: 0;
+    border-top: 1px solid var(--hide);
+    width: 100%;
   }
   .countdown-unit {
-    min-width: 68px;
+    min-width: 76px;
   }
 }
 
@@ -751,50 +778,7 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   }
 }
 
-/* Events page filter bar & always-visible market alert panel */
-.events-filter-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0 0 20px;
-}
-.events-filter-bar[hidden] {
-  display: none;
-}
-.events-filter-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.events-filter-label {
-  font-size: 0.78rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--paper-dim);
-  margin-right: 4px;
-}
-.events-filter-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.events-filter-status {
-  margin: 0;
-  font-size: 0.85rem;
-}
-.events-filter-empty {
-  grid-column: 1 / -1;
-  text-align: center;
-  padding: 24px 16px;
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-md);
-}
-.events-filter-empty p {
-  margin: 0 0 12px;
-}
+/* Always-visible market alert panel & module retry fallback */
 .events-market-alert-panel {
   margin-top: 28px;
   padding: 20px;
@@ -820,7 +804,6 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   border-radius: var(--radius-md);
 }
 @media (max-width: 767px), (pointer: coarse) {
-  .events-filter-bar .filter-pill,
   .events-module-retry-btn {
     min-height: var(--touch-target-min, 44px);
     padding: 8px 14px;

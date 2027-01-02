@@ -450,41 +450,43 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     !cmsWorkflow.includes("puppeteer/install.mjs"),
     "cms-publish.yml does not run puppeteer/install.mjs"
   );
-  const crossBrowserBlock = workflow.split(/\n {2}cross-browser:/)[1].split(/\n {2}browser:/)[0];
+  const lockfile = JSON.parse(fs.readFileSync(path.join(ROOT, "package-lock.json"), "utf8"));
+  const playwrightVersion = lockfile.packages?.["node_modules/playwright"]?.version;
   ok(
-    /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@[^\n]*\n\s*id:\s*playwright-cache\b/.test(
-      crossBrowserBlock
-    ) &&
-      /key:\s*playwright-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
-        crossBrowserBlock
-      ) &&
-      /restore-keys:\s*\|\n\s+playwright-ubuntu-24\.04-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-/.test(
-        crossBrowserBlock
-      ),
-    "cross-browser caches ~/.cache/ms-playwright with id playwright-cache and playwright key"
+    typeof playwrightVersion === "string" && /^\d+\.\d+\.\d+/.test(playwrightVersion),
+    "package-lock.json resolves a valid playwright version",
+    String(playwrightVersion)
   );
-  const crossBrowserInstallStep =
+  const crossBrowserBlock = workflow.split(/\n {2}cross-browser:/)[1].split(/\n {2}browser:/)[0];
+  const expectedImage = `mcr.microsoft.com/playwright:v${playwrightVersion}-noble`;
+  const containerImageMatch =
+    /container:\s*\n(?:\s+[^\n]*\n)*?\s+image:\s*['"]?([^\s'"#]+)['"]?/.exec(crossBrowserBlock);
+  const actualImage = containerImageMatch ? containerImageMatch[1] : "(missing)";
+  ok(
+    actualImage === expectedImage,
+    `cross-browser container.image pins ${expectedImage} matching package-lock.json playwright`,
+    `got ${actualImage}`
+  );
+  ok(
+    /container:\s*\n(?:\s+[^\n]*\n)*?\s+options:\s*--ipc=host\b/.test(crossBrowserBlock),
+    "cross-browser container sets options: --ipc=host"
+  );
+  ok(
+    !/actions\/cache@/.test(crossBrowserBlock) &&
+      !/\bplaywright install(?:-deps)?\b/.test(crossBrowserBlock) &&
+      !/\bapt-get\b/.test(crossBrowserBlock),
+    "cross-browser avoids Playwright cache, playwright install, playwright install-deps, and apt-get"
+  );
+  const crossBrowserVerifyStep =
     crossBrowserBlock
-      .split(/-\s*name:\s*Install Playwright engines\b/)[1]
+      .split(/-\s*name:\s*Verify preinstalled Playwright engines\b/)[1]
       ?.split(/\n\s*-\s*(?:name|run|uses):/)[0] || "";
   ok(
-    crossBrowserInstallStep.includes("steps.playwright-cache.outputs.cache-hit") &&
-      crossBrowserInstallStep.includes('require("playwright").chromium.executablePath()') &&
-      crossBrowserInstallStep.includes('require("playwright").firefox.executablePath()') &&
-      crossBrowserInstallStep.includes('require("playwright").webkit.executablePath()') &&
-      /! -x\s+"\$CHROMIUM_BIN"/.test(crossBrowserInstallStep) &&
-      /! -x\s+"\$FIREFOX_BIN"/.test(crossBrowserInstallStep) &&
-      /! -x\s+"\$WEBKIT_BIN"/.test(crossBrowserInstallStep) &&
-      /\bnpx playwright install chromium firefox webkit\b/.test(crossBrowserInstallStep) &&
-      !/npx playwright install --with-deps\b/.test(crossBrowserBlock),
-    "cross-browser gates Playwright install on cache-hit and executable checks without --with-deps"
-  );
-  ok(
-    /\bldd\b/.test(crossBrowserInstallStep) &&
-      crossBrowserInstallStep.includes("not found") &&
-      crossBrowserInstallStep.includes("MiniBrowser") &&
-      /\bnpx playwright install-deps\b/.test(crossBrowserInstallStep),
-    "cross-browser gates npx playwright install-deps on ldd missing-lib checks including WebKit ELF binaries"
+    crossBrowserVerifyStep.includes('require("playwright").chromium.executablePath()') &&
+      crossBrowserVerifyStep.includes('require("playwright").firefox.executablePath()') &&
+      crossBrowserVerifyStep.includes('require("playwright").webkit.executablePath()') &&
+      /! -x\s+"\$bin"/.test(crossBrowserVerifyStep),
+    "cross-browser verifies preinstalled Chromium, Firefox, and WebKit executables before running tests"
   );
   ok(
     /\n {2}browser:\n\s+needs: \[changes, qa, integration, cross-browser\]/.test(workflow),
@@ -495,8 +497,12 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     "the browser check runs even when a job before it failed or was skipped"
   );
   ok(
-    workflow.includes("npm run test:cross-browser"),
-    "the cross-browser gate is still run by the workflow"
+    crossBrowserBlock.includes("npm run test:cross-browser"),
+    "the cross-browser gate runs npm run test:cross-browser"
+  );
+  ok(
+    /HOME:\s*\/root\b[\s\S]*npm run test:cross-browser/.test(crossBrowserBlock),
+    "the cross-browser test step sets HOME: /root so Firefox can launch as root in the container"
   );
 }
 

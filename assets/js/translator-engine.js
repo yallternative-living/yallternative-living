@@ -182,21 +182,55 @@
 
     function hydrateLocale(code) {
       var locales = getLocales();
-      if (!locales || !locales[code]) return false;
-      if (locales[code].phrases) return true;
-      if (!Array.isArray(locales[code].values) || !hasEnglishIndex()) return false;
-      var keys = Object.keys(locales.en.phrases);
-      if (typeof locales[code]._hydrate === "function") {
-        locales[code] = locales[code]._hydrate(keys);
+      var entry = locales && locales[code];
+      if (!entry) return false;
+      if (entry.phrases) return true;
+      if (!Array.isArray(entry.values) || !hasEnglishIndex()) return false;
+      var en = locales.en;
+      var keys = Object.keys(en.phrases);
+      if (keys.length !== entry.values.length) return false;
+      if (entry._keyHash && en._keyHash && en._keyHash !== entry._keyHash) return false;
+      var out;
+      if (typeof entry._hydrate === "function") {
+        out = entry._hydrate(keys, en._keyHash);
       } else {
         var phrases = {};
-        var values = locales[code].values;
-        for (var i = 0; i < keys.length && i < values.length; i++) {
-          phrases[keys[i]] = values[i];
-        }
-        locales[code] = { meta: locales[code].meta, phrases: phrases };
+        for (var i = 0; i < keys.length; i++) phrases[keys[i]] = entry.values[i];
+        out = { meta: entry.meta, phrases: phrases };
       }
-      return !!(locales[code] && locales[code].phrases);
+      if (!out || !out.phrases) return false;
+      locales[code] = out;
+      return true;
+    }
+
+    function reloadScript(src) {
+      if (typeof document === "undefined" || !document.createElement) return Promise.resolve(false);
+      return new Promise(function (resolve) {
+        var done = false;
+        var s = document.createElement("script");
+        var tmr =
+          typeof setTimeout === "function"
+            ? setTimeout(function () {
+                if (!done) ((done = true), s.remove?.(), resolve(false));
+              }, LOCALE_FETCH_TIMEOUT_MS)
+            : null;
+        var fin = function (ok) {
+          if (done) return;
+          done = true;
+          if (tmr !== null) clearTimeout(tmr);
+          if (!ok) s.remove?.();
+          resolve(ok);
+        };
+        s.src = src;
+        s.async = false;
+        s.onload = function () {
+          fin(true);
+        };
+        s.onerror = function () {
+          fin(false);
+        };
+        (document.head || document.body || document.documentElement).appendChild(s);
+      });
     }
 
     /**
@@ -296,9 +330,27 @@
         for (var i = 0; i < results.length; i++) {
           if (!results[i]) return false;
         }
-        if (!hydrateLocale(code)) return false;
-        buildLookupIndices();
-        return true;
+        if (hydrateLocale(code)) {
+          buildLookupIndices();
+          return true;
+        }
+        var locales = getLocales();
+        var entry = locales && locales[code];
+        var hash = entry && entry._keyHash;
+        if (!hash || getEnsureLocaleOverride()) return false;
+        var q = "?v=" + encodeURIComponent(hash);
+        return reloadScript("/assets/js/locales/en.js" + q).then(function (ok) {
+          if (!ok) return false;
+          var next = locales && locales.en;
+          var needIdx = !next || (next._indexKeyHash && next._indexKeyHash !== hash);
+          return (
+            needIdx ? reloadScript("/assets/js/locales/en-index.js" + q) : Promise.resolve(true)
+          ).then(function () {
+            if (!hydrateLocale(code)) return false;
+            buildLookupIndices();
+            return true;
+          });
+        });
       });
     }
 

@@ -26,9 +26,7 @@ const {
   assignEventIds,
   mergeWorkshopsIntoUpcoming,
   loadIngredientGlossary,
-  readImageManifest,
   journalCardImage,
-  SEARCH_ENRICHMENT_PATH,
   readSearchEnrichment,
   emitProductsDataBundle,
   emitProductsDetailsDataBundle,
@@ -158,9 +156,15 @@ function compileFixtureCatalogBundles(options = {}) {
   assignSocialFeedIds(socialFeed);
 
   const ingredientGlossary = loadIngredientGlossary(rootDir);
-  const imageManifest = readImageManifest();
+  const fixtureImageManifestPath = path.join(fixtureDir, "image-manifest.json");
+  const imageManifest = fs.existsSync(fixtureImageManifestPath)
+    ? readJsonFile(fixtureImageManifestPath)
+    : {};
   const journal = loadFixtureJournal(content, fixtureDir, imageManifest);
-  const searchEnrichment = readSearchEnrichment(SEARCH_ENRICHMENT_PATH);
+  const fixtureSearchEnrichmentPath = path.join(fixtureDir, "search-enrichment.json");
+  const searchEnrichment = fs.existsSync(fixtureSearchEnrichmentPath)
+    ? readSearchEnrichment(fixtureSearchEnrichmentPath)
+    : {};
 
   const journalPublished = Boolean(content.site && content.site.enableJournal);
   const emitOpts = { preamble: FIXTURE_PREAMBLE };

@@ -400,15 +400,21 @@ const CANONICAL_ALLERGENS = [
 ];
 
 const ALLERGEN_INGREDIENT_RULES = [
-  { key: "tree-nuts", re: /\balmond\b|\btree\s*nuts?\b/i },
+  {
+    key: "tree-nuts",
+    re: /\balmond\b|\btree\s*nuts?\b|\bprunus\s+amygdalus\b|\bwalnut\b|\bjuglans\b|\bhazelnut\b|\bcorylus\b|\bmacadamia\b|\bpecan\b|\bcarya\b|\bcashew\b|\banacardium\b|\bpistachio\b|\bbrazil\s+nut\b|\bbertholletia\b|\bkukui\b/i
+  },
   { key: "beeswax", re: /\bbeeswax\b|\bcera\s+alba\b/i },
   { key: "baking-soda", re: /\bbaking\s+soda\b|\bsodium\s+bicarbonate\b/i },
-  { key: "essential-oils", re: /\bessential\s+oils?\b/i },
-  { key: "lanolin", re: /\blanolin\b/i },
-  { key: "sls", re: /\bsodium\s+lauryl\s+sulfate\b|\bsls\b/i }
+  {
+    key: "essential-oils",
+    re: /\bessential\s+oils?\b|\b(?:lavender|lavandula(?:\s+[a-z]+)?|peppermint|mentha(?:\s+[a-z]+)?|eucalyptus|tea\s+tree|melaleuca(?:\s+[a-z]+)?|rosemary|rosmarinus(?:\s+[a-z]+)?|frankincense|boswellia(?:\s+[a-z]+)?|cedarwood|lemongrass|citronella|patchouli|clary\s+sage|bergamot|ylang|chamomile|geranium|vetiver|pine|fir|sweet\s+orange|lemon|grapefruit|clove|cinnamon|spearmint|wintergreen)\s+(?:essential\s+)?oil\b/i
+  },
+  { key: "lanolin", re: /\blanolin\b|\badeps\s+lanae\b|\bwool\s+wax\b/i },
+  { key: "sls", re: /\bsodium\s+lauryl\s+sulfate\b|\bsodium\s+dodecyl\s+sulfate\b|\bsls\b/i }
 ];
 
-const NON_TOPICAL_CATEGORIES = new Set(["apparel", "gift-cards", "potions"]);
+const NON_TOPICAL_CATEGORIES = new Set(["apparel", "gift-cards"]);
 
 function loadIngredientGlossary(root) {
   const base = root || ROOT;
@@ -1513,7 +1519,8 @@ function buildSearchSynonyms(defaults, extra) {
 const SEARCH_ENRICHMENT_PATH = "assets/data/search-enrichment.json";
 
 function readSearchEnrichment(relPath) {
-  const full = path.join(ROOT, relPath || SEARCH_ENRICHMENT_PATH);
+  const target = relPath || SEARCH_ENRICHMENT_PATH;
+  const full = path.isAbsolute(target) ? target : path.join(ROOT, target);
   let raw;
   try {
     raw = fs.readFileSync(full, "utf8");
@@ -5508,6 +5515,11 @@ function buildSiteData() {
     }
   });
   const orderedLocaleKeys = eagerEnKeys.concat(indexEnKeys);
+  const localeKeyHash = crypto
+    .createHash("sha256")
+    .update(JSON.stringify(orderedLocaleKeys))
+    .digest("hex")
+    .slice(0, 12);
 
   const eagerEnPhrases = {};
   eagerEnKeys.forEach(function (k) {
@@ -5535,9 +5547,14 @@ function buildSiteData() {
     "    var existing = window.YL_LOCALES['en'];\n" +
     "    LOCALE._hasEager = true;\n" +
     "    LOCALE._isPartialEager = true;\n" +
+    "    LOCALE._keyHash = " +
+    JSON.stringify(localeKeyHash) +
+    ";\n" +
+    "    LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);\n" +
     "    if (existing && existing._indexPhrases) {\n" +
     "      LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);\n" +
     "      LOCALE._indexPhrases = existing._indexPhrases;\n" +
+    "      if (existing._indexKeyHash) LOCALE._indexKeyHash = existing._indexKeyHash;\n" +
     "      LOCALE._hasFullIndex = true;\n" +
     "    }\n" +
     "    window.YL_LOCALES['en'] = LOCALE;\n" +
@@ -5554,6 +5571,9 @@ function buildSiteData() {
     "      meta: LOCALE.meta,\n" +
     "      phrases: fullPhrases,\n" +
     "      _eagerPhrases: LOCALE.phrases,\n" +
+    "      _keyHash: " +
+    JSON.stringify(localeKeyHash) +
+    ",\n" +
     "      _hasFullIndex: true\n" +
     "    };\n" +
     "  }\n" +
@@ -5581,6 +5601,9 @@ function buildSiteData() {
     "      phrases: {}\n" +
     "    };\n" +
     "    window.YL_LOCALES['en']._indexPhrases = PHRASES;\n" +
+    "    window.YL_LOCALES['en']._indexKeyHash = " +
+    JSON.stringify(localeKeyHash) +
+    ";\n" +
     "    if (window.YL_LOCALES['en']._hasEager) {\n" +
     "      var target = window.YL_LOCALES['en'].phrases;\n" +
     "      for (var k in PHRASES) {\n" +
@@ -5595,7 +5618,9 @@ function buildSiteData() {
     "    }\n" +
     "  }\n\n" +
     "  if (typeof module !== 'undefined' && module.exports) {\n" +
-    "    module.exports = { phrases: PHRASES };\n" +
+    "    module.exports = { phrases: PHRASES, _keyHash: " +
+    JSON.stringify(localeKeyHash) +
+    " };\n" +
     "  }\n" +
     "})();\n";
   writeFile("assets/js/locales/en-index.js", enIndexJs);
@@ -5624,25 +5649,34 @@ function buildSiteData() {
       ";\n" +
       "  var VALUES = " +
       JSON.stringify(values, null, 2) +
+      ";\n" +
+      "  var KEY_HASH = " +
+      JSON.stringify(localeKeyHash) +
       ";\n\n" +
-      "  function hydrate(keys) {\n" +
+      "  function hydrate(keys, keyHash) {\n" +
+      "    if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;\n" +
+      "    if (keyHash && keyHash !== KEY_HASH) return null;\n" +
       "    var phrases = {};\n" +
-      "    for (var i = 0; i < keys.length && i < VALUES.length; i++) {\n" +
+      "    for (var i = 0; i < keys.length; i++) {\n" +
       "      phrases[keys[i]] = VALUES[i];\n" +
       "    }\n" +
-      "    return { meta: META, phrases: phrases };\n" +
+      "    return { meta: META, phrases: phrases, _keyHash: KEY_HASH };\n" +
       "  }\n\n" +
       "  if (typeof window !== 'undefined') {\n" +
       "    window.YL_LOCALES = window.YL_LOCALES || {};\n" +
       "    var en = window.YL_LOCALES['en'];\n" +
-      "    if (en && en._hasFullIndex && en.phrases) {\n" +
+      "    var hydrated =\n" +
+      "      en && en._hasFullIndex && en.phrases && (!en._keyHash || en._keyHash === KEY_HASH)\n" +
+      "        ? hydrate(Object.keys(en.phrases), en._keyHash)\n" +
+      "        : null;\n" +
+      "    if (hydrated) {\n" +
       "      window.YL_LOCALES[" +
       JSON.stringify(code) +
-      "] = hydrate(Object.keys(en.phrases));\n" +
+      "] = hydrated;\n" +
       "    } else {\n" +
       "      window.YL_LOCALES[" +
       JSON.stringify(code) +
-      "] = { meta: META, values: VALUES, _hydrate: hydrate };\n" +
+      "] = { meta: META, values: VALUES, _keyHash: KEY_HASH, _hydrate: hydrate };\n" +
       "    }\n" +
       "  }\n\n" +
       "  if (typeof module !== 'undefined' && module.exports) {\n" +
@@ -5657,7 +5691,7 @@ function buildSiteData() {
       "        if (!seen[idxKeys[j]]) keys.push(idxKeys[j]);\n" +
       "      }\n" +
       "    }\n" +
-      "    module.exports = hydrate(keys);\n" +
+      "    module.exports = hydrate(keys, enDoc && enDoc._keyHash) || { meta: META, phrases: {}, _keyHash: KEY_HASH };\n" +
       "  }\n" +
       "})();\n";
     writeFile("assets/js/locales/" + code + ".js", localeJs);
@@ -12729,7 +12763,11 @@ function renderProductPdpHtml(
     escapeHtml(product.category || "") +
     '">\n' +
     renderPdpGalleryHtml(product, manifest) +
-    '      <div class="pdp-details">\n' +
+    '      <div class="pdp-details"' +
+    (Array.isArray(product.allergens) && product.allergens.length
+      ? ' data-product-allergens="' + escapeHtml(product.allergens.join(",")) + '"'
+      : "") +
+    ">\n" +
     '        <p class="pdp-eyebrow"><span class="eyebrow">' +
     catLabel +
     "</span>" +

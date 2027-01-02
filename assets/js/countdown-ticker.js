@@ -334,40 +334,37 @@
         }
 
         if (bannerContainer) {
-          var nextAppCatHtml = nextEvt.emoji
-            ? '<span aria-hidden="true" style="margin-right: 4px;">' +
-              attrEsc(nextEvt.emoji) +
-              "</span>Next Live Appearance"
-            : "Next Live Appearance";
           var calIconSvg =
             '<svg class="yl-icon" width="14" height="14" ' +
             _S.a +
             '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+          var noteHtml = nextEvt.note
+            ? '    <p class="countdown-note">' + attrEsc(nextEvt.note) + "</p>"
+            : "";
           bannerContainer.innerHTML =
             '<div class="countdown-card">' +
             '  <div class="countdown-card-main">' +
-            '    <span class="countdown-eyebrow">' +
-            nextAppCatHtml +
-            "</span>" +
+            '    <span class="countdown-eyebrow">Next Live Appearance</span>' +
             '    <p class="countdown-card-title">' +
             countdownCardName(nextEvt) +
             "</p>" +
-            '    <div class="countdown-meta">' +
+            noteHtml +
+            "  </div>" +
+            '  <div class="countdown-meta">' +
             (nextEvt.dateLabel
-              ? '      <span class="event-when">' +
+              ? '    <span class="event-when">' +
                 calIconSvg +
                 " " +
                 attrEsc(nextEvt.dateLabel) +
                 "</span>"
               : "") +
-            '      <span class="event-location"><svg class="yl-icon" width="14" height="14" ' +
+            '    <span class="event-location"><svg class="yl-icon" width="14" height="14" ' +
             _S.a +
             ">" +
             _S.pin +
             "</svg> " +
             attrEsc([nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") || "Upstate, SC") +
             "</span>" +
-            "    </div>" +
             "  </div>" +
             countdownUnitsHtml(parts, nextKindWord) +
             "</div>";

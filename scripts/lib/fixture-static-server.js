@@ -26,6 +26,7 @@ const FIXTURE_OVERLAY_ROUTES = Object.freeze({
   "/assets/data/quiz.json": "quiz.json",
   "/assets/data/site-reviews.json": "site-reviews.json",
   "/assets/data/social-feed.json": "social-feed.json",
+  "/assets/data/wholesale.json": "wholesale.json",
   "/assets/js/products-data.js": "products-data.js",
   "/assets/js/products-details-data.js": "products-details-data.js",
   "/assets/js/events-data.js": "events-data.js",

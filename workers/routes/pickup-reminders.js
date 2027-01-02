@@ -219,12 +219,14 @@ export async function runPickupReminders(env, ctx, now = Date.now()) {
         db
           .prepare(
             "SELECT o.session_id, o.email_hash, o.pickup_market FROM orders o " +
-              "WHERE o.delivery = 'pickup' AND LOWER(o.status) IN ('processing', 'paid') " +
+              "WHERE o.delivery = 'pickup' AND LOWER(o.status) IN ('processing', 'paid', 'ready_for_pickup') " +
               "AND o.pickup_market IS NOT NULL AND TRIM(o.pickup_market) != '' " +
               "AND NOT EXISTS ( " +
               "SELECT 1 FROM order_change_requests ocr WHERE ocr.session_id = o.session_id " +
-              "AND ocr.request_type IN ('cancel_order', 'convert_to_shipping') " +
-              "AND LOWER(ocr.status) != 'rejected' ) " +
+              "AND ( " +
+              "(ocr.request_type IN ('cancel_order', 'convert_to_shipping') AND LOWER(ocr.status) != 'rejected') " +
+              "OR (ocr.request_type = 'reschedule_pickup' AND LOWER(ocr.status) = 'pending') " +
+              ") ) " +
               "ORDER BY o.created ASC, o.session_id ASC"
           )
           .all(),

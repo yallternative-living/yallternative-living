@@ -3678,6 +3678,36 @@ body:has(.yl-compare-bar:not([hidden])) .yl-welcome-pill {
   text-wrap: balance;
   overflow-wrap: break-word;
 }
+.countdown-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--whiskey);
+  font-size: var(--font-size-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.countdown-eyebrow::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--whiskey);
+  box-shadow: 0 0 0 3px rgba(214, 155, 92, 0.18);
+  flex-shrink: 0;
+}
+.countdown-card.is-live .countdown-eyebrow::before {
+  background: var(--sage, #7fa882);
+  box-shadow: 0 0 0 3px rgba(127, 168, 130, 0.24);
+}
+.countdown-note {
+  margin: 6px 0 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+  max-width: 48ch;
+}
 
 /* ── Product tag pills ────────────────────────────────── */
 .tag-pills {

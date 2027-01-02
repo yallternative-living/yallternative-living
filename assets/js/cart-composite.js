@@ -212,9 +212,15 @@
               { variant: m.variantName, product: m.product.name },
               m.variantName + " for " + m.product.name
             );
+            var mQty =
+              it.id === "custom-box" && isArr(it.boxProductIds)
+                ? it.boxProductIds.filter((pid) => String(pid) === m.productId).length
+                : 1;
             return (
               '<label class="yl-cart-composite-row"><span class="yl-cart-composite-label">' +
-              escapeHtml(m.product.name + " \u2014 " + m.variantName) +
+              escapeHtml(
+                m.product.name + (mQty > 1 ? " \u00d7" + mQty : "") + " \u2014 " + m.variantName
+              ) +
               '</span><span class="yl-select-wrap"><select class="yl-cart-variant-select yl-cart-composite-select" name="cart-composite-variant" data-cart-action="composite-variant" data-key="' +
               escapeHtml(key) +
               '" data-member-id="' +

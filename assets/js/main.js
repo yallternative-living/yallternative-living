@@ -4312,6 +4312,9 @@
           browsingExtras.initHoverPrefetch();
         }
       };
+      s.onerror = function () {
+        if (s.parentNode) s.parentNode.removeChild(s);
+      };
       (document.head || document.body || document.documentElement).appendChild(s);
     }
   }
@@ -4687,8 +4690,6 @@
       eventInviteOrganizerHTML: eventsEngine.eventInviteOrganizerHTML,
       eventEmailCaptureHTML: eventsEngine.eventEmailCaptureHTML,
       initMarketAlertForm: eventsEngine.initMarketAlertForm,
-      extractEventState: eventsEngine.extractEventState,
-      renderEventsFilterBar: eventsEngine.renderEventsFilterBar,
       MARKET_ALERT_CONSENT: eventsEngine.MARKET_ALERT_CONSENT,
       parsePickupMarketParam: sfExport.parsePickupMarketParam,
       handlePickupMarketDeepLink: sfExport.handlePickupMarketDeepLink,

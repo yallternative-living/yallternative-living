@@ -404,46 +404,5 @@
 <script src="assets/js/modules/a11y-forms.js?v=2.0" defer></script>
 <script src="assets/js/orders-filters.js?v=2.0" defer></script>
 <script src="assets/js/orders.js" defer></script>
-<!-- Live chat (Tawk.to) -- placeholder, inert until real IDs are set.
-     Free live-chat widget: https://www.tawk.to -- see DEVELOPMENT.md section 19.
-     Replace YOUR_TAWKTO_PROPERTY_ID/YOUR_TAWKTO_WIDGET_ID below with the
-     real embed values from your own Tawk.to dashboard (Administration ->
-     Chat Widget). Until then this script 404s quietly and no widget
-     appears -- nothing is broken by leaving it as-is. -->
-<script>
-var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();
-(function () {
-  /* Both IDs are injected from content.json by scripts/build-site-data.js.
-     Until Savanna sets real ones, they're still the "YOUR_..." placeholders --
-     in that state this used to build a live embed.tawk.to URL out of them and
-     request it on every single page load, which 404s and buys nothing. Bail
-     out instead, so the widget stays genuinely inert until it's configured. */
-  var propertyId = /*YL:site.tawkToPropertyId*/ "" /*/YL:site.tawkToPropertyId*/;
-  var widgetId = /*YL:site.tawkToWidgetId*/ "" /*/YL:site.tawkToWidgetId*/;
-  if (!propertyId || !widgetId) return;
-  if (propertyId.indexOf("YOUR_") === 0 || widgetId.indexOf("YOUR_") === 0) return;
-  /* The widget SDK used to be requested on EVERY pageview -- 20 requests to
-     embed.tawk.to plus a wss://*.tawk.to handshake, measured on a cold mobile
-     load -- for the large majority of sessions that never open chat. Hold it
-     until the visitor does something (scroll, tap, key). There is deliberately
-     no idle-timeout fallback: the widget's iframe landing with no user input
-     counted as a 0.047 layout shift on every page in the 2026-09-02
-     measurement, and a shopper who wants chat will have scrolled first. */
-  var loaded = false;
-  var TRIGGERS = ["pointerdown", "keydown", "scroll", "touchstart"];
-  var opts = { passive: true, capture: true };
-  function load() {
-    if (loaded) return;
-    loaded = true;
-    TRIGGERS.forEach(function (t) { window.removeEventListener(t, load, opts); });
-    var s1 = document.createElement("script"), s0 = document.getElementsByTagName("script")[0];
-    s1.async = true;
-    s1.src = "https://embed.tawk.to/" + propertyId + "/" + widgetId;
-    s1.charset = "UTF-8";
-    s0.parentNode.insertBefore(s1, s0);
-  }
-  TRIGGERS.forEach(function (t) { window.addEventListener(t, load, opts); });
-})();
-</script>
 </body>
 </html>

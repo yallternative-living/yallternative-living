@@ -739,25 +739,49 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         );
       }
 
-      // Cart drawer Edit box button: seed a custom box in cart and open drawer
+      // Cart drawer Edit box button: seed a schema-valid custom box in cart and open drawer
       await page.evaluate(() => {
-        localStorage.setItem(
-          "yl-cart-v1",
-          JSON.stringify([
-            {
-              id: "custom-box",
-              name: "Build Your Own Box (3 items)",
-              price: 30,
-              quantity: 1,
-              customFields: [
-                {
-                  name: "Box Contents",
-                  value: "Lavender Epsom Salt Soak (10 oz), Bug Spray, Sleep Salve"
-                }
-              ]
-            }
-          ])
-        );
+        const cat = window.YL_PRODUCTS || {};
+        const boxCfg = cat.shop?.customBox || {};
+        const minBox = Number.isFinite(boxCfg.minItems) ? boxCfg.minItems : 3;
+        const cats = Array.isArray(boxCfg.eligibleCategories) ? boxCfg.eligibleCategories : [];
+        const openOpt = (p) => {
+          const opts = p?.variants?.options;
+          if (!Array.isArray(opts) || !opts.length) return null;
+          return opts.find((o) => o && o.label && !o.soldOut && o.stock !== 0) || null;
+        };
+        const eligible = (cat.products || []).filter((p) => {
+          if (
+            !p ||
+            p.id === "yallternative-gift-card" ||
+            p.soldOut ||
+            p.comingSoon ||
+            p.stock === 0
+          ) {
+            return false;
+          }
+          if (cats.length && !cats.includes(p.category)) return false;
+          const opts = p.variants?.options;
+          if (Array.isArray(opts) && opts.length && !openOpt(p)) return false;
+          return true;
+        });
+        const picked = [];
+        const bundleVariants = {};
+        for (let i = 0; i < minBox && eligible.length; i++) {
+          const prod = eligible[i % eligible.length];
+          picked.push(prod.id);
+          const opt = openOpt(prod);
+          if (opt) bundleVariants[prod.id] = opt.label;
+        }
+        const entry = {
+          id: "custom-box",
+          name: `Build Your Own Box (${picked.length} items)`,
+          price: 30,
+          qty: 1,
+          boxProductIds: picked
+        };
+        if (Object.keys(bundleVariants).length) entry.bundleVariants = bundleVariants;
+        localStorage.setItem("yl-cart-v1", JSON.stringify([entry]));
       });
       await page.reload({ waitUntil: "networkidle0" });
       await waitForSpanish(page);
