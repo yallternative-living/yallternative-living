@@ -3897,7 +3897,7 @@ async function runCmsUsabilitySuite(label, runnerFn) {
     const { port } = server.address();
     const baseUrl = `http://localhost:${port}`;
 
-    browser = await launchBrowser();
+    browser = await launchBrowser({ extraArgs: ["--disable-gpu"] });
     await runnerFn({ browser, baseUrl, tree, launchBrowser });
     console.log(`${label} passed.`);
   } finally {
