@@ -45,7 +45,7 @@ import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-stat
 import { enableEmailTopic, hashEmail, normalizeEmail } from "../state/retention.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig, sendMarketingEmail, SHOP_TIMEZONE } from "./retention-emails.js";
-import { emailP, renderEmailButton, renderEmailShell, renderKeyValueTable } from "./email-shell.js";
+import { emailP, renderEmail, renderEmailButton, renderKeyValueTable } from "./email-shell.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 
 export const MARKET_ALERT_RATE_LIMIT = { limit: 5, period: 60 };
@@ -263,16 +263,11 @@ export function marketReminderEmail(event, intro, siteOrigin) {
     }) +
     renderEmailButton(eventsUrl, "See the full market calendar");
 
-  const html = renderEmailShell({
+  const { html, text } = renderEmail({
     preheader: `${name} is tomorrow (${when}).`,
     heading: `${name} is tomorrow`,
     bodyHtml
   });
-
-  const text =
-    `${name} is tomorrow\n\n${intro}\n\n` +
-    detailRows.map((r) => `${r[0]}: ${r[1]}`).join("\n") +
-    `\n\nThe full market calendar: ${eventsUrl}\n`;
 
   return { subject: `Tomorrow: ${name}`, html, text };
 }

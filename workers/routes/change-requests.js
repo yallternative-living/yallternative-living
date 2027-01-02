@@ -39,7 +39,7 @@ import { generateReferenceCode } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,
   emailP,
-  renderEmailShell,
+  renderEmail,
   renderKeyValueTable,
   renderQuoteWell
 } from "./email-shell.js";
@@ -328,46 +328,13 @@ function ownerChangeRequestEmailBody({
     emailP(actionReminder);
 
   const urgentTag = isTransfer ? "WORKSHOP TRANSFER" : "HOLD SHIPMENT";
-  const html = renderEmailShell({
-    preheader: `${urgentTag} — ${typeLabel} for Order #${orderRef} (${reference})`,
-    heading: `[URGENT] ${typeLabel} — Order #${orderRef}`,
-    bodyHtml
-  });
-
-  const textParts = [
-    `${urgentTag} — ${typeLabel.toUpperCase()} REQUEST`,
-    ...summaryRows.map(([label, value]) => `${label}: ${value}`),
-    ""
-  ];
-  if (pickupTextLines.length > 0) {
-    textParts.push(
-      "Requested pickup market move (email-only, not stored in D1):",
-      ...pickupTextLines,
-      ""
-    );
-  }
-  if (addressTextLines.length > 0) {
-    textParts.push(addressBoxTitle, ...addressTextLines, "");
-  }
-  if (attendeeTextLines.length > 0) {
-    textParts.push(
-      "Requested new workshop attendee (email-only, not stored in D1):",
-      ...attendeeTextLines,
-      ""
-    );
-  }
-  if (itemsLines.length > 0) {
-    textParts.push("Order items:", ...itemsLines, "");
-  }
-  if (notes) {
-    textParts.push("Buyer notes:", notes, "");
-  }
-  textParts.push(actionReminder, "");
-
   return {
     subject: `[URGENT — ${urgentTag}] ${typeLabel} — Order #${orderRef} (${reference})`,
-    html,
-    text: textParts.join("\n")
+    ...renderEmail({
+      preheader: `${urgentTag} — ${typeLabel} for Order #${orderRef} (${reference})`,
+      heading: `[URGENT] ${typeLabel} — Order #${orderRef}`,
+      bodyHtml
+    })
   };
 }
 
@@ -426,11 +393,6 @@ function buyerChangeRequestConfirmationEmail(
     : formattedPickup.length
       ? formattedPickup
       : formattedAddress;
-  const detailHeading = isTransfer
-    ? "Requested seat transfer"
-    : isReschedule
-      ? "Requested pickup market"
-      : "Requested shipping address";
   const detailHtml = detailLines.length
     ? renderQuoteWell(detailLines.join("\n")) +
       emailP(`<strong>Not you?</strong> ${escapeHtml(securityNote)}`)
@@ -453,27 +415,13 @@ function buyerChangeRequestConfirmationEmail(
           ? "Shipping switch request received"
           : "Address update request received";
 
-  const html = renderEmailShell({
-    preheader: `Request received: ${reference}`,
-    heading,
-    bodyHtml
-  });
-
-  const detailText = detailLines.length
-    ? `${detailHeading}:\n${detailLines.join("\n")}\n\n${securityNote}\n\n`
-    : "";
-  const text =
-    `Your ${noun}${orderLine} is on file.\n\n` +
-    detailText +
-    `Your reference number is ${reference}. Keep it handy — you can reply to this email ` +
-    `or write to ${CANONICAL_ORDERS_EMAIL} with that reference if you need to add anything.\n\n` +
-    `${nextSteps}\n\n` +
-    "— Y'allternative Living, Landrum, SC\n";
-
   return {
     subject: `Request received: ${noun} (${reference})`,
-    html,
-    text
+    ...renderEmail({
+      preheader: `Request received: ${reference}`,
+      heading,
+      bodyHtml
+    })
   };
 }
 
