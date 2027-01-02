@@ -2817,8 +2817,9 @@
       });
   };
 
-  /* The box builder is in assets/js/shop-tools.js (loaded by shop.html); the
-     Apothecary Quiz bootstrap is in assets/js/shop-quiz-bootstrap.js (shop.html). */
+  /* The box builder is in assets/js/shop-tools.js (lazy-loaded on shop.html via
+     assets/js/shop-tools-bootstrap.js); the Apothecary Quiz bootstrap is in
+     assets/js/shop-quiz-bootstrap.js (shop.html). */
   var shopToolsDeps = null;
   function getShopToolsDeps() {
     if (!shopToolsDeps) {
@@ -2832,8 +2833,12 @@
     }
     return shopToolsDeps;
   }
-  var shopTools = bootMod("YL_SHOP_TOOLS", "./shop-tools.js", getShopToolsDeps());
-  if (shopTools) shopTools.initCustomBox();
+  var shopToolsBootstrap = bootMod(
+    "YL_SHOP_TOOLS_BOOTSTRAP",
+    "./shop-tools-bootstrap.js",
+    getSharedDeps()
+  );
+  if (shopToolsBootstrap) shopToolsBootstrap.initCustomBoxLazy();
 
   function loadScentAlts() {
     return Promise.all([

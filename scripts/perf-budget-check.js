@@ -110,6 +110,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.9,
+  "assets/js/shop-tools-bootstrap.js": 0.8,
   "assets/js/shop-quiz-bootstrap.js": 1.6,
   "assets/js/apothecary-quiz.js": 5.9,
   "assets/js/quiz-email.js": 2.0,
