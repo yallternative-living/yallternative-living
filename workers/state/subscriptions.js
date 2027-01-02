@@ -140,6 +140,14 @@ export async function updateSubscriptionStatus(db, subscriptionId, patch = {}) {
     sets.push("interval_key = ?");
     args.push(String(patch.intervalKey));
   }
+  if (patch.variantLabel !== undefined) {
+    sets.push("variant_label = ?");
+    args.push(String(patch.variantLabel || ""));
+  }
+  if (patch.unitAmountCents !== undefined && patch.unitAmountCents !== null) {
+    sets.push("unit_amount_cents = ?");
+    args.push(Math.max(0, Math.round(Number(patch.unitAmountCents) || 0)));
+  }
   if (patch.quantity !== undefined && patch.quantity !== null) {
     sets.push("quantity = ?");
     args.push(Math.max(1, Math.round(Number(patch.quantity) || 1)));

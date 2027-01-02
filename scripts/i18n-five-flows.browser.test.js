@@ -1019,9 +1019,13 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         return { glanceDds, shippingPs, returnPs, ordersLinks };
       });
       check(
-        "7a: policies At A Glance exchanges & broken rows translate in Spanish with Your Orders links intact",
+        "7a: policies At A Glance exchanges & broken/missing rows translate in Spanish with Your Orders links intact",
         policiesEs.glanceDds.some((t) => /Ropa sin usar y productos sellados/.test(t)) &&
-          policiesEs.glanceDds.some((t) => /Repórtalo dentro de 7 días con fotos en/.test(t)) &&
+          policiesEs.glanceDds.some(
+            (t) =>
+              /Reporta artículos rotos, incorrectos o faltantes dentro de los 7 días/.test(t) &&
+              /paquete perdido en tránsito/.test(t)
+          ) &&
           policiesEs.ordersLinks.length >= 5 &&
           policiesEs.ordersLinks.every((t) => t === "Tus pedidos"),
         JSON.stringify({ glanceDds: policiesEs.glanceDds, ordersLinks: policiesEs.ordersLinks })
@@ -1048,9 +1052,11 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
         ) &&
           policiesEs.returnPs.some(
             (t) =>
-              /¿Tu pedido llegó roto, dañado o completamente equivocado\?/.test(t) &&
-              /con fotos del artículo dañado y del empaque/.test(t) &&
-              /lo solucionaremos con un reemplazo o reembolso\./.test(t)
+              /¿Tu pedido llegó roto, dañado, equivocado o le falta un artículo\?/.test(t) &&
+              /las fotos son obligatorias para artículos rotos o incorrectos y opcionales para artículos faltantes/.test(
+                t
+              ) &&
+              /Y'allternative Living lo resolverá con un reemplazo o reembolso\./.test(t)
           ),
         JSON.stringify(policiesEs.returnPs)
       );

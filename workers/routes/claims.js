@@ -12,9 +12,10 @@
  *     4 MB each, 10 MB total, checked by both MIME type and magic bytes) are
  *     base64-encoded and forwarded solely as Resend email attachments to
  *     ORDER_NOTIFY_EMAIL (`orders@yallternativeliving.com`).
- *   - Review-ask suppression: when `claim_type` is `damaged` or `wrong_item`,
- *     pending post-purchase retention/review emails for that order are marked
- *     `skipped` via `cancelPendingOrderEmails`.
+ *   - Review-ask suppression: when `claim_type` is `damaged`, `wrong_item`,
+ *     `missing_item`, or `lost_in_transit`, pending post-purchase
+ *     retention/review emails for that order are marked `skipped` via
+ *     `cancelPendingOrderEmails`.
  *   - Zero PII in logs: only the `YL-RC-...` reference, claim type, and
  *     delivery status are logged.
  */
@@ -71,6 +72,8 @@ const MAX_NOTES_LENGTH = 2000;
 const CLAIM_TYPE_LABELS = {
   damaged: "Damaged item",
   wrong_item: "Wrong item received",
+  missing_item: "Missing item",
+  lost_in_transit: "Lost in transit",
   exchange: "Exchange request"
 };
 
@@ -435,7 +438,7 @@ export async function handleOrderClaim(request, env, origin, ctx) {
       const claimType = cleanText(fields.claim_type || fields.claimType, 32).toLowerCase();
       if (!CLAIM_TYPES.includes(claimType)) {
         throw new ClientError(
-          "Please choose a valid claim type (damaged, wrong_item, or exchange).",
+          "Please choose a valid claim type (damaged, wrong_item, missing_item, lost_in_transit, or exchange).",
           400
         );
       }
@@ -546,9 +549,9 @@ export async function handleOrderClaim(request, env, origin, ctx) {
         now
       );
     },
-    // Stop pending automated review-request emails for damaged or wrong-item claims.
+    // Stop pending automated review-request emails for non-exchange claims.
     shouldSuppressEmails(validated) {
-      return validated.claimType === "damaged" || validated.claimType === "wrong_item";
+      return validated.claimType !== "exchange";
     },
     buildOwnerEmail({
       reference,

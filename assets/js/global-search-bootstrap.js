@@ -15,40 +15,7 @@
 
   function makeGlobalSearchBootstrap(S) {
     S = S || {};
-    var SPANISH_SEARCH_ALIASES = S.SPANISH_SEARCH_ALIASES;
-    var _S = S._S;
-    var attrEsc = S.attrEsc;
-    var bundleMembersAvailable = S.bundleMembersAvailable;
-    var bundlePriceFor = S.bundlePriceFor;
-    var bundleVariantMembers = S.bundleVariantMembers;
-    var byId = S.byId;
-    var cjsReq = S.cjsReq;
-    var closeWishDrawer = S.closeWishDrawer;
-    var ensureCardHelpers = S.ensureCardHelpers;
-    var ensureMedicalQueryRouterLoaded = S.ensureMedicalQueryRouterLoaded;
-    var formatMoney = S.formatMoney;
-    var getProductMap = S.getProductMap;
-    var hasMedicalQueryRouter = S.hasMedicalQueryRouter;
-    var i18nVarsAttr = S.i18nVarsAttr;
-    var lazyLoadFail = S.lazyLoadFail;
-    var loadLazyModule = S.loadLazyModule;
-    var loadLazyStylesheet = S.loadLazyStylesheet;
-    var medicalQueryRoute = S.medicalQueryRoute;
-    var medicalQueryTerms = S.medicalQueryTerms;
-    var normalizeSearchDiacritics = S.normalizeSearchDiacritics;
-    var priceFromHTML = S.priceFromHTML;
-    var pricePrefixFrom = S.pricePrefixFrom;
-    var qs = S.qs;
-    var qsa = S.qsa;
-    var renderMedicalNote = S.renderMedicalNote;
-    var rootAbsImage = S.rootAbsImage;
-    var rootAbsLink = S.rootAbsLink;
-    var safeLinkUrl = S.safeLinkUrl;
-    var setMedicalNoindex = S.setMedicalNoindex;
-    var stockListeners = S.stockListeners;
-    var todayInEastern = S.todayInEastern;
-    var tr = S.tr;
-    var trapDialogTabFocus = S.trapDialogTabFocus;
+    var W = typeof window !== "undefined" ? window : null;
 
     var searchIndexLoadPromise = null;
     var globalSearch = null;
@@ -57,12 +24,12 @@
     var pendingSearchAction = null;
 
     function ensureSearchIndexLoaded() {
-      var hasIdx = typeof window !== "undefined" && !!window.YL_SEARCH_INDEX;
-      var hasEvents = typeof window !== "undefined" && !!window.YL_EVENTS;
-      var hasPastEvents = typeof window !== "undefined" && !!window.YL_EVENTS_PAST;
-      if (hasIdx && hasEvents && hasPastEvents && hasMedicalQueryRouter()) {
-        if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
-        return Promise.resolve(window.YL_SEARCH_INDEX);
+      var hasIdx = !!(W && W.YL_SEARCH_INDEX);
+      var hasEvents = !!(W && W.YL_EVENTS);
+      var hasPastEvents = !!(W && W.YL_EVENTS_PAST);
+      if (hasIdx && hasEvents && hasPastEvents && S.hasMedicalQueryRouter()) {
+        if (globalSearch) globalSearch.onIndexLoaded(W.YL_SEARCH_INDEX);
+        return Promise.resolve(W.YL_SEARCH_INDEX);
       }
       if (typeof document === "undefined" || typeof document.createElement !== "function") {
         return Promise.resolve(getSearchIndex());
@@ -72,18 +39,14 @@
         return new Promise(function (resolve) {
           var existing =
             typeof document.querySelector === "function"
-              ? qs('script[src*="search-data.js"]')
+              ? S.qs('script[src*="search-data.js"]')
               : null;
           if (replaceExisting && existing && existing.parentNode) {
             existing.parentNode.removeChild(existing);
             existing = null;
           }
           var finish = function () {
-            resolve(
-              typeof window !== "undefined" && window.YL_SEARCH_INDEX
-                ? window.YL_SEARCH_INDEX
-                : getSearchIndex()
-            );
+            resolve(W && W.YL_SEARCH_INDEX ? W.YL_SEARCH_INDEX : getSearchIndex());
           };
           if (existing) {
             existing.addEventListener("load", finish, { once: true });
@@ -94,111 +57,198 @@
           s.src = "/assets/js/search-data.js?v=2.0";
           s.async = true;
           s.addEventListener("load", finish, { once: true });
-          s.addEventListener(
-            "error",
-            function () {
-              resolve(getSearchIndex());
-            },
-            { once: true }
-          );
+          s.addEventListener("error", finish, { once: true });
           (document.head || document.body || document.documentElement).appendChild(s);
         });
       };
       var idxPromise =
         hasIdx && hasEvents && hasPastEvents
-          ? Promise.resolve(window.YL_SEARCH_INDEX)
+          ? Promise.resolve(W.YL_SEARCH_INDEX)
           : hasEvents && hasPastEvents
             ? loadSearchDataScript(false)
             : (hasEvents
-                ? Promise.resolve(window.YL_EVENTS)
-                : loadLazyModule("events-data", "YL_EVENTS", { script: 1 }).catch(function () {
+                ? Promise.resolve(W.YL_EVENTS)
+                : S.loadLazyModule("events-data", "YL_EVENTS", { script: 1 }).catch(function () {
                     return null;
                   })
               )
                 .then(function () {
-                  if (typeof window === "undefined" || !window.YL_EVENTS || window.YL_EVENTS_PAST) {
+                  if (!W || !W.YL_EVENTS || W.YL_EVENTS_PAST) {
                     return null;
                   }
-                  return loadLazyModule("events-past-data", "YL_EVENTS_PAST", { script: 1 }).catch(
-                    function () {
-                      return null;
-                    }
-                  );
+                  return S.loadLazyModule("events-past-data", "YL_EVENTS_PAST", {
+                    script: 1
+                  }).catch(function () {
+                    return null;
+                  });
                 })
                 .then(function () {
                   var gotNewEvents =
-                    typeof window !== "undefined" &&
-                    ((!hasEvents && !!window.YL_EVENTS) ||
-                      (!hasPastEvents && !!window.YL_EVENTS_PAST));
+                    !!W &&
+                    ((!hasEvents && !!W.YL_EVENTS) || (!hasPastEvents && !!W.YL_EVENTS_PAST));
                   var reload = hasIdx && gotNewEvents;
-                  return hasIdx && !reload ? window.YL_SEARCH_INDEX : loadSearchDataScript(reload);
+                  return hasIdx && !reload ? W.YL_SEARCH_INDEX : loadSearchDataScript(reload);
                 });
-      var medPromise = ensureMedicalQueryRouterLoaded().catch(function () {
+      var medPromise = S.ensureMedicalQueryRouterLoaded().catch(function () {
         return null;
       });
       searchIndexLoadPromise = Promise.all([idxPromise, medPromise]).then(function (res) {
         searchIndexLoadPromise = null;
-        if (typeof window !== "undefined" && window.YL_SEARCH_INDEX && globalSearch) {
-          globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
+        if (W && W.YL_SEARCH_INDEX && globalSearch) {
+          globalSearch.onIndexLoaded(W.YL_SEARCH_INDEX);
         }
         return res[0];
       });
       return searchIndexLoadPromise;
     }
 
+    function makeAllergenAdapter() {
+      var KEY = "yl_allergen_profile_v1";
+      var MAP = {
+        "tree-nuts": "Tree Nuts",
+        beeswax: "Beeswax",
+        "baking-soda": "Baking Soda",
+        "essential-oils": "Essential Oils",
+        lanolin: "Lanolin",
+        soy: "Soy",
+        fragrance: "Fragrance",
+        sls: "Sodium Lauryl Sulfate (SLS)"
+      };
+      function map() {
+        return (W && W.YL_CARD_UTILS && W.YL_CARD_UTILS.ALLERGEN_MAP) || MAP;
+      }
+      function get() {
+        try {
+          var p = W && W.YL_ALLERGEN_PROFILE;
+          var raw =
+            p && typeof p.get === "function"
+              ? p.get()
+              : JSON.parse(localStorage.getItem(KEY) || "null");
+          var list = Array.isArray(raw) ? raw : raw && raw.exclude;
+          if (!Array.isArray(list)) return [];
+          var m = map();
+          var out = [];
+          list.forEach(function (v) {
+            var k = String(v || "")
+              .trim()
+              .toLowerCase();
+            if (k && Object.hasOwn(m, k) && out.indexOf(k) === -1) out.push(k);
+          });
+          return out;
+        } catch {
+          return [];
+        }
+      }
+      function labels(keys) {
+        var m = map();
+        return keys
+          .map(function (k) {
+            return m[k] || k;
+          })
+          .join(", ");
+      }
+      function conflicts(prod, saved, pMap, bundleRec) {
+        if (!prod || !saved || !saved.length) return [];
+        var pm = pMap || S.getProductMap();
+        var live = pm && pm.get ? pm.get(prod.id) : null;
+        var b = (live && Array.isArray(live.productIds) && live) || bundleRec;
+        var has = {};
+        function add(arr) {
+          if (Array.isArray(arr)) {
+            arr.forEach(function (v) {
+              var k = String(v || "")
+                .trim()
+                .toLowerCase();
+              if (k) has[k] = true;
+            });
+          }
+        }
+        add(live && live.allergens);
+        add(prod.allergens);
+        if (b && Array.isArray(b.productIds)) {
+          b.productIds.forEach(function (id) {
+            var mem = pm && pm.get ? pm.get(id) : null;
+            add(mem && mem.allergens);
+          });
+        }
+        return saved.filter(function (k) {
+          return !!has[k];
+        });
+      }
+      function clear() {
+        try {
+          var p = W && W.YL_ALLERGEN_PROFILE;
+          if (p && typeof p.clear === "function") p.clear();
+          else localStorage.removeItem(KEY);
+        } catch {
+          /* unavailable */
+        }
+      }
+      var syncFlags = 0;
+      function sync(onChange) {
+        if (!W) return;
+        var p = W.YL_ALLERGEN_PROFILE;
+        if (!(syncFlags & 1) && p && typeof p.subscribe === "function") {
+          syncFlags |= 1;
+          p.subscribe(onChange);
+        }
+        if (!(syncFlags & 2) && typeof W.addEventListener === "function") {
+          syncFlags |= 2;
+          W.addEventListener("storage", function (e) {
+            if (!e || e.key === null || e.key === KEY) onChange();
+          });
+        }
+      }
+      function barHtml(saved, hideFlagged, warnSvg) {
+        return (
+          '<div class="search-allergen-info">' +
+          warnSvg +
+          "<span>Avoiding: " +
+          S.attrEsc(labels(saved)) +
+          '</span></div><div class="search-allergen-actions"><button type="button" class="search-allergen-toggle" data-allergen-action="hide" aria-pressed="' +
+          hideFlagged +
+          '">Hide flagged</button><button type="button" class="search-allergen-clear" data-allergen-action="clear">Clear</button></div>'
+        );
+      }
+      return {
+        get: get,
+        labels: labels,
+        conflicts: conflicts,
+        clear: clear,
+        sync: sync,
+        barHtml: barHtml
+      };
+    }
+
     function ensureGlobalSearchInstance(fn) {
       if (!globalSearch && typeof fn === "function") {
-        globalSearch = fn({
-          byId: byId,
-          qs: qs,
-          qsa: qsa,
-          attrEsc: attrEsc,
-          i18nVarsAttr: i18nVarsAttr,
-          formatMoney: formatMoney,
-          tr: tr,
-          safeLinkUrl: safeLinkUrl,
-          rootAbsImage: rootAbsImage,
-          rootAbsLink: rootAbsLink,
-          todayInEastern: todayInEastern,
-          _S: _S,
-          normalizeSearchDiacritics: normalizeSearchDiacritics,
-          ensureSearchIndexLoaded: ensureSearchIndexLoaded,
-          isSearchIndexLoading: function () {
-            return !!searchIndexLoadPromise;
-          },
-          getProductMap: getProductMap,
-          bundlePriceFor: bundlePriceFor,
-          bundleMembersAvailable: bundleMembersAvailable,
-          bundleVariantMembers: bundleVariantMembers,
-          pricePrefixFrom: pricePrefixFrom,
-          priceFromHTML: priceFromHTML,
-          medicalQueryTerms: medicalQueryTerms,
-          medicalQueryRoute: medicalQueryRoute,
-          renderMedicalNote: renderMedicalNote,
-          setMedicalNoindex: setMedicalNoindex,
-          hasMedicalQueryRouter: hasMedicalQueryRouter,
-          stockListeners: stockListeners,
-          closeWishDrawer: closeWishDrawer,
-          trapDialogTabFocus: trapDialogTabFocus
-        });
-        if (globalSearch && globalSearch.SPANISH_SEARCH_ALIASES) {
-          Object.assign(SPANISH_SEARCH_ALIASES, globalSearch.SPANISH_SEARCH_ALIASES);
+        globalSearch = fn(
+          Object.assign({}, S, {
+            ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+            isSearchIndexLoading: function () {
+              return !!searchIndexLoadPromise;
+            },
+            allergen: makeAllergenAdapter()
+          })
+        );
+        if (globalSearch && globalSearch.SPANISH_SEARCH_ALIASES && S.SPANISH_SEARCH_ALIASES) {
+          Object.assign(S.SPANISH_SEARCH_ALIASES, globalSearch.SPANISH_SEARCH_ALIASES);
         }
       }
       return globalSearch;
     }
 
-    if (typeof window !== "undefined" && window.YL_GLOBAL_SEARCH) {
-      ensureGlobalSearchInstance(window.YL_GLOBAL_SEARCH);
-    } else if (cjsReq) {
-      ensureGlobalSearchInstance(cjsReq("./global-search.js"));
+    if (W && W.YL_GLOBAL_SEARCH) {
+      ensureGlobalSearchInstance(W.YL_GLOBAL_SEARCH);
+    } else if (S.cjsReq) {
+      ensureGlobalSearchInstance(S.cjsReq("./global-search.js"));
     }
 
     function ensureGlobalSearchLoaded() {
       if (globalSearch) return Promise.resolve(globalSearch);
       return Promise.all([
-        loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
-        loadLazyStylesheet("global-search")
+        S.loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+        S.loadLazyStylesheet("global-search")
       ]).then(function (res) {
         return ensureGlobalSearchInstance(res[0]);
       });
@@ -208,10 +258,10 @@
       if (shopSearchUi) return Promise.resolve(shopSearchUi);
       return Promise.all([
         ensureGlobalSearchLoaded(),
-        loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
+        S.loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
       ]).then(function (res) {
         if (!shopSearchUi && typeof res[1] === "function") {
-          shopSearchUi = res[1]({ gs: res[0], _S: _S, byId: byId, attrEsc: attrEsc });
+          shopSearchUi = res[1]({ gs: res[0], _S: S._S, byId: S.byId, attrEsc: S.attrEsc });
         }
         return shopSearchUi;
       });
@@ -230,7 +280,7 @@
       if (globalSearch) return globalSearch.getSearchIndex();
       return {
         version: "fallback",
-        products: (typeof window !== "undefined" && window.PRODUCTS) || [],
+        products: (W && W.PRODUCTS) || [],
         journal: [],
         events: [],
         faq: [],
@@ -247,13 +297,13 @@
     function triggerLazySearch(action) {
       pendingSearchAction = action;
       if (action && action.open) {
-        var m = byId("global-search-modal");
-        if (m && window.YL_UTILS && typeof window.YL_UTILS.hydrateDialog === "function") {
-          window.YL_UTILS.hydrateDialog(m);
+        var m = S.byId("global-search-modal");
+        if (m && W && W.YL_UTILS && typeof W.YL_UTILS.hydrateDialog === "function") {
+          W.YL_UTILS.hydrateDialog(m);
         }
       }
       ensureSearchIndexLoaded();
-      if (ensureCardHelpers) ensureCardHelpers().catch(function () {});
+      if (S.ensureCardHelpers) S.ensureCardHelpers().catch(function () {});
       ensureGlobalSearchLoaded()
         .then(function (mod) {
           if (!mod) return;
@@ -269,7 +319,7 @@
         })
         .catch(function () {
           pendingSearchAction = null;
-          lazyLoadFail("load search");
+          S.lazyLoadFail("load search");
         });
     }
 

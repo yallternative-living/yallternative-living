@@ -1261,7 +1261,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(claimBtns.length, 1, "Renders claim button when claimToken is present");
   assert.strictEqual(
     claimBtns[0].textContent,
-    "Request exchange or report damage",
+    "Report an issue or exchange",
     "Claim button label matches"
   );
 
@@ -1314,7 +1314,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   assert.strictEqual(
     findBtn(shippedOrderContainer, "orders-claim-btn").length,
     1,
-    "Shipped order still renders Request exchange or report damage"
+    "Shipped order still renders Report an issue or exchange"
   );
 
   // Cancel-only (pickup / unsent digital) order uses getChangeActionMeta label and aria-label
@@ -2138,6 +2138,124 @@ console.log("  ✓ Both the reference and the email are required and shape-check
     "second print click after non-200 response still invokes printFn"
   );
   console.log("  ✓ Itemized order totals renderer, mountOrderTotals, and print recovery pass");
+
+  // --- Event helper resolveMarketEvent & receipt lookup renderPickupCard wiring ---
+  console.log("\n  --- Testing resolveMarketEvent & pickup card wiring in receipt lookup ---");
+  const eventHelpers = require("../assets/js/event-helpers.js");
+  assert.strictEqual(
+    typeof eventHelpers.resolveMarketEvent,
+    "function",
+    "event-helpers exports resolveMarketEvent"
+  );
+  const sampleEvents = {
+    upcoming: [
+      {
+        id: "black-lantern-2027-01-30",
+        name: "The Black Lantern Bazaar",
+        date: "2027-01-30",
+        dateLabel: "January 30, 2027 · Saturday, 11am–3pm",
+        venue: "The Pour Market",
+        address: "378 Technology Center Way",
+        location: "Rock Hill, SC",
+        zip: "29730"
+      }
+    ],
+    past: [
+      {
+        id: "autumn-pop-up-2026-10-10",
+        name: "Autumn Pop-Up",
+        date: "2026-10-10",
+        dateLabel: "October 10, 2026 · Saturday, 10am–2pm",
+        venue: "Depot Lawn",
+        address: "100 Main St",
+        location: "Landrum, SC",
+        zip: "29356"
+      }
+    ]
+  };
+  assert.strictEqual(
+    eventHelpers.resolveMarketEvent(
+      "The Black Lantern Bazaar — January 30, 2027 · Saturday, 11am–3pm (Rock Hill, SC)",
+      sampleEvents
+    )?.id,
+    "black-lantern-2027-01-30",
+    "resolveMarketEvent matches exact pickupLabelFor string in upcoming"
+  );
+  assert.strictEqual(
+    eventHelpers.resolveMarketEvent(
+      "Autumn Pop-Up — October 10, 2026 · Saturday, 10am–2pm (Landrum, SC)",
+      sampleEvents
+    )?.id,
+    "autumn-pop-up-2026-10-10",
+    "resolveMarketEvent matches exact pickupLabelFor string in past"
+  );
+  assert.strictEqual(
+    eventHelpers.resolveMarketEvent("  the black lantern bazaar  ", sampleEvents)?.id,
+    "black-lantern-2027-01-30",
+    "resolveMarketEvent falls back to trimmed case-insensitive name match"
+  );
+  assert.strictEqual(
+    eventHelpers.resolveMarketEvent("Cancelled Market — May 1, 2099 (Landrum, SC)", sampleEvents),
+    null,
+    "resolveMarketEvent returns null for unresolved market"
+  );
+
+  // Verify renderOrderStatusResult delegates to window.YL_ORDERS_PAGE.renderPickupCard with safeLinkUrl
+  const prevOrdersPage = mockWindow.YL_ORDERS_PAGE;
+  const pickupCalls = [];
+  mockWindow.YL_ORDERS_PAGE = {
+    renderPickupCard(cardNode, ord, safeUrlFn) {
+      pickupCalls.push({ cardNode, ord, safeUrlFn });
+      const stub = createEl("div");
+      stub.className = "yl-pickup-card";
+      stub.textContent = ord.pickupMarket || "";
+      cardNode.appendChild(stub);
+      return stub;
+    }
+  };
+  const pickupStatusHost = createEl("div");
+  const pickupOrderFixture = {
+    found: true,
+    sessionId: "cs_live_pickup123",
+    status: "complete",
+    paymentStatus: "paid",
+    delivery: "pickup",
+    pickupMarket:
+      "The Black Lantern Bazaar — January 30, 2027 · Saturday, 11am–3pm (Rock Hill, SC)",
+    amountTotalCents: 2400,
+    currency: "usd",
+    placedAt: 1798848000,
+    items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1 }],
+    fulfillment: { status: "processing", trackingUrl: null, shippedAt: null }
+  };
+  main.renderOrderStatusResult(pickupStatusHost, pickupOrderFixture);
+  mockWindow.YL_ORDERS_PAGE = prevOrdersPage;
+  assert.strictEqual(
+    pickupCalls.length,
+    1,
+    "renderOrderStatusResult invokes YL_ORDERS_PAGE.renderPickupCard once"
+  );
+  assert.strictEqual(
+    pickupCalls[0].ord,
+    pickupOrderFixture,
+    "renderOrderStatusResult passes order to renderPickupCard"
+  );
+  assert.strictEqual(
+    typeof pickupCalls[0].safeUrlFn,
+    "function",
+    "renderOrderStatusResult passes safeLinkUrl to renderPickupCard"
+  );
+  assert.strictEqual(
+    pickupCalls[0].safeUrlFn("javascript:alert(1)"),
+    "",
+    "passed safeLinkUrl blocks javascript: URLs"
+  );
+  assert.strictEqual(
+    findByClass(pickupStatusHost, "yl-pickup-card").length,
+    1,
+    "renderOrderStatusResult appends rendered pickup card into status result"
+  );
+  console.log("  ✓ resolveMarketEvent & receipt lookup renderPickupCard wiring pass");
 
   console.log("\nAll order-status-engine unit tests passed successfully!\n");
 })().catch((err) => {

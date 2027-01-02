@@ -84,6 +84,31 @@
   color: var(--paper-dim);
 }
 
+.wholesale-portal-cta {
+  margin: 18px 0 0;
+}
+
+.wholesale-paused-notice {
+  margin-top: 16px;
+  padding: 20px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink-3);
+}
+
+.wholesale-paused-notice h3 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+  color: var(--paper);
+}
+
+.wholesale-paused-notice p {
+  margin: 0 0 14px;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--paper-dim);
+}
+
 /* ---------- Bestseller cards ---------- */
 .wholesale-bestsellers-grid {
   display: grid;

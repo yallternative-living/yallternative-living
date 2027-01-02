@@ -377,7 +377,7 @@ function makeFakeElement(id) {
   // ---------------------------------------------------------------------------
   // 5. Source-level guards for pdp-engine.js, wishlist-drawer.js, cart.js, apothecary-quiz.js
   // ---------------------------------------------------------------------------
-  const pdpEngineSrc = fs.readFileSync(path.join(ROOT, "assets/js/pdp-engine.js"), "utf8");
+  const pdpRitualSrc = fs.readFileSync(path.join(ROOT, "assets/js/pdp-ritual.js"), "utf8");
   const wishlistDrawerSrc = fs.readFileSync(
     path.join(ROOT, "assets/js/wishlist-drawer.js"),
     "utf8"
@@ -396,8 +396,8 @@ function makeFakeElement(id) {
     "wishlist-drawer.js routes shared wishlist heading through tpl.wishSharedWithYouOne/Other"
   );
   assert(
-    pdpEngineSrc.includes('"tpl.addSelectedToCart"') && pdpEngineSrc.includes('"pdp.addAllToCart"'),
-    "pdp-engine.js routes ritual CTA labels through tr()"
+    pdpRitualSrc.includes('"tpl.addSelectedToCart"') && pdpRitualSrc.includes('"pdp.addAllToCart"'),
+    "pdp-ritual.js routes ritual CTA labels through tr()"
   );
   assert(
     sharedCartSrc.includes('"tpl.sharedCartLoadedOne"') &&

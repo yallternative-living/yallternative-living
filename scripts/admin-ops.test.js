@@ -3902,6 +3902,317 @@ async function runSessionRecoveryTests() {
         Boolean(h.mockDoc.activeElement && replacedCard.contains(h.mockDoc.activeElement)),
         "in-place re-render preserves focus inside the updated card"
       );
+
+      // Pickup hold resolution: market input, payload, and post-resolution card sync
+      const crPayloads = [];
+      let nextCrResponse = null;
+      const holdOrders = [
+        {
+          session_id: "cs_resched_update_01",
+          payment_intent: "pi_resched_update_01",
+          email: "resched-new@example.com",
+          created: 1764289100000,
+          amount_total: 1800,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickup_market: "Greenville Saturday Market",
+          fulfillment_hold: true,
+          change_request: {
+            id: "YL-CR-RESCHED-01",
+            request_type: "reschedule_pickup",
+            status: "pending",
+            created_at: 1764289150
+          },
+          line_items_json: JSON.stringify([{ name: "Herb Balm", quantity: 1 }])
+        },
+        {
+          session_id: "cs_convert_ship_02",
+          payment_intent: "pi_convert_ship_02",
+          email: "convert-ship@example.com",
+          created: 1764289200000,
+          amount_total: 2400,
+          currency: "usd",
+          status: "ready_for_pickup",
+          delivery: "pickup",
+          pickup_market: "Landrum Farmers Market",
+          fulfillment_hold: true,
+          change_request: {
+            id: "YL-CR-SWITCH-02",
+            request_type: "convert_to_shipping",
+            status: "pending",
+            created_at: 1764289250
+          },
+          line_items_json: JSON.stringify([{ name: "Tallow Bar", quantity: 1 }])
+        },
+        {
+          session_id: "cs_resched_decline_03",
+          payment_intent: "pi_resched_decline_03",
+          email: "resched-decline@example.com",
+          created: 1764289300000,
+          amount_total: 1900,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickup_market: "Spartanburg Market",
+          fulfillment_hold: true,
+          change_request: {
+            id: "YL-CR-RESCHED-03",
+            request_type: "reschedule_pickup",
+            status: "pending",
+            created_at: 1764289350
+          },
+          line_items_json: JSON.stringify([{ name: "Pine Salve", quantity: 1 }])
+        },
+        {
+          session_id: "cs_resched_blank_04",
+          payment_intent: "pi_resched_blank_04",
+          email: "resched-blank@example.com",
+          created: 1764289400000,
+          amount_total: 1700,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickup_market: "Tryon Market",
+          fulfillment_hold: true,
+          change_request: {
+            id: "YL-CR-RESCHED-04",
+            request_type: "reschedule_pickup",
+            status: "pending",
+            created_at: 1764289450
+          },
+          line_items_json: JSON.stringify([{ name: "Cedar Oil", quantity: 1 }])
+        },
+        {
+          session_id: "cs_convert_closed_05",
+          payment_intent: "pi_convert_closed_05",
+          email: "convert-closed@example.com",
+          created: 1764289500000,
+          amount_total: 2200,
+          currency: "usd",
+          status: "ready_for_pickup",
+          delivery: "pickup",
+          pickup_market: "Asheville Market",
+          fulfillment_hold: true,
+          change_request: {
+            id: "YL-CR-SWITCH-05",
+            request_type: "convert_to_shipping",
+            status: "pending",
+            created_at: 1764289550
+          },
+          line_items_json: JSON.stringify([{ name: "Bath Soak", quantity: 1 }])
+        }
+      ];
+
+      const hHold = createFulfillmentHarness({
+        initialToken: "gho_pickup_hold_sync_token",
+        fetchImpl: async (url, init) => {
+          const u = String(url);
+          if (u.includes("/api/unfulfilled-orders") || u.includes("/api/fulfillment/orders")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ orders: holdOrders, truncated: false, scope: "unfulfilled" })
+            };
+          }
+          if (u === "/api/fulfillment/change-request") {
+            crPayloads.push(JSON.parse(init.body));
+            if (nextCrResponse) {
+              const resp = nextCrResponse;
+              nextCrResponse = null;
+              return resp;
+            }
+            return { ok: true, status: 200, json: async () => ({ ok: true, email_sent: true }) };
+          }
+          return { ok: true, status: 200, json: async () => ({}) };
+        }
+      });
+
+      hHold.els["fulfillment-toggle"].click();
+      await flushMicrotasks();
+
+      const holdCards = hHold.els.app.querySelectorAll(".card");
+      eq(holdCards.length, 5, "pickup hold sync suite renders all 5 cards");
+
+      // 1. Verify market input renders only on reschedule_pickup holds with maxlength=160 & matching label
+      const reschedMarketInput = holdCards[0].querySelector(".order-hold-market-input");
+      const reschedLabels = holdCards[0].querySelectorAll(".order-hold-note-label");
+      const matchingMarketLabel = Array.from(reschedLabels).find(
+        (lbl) => lbl.getAttribute("for") === (reschedMarketInput && reschedMarketInput.id)
+      );
+      assert(
+        Boolean(
+          reschedMarketInput &&
+          reschedMarketInput.getAttribute("maxlength") === "160" &&
+          matchingMarketLabel
+        ),
+        "reschedule_pickup hold renders .order-hold-market-input with maxlength=160 and matching label[for]"
+      );
+      eq(
+        holdCards[1].querySelector(".order-hold-market-input"),
+        null,
+        "convert_to_shipping hold does not render .order-hold-market-input"
+      );
+
+      // 2. Request failure re-enables .order-hold-market-input
+      reschedMarketInput.value = "  Travelers Rest Market  ";
+      nextCrResponse = {
+        ok: false,
+        status: 500,
+        json: async () => ({ error: "Temporary failure" })
+      };
+      holdCards[0].querySelector('[data-hold-action="resolved"]').click();
+      holdCards[0].querySelector(".order-hold-confirm-btn").click();
+      await flushMicrotasks();
+      eq(reschedMarketInput.disabled, false, "request failure re-enables .order-hold-market-input");
+
+      // 3. Resolving reschedule_pickup with a new pickup_market sends it and re-renders card
+      holdCards[0].querySelector(".order-hold-confirm-btn").click();
+      await flushMicrotasks();
+
+      eq(
+        crPayloads[1].pickup_market,
+        "Travelers Rest Market",
+        "resolved reschedule_pickup sends trimmed pickup_market in payload"
+      );
+      const afterReschedCard = hHold.els.app.querySelectorAll(".card")[0];
+      eq(
+        afterReschedCard.querySelector(".order-fulfillment-hold"),
+        null,
+        "resolved reschedule_pickup removes hold banner"
+      );
+      assert(
+        afterReschedCard.innerHTML.includes("Pickup: Travelers Rest Market") &&
+          !afterReschedCard.innerHTML.includes("Greenville Saturday Market"),
+        "resolved reschedule_pickup re-renders card with updated pickup_market pill"
+      );
+      assert(
+        String(afterReschedCard.getAttribute("data-search") || "").includes(
+          "Travelers Rest Market"
+        ) &&
+          !String(afterReschedCard.getAttribute("data-search") || "").includes(
+            "Greenville Saturday Market"
+          ),
+        "resolved reschedule_pickup updates card data-search with new market"
+      );
+      eq(
+        afterReschedCard.querySelector('select[name="status"]').value,
+        "ready_for_pickup",
+        "resolved reschedule_pickup preserves ready_for_pickup default status"
+      );
+      eq(
+        holdOrders[0].pickup_market,
+        "Travelers Rest Market",
+        "resolved reschedule_pickup updates cached order pickup_market"
+      );
+
+      // 4. Resolving convert_to_shipping on a ready_for_pickup order switches card to shipped without Pickup pill
+      const convertCard = hHold.els.app.querySelectorAll(".card")[1];
+      convertCard.querySelector('[data-hold-action="resolved"]').click();
+      convertCard.querySelector(".order-hold-confirm-btn").click();
+      await flushMicrotasks();
+
+      eq(
+        Object.hasOwn(crPayloads[2], "pickup_market"),
+        false,
+        "resolved convert_to_shipping omits pickup_market from payload"
+      );
+      const afterConvertCard = hHold.els.app.querySelectorAll(".card")[1];
+      eq(
+        afterConvertCard.querySelector(".order-fulfillment-hold"),
+        null,
+        "resolved convert_to_shipping removes hold banner"
+      );
+      assert(
+        !afterConvertCard.innerHTML.includes("Pickup:") &&
+          !afterConvertCard.innerHTML.includes("Local Pickup"),
+        "resolved convert_to_shipping removes Pickup pill from re-rendered card"
+      );
+      eq(
+        afterConvertCard.querySelector('select[name="status"]').value,
+        "shipped",
+        "resolved convert_to_shipping defaults ready_for_pickup order to shipped"
+      );
+      eq(
+        afterConvertCard.querySelector('button[type="submit"]').textContent,
+        "Mark Shipped",
+        "resolved convert_to_shipping updates submit button to Mark Shipped"
+      );
+      eq(holdOrders[1].delivery, "ship", "resolved convert_to_shipping sets cached delivery=ship");
+      eq(
+        holdOrders[1].pickup_market,
+        null,
+        "resolved convert_to_shipping clears cached pickup_market"
+      );
+      assert(
+        Boolean(
+          hHold.mockDoc.activeElement && afterConvertCard.contains(hHold.mockDoc.activeElement)
+        ),
+        "resolved convert_to_shipping restores focus inside re-rendered card"
+      );
+
+      // 5. Declining reschedule_pickup omits pickup_market and does not mutate delivery/pickup_market
+      const declineCard = hHold.els.app.querySelectorAll(".card")[2];
+      declineCard.querySelector(".order-hold-market-input").value = "Should Not Persist Market";
+      declineCard.querySelector('[data-hold-action="rejected"]').click();
+      declineCard.querySelector(".order-hold-confirm-btn").click();
+      await flushMicrotasks();
+
+      eq(
+        Object.hasOwn(crPayloads[3], "pickup_market"),
+        false,
+        "declined reschedule_pickup omits pickup_market from payload"
+      );
+      eq(
+        holdOrders[2].pickup_market,
+        "Spartanburg Market",
+        "declined reschedule_pickup preserves existing pickup_market"
+      );
+      assert(
+        hHold.els.app.querySelectorAll(".card")[2].innerHTML.includes("Pickup: Spartanburg Market"),
+        "declined reschedule_pickup keeps original Pickup pill"
+      );
+
+      // 6. Resolving reschedule_pickup with blank market omits pickup_market and keeps existing market
+      const blankCard = hHold.els.app.querySelectorAll(".card")[3];
+      blankCard.querySelector(".order-hold-market-input").value = "   ";
+      blankCard.querySelector('[data-hold-action="resolved"]').click();
+      blankCard.querySelector(".order-hold-confirm-btn").click();
+      await flushMicrotasks();
+
+      eq(
+        Object.hasOwn(crPayloads[4], "pickup_market"),
+        false,
+        "blank market resolution omits pickup_market from payload"
+      );
+      eq(
+        holdOrders[3].pickup_market,
+        "Tryon Market",
+        "blank market resolution keeps existing pickup_market unchanged"
+      );
+
+      // 7. 409 already_closed unlocks without mutating delivery or pickup_market
+      const closedCard = hHold.els.app.querySelectorAll(".card")[4];
+      nextCrResponse = {
+        ok: false,
+        status: 409,
+        json: async () => ({ code: "already_closed", error: "Already closed" })
+      };
+      closedCard.querySelector('[data-hold-action="resolved"]').click();
+      closedCard.querySelector(".order-hold-confirm-btn").click();
+      await flushMicrotasks();
+
+      eq(holdOrders[4].delivery, "pickup", "409 already_closed does not mutate order.delivery");
+      eq(
+        holdOrders[4].pickup_market,
+        "Asheville Market",
+        "409 already_closed does not mutate order.pickup_market"
+      );
+      eq(
+        hHold.els.app.querySelectorAll(".card")[4].querySelector(".order-fulfillment-hold"),
+        null,
+        "409 already_closed removes hold banner and unlocks card"
+      );
     }
   }
 

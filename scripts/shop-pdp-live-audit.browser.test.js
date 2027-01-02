@@ -77,8 +77,19 @@ const gridIds = (page) =>
     )
   );
 
-const ritual = (page, sel) =>
-  page.evaluate((s) => {
+const ritual = async (page, sel) => {
+  await page.evaluate((s) => {
+    const el = document.querySelector(s);
+    if (el && !el._ylRitualInit) el.scrollIntoView({ behavior: "instant", block: "center" });
+  }, sel);
+  await page
+    .waitForFunction(
+      (s) => Boolean(document.querySelector(s)?._ylRitualInit),
+      { timeout: 3000 },
+      sel
+    )
+    .catch(() => {});
+  return page.evaluate((s) => {
     const el = document.querySelector(s);
     if (!el) return null;
     return {
@@ -92,6 +103,7 @@ const ritual = (page, sel) =>
       freeShipping: !el.querySelector(".pdp-ritual-shipping-badge").hidden
     };
   }, sel);
+};
 
 async function run() {
   const server = createStaticServer(ROOT);
@@ -195,6 +207,10 @@ async function run() {
     await page.visit("/products/backroad-soak.html");
     const before = await ritual(page, "#pdpRitualSection");
     check("subject: it opens at the base price", before.first === "$" + scrub.price, before);
+    await page.waitForFunction(
+      () => Boolean(document.getElementById("pdpStickyBar")?._ylStickyInit),
+      { timeout: 3000 }
+    );
     await page.evaluate((label) => {
       const trigger = document.getElementById("pdpStickyVariantTrigger");
       if (trigger) trigger.click();

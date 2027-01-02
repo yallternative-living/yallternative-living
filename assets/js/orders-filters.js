@@ -80,6 +80,34 @@
     return out;
   }
 
+  function reviewedSetForOrder(order) {
+    var set = typeof Set === "function" ? new Set() : null;
+    if (!set || !order || !isArr(order.reviewedProductIds)) return set;
+    order.reviewedProductIds.forEach((id) => {
+      var clean = String(id || "")
+        .trim()
+        .toLowerCase();
+      if (clean) set.add(clean);
+    });
+    return set;
+  }
+
+  function reviewTargetsForOrder(order, helpers) {
+    if (!isReviewableOrder(order) || !isArr(order.items)) return [];
+    var seen = typeof Set === "function" ? new Set() : null;
+    var out = [];
+    for (var i = 0; i < order.items.length; i++) {
+      var targets = reviewTargetsForLine(order.items[i], helpers);
+      for (var j = 0; j < targets.length; j++) {
+        var t = targets[j];
+        if (seen && seen.has(t.id)) continue;
+        if (seen) seen.add(t.id);
+        out.push(t);
+      }
+    }
+    return out;
+  }
+
   function buildReviewHref(target, orderRef) {
     var params = [];
     if (target.variant) params.push("variant=" + encodeURIComponent(target.variant));
@@ -99,6 +127,7 @@
     if (!targets.length) return 0;
     var el = helpers.el;
     var ref = isFn(helpers.shortOrderRef) ? helpers.shortOrderRef(order.sessionId) : "";
+    var reviewedSet = reviewedSetForOrder(order);
     var unique = targets.filter((t) => {
       if (seenIds && seenIds.has(t.id)) return false;
       if (seenIds) seenIds.add(t.id);
@@ -107,10 +136,26 @@
     if (!unique.length) return 0;
     var wrap = el("span", "orders-item-review-wrap");
     unique.forEach((t) => {
+      var cleanId = String(t.id || "").toLowerCase();
+      if (reviewedSet && reviewedSet.has(cleanId)) {
+        var badge = el("span", "orders-item-reviewed-badge", "Reviewed");
+        badge.setAttribute("data-review-product-id", t.id);
+        badge.setAttribute("aria-label", t.name + " reviewed");
+        wrap.appendChild(badge);
+        return;
+      }
       var label = unique.length > 1 ? "Review " + t.name : "Leave a review";
       var a = el("a", "orders-item-review-link", label);
       a.setAttribute("href", buildReviewHref(t, ref));
       a.setAttribute("aria-label", "Leave a review for " + t.name);
+      a.setAttribute("data-review-product-id", t.id);
+      if (isFn(helpers.onReviewItem)) {
+        a.addEventListener("click", (e) => {
+          if (isFn(helpers.hasReviewSession) && !helpers.hasReviewSession()) return;
+          e.preventDefault();
+          helpers.onReviewItem(order, t, a);
+        });
+      }
       wrap.appendChild(a);
     });
     li.appendChild(wrap);
@@ -472,6 +517,7 @@
     STATUS_FILTERS,
     isReviewableOrder,
     reviewTargetsForLine,
+    reviewTargetsForOrder,
     appendItemReviewLinks,
     renderOrderItems,
     buildQueryString,

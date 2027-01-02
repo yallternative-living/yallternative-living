@@ -200,11 +200,6 @@ async function measure(page) {
     const out = { vh: innerHeight, subjects, controls: {}, inDock: [], reach: {} };
     if (!drawer || !region || !dock) return out;
 
-    Object.keys(controls).forEach((k) => {
-      const el = foot.querySelector(controls[k]);
-      out.controls[k] = !!el;
-      if (el && dock.contains(el)) out.inDock.push(k);
-    });
     /* The money rows belong to the dock, and have to be readable there
        without scrolling: on screen, and the element hit at their own centre. */
     const shown = (el) => {
@@ -259,11 +254,24 @@ async function measure(page) {
       optionsPanel.hidden === true;
     if (optionsToggle && optionsToggle.getAttribute("aria-expanded") === "false") {
       optionsToggle.click();
+      const deadline = Date.now() + 3000;
+      while (
+        Date.now() < deadline &&
+        (!window.YL_CART_OPTIONS || !foot.querySelector(".yl-cart-share-btn"))
+      ) {
+        await nextFrames(1);
+      }
       await nextFrames(2);
     }
 
-    const freshLines = Array.from(items.querySelectorAll(".yl-cart-line"));
     const freshDock = foot.querySelector(".yl-cart-foot-dock");
+    Object.keys(controls).forEach((k) => {
+      const el = foot.querySelector(controls[k]);
+      out.controls[k] = !!el;
+      if (el && freshDock && freshDock.contains(el)) out.inDock.push(k);
+    });
+
+    const freshLines = Array.from(items.querySelectorAll(".yl-cart-line"));
     const targets = freshLines.map((l, i) => ["line" + (i + 1), l]);
     Object.keys(controls).forEach((k) => {
       const el = foot.querySelector(controls[k]);
@@ -3158,6 +3166,13 @@ async function runRerenderCheck(browser, base, w, h, name, sel, revealed) {
         const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
         if (toggle && toggle.getAttribute("aria-expanded") === "false") {
           toggle.click();
+          const deadline = Date.now() + 3000;
+          while (
+            Date.now() < deadline &&
+            (!window.YL_CART_OPTIONS || !document.querySelector(sel))
+          ) {
+            await nextFrames(1);
+          }
           await nextFrames(2);
         }
         const region = regionOf();

@@ -524,7 +524,7 @@ CREATE TABLE IF NOT EXISTS order_claims (
   id                TEXT PRIMARY KEY,
   session_id        TEXT NOT NULL,
   email_hash        TEXT NOT NULL,
-  claim_type        TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')),
+  claim_type        TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','missing_item','lost_in_transit','exchange')),
   resolution        TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')),
   items_json        TEXT NOT NULL,
   notes             TEXT NOT NULL DEFAULT '',

@@ -171,6 +171,12 @@ async function expandOrderOptions(page) {
     const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
     if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
   });
+  await page
+    .waitForFunction(
+      () => !!window.YL_CART_OPTIONS && !!document.querySelector("#yl-cart-foot .yl-cart-codes"),
+      { timeout: 5000 }
+    )
+    .catch(() => {});
 }
 
 async function addFirstItem(page) {
