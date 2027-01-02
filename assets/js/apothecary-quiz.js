@@ -22,9 +22,11 @@
       (typeof require == "function" ? require("./product-card-utils.js") : {}),
     prodImg = (p) => cardUtils().prodImg(p),
     optionDelta = (p, label) => cardUtils().optionDelta(p, label),
+    CHECK_SVG =
+      '<svg class="yl-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
     getCheckSvg = () =>
       root?.YL_SHOP_TOOLS?.CHECK_SVG ||
-      (typeof require == "function" ? require("./shop-tools.js").CHECK_SVG : ""),
+      (typeof require == "function" ? require("./shop-tools.js").CHECK_SVG : CHECK_SVG),
     getQH = () =>
       root.YL_QUIZ_HELPERS || (typeof require === "function" ? require("./quiz-helpers.js") : {});
 

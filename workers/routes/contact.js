@@ -47,8 +47,8 @@ import {
   CANONICAL_HELLO_EMAIL,
   CANONICAL_SHOP_EMAIL,
   emailP,
+  renderEmail,
   renderEmailButton,
-  renderEmailShell,
   renderKeyValueTable
 } from "./email-shell.js";
 import {
@@ -220,8 +220,6 @@ export const CONTACT_IP_RATE_LIMIT = { limit: 5, period: 600 };
 /** Per recipient hash: caps how often anyone can trigger confirmations to one inbox. */
 export const CONTACT_RECIPIENT_RATE_LIMIT = { limit: 3, period: 3600 };
 
-const SIGNATURE = ["", "Y'allternative Living", "Landrum, SC"];
-
 export const CONFIRMATIONS = {
   contact: {
     subject: "We got your message",
@@ -230,14 +228,9 @@ export const CONFIRMATIONS = {
       "Thanks, y'all. Your message came through, and we usually reply within two business days.",
       "If you need to add anything before you hear back, just reply to this email."
     ],
-    text: [
-      "Thanks, y'all.",
-      "",
-      "Your message came through, and we usually reply within two business days.",
-      "",
-      "If you need to add anything before you hear back, just reply to this email.",
-      ...SIGNATURE
-    ].join("\n")
+    get text() {
+      return buildConfirmationEmail("contact").text;
+    }
   },
   review: {
     subject: "We got your review",
@@ -246,12 +239,9 @@ export const CONFIRMATIONS = {
       "Thanks, y'all. Your review came through.",
       "We read every review before posting it to the site, so it can take a few days to show up. Your email stays private and is never published."
     ],
-    text: [
-      "Thanks, y'all.",
-      "",
-      "Your review came through. We read every review before posting it to the site, so it can take a few days to show up. Your email stays private and is never published.",
-      ...SIGNATURE
-    ].join("\n")
+    get text() {
+      return buildConfirmationEmail("review").text;
+    }
   }
 };
 
@@ -263,12 +253,14 @@ export function buildConfirmationEmail(kind) {
     '<p class="yl-muted" style="margin:22px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">' +
     "Y&#39;allternative Living<br>Landrum, SC" +
     "</p>";
-  const html = renderEmailShell({
-    preheader: conf.paragraphs[0],
-    heading: conf.heading,
-    bodyHtml
-  });
-  return { subject: conf.subject, html, text: conf.text };
+  return {
+    subject: conf.subject,
+    ...renderEmail({
+      preheader: conf.paragraphs[0],
+      heading: conf.heading,
+      bodyHtml
+    })
+  };
 }
 
 export function buildNotificationEmail(
@@ -307,7 +299,6 @@ export function buildNotificationEmail(
   const ratingDisplay = starCount
     ? `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)} (${starCount}/5)`
     : "";
-  const bodyLabel = kind === "review" ? "Review" : "Message";
   const isD1Verified = Boolean(d1Verified);
   const d1VerificationLabel = `d1Verified: ${isD1Verified ? "true" : "false"}${
     isD1Verified && matchedOrderRef ? ` (${matchedOrderRef})` : ""
@@ -403,7 +394,7 @@ export function buildNotificationEmail(
 
   const jsonSnippetHtml = reviewJsonSnippet
     ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;margin-top:20px;padding-top:16px;">' +
-      '<p class="yl-muted" style="margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#5b4d3d;">site-reviews.json snippet</p>' +
+      '<p class="yl-muted" style="margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#5b4d3d;">site-reviews.json snippet:</p>' +
       '<pre style="margin:0;padding:12px;border-radius:6px;background:#f3ecdf;color:#221a14;font-size:12px;line-height:1.5;overflow-x:auto;white-space:pre-wrap;word-break:break-word;">' +
       escapeHtml(reviewJsonSnippet) +
       "</pre></div>"
@@ -424,21 +415,17 @@ export function buildNotificationEmail(
         ? `[${topicLabel}] New message from ${subjectName}`
         : `New message from ${subjectName}`;
 
-  const html = renderEmailShell({
-    preheader: oneLine(message, { ...CONTACT_ONE_LINE, maxLen: 120 }),
-    heading: subject,
-    bodyHtml,
-    footerHtml: email
-      ? `Sent from yallternativeliving.com. Hit reply to answer ${escapeHtml(subjectName)}${subjectName.endsWith(".") ? "" : "."}`
-      : "Sent from yallternativeliving.com. No email address was included with this review."
-  });
-
-  const text =
-    rows.map(([k, v]) => `${k}: ${v}`).join("\n") +
-    `\n\n${bodyLabel}:\n${message}` +
-    (reviewJsonSnippet ? `\n\nsite-reviews.json snippet:\n${reviewJsonSnippet}` : "");
-
-  return { subject, html, text };
+  return {
+    subject,
+    ...renderEmail({
+      preheader: oneLine(message, { ...CONTACT_ONE_LINE, maxLen: 120 }),
+      heading: subject,
+      bodyHtml,
+      footerHtml: email
+        ? `Sent from yallternativeliving.com. Hit reply to answer ${escapeHtml(subjectName)}${subjectName.endsWith(".") ? "" : "."}`
+        : "Sent from yallternativeliving.com. No email address was included with this review."
+    })
+  };
 }
 
 const CONTACT_ONE_LINE = { stringOnly: true, stripControl: true, preserveSpaces: true };

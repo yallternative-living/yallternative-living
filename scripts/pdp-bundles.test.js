@@ -467,7 +467,7 @@ assert(
   "shop-filters.js showSetFromHash resolves both #set-<id> and #bundle-<id>"
 );
 
-const pdpCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
+const pdpBundlesCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp-bundles.css"), "utf8");
 for (const sel of [
   ".pdp-bundle-jump",
   ".pdp-bundles-section",
@@ -475,7 +475,7 @@ for (const sel of [
   ".pdp-custom-box-card",
   ':root[data-theme="light"] .pdp-bundle-jump'
 ]) {
-  assert(pdpCss.includes(sel), `pdp.css contains ${sel}`);
+  assert(pdpBundlesCss.includes(sel), `pdp-bundles.css contains ${sel}`);
 }
 
 console.log(`\nPDP bundle unit tests: ${passed} passed, ${failed} failed.`);

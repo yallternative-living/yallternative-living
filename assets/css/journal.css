@@ -430,3 +430,12 @@ button.back-link {
   }
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .journal-detail .back-link {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    display: inline-flex;
+    align-items: center;
+  }
+}
+

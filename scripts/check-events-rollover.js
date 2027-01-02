@@ -28,6 +28,26 @@ const fs = require("fs");
 const path = require("path");
 
 const EVENTS_DATA_PATH = path.join(__dirname, "../assets/js/events-data.js");
+const CONTENT_DATA_PATH = path.join(__dirname, "../assets/data/content.json");
+
+/**
+ * Returns true only when automated daily event rollover is explicitly switched
+ * on in Site Settings (`assets/data/content.json` -> `site.enableAutoEventRollover`).
+ * Fails closed on missing or non-boolean values.
+ * @param {*} content Parsed JSON from `assets/data/content.json`.
+ * @return {boolean}
+ */
+function isAutoRolloverEnabled(content) {
+  return Boolean(
+    content &&
+    typeof content === "object" &&
+    !Array.isArray(content) &&
+    content.site &&
+    typeof content.site === "object" &&
+    !Array.isArray(content.site) &&
+    content.site.enableAutoEventRollover === true
+  );
+}
 
 /**
  * Matches exactly what scripts/build-site-data.js emits for events-data.js:
@@ -158,9 +178,42 @@ function findExpiredEvents(upcomingList, todayStr) {
 /**
  * Runs the check and returns the exit code (see the file header).
  * @param {string=} filePath Defaults to assets/js/events-data.js.
+ * @param {{ contentPath?: (?string|undefined), requireContent?: boolean }=} options
  * @return {number}
  */
-function run(filePath) {
+function run(filePath, options) {
+  const opts = options || {};
+  const requireContent = Boolean(opts.requireContent);
+  const contentFile =
+    opts.contentPath !== undefined ? opts.contentPath : !filePath ? CONTENT_DATA_PATH : null;
+
+  if (contentFile) {
+    if (!fs.existsSync(contentFile)) {
+      if (requireContent) {
+        console.error("Error: assets/data/content.json does not exist.");
+        return 2;
+      }
+    } else {
+      let contentObj;
+      try {
+        contentObj = JSON.parse(fs.readFileSync(contentFile, "utf8"));
+      } catch (err) {
+        console.error("Error: assets/data/content.json is not valid JSON (" + err.message + ").");
+        return 2;
+      }
+      if (contentObj === null || typeof contentObj !== "object" || Array.isArray(contentObj)) {
+        console.error("Error: assets/data/content.json payload must be a JSON object.");
+        return 2;
+      }
+      if (!isAutoRolloverEnabled(contentObj)) {
+        console.log(
+          "Auto event rollover is turned off in Site Settings (site.enableAutoEventRollover !== true). No rollover deploy needed."
+        );
+        return 1;
+      }
+    }
+  }
+
   const file = filePath || EVENTS_DATA_PATH;
   if (!fs.existsSync(file)) {
     console.error("Error: assets/js/events-data.js does not exist.");
@@ -192,7 +245,18 @@ function run(filePath) {
 if (require.main === module) {
   let code;
   try {
-    code = run();
+    const args = process.argv.slice(2);
+    const cliOpts = {};
+    for (const arg of args) {
+      if (arg === "--require-content") {
+        cliOpts.requireContent = true;
+      } else if (arg.startsWith("--content=")) {
+        cliOpts.contentPath = arg.slice("--content=".length);
+      } else {
+        throw new Error("Unknown argument: " + arg);
+      }
+    }
+    code = run(undefined, cliOpts);
   } catch (err) {
     // Anything unforeseen is "could not check" (2), never Node's default 1.
     console.error("Error: " + (err && err.message ? err.message : String(err)));
@@ -202,7 +266,9 @@ if (require.main === module) {
 }
 
 module.exports = {
+  CONTENT_DATA_PATH: CONTENT_DATA_PATH,
   EVENTS_DATA_PATTERN: EVENTS_DATA_PATTERN,
+  isAutoRolloverEnabled: isAutoRolloverEnabled,
   parseEventsData: parseEventsData,
   upcomingEvents: upcomingEvents,
   eventCutoff: eventCutoff,

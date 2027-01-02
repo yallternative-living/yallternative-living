@@ -317,7 +317,10 @@ async function runServiceWorkerOfflineTests() {
       await tPage.setViewport({ width: vp.width, height: vp.height });
       await tPage.setBypassServiceWorker(true);
       await tPage.goto(`${baseUrl}/orders.html`, { waitUntil: "domcontentloaded" });
-      await tPage.evaluate(() => {
+      await tPage.evaluate(async () => {
+        if (typeof window.YL_LOAD_LAZY_STYLESHEET === "function") {
+          await window.YL_LOAD_LAZY_STYLESHEET("sw-toast");
+        }
         const d = document.getElementById("ordersReceiptLookup");
         if (d) d.open = true;
         const t = document.createElement("div");

@@ -41,6 +41,10 @@ const PRODUCT_CARD_UTILS_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/product-card-utils.js"),
   "utf8"
 );
+const PRODUCT_CARD_HELPERS_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/product-card-helpers.js"),
+  "utf8"
+);
 const BUNDLE_CARD_UTILS_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/bundle-card-utils.js"),
   "utf8"
@@ -231,6 +235,9 @@ function createShopEnv(options = {}) {
   vm.runInContext(EVENT_TIME_UTILS_SRC, context, { filename: "assets/js/event-time-utils.js" });
   vm.runInContext(PRODUCT_CARD_UTILS_SRC, context, {
     filename: "assets/js/product-card-utils.js"
+  });
+  vm.runInContext(PRODUCT_CARD_HELPERS_SRC, context, {
+    filename: "assets/js/product-card-helpers.js"
   });
   vm.runInContext(BUNDLE_CARD_UTILS_SRC, context, {
     filename: "assets/js/bundle-card-utils.js"

@@ -26,12 +26,7 @@ import { verifyAdminAuth } from "./fulfillment.js";
 import { alertOwner } from "./alerts.js";
 import { sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
-import {
-  CANONICAL_HELLO_EMAIL,
-  emailP,
-  renderEmailButton,
-  renderEmailShell
-} from "./email-shell.js";
+import { CANONICAL_HELLO_EMAIL, emailP, renderEmail, renderEmailButton } from "./email-shell.js";
 import { loadCatalog } from "../checkout-internals.js";
 
 export const PRODUCT_QUESTION_IP_LIMIT = { limit: 5, period: 600 };
@@ -183,7 +178,7 @@ export async function handleAdminQuestionModerate(request, env, origin) {
   ) {
     const siteOrigin = resolveSiteOrigin(env);
     const productUrl = `${siteOrigin}/products/${encodeURIComponent(existing.productId)}.html#pdpQa`;
-    const html = renderEmailShell({
+    const { html, text } = renderEmail({
       preheader: "Your question on Y'allternative Living has been answered.",
       heading: "Your question is answered",
       bodyHtml:
@@ -197,7 +192,7 @@ export async function handleAdminQuestionModerate(request, env, origin) {
       reply_to: CANONICAL_HELLO_EMAIL,
       subject: "Your Y'allternative Living question has been answered",
       html,
-      text: `Q: ${existing.question}\n\nA: ${answer}\n\nView it here: ${productUrl}`
+      text
     }).catch(() => ({ ok: false }));
     notified = Boolean(mail && mail.ok);
   }
