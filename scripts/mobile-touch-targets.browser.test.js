@@ -767,7 +767,11 @@ async function run() {
       await lPage.setViewportSize({ width: 360, height: 640 });
       await lPage.goto(baseUrl + `/products/${variantPdpFile}`, { waitUntil: "networkidle" });
       await waitForFontsReady(lPage);
-      await lPage.evaluate(() => window.scrollTo(0, 900));
+      await lPage.evaluate(() => {
+        const cta = document.querySelector(".pdp-actions .pdp-cta-btn");
+        const y = cta ? Math.ceil(cta.getBoundingClientRect().bottom + window.scrollY + 120) : 1200;
+        window.scrollTo(0, Math.max(900, y));
+      });
       await waitForScrollSettled(lPage);
       await waitForCondition(
         lPage,
@@ -856,7 +860,11 @@ async function run() {
 
       // Reverse rotation 640x360 -> 360x640 restores #pdpStickyBar and bottom reserve
       await lPage.setViewportSize({ width: 360, height: 640 });
-      await lPage.evaluate(() => window.scrollTo(0, 900));
+      await lPage.evaluate(() => {
+        const cta = document.querySelector(".pdp-actions .pdp-cta-btn");
+        const y = cta ? Math.ceil(cta.getBoundingClientRect().bottom + window.scrollY + 120) : 1200;
+        window.scrollTo(0, Math.max(900, y));
+      });
       await waitForScrollSettled(lPage);
       await waitForCondition(
         lPage,
