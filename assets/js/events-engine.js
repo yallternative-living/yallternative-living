@@ -220,7 +220,7 @@
               '<h3 data-i18n="events.emptyTitle">Between Market Seasons</h3>' +
               '<p class="event-empty-copy" data-i18n="events.emptyBody">' +
               "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page " +
-              "first, and we can send you a quick note before the next one.</p>" +
+              "first, and I can send you a quick note before the next one.</p>" +
               (alertPanelEl ? "" : '<div class="events-market-alert-slot"></div>') +
               '<div class="event-empty-links">' +
               '<a class="event-empty-shop-link" href="shop.html" data-i18n="events.shopFullCollection">' +

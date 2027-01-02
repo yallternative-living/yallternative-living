@@ -87,11 +87,15 @@ function createEnv(opts = {}) {
         }
       };
 
+  const ensuredCss = [];
   const sandbox = {
     window: null,
     globalThis: null,
     document: doc,
     Event: win.Event,
+    YL_ENSURE_CSS: (href) => {
+      ensuredCss.push(href);
+    },
     addEventListener: (type, fn) => {
       if (type === "storage") storageListeners.push(fn);
     },
@@ -121,6 +125,7 @@ function createEnv(opts = {}) {
     doc,
     store,
     sandbox,
+    ensuredCss,
     profile: sandbox.YL_ALLERGEN_PROFILE,
     milestones: sandbox.YL_CART_MILESTONES,
     scentAlts: sandbox.YL_SCENT_ALTS,
@@ -220,6 +225,11 @@ console.log("Running allergen-profile.js unit tests...");
 
   const banner = env.doc.getElementById("pdpAllergenBanner");
   assert(Boolean(banner), "renders PDP conflict banner when saved exclusions match product");
+  eq(
+    env.ensuredCss,
+    ["/assets/css/pdp-allergen.css"],
+    "loads pdp-allergen.css via YL_ENSURE_CSS when allergens match"
+  );
   const details = env.doc.querySelector(".pdp-details");
   const variantGroup = env.doc.querySelector(".pdp-variant-group");
   assert(
@@ -279,13 +289,15 @@ console.log("Running allergen-profile.js unit tests...");
   );
   eq(env.profile.get(), [], "clearing preferences empties stored profile");
 
-  // Product with no conflicting allergens shows no banner
+  // Product with no conflicting allergens shows no banner and does not request CSS
+  env.ensuredCss.length = 0;
   env.profile.set(["lanolin"]);
   env.profile.syncPdpConflicts(env.doc);
   assert(
     !env.doc.getElementById("pdpAllergenBanner"),
     "shows no banner when saved allergens do not conflict"
   );
+  eq(env.ensuredCss, [], "does not load pdp-allergen.css when saved allergens do not conflict");
   env.cleanup();
 }
 

@@ -1,0 +1,346 @@
+/* ==========================================================================
+   Milestone 4 / R2: "Complete the Ritual" Smart Cross-Sells
+   ========================================================================== */
+.pdp-ritual-section {
+  margin-top: 3.5rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--hide);
+}
+
+.pdp-ritual-header {
+  margin-bottom: 1.25rem;
+}
+
+.pdp-ritual-header .eyebrow {
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  display: inline-block;
+  margin-bottom: 0.25rem;
+}
+
+.pdp-ritual-title {
+  font-family: var(--font-heading);
+  font-size: 1.55rem;
+  margin: 0.25rem 0 0.4rem 0;
+  color: var(--paper);
+  line-height: 1.25;
+}
+
+.pdp-ritual-sub {
+  color: var(--paper-dim);
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.4;
+}
+
+.pdp-ritual-card {
+  background: var(--ink-2);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
+}
+
+.pdp-ritual-items-grid {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 1.5rem;
+}
+
+.pdp-ritual-plus {
+  font-size: 1.4rem;
+  font-weight: 400;
+  color: var(--whiskey);
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  user-select: none;
+}
+
+.pdp-ritual-item {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--ink-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  flex: 1 1 210px;
+  min-width: 190px;
+  max-width: 100%;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.pdp-ritual-item:hover {
+  border-color: var(--whiskey);
+}
+
+.pdp-ritual-item.is-checked {
+  border-color: oklch(from var(--whiskey) l c h / 0.6);
+  background: var(--ink-2);
+}
+
+/* Unchecked items stay interactive (shoppers read the label/price and can
+   re-check them), so keep card text at full opacity for WCAG 2.2 AA contrast
+   and convey the secondary state via recessed surface, dashed border, and
+   dimmed thumbnail media only. */
+.pdp-ritual-item:not(.is-checked) {
+  background: var(--ink-3);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--hide) 75%, transparent);
+}
+
+.pdp-ritual-item:not(.is-checked) .pdp-ritual-item-thumb img {
+  opacity: 0.62;
+}
+
+.pdp-ritual-item-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pdp-ritual-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pdp-ritual-checkbox {
+  accent-color: var(--whiskey);
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  margin: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-ritual-checkbox {
+    width: var(--touch-target-min, 44px);
+    height: var(--touch-target-min, 44px);
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
+.pdp-ritual-checkbox:disabled {
+  cursor: not-allowed;
+}
+
+.pdp-ritual-item-thumb {
+  flex-shrink: 0;
+}
+
+/* The ritual thumbnails are <picture> elements now (they used to be bare <img>
+   tags pointing at the full-size product JPEG -- live audit 2026-09-02, H-2).
+   `display: contents` keeps the <img> itself as the box the rules below and
+   the flex parent see, so nothing about the layout moved. */
+.pdp-ritual-item-thumb picture {
+  display: contents;
+}
+
+.pdp-ritual-item-thumb img {
+  width: 64px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hide);
+  display: block;
+  transition: opacity 0.2s ease;
+}
+
+.pdp-ritual-item-thumb img[src*="unisex-tshirt"],
+.pdp-ritual-item-thumb img[src*="tank-top"] {
+  object-position: 50% 12%;
+}
+
+.pdp-ritual-item-details {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pdp-ritual-item-tag {
+  font-size: var(--font-size-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--whiskey);
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.pdp-ritual-item-name {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.28;
+  text-decoration: none;
+}
+
+a.pdp-ritual-item-name:hover,
+a.pdp-ritual-item-name:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+
+.pdp-ritual-item-price {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--paper-dim);
+  margin-top: 3px;
+}
+
+.pdp-ritual-variant-wrap {
+  margin: auto 0 0;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.pdp-ritual-variant-label {
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--paper-dim);
+  margin-bottom: 4px;
+}
+
+.pdp-ritual-variant-group:disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.pdp-ritual-variant-group .pdp-variant-option {
+  font-size: 0.8rem;
+  padding: 8px 12px;
+}
+
+.pdp-ritual-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--hide);
+}
+
+.pdp-ritual-total-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pdp-ritual-total-label {
+  font-size: 0.95rem;
+  color: var(--paper-dim);
+  font-weight: 600;
+}
+
+.pdp-ritual-total-price {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+/* main.js toggles the `hidden` attribute; the display rule below would
+   otherwise beat it and the "Unlocks Free Tracked Shipping!" badge stayed
+   on screen for ritual totals under the threshold. */
+.pdp-ritual-shipping-badge[hidden] {
+  display: none !important;
+}
+.pdp-ritual-shipping-badge {
+  font-size: 0.82rem;
+  color: var(--success);
+  font-weight: 600;
+  background: oklch(from var(--success) l c h / 0.12);
+  border: 1px solid oklch(from var(--success) l c h / 0.3);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+}
+
+:root[data-theme="light"] .pdp-ritual-shipping-badge {
+  color: var(--success);
+  background: oklch(from var(--success) l c h / 0.1);
+  border-color: oklch(from var(--success) l c h / 0.28);
+}
+
+.pdp-ritual-add-btn {
+  min-height: 48px;
+  padding: 0 22px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.pdp-ritual-add-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .pdp-ritual-items-grid {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  /* The 200px basis is a width; in a column it was every tile's height. */
+  .pdp-ritual-item {
+    flex-basis: auto;
+  }
+  .pdp-ritual-plus {
+    text-align: center;
+    padding: 2px 0;
+  }
+  .pdp-ritual-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .pdp-ritual-add-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .pdp-ritual-shipping-badge {
+    border-width: 1.5px;
+    border-color: var(--success);
+  }
+}
+
+@media (forced-colors: active) {
+  .pdp-ritual-shipping-badge {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  a.pdp-ritual-item-name {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+}

@@ -708,7 +708,7 @@ assert.ok(
 );
 console.log("  ✓ renderReviewCardHtml PDP mode formats byline and ownerReply cleanly");
 
-// 14. Generated product pages render all 4 owner replies, star distribution bars, controls, and reviews-engine.js
+// 14. Generated product pages render all 4 owner replies, star distribution bars, controls, and pdp-reviews-bootstrap.js
 var pdpReplyTargets = [
   { file: "products/frankincense-salve.html", expectedReplies: 2 },
   { file: "products/hand-scrub.html", expectedReplies: 1 },
@@ -733,15 +733,51 @@ pdpReplyTargets.forEach(function (t) {
       html.indexOf('id="pdpReviewsCountBanner"') !== -1,
     t.file + " pre-renders PDP sort, photo filter, and count banner controls"
   );
-  var engineIdx = html.indexOf('/assets/js/reviews-engine.js?v=2.0" defer>');
+  var bootstrapIdx = html.indexOf('/assets/js/pdp-reviews-bootstrap.js?v=2.0" defer>');
+  var eagerEngineIdx = html.indexOf('/assets/js/reviews-engine.js?v=2.0" defer>');
   var mainIdx = html.indexOf('/assets/js/main.js?v=2.0" defer>');
   assert.ok(
-    engineIdx !== -1 && mainIdx !== -1 && engineIdx < mainIdx,
-    t.file + " loads reviews-engine.js with defer before main.js"
+    bootstrapIdx !== -1 && mainIdx !== -1 && bootstrapIdx < mainIdx,
+    t.file + " loads pdp-reviews-bootstrap.js with defer before main.js"
   );
+  assert.strictEqual(eagerEngineIdx, -1, t.file + " does not eagerly load reviews-engine.js");
 });
+(function verifyAllReviewedPdpsAndReviewsPage() {
+  var productsDir = path.join(__dirname, "..", "products");
+  var reviewedCount = 0;
+  fs.readdirSync(productsDir)
+    .filter(function (f) {
+      return f.endsWith(".html");
+    })
+    .forEach(function (f) {
+      var html = fs.readFileSync(path.join(productsDir, f), "utf8");
+      var hasGrid = html.indexOf('id="pdpReviewsGrid"') !== -1;
+      var hasBootstrap = html.indexOf('/assets/js/pdp-reviews-bootstrap.js?v=2.0" defer>') !== -1;
+      var hasEagerEngine = html.indexOf('/assets/js/reviews-engine.js?v=2.0" defer>') !== -1;
+      assert.strictEqual(
+        hasBootstrap,
+        hasGrid,
+        "products/" + f + " loads pdp-reviews-bootstrap.js iff #pdpReviewsGrid is present"
+      );
+      assert.strictEqual(
+        hasEagerEngine,
+        false,
+        "products/" + f + " never eagerly loads reviews-engine.js"
+      );
+      if (hasGrid) reviewedCount++;
+    });
+  assert.ok(reviewedCount > 0, "at least one reviewed PDP exists");
+
+  var reviewsPageHtml = fs.readFileSync(path.join(__dirname, "..", "reviews.html"), "utf8");
+  var revEngineIdx = reviewsPageHtml.indexOf('assets/js/reviews-engine.js?v=2.0" defer>');
+  var revMainIdx = reviewsPageHtml.indexOf('assets/js/main.js?v=2.0" defer>');
+  assert.ok(
+    revEngineIdx !== -1 && revMainIdx !== -1 && revEngineIdx < revMainIdx,
+    "reviews.html keeps eager reviews-engine.js with defer before main.js"
+  );
+})();
 console.log(
-  "  ✓ Generated PDPs render all 4 owner replies, star distribution bars, controls, and reviews-engine.js"
+  "  ✓ Generated PDPs render owner replies, star distribution bars, controls, and pdp-reviews-bootstrap.js (reviews.html stays eager)"
 );
 
 // 15. initReviewsEngine static hydration & fallback
@@ -1417,4 +1453,349 @@ console.log(
   );
 })();
 
-console.log("\nAll reviews-engine unit tests passed successfully!");
+// 18. PDP reviews lazy bootstrap triggers, deduplication, retry, and fallback
+(async function testPdpReviewsBootstrap() {
+  var makeBootstrap = require("../assets/js/pdp-reviews-bootstrap.js");
+
+  function createBootstrapEnv(opts) {
+    opts = opts || {};
+    var secListeners = {};
+    var docListeners = {};
+    var winListeners = {};
+    var observed = [];
+    var disconnected = 0;
+    var ioCallback = null;
+    var ioOptions = null;
+    var idleCallbacks = [];
+    var loadCalls = [];
+    var engineInitCalls = 0;
+    var engineFactoryDeps = null;
+    var pendingResolve = null;
+    var pendingReject = null;
+
+    var section = {
+      addEventListener: function (ev, fn) {
+        (secListeners[ev] = secListeners[ev] || []).push(fn);
+      },
+      removeEventListener: function (ev, fn) {
+        secListeners[ev] = (secListeners[ev] || []).filter(function (f) {
+          return f !== fn;
+        });
+      }
+    };
+    var grid = {
+      parentNode: section,
+      closest: function (sel) {
+        return sel === "section" ? section : null;
+      }
+    };
+
+    var prevWindow = global.window;
+    var prevDocument = global.document;
+
+    var mockWin = {
+      location: { hash: opts.hash || "" },
+      YL_TRANSLATOR: {
+        getCurrentLanguage: function () {
+          return opts.lang || "en";
+        }
+      },
+      addEventListener: function (ev, fn) {
+        (winListeners[ev] = winListeners[ev] || []).push(fn);
+      },
+      removeEventListener: function (ev, fn) {
+        winListeners[ev] = (winListeners[ev] || []).filter(function (f) {
+          return f !== fn;
+        });
+      }
+    };
+
+    if (opts.withIO !== false) {
+      mockWin.IntersectionObserver = function (cb, ioOpts) {
+        ioCallback = cb;
+        ioOptions = ioOpts;
+        this.observe = function (el) {
+          observed.push(el);
+        };
+        this.disconnect = function () {
+          disconnected++;
+        };
+      };
+    }
+    if (opts.withIdleCallback) {
+      mockWin.requestIdleCallback = function (fn) {
+        idleCallbacks.push(fn);
+      };
+    }
+
+    var mockDoc = {
+      addEventListener: function (ev, fn) {
+        (docListeners[ev] = docListeners[ev] || []).push(fn);
+      },
+      removeEventListener: function (ev, fn) {
+        docListeners[ev] = (docListeners[ev] || []).filter(function (f) {
+          return f !== fn;
+        });
+      }
+    };
+
+    global.window = mockWin;
+    global.document = mockDoc;
+
+    var deps = {
+      byId: function (id) {
+        return opts.noGrid ? null : id === "pdpReviewsGrid" ? grid : null;
+      },
+      loadLazyModule: function (name, globalName) {
+        loadCalls.push({ name: name, globalName: globalName });
+        if (opts.deferLoad) {
+          return new Promise(function (resolve, reject) {
+            pendingResolve = resolve;
+            pendingReject = reject;
+          });
+        }
+        return Promise.resolve(function (passedDeps) {
+          engineFactoryDeps = passedDeps;
+          return {
+            initReviewsEngine: function () {
+              engineInitCalls++;
+            }
+          };
+        });
+      }
+    };
+
+    var boot = makeBootstrap(deps);
+
+    return {
+      boot: boot,
+      deps: deps,
+      section: section,
+      mockWin: mockWin,
+      loadCalls: loadCalls,
+      observed: observed,
+      idleCallbacks: idleCallbacks,
+      getIoOptions: function () {
+        return ioOptions;
+      },
+      getDisconnected: function () {
+        return disconnected;
+      },
+      getEngineInitCalls: function () {
+        return engineInitCalls;
+      },
+      getEngineFactoryDeps: function () {
+        return engineFactoryDeps;
+      },
+      triggerIO: function (isIntersecting) {
+        if (ioCallback) ioCallback([{ isIntersecting: isIntersecting }]);
+      },
+      fireSection: function (ev) {
+        (secListeners[ev] || []).slice().forEach(function (fn) {
+          fn();
+        });
+      },
+      fireDoc: function (ev) {
+        (docListeners[ev] || []).slice().forEach(function (fn) {
+          fn();
+        });
+      },
+      fireWin: function (ev) {
+        (winListeners[ev] || []).slice().forEach(function (fn) {
+          fn();
+        });
+      },
+      resolveLoad: function () {
+        if (pendingResolve) {
+          var r = pendingResolve;
+          pendingResolve = null;
+          r(function (passedDeps) {
+            engineFactoryDeps = passedDeps;
+            return {
+              initReviewsEngine: function () {
+                engineInitCalls++;
+              }
+            };
+          });
+        }
+      },
+      rejectLoad: function () {
+        if (pendingReject) {
+          var r = pendingReject;
+          pendingReject = null;
+          r(new Error("network failed"));
+        }
+      },
+      restore: function () {
+        global.window = prevWindow;
+        global.document = prevDocument;
+      }
+    };
+  }
+
+  // 18a. Missing #pdpReviewsGrid is a safe no-op
+  var envNoGrid = createBootstrapEnv({ noGrid: true });
+  try {
+    envNoGrid.boot.initPdpReviewsLazy();
+    assert.strictEqual(envNoGrid.loadCalls.length, 0, "no load when #pdpReviewsGrid is absent");
+    assert.strictEqual(envNoGrid.observed.length, 0, "no observer when #pdpReviewsGrid is absent");
+  } finally {
+    envNoGrid.restore();
+  }
+
+  // 18b. IntersectionObserver (rootMargin: 300px) ignores non-intersecting and hydrates on intersect
+  var envIO = createBootstrapEnv();
+  try {
+    envIO.boot.initPdpReviewsLazy();
+    assert.strictEqual(envIO.observed.length, 1, "observes #pdpReviewsGrid parent section");
+    assert.strictEqual(envIO.observed[0], envIO.section, "observer targets parent section");
+    assert.deepStrictEqual(
+      envIO.getIoOptions(),
+      { rootMargin: "300px" },
+      "IntersectionObserver uses rootMargin 300px"
+    );
+    envIO.triggerIO(false);
+    assert.strictEqual(envIO.loadCalls.length, 0, "non-intersecting entry does not load engine");
+    envIO.triggerIO(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envIO.loadCalls.length, 1, "intersecting entry loads reviews-engine once");
+    assert.deepStrictEqual(envIO.loadCalls[0], {
+      name: "reviews-engine",
+      globalName: "YL_REVIEWS_ENGINE"
+    });
+    assert.strictEqual(envIO.getEngineFactoryDeps(), envIO.deps, "passes shared deps to engine");
+    assert.strictEqual(envIO.getEngineInitCalls(), 1, "calls initReviewsEngine() once");
+    assert.ok(envIO.getDisconnected() >= 1, "disconnects IntersectionObserver after trigger");
+  } finally {
+    envIO.restore();
+  }
+
+  // 18c. pointerdown and focusin inside section trigger hydration
+  for (var evName of ["pointerdown", "focusin"]) {
+    var envInteract = createBootstrapEnv();
+    try {
+      envInteract.boot.initPdpReviewsLazy();
+      assert.strictEqual(envInteract.loadCalls.length, 0, "idle before " + evName);
+      envInteract.fireSection(evName);
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.strictEqual(envInteract.loadCalls.length, 1, evName + " triggers reviews-engine load");
+      assert.strictEqual(envInteract.getEngineInitCalls(), 1, evName + " initializes engine once");
+    } finally {
+      envInteract.restore();
+    }
+  }
+
+  // 18d. #reviews and #pdpReviews initial hash + hashchange trigger hydration
+  for (var hashVal of ["#reviews", "#pdpReviews"]) {
+    var envHash = createBootstrapEnv({ hash: hashVal });
+    try {
+      envHash.boot.initPdpReviewsLazy();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.strictEqual(
+        envHash.loadCalls.length,
+        1,
+        "initial " + hashVal + " hash loads reviews-engine immediately"
+      );
+      assert.strictEqual(envHash.getEngineInitCalls(), 1, hashVal + " initializes engine once");
+    } finally {
+      envHash.restore();
+    }
+  }
+  var envHashChange = createBootstrapEnv({ hash: "" });
+  try {
+    envHashChange.boot.initPdpReviewsLazy();
+    envHashChange.mockWin.location.hash = "#reviews";
+    envHashChange.fireWin("hashchange");
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envHashChange.loadCalls.length, 1, "hashchange to #reviews loads engine");
+  } finally {
+    envHashChange.restore();
+  }
+
+  // 18e. Non-English initial language and yl-language-changed trigger hydration
+  var envEs = createBootstrapEnv({ lang: "es" });
+  try {
+    envEs.boot.initPdpReviewsLazy();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envEs.loadCalls.length, 1, "non-English initial language loads engine");
+    assert.strictEqual(envEs.getEngineInitCalls(), 1, "non-English initializes engine once");
+  } finally {
+    envEs.restore();
+  }
+  var envLangEvt = createBootstrapEnv({ lang: "en" });
+  try {
+    envLangEvt.boot.initPdpReviewsLazy();
+    assert.strictEqual(envLangEvt.loadCalls.length, 0, "English initial load stays lazy");
+    envLangEvt.fireDoc("yl-language-changed");
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envLangEvt.loadCalls.length, 1, "yl-language-changed loads engine");
+    assert.strictEqual(envLangEvt.getEngineInitCalls(), 1, "yl-language-changed initializes once");
+  } finally {
+    envLangEvt.restore();
+  }
+
+  // 18f. Concurrent triggers are deduplicated to one load and one initReviewsEngine()
+  var envDedup = createBootstrapEnv({ deferLoad: true });
+  try {
+    envDedup.boot.initPdpReviewsLazy();
+    envDedup.fireSection("pointerdown");
+    envDedup.fireSection("focusin");
+    envDedup.fireDoc("yl-language-changed");
+    envDedup.triggerIO(true);
+    assert.strictEqual(envDedup.loadCalls.length, 1, "concurrent triggers deduplicate module load");
+    envDedup.resolveLoad();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envDedup.getEngineInitCalls(), 1, "concurrent triggers init engine once");
+  } finally {
+    envDedup.restore();
+  }
+
+  // 18g. Failed load swallows rejection cleanly and allows retry on subsequent interaction
+  var envRetry = createBootstrapEnv({ deferLoad: true });
+  try {
+    envRetry.boot.initPdpReviewsLazy();
+    envRetry.fireSection("pointerdown");
+    assert.strictEqual(envRetry.loadCalls.length, 1, "first attempt starts load");
+    envRetry.rejectLoad();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envRetry.getEngineInitCalls(), 0, "failed load does not init engine");
+    envRetry.fireSection("focusin");
+    assert.strictEqual(envRetry.loadCalls.length, 2, "subsequent interaction retries load");
+    envRetry.resolveLoad();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envRetry.getEngineInitCalls(), 1, "retry initializes engine once");
+  } finally {
+    envRetry.restore();
+  }
+
+  // 18h. Fallback without IntersectionObserver uses requestIdleCallback (plus pointerdown/focusin)
+  var envNoIO = createBootstrapEnv({ withIO: false, withIdleCallback: true });
+  try {
+    envNoIO.boot.initPdpReviewsLazy();
+    assert.strictEqual(envNoIO.idleCallbacks.length, 1, "schedules requestIdleCallback without IO");
+    envNoIO.idleCallbacks[0]();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.strictEqual(envNoIO.loadCalls.length, 1, "idle callback fallback loads reviews-engine");
+    assert.strictEqual(envNoIO.getEngineInitCalls(), 1, "idle callback initializes engine once");
+  } finally {
+    envNoIO.restore();
+  }
+
+  console.log(
+    "  ✓ PDP reviews lazy bootstrap triggers (IO, pointerdown, focusin, #reviews/#pdpReviews, i18n), deduplication, retry, and fallback"
+  );
+  console.log("\nAll reviews-engine unit tests passed successfully!");
+})().catch(function (err) {
+  console.error(err);
+  process.exit(1);
+});

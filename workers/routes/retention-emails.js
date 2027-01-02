@@ -57,8 +57,8 @@ import {
   emailP,
   injectEmailFooter,
   renderCodeWell,
-  renderEmailButton,
-  renderEmailShell
+  renderEmail,
+  renderEmailButton
 } from "./email-shell.js";
 import { alertOwner } from "./alerts.js";
 import { createPromotionCode, deactivatePromotionCode, stripeGet } from "./stripe.js";
@@ -369,9 +369,10 @@ function pointsLine(pointsUrl, loyaltyConfig) {
   );
 }
 
-function pointsLineText(pointsUrl, loyaltyConfig) {
-  const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
-  return pointsUrl && loyalty.enabled ? `Check your ${loyalty.name} balance: ${pointsUrl}\n` : "";
+function renderLoyaltyEmail(opts, loyaltyConfig) {
+  const { html, text } = renderEmail(opts);
+  const { name } = normalizeLoyaltyConfig(loyaltyConfig);
+  return { html, text: text.replace("Check your balance:", `Check your ${name} balance:`) };
 }
 
 /** Fallback intros when the matching `site.automations.*` CMS field is blank. */
@@ -424,31 +425,17 @@ export function usageGuideEmail(products, siteOrigin, pointsUrl, intro, loyaltyC
       margin: "0"
     });
 
-  const html = renderEmailShell({
-    preheader: `How to get the most out of your ${lead.name}.`,
-    heading: `Your ${lead.name} made it.`,
-    bodyHtml
-  });
-
-  const text =
-    `Your ${lead.name} made it.\n\n` +
-    `${customIntro || "Here's how to actually use the thing:"}\n\n` +
-    named
-      .map((p) => {
-        const g = p.usageGuide || {};
-        return (
-          `${p.name}\n` +
-          (g.howToApply ? `  How to use it: ${g.howToApply}\n` : "") +
-          (g.storage ? `  Keeping it happy: ${g.storage}\n` : "") +
-          (g.patchTest ? `  Before you go all in: ${g.patchTest}\n` : "")
-        );
-      })
-      .join("\n") +
-    `\nMore answers: ${siteOrigin}/faq.html\n` +
-    pointsLineText(pointsUrl, loyaltyConfig) +
-    "Questions? Just hit reply — a real person reads it.";
-
-  return { subject: `How to get the most out of your ${lead.name}`, html, text };
+  return {
+    subject: `How to get the most out of your ${lead.name}`,
+    ...renderLoyaltyEmail(
+      {
+        preheader: `How to get the most out of your ${lead.name}.`,
+        heading: `Your ${lead.name} made it.`,
+        bodyHtml
+      },
+      loyaltyConfig
+    )
+  };
 }
 
 /**
@@ -485,8 +472,6 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
     if (ref) qs.push(`order=${encodeURIComponent(ref)}`);
     return `${siteOrigin}/products/${item.id}.html${qs.length ? `?${qs.join("&")}` : ""}#pdpReviews`;
   };
-  const closingText =
-    "No code, no bribe, no strings. If something went wrong instead, hit reply and we'll make it right.";
   const closingHtml = emailP(
     "No code, no bribe, no strings — we just want the honest version. If something went wrong instead, hit reply and we&#39;ll make it right.",
     { muted: true, margin: "0" }
@@ -500,25 +485,18 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
       (customIntro
         ? emailP(escapeHtml(customIntro))
         : emailP(
-            "You&#39;ve had it a little while now, so: tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
+            "You&#39;ve had it a little while now. Tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
           )) +
       renderEmailButton(url, "Leave a review") +
       closingHtml;
-    const html = renderEmailShell({
-      preheader: `Tell us honestly how ${name} has been treating you.`,
-      heading: `How's the ${name} treating you?`,
-      bodyHtml
-    });
-    const text =
-      `How's the ${name} treating you?\n\n` +
-      `${
-        customIntro ||
-        'Tell us the truth — good, bad, or "it\'s fine, I guess." We can take it, and the next ' +
-          "person reading the page needs to know."
-      }\n\n` +
-      `${url}\n\n` +
-      closingText;
-    return { subject: `Quick one — how's the ${name} treating you?`, html, text };
+    return {
+      subject: `Quick one — how's the ${name} treating you?`,
+      ...renderEmail({
+        preheader: `Tell us honestly how ${name} has been treating you.`,
+        heading: `How's the ${name} treating you?`,
+        bodyHtml
+      })
+    };
   }
 
   const introCopy =
@@ -534,17 +512,14 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
       .join("") +
     "</ul>";
   const bodyHtml = emailP(escapeHtml(introCopy)) + listHtml + closingHtml;
-  const html = renderEmailShell({
-    preheader: "Tell us honestly how your recent order has been treating you.",
-    heading: "How's your order treating you?",
-    bodyHtml
-  });
-  const text =
-    "How's your order treating you?\n\n" +
-    `${introCopy}\n\n` +
-    items.map((it) => `- ${it.name}: ${urlFor(it)}`).join("\n") +
-    `\n\n${closingText}`;
-  return { subject: "Quick one — how's your recent order treating you?", html, text };
+  return {
+    subject: "Quick one — how's your recent order treating you?",
+    ...renderEmail({
+      preheader: "Tell us honestly how your recent order has been treating you.",
+      heading: "How's your order treating you?",
+      bodyHtml
+    })
+  };
 }
 
 /**
@@ -625,41 +600,14 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavail
       ? `One-click restock for ${lead.name} and ${list.length - 1} more.`
       : `One-click restock for your ${lead.name}.`;
 
-  const html = renderEmailShell({
-    preheader,
-    heading: "Running low, y'all?",
-    bodyHtml
-  });
-
-  const textItems = list
-    .map((it) => {
-      const label = it.variant ? `${it.name} (${it.variant})` : it.name;
-      const qtySuffix = Number(it.qty) > 1 ? ` x ${Math.round(Number(it.qty))}` : "";
-      return `- ${label}${qtySuffix}`;
+  return {
+    subject: `Running low on your ${lead.name}?`,
+    ...renderEmail({
+      preheader,
+      heading: "Running low, y'all?",
+      bodyHtml
     })
-    .join("\n");
-
-  const unavailableText = unavailable.length
-    ? "Currently sold out (not added to your cart — check the product page for other options or a restock alert):\n" +
-      unavailable
-        .map((it) => {
-          const label = it.variant ? `${it.name} (${it.variant})` : it.name;
-          const href = it.id ? `${origin}/products/${encodeURIComponent(it.id)}.html` : "";
-          return href ? `- ${label}: ${href}` : `- ${label}`;
-        })
-        .join("\n") +
-      "\n\n"
-    : "";
-
-  const text =
-    "Running low, y'all?\n\n" +
-    `${leadCopy}\n\n` +
-    (textItems ? `${textItems}\n\n` : "") +
-    `Restock your cart in one click: ${reorderUrl}\n\n` +
-    unavailableText +
-    "Small-batch stock moves fast, so availability is checked again at checkout. Still got plenty left? Ignore this and carry on — no hard feelings.";
-
-  return { subject: `Running low on your ${lead.name}?`, html, text };
+  };
 }
 
 /**
@@ -787,9 +735,6 @@ export function recoveryEmail(recoveryUrl, intro, options = {}) {
   const footerHtml = isStorefrontLink
     ? "Small-batch items aren&#39;t held while you decide, so availability is checked again at checkout. If you changed your mind, that&#39;s allowed too — nothing has been charged."
     : "This link is good for 30 days. If you changed your mind, that&#39;s allowed too — nothing has been charged.";
-  const footerText = isStorefrontLink
-    ? "Small-batch items aren't held while you decide, so availability is checked again at checkout. Nothing has been charged."
-    : "Good for 30 days. Nothing has been charged.";
   const heading = isFollowup ? "Still thinking it over?" : "You left something in your cart";
   const subject = isFollowup
     ? "Still thinking it over? Your cart is waiting"
@@ -817,35 +762,19 @@ export function recoveryEmail(recoveryUrl, intro, options = {}) {
     ? `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:15px;line-height:1.6;">${listItemsHtml}</ul>`
     : "";
 
-  const textItems = items
-    .map((it) => {
-      const label = it.variant ? `${it.name} (${it.variant})` : it.name;
-      const qty = Math.max(1, Math.round(Number(it.qty) || 1));
-      const priceText =
-        it.unitPrice !== null && it.unitPrice !== undefined && Number.isFinite(Number(it.unitPrice))
-          ? ` — $${Number(it.unitPrice).toFixed(2)}`
-          : "";
-      return `- ${label} x ${qty}${priceText}`;
-    })
-    .join("\n");
-
   const bodyHtml =
     emailP(escapeHtml(lead)) +
     itemsBlockHtml +
     renderEmailButton(recoveryUrl, buttonLabel) +
     emailP(footerHtml, { muted: true, margin: "0" });
-  const html = renderEmailShell({
-    preheader,
-    heading,
-    bodyHtml
-  });
-  const text =
-    `${heading}${heading.endsWith("?") ? "" : "."}\n\n` +
-    `${lead}\n\n` +
-    (textItems ? `${textItems}\n\n` : "") +
-    `${recoveryUrl}\n\n` +
-    footerText;
-  return { subject, html, text };
+  return {
+    subject,
+    ...renderEmail({
+      preheader,
+      heading,
+      bodyHtml
+    })
+  };
 }
 
 /** Birthday club: a single-use $5 code, on the day. */
@@ -874,17 +803,16 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
         margin: "0"
       }
     );
-  const html = renderEmailShell({
+  const rendered = renderEmail({
     preheader: `Happy birthday — here is $${amount} off your next order.`,
     heading: "Happy birthday, y'all",
     bodyHtml
   });
-  const text =
-    `Happy birthday, y'all.\n\n` +
-    (customIntro ? `${customIntro}\n\n` : "") +
-    `Here's $${amount} off: ${code}\n` +
-    `One use, yours only, good for 30 days on orders $20+. Tap the link below to apply it automatically, or enter it at checkout.\n\n${shopUrl}`;
-  return { subject: `Happy birthday — here's $${amount} on us`, html, text };
+  return {
+    subject: `Happy birthday — here's $${amount} on us`,
+    html: rendered.html,
+    text: customIntro ? rendered.text.replace(code, `$${amount} off: ${code}`) : rendered.text
+  };
 }
 
 /**
@@ -915,17 +843,14 @@ export function welcomeCodeEmail(code, siteOrigin, claimUrl) {
         margin: "0"
       }
     );
-  const html = renderEmailShell({
-    preheader: "Your 10% welcome code is inside.",
-    heading: "Welcome to the list, y'all",
-    bodyHtml
-  });
-  const text =
-    "Welcome to the list, y'all.\n\n" +
-    `Here's 10% off your first order: ${code}\n` +
-    `One use, first order only, good for ${WELCOME_CODE_DAYS} days. Tap the link below to apply it automatically, or enter it at checkout.\n\n` +
-    (hasClaimUrl ? `Claim & auto-apply your code: ${ctaUrl}\n\n${shopUrl}` : shopUrl);
-  return { subject: "Your Y'allternative Living welcome code", html, text };
+  return {
+    subject: "Your Y'allternative Living welcome code",
+    ...renderEmail({
+      preheader: "Your 10% welcome code is inside.",
+      heading: "Welcome to the list, y'all",
+      bodyHtml
+    })
+  };
 }
 
 /**
@@ -945,16 +870,14 @@ export function birthdayChangeEmail(monthDay, confirmUrl) {
       "If that wasn&#39;t you, ignore this email and nothing changes. The link stops working in 24 hours.",
       { muted: true, margin: "0" }
     );
-  const html = renderEmailShell({
-    preheader: `Confirm your new birthday: ${pretty}.`,
-    heading: "Confirm your birthday",
-    bodyHtml
-  });
-  const text =
-    `Someone (hopefully you) asked us to change the birthday on file for this address to ${pretty}.\n\n` +
-    `Confirm it here: ${confirmUrl}\n\n` +
-    "If that wasn't you, ignore this email and nothing changes. The link stops working in 24 hours.";
-  return { subject: "Confirm your new birthday", html, text };
+  return {
+    subject: "Confirm your new birthday",
+    ...renderEmail({
+      preheader: `Confirm your new birthday: ${pretty}.`,
+      heading: "Confirm your birthday",
+      bodyHtml
+    })
+  };
 }
 
 /** Loyalty payout: the points turned into a code without anyone asking. */
@@ -988,16 +911,17 @@ export function loyaltyRewardEmail(
         margin: "0"
       }
     );
-  const html = renderEmailShell({
-    preheader: `Your ${pointsSpent} ${unit} turned into $${amount} off.`,
-    heading: `You just earned $${amount} off`,
-    bodyHtml
-  });
-  const text =
-    `You just earned $${amount} off — ${pointsSpent} ${unit} cashed in.\n\n` +
-    `Code: ${code}\nOne use, yours only, good for 30 days. Tap the link below to apply it automatically.\n\n${shopUrl}\n` +
-    pointsLineText(pointsUrl, loyalty);
-  return { subject: `Your ${loyalty.name} just turned into $${amount} off`, html, text };
+  return {
+    subject: `Your ${loyalty.name} just turned into $${amount} off`,
+    ...renderLoyaltyEmail(
+      {
+        preheader: `Your ${pointsSpent} ${unit} turned into $${amount} off.`,
+        heading: `You just earned $${amount} off`,
+        bodyHtml
+      },
+      loyalty
+    )
+  };
 }
 
 /** Referral reward: a friend completed their first order using your link. */
@@ -1021,16 +945,14 @@ export function referralRewardEmail(code, amountCents, siteOrigin) {
         margin: "0"
       }
     );
-  const html = renderEmailShell({
-    preheader: `Your friend ordered — here is your $${amount} off code.`,
-    heading: `You earned $${amount} off`,
-    bodyHtml
-  });
-  const text =
-    `You earned $${amount} off!\n\n` +
-    `Your friend just placed their first order using your referral link.\n\n` +
-    `Code: ${code}\nOne use, yours only, good for 30 days. Tap the link below to apply it automatically.\n\n${shopUrl}\n`;
-  return { subject: `Your friend ordered — here's $${amount} off`, html, text };
+  return {
+    subject: `Your friend ordered — here's $${amount} off`,
+    ...renderEmail({
+      preheader: `Your friend ordered — here is your $${amount} off code.`,
+      heading: `You earned $${amount} off`,
+      bodyHtml
+    })
+  };
 }
 
 /* -------------------------------------------------------------- the sender */

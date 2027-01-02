@@ -165,6 +165,27 @@ test("gotoPage throws when @sveltia/cms fails to mount on admin/index.html", asy
   assert.equal(gotoOptions.waitUntil, "domcontentloaded");
 });
 
+test("gotoPage waits for @sveltia/cms mount and .font-loader detachment on admin/index.html", async () => {
+  let predicate = null;
+  const fakePage = {
+    async goto() {},
+    async waitForFunction(fn) {
+      predicate = fn;
+    },
+    async evaluate() {
+      return true;
+    }
+  };
+
+  await gotoPage(fakePage, 8084, "admin/index.html");
+  assert.equal(typeof predicate, "function");
+  assert.match(
+    predicate.toString(),
+    /!document\.querySelector\(["']\.font-loader["']\)/,
+    "admin/index.html settle predicate must wait for .font-loader to detach before axe.run()"
+  );
+});
+
 test("admin/index.html enforces page-has-heading-one and 0 incomplete baseline while skipping third-party login shell landmarks", () => {
   assert.deepEqual(PAGE_SKIP_RULES["admin/index.html"], ["region", "landmark-one-main"]);
   assert.equal(INCOMPLETE_BASELINE["admin/index.html [dark]"], 0);

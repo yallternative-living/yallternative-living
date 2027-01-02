@@ -475,9 +475,28 @@ async function runAdversarialStressSuite() {
           const btn = document.querySelector(".journal-featured-card .yl-add-item");
           if (btn) btn.click();
         });
-        await waitForCondition(page, () => Boolean(window.YLCart && window.YLCart.count() >= 2), {
-          timeout: 5000
-        });
+        await waitForCondition(
+          page,
+          () => {
+            const drawer = document.getElementById("yl-cart-drawer");
+            const isOpen = drawer
+              ? drawer.hasAttribute("data-open") ||
+                drawer.classList.contains("open") ||
+                drawer.matches(":popover-open")
+              : false;
+            const subtotalEl =
+              document.querySelector(".yl-cart-subtotal-val") ||
+              document.querySelector(".yl-cart-subtotal strong");
+            return Boolean(
+              window.YLCart &&
+              window.YLCart.count() >= 2 &&
+              isOpen &&
+              subtotalEl &&
+              subtotalEl.textContent.trim()
+            );
+          },
+          { timeout: 5000 }
+        );
         await waitForAnimationFrames(page, 2);
 
         const multiItemState = await page.evaluate(() => {
