@@ -469,6 +469,23 @@
       if (!u?.loadModule) return;
       var started = false;
       var io = null;
+      var pendingAddClicks = 0;
+      var onPreChange = (e) => {
+        if (section._ylRitualInit) return;
+        var t = e?.target;
+        if (t?.classList?.contains("pdp-ritual-checkbox")) {
+          var tile = t.closest?.(".pdp-ritual-item");
+          if (tile) tile.classList.toggle("is-checked", !!t.checked);
+        }
+        bootRitual();
+      };
+      var onPreClick = (e) => {
+        if (section._ylRitualInit) return;
+        var btn = e?.target?.closest?.("#pdpRitualAddBtn, .pdp-ritual-add-btn");
+        if (!btn) return;
+        pendingAddClicks++;
+        bootRitual();
+      };
       var bootRitual = () => {
         if (started) return;
         started = true;
@@ -477,11 +494,40 @@
         section.removeEventListener("pointerdown", bootRitual);
         section.removeEventListener("focusin", bootRitual);
         u.loadModule("pdp-ritual", "YL_PDP_RITUAL")
-          .then((mod) => mod?.init?.(section, ritualDeps, containerEl))
+          .then((mod) => {
+            section.removeEventListener("change", onPreChange);
+            section.removeEventListener("click", onPreClick);
+            mod?.init?.(section, ritualDeps, containerEl);
+            if (pendingAddClicks > 0) {
+              var n = pendingAddClicks;
+              pendingAddClicks = 0;
+              var btn =
+                section.querySelector("#pdpRitualAddBtn") ||
+                section.querySelector(".pdp-ritual-add-btn");
+              if (btn) {
+                for (var i = 0; i < n; i++) btn.click();
+              }
+            }
+          })
           .catch(() => {
             started = false;
+            pendingAddClicks = 0;
           });
       };
+      if (!containerEl) {
+        stockListeners.push(() => {
+          if (section._ylRitualInit || started) return;
+          var map = getProductMap();
+          var items = section.querySelectorAll(".pdp-ritual-item[data-product-id]");
+          for (var i = 0; i < items.length; i++) {
+            var p = map.get(items[i].getAttribute("data-product-id"));
+            if (p && (p.soldOut || p.stock === 0)) {
+              bootRitual();
+              return;
+            }
+          }
+        });
+      }
       if (u.observeNear) {
         io = u.observeNear(section, bootRitual, "300px");
       } else if (typeof IntersectionObserver === "function") {
@@ -498,6 +544,8 @@
       }
       section.addEventListener("pointerdown", bootRitual, { passive: true, once: true });
       section.addEventListener("focusin", bootRitual, { once: true });
+      section.addEventListener("change", onPreChange);
+      section.addEventListener("click", onPreClick);
     }
 
     function syncVariant(selectedOpt, selectEl, targetSelect) {
