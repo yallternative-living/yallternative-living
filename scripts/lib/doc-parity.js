@@ -1208,6 +1208,7 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
   const optionalSources = [
     "assets/js/cart.js",
     "assets/js/cart-drawer.js",
+    "assets/js/cart-options.js",
     "assets/js/shared-cart.js",
     "assets/js/cart-checkout.js",
     "assets/js/cart-promo.js",

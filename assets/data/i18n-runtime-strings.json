@@ -238,7 +238,7 @@
     {
       "key": "cart.checking",
       "text": "Checking…",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Checking…"
       ]
@@ -637,7 +637,7 @@
     {
       "key": "cart.giftCardCheckFailed",
       "text": "Could not check gift card balance.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Could not check gift card balance."
       ]
@@ -645,7 +645,7 @@
     {
       "key": "cart.giftCardCode",
       "text": "Gift card code",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Gift card code"
       ]
@@ -712,7 +712,7 @@
     {
       "key": "cart.giftNoteLabel",
       "text": "Gift note (optional)",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Gift note (optional)"
       ]
@@ -720,7 +720,7 @@
     {
       "key": "cart.giftNotePlaceholder",
       "text": "Add a free gift note for the packing slip (Max 500 characters)…",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Add a free gift note for the packing slip (Max 500 characters)…"
       ]
@@ -728,7 +728,7 @@
     {
       "key": "cart.haveGiftCard",
       "text": "Add gift card",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Add gift card"
       ]
@@ -745,7 +745,7 @@
     {
       "key": "cart.isGift",
       "text": "This order is a gift",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "This order is a gift"
       ]
@@ -876,7 +876,7 @@
     {
       "key": "cart.orderNoteLabel",
       "text": "Order or delivery note (optional)",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.orderNoteLabel",
         "Order or delivery note (optional)"
@@ -885,7 +885,7 @@
     {
       "key": "cart.orderNotePlaceholder",
       "text": "Delivery instructions, porch drop-off, or pickup notes (Max 500 characters)…",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.orderNotePlaceholder",
         "Delivery instructions, porch drop-off, or pickup notes (Max 500 characters)…"
@@ -894,7 +894,7 @@
     {
       "key": "cart.orderNoteToggle",
       "text": "Add order or delivery note",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.orderNoteToggle",
         "Add order or delivery note"
@@ -930,7 +930,7 @@
     {
       "key": "cart.pickupOff",
       "text": "Local market pick-up deselected. Shipping applies.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.pickupOff"
       ],
@@ -939,7 +939,7 @@
     {
       "key": "cart.pickupOn",
       "text": "Local market pick-up selected. Shipping is free.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.pickupOn"
       ],
@@ -1138,7 +1138,7 @@
     {
       "key": "cart.shareCart",
       "text": "Share Cart with Friend",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Share Cart with Friend"
       ]
@@ -1146,7 +1146,7 @@
     {
       "key": "cart.shareCartLink",
       "text": "Share cart link",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Share cart link"
       ]
@@ -1213,7 +1213,7 @@
     {
       "key": "cart.upsellAdded",
       "text": "Added",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-upsells.js",
       "verify": [
         "cart.upsellAdded"
       ],
@@ -3595,7 +3595,7 @@
     {
       "key": "pdp.youMightAlsoLike",
       "text": "You Might Also Like",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-upsells.js",
       "verify": [
         "You Might Also Like"
       ]
@@ -6344,7 +6344,7 @@
     {
       "key": "tpl.upsellAdd",
       "text": "+ Add {price}",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-upsells.js",
       "verify": [
         "tpl.upsellAdd"
       ],
