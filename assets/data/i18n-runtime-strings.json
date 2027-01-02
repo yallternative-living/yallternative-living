@@ -3085,6 +3085,24 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.claimResStoreCredit",
+      "text": "Store credit (digital gift card)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Store credit (digital gift card)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimStoreCreditNote",
+      "text": "Y'allternative Living emails a digital gift card once the shop approves your claim. Your live balance appears on Your Orders.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Y'allternative Living emails a digital gift card once the shop approves your claim. Your live balance appears on Your Orders."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.claimSavedEmailed",
       "text": "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days.",
       "source": "assets/js/orders-claim-drawer.js",

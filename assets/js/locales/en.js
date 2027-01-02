@@ -326,6 +326,7 @@
     "orders.claimResExchange": "Exchange",
     "orders.claimResRefund": "Refund",
     "orders.claimResReplacement": "Replacement",
+    "orders.claimResStoreCredit": "Store credit (digital gift card)",
     "orders.claimResolutionLabel": "Preferred resolution",
     "orders.claimSavedEmailed": "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days.",
     "orders.claimSavedLead": "Your claim is on file.",
@@ -336,6 +337,7 @@
     "orders.claimStatusResolved": "Resolved",
     "orders.claimStatusReview": "Under review",
     "orders.claimStatusSubmitted": "Submitted",
+    "orders.claimStoreCreditNote": "Y'allternative Living emails a digital gift card once the shop approves your claim. Your live balance appears on Your Orders.",
     "orders.claimSubmit": "Submit claim",
     "orders.claimSubmitting": "Submitting claim…",
     "orders.claimTypeDamaged": "Damaged item",
@@ -990,7 +992,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "7f342457c1cd";
+    LOCALE._keyHash = "1928d49f94e4";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -1013,7 +1015,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "7f342457c1cd",
+      _keyHash: "1928d49f94e4",
       _hasFullIndex: true
     };
   }

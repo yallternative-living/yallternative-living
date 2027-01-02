@@ -325,6 +325,7 @@
   "Cambio",
   "Reembolso",
   "Reemplazo",
+  "Crédito en la tienda (tarjeta de regalo digital)",
   "Solución preferida",
   "Enviamos esta referencia al correo de tu pedido. Una persona real la revisará y te responderá en un plazo de 1 a 2 días hábiles.",
   "Tu reclamo quedó registrado.",
@@ -335,6 +336,7 @@
   "Resuelto",
   "En revisión",
   "Enviado",
+  "Y'allternative Living te envía por correo una tarjeta de regalo digital cuando la tienda aprueba tu reclamo. Tu saldo actualizado aparece en Tus pedidos.",
   "Enviar reclamo",
   "Enviando reclamo…",
   "Artículo dañado",
@@ -2815,7 +2817,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "7f342457c1cd";
+  var KEY_HASH = "1928d49f94e4";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;
