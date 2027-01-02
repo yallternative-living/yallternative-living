@@ -111,6 +111,7 @@
     "cart.upsellAdded": "Added",
     "compare.allergenBakingSoda": "Baking Soda",
     "compare.allergenBeeswax": "Beeswax",
+    "compare.allergenConflict": "Avoid: matches your allergen profile",
     "compare.allergenEssentialOils": "Essential Oils",
     "compare.allergenFragrance": "Fragrance",
     "compare.allergenLanolin": "Lanolin",
@@ -119,7 +120,12 @@
     "compare.allergenTreeNuts": "Almond Oil / Tree Nuts",
     "compare.compare": "Compare",
     "compare.comparing": "Comparing",
+    "compare.diffAll": "All rows differ",
+    "compare.diffOnly": "Differences only",
     "compare.full": "3 is the most you can compare. Take one out first.",
+    "compare.intensityMedium": "Medium",
+    "compare.intensityStrong": "Strong",
+    "compare.intensitySubtle": "Subtle",
     "compare.pickOneMore": "1 picked — pick 1 more to compare",
     "compare.swipeHint": "Swipe sideways to compare all products ↔",
     "events.emailForMarketDates": "Email address for market dates",
@@ -742,10 +748,14 @@
     "tpl.cmpBtn": "Compare {product}",
     "tpl.cmpBtnOn": "Comparing {product}",
     "tpl.cmpCnt": "Compare ({count}/{max})",
+    "tpl.cmpHid1": "Showing {shown} differing · 1 identical row hidden",
+    "tpl.cmpHidN": "Showing {shown} differing · {hidden} identical rows hidden",
     "tpl.cmpPick": "{count} picked",
     "tpl.cmpRev1": "({count} review)",
     "tpl.cmpRevN": "({count} reviews)",
     "tpl.cmpRm": "Remove {product} from comparison",
+    "tpl.cmpSame1": "1 identical row",
+    "tpl.cmpSameN": "{count} identical rows",
     "tpl.cmpSold": "{option} (Sold out)",
     "tpl.cmpVar": "Select {variant} for {product}",
     "tpl.completeTheRitual": "Complete the Ritual: {ritual}",
@@ -947,7 +957,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "85daf99600b5";
+    LOCALE._keyHash = "743c01a00004";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -970,7 +980,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "85daf99600b5",
+      _keyHash: "743c01a00004",
       _hasFullIndex: true
     };
   }

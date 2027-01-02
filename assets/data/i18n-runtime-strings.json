@@ -1255,9 +1255,57 @@
     {
       "key": "compare.allergenTreeNuts",
       "text": "Almond Oil / Tree Nuts",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "Almond Oil / Tree Nuts"
+      ]
+    },
+    {
+      "key": "compare.allergenConflict",
+      "text": "Avoid: matches your allergen profile",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.allergenConflict"
+      ]
+    },
+    {
+      "key": "compare.diffAll",
+      "text": "All rows differ",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.diffAll"
+      ]
+    },
+    {
+      "key": "compare.diffOnly",
+      "text": "Differences only",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.diffOnly"
+      ]
+    },
+    {
+      "key": "compare.intensityMedium",
+      "text": "Medium",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensityMedium"
+      ]
+    },
+    {
+      "key": "compare.intensityStrong",
+      "text": "Strong",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensityStrong"
+      ]
+    },
+    {
+      "key": "compare.intensitySubtle",
+      "text": "Subtle",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensitySubtle"
       ]
     },
     {
@@ -5237,6 +5285,38 @@
       ]
     },
     {
+      "key": "tpl.cmpHid1",
+      "text": "Showing {shown} differing · 1 identical row hidden",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpHid1"
+      ]
+    },
+    {
+      "key": "tpl.cmpHidN",
+      "text": "Showing {shown} differing · {hidden} identical rows hidden",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpHidN"
+      ]
+    },
+    {
+      "key": "tpl.cmpSame1",
+      "text": "1 identical row",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpSame1"
+      ]
+    },
+    {
+      "key": "tpl.cmpSameN",
+      "text": "{count} identical rows",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpSameN"
+      ]
+    },
+    {
       "key": "tpl.cmpPick",
       "text": "{count} picked",
       "source": "assets/js/product-compare.js",
@@ -6734,7 +6814,7 @@
     {
       "key": "compare.allergenBeeswax",
       "text": "Beeswax",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenBeeswax"
       ]
@@ -6742,7 +6822,7 @@
     {
       "key": "compare.allergenFragrance",
       "text": "Fragrance",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenFragrance"
       ]
@@ -6750,7 +6830,7 @@
     {
       "key": "compare.allergenSls",
       "text": "Sodium Lauryl Sulfate (SLS)",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenSls"
       ]
@@ -6758,7 +6838,7 @@
     {
       "key": "compare.allergenSoy",
       "text": "Soy",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenSoy"
       ]

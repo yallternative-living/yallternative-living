@@ -110,6 +110,7 @@
   "Agregado",
   "Bicarbonato de sodio",
   "Cera de abeja",
+  "Evitar: coincide con tu perfil de sensibilidades",
   "Aceites esenciales",
   "Fragancia",
   "Lanolina",
@@ -118,7 +119,12 @@
   "Aceite de almendra / frutos secos",
   "Comparar",
   "Comparando",
+  "Todas las filas difieren",
+  "Solo diferencias",
   "Puedes comparar 3 como máximo. Quita uno primero.",
+  "Media",
+  "Fuerte",
+  "Sutil",
   "1 seleccionado — elige 1 más para comparar",
   "Desliza hacia los lados para comparar todos los productos ↔",
   "Correo electrónico para fechas de mercados",
@@ -741,10 +747,14 @@
   "Comparar {product}",
   "Comparando {product}",
   "Comparar ({count}/{max})",
+  "Mostrando {shown} con diferencias · 1 fila idéntica oculta",
+  "Mostrando {shown} con diferencias · {hidden} filas idénticas ocultas",
   "{count} seleccionados",
   "({count} reseña)",
   "({count} reseñas)",
   "Quitar {product} de la comparación",
+  "1 fila idéntica",
+  "{count} filas idénticas",
   "{option} (Agotado)",
   "Seleccionar {variant} para {product}",
   "Completa el ritual: {ritual}",
@@ -2748,7 +2758,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "85daf99600b5";
+  var KEY_HASH = "743c01a00004";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;
