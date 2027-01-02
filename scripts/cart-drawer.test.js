@@ -265,9 +265,11 @@ function createDrawerHarness(env, opts = {}) {
     optionCounted: opts.optionCounted || (() => 0),
     isOptionSoldOut: opts.isOptionSoldOut || (() => false),
     shipsNothing: () => false,
-    catalogEntry: (id) => fixtureProducts.products.find((p) => p.id === id) || null,
+    catalogEntry: (id) =>
+      (opts.getCatalog ? opts.getCatalog() : fixtureProducts).products.find((p) => p.id === id) ||
+      null,
     catalogBundle: () => null,
-    getCatalog: () => fixtureProducts,
+    getCatalog: opts.getCatalog || (() => fixtureProducts),
     normalizeBundleVariants: () => null,
     normalizePromoCode: (raw) => {
       const clean = String(raw || "")
@@ -288,7 +290,8 @@ function createDrawerHarness(env, opts = {}) {
     selectedFreeGiftOption: () => null,
     giftWrapConfig: () => ({ enabled: true, price: 5, label: "Gift wrap" }),
     getActiveRuleForItem: () => null,
-    ruleQualifyingCount: () => 0,
+    itemMatchesRule: opts.itemMatchesRule || (() => false),
+    ruleQualifyingCount: opts.ruleQualifyingCount || (() => 0),
     calculateDispatchStatus: () => ({ message: "Ships within 2 business days." }),
     upcomingPickupEvents: () => [],
     pickupLabelFor: (evt) =>
@@ -1678,6 +1681,371 @@ async function testRedTeamCartRegressions(env) {
   }
 }
 
+async function testMixAndMatchQuickAdd(env) {
+  console.log(
+    "\n=== 10. Mix & Match quick-add banner, slot-1 ranking, badge toggle & fallbacks ==="
+  );
+  const { win, doc } = env;
+  const prevProducts = win.YL_PRODUCTS;
+  const prevUpsell = win.YL_CART_UPSELL;
+  const upsellPath = require.resolve("../assets/js/cart-upsell.js");
+  delete require.cache[upsellPath];
+  win.YL_CART_UPSELL = require(upsellPath);
+
+  const normV = (s) =>
+    String(s || "")
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, "");
+  const makeMatchFns = (cat) => {
+    const itemMatchesRule = (item, rule) => {
+      if (!item?.id || !rule || rule.enabled === false) return false;
+      const entry = cat.products.find((p) => p.id === item.id);
+      const itemCat = entry?.category || item.category || "";
+      if (itemCat !== rule.category) return false;
+      if (!rule.qualifyingVariant) return true;
+      const q = normV(rule.qualifyingVariant);
+      const v = item.variantLabel || item.variant;
+      if (v) return normV(v) === q;
+      if (item.id === "miracle-balm") return false;
+      if (item.id === "sleep-salve") return true;
+      if (!entry || entry.variants?.options?.length) return false;
+      return normV((entry.name || "") + " " + (entry.blurb || "")).includes(q);
+    };
+    const ruleQualifyingCount = (rule, items) =>
+      (items || []).reduce((s, it) => s + (itemMatchesRule(it, rule) ? Number(it.qty) || 1 : 0), 0);
+    return { itemMatchesRule, ruleQualifyingCount };
+  };
+
+  const makeCatalog = (overrides = {}) => ({
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Y'all Heal Now Miracle Frankincense Salve",
+        category: "salves",
+        price: 20,
+        stock: overrides.frankStock ?? 10,
+        inStock: (overrides.frankStock ?? 10) > 0,
+        featured: true,
+        image: "assets/img/frankincense-salve.jpg",
+        pairsWith: ["hand-scrub", "lavender-soak", "shea-butter"],
+        variants: {
+          name: "Size",
+          options: [
+            { label: "1 oz", priceDelta: -6 },
+            { label: "2 oz", priceDelta: 0 }
+          ]
+        }
+      },
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        category: "salves",
+        price: 20,
+        stock: overrides.sleepStock ?? 10,
+        inStock: (overrides.sleepStock ?? 10) > 0,
+        featured: false,
+        image: "assets/img/sleep-salve.jpg",
+        blurb: "2 oz tin"
+      },
+      {
+        id: "miracle-balm",
+        name: "Y'allternative Miracle Balm",
+        category: "salves",
+        price: 8,
+        stock: 10,
+        inStock: true,
+        featured: true,
+        image: "assets/img/miracle-balm.jpg"
+      },
+      {
+        id: "hand-scrub",
+        name: "Hand Scrub",
+        category: "body",
+        price: 12,
+        stock: 10,
+        inStock: true,
+        featured: true,
+        image: "assets/img/hand-scrub.jpg"
+      },
+      {
+        id: "lavender-soak",
+        name: "Lavender Soak",
+        category: "soaks",
+        price: 16,
+        stock: 10,
+        inStock: true,
+        featured: true,
+        image: "assets/img/lavender-soak.jpg"
+      },
+      {
+        id: "shea-butter",
+        name: "Whipped Shea Butter",
+        category: "body",
+        price: 18,
+        stock: 10,
+        inStock: true,
+        featured: true,
+        image: "assets/img/shea-butter.jpg"
+      }
+    ],
+    volumePricing: [
+      {
+        id: "salves-2oz",
+        name: "2 oz Salve Multi-Buy",
+        category: "salves",
+        qualifyingVariant: "2 oz",
+        minQuantity: 2,
+        unitPrice: 15,
+        label: "2+ for $15 each",
+        enabled: true
+      }
+    ]
+  });
+
+  try {
+    // 10a. Unmet tier with frankincense-salve (2 oz) -> banner quick-add + slot-1 sleep-salve with badge
+    const cat1 = makeCatalog();
+    const fns1 = makeMatchFns(cat1);
+    win.YL_PRODUCTS = cat1;
+    win.YL_UTILS.resetProductMapCache();
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+
+    const h1 = createDrawerHarness(env, {
+      getCatalog: () => cat1,
+      itemMatchesRule: fns1.itemMatchesRule,
+      ruleQualifyingCount: fns1.ruleQualifyingCount,
+      state: {
+        items: [
+          {
+            id: "frankincense-salve",
+            name: "Y'all Heal Now Miracle Frankincense Salve",
+            category: "salves",
+            price: 20,
+            variantName: "Size",
+            variantLabel: "2 oz",
+            qty: 1
+          }
+        ]
+      }
+    });
+    h1.drawerApi.openDrawer();
+    h1.drawerApi.render();
+    const d1 = h1.drawerApi.getDrawer();
+    const nudgeBtn = d1.querySelector(".yl-cart-salve-nudge .yl-cart-salve-nudge-btn");
+    assert(!!nudgeBtn, "unmet Mix & Match banner renders quick-add button");
+    eq(
+      nudgeBtn?.getAttribute("data-upsell-add"),
+      "sleep-salve",
+      "banner quick-add button targets qualifying partner sleep-salve"
+    );
+    assert(
+      nudgeBtn?.textContent.includes("+ Add Sleep Salve"),
+      "banner quick-add button uses concise neutral copy (+ Add Sleep Salve)"
+    );
+
+    const upsellCards1 = [...d1.querySelectorAll(".yl-cart-upsell-item")];
+    eq(
+      upsellCards1[0]?.getAttribute("data-upsell-add"),
+      "sleep-salve",
+      "qualifying partner sleep-salve is promoted to upsell slot 1 despite pairsWith/featured rivals"
+    );
+    const badge1 = upsellCards1[0]?.querySelector(".yl-cart-upsell-badge");
+    assert(
+      !!badge1 &&
+        !badge1.hidden &&
+        badge1.textContent.includes("Mix & Match") &&
+        badge1.textContent.includes("$15/ea"),
+      "slot-1 qualifying upsell card displays Mix & Match · $15/ea badge"
+    );
+
+    // 10b. 1-click tier unlock via banner button
+    nudgeBtn.click();
+    eq(h1.state.items.length, 2, "clicking banner quick-add adds partner salve to cart");
+    assert(
+      !!d1.querySelector(".yl-cart-salve-nudge-active"),
+      "1-click banner add transitions Mix & Match banner to active tier state"
+    );
+    assert(
+      !d1.querySelector(".yl-cart-salve-nudge-btn"),
+      "active Mix & Match banner omits quick-add button"
+    );
+
+    // 10c. Reverse cart (sleep-salve in cart) -> frankincense-salve pre-selects 2 oz & hides badge on 1 oz
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+    const h2 = createDrawerHarness(env, {
+      getCatalog: () => cat1,
+      itemMatchesRule: fns1.itemMatchesRule,
+      ruleQualifyingCount: fns1.ruleQualifyingCount,
+      state: {
+        items: [
+          {
+            id: "sleep-salve",
+            name: "Hush Y'all Magnesium Arnica Sleep Salve",
+            category: "salves",
+            price: 20,
+            qty: 1
+          }
+        ]
+      }
+    });
+    h2.drawerApi.openDrawer();
+    h2.drawerApi.render();
+    const d2 = h2.drawerApi.getDrawer();
+    const nudgeBtn2 = d2.querySelector(".yl-cart-salve-nudge-btn");
+    eq(
+      nudgeBtn2?.getAttribute("data-upsell-add"),
+      "frankincense-salve",
+      "reverse cart banner quick-add targets frankincense-salve"
+    );
+    eq(
+      nudgeBtn2?.getAttribute("data-upsell-variant"),
+      "2 oz",
+      "reverse cart banner quick-add pre-selects qualifying 2 oz variant"
+    );
+    const slot1Card = d2.querySelector(".yl-cart-upsell-item");
+    eq(
+      slot1Card?.getAttribute("data-upsell-add"),
+      "frankincense-salve",
+      "reverse cart promotes frankincense-salve to slot 1"
+    );
+    eq(
+      slot1Card?.getAttribute("data-upsell-variant"),
+      "2 oz",
+      "slot-1 upsell pre-selects rule.qualifyingVariant (2 oz) even when 1 oz is first option"
+    );
+    const badge2 = slot1Card?.querySelector(".yl-cart-upsell-badge");
+    assert(!!badge2 && !badge2.hidden, "badge is visible for qualifying 2 oz selection");
+
+    const varSelect = slot1Card
+      ?.closest(".yl-cart-upsell-wrap")
+      ?.querySelector(".yl-cart-upsell-variant");
+    assert(!!varSelect, "variant select renders for multi-variant qualifying upsell");
+    varSelect.value = "1 oz";
+    varSelect.selectedIndex = 0;
+    varSelect.dispatchEvent(new win.Event("change", { bubbles: true }));
+    eq(badge2.hidden, true, "selecting non-qualifying 1 oz variant hides Mix & Match badge");
+    varSelect.value = "2 oz";
+    varSelect.selectedIndex = 1;
+    varSelect.dispatchEvent(new win.Event("change", { bubbles: true }));
+    eq(
+      badge2.hidden,
+      false,
+      "switching back to qualifying 2 oz variant restores Mix & Match badge"
+    );
+
+    // 10d. Out-of-stock partner fallback -> adds another unit of in-cart qualifying item
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+    const catOosPartner = makeCatalog({ sleepStock: 0, frankStock: 5 });
+    const fnsOos = makeMatchFns(catOosPartner);
+    win.YL_PRODUCTS = catOosPartner;
+    win.YL_UTILS.resetProductMapCache();
+    const h3 = createDrawerHarness(env, {
+      getCatalog: () => catOosPartner,
+      itemMatchesRule: fnsOos.itemMatchesRule,
+      ruleQualifyingCount: fnsOos.ruleQualifyingCount,
+      state: {
+        items: [
+          {
+            id: "frankincense-salve",
+            name: "Y'all Heal Now Miracle Frankincense Salve",
+            category: "salves",
+            price: 20,
+            variantLabel: "2 oz",
+            qty: 1
+          }
+        ]
+      }
+    });
+    h3.drawerApi.openDrawer();
+    const d3 = h3.drawerApi.getDrawer();
+    const fbBtn = d3.querySelector(".yl-cart-salve-nudge-btn");
+    assert(
+      !!fbBtn,
+      "when partner salve is OOS, banner falls back to in-stock qualifying item in cart"
+    );
+    eq(
+      fbBtn?.getAttribute("data-upsell-add"),
+      "frankincense-salve",
+      "OOS partner fallback targets in-cart qualifying item"
+    );
+
+    // 10e. Zero stock remaining anywhere -> button omitted
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+    const catNoStock = makeCatalog({ sleepStock: 0, frankStock: 1 });
+    const fnsNoStock = makeMatchFns(catNoStock);
+    win.YL_PRODUCTS = catNoStock;
+    win.YL_UTILS.resetProductMapCache();
+    const h4 = createDrawerHarness(env, {
+      getCatalog: () => catNoStock,
+      itemMatchesRule: fnsNoStock.itemMatchesRule,
+      ruleQualifyingCount: fnsNoStock.ruleQualifyingCount,
+      state: {
+        items: [
+          {
+            id: "frankincense-salve",
+            name: "Y'all Heal Now Miracle Frankincense Salve",
+            category: "salves",
+            price: 20,
+            variantLabel: "2 oz",
+            qty: 1
+          }
+        ]
+      }
+    });
+    h4.drawerApi.openDrawer();
+    assert(
+      !h4.drawerApi.getDrawer().querySelector(".yl-cart-salve-nudge-btn"),
+      "banner omits quick-add button when no qualifying stock remains"
+    );
+
+    // 10f. Resilient fallback when cart-upsell.js fails to load
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+    const Module = require("module");
+    const origLoad = Module._load;
+    const savedUpsell = win.YL_CART_UPSELL;
+    delete win.YL_CART_UPSELL;
+    Module._load = function (req, parent, isMain) {
+      if (req === "./cart-upsell.js") return null;
+      return origLoad.call(this, req, parent, isMain);
+    };
+    try {
+      const h5 = createDrawerHarness(env, {
+        getCatalog: () => cat1,
+        itemMatchesRule: fns1.itemMatchesRule,
+        ruleQualifyingCount: fns1.ruleQualifyingCount,
+        state: {
+          items: [
+            {
+              id: "frankincense-salve",
+              name: "Y'all Heal Now Miracle Frankincense Salve",
+              category: "salves",
+              price: 20,
+              variantLabel: "2 oz",
+              qty: 1
+            }
+          ]
+        }
+      });
+      h5.drawerApi.openDrawer();
+      const d5 = h5.drawerApi.getDrawer();
+      assert(
+        !!d5.querySelector(".yl-cart-checkout") && !d5.querySelector(".yl-cart-checkout").disabled,
+        "drawer renders cleanly and checkout remains functional when cart-upsell.js fails to load"
+      );
+    } finally {
+      Module._load = origLoad;
+      win.YL_CART_UPSELL = savedUpsell;
+    }
+  } finally {
+    win.YL_PRODUCTS = prevProducts;
+    if (prevUpsell === undefined) delete win.YL_CART_UPSELL;
+    else win.YL_CART_UPSELL = prevUpsell;
+    win.YL_UTILS.resetProductMapCache();
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+  }
+}
+
 async function main() {
   const env = await setupDomEnvironment();
   await testMultiGiftCards(env);
@@ -1689,6 +2057,7 @@ async function main() {
   await testLazyPairsWithUpsells(env);
   await testSavedForLaterSection(env);
   await testRedTeamCartRegressions(env);
+  await testMixAndMatchQuickAdd(env);
 
   console.log(`\ncart-drawer.test.js: ${passed} passed, ${failed} failed`);
   try {

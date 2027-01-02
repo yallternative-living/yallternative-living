@@ -17,7 +17,6 @@
   var utils = root.YL_UTILS || cjsReq("./storefront-utils.js") || {};
   var {
     rootAbsImage: rootRelativeImage,
-    getVolumePricingRules,
     money,
     todayInEastern: todayInEasternCart,
     getLoyaltyConfig,
@@ -34,6 +33,7 @@
   var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
   var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
   var getSavedMod = () => root.YL_CART_SAVED || cjsReq("./cart-saved.js");
+  var getUpsellMod = () => root.YL_CART_UPSELL || cjsReq("./cart-upsell.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var cartMilestones = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js") || {};
   var getPromoMod = () => root.YL_PROMO_BANNER || cjsReq("./promo-banner.js");
@@ -287,11 +287,14 @@
         var btn = sel?.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
         if (!btn || btn.classList.contains("is-added")) return;
         btn.setAttribute("data-upsell-variant", sel.value);
+        var optEl = sel.options?.[sel.selectedIndex];
         var lbl = btn.querySelector(".yl-cart-upsell-add");
-        var price = Number(sel.options?.[sel.selectedIndex]?.getAttribute("data-price"));
+        var price = Number(optEl?.getAttribute("data-price"));
         if (lbl && isFinite(price)) {
           lbl.textContent = tr("tpl.upsellAdd", { price: money(price) }, "+ Add " + money(price));
         }
+        var badge = btn.querySelector(".yl-cart-upsell-badge");
+        if (badge) badge.hidden = optEl?.getAttribute("data-vq") !== "1";
       });
 
       /* A finger on the Undo notice is someone about to use it: start its
@@ -1396,94 +1399,7 @@
         }
       }
 
-      var volumeNudgesHTML;
-      var allRules = getVolumePricingRules();
-      var nudgeMessages = [];
-      for (var rIdx = 0; rIdx < allRules.length; rIdx++) {
-        var rule = allRules[rIdx];
-        var count = ctx.ruleQualifyingCount(rule, state.items);
-        var minQ = isNum(rule.minQuantity) ? rule.minQuantity : 2;
-        /* Both of these come from products.json shop.volumePricing, which is
-         CMS-editable, so they are untrusted text like any other content
-         field -- not markup. */
-        var catNoun =
-          rule.category === "salves"
-            ? tr("cart.catSalve", "salve")
-            : rule.category === "soaks"
-              ? tr("cart.catSoak", "soak")
-              : String(rule.category || "");
-        var variantPart = rule.qualifyingVariant ? String(rule.qualifyingVariant) + " " : "";
-        var priceFormatted = money(rule.unitPrice);
-
-        if (count > 0 && count < minQ) {
-          var needed = minQ - count;
-          var pluralUnit =
-            minQ === 2
-              ? tr("cart.both", "both")
-              : tr("tpl.allN", { n: String(minQ) }, "all " + minQ);
-          nudgeMessages.push(
-            '<div class="yl-cart-salve-nudge">' +
-              cartSvg("leaf", 13) +
-              " <strong>" +
-              escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:")) +
-              "</strong> " +
-              escapeHtml(
-                tr(
-                  "tpl.mixMatchNeed",
-                  {
-                    needed: String(needed),
-                    item: variantPart + catNoun,
-                    all: pluralUnit,
-                    price: priceFormatted
-                  },
-                  "Add " +
-                    needed +
-                    " more " +
-                    variantPart +
-                    catNoun +
-                    " to get " +
-                    pluralUnit +
-                    " for " +
-                    priceFormatted +
-                    " each!"
-                )
-              ) +
-              "</div>"
-          );
-        } else if (count >= minQ) {
-          /* Name the NEXT perk, whatever it is: once the $40 tier is reached
-           this line kept saying "for FREE SHIPPING!" while the meter beside
-           it was already counting toward the free pocket salve. */
-          var nextPerk = milestoneStatus?.nextMilestone?.reward
-            ? milestoneStatus.nextMilestone.reward
-            : tr("cart.freeShippingLower", "free shipping");
-          var shipExtra =
-            milestoneStatus?.remaining > 0 && !state.isPickup && milestoneStatus?.maxThreshold > 0
-              ? " · " +
-                tr(
-                  "tpl.mixMatchNext",
-                  { amount: money(milestoneStatus.remaining), perk: nextPerk },
-                  "Add " + money(milestoneStatus.remaining) + " for " + nextPerk + "!"
-                )
-              : "";
-          nudgeMessages.push(
-            '<div class="yl-cart-salve-nudge yl-cart-salve-nudge-active">' +
-              cartSvg("star", 13) +
-              " <strong>" +
-              escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:")) +
-              "</strong> " +
-              escapeHtml(
-                tr(
-                  "tpl.mixMatchApplied",
-                  { price: priceFormatted, item: variantPart + catNoun },
-                  priceFormatted + "/ea " + variantPart + catNoun + " volume tier applied!"
-                ) + shipExtra
-              ) +
-              "</div>"
-          );
-        }
-      }
-      volumeNudgesHTML = nudgeMessages.join("");
+      var volumeNudgesHTML = getUpsellMod()?.volumeNudgesHTML?.(milestoneStatus, upsellCtx()) || "";
 
       var noteFieldHtml = (id, name, lbl, ph, val) =>
         '<label class="yl-gift-note-lbl" for="' +
@@ -2211,7 +2127,6 @@
      suggestions typically add 5-10% to AOV. We only ever suggest real,
      in-stock products (from window.YL_PRODUCTS) that have no variant to
      pick (so "add" is truly one click) and aren't already in the cart. */
-    var UPSELL_SLOTS = 3;
     /* How long a tapped card says "Added" before the next suggestion takes its
      place. Long enough to read, and longer than any double tap. */
     var UPSELL_HOLD_MS = 1800;
@@ -2259,154 +2174,26 @@
 
     var upsellPrice = (p, opt) => (Number(p.price) || 0) + (opt ? Number(opt.priceDelta) || 0 : 0);
 
-    /* Every product that could be suggested, ranked by cart pairings,
-     remaining shipping/gift milestone gap, featured flag, and catalog order. */
-    var upsellCandidates = () => {
-      var catalog = ctx.getCatalog()?.products || [];
-      var inCart = productIdsInCart();
-      var pMap = getCartProductMap();
-      var pairs = {};
-      Object.keys(inCart).forEach((id) => {
-        (root.YL_PRODUCT_DETAILS?.[id]?.pairsWith || pMap.get(id)?.pairsWith || []).forEach(
-          (pid) => {
-            pairs[pid] = (pairs[pid] || 0) + 1;
-          }
-        );
-      });
-      var ms = ctx.calculateMilestoneStatus(physicalSubtotal(state.items), null, state.isPickup);
-      var gap = !state.isPickup && ms && !ms.isAllUnlocked && ms.remaining > 0 ? ms.remaining : 0;
-      var ranked = [];
-      catalog.forEach((p, i) => {
-        if (!p || p.stock === 0 || p.comingSoon || inCart[p.id] || p.id === GIFT_CARD_ID) return;
-        var opts = upsellOpts(p);
-        if (opts && !opts.length) return;
-        var price = upsellPrice(p, pickUpsellOpt(opts));
-        ranked.push([
-          p,
-          pairs[p.id] || 0,
-          gap > 0 && price >= gap ? 1 : 0,
-          gap > 0 ? Math.abs(price - gap) : 0,
-          p.featured ? 1 : 0,
-          i
-        ]);
-      });
-      ranked.sort(
-        (a, b) =>
-          b[1] - a[1] || (gap > 0 ? b[2] - a[2] || a[3] - b[3] : 0) || b[4] - a[4] || a[5] - b[5]
-      );
-      return ranked.map((r) => r[0]);
-    };
+    var upsellCtx = () => ({
+      root,
+      state,
+      ctx,
+      svg: cartSvg,
+      ps: physicalSubtotal,
+      ic: productIdsInCart,
+      uo: upsellOpts,
+      pu: pickUpsellOpt,
+      up: upsellPrice,
+      fd: formatDelta,
+      lk: lineKey,
+      u: utils
+    });
 
-    /* The (up to three) cards on show, as [{product, added}]. A card keeps its
-     PLACE for as long as it is on offer: the row was recomputed from scratch
-     on every render, so adding the first suggestion slid the second one
-     under the same finger, and a double tap bought both. Now a card that was
-     just added stays put saying "Added" (state.upsellHold) and only its own
-     slot is refilled afterwards; the others never move. */
-    var upsellSlots = () => {
-      var candidates = upsellCandidates();
-      var byId = {};
-      candidates.forEach((p) => (byId[p.id] = p));
-      var hold = state.upsellHold || {};
-      var used = {};
-      var slots = (state.upsellSlots || []).map((id) =>
-        byId[id] || hold[id] ? ((used[id] = 1), id) : null
-      );
-      var pool = candidates.filter((p) => !used[p.id]);
-      for (var i = 0; i < UPSELL_SLOTS; i++) {
-        if (slots[i] == null && pool.length) slots[i] = pool.shift().id;
-      }
-      state.upsellSlots = slots = slots.filter(Boolean).slice(0, UPSELL_SLOTS);
-      var pMap = getCartProductMap();
-      return slots
-        .map((id) => ({ product: byId[id] || pMap.get(id), added: !!hold[id] }))
-        .filter((s) => s.product);
-    };
-
-    var upsellHTML = () => {
-      var picks = upsellSlots();
-      if (!picks.length) return "";
-      var hold = state.upsellHold || {};
-      var cards = picks
-        .map((slot) => {
-          var p = slot.product;
-          var opts = upsellOpts(p);
-          var chosen = pickUpsellOpt(opts, slot.added && isStr(hold[p.id]) ? hold[p.id] : "");
-          var price = upsellPrice(p, chosen);
-          var selectHtml =
-            opts && opts.length > 1
-              ? '<select class="yl-cart-upsell-variant" name="upsell-variant-' +
-                escapeHtml(p.id) +
-                '" aria-label="' +
-                escapeHtml(((p.variants && p.variants.name) || "Option") + " for " + p.name) +
-                '"' +
-                (slot.added ? " disabled" : "") +
-                ">" +
-                opts
-                  .map(
-                    (o) =>
-                      '<option value="' +
-                      escapeHtml(o.label) +
-                      '" data-price="' +
-                      upsellPrice(p, o) +
-                      '"' +
-                      (chosen && o.label === chosen.label ? " selected" : "") +
-                      ">" +
-                      escapeHtml(o.label + formatDelta(o.priceDelta)) +
-                      "</option>"
-                  )
-                  .join("") +
-                "</select>"
-              : "";
-          return (
-            '<div class="yl-cart-upsell-wrap">' +
-            '<button type="button" class="yl-cart-upsell-item' +
-            (slot.added ? " is-added" : "") +
-            '" data-upsell-add="' +
-            escapeHtml(p.id) +
-            '"' +
-            (chosen ? ' data-upsell-variant="' + escapeHtml(chosen.label) + '"' : "") +
-            /* aria-disabled, not disabled: a disabled button cannot keep the
-             focus it was given, and this one was just pressed. addUpsell()
-             ignores it while it reads "Added". */
-            (slot.added ? ' aria-disabled="true"' : "") +
-            ">" +
-            '<img src="' +
-            escapeHtml(rootRelativeImage(p.image || "")) +
-            '" alt="" width="40" height="40" loading="lazy">' +
-            '<div class="yl-cart-upsell-info">' +
-            '<span class="yl-cart-upsell-name">' +
-            escapeHtml(p.name) +
-            "</span>" +
-            '<span class="yl-cart-upsell-add">' +
-            (slot.added
-              ? cartSvg("check", 12, "", 3) + " " + escapeHtml(tr("cart.upsellAdded", "Added"))
-              : escapeHtml(tr("tpl.upsellAdd", { price: money(price) }, "+ Add " + money(price)))) +
-            "</span>" +
-            "</div>" +
-            "</button>" +
-            selectHtml +
-            "</div>"
-          );
-        })
-        .join("");
-      return (
-        '<div class="yl-cart-upsell">' +
-        '<p class="yl-cart-upsell-title">' +
-        cartSvg("star", 12, "yl-icon") +
-        " You Might Also Like</p>" +
-        '<div class="yl-cart-upsell-track">' +
-        '<div class="yl-cart-upsell-list">' +
-        cards +
-        "</div>" +
-        "</div>" +
-        "</div>"
-      );
-    };
+    var upsellHTML = () => getUpsellMod()?.upsellHTML?.(upsellCtx()) || "";
 
     var upsellCard = (id) => {
       return (
-        [...(footEl?.querySelectorAll?.("[data-upsell-add]") || [])].find(
+        [...(footEl?.querySelectorAll?.(".yl-cart-upsell-item[data-upsell-add]") || [])].find(
           (c) => c?.getAttribute?.("data-upsell-add") === id
         ) || null
       );

@@ -585,6 +585,7 @@
   var getAttendeesMod = modOf("YL_CART_ATTENDEES", "cart-attendees");
   var getSubMod = modOf("YL_CART_SUBSCRIBE", "cart-subscribe");
   var getSavedMod = modOf("YL_CART_SAVED", "cart-saved");
+  var getUpsellMod = modOf("YL_CART_UPSELL", "cart-upsell");
   var SUB_INTERVALS = { "every-30-days": 1, "every-60-days": 1, "every-90-days": 1 };
   var normSubInterval = (v) => (isStr(v) && SUB_INTERVALS[v.trim()] ? v.trim() : "every-30-days");
   var getShippingMilestones = () =>
@@ -1337,6 +1338,7 @@
       selectedFreeGiftOption,
       giftWrapConfig,
       getActiveRuleForItem,
+      itemMatchesRule,
       ruleQualifyingCount,
       calculateDispatchStatus,
       upcomingPickupEvents,
@@ -1411,6 +1413,7 @@
   var ensureMilestonesLoaded = () =>
     ensureLazy(1, getMilestonesMod(), "cart-milestones", "YL_CART_MILESTONES");
   var ensureSavedLoaded = () => ensureLazy(1, getSavedMod(), "cart-saved", "YL_CART_SAVED");
+  var ensureUpsellLoaded = () => ensureLazy(1, getUpsellMod(), "cart-upsell", "YL_CART_UPSELL");
   var ensureSubscribeLoaded = () =>
     ensureLazy(1, getSubMod(), "cart-subscribe", "YL_CART_SUBSCRIBE");
   var ensureCompositeLoaded = () =>
@@ -1438,6 +1441,7 @@
           .catch(() => null);
   var warmDrawerDeps = () => {
     ensureMilestonesLoaded();
+    ensureUpsellLoaded();
     ensureCompositeLoaded();
     ensureAttendeesLoaded();
     ensureSavedLoaded();
@@ -1471,6 +1475,7 @@
       state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
     if (!hasComp) bgLoad("cart-composite", "YL_CART_COMPOSITE", () => true);
+    ensureUpsellLoaded();
     ensureSavedLoaded();
     ensureSubscribeLoaded();
     ensureProductDetailsLoaded();

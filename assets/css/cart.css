@@ -1183,6 +1183,21 @@
   color: var(--paper);
   line-height: 1.25;
 }
+.yl-cart-upsell-badge {
+  font-size: var(--font-size-micro, 12px);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.14);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  border-radius: 6px;
+  padding: 2px 6px;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.yl-cart-upsell-badge[hidden] {
+  display: none;
+}
 .yl-cart-upsell-add {
   font-size: var(--font-size-micro);
   font-weight: 700;
@@ -1413,6 +1428,11 @@
 
 /* Points & Nudges */
 .yl-cart-salve-nudge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--touch-target-gap, 8px);
   font-size: 0.82rem;
   color: var(--paper);
   background: var(--ink-3);
@@ -1420,14 +1440,46 @@
   border-radius: 8px;
   padding: 8px 12px;
   margin-bottom: 10px;
-  text-align: center;
+  text-align: left;
   font-weight: 500;
   line-height: 1.35;
+}
+.yl-cart-salve-nudge-copy {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 .yl-cart-salve-nudge strong {
   color: var(--whiskey);
 }
+.yl-cart-salve-nudge-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch-target-min, 44px);
+  padding: 8px 14px;
+  border: 1px solid var(--whiskey);
+  border-radius: 999px;
+  background: var(--whiskey);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-size-micro, 12px);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+.yl-cart-salve-nudge-btn:hover,
+.yl-cart-salve-nudge-btn:focus-visible {
+  opacity: 0.9;
+}
 .yl-cart-salve-nudge-active {
+  text-align: center;
+  justify-content: center;
   border-color: oklch(from var(--whiskey) l c h / 0.4);
   background: oklch(from var(--whiskey) l c h / 0.08);
 }
@@ -2591,6 +2643,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-giftcard-btn,
   .yl-cart-share-btn,
   .yl-cart-undo-btn,
+  .yl-cart-salve-nudge-btn,
   .yl-cart-upsell-item,
   .yl-embedded-checkout-close {
     border: 1px solid ButtonText;
