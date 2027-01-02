@@ -3135,6 +3135,14 @@
 
   var reviewsEngine = bootMod("YL_REVIEWS_ENGINE", "./reviews-engine.js", getSharedDeps());
   if (reviewsEngine) reviewsEngine.initReviewsEngine();
+  else {
+    var pdpReviewsBootstrap = bootMod(
+      "YL_PDP_REVIEWS_BOOTSTRAP",
+      "./pdp-reviews-bootstrap.js",
+      getSharedDeps()
+    );
+    if (pdpReviewsBootstrap) pdpReviewsBootstrap.initPdpReviewsLazy();
+  }
 
   /* ---------- Milestone 6: Dedicated Order Status Page Controller ----------
      Extracted to assets/js/order-status.js (loaded only by orders.html). */

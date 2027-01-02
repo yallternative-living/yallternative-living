@@ -12813,7 +12813,7 @@ function renderProductPdpHtml(
     ((c.reviews || []).some(function (r) {
       return r && r.productId === product.id && Number(r.rating) >= 1;
     })
-      ? '  <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>\n'
+      ? '  <script src="/assets/js/pdp-reviews-bootstrap.js?v=2.0" defer></script>\n'
       : "") +
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
