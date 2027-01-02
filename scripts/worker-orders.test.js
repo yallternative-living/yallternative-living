@@ -3411,6 +3411,15 @@ async function testInlineOrderCodeFlow() {
       msg.html.includes(issuedCode),
       "request-code: HTML email contains the same 6-digit code"
     );
+    assert(
+      msg.html.includes("view your Y&#39;allternative Living orders and Alt-Points:") ||
+        msg.html.includes("view your Y'allternative Living orders and Alt-Points:"),
+      "request-code: HTML email uses neutral orders and Alt-Points copy"
+    );
+    assert(
+      !/cart drawer/i.test(msg.html) && !/cart drawer/i.test(msg.text),
+      "request-code: email copy is not hardcoded to cart drawer"
+    );
     assert(!/unsubscribe/i.test(msg.html), "request-code: transactional email has no unsubscribe");
   });
 

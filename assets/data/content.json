@@ -253,11 +253,11 @@
   "orders": {
     "eyebrow": "Apothecary Dispatch · Landrum, SC",
     "headline": "Your Orders",
-    "lede": "No account, no password. Enter your checkout email for a one-time link to your past orders, Alt-Points balance, and your Give $5, Get $5 referral link.",
+    "lede": "No account, no password. Enter your checkout email for a 6-digit sign-in code to view your past orders, Alt-Points balance, and your Give $5, Get $5 referral link.",
     "emailLabel": "Email used at checkout:",
-    "emailHint": "A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours.",
-    "buttonText": "Email me a link",
-    "confirmation": "If there are orders for that address, a link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes."
+    "emailHint": "A 6-digit sign-in code will be emailed to that address. It works once and expires in 10 minutes.",
+    "buttonText": "Email me a 6-digit code",
+    "confirmation": "If there are orders for that address, a 6-digit code is on its way. It expires in 10 minutes."
   },
   "faq": {
     "heroTitle": "Frequently Asked Questions",

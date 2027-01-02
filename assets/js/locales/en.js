@@ -345,6 +345,9 @@
     "orders.claimTypeMissing": "Missing item",
     "orders.claimTypeWrong": "Wrong item",
     "orders.claimUpdatedOn": "Updated {date}",
+    "orders.codeBadFormat": "Please enter the 6-digit code from your email.",
+    "orders.codeInvalid": "That code is invalid or has expired. Request a new code and try again.",
+    "orders.codeSendFailed": "We couldn't send a code just now. Try again in a minute, or",
     "orders.comingSoon": "Coming soon",
     "orders.copiedCodeBtn": "Copied",
     "orders.copiedCodeNotice": "Copied {code} to clipboard.",
@@ -454,6 +457,9 @@
     "orders.historyColActivity": "Activity",
     "orders.historyColDate": "Date",
     "orders.historyColPoints": "Points",
+    "orders.linkButtonText": "Email me a link",
+    "orders.linkConfirmation": "If there are orders for that address, a one-time link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes.",
+    "orders.linkEmailHint": "A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours.",
     "orders.linkSpent": "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again.",
     "orders.linkUsed": "That link has expired or was already used. Ask for a fresh one below; each link opens once.",
     "orders.loadBreakdown": "Show itemized breakdown",
@@ -536,6 +542,7 @@
     "orders.sendFailed": "We couldn't send a link just now. Try again in a minute, or",
     "orders.sendFailedTail": " from the address you ordered with.",
     "orders.sending": "Sending your link…",
+    "orders.sendingCode": "Sending your code…",
     "orders.sent": "Sent",
     "orders.shipped": "Shipped",
     "orders.shippedOn": "Shipped {date}",
@@ -570,6 +577,10 @@
     "orders.trackingCopied": "Tracking number copied",
     "orders.trackingSelected": "Tracking number selected",
     "orders.unavailableMembers": "Unavailable: {items}",
+    "orders.useCodeInstead": "Prefer a 6-digit code? Email a code instead",
+    "orders.useLinkInstead": "Prefer a link? Email a one-time link instead",
+    "orders.verifyFailed": "Could not verify that code right now. Please try again.",
+    "orders.verifyingCode": "Verifying…",
     "orders.viewProduct": "View product",
     "orders.waitlistAddToCart": "Add to cart",
     "orders.waitlistAddedStatus": "{name} added to your cart.",
@@ -990,7 +1001,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "7f342457c1cd";
+    LOCALE._keyHash = "8c22cd13623e";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -1013,7 +1024,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "7f342457c1cd",
+      _keyHash: "8c22cd13623e",
       _hasFullIndex: true
     };
   }

@@ -1405,8 +1405,64 @@
   min-height: 44px;
 }
 .orders-actions .btn,
-#ordersTryAnotherBtn {
+#ordersTryAnotherBtn,
+.orders-otp-actions .btn {
   min-height: 44px;
+}
+
+.orders-otp-form {
+  margin-top: 16px;
+}
+
+.orders-code-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.orders-code-input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.22em;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.orders-otp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.orders-text-btn,
+.orders-link-btn {
+  background: none;
+  border: 0;
+  padding: 6px 2px;
+  min-height: 44px;
+  color: var(--paper-dim);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.orders-link-btn {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.orders-text-btn:hover,
+.orders-text-btn:focus-visible,
+.orders-link-btn:hover,
+.orders-link-btn:focus-visible {
+  color: var(--paper);
+}
+
+.orders-fallback-row {
+  margin: 8px 0 0;
 }
 
 .orders-reorder-note,

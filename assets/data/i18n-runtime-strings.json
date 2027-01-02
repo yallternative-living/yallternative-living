@@ -2295,7 +2295,7 @@
     {
       "key": "orders.badEmail",
       "text": "Please enter the email address you ordered with.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "Please enter the email address you ordered with."
       ],
@@ -3555,7 +3555,7 @@
     {
       "key": "orders.emailUsLower",
       "text": "email us",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "email us"
       ],
@@ -4072,7 +4072,7 @@
     {
       "key": "orders.rateLimited",
       "text": "Too many requests. Please try again in ten minutes.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "Too many requests. Please try again in ten minutes."
       ],
@@ -4243,7 +4243,7 @@
     {
       "key": "orders.sendFailed",
       "text": "We couldn't send a link just now. Try again in a minute, or",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "We couldn't send a link just now. Try again in a minute, or"
       ],
@@ -4252,7 +4252,7 @@
     {
       "key": "orders.sendFailedTail",
       "text": " from the address you ordered with.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         " from the address you ordered with."
       ],
@@ -4261,7 +4261,7 @@
     {
       "key": "orders.sending",
       "text": "Sending your link…",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "Sending your link…"
       ],

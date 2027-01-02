@@ -357,14 +357,12 @@ async function hashOrderCode(secret, emailHash, code) {
 }
 
 /**
- * The email carrying the 6-digit verification code for inline cart sign-in.
+ * The email carrying the 6-digit verification code for orders portal and inline cart sign-in.
  */
 export function orderCodeEmail(code) {
   const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
   const bodyHtml =
-    emailP(
-      "Use this 6-digit code in your cart drawer to view and redeem your Y'allternative Living Alt-Points:"
-    ) +
+    emailP("Use this 6-digit code to view your Y'allternative Living orders and Alt-Points:") +
     `<p style="margin:18px 0;padding:14px 18px;background:#1e1b19;border:1px solid #544437;border-radius:6px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:0.25em;color:#ffb77a;">${escapeHtml(spaced)}</p>` +
     emailP(
       "This code works once and expires in 10 minutes. If you did not ask for it, you can ignore this email.",

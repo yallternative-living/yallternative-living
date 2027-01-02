@@ -113,7 +113,7 @@
       <div class="order-status-header text-center">
         <span class="eyebrow"><!--YL:orders.eyebrow-->Apothecary Dispatch · Landrum, SC<!--/YL:orders.eyebrow--></span>
         <h1><!--YL:orders.headline-->Your Orders<!--/YL:orders.headline--></h1>
-        <p class="lede"><!--YL:orders.lede-->No account, no password. Enter your checkout email for a one-time link to your past orders, Alt-Points balance, and your Give $5, Get $5 referral link.<!--/YL:orders.lede--></p>
+        <p class="lede"><!--YL:orders.lede-->No account, no password. Enter your checkout email for a 6-digit sign-in code to view your past orders, Alt-Points balance, and your Give $5, Get $5 referral link.<!--/YL:orders.lede--></p>
       </div>
 
       <section class="orders-perks-strip" id="ordersPerksStrip" aria-label="Rewards and referral perks">
@@ -130,32 +130,50 @@
       <!-- The page's only static h2 lives here rather than in the (initially
            hidden) result panel, so the footer's h3s never follow the h1
            directly. -->
-      <h2 class="sr-only">Get a link to your orders</h2>
+      <h2 class="sr-only">Sign in to view your orders</h2>
       <div class="order-lookup-card" id="ordersRequestCard">
-        <!-- The address goes to POST /api/orders/request-link and NOTHING
-             comes back about it: the confirmation below is shown for every
-             address, known or not, so this form is not a way to test
-             whether someone has shopped here. -->
+        <!-- The address goes to POST /api/orders/request-code (or /api/orders/request-link
+             when using the fallback) and NOTHING comes back about it: the confirmation
+             below is shown for every address, known or not, so this form is not a way to
+             test whether someone has shopped here. -->
         <noscript>
           <p class="muted" style="margin-bottom: 14px;">This page needs JavaScript. Without it, email <a href="mailto:orders@yallternativeliving.com?subject=My%20orders">orders@yallternativeliving.com</a> from the address you ordered with to check past orders, start an exchange, or report a damaged, missing, or lost item.</p>
         </noscript>
-        <form id="ordersRequestForm" class="order-status-page-form" novalidate>
+        <form id="ordersRequestForm" class="order-status-page-form" data-turnstile-action="order_code" novalidate>
           <div class="field" style="margin-bottom: 1rem;">
             <label for="ordersEmailInput"><strong><!--YL:orders.emailLabel-->Email used at checkout:<!--/YL:orders.emailLabel--></strong></label>
             <input type="email" id="ordersEmailInput" name="email" placeholder="you@example.com" autocomplete="email" required aria-describedby="ordersEmailHint">
-            <p class="muted" id="ordersEmailHint" style="font-size: 0.85rem; margin-top: 4px;"><!--YL:orders.emailHint-->A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours.<!--/YL:orders.emailHint--></p>
+            <p class="muted" id="ordersEmailHint" style="font-size: 0.85rem; margin-top: 4px;"><!--YL:orders.emailHint-->A 6-digit sign-in code will be emailed to that address. It works once and expires in 10 minutes.<!--/YL:orders.emailHint--></p>
           </div>
           <div id="ordersRequestError" class="field-error" role="alert" hidden style="margin-bottom: 1rem;"></div>
           <div class="form-actions">
             <button type="submit" class="btn btn-primary" id="ordersRequestBtn" disabled>
               <svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
-              <span><!--YL:orders.buttonText-->Email me a link<!--/YL:orders.buttonText--></span>
+              <span><!--YL:orders.buttonText-->Email me a 6-digit code<!--/YL:orders.buttonText--></span>
             </button>
           </div>
+          <p class="orders-fallback-row">
+            <button type="button" class="orders-link-btn" id="ordersUseLinkBtn">Prefer a link? Email a one-time link instead</button>
+          </p>
         </form>
         <!-- Filled from content.json, never from the Worker's answer, so the
              wording is the owner's and identical for every address. -->
-        <p id="ordersRequestConfirm" class="orders-confirm" role="status" hidden><!--YL:orders.confirmation-->If there are orders for that address, a link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes.<!--/YL:orders.confirmation--></p>
+        <p id="ordersRequestConfirm" class="orders-confirm" role="status" hidden><!--YL:orders.confirmation-->If there are orders for that address, a 6-digit code is on its way. It expires in 10 minutes.<!--/YL:orders.confirmation--></p>
+        <form id="ordersVerifyForm" class="order-status-page-form orders-otp-form" hidden novalidate>
+          <div class="field" style="margin-bottom: 1rem;">
+            <label for="ordersCodeInput" class="orders-code-label">6-Digit Sign-In Code</label>
+            <input type="text" id="ordersCodeInput" name="code" class="orders-code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="123 456" spellcheck="false" required>
+          </div>
+          <div id="ordersVerifyError" class="field-error" role="alert" hidden style="margin-bottom: 1rem;"></div>
+          <div class="orders-otp-actions">
+            <button type="submit" class="btn btn-primary" id="ordersVerifyBtn">Verify code</button>
+            <button type="button" class="btn btn-outline btn-sm" id="ordersResendCodeBtn">Resend code</button>
+            <button type="button" class="orders-text-btn" id="ordersChangeEmailBtn">Try a different email</button>
+          </div>
+          <p class="orders-fallback-row">
+            <button type="button" class="orders-link-btn" id="ordersFallbackLinkBtn">Prefer a link? Email a one-time link instead</button>
+          </p>
+        </form>
         <p id="ordersTryAnotherWrap" hidden style="margin-top: 10px;">
           <button type="button" class="btn btn-outline btn-sm" id="ordersTryAnotherBtn">Try a different email</button>
         </p>

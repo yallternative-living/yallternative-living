@@ -49,7 +49,6 @@
   var utils = win()?.YL_UTILS || cjsReq("./storefront-utils.js") || {};
   var fulfillment = win()?.YL_ORDER_FULFILLMENT || cjsReq("./order-fulfillment.js") || {};
 
-  var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
   var CONTACT_EMAIL = "orders@yallternativeliving.com";
   /* sessionStorage, this tab only: holds the short-lived read-only
@@ -2097,25 +2096,6 @@
   }
 
   /**
-   * Requests an order lookup magic link email for the given address.
-   *
-   * @param {string} email Customer email address to send magic link to.
-   * @param {string=} turnstileToken Optional Cloudflare Turnstile response token.
-   * @return {!Promise<{status: number, data: ?Object}>} Network response promise.
-   */
-  function requestLink(email, turnstileToken) {
-    var payload = { email: email };
-    if (isStr(turnstileToken) && turnstileToken.trim()) {
-      payload["cf-turnstile-response"] = turnstileToken.trim();
-    }
-    return request(LINK_ENDPOINT, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(payload)
-    });
-  }
-
-  /**
    * Fetches order history records associated with either a one-time magic-link
    * token (query parameter) or a tab-scoped read-only session token (Bearer header).
    *
@@ -2262,178 +2242,59 @@
        the shopper's email in the URL. */
     if (submitBtn) submitBtn.disabled = false;
 
-    /* The message alone was not tied to the field: no aria-invalid, no
-       aria-describedby, so a screen reader heard the alert once and then
-       found an ordinary email box. `aboutField` is false for a failure that
-       is not the address's fault (the Worker is down, too many requests). */
-    function showRequestError(text, aboutField) {
-      if (errorEl) {
-        errorEl.textContent = text;
-        errorEl.hidden = false;
-      }
-      if (emailInput && aboutField) {
-        emailInput.setAttribute("aria-invalid", "true");
-        emailInput.setAttribute("aria-describedby", "ordersRequestError ordersEmailHint");
-      }
-    }
-    /* The button was disabled while it sent, which dropped keyboard focus to
-       <body>: leave it on the answer. */
-    function focusError() {
-      if (!errorEl || typeof errorEl.focus !== "function") return;
-      errorEl.setAttribute("tabindex", "-1");
-      errorEl.focus();
-    }
-    function clearRequestError() {
-      if (errorEl) {
-        errorEl.hidden = true;
-        errorEl.textContent = "";
-      }
-      if (emailInput) {
-        emailInput.removeAttribute("aria-invalid");
-        emailInput.setAttribute("aria-describedby", "ordersEmailHint");
-      }
-    }
-    /* "Try again in a minute" on its own was a dead end when a minute did
-       not fix it: the failure now carries the address a person answers. */
-    function showSendFailure() {
-      showRequestError(
-        tr("orders.sendFailed", "We couldn't send a link just now. Try again in a minute, or"),
-        false
-      );
-      if (!errorEl) return;
-      errorEl.appendChild(txt(" "));
-      var a = el("a", "", tr("orders.emailUsLower", "email us"));
-      a.setAttribute("href", mailtoHref());
-      errorEl.appendChild(a);
-      errorEl.appendChild(txt(tr("orders.sendFailedTail", " from the address you ordered with.")));
-    }
-
-    /* The bot check can take several seconds before the request even
-       leaves; a disabled button with its label unchanged read as a dead
-       page. The label lives in a <span> beside the icon. */
-    var btnLabelEl =
-      submitBtn && isFn(submitBtn.querySelector) ? submitBtn.querySelector("span") : null;
-    var btnLabelText = btnLabelEl ? btnLabelEl.textContent : "";
-    function setSending(on) {
-      if (submitBtn) submitBtn.disabled = on;
-      if (btnLabelEl) {
-        btnLabelEl.textContent = on ? tr("orders.sending", "Sending your link…") : btnLabelText;
-      }
+    var otpPromise = null;
+    function getOtpController() {
+      if (otpPromise) return otpPromise;
+      var modPromise = win()?.YL_ORDERS_OTP
+        ? Promise.resolve(win().YL_ORDERS_OTP)
+        : utils && isFn(utils.loadModule)
+          ? utils.loadModule("orders-otp", "YL_ORDERS_OTP")
+          : Promise.resolve(cjsReq("./orders-otp.js"));
+      otpPromise = modPromise.then((mod) => {
+        if (!mod || !isFn(mod.mount)) return null;
+        return mod.mount({
+          form: form,
+          emailInput: emailInput,
+          submitBtn: submitBtn,
+          errorEl: errorEl,
+          confirmEl: confirmEl,
+          tr: tr,
+          request: request,
+          mailtoHref: mailtoHref,
+          clearSpentNotice: () => {
+            var spent =
+              listEl && listEl.querySelector ? listEl.querySelector(".orders-notice") : null;
+            if (spent && resultSection) {
+              listEl.textContent = "";
+              resultSection.hidden = true;
+            }
+          },
+          onSessionToken: (sessTok) => {
+            storeSession("set", sessTok);
+            openOrdersSession(sessTok, true);
+          }
+        });
+      });
+      return otpPromise;
     }
 
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      var email = emailInput ? String(emailInput.value || "").trim() : "";
-      clearRequestError();
-      if (!email || email.indexOf("@") === -1 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(email)) {
-        showRequestError(
-          tr("orders.badEmail", "Please enter the email address you ordered with."),
-          true
-        );
-        if (emailInput) emailInput.focus();
-        return;
-      }
-      setSending(true);
-      /* Wait for the Turnstile token rather than reading whatever exists at
-         this instant: the widget only loads on the first focus in the form,
-         so a quick or autofilled submit went out with none and the Worker
-         answered 403 (2026-12 audit). */
-      var telemetry = window.YL_TELEMETRY;
-      var tokenReady =
-        telemetry && isFn(telemetry.waitForTurnstileToken)
-          ? telemetry.waitForTurnstileToken(form)
-          : Promise.resolve(
-              telemetry && isFn(telemetry.getTurnstileToken)
-                ? telemetry.getTurnstileToken(form)
-                : ""
-            );
-      var resetTs = () => {
-        if (window.YL_TELEMETRY && isFn(window.YL_TELEMETRY.resetTurnstile)) {
-          window.YL_TELEMETRY.resetTurnstile(form);
-        }
-      };
-      tokenReady
-        .then((tsToken) => {
-          if (!tsToken && isFn(form.querySelector)) {
-            var tsField = form.querySelector('input[name="cf-turnstile-response"]');
-            if (isStr(tsField?.value)) tsToken = tsField.value.trim();
-          }
-          return requestLink(email, tsToken);
+      getOtpController()
+        .then((ctrl) => {
+          if (ctrl && isFn(ctrl.submitEmail)) ctrl.submitEmail();
         })
-        .then(
-          (res) => {
-            resetTs();
-            setSending(false);
-            /* The Worker's own { ok: true }, not just a 200 (which any proxy
-               page can produce): see the same rule in main.js. */
-            if (res.status === 200 && res.data && res.data.ok === true) {
-              /* One confirmation for every address: the copy comes from the
-               page (and so from /admin), not from the Worker. */
-              form.hidden = true;
-              /* "Ask for a fresh one below" has just been done: left in
-                 place it sat above "a link is on its way". */
-              var spent =
-                listEl && listEl.querySelector ? listEl.querySelector(".orders-notice") : null;
-              if (spent && resultSection) {
-                listEl.textContent = "";
-                resultSection.hidden = true;
-              }
-              if (confirmEl) {
-                confirmEl.hidden = false;
-                // Move focus to the confirmation so a screen reader announces it.
-                confirmEl.setAttribute("tabindex", "-1");
-                if (isFn(confirmEl.focus)) confirmEl.focus();
-              }
-              var tryWrap = byId("ordersTryAnotherWrap");
-              if (tryWrap) tryWrap.hidden = false;
-              return;
-            }
-            if (res.status === 400 && res.data && res.data.error) {
-              showRequestError(
-                tr("orders.badEmail", "Please enter the email address you ordered with."),
-                true
-              );
-              if (emailInput) emailInput.focus();
-              return;
-            }
-            if (res.status === 429) {
-              showRequestError(
-                tr("orders.rateLimited", "Too many requests. Please try again in ten minutes."),
-                false
-              );
-            } else if (res.status === 404) {
-              showRequestError(tr("orders.off", "Order history is switched off right now."), false);
-            } else if (res.status === 403 && res.data && res.data.error) {
-              showRequestError(String(res.data.error), false);
-            } else {
-              showSendFailure();
-            }
-            focusError();
-          },
-          () => {
-            resetTs();
-            setSending(false);
-            showSendFailure();
-            focusError();
-          }
-        );
+        .catch(() => {});
     });
 
-    var tryAnotherBtn = byId("ordersTryAnotherBtn");
-    if (tryAnotherBtn) {
-      tryAnotherBtn.addEventListener("click", () => {
-        if (confirmEl) confirmEl.hidden = true;
-        var tryWrap = byId("ordersTryAnotherWrap");
-        if (tryWrap) tryWrap.hidden = true;
-        if (errorEl) {
-          errorEl.textContent = "";
-          errorEl.hidden = true;
-        }
-        form.hidden = false;
-        if (emailInput) {
-          emailInput.value = "";
-          emailInput.focus();
-        }
+    var useLinkBtn = byId("ordersUseLinkBtn");
+    if (useLinkBtn) {
+      useLinkBtn.addEventListener("click", () => {
+        getOtpController()
+          .then((ctrl) => {
+            if (ctrl && isFn(ctrl.toggleMode)) ctrl.toggleMode();
+          })
+          .catch(() => {});
       });
     }
 
@@ -2609,61 +2470,65 @@
       }
     }
 
-    /* The card comes back only if the link or session turns out not to work. */
-    setRequestCardVisible(false);
-    resultFirst();
-    renderNotice(listEl, tr("orders.loading", "Opening your orders…"), false);
-    loadOrders(token, usingSession).then((res) => {
-      if (res.status === 200 && res.data && isArr(res.data.orders)) {
-        storeFlag("set");
-        claimSessionToken = isStr(res.data.claimToken) ? res.data.claimToken : "";
-        var sessTok = isStr(res.data.sessionToken) ? res.data.sessionToken : "";
-        if (sessTok) storeSession("set", sessTok);
-        /* "Type the email you ordered with..." above "Your 4 orders" was
-             an instruction for a step already done. */
-        var lede = document.querySelector(".order-status-header .lede");
-        if (lede) lede.hidden = true;
-        renderOrders(listEl, res.data);
-        var subTok = sessTok || (usingSession ? token : "");
-        if (subTok && utils?.loadModule) {
-          Promise.all([
-            utils.loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS"),
-            utils.loadModule("orders-subscriptions-swap", "YL_ORDERS_SUB_SWAP").catch(() => null)
-          ])
-            .then(([m]) => m?.mount?.(listEl, subTok))
-            .catch(() => {});
-        }
-        if (!scrollToLoyaltyAnchor(listEl)) {
-          var h = listEl.querySelector("h2");
-          if (h) {
-            h.setAttribute("tabindex", "-1");
-            h.focus();
+    function openOrdersSession(tok, asSess) {
+      /* The card comes back only if the link or session turns out not to work. */
+      setRequestCardVisible(false);
+      resultFirst();
+      renderNotice(listEl, tr("orders.loading", "Opening your orders…"), false);
+      loadOrders(tok, asSess).then((res) => {
+        if (res.status === 200 && res.data && isArr(res.data.orders)) {
+          storeFlag("set");
+          claimSessionToken = isStr(res.data.claimToken) ? res.data.claimToken : "";
+          var sessTok = isStr(res.data.sessionToken) ? res.data.sessionToken : "";
+          if (sessTok) storeSession("set", sessTok);
+          /* "Type the email you ordered with..." above "Your 4 orders" was
+               an instruction for a step already done. */
+          var lede = document.querySelector(".order-status-header .lede");
+          if (lede) lede.hidden = true;
+          renderOrders(listEl, res.data);
+          var subTok = sessTok || (asSess ? tok : "");
+          if (subTok && utils?.loadModule) {
+            Promise.all([
+              utils.loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS"),
+              utils.loadModule("orders-subscriptions-swap", "YL_ORDERS_SUB_SWAP").catch(() => null)
+            ])
+              .then(([m]) => m?.mount?.(listEl, subTok))
+              .catch(() => {});
           }
+          if (!scrollToLoyaltyAnchor(listEl)) {
+            var h = listEl.querySelector("h2");
+            if (h) {
+              h.setAttribute("tabindex", "-1");
+              h.focus();
+            }
+          }
+          return;
         }
-        return;
-      }
-      if (res.status === 403) {
-        storeSession("clear");
-        if (usingSession) storeFlag("clear");
-        setRequestCardVisible(true);
-        renderNotice(
-          listEl,
-          tr(
-            "orders.linkUsed",
-            "That link has expired or was already used. Ask for a fresh one below; each link opens once."
-          ),
-          false
-        );
-        focusNotice();
-        return;
-      }
-      if (res.status === 404) {
-        setRequestCardVisible(false);
-        renderNotice(listEl, tr("orders.off", "Order history is switched off right now."), true);
-        return;
-      }
-      openFailed();
-    }, openFailed);
+        if (res.status === 403) {
+          storeSession("clear");
+          if (asSess) storeFlag("clear");
+          setRequestCardVisible(true);
+          renderNotice(
+            listEl,
+            tr(
+              "orders.linkUsed",
+              "That link has expired or was already used. Ask for a fresh one below; each link opens once."
+            ),
+            false
+          );
+          focusNotice();
+          return;
+        }
+        if (res.status === 404) {
+          setRequestCardVisible(false);
+          renderNotice(listEl, tr("orders.off", "Order history is switched off right now."), true);
+          return;
+        }
+        openFailed();
+      }, openFailed);
+    }
+
+    openOrdersSession(token, usingSession);
 
     /* The Worker did not answer, or answered something unreadable. The link
        may or may not have been spent, so both ways forward are offered:

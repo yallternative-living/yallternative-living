@@ -148,6 +148,8 @@ async function pageWith(browser, base, scenario) {
   }
   const seen = {
     link: [],
+    codeRequest: [],
+    codeVerify: [],
     list: [],
     claims: [],
     changeRequests: [],
@@ -194,7 +196,29 @@ async function pageWith(browser, base, scenario) {
     }
     if (pathname === "/api/orders/request-link") {
       seen.link.push({ method: req.method(), body: req.postData() || "" });
-      const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
+      const answer =
+        typeof scenario.link === "function"
+          ? scenario.link({ method: req.method(), body: req.postData() || "" })
+          : scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/request-code") {
+      seen.codeRequest.push({ method: req.method(), body: req.postData() || "" });
+      const answer =
+        typeof scenario.codeRequest === "function"
+          ? scenario.codeRequest({ method: req.method(), body: req.postData() || "" })
+          : scenario.codeRequest || { status: 200, body: { ok: true, message: "neutral" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/verify-code") {
+      seen.codeVerify.push({ method: req.method(), body: req.postData() || "" });
+      const answer =
+        typeof scenario.codeVerify === "function"
+          ? scenario.codeVerify({ method: req.method(), body: req.postData() || "" })
+          : scenario.codeVerify || {
+              status: 200,
+              body: { ok: true, sessionToken: "v1.otp-session-token.sig", expiresAt: 1900000000 }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/email-preferences") {
@@ -566,7 +590,10 @@ async function main() {
       "a bad address is refused on the page",
       badState.error === false && badState.text.length > 0
     );
-    check("and NO request leaves the browser for it", known.seen.link.length === 0);
+    check(
+      "and NO request leaves the browser for it",
+      known.seen.codeRequest.length === 0 && known.seen.link.length === 0
+    );
 
     await known.page.evaluate(() => {
       document.getElementById("ordersEmailInput").value = "Buyer@Example.com";
@@ -578,12 +605,14 @@ async function main() {
     );
     check("a good address shows the confirmation", !!confirmed);
     check(
-      "exactly one POST went to /api/orders/request-link",
-      known.seen.link.length === 1 && known.seen.link[0].method === "POST"
+      "exactly one POST went to /api/orders/request-code",
+      known.seen.codeRequest.length === 1 &&
+        known.seen.codeRequest[0].method === "POST" &&
+        known.seen.link.length === 0
     );
     let posted = null;
     try {
-      posted = JSON.parse(known.seen.link[0].body);
+      posted = JSON.parse(known.seen.codeRequest[0].body);
     } catch {
       posted = null;
     }
@@ -593,7 +622,11 @@ async function main() {
       JSON.stringify(posted)
     );
     const afterKnown = await formSnapshot(known.page);
-    check("the form is gone once the link is requested", afterKnown.formHidden);
+    check("the email form is hidden once the code is requested", afterKnown.formHidden);
+    check(
+      "the 6-digit code verification form is visible",
+      await known.page.evaluate(() => !document.getElementById("ordersVerifyForm").hidden)
+    );
     const content = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
     );
@@ -611,7 +644,7 @@ async function main() {
 
     // The same flow for an address the (mocked) Worker knows nothing about.
     const unknown = await pageWith(browser, base, {
-      link: { status: 200, body: { ok: true, message: "neutral" } }
+      codeRequest: { status: 200, body: { ok: true, message: "different worker copy" } }
     });
     await unknown.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
     await waitFor(unknown.page, () => !document.getElementById("ordersRequestBtn").disabled);
@@ -633,9 +666,30 @@ async function main() {
     );
     await unknown.context.close();
 
+    // And a bounced address produces the exact same DOM as well.
+    const bounced = await pageWith(browser, base, {
+      codeRequest: { status: 200, body: { ok: true, message: "bounced neutral" } }
+    });
+    await bounced.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    await waitFor(bounced.page, () => !document.getElementById("ordersRequestBtn").disabled);
+    await bounced.page.type("#ordersEmailInput", "not-an-address");
+    await bounced.page.click("#ordersRequestBtn");
+    await waitFor(bounced.page, () => !document.getElementById("ordersRequestError").hidden);
+    await bounced.page.evaluate(() => {
+      document.getElementById("ordersEmailInput").value = "bounced@example.com";
+    });
+    await bounced.page.click("#ordersRequestBtn");
+    await waitFor(bounced.page, () => !document.getElementById("ordersRequestConfirm").hidden);
+    const afterBounced = await formSnapshot(bounced.page);
+    check(
+      "NEUTRALITY: the page after a bounced address is byte-identical to the page after a known one",
+      strip(afterBounced) === strip(afterKnown)
+    );
+    await bounced.context.close();
+
     // A rate limit is the one thing the page does say.
     const limited = await pageWith(browser, base, {
-      link: { status: 429, body: { error: "slow" } }
+      codeRequest: { status: 429, body: { error: "slow" } }
     });
     await limited.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
     await waitFor(limited.page, () => !document.getElementById("ordersRequestBtn").disabled);
@@ -5370,18 +5424,32 @@ async function main() {
     await mobileMagic.page.click('#ordersRequestForm button[type="submit"]');
     const magicConfirmed = await waitFor(mobileMagic.page, () => {
       const confirm = document.getElementById("ordersRequestConfirm");
-      return !!(confirm && !confirm.hidden);
+      const verifyForm = document.getElementById("ordersVerifyForm");
+      return !!(confirm && !confirm.hidden && verifyForm && !verifyForm.hidden);
     });
     const magicOverflowAfter = await measureHorizontalOverflow(mobileMagic.page);
+    const otpTouch = await inspectTouchControls(
+      mobileMagic.page,
+      [
+        "#ordersCodeInput",
+        "#ordersVerifyBtn",
+        "#ordersResendCodeBtn",
+        "#ordersChangeEmailBtn",
+        "#ordersFallbackLinkBtn"
+      ],
+      { minHeight: 40, minWidth: 44 }
+    );
     check(
-      "[mobile 375x667] magic-link submit POSTs /api/orders/request-link and shows confirmation with zero overflow",
+      "[mobile 375x667] OTP submit POSTs /api/orders/request-code, reveals code step with usable touch targets and zero overflow",
       Boolean(magicConfirmed) &&
-        mobileMagic.seen.link.length === 1 &&
+        mobileMagic.seen.codeRequest.length === 1 &&
+        otpTouch.ok &&
         !magicOverflowAfter.hasOverflow &&
         mobileMagic.pageErrors.length === 0,
       JSON.stringify({
         magicConfirmed,
-        links: mobileMagic.seen.link,
+        codeRequests: mobileMagic.seen.codeRequest,
+        otpTouch: otpTouch.results,
         magicOverflowAfter,
         pageErrors: mobileMagic.pageErrors
       })
@@ -8495,6 +8563,231 @@ async function main() {
         s31.pageErrors.join(" | ")
       );
       await s31.context.close();
+    }
+
+    /* ---------------------------------------------------- Scenario 32: OTP */
+    {
+      console.log(
+        "\nScenario 32: 6-digit OTP verification (spaced & plain), 403 errors, resend, change email, and magic-link fallback"
+      );
+
+      // 32A. Spaced 6-digit code ("482 910"), invalid format guard, 403 error safety, resend, and session handoff
+      let verifyCalls = 0;
+      const s32a = await pageWith(browser, base, {
+        codeVerify: ({ body }) => {
+          verifyCalls++;
+          const parsed = JSON.parse(body || "{}");
+          if (verifyCalls === 1) {
+            return {
+              status: 403,
+              body: { error: "<img src=x onerror=alert(1)> That code is invalid or has expired." }
+            };
+          }
+          if (parsed.email === "otp-spaced@example.com" && parsed.code === "482910") {
+            return {
+              status: 200,
+              body: { ok: true, sessionToken: "v1.spaced-otp-session.sig", expiresAt: 1900000000 }
+            };
+          }
+          return { status: 403, body: { error: "Invalid code" } };
+        }
+      });
+      await s32a.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+      await waitFor(s32a.page, () => !document.getElementById("ordersRequestBtn").disabled);
+      await s32a.page.type("#ordersEmailInput", "otp-spaced@example.com");
+      await s32a.page.click("#ordersRequestBtn");
+      await waitFor(s32a.page, () => !document.getElementById("ordersVerifyForm").hidden);
+
+      // Client-side non-6-digit rejection (no network request)
+      await s32a.page.type("#ordersCodeInput", "123");
+      await s32a.page.click("#ordersVerifyBtn");
+      await waitFor(s32a.page, () => !document.getElementById("ordersVerifyError").hidden);
+      const shortErr = await s32a.page.evaluate(() => ({
+        hidden: document.getElementById("ordersVerifyError").hidden,
+        text: document.getElementById("ordersVerifyError").textContent.trim()
+      }));
+      check(
+        "Scenario 32A: non-6-digit code is rejected client-side with zero network calls",
+        shortErr.hidden === false && shortErr.text.length > 0 && s32a.seen.codeVerify.length === 0,
+        JSON.stringify(shortErr)
+      );
+
+      // Invalid/expired 403 error renders strictly via textContent (no <img> injected)
+      await s32a.page.evaluate(() => {
+        document.getElementById("ordersCodeInput").value = "000 000";
+      });
+      await s32a.page.click("#ordersVerifyBtn");
+      await waitFor(
+        s32a.page,
+        () =>
+          !document.getElementById("ordersVerifyError").hidden &&
+          /invalid or has expired/i.test(document.getElementById("ordersVerifyError").textContent)
+      );
+      const errSafety = await s32a.page.evaluate(() => {
+        const el = document.getElementById("ordersVerifyError");
+        return {
+          hasImg: el.querySelectorAll("img").length > 0,
+          verifyHidden: document.getElementById("ordersVerifyForm").hidden
+        };
+      });
+      check(
+        "Scenario 32A: 403 error renders safely via textContent and keeps code form visible",
+        !errSafety.hasImg && !errSafety.verifyHidden,
+        JSON.stringify(errSafety)
+      );
+
+      // Resend code posts a second /api/orders/request-code
+      await s32a.page.click("#ordersResendCodeBtn");
+      await waitFor(
+        s32a.page,
+        () =>
+          document.getElementById("ordersVerifyError").hidden &&
+          !document.getElementById("ordersResendCodeBtn").disabled &&
+          document.getElementById("ordersCodeInput").value === ""
+      );
+      check(
+        "Scenario 32A: Resend code sends another POST /api/orders/request-code and clears error",
+        s32a.seen.codeRequest.length === 2,
+        JSON.stringify(s32a.seen.codeRequest)
+      );
+
+      // Spaced valid code ("482 910") verifies, stores sessionStorage token, and loads orders via Bearer
+      await s32a.page.type("#ordersCodeInput", "482 910");
+      await s32a.page.click("#ordersVerifyBtn");
+      const s32aPainted = await waitFor(
+        s32a.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      );
+      const s32aState = await s32a.page.evaluate(() => ({
+        url: window.location.href,
+        storedToken: window.sessionStorage.getItem("yl_orders_session_token"),
+        cardHidden: document.getElementById("ordersRequestCard").hidden
+      }));
+      check(
+        "Scenario 32A: spaced 6-digit code verifies, stores yl_orders_session_token, loads orders via Bearer with zero URL PII/token and zero analytics",
+        Boolean(s32aPainted) &&
+          s32aState.storedToken === "v1.spaced-otp-session.sig" &&
+          s32aState.cardHidden &&
+          !s32aState.url.includes("token=") &&
+          !s32aState.url.includes("otp-spaced") &&
+          s32a.seen.list.length === 1 &&
+          s32a.seen.list[0].authorization === "Bearer v1.spaced-otp-session.sig" &&
+          s32a.seen.analytics.length === 0 &&
+          s32a.pageErrors.length === 0,
+        JSON.stringify({ s32aState, list: s32a.seen.list, errors: s32a.pageErrors })
+      );
+      await s32a.context.close();
+
+      // 32B. Plain 6-digit code ("654321") verification
+      const s32b = await pageWith(browser, base, {
+        codeVerify: ({ body }) => {
+          const parsed = JSON.parse(body || "{}");
+          return parsed.email === "otp-plain@example.com" && parsed.code === "654321"
+            ? {
+                status: 200,
+                body: { ok: true, sessionToken: "v1.plain-otp-session.sig", expiresAt: 1900000000 }
+              }
+            : { status: 403, body: { error: "Invalid code" } };
+        }
+      });
+      await s32b.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+      await waitFor(s32b.page, () => !document.getElementById("ordersRequestBtn").disabled);
+      await s32b.page.type("#ordersEmailInput", "otp-plain@example.com");
+      await s32b.page.click("#ordersRequestBtn");
+      await waitFor(s32b.page, () => !document.getElementById("ordersVerifyForm").hidden);
+      await s32b.page.type("#ordersCodeInput", "654321");
+      await s32b.page.click("#ordersVerifyBtn");
+      const s32bPainted = await waitFor(
+        s32b.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      );
+      check(
+        "Scenario 32B: plain 6-digit code verifies and opens orders via Bearer session",
+        Boolean(s32bPainted) &&
+          s32b.seen.list.length === 1 &&
+          s32b.seen.list[0].authorization === "Bearer v1.plain-otp-session.sig" &&
+          s32b.pageErrors.length === 0,
+        JSON.stringify({ list: s32b.seen.list, errors: s32b.pageErrors })
+      );
+      await s32b.context.close();
+
+      // 32C. Change-email reset + inline magic-link fallback (both from code step and email step)
+      const s32c = await pageWith(browser, base, {});
+      await s32c.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+      await waitFor(s32c.page, () => !document.getElementById("ordersRequestBtn").disabled);
+      await s32c.page.type("#ordersEmailInput", "fallback-user@example.com");
+      await s32c.page.click("#ordersRequestBtn");
+      await waitFor(s32c.page, () => !document.getElementById("ordersVerifyForm").hidden);
+
+      // Click "Try a different email" -> resets back to email form
+      await s32c.page.click("#ordersChangeEmailBtn");
+      const afterChange = await s32c.page.evaluate(() => ({
+        formHidden: document.getElementById("ordersRequestForm").hidden,
+        verifyHidden: document.getElementById("ordersVerifyForm").hidden,
+        confirmHidden: document.getElementById("ordersRequestConfirm").hidden,
+        emailVal: document.getElementById("ordersEmailInput").value,
+        action: document.getElementById("ordersRequestForm").getAttribute("data-turnstile-action")
+      }));
+      check(
+        "Scenario 32C: Try a different email resets back to email form in order_code mode",
+        !afterChange.formHidden &&
+          afterChange.verifyHidden &&
+          afterChange.confirmHidden &&
+          afterChange.emailVal === "" &&
+          afterChange.action === "order_code",
+        JSON.stringify(afterChange)
+      );
+
+      // Toggle magic-link fallback directly from the email step
+      await s32c.page.click("#ordersUseLinkBtn");
+      await waitFor(
+        s32c.page,
+        () =>
+          document.getElementById("ordersRequestForm").getAttribute("data-turnstile-action") ===
+          "order_link"
+      );
+      await s32c.page.type("#ordersEmailInput", "link-user@example.com");
+      await s32c.page.click("#ordersRequestBtn");
+      await waitFor(
+        s32c.page,
+        () =>
+          !document.getElementById("ordersRequestConfirm").hidden &&
+          !document.getElementById("ordersTryAnotherWrap").hidden
+      );
+      const afterEmailLink = await s32c.page.evaluate(() => ({
+        verifyHidden: document.getElementById("ordersVerifyForm").hidden,
+        confirmText: document.getElementById("ordersRequestConfirm").textContent.trim()
+      }));
+      check(
+        "Scenario 32C: magic-link toggle from email step switches action to order_link and POSTs /api/orders/request-link",
+        s32c.seen.link.length === 1 &&
+          JSON.parse(s32c.seen.link[0].body).email === "link-user@example.com" &&
+          afterEmailLink.verifyHidden &&
+          /one-time link/i.test(afterEmailLink.confirmText),
+        JSON.stringify({ links: s32c.seen.link, afterEmailLink })
+      );
+
+      // Reset and test magic-link fallback directly from the active code-entry step
+      await s32c.page.click("#ordersTryAnotherBtn");
+      await waitFor(s32c.page, () => !document.getElementById("ordersRequestForm").hidden);
+      await s32c.page.type("#ordersEmailInput", "code-to-link@example.com");
+      await s32c.page.click("#ordersRequestBtn");
+      await waitFor(s32c.page, () => !document.getElementById("ordersVerifyForm").hidden);
+      await s32c.page.click("#ordersFallbackLinkBtn");
+      await waitFor(
+        s32c.page,
+        () =>
+          document.getElementById("ordersVerifyForm").hidden &&
+          !document.getElementById("ordersTryAnotherWrap").hidden
+      );
+      check(
+        "Scenario 32C: magic-link fallback from code-entry step POSTs /api/orders/request-link and shows neutral link confirmation",
+        s32c.seen.link.length === 2 &&
+          JSON.parse(s32c.seen.link[1].body).email === "code-to-link@example.com" &&
+          s32c.pageErrors.length === 0,
+        JSON.stringify({ links: s32c.seen.link, errors: s32c.pageErrors })
+      );
+      await s32c.context.close();
     }
   } finally {
     await browser.close();

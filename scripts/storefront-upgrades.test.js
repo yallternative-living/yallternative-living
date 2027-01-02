@@ -573,6 +573,13 @@ async function run() {
       );
       assert.strictEqual(
         telemetry.resolveTurnstileAction({ id: "ordersRequestForm" }),
+        "order_code"
+      );
+      assert.strictEqual(
+        telemetry.resolveTurnstileAction({
+          id: "ordersRequestForm",
+          getAttribute: (name) => (name === "data-turnstile-action" ? "order_link" : null)
+        }),
         "order_link"
       );
       assert.strictEqual(telemetry.resolveTurnstileAction({ id: "quizEmailForm" }), "quiz_routine");

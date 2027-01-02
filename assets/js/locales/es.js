@@ -344,6 +344,9 @@
   "Artículo faltante",
   "Artículo incorrecto",
   "Actualizado el {date}",
+  "Ingresa el código de 6 dígitos de tu correo electrónico.",
+  "Ese código no es válido o venció. Solicita un código nuevo e inténtalo de nuevo.",
+  "No pudimos enviar un código en este momento. Inténtalo de nuevo en un minuto, o",
   "Próximamente",
   "Copiado",
   "Se copió {code} al portapapeles.",
@@ -453,6 +456,9 @@
   "Actividad",
   "Fecha",
   "Puntos",
+  "Envíame un enlace",
+  "Si hay pedidos para esa dirección, un enlace único está en camino. Funciona una sola vez y vence en 24 horas. ¿No aparece en tu bandeja? Revisa spam y vuelve a intentarlo en diez minutos.",
+  "Se enviará un enlace único de inicio de sesión a esa dirección. Se abre una sola vez y vence en 24 horas.",
   "Tu enlace ya abrió tus pedidos una vez, y solo sirve para una. Pide uno nuevo abajo para verlos otra vez.",
   "Ese enlace venció o ya se usó. Pide uno nuevo abajo; cada enlace se abre una sola vez.",
   "Ver desglose detallado",
@@ -535,6 +541,7 @@
   "No pudimos enviar el enlace en este momento. Inténtalo de nuevo en un minuto, o",
   " desde la dirección con la que hiciste el pedido.",
   "Enviando tu enlace…",
+  "Enviando tu código…",
   "Enviado",
   "Enviado",
   "Enviado el {date}",
@@ -569,6 +576,10 @@
   "Número de rastreo copiado",
   "Número de rastreo seleccionado",
   "No disponible: {items}",
+  "¿Prefieres un código de 6 dígitos? Envía un código en su lugar",
+  "¿Prefieres un enlace? Envía un enlace único en su lugar",
+  "No pudimos verificar ese código en este momento. Inténtalo de nuevo.",
+  "Verificando…",
   "Ver producto",
   "Añadir al carrito",
   "{name} se añadió a tu carrito.",
@@ -2815,7 +2826,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "7f342457c1cd";
+  var KEY_HASH = "8c22cd13623e";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;
