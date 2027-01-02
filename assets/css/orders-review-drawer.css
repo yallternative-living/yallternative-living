@@ -160,7 +160,7 @@
 
 .orders-review-tab-tag {
   flex-shrink: 0;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   color: var(--sage);
 }

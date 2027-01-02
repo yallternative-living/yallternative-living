@@ -432,6 +432,7 @@ Open **Site Settings → Switches & branding → Automated Email Messages** to c
 - **Site · Shipping cutoff time (Eastern Time)** — collapsed by default and always editable so you can set your daily cutoff before turning the countdown on:
   - **Cutoff hour (0–23, Eastern Time)** — 24-hour clock (`12` = noon, `14` = 2:00 PM ET default, `16` = 4:00 PM ET).
   - **Cutoff minute (0–59)** — minutes past the hour (default `0`, e.g. `0` or `30`).
+- **Site · Auto-archive past market dates daily** — off by default under `Site Settings` → `Switches & branding`. When turned on, checks your market calendar every morning at 5:00 AM ET and refreshes the live site only when an upcoming event date has passed, moving finished pop-ups to Past Events automatically.
 
 ---
 

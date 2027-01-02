@@ -71,6 +71,7 @@
     "enableOrderHistory": true,
     "enableLoyaltyPoints": true,
     "enableEventJsonLd": true,
+    "enableAutoEventRollover": false,
     "loyaltyPointsName": "Alt-Points",
     "loyaltyPointsSingular": "Alt-Point",
     "loyaltyPointsPerDollar": 1,

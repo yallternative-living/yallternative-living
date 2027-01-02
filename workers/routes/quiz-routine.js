@@ -21,9 +21,9 @@ import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 import {
   CANONICAL_HELLO_EMAIL,
   emailP,
+  renderEmail,
   renderEmailButton,
-  renderEmailList,
-  renderEmailShell
+  renderEmailList
 } from "./email-shell.js";
 import { loadCatalog } from "../checkout-internals.js";
 
@@ -137,7 +137,7 @@ export async function handleQuizRoutineEmail(request, env, origin, ctx) {
   const allergenHtml = excluded.length
     ? emailP(`Filtered out: <strong>${escapeHtml(excluded.join(", "))}</strong>.`, { muted: true })
     : "";
-  const html = renderEmailShell({
+  const { html, text } = renderEmail({
     preheader: "Your Y'allternative Living Apothecary Quiz routine.",
     heading: "Your apothecary routine",
     bodyHtml:
@@ -147,14 +147,6 @@ export async function handleQuizRoutineEmail(request, env, origin, ctx) {
       renderEmailButton(routineUrl, "Reopen my saved routine") +
       emailP("Questions about ingredients or scents? Just reply to this email.", { muted: true })
   });
-  const textLines = [
-    "Your Y'allternative Living apothecary routine:",
-    "",
-    ...resolved.map(({ it, href }) => `- ${it.name || it.id}: ${href}`),
-    ...(excluded.length ? ["", `Filtered out: ${excluded.join(", ")}`] : []),
-    "",
-    `Reopen my saved routine: ${routineUrl}`
-  ];
 
   const sent = await sendEmail(env, {
     from: FROM_EMAIL,
@@ -162,7 +154,7 @@ export async function handleQuizRoutineEmail(request, env, origin, ctx) {
     reply_to: CANONICAL_HELLO_EMAIL,
     subject: "Your Y'allternative Living apothecary routine",
     html,
-    text: textLines.join("\n")
+    text
   });
   if (!sent || !sent.ok) {
     return json(

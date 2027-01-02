@@ -491,15 +491,17 @@ async function gotoPage(page, boundPort, pageName) {
   }
   /* admin/index.html loads @sveltia/cms from local node_modules/@sveltia/cms
      via configurePageInterception. Use domcontentloaded and require Sveltia to
-     mount both window.CMS and its app shell DOM within a bounded window so an
-     unmounted shell never slips through as a false pass. */
+     mount both window.CMS and its app shell DOM, and let Sveltia's transient
+     .font-loader sibling detach (up to 1s) so body child indices do not shift
+     mid-axe.run() and cause heading-order incomplete results. */
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
   try {
     await page.waitForFunction(
       () =>
         document.readyState === "complete" &&
         typeof window.CMS !== "undefined" &&
-        Boolean(document.querySelector(".sui.app-shell h1, #nc-root *")),
+        Boolean(document.querySelector(".sui.app-shell h1, #nc-root *")) &&
+        !document.querySelector(".font-loader"),
       { timeout: 10000 }
     );
   } catch (err) {

@@ -224,3 +224,141 @@ export function renderKeyValueTable(
     "</table>"
   );
 }
+
+const HTML_ENTITIES = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  "#39": "'",
+  mdash: "\u2014",
+  ndash: "\u2013",
+  middot: "\u00b7",
+  nbsp: " ",
+  ldquo: "\u201c",
+  rdquo: "\u201d",
+  zwnj: "",
+  times: "x",
+  rarr: "->",
+  hellip: "..."
+};
+
+function decodeHtmlEntities(str) {
+  return String(str || "").replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (m, code) => {
+    const key = code.toLowerCase();
+    if (Object.hasOwn(HTML_ENTITIES, key)) return HTML_ENTITIES[key];
+    if (key.startsWith("#x")) {
+      const cp = parseInt(key.slice(2), 16);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+    }
+    if (key.startsWith("#")) {
+      const cp = parseInt(key.slice(1), 10);
+      return Number.isFinite(cp) ? String.fromCodePoint(cp) : m;
+    }
+    return m;
+  });
+}
+
+/**
+ * Derives a clean plain-text email body from rendered email HTML.
+ *
+ * Strips `<head>`, `<style>`, hidden preheader `<div>` blocks (`display:none`),
+ * HTML comments (such as `EMAIL_FOOTER_SLOT`), and `<img>` tags; formats links
+ * as `label: url` (omitting duplicate `url: url` and redundant `mailto:`);
+ * formats two-cell table rows as `Key: Value` only when both cells have text
+ * (keeping the stationery logo row clean); preserves list bullets and logical
+ * line breaks; and decodes common HTML entities.
+ */
+export function htmlToEmailText(html) {
+  let s = String(html || "");
+  if (!s) return "";
+
+  const cleanCell = (frag) =>
+    frag
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/[ \t]+/g, " ")
+      .trim();
+
+  s = s
+    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/gi, "")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "")
+    .replace(
+      /<div\b[^>]*style\s*=\s*["'][^"']*display\s*:\s*none[^"']*["'][^>]*>[\s\S]*?<\/div>/gi,
+      ""
+    )
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<img\b[^>]*>/gi, "")
+    .replace(
+      /<a\b[^>]*\bhref\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi,
+      (_, rawHref, rawLabel) => {
+        const url = decodeHtmlEntities(rawHref).trim();
+        const escapedLabel = rawLabel
+          .replace(/<[^>]+>/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        const decodedLabel = decodeHtmlEntities(escapedLabel).trim();
+        if (!url) return escapedLabel;
+        if (!decodedLabel) return url.replace(/^mailto:/i, "");
+        if (url === decodedLabel) return escapedLabel;
+        if (/^mailto:/i.test(url)) {
+          const addr = url.slice(7).split("?")[0];
+          let decodedAddr = addr;
+          try {
+            decodedAddr = decodeURIComponent(addr);
+          } catch {
+            /* keep raw */
+          }
+          if (decodedAddr.toLowerCase() === decodedLabel.toLowerCase()) return escapedLabel;
+          return `${escapedLabel}: ${decodedAddr}`;
+        }
+        return `${escapedLabel}: ${url}`;
+      }
+    )
+    .replace(
+      /<tr\b[^>]*>\s*<(t[hd])\b[^>]*>((?:(?!<\/?(?:table|tr|td|th)\b)[\s\S])*?)<\/\1>\s*<(t[hd])\b[^>]*>((?:(?!<\/?(?:table|tr|td|th)\b)[\s\S])*?)<\/\3>\s*<\/tr>/gi,
+      (_m, _t1, c1, _t2, c2) => {
+        const k = cleanCell(c1);
+        const v = cleanCell(c2);
+        const kText = decodeHtmlEntities(k).trim();
+        const vText = decodeHtmlEntities(v).trim();
+        if (kText && vText) return `${kText.endsWith(":") ? k : `${k}:`} ${v}\n`;
+        const only = kText ? k : vText ? v : "";
+        return only ? `${only}\n` : "";
+      }
+    )
+    .replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, inner) => {
+      const quoted = inner
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<[^>]+>/g, "")
+        .split(/\r\n|\r|\n/)
+        .map((line) => `  > ${line}`)
+        .join("\n");
+      return `\n${quoted}\n`;
+    })
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<li\b[^>]*>/gi, "\n- ")
+    .replace(/<\/(?:ul|ol)>(?=\s*<\/li>)/gi, "")
+    .replace(/<\/?section\b[^>]*>/gi, "\n\n")
+    .replace(/<\/(?:h[1-6]|p|div|tr|table|ul|ol|pre)>/gi, "\n")
+    .replace(/<[^>]+>/g, "");
+
+  return (
+    decodeHtmlEntities(s)
+      .split("\n")
+      .map((line) => (line.startsWith("  > ") ? line : line.replace(/[ \t]+/g, " ").trim()))
+      .join("\n")
+      .replace(/\n+- /g, "\n- ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim() + "\n"
+  );
+}
+
+/**
+ * Renders both the branded HTML shell and its derived plain-text body.
+ */
+export function renderEmail(opts) {
+  const html = renderEmailShell(opts);
+  return { html, text: htmlToEmailText(html) };
+}

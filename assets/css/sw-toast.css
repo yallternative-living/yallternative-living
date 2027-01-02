@@ -1,0 +1,79 @@
+/* ---- Lazy-loaded by main.js on Service Worker controllerchange ---- */
+
+/* SW update toast — corner-docked on desktop, padded above footer/forms,
+   hidden behind open dialogs/drawers and welcome pill so controls stay clear. */
+.sw-update-toast {
+  position: fixed;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  max-width: min(420px, calc(100vw - 40px));
+  transform: translateY(120%);
+  background: var(--ink-2);
+  color: var(--paper);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  z-index: 9999;
+  font-size: 0.9rem;
+  opacity: 0;
+  transition:
+    transform 0.3s cubic-bezier(0.25, 1, 0.5, 1),
+    opacity 0.25s ease;
+}
+.sw-update-toast.visible {
+  transform: translateY(0);
+  opacity: 1;
+}
+.sw-update-toast-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.sw-update-toast-dismiss {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width: 767px) {
+  .sw-update-toast {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    max-width: none;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .sw-update-toast .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+html:has(.sw-update-toast.visible) {
+  scroll-padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+body:has(.sw-update-toast.visible) {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+body:has(.sw-update-toast.visible) .yl-welcome-pill,
+body:has(dialog[open]) .sw-update-toast,
+body:has(.yl-cart-drawer:popover-open) .sw-update-toast,
+body:has(.yl-cart-drawer[data-open="true"]) .sw-update-toast,
+body:has(.wish-drawer.open) .sw-update-toast,
+body:has(.nav-links.open) .sw-update-toast {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

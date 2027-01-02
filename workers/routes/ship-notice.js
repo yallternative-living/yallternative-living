@@ -43,8 +43,8 @@ import {
   CANONICAL_ORDERS_EMAIL,
   emailLink,
   emailP,
-  renderEmailButton,
-  renderEmailShell
+  renderEmail,
+  renderEmailButton
 } from "./email-shell.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent, safeUrl } from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
@@ -126,23 +126,14 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
       { muted: true, margin: "0" }
     );
 
-  const html = renderEmailShell({
-    preheader: "Your order has left Landrum, SC and is on its way.",
-    heading: "It's on its way",
-    bodyHtml
-  });
-
-  const text =
-    "It's on its way.\n\n" +
-    `${lead}\n\n` +
-    (trackingUrl
-      ? `Track this shipment: ${trackingUrl}\n\n`
-      : "No tracking link on this one yet. If it has not turned up in a few days, hit reply and " +
-        "we will chase it down.\n\n") +
-    `Your reference is ${reference}. Check where it stands anytime:\n${statusUrl}\n\n` +
-    "Anything not right when it lands, hit reply. A real person reads it.";
-
-  return { subject: "Your order just left Landrum", html, text };
+  return {
+    subject: "Your order just left Landrum",
+    ...renderEmail({
+      preheader: "Your order has left Landrum, SC and is on its way.",
+      heading: "It's on its way",
+      bodyHtml
+    })
+  };
 }
 
 /**
@@ -163,20 +154,14 @@ export function deliveredNoticeEmail(reference, trackingUrl, siteOrigin) {
       { muted: true, margin: "0" }
     );
 
-  const html = renderEmailShell({
-    preheader: "Your Y'allternative Living order has been marked delivered.",
-    heading: "Your order was delivered",
-    bodyHtml
-  });
-
-  const text =
-    "Your order was delivered.\n\n" +
-    "Your Y'allternative Living order has been marked delivered.\n\n" +
-    (trackingUrl ? `View tracking details: ${trackingUrl}\n\n` : "") +
-    `Your reference is ${reference}. Review your order anytime:\n${statusUrl}\n\n` +
-    "If anything arrived damaged, missing, or not quite right, just hit reply — a real person at the shop reads every message.";
-
-  return { subject: "Your Y'allternative Living order was delivered", html, text };
+  return {
+    subject: "Your Y'allternative Living order was delivered",
+    ...renderEmail({
+      preheader: "Your Y'allternative Living order has been marked delivered.",
+      heading: "Your order was delivered",
+      bodyHtml
+    })
+  };
 }
 
 /**
@@ -200,26 +185,17 @@ export function pickupReadyEmail(reference, pickupMarket, siteOrigin) {
       { muted: true, margin: "0" }
     );
 
-  const html = renderEmailShell({
-    preheader: market
-      ? `Packed and waiting at the Y'allternative Living booth at ${market}.`
-      : "Packed and waiting for market pick-up.",
-    heading: "Ready for market pick-up",
-    bodyHtml
-  });
-
-  const text =
-    "Ready for market pick-up.\n\n" +
-    `${lead}\n\n` +
-    `Your reference is ${reference}. Check your order details anytime:\n${statusUrl}\n\n` +
-    "Need to coordinate pick-up or have a question before market day? Just hit reply — a real person at the shop reads every message.";
-
   return {
     subject: market
       ? `Your order is ready for pick-up at ${market}`
       : "Your Y'allternative Living order is ready for pick-up",
-    html,
-    text
+    ...renderEmail({
+      preheader: market
+        ? `Packed and waiting at the Y'allternative Living booth at ${market}.`
+        : "Packed and waiting for market pick-up.",
+      heading: "Ready for market pick-up",
+      bodyHtml
+    })
   };
 }
 

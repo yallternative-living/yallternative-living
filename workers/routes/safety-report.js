@@ -73,8 +73,8 @@ import { fromAddress, generateReferenceCode, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_SAFETY_EMAIL,
   emailP,
+  renderEmail,
   renderEmailSectionLabel,
-  renderEmailShell,
   renderKeyValueTable
 } from "./email-shell.js";
 
@@ -281,10 +281,6 @@ export function ownerEmailBody(row, reference) {
         { muted: true }
       );
 
-  const clockText = row.serious
-    ? `SERIOUS ADVERSE EVENT. Under MoCRA this has to be reported to the FDA within 15 BUSINESS DAYS of today, on Form FDA 3500A (MedWatch). Keep this record for at least ${RECORD_RETENTION_YEARS} years.`
-    : `Not a serious adverse event by the MoCRA definition. Keep the record for at least ${RECORD_RETENTION_YEARS} years.`;
-
   const tableHtml = renderKeyValueTable(rows);
 
   const bodyHtml =
@@ -296,19 +292,12 @@ export function ownerEmailBody(row, reference) {
     escapeHtml(row.description).replace(/\n/g, "<br>") +
     "</div></div>";
 
-  const html = renderEmailShell({
+  return renderEmail({
     preheader: `${row.serious ? "SERIOUS adverse event — " : ""}Reaction report ${reference}`,
     heading: `Reaction report ${reference}`,
     bodyHtml,
     footerHtml: "MoCRA adverse-event intake &middot; Y&#39;allternative Living, Landrum, SC"
   });
-
-  const text =
-    `Reaction report ${reference}\n\n${clockText}\n\n` +
-    rows.map((r) => `${r[0]}: ${r[1]}`).join("\n") +
-    `\n\nIn their words:\n${row.description}\n`;
-
-  return { html, text };
 }
 
 /** The reporter's copy: an acknowledgement and the reference. Nothing else. */
@@ -322,18 +311,11 @@ export function reporterEmailBody(reference) {
       "A person reads every one of these. If you said we could follow up, we may write with a question or two. If your symptoms get worse, please see a doctor — we are a small handmade shop, not a medical service."
     ) +
     '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
-  const html = renderEmailShell({
+  return renderEmail({
     preheader: `Your report is logged. Reference number: ${reference}.`,
     heading: "We got your report",
     bodyHtml
   });
-  const text =
-    "Thanks for telling us. Your report is logged.\n\n" +
-    `Your reference number is ${reference}. Keep it — quote it if you write to us again ` +
-    "about this.\n\nA person reads every one of these. If you said we could follow up, we " +
-    "may write with a question or two. If your symptoms get worse, please see a doctor — " +
-    "we are a small handmade shop, not a medical service.\n\n— Y'allternative Living, Landrum, SC\n";
-  return { html, text };
 }
 
 export async function handleSafetyReport(request, env, origin) {

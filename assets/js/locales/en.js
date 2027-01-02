@@ -124,7 +124,7 @@
     "compare.swipeHint": "Swipe sideways to compare all products ↔",
     "events.emailForMarketDates": "Email address for market dates",
     "events.emailMeNextMarketDate": "Email Me the Next Market Date",
-    "events.emptyBody": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and we can send you a quick note before the next one.",
+    "events.emptyBody": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and I can send you a quick note before the next one.",
     "events.emptyTitle": "Between Market Seasons",
     "events.hostEventCta": "Run a market, fair, or Pride event and want me at your table?",
     "events.inviteUs": "Invite me",
@@ -493,6 +493,9 @@
     "orders.reorderedSomeNamed": "Added {count} to your cart. {skipped} could not be re-added:",
     "orders.requestClaim": "Request exchange or report damage",
     "orders.requestClaimAria": "Request exchange or report damage for order {ref}",
+    "orders.reviewClose": "Close review drawer",
+    "orders.reviewItems": "Review items",
+    "orders.reviewItemsAria": "Review items from order {ref}",
     "orders.rewardAmountOff": "{amount} off",
     "orders.rewardAppliedNotice": "Applied {code} to your cart.",
     "orders.rewardExpiresDays": "Expires in {days} days",
@@ -947,7 +950,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "85daf99600b5";
+    LOCALE._keyHash = "bf3fda8d950a";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -970,7 +973,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "85daf99600b5",
+      _keyHash: "bf3fda8d950a",
       _hasFullIndex: true
     };
   }

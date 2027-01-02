@@ -98,6 +98,9 @@
 
       pill.appendChild(trigger);
       pill.appendChild(dismiss);
+      if (typeof loadLazyStylesheet === "function") {
+        Promise.resolve(loadLazyStylesheet("welcome-pill")).catch(function () {});
+      }
       if (document.body) document.body.appendChild(pill);
       return pill;
     }
