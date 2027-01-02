@@ -71,20 +71,31 @@
     var list = catalogList();
     if (!list) return [];
     return list.filter((p) => {
-      if (!p || !p.id || p.comingSoon || p.inStock === false) return false;
-      if (p.id === "yallternative-gift-card" || p.id === "custom-box") return false;
-      if (p.isDigital || p.isWorkshop || p.isBundle || isArr(p.products)) return false;
-      if (EXCLUDED_CATS[String(p.category || "").toLowerCase()]) return false;
-      if (typeof p.price !== "number" || p.price <= 0) return false;
+      if (
+        !p ||
+        !p.id ||
+        p.comingSoon ||
+        p.inStock === false ||
+        p.isDigital ||
+        p.isWorkshop ||
+        p.isTicket ||
+        p.isBundle ||
+        isArr(p.products) ||
+        isArr(p.productIds) ||
+        /^(yallternative-gift-card|custom-box|ticket-)/.test(p.id) ||
+        EXCLUDED_CATS[String(p.category || "").toLowerCase()] ||
+        typeof p.price !== "number" ||
+        p.price <= 0
+      )
+        return false;
       var opts = p.variants?.options;
       return !isArr(opts) || !opts.length || opts.some((o) => o && !isSoldOutOpt(o));
     });
   }
 
-  var escHtml = (v) =>
-    root?.YL_UTILS?.escapeHtml
-      ? root.YL_UTILS.escapeHtml(v)
-      : String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+  var escHtml =
+    root?.YL_UTILS?.escapeHtml ||
+    ((v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"));
 
   function addonsHtml(list, h) {
     if (!isArr(list) || !list.length) return "";
@@ -98,29 +109,26 @@
       ")</div>" +
       list
         .map((a) => {
-          var q0 = Math.max(1, +a.quantity || 1);
-          var amt = (+a.amountCents || (+a.unitAmountCents || 0) * q0) / 100;
-          var nm = escHtml(a.productName || a.productId || "One-time item");
-          var vr = a.variantLabel ? " (" + escHtml(a.variantLabel) + ")" : "";
+          var q0 = Math.max(1, +a.quantity || 1),
+            amt = (+a.amountCents || (+a.unitAmountCents || 0) * q0) / 100,
+            id = escHtml(a.invoiceItemId || "");
           return (
             '<div class="' +
             P +
             'addon-row" data-ii-id="' +
-            escHtml(a.invoiceItemId || "") +
+            id +
             '"><p class="' +
             P +
             'addon-meta"><strong>' +
-            nm +
+            escHtml(a.productName || a.productId || "One-time item") +
             "</strong>" +
-            vr +
+            (a.variantLabel ? " (" + escHtml(a.variantLabel) + ")" : "") +
             " &middot; Qty " +
             q0 +
             " &middot; " +
             escHtml(h.money(amt)) +
             " &middot; Ships free with box</p>" +
-            h
-              .btnHtml("addon-remove-btn", "Remove")
-              .replace(">", ' data-ii-id="' + escHtml(a.invoiceItemId || "") + '">') +
+            h.btnHtml("addon-remove-btn", "Remove").replace(">", ' data-ii-id="' + id + '">') +
             "</div>"
           );
         })
@@ -185,84 +193,84 @@
     var rowsHtml = prods.length
       ? prods
           .map((p) => {
-            var opts = isArr(p.variants?.options) ? p.variants.options : [];
-            var firstLive = opts.find((o) => o && !isSoldOutOpt(o)) || null;
-            var basePrice = +p.price || 0;
-            var initPrice = basePrice + (+(firstLive && firstLive.priceDelta) || 0);
-            var matchedAllergens =
-              excluded.length && isArr(p.allergens)
-                ? p.allergens.filter((a) => excluded.includes(a))
-                : [];
-            var hasConflict = matchedAllergens.length > 0;
-            var badgeHtml = hasConflict
-              ? '<div class="' +
+            var opts = isArr(p.variants?.options) ? p.variants.options : [],
+              firstLive = opts.find((o) => o && !isSoldOutOpt(o)) || null,
+              basePrice = +p.price || 0,
+              initPrice = basePrice + (+(firstLive && firstLive.priceDelta) || 0),
+              matchedAllergens =
+                excluded.length && isArr(p.allergens)
+                  ? p.allergens.filter((a) => excluded.includes(a))
+                  : [],
+              hasConflict = matchedAllergens.length > 0,
+              pName = escHtml(p.name),
+              badgeHtml = hasConflict
+                ? '<div class="' +
+                  P +
+                  'allergen-wrap"><span class="' +
+                  P +
+                  'allergen-pill">' +
+                  WARN_SVG +
+                  "Contains " +
+                  escHtml(matchedAllergens.map(labelFor).join(", ")) +
+                  "</span></div>"
+                : "",
+              varSelectHtml = opts.length
+                ? '<select class="' +
+                  P +
+                  'picker-variant" aria-label="Select option for ' +
+                  pName +
+                  '">' +
+                  opts
+                    .map((o) => {
+                      var oos = isSoldOutOpt(o);
+                      return (
+                        '<option value="' +
+                        escHtml(o.label) +
+                        '" data-price="' +
+                        (basePrice + (+o.priceDelta || 0)).toFixed(2) +
+                        '"' +
+                        (firstLive && o.label === firstLive.label ? " selected" : "") +
+                        (oos ? " disabled" : "") +
+                        ">" +
+                        escHtml(o.label + (oos ? " (Out of stock)" : "")) +
+                        "</option>"
+                      );
+                    })
+                    .join("") +
+                  "</select>"
+                : "",
+              qtyHtml =
+                '<div class="' +
                 P +
-                'allergen-wrap"><span class="' +
+                "qty " +
                 P +
-                'allergen-pill">' +
-                WARN_SVG +
-                "Contains " +
-                escHtml(matchedAllergens.map(labelFor).join(", ")) +
-                "</span></div>"
-              : "";
-            var varSelectHtml = opts.length
-              ? '<select class="' +
+                'picker-qty"><button type="button" class="' +
                 P +
-                'picker-variant" aria-label="Select option for ' +
-                escHtml(p.name) +
-                '">' +
-                opts
-                  .map((o) => {
-                    var oos = isSoldOutOpt(o);
-                    var delta = +o.priceDelta || 0;
-                    return (
-                      '<option value="' +
-                      escHtml(o.label) +
-                      '" data-price="' +
-                      (basePrice + delta).toFixed(2) +
-                      '"' +
-                      (firstLive && o.label === firstLive.label ? " selected" : "") +
-                      (oos ? " disabled" : "") +
-                      ">" +
-                      escHtml(o.label + (oos ? " (Out of stock)" : "")) +
-                      "</option>"
-                    );
-                  })
-                  .join("") +
-                "</select>"
-              : "";
-            var qtyHtml =
-              '<div class="' +
-              P +
-              "qty " +
-              P +
-              'picker-qty"><button type="button" class="' +
-              P +
-              "qty-btn " +
-              P +
-              'picker-qty-btn" data-delta="-1" aria-label="Decrease ' +
-              escHtml(p.name) +
-              ' quantity" disabled>&minus;</button><span class="' +
-              P +
-              "qty-val " +
-              P +
-              'picker-qty-val">1</span><button type="button" class="' +
-              P +
-              "qty-btn " +
-              P +
-              'picker-qty-btn" data-delta="1" aria-label="Increase ' +
-              escHtml(p.name) +
-              ' quantity">+</button></div>';
-            var addBtn = h
-              .btnHtml("picker-add-btn", hasConflict ? "Add" : "Add to next box", !hasConflict)
-              .replace(">", (atCap ? " disabled" : "") + ">");
+                "qty-btn " +
+                P +
+                'picker-qty-btn" data-delta="-1" aria-label="Decrease ' +
+                pName +
+                ' quantity" disabled>&minus;</button><span class="' +
+                P +
+                "qty-val " +
+                P +
+                'picker-qty-val">1</span><button type="button" class="' +
+                P +
+                "qty-btn " +
+                P +
+                'picker-qty-btn" data-delta="1" aria-label="Increase ' +
+                pName +
+                ' quantity">+</button></div>',
+              addBtn = h
+                .btnHtml("picker-add-btn", hasConflict ? "Add" : "Add to next box", !hasConflict)
+                .replace(">", (atCap ? " disabled" : "") + ">");
             return (
               '<div class="' +
               P +
               'picker-item" data-product-id="' +
               escHtml(p.id) +
               '" data-product-name="' +
-              escHtml(p.name) +
+              pName +
               '"' +
               (hasConflict ? ' data-allergen-conflict="true"' : "") +
               '><div class="' +
@@ -272,7 +280,7 @@
               'picker-name-row"><span class="' +
               P +
               'picker-name">' +
-              escHtml(p.name) +
+              pName +
               '</span><span class="' +
               P +
               'picker-price">' +

@@ -263,15 +263,17 @@ test("puppeteer-launch.js requires puppeteer-core lazily and no script requires 
   );
 });
 
-test("buildPuppeteerLaunchOptions strips errorGuard so it is not forwarded to puppeteer.launch", () => {
+test("buildPuppeteerLaunchOptions strips errorGuard and localOnly so they are not forwarded to puppeteer.launch", () => {
   const opts = buildPuppeteerLaunchOptions(
     {
       extraArgs: ["--disable-gpu"],
-      errorGuard: { ignoreFailedRequests: [/\/sw\.js$/] }
+      errorGuard: { ignoreFailedRequests: [/\/sw\.js$/] },
+      localOnly: { allowServiceWorkerScript: true }
     },
     {}
   );
   assert.strictEqual(Object.hasOwn(opts, "errorGuard"), false);
+  assert.strictEqual(Object.hasOwn(opts, "localOnly"), false);
   assert.ok(opts.args.includes("--disable-gpu"));
 });
 
@@ -654,6 +656,285 @@ async function runAsyncTests() {
         request: () => ({ resourceType: () => "script" })
       });
       assert.strictEqual(collector.getErrors().length, 1);
+    }
+  );
+
+  await testAsync(
+    "launchBrowser enables local-only isolation (bypass SW + cooperative abort/continue) by default on newPage and createBrowserContext",
+    async () => {
+      function createInterceptablePage(pageUrl) {
+        const emitter = new EventEmitter();
+        emitter.url = () => pageUrl;
+        emitter.bypassSwCalls = [];
+        emitter.interceptCalls = [];
+        emitter.setBypassServiceWorker = async (val) => {
+          emitter.bypassSwCalls.push(val);
+        };
+        emitter.setRequestInterception = async (val) => {
+          emitter.interceptCalls.push(val);
+        };
+        return emitter;
+      }
+
+      const createdPages = [];
+      const fakeBrowser = {
+        async newPage() {
+          const p = createInterceptablePage("http://127.0.0.1:8080/index.html");
+          createdPages.push(p);
+          return p;
+        },
+        async createBrowserContext() {
+          return {
+            async newPage() {
+              const p = createInterceptablePage("http://127.0.0.1:8080/shop.html");
+              createdPages.push(p);
+              return p;
+            }
+          };
+        },
+        async close() {}
+      };
+
+      const browser = await launchBrowser(
+        { executablePath: "/fake/chrome" },
+        {
+          puppeteer: {
+            async launch() {
+              return fakeBrowser;
+            }
+          }
+        }
+      );
+
+      const page1 = await browser.newPage();
+      const ctx = await browser.createBrowserContext();
+      const page2 = await ctx.newPage();
+
+      assert.deepStrictEqual(page1.bypassSwCalls, [true]);
+      assert.deepStrictEqual(page1.interceptCalls, [true]);
+      assert.deepStrictEqual(page2.bypassSwCalls, [true]);
+      assert.deepStrictEqual(page2.interceptCalls, [true]);
+
+      const actions = [];
+      const makeCooperativeReq = (url) => ({
+        url: () => url,
+        interceptResolutionState: () => ({ action: "none" }),
+        isInterceptResolutionHandled: () => false,
+        continue: async (overrides, priority) => actions.push({ op: "continue", url, priority }),
+        abort: async (reason, priority) => actions.push({ op: "abort", url, reason, priority })
+      });
+
+      page1.emit("request", makeCooperativeReq("http://127.0.0.1:8080/shop.html"));
+      page1.emit("request", makeCooperativeReq("data:image/png;base64,AAAA"));
+      page1.emit("request", makeCooperativeReq("http://127.0.0.1:8080/sw.js"));
+      page2.emit("request", makeCooperativeReq("https://embed.tawk.to/widget.js"));
+
+      assert.deepStrictEqual(actions, [
+        { op: "continue", url: "http://127.0.0.1:8080/shop.html", priority: 0 },
+        { op: "continue", url: "data:image/png;base64,AAAA", priority: 0 },
+        {
+          op: "abort",
+          url: "http://127.0.0.1:8080/sw.js",
+          reason: "blockedbyclient",
+          priority: 0
+        },
+        {
+          op: "abort",
+          url: "https://embed.tawk.to/widget.js",
+          reason: "blockedbyclient",
+          priority: 0
+        }
+      ]);
+
+      await browser.close();
+    }
+  );
+
+  await testAsync(
+    "launchBrowser cooperative isolation defers local requests to custom setRequestInterception handlers and survives setRequestInterception(false)",
+    async () => {
+      const page = new EventEmitter();
+      page.url = () => "http://127.0.0.1:8080/shop.html";
+      const rawInterceptCalls = [];
+      page.setBypassServiceWorker = async () => {};
+      page.setRequestInterception = async (val) => {
+        rawInterceptCalls.push(val);
+      };
+
+      const browser = await launchBrowser(
+        { executablePath: "/fake/chrome" },
+        {
+          puppeteer: {
+            async launch() {
+              return {
+                async newPage() {
+                  return page;
+                },
+                async close() {}
+              };
+            }
+          }
+        }
+      );
+
+      const p = await browser.newPage();
+      await p.setRequestInterception(true);
+
+      const log = [];
+      const customHandler = (req) => {
+        if (req.url().includes("/api/orders")) {
+          log.push("custom-respond");
+          req.respond({ status: 200, body: "{}" });
+          return;
+        }
+        log.push("custom-continue");
+        req.continue();
+      };
+      p.on("request", customHandler);
+
+      let handled = false;
+      const makeReq = (url) => {
+        handled = false;
+        return {
+          url: () => url,
+          interceptResolutionState: () => ({ action: handled ? "already-handled" : "none" }),
+          isInterceptResolutionHandled: () => handled,
+          respond: async () => {
+            if (handled) throw new Error("Request is already handled!");
+            handled = true;
+          },
+          continue: async (_ov, priority) => {
+            if (handled) throw new Error("Request is already handled!");
+            if (priority === undefined) {
+              handled = true;
+            } else {
+              log.push(`default-continue:${priority}`);
+            }
+          },
+          abort: async (_reason, priority) => {
+            if (handled) throw new Error("Request is already handled!");
+            if (priority === undefined) {
+              handled = true;
+            } else {
+              log.push(`default-abort:${priority}`);
+            }
+          }
+        };
+      };
+
+      // Local /api/orders -> default handler defers, custom handler responds without double-handle
+      p.emit("request", makeReq("http://127.0.0.1:8080/api/orders"));
+      assert.deepStrictEqual(log, ["custom-respond"]);
+
+      // Removing custom handler + setRequestInterception(false) keeps CDP interception on and resumes default continue
+      log.length = 0;
+      p.off("request", customHandler);
+      await p.setRequestInterception(false);
+      assert.deepStrictEqual(rawInterceptCalls, [true, true, true]);
+
+      p.emit("request", makeReq("http://127.0.0.1:8080/shop.html"));
+      p.emit("request", makeReq("https://cdn.example.com/script.js"));
+      assert.deepStrictEqual(log, ["default-continue:0", "default-abort:0"]);
+
+      await browser.close();
+    }
+  );
+
+  await testAsync(
+    "launchBrowser honors localOnly: { allowServiceWorkerScript, allowedHosts }, localOnly: false, and errorGuard: false with default localOnly",
+    async () => {
+      function makeBrowserWithPage() {
+        const page = new EventEmitter();
+        page.url = () => "http://127.0.0.1:8080/";
+        page.bypassSw = 0;
+        page.intercept = 0;
+        page.setBypassServiceWorker = async (v) => {
+          if (v) page.bypassSw++;
+        };
+        page.setRequestInterception = async (v) => {
+          if (v) page.intercept++;
+        };
+        return {
+          page,
+          browser: {
+            async newPage() {
+              return page;
+            },
+            async close() {}
+          }
+        };
+      }
+
+      // 1. allowServiceWorkerScript: true + allowedHosts
+      const s1 = makeBrowserWithPage();
+      const b1 = await launchBrowser(
+        {
+          executablePath: "/fake/chrome",
+          localOnly: { allowServiceWorkerScript: true, allowedHosts: ["mock.local"] }
+        },
+        {
+          puppeteer: {
+            async launch() {
+              return s1.browser;
+            }
+          }
+        }
+      );
+      const p1 = await b1.newPage();
+      assert.strictEqual(p1.bypassSw, 0);
+      assert.strictEqual(p1.intercept, 1);
+      const acts1 = [];
+      const mkReq = (url) => ({
+        url: () => url,
+        interceptResolutionState: () => ({ action: "none" }),
+        isInterceptResolutionHandled: () => false,
+        continue: async () => acts1.push(`continue:${url}`),
+        abort: async () => acts1.push(`abort:${url}`)
+      });
+      p1.emit("request", mkReq("http://127.0.0.1:8080/sw.js"));
+      p1.emit("request", mkReq("https://mock.local/api/health"));
+      p1.emit("request", mkReq("https://external.example/track.js"));
+      assert.deepStrictEqual(acts1, [
+        "continue:http://127.0.0.1:8080/sw.js",
+        "continue:https://mock.local/api/health",
+        "abort:https://external.example/track.js"
+      ]);
+      await b1.close();
+
+      // 2. localOnly: false disables isolation completely
+      const s2 = makeBrowserWithPage();
+      const b2 = await launchBrowser(
+        { executablePath: "/fake/chrome", localOnly: false },
+        {
+          puppeteer: {
+            async launch() {
+              return s2.browser;
+            }
+          }
+        }
+      );
+      const p2 = await b2.newPage();
+      assert.strictEqual(p2.bypassSw, 0);
+      assert.strictEqual(p2.intercept, 0);
+      assert.strictEqual(p2.listenerCount("request"), 0);
+      await b2.close();
+
+      // 3. errorGuard: false still applies default localOnly isolation
+      const s3 = makeBrowserWithPage();
+      const b3 = await launchBrowser(
+        { executablePath: "/fake/chrome", errorGuard: false },
+        {
+          puppeteer: {
+            async launch() {
+              return s3.browser;
+            }
+          }
+        }
+      );
+      const p3 = await b3.newPage();
+      assert.strictEqual(p3.bypassSw, 1);
+      assert.strictEqual(p3.intercept, 1);
+      await b3.close();
     }
   );
 

@@ -30,6 +30,10 @@ const {
   playwrightMobileContextOptions,
   measureHorizontalOverflow
 } = require("./lib/mobile-viewport.js");
+const {
+  playwrightLocalOnlyContextOptions,
+  enableLocalOnlyRequestInterception
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -161,10 +165,13 @@ async function run() {
 
     for (const vp of viewports) {
       console.log(`\n[${vp.label}] Quote card footer alignment and review card heights`);
-      const ctx = await browser.newContext({
-        viewport: { width: vp.width, height: vp.height }
-      });
+      const ctx = await browser.newContext(
+        playwrightLocalOnlyContextOptions({
+          viewport: { width: vp.width, height: vp.height }
+        })
+      );
       const page = await ctx.newPage();
+      await enableLocalOnlyRequestInterception(page);
       try {
         // 1. Homepage testimonials: equal-height rows with bottom-aligned footers
         await page.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
@@ -393,8 +400,11 @@ async function run() {
 
     // 4. Mobile regression check (390x844)
     console.log("\n[390x844 mobile] Quote card and review card layout preservation");
-    const mobileCtx = await browser.newContext(playwrightMobileContextOptions("iphone"));
+    const mobileCtx = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("iphone"))
+    );
     const mobilePage = await mobileCtx.newPage();
+    await enableLocalOnlyRequestInterception(mobilePage);
     try {
       const mobileTargets = [
         { pagePath: "/index.html", selector: ".grid.grid-3:has(.quote-card)" },

@@ -10,7 +10,7 @@ import { isNoSuchTable } from "./migrations.js";
 import { findOrderForEmailHash, text, whole } from "./orders.js";
 
 export const CLAIM_TYPES = ["damaged", "wrong_item", "missing_item", "lost_in_transit", "exchange"];
-export const CLAIM_RESOLUTIONS = ["replacement", "refund", "exchange"];
+export const CLAIM_RESOLUTIONS = ["replacement", "refund", "exchange", "store_credit"];
 export const CLOSED_CLAIM_STATUSES = ["resolved", "closed", "rejected"];
 export const UPDATABLE_CLAIM_STATUSES = [
   "under_review",
@@ -36,7 +36,20 @@ function parseClaimItems(itemsJson) {
   }
 }
 
+const CLAIM_FULL_COLUMNS =
+  "id, session_id, email_hash, claim_type, resolution, items_json, notes, " +
+  "photo_count, status, resolution_note, is_gift_recipient, credit_cents, credit_issued_at, " +
+  "created_at, updated_at";
+
 function formatClaimRow(row) {
+  const creditCents =
+    row.credit_cents == null || row.credit_cents === ""
+      ? null
+      : Math.max(0, whole(row.credit_cents, 0)) || null;
+  const creditIssuedAt =
+    row.credit_issued_at == null || row.credit_issued_at === ""
+      ? null
+      : Math.floor(Number(row.credit_issued_at) / 1000) || null;
   return {
     id: row.id,
     sessionId: row.session_id,
@@ -51,9 +64,42 @@ function formatClaimRow(row) {
       .toLowerCase(),
     resolutionNote: text(row.resolution_note || "", MAX_RESOLUTION_NOTE_LENGTH).trim(),
     isGiftRecipient: Boolean(row.is_gift_recipient),
+    creditCents,
+    creditIssuedAt,
     createdAt: Math.floor(Number(row.created_at) / 1000) || null,
     updatedAt: Math.floor(Number(row.updated_at) / 1000) || null
   };
+}
+
+/**
+ * Looks up a single claim row by `id` (optionally scoped to `sessionId`).
+ *
+ * @param {object} db D1 binding
+ * @param {string} id
+ * @param {string} [sessionId]
+ * @returns {Promise<object|null>}
+ */
+export async function findClaimById(db, id, sessionId) {
+  const cleanId = text(id, 32).trim();
+  const sid = text(sessionId, 255).trim();
+  if (!db || !cleanId) return null;
+  try {
+    const row = sid
+      ? await db
+          .prepare(
+            `SELECT ${CLAIM_FULL_COLUMNS} FROM order_claims WHERE id = ? AND session_id = ? LIMIT 1`
+          )
+          .bind(cleanId, sid)
+          .first()
+      : await db
+          .prepare(`SELECT ${CLAIM_FULL_COLUMNS} FROM order_claims WHERE id = ? LIMIT 1`)
+          .bind(cleanId)
+          .first();
+    return row ? formatClaimRow(row) : null;
+  } catch (err) {
+    if (isNoSuchTable(err)) return null;
+    throw err;
+  }
 }
 
 /**
@@ -187,19 +233,13 @@ export async function updateClaimStatus(db, params, now = Date.now()) {
     if (sid) {
       existing = await db
         .prepare(
-          "SELECT id, session_id, email_hash, claim_type, resolution, items_json, notes, " +
-            "photo_count, status, resolution_note, is_gift_recipient, created_at, updated_at " +
-            "FROM order_claims WHERE id = ? AND session_id = ? LIMIT 1"
+          `SELECT ${CLAIM_FULL_COLUMNS} FROM order_claims WHERE id = ? AND session_id = ? LIMIT 1`
         )
         .bind(id, sid)
         .first();
     } else {
       existing = await db
-        .prepare(
-          "SELECT id, session_id, email_hash, claim_type, resolution, items_json, notes, " +
-            "photo_count, status, resolution_note, is_gift_recipient, created_at, updated_at " +
-            "FROM order_claims WHERE id = ? LIMIT 1"
-        )
+        .prepare(`SELECT ${CLAIM_FULL_COLUMNS} FROM order_claims WHERE id = ? LIMIT 1`)
         .bind(id)
         .first();
     }
@@ -227,15 +267,35 @@ export async function updateClaimStatus(db, params, now = Date.now()) {
       ? text(p.resolutionNote, MAX_RESOLUTION_NOTE_LENGTH).trim()
       : formattedExisting.resolutionNote;
 
+  const hasNewCredit =
+    formattedExisting.creditIssuedAt == null &&
+    Number.isInteger(p.creditCents) &&
+    p.creditCents > 0;
+  const nextCreditCents = hasNewCredit ? p.creditCents : (existing.credit_cents ?? null);
+  const nextCreditIssuedAtMs = hasNewCredit
+    ? Number.isFinite(Number(p.creditIssuedAtMs))
+      ? Math.floor(Number(p.creditIssuedAtMs))
+      : now
+    : (existing.credit_issued_at ?? null);
+
   const closedMarks = CLOSED_CLAIM_STATUSES.map(() => "?").join(", ");
   const res = await db
     .prepare(
-      "UPDATE order_claims SET status = ?, resolution_note = ?, updated_at = ? " +
+      "UPDATE order_claims SET status = ?, resolution_note = ?, credit_cents = ?, " +
+        "credit_issued_at = ?, updated_at = ? " +
         "WHERE id = ? AND status NOT IN (" +
         closedMarks +
         ")"
     )
-    .bind(nextStatus, nextNote, now, existing.id, ...CLOSED_CLAIM_STATUSES)
+    .bind(
+      nextStatus,
+      nextNote,
+      nextCreditCents,
+      nextCreditIssuedAtMs,
+      now,
+      existing.id,
+      ...CLOSED_CLAIM_STATUSES
+    )
     .run();
 
   if (!res || !res.meta || res.meta.changes < 1) {
@@ -249,6 +309,11 @@ export async function updateClaimStatus(db, params, now = Date.now()) {
       ...formattedExisting,
       status: nextStatus,
       resolutionNote: nextNote,
+      creditCents: nextCreditCents == null ? null : Number(nextCreditCents) || null,
+      creditIssuedAt:
+        nextCreditIssuedAtMs == null
+          ? null
+          : Math.floor(Number(nextCreditIssuedAtMs) / 1000) || null,
       updatedAt: Math.floor(now / 1000) || null
     }
   };
@@ -277,9 +342,7 @@ export async function listClaimsBySessions(db, sessionIds) {
       const placeholders = slice.map(() => "?").join(", ");
       const res = await db
         .prepare(
-          "SELECT id, session_id, email_hash, claim_type, resolution, items_json, notes, " +
-            "photo_count, status, resolution_note, is_gift_recipient, created_at, updated_at " +
-            "FROM order_claims WHERE session_id IN (" +
+          `SELECT ${CLAIM_FULL_COLUMNS} FROM order_claims WHERE session_id IN (` +
             placeholders +
             ") ORDER BY created_at DESC, id DESC"
         )
@@ -324,7 +387,7 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
     res = await db
       .prepare(
         "SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, " +
-          "resolution_note, created_at, updated_at " +
+          "resolution_note, credit_cents, credit_issued_at, created_at, updated_at " +
           "FROM order_claims WHERE email_hash = ? AND COALESCE(is_gift_recipient, 0) = 0 AND session_id IN (" +
           placeholders +
           ") ORDER BY created_at DESC, id DESC"
@@ -335,7 +398,7 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
     res = await db
       .prepare(
         "SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, " +
-          "resolution_note, created_at, updated_at " +
+          "resolution_note, credit_cents, credit_issued_at, created_at, updated_at " +
           "FROM order_claims WHERE email_hash = ? AND COALESCE(is_gift_recipient, 0) = 0 ORDER BY created_at DESC, id DESC LIMIT 100"
       )
       .bind(hash)
@@ -350,6 +413,14 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
     photoCount: whole(row.photo_count, 0),
     status: row.status || "submitted",
     resolutionNote: text(row.resolution_note || "", MAX_RESOLUTION_NOTE_LENGTH).trim(),
+    creditCents:
+      row.credit_cents == null || row.credit_cents === ""
+        ? null
+        : whole(row.credit_cents, 0) || null,
+    creditIssuedAt:
+      row.credit_issued_at == null || row.credit_issued_at === ""
+        ? null
+        : Math.floor(Number(row.credit_issued_at) / 1000) || null,
     createdAt: Math.floor(Number(row.created_at) / 1000) || null,
     updatedAt: Math.floor(Number(row.updated_at) / 1000) || null
   }));

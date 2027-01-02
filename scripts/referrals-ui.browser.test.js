@@ -20,7 +20,10 @@ const {
   measureHorizontalOverflow,
   inspectTouchControls
 } = require("./lib/mobile-viewport.js");
-const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
+const {
+  waitForCartDrawerOpen,
+  enableLocalOnlyRequestInterception
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const CHROME_PATH =
@@ -52,42 +55,48 @@ async function run() {
     {
       const page = await browser.newPage();
       await page.setViewport({ width: 1280, height: 900 });
-      await page.setRequestInterception(true);
-      page.on("request", (req) => {
-        const u = req.url();
-        if (u.endsWith("/api/order-summary")) {
-          return req.respond({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({
-              found: true,
-              sessionId: "cs_test_refui12345",
-              status: "complete",
-              paymentStatus: "paid",
-              amountTotalCents: 4200,
-              amountSubtotalCents: 4200,
-              amountDiscountCents: 0,
-              giftCardAppliedCents: 0,
-              createdAt: 1761329640,
-              currency: "usd",
-              fulfillment: "ship"
-            })
-          });
+      await enableLocalOnlyRequestInterception(page, {
+        onRequest(req, u) {
+          if (u.endsWith("/api/order-summary")) {
+            req
+              .respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  found: true,
+                  sessionId: "cs_test_refui12345",
+                  status: "complete",
+                  paymentStatus: "paid",
+                  amountTotalCents: 4200,
+                  amountSubtotalCents: 4200,
+                  amountDiscountCents: 0,
+                  giftCardAppliedCents: 0,
+                  createdAt: 1761329640,
+                  currency: "usd",
+                  fulfillment: "ship"
+                })
+              })
+              .catch(() => {});
+            return true;
+          }
+          if (u.endsWith("/api/referral")) {
+            req
+              .respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  configured: true,
+                  code: "YALL-7K4M",
+                  shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+                  discountCents: 500,
+                  minimumCents: 2000
+                })
+              })
+              .catch(() => {});
+            return true;
+          }
+          return false;
         }
-        if (u.endsWith("/api/referral")) {
-          return req.respond({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({
-              configured: true,
-              code: "YALL-7K4M",
-              shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
-              discountCents: 500,
-              minimumCents: 2000
-            })
-          });
-        }
-        return req.continue();
       });
 
       await page.goto(`${BASE}/thank-you.html?session_id=cs_test_refui12345`, {
@@ -148,65 +157,68 @@ async function run() {
     {
       const page = await browser.newPage();
       await page.setViewport({ width: 1280, height: 900 });
-      await page.setRequestInterception(true);
-      page.on("request", (req) => {
-        const u = req.url();
-        if (u.includes("/api/orders?token=")) {
-          return req.respond({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({
-              orders: [
-                {
-                  sessionId: "cs_test_ord_1",
-                  placedAt: 1761329640,
-                  amountTotalCents: 3800,
-                  currency: "usd",
-                  status: "paid",
-                  items: [
+      await enableLocalOnlyRequestInterception(page, {
+        onRequest(req, u) {
+          if (u.includes("/api/orders?token=")) {
+            req
+              .respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  orders: [
                     {
-                      name: "Hush Y'all Sleep Salve",
-                      quantity: 1,
-                      unitCents: 2800,
-                      productId: "sleep-salve",
-                      kind: "product",
-                      reorderable: true
+                      sessionId: "cs_test_ord_1",
+                      placedAt: 1761329640,
+                      amountTotalCents: 3800,
+                      currency: "usd",
+                      status: "paid",
+                      items: [
+                        {
+                          name: "Hush Y'all Sleep Salve",
+                          quantity: 1,
+                          unitCents: 2800,
+                          productId: "sleep-salve",
+                          kind: "product",
+                          reorderable: true
+                        }
+                      ]
                     }
-                  ]
-                }
-              ],
-              loyalty: { balance: 38, threshold: 100, rewardCents: 500, pointsToReward: 62 },
-              referral: {
-                code: "YALL-7K4M",
-                shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
-                completedReferrals: 2,
-                earnedRewards: 2,
-                discountCents: 500,
-                minimumCents: 2000,
-                activeRewards: [
-                  {
-                    code: "REF-9M2X",
-                    promoId: "promo_ref_1",
-                    amountCents: 500,
-                    expiresAt: Math.floor(Date.now() / 1000) + 14 * 86400,
-                    createdAt: Date.now() - 86400 * 1000
+                  ],
+                  loyalty: { balance: 38, threshold: 100, rewardCents: 500, pointsToReward: 62 },
+                  referral: {
+                    code: "YALL-7K4M",
+                    shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+                    completedReferrals: 2,
+                    earnedRewards: 2,
+                    discountCents: 500,
+                    minimumCents: 2000,
+                    activeRewards: [
+                      {
+                        code: "REF-9M2X",
+                        promoId: "promo_ref_1",
+                        amountCents: 500,
+                        expiresAt: Math.floor(Date.now() / 1000) + 14 * 86400,
+                        createdAt: Date.now() - 86400 * 1000
+                      },
+                      {
+                        code: "REF-4T7Q",
+                        promoId: "promo_ref_2",
+                        amountCents: 500,
+                        expiresAt: Math.floor(Date.now() / 1000) + 7 * 86400,
+                        createdAt: Date.now() - 2 * 86400 * 1000
+                      }
+                    ]
                   },
-                  {
-                    code: "REF-4T7Q",
-                    promoId: "promo_ref_2",
-                    amountCents: 500,
-                    expiresAt: Math.floor(Date.now() / 1000) + 7 * 86400,
-                    createdAt: Date.now() - 2 * 86400 * 1000
-                  }
-                ]
-              },
-              claims: [],
-              changeRequests: [],
-              giftCardDeliveries: []
-            })
-          });
+                  claims: [],
+                  changeRequests: [],
+                  giftCardDeliveries: []
+                })
+              })
+              .catch(() => {});
+            return true;
+          }
+          return false;
         }
-        return req.continue();
       });
 
       await page.goto(`${BASE}/orders.html?token=testtoken123`, { waitUntil: "networkidle2" });
@@ -326,28 +338,31 @@ async function run() {
       const page = await browser.newPage();
       await page.setViewport({ width: 1280, height: 900 });
       let previewCalls = 0;
-      await page.setRequestInterception(true);
-      page.on("request", (req) => {
-        const u = req.url();
-        if (u.endsWith("/api/promo-preview")) {
-          previewCalls += 1;
-          const body = JSON.parse(req.postData() || "{}");
-          return req.respond({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({
-              valid: true,
-              code: body.code || "YALL-7K4M",
-              kind: "amount",
-              amountOffCents: 500,
-              estimatedDiscountCents: 500,
-              minimumAmountCents: 2000,
-              firstTimeOnly: true,
-              label: "$5 off"
-            })
-          });
+      await enableLocalOnlyRequestInterception(page, {
+        onRequest(req, u) {
+          if (u.endsWith("/api/promo-preview")) {
+            previewCalls += 1;
+            const body = JSON.parse(req.postData() || "{}");
+            req
+              .respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  valid: true,
+                  code: body.code || "YALL-7K4M",
+                  kind: "amount",
+                  amountOffCents: 500,
+                  estimatedDiscountCents: 500,
+                  minimumAmountCents: 2000,
+                  firstTimeOnly: true,
+                  label: "$5 off"
+                })
+              })
+              .catch(() => {});
+            return true;
+          }
+          return false;
         }
-        return req.continue();
       });
 
       await page.goto(`${BASE}/shop.html?ref=YALL-7K4M`, { waitUntil: "networkidle2" });
@@ -401,34 +416,37 @@ async function run() {
     {
       const page = await browser.newPage();
       await page.setViewport({ width: 1280, height: 900 });
-      await page.setRequestInterception(true);
-      page.on("request", (req) => {
-        const u = req.url();
-        if (u.endsWith("/api/loyalty-balance")) {
-          return req.respond({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({
-              balance: 40,
-              threshold: 100,
-              rewardCents: 500,
-              pointsToReward: 60,
-              canRedeem: false,
-              entries: [],
-              rewards: [],
-              activeRewards: [
-                {
-                  code: "REF-CART5",
-                  promoId: "promo_ref_cart",
-                  amountCents: 500,
-                  expiresAt: Math.floor(Date.now() / 1000) + 14 * 86400,
-                  createdAt: Date.now()
-                }
-              ]
-            })
-          });
+      await enableLocalOnlyRequestInterception(page, {
+        onRequest(req, u) {
+          if (u.endsWith("/api/loyalty-balance")) {
+            req
+              .respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  balance: 40,
+                  threshold: 100,
+                  rewardCents: 500,
+                  pointsToReward: 60,
+                  canRedeem: false,
+                  entries: [],
+                  rewards: [],
+                  activeRewards: [
+                    {
+                      code: "REF-CART5",
+                      promoId: "promo_ref_cart",
+                      amountCents: 500,
+                      expiresAt: Math.floor(Date.now() / 1000) + 14 * 86400,
+                      createdAt: Date.now()
+                    }
+                  ]
+                })
+              })
+              .catch(() => {});
+            return true;
+          }
+          return false;
         }
-        return req.continue();
       });
 
       await page.goto(`${BASE}/shop.html`, { waitUntil: "networkidle2" });
@@ -689,6 +707,53 @@ async function run() {
       page.on("console", (msg) => {
         if (msg.type() === "error") consoleErrors.push(msg.text());
       });
+      await enableLocalOnlyRequestInterception(page, {
+        onRequest(req, u) {
+          if (u.includes("/api/orders?token=")) {
+            req
+              .respond({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  orders: [
+                    {
+                      sessionId: "cs_test_hash_1",
+                      placedAt: 1761329640,
+                      amountTotalCents: 3400,
+                      currency: "usd",
+                      status: "paid",
+                      items: [
+                        { name: "Sleep Salve", quantity: 1, unitCents: 1800, reorderable: true }
+                      ]
+                    }
+                  ],
+                  loyalty: { balance: 65, threshold: 100, rewardCents: 500, pointsToReward: 35 },
+                  referral: {
+                    code: "YALL-7K4M",
+                    shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+                    completedReferrals: 1,
+                    earnedRewards: 1,
+                    discountCents: 500,
+                    minimumCents: 2000,
+                    activeRewards: []
+                  },
+                  claims: [],
+                  changeRequests: [],
+                  giftCardDeliveries: []
+                })
+              })
+              .catch(() => {});
+            return true;
+          }
+          if (u.startsWith(`${BASE}/api/`)) {
+            req
+              .respond({ status: 200, contentType: "application/json", body: "{}" })
+              .catch(() => {});
+            return true;
+          }
+          return false;
+        }
+      });
 
       // 5a. Shop page: footer Refer a Friend link + side-by-side #shopLoyaltyCallout
       await page.goto(`${BASE}/shop.html`, { waitUntil: "networkidle2" });
@@ -764,48 +829,6 @@ async function run() {
       );
 
       // 5d. Signed-in orders.html?token=...#loyalty hides perks strip and scrolls #loyalty into view
-      await page.setRequestInterception(true);
-      page.on("request", (req) => {
-        const u = req.url();
-        if (u.includes("/api/orders?token=")) {
-          return req.respond({
-            status: 200,
-            contentType: "application/json",
-            body: JSON.stringify({
-              orders: [
-                {
-                  sessionId: "cs_test_hash_1",
-                  placedAt: 1761329640,
-                  amountTotalCents: 3400,
-                  currency: "usd",
-                  status: "paid",
-                  items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, reorderable: true }]
-                }
-              ],
-              loyalty: { balance: 65, threshold: 100, rewardCents: 500, pointsToReward: 35 },
-              referral: {
-                code: "YALL-7K4M",
-                shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
-                completedReferrals: 1,
-                earnedRewards: 1,
-                discountCents: 500,
-                minimumCents: 2000,
-                activeRewards: []
-              },
-              claims: [],
-              changeRequests: [],
-              giftCardDeliveries: []
-            })
-          });
-        }
-        if (u.startsWith(`${BASE}/api/`)) {
-          return req.respond({ status: 200, contentType: "application/json", body: "{}" });
-        }
-        return u.startsWith(BASE) || u.startsWith("data:")
-          ? req.continue()
-          : req.abort("blockedbyclient");
-      });
-
       await page.goto(`${BASE}/orders.html?token=testtokenhash#loyalty`, {
         waitUntil: "networkidle2"
       });

@@ -43,7 +43,7 @@ import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { enableEmailTopic, hashEmail, normalizeEmail } from "../state/retention.js";
-import { loadEvents, loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig, sendMarketingEmail, SHOP_TIMEZONE } from "./retention-emails.js";
 import { emailP, renderEmail, renderEmailButton, renderKeyValueTable } from "./email-shell.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
@@ -77,7 +77,7 @@ export const MARKET_REMINDER_BATCH = 50;
 
 /** Copy used when `site.automations.marketReminderIntro` is empty. */
 export const DEFAULT_REMINDER_INTRO =
-  "Quick reminder that we'll have a table tomorrow. Come say hey.";
+  "Quick reminder that I'll have a table tomorrow. Come say hey.";
 
 /* ------------------------------------------------------ POST /api/market-alerts */
 
@@ -194,11 +194,11 @@ export async function handleMarketAlerts(request, env, origin) {
   } catch (err) {
     // The SQLite message, never the address.
     console.error("market-alerts: could not store the signup:", err && err.message);
-    return done({ error: "We could not save that just now. Please try again shortly." }, 502);
+    return done({ error: "Could not save that just now. Please try again shortly." }, 502);
   }
 
   return done(
-    { ok: true, message: "You're on the list. We'll write the day before each market." },
+    { ok: true, message: "You're on the list. I'll write the day before each market." },
     200
   );
 }
@@ -246,7 +246,7 @@ export function eventsStartingOn(events, day) {
 
 /** The reminder itself. No discount, no urgency -- it is a date and a place. */
 export function marketReminderEmail(event, intro, siteOrigin) {
-  const name = String(event.name || "our next market");
+  const name = String(event.name || "the next market");
   const when = String(event.dateLabel || eventStartDay(event) || "tomorrow");
   const where = String(event.location || "");
   const eventsUrl = `${siteOrigin}/events.html`;
@@ -298,8 +298,7 @@ export async function runMarketReminders(env, ctx, now = Date.now()) {
   const site = await loadSiteSettings(env, ctx);
   if (site.enableMarketReminders === false) return { reason: "disabled" };
 
-  const automations =
-    (site.automations && typeof site.automations === "object" && site.automations) || {};
+  const automations = automationsOf(site);
   const hour = intOr(automations.marketReminderHour, DEFAULT_REMINDER_HOUR, { max: 23 });
   const clock = nyClock(now);
   if (clock.hour < hour) return { reason: "too-early", day: clock.day };

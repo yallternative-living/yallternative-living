@@ -358,22 +358,6 @@
   }
 }
 
-@media (max-width: 600px) {
-  .preset-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .theme-swatch,
-  .preset-btn {
-    overflow-wrap: anywhere;
-  }
-  #customPresetBtn {
-    grid-column: span 2;
-  }
-  .gift-card-actions {
-    flex-direction: column;
-  }
-}
-
 /* ── Gift Card Modal (Native Dialog Styling) ── */
 @keyframes giftModalIn {
   from {
@@ -494,6 +478,19 @@ dialog.gift-modal::backdrop {
 }
 
 @media (max-width: 600px) {
+  .preset-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .theme-swatch,
+  .preset-btn {
+    overflow-wrap: anywhere;
+  }
+  #customPresetBtn {
+    grid-column: span 2;
+  }
+  .gift-card-actions {
+    flex-direction: column;
+  }
   dialog.gift-modal {
     padding: 18px 18px 24px;
     width: calc(100vw - 24px);

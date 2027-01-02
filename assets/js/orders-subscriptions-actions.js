@@ -25,6 +25,7 @@
       },
       nm = (s, d) => s.productName || s.productId || d,
       done = (c, i) => h.setBusy(c, false, subs[i]?.quantity || 1),
+      pl = (w, n) => n + " " + w + (n > 1 ? "s" : ""),
       attachConfirm = (card) => {
         var a = q(card, "pause-btn");
         if ((!a && !q(card, "resume-btn")) || q(card, "confirm")) return;
@@ -42,25 +43,26 @@
       },
       pauseMsg = (s, m) =>
         "Pause billing for " +
-        m +
-        " month" +
-        (m > 1 ? "s" : "") +
+        pl("month", m) +
         "? Resumes " +
         fd(addM(Math.max(+s.currentPeriodEnd || 0, Date.now()), m)) +
         ".",
       orderNowMsg = (s) => {
         var ads = s.pendingAddons || [],
-          n = ads.length;
+          n = ads.length,
+          disc = +(s.appliedDiscount && s.appliedDiscount.amountOffCents) || 0,
+          cents = Math.max(
+            0,
+            (s.isMultiItem ? 1 : +s.quantity || 1) * (+s.unitAmountCents || 0) +
+              ads.reduce((t, a) => t + (+a.amountCents || 0), 0) -
+              disc
+          );
         return (
           "Bill " +
-          h.money(
-            ((s.isMultiItem ? 1 : +s.quantity || 1) * (+s.unitAmountCents || 0) +
-              ads.reduce((t, a) => t + (+a.amountCents || 0), 0)) /
-              100
-          ) +
+          h.money(cents / 100) +
           " and ship " +
           nm(s, "this item") +
-          (n ? " + " + n + " add-on" + (n > 1 ? "s" : "") : "") +
+          (n ? " + " + pl("add-on", n) : "") +
           " right away? Your next cycle will reset from today."
         );
       },
@@ -102,7 +104,8 @@
         box.hidden = false;
       },
       api = [q, cl, mutate, openConfirm, rerender, done],
-      ad = () => root.YL_UTILS?.loadModule?.("orders-subscription-addons", "YL_ORDERS_SUB_ADDONS"),
+      loadMod = (name, key) =>
+        root[key] ? Promise.resolve(root[key]) : root.YL_UTILS?.loadModule?.(name, key),
       on = (ev, fn) =>
         sec.addEventListener(ev, (e) => {
           var c = cl(e.target, "card"),
@@ -110,11 +113,12 @@
           if (subs[i]) fn(e.target, c, i, subs[i]);
         });
 
+    h.orderNowMsg = orderNowMsg;
     sec.querySelectorAll("." + P + "card").forEach((c, i) => (attachConfirm(c), done(c, i)));
 
     on("change", (t, card, idx, s) => {
       var pm = cl(t, "pause-months");
-      if (pm) return setT(card, "confirm-text", pauseMsg(s, +pm.value));
+      if (pm) return setT(card, "confirm-text", pauseMsg(s, +pm.value || 1));
       var sel = cl(t, "select"),
         prev = sel?.dataset.prev,
         next = sel?.value;
@@ -139,7 +143,11 @@
       var b = (c) => cl(t, c),
         box = q(card, "confirm");
       if (b("addon-btn"))
-        return ad()
+        return loadMod("orders-subscription-addons", "YL_ORDERS_SUB_ADDONS")
+          ?.then((m) => m.handle(card, idx, subs, tok, h, api))
+          .catch(() => fb(card, E, true));
+      if (b("reward-btn"))
+        return loadMod("orders-subscription-rewards", "YL_ORDERS_SUB_REWARDS")
           ?.then((m) => m.handle(card, idx, subs, tok, h, api))
           .catch(() => fb(card, E, true));
       var qBtn = b("qty-btn");
@@ -178,7 +186,7 @@
         );
       else if (b("cancel-btn") && box) box.hidden = true;
       else if (b("confirm-btn") && box) {
-        var act = box.dataset.action,
+        var act = box.dataset.action || "skip",
           p = act === "pause",
           onNow = act === "order-now";
         mutate(
@@ -195,16 +203,22 @@
                 idx,
                 p ? "paused" : "active",
                 sub,
-                p
-                  ? "Subscription paused" + (ds ? " until " + ds : "") + "."
-                  : "Subscription resumed." + (ds ? " Next shipment: " + ds + "." : "")
+                "Subscription " +
+                  (p
+                    ? "paused" + (ds ? " until " + ds : "") + "."
+                    : "resumed." + (ds ? " Next shipment: " + ds + "." : ""))
               );
-            done(card, idx);
-            box.hidden = true;
             if (onNow) {
               subs[idx].pendingAddons = [];
               root.YL_ORDERS_SUB_ADDONS?.sync?.(card, subs[idx], h, q);
+              q(card, "addons")?.remove();
+              subs[idx].appliedDiscount = null;
+              q(card, "discount")?.remove();
+              var rb = q(card, "reward-btn");
+              if (rb) delete rb.dataset.locked;
             }
+            done(card, idx);
+            box.hidden = true;
             if (ds) setT(card, "next-date", ds);
             fb(
               card,
@@ -220,8 +234,13 @@
     });
 
     if (subs.some((s) => s.pendingAddons?.length))
-      ad()?.then(
-        (m) => m.renderAll(sec, subs, h, api),
+      loadMod("orders-subscription-addons", "YL_ORDERS_SUB_ADDONS")?.then(
+        (m) => m?.renderAll?.(sec, subs, h, api),
+        () => {}
+      );
+    if (subs.some((s) => s.isMultiItem && s.items?.length))
+      loadMod("orders-subscriptions-items", "YL_ORDERS_SUB_ITEMS")?.then(
+        (m) => m?.bind?.(sec, subs, tok, h, api),
         () => {}
       );
     root.YL_ORDERS_SUB_SWAP?.bind(sec, subs, tok, h, api);

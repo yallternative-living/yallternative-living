@@ -726,7 +726,7 @@
                   tr(
                     "orders.giftResendFailed",
                     null,
-                    "We couldn't resend that gift card right now. Please try again in a moment."
+                    "Couldn't resend that gift card right now. Please try again in a moment."
                   );
                 feedback.textContent = errMsg;
                 feedback.className = "orders-gift-feedback is-error";
@@ -740,7 +740,7 @@
                 feedback.textContent = tr(
                   "orders.giftResendFailed",
                   null,
-                  "We couldn't resend that gift card right now. Please try again in a moment."
+                  "Couldn't resend that gift card right now. Please try again in a moment."
                 );
                 feedback.className = "orders-gift-feedback is-error";
                 feedback.hidden = false;
@@ -840,7 +840,7 @@
                   tr(
                     "orders.giftEditFailed",
                     null,
-                    "We couldn't save those gift card changes right now. Please try again."
+                    "Couldn't save those gift card changes right now. Please try again."
                   );
                 if (res && res.status === 409) {
                   closeEdit(false);
@@ -865,7 +865,7 @@
                 editError.textContent = tr(
                   "orders.giftEditFailed",
                   null,
-                  "We couldn't save those gift card changes right now. Please try again."
+                  "Couldn't save those gift card changes right now. Please try again."
                 );
                 editError.hidden = false;
                 focusControl(saveEditBtn);

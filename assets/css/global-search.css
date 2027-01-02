@@ -173,32 +173,6 @@ dialog.global-search-modal::backdrop {
   transform: scale(1.1);
 }
 
-@media (max-width: 1024px), (pointer: coarse) {
-  .global-search-clear-btn {
-    width: var(--touch-target-min);
-    height: var(--touch-target-min);
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-    padding: 9px;
-    background-clip: content-box;
-  }
-
-  .global-search-close-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-  }
-
-  .global-search-chips-list .search-chip,
-  .search-recent-chips .search-chip,
-  .search-empty-suggestions .search-chip {
-    min-height: var(--touch-target-min);
-  }
-}
-
 /* --- Popular Search Quick Chips --- */
 .global-search-chips-section {
   padding: 14px 20px;
@@ -230,29 +204,6 @@ dialog.global-search-modal::backdrop {
 .global-search-chips-list .search-chip span {
   min-width: 0;
   overflow-wrap: break-word;
-}
-
-@media (max-width: 600px) {
-  .global-search-chips-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 480px) {
-  .global-search-chips-section {
-    padding: 12px 12px;
-  }
-  .global-search-chips-list .search-chip {
-    padding: 8px 10px;
-    font-size: var(--font-size-micro);
-    gap: 6px;
-  }
-}
-
-@media (max-width: 359px) {
-  .global-search-chips-list {
-    grid-template-columns: 1fr;
-  }
 }
 
 .search-empty-suggestions .search-chip {
@@ -664,27 +615,6 @@ dialog.global-search-modal::backdrop {
   transform: scale(1.03);
 }
 
-@media (max-width: 600px) {
-  .search-result-item {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .search-item-action {
-    width: 100%;
-    justify-content: flex-start;
-    margin-top: 4px;
-  }
-  .search-variant-picker {
-    max-width: 100%;
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .search-variant-chips {
-    max-width: 100%;
-    justify-content: flex-start;
-  }
-}
-
 .search-add-btn {
   background: var(--whiskey);
   color: var(--ink);
@@ -763,6 +693,30 @@ dialog.global-search-modal::backdrop {
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
+  .global-search-clear-btn {
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    padding: 9px;
+    background-clip: content-box;
+  }
+
+  .global-search-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+
+  .global-search-chips-list .search-chip,
+  .search-recent-chips .search-chip,
+  .search-empty-suggestions .search-chip {
+    min-height: var(--touch-target-min);
+  }
+
   .search-empty-link {
     display: inline-flex;
     align-items: center;
@@ -909,6 +863,27 @@ dialog.global-search-modal::backdrop {
    the thumb left it and the results get every pixel under it.
    (Rendered-page audit, 2026-12-11.) */
 @media (max-width: 600px) {
+  .global-search-chips-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .search-result-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .search-item-action {
+    width: 100%;
+    justify-content: flex-start;
+    margin-top: 4px;
+  }
+  .search-variant-picker {
+    max-width: 100%;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .search-variant-chips {
+    max-width: 100%;
+    justify-content: flex-start;
+  }
   dialog.global-search-modal {
     inset: 0;
     margin: 0;
@@ -1026,8 +1001,22 @@ dialog.global-search-modal::backdrop {
 }
 
 @media (max-width: 480px) {
+  .global-search-chips-section {
+    padding: 12px 12px;
+  }
+  .global-search-chips-list .search-chip {
+    padding: 8px 10px;
+    font-size: var(--font-size-micro);
+    gap: 6px;
+  }
   .search-recent-group {
     padding: var(--space-3);
+  }
+}
+
+@media (max-width: 359px) {
+  .global-search-chips-list {
+    grid-template-columns: 1fr;
   }
 }
 

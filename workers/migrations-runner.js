@@ -79,8 +79,8 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS square_sales_sold_at ON square_sales (sold_at)`,
   `CREATE TABLE IF NOT EXISTS square_catalog (variation_id TEXT PRIMARY KEY, sku TEXT, item_name TEXT, variation_name TEXT, product_id TEXT, resolved_at INTEGER NOT NULL, last_pushed_count INTEGER, last_pushed_at INTEGER)`,
   `CREATE INDEX IF NOT EXISTS square_catalog_product ON square_catalog (product_id)`,
-  // v12 / v29 / v35: self-serve order claims (see workers/schema.sql and workers/state/claims.js)
-  `CREATE TABLE IF NOT EXISTS order_claims (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, claim_type TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','missing_item','lost_in_transit','exchange')), resolution TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')), items_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', photo_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'submitted', resolution_note TEXT NOT NULL DEFAULT '', is_gift_recipient INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  // v12 / v29 / v35 / v37: self-serve order claims (see workers/schema.sql and workers/state/claims.js)
+  `CREATE TABLE IF NOT EXISTS order_claims (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, claim_type TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','missing_item','lost_in_transit','exchange')), resolution TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange','store_credit')), items_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', photo_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'submitted', resolution_note TEXT NOT NULL DEFAULT '', is_gift_recipient INTEGER NOT NULL DEFAULT 0, credit_cents INTEGER, credit_issued_at INTEGER, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected')`,
@@ -158,6 +158,8 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE order_claims ADD COLUMN resolution_note TEXT NOT NULL DEFAULT ''`,
   `ALTER TABLE order_claims ADD COLUMN is_gift_recipient INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE order_claims ADD COLUMN credit_cents INTEGER`,
+  `ALTER TABLE order_claims ADD COLUMN credit_issued_at INTEGER`,
   `ALTER TABLE gift_card_deliveries ADD COLUMN theme TEXT NOT NULL DEFAULT 'classic'`,
   `ALTER TABLE order_change_requests ADD COLUMN resolution_note TEXT NOT NULL DEFAULT ''`
 ];
@@ -278,13 +280,20 @@ export async function applyMigrations(db, now = Date.now()) {
   // historical race duplicates in production D1 cannot fail migration.
   const ocSql = await tableSql("order_claims");
   if (ocSql) {
-    // v35 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
-    // any pre-v35 order_claims table lacking 'missing_item' or 'lost_in_transit'.
-    if (!ocSql.includes("'missing_item'") || !ocSql.includes("'lost_in_transit'")) {
+    // v35 / v37 upgrade: SQLite cannot alter a CHECK constraint in place, so rebuild
+    // any pre-v37 order_claims table lacking 'missing_item', 'lost_in_transit',
+    // 'store_credit', credit_cents, or credit_issued_at.
+    if (
+      !ocSql.includes("'missing_item'") ||
+      !ocSql.includes("'lost_in_transit'") ||
+      !ocSql.includes("'store_credit'") ||
+      !ocSql.includes("credit_cents") ||
+      !ocSql.includes("credit_issued_at")
+    ) {
       const ocCols = await db.prepare("PRAGMA table_info(order_claims)").all();
       const ocNames = new Set(((ocCols && ocCols.results) || []).map((c) => c && c.name));
       const ocColList =
-        "id, session_id, email_hash, claim_type, resolution, items_json, notes, photo_count, status, resolution_note, is_gift_recipient, created_at, updated_at";
+        "id, session_id, email_hash, claim_type, resolution, items_json, notes, photo_count, status, resolution_note, is_gift_recipient, credit_cents, credit_issued_at, created_at, updated_at";
       const ocSelectList = [
         "id",
         "session_id",
@@ -297,10 +306,12 @@ export async function applyMigrations(db, now = Date.now()) {
         "status",
         ocNames.has("resolution_note") ? "resolution_note" : "''",
         ocNames.has("is_gift_recipient") ? "is_gift_recipient" : "0",
+        ocNames.has("credit_cents") ? "credit_cents" : "NULL",
+        ocNames.has("credit_issued_at") ? "credit_issued_at" : "NULL",
         "created_at",
         "updated_at"
       ].join(", ");
-      await rebuildTable("order_claims", "v35", ocColList, ocSelectList);
+      await rebuildTable("order_claims", "v37", ocColList, ocSelectList);
     }
     await db
       .prepare(

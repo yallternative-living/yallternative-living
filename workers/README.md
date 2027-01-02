@@ -10,8 +10,8 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **63 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,
-and the 9 parameterized `/api/orders/subscriptions/:id/{skip,cadence,pause,resume,quantity,order-now,swap,add-addon,remove-addon}`
+all **64 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,
+and the 10 parameterized `/api/orders/subscriptions/:id/{skip,cadence,pause,resume,quantity,order-now,swap,add-addon,remove-addon,apply-reward}`
 routes in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -44,8 +44,8 @@ live behind the same router:
 | `POST /api/loyalty-balance`           | `Authorization: Bearer <orders-session>` or `{email, token}` -> Alt-Points balance, ledger statement (`entries`), and active reward codes (`rewards`); signed auth is REQUIRED |
 | `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` (+ optional `idempotencyKey`; rejects `points` tokens and raw email with `403`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
 | `POST /api/orders/request-link`       | `{email}` -> emails a one-time order-history link; the SAME 200 for every address   |
-| `POST /api/orders/request-code`       | `{email}` -> emails a 10-minute 6-digit sign-in code for inline cart drawer auth; the SAME neutral 200 for every address |
-| `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
+| `POST /api/orders/request-code`       | `{email}` -> emails a 10-minute 6-digit sign-in code for `orders.html` and inline cart drawer auth; the SAME neutral 200 for every address |
+| `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code for `orders.html` and inline cart drawer auth (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + email preferences + short-lived claim token; burns the link token |
 | `POST /api/orders/email-preferences`  | `Authorization: Bearer <orders-session>` + `{topics}` or `{unsubscribeAll: true}` -> updates all four automated email topic preferences (`lifecycle`, `restock`, `market`, `birthday`), clears non-bounce/non-manual suppression on re-opt-in, and preserves hard-bounce and manual suppression records (`Cache-Control: no-store`) |
 | `POST /api/orders/receipt-totals`     | `Authorization: Bearer <orders-session>` + `{sessionId}` -> returns stored itemized receipt totals for that order, or fetches from Stripe once and caches them on legacy NULL rows (`Cache-Control: no-store`) |
@@ -77,6 +77,7 @@ live behind the same router:
 | `POST /api/orders/subscriptions/:id/swap` | authenticated orders-session Subscribe-and-Save scent or size variant swap (`workers/routes/subscriptions.js`) |
 | `POST /api/orders/subscriptions/:id/add-addon` | authenticated orders-session Subscribe-and-Save one-time physical add-on attached as a pending Stripe `invoiceitem` (`workers/routes/subscriptions.js`) |
 | `POST /api/orders/subscriptions/:id/remove-addon` | authenticated orders-session removal of a pending Subscribe-and-Save one-time add-on `invoiceitem` (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/apply-reward` | authenticated orders-session single-use Alt-Points or referral `$5` Stripe promotion code attachment to an active Subscribe-and-Save renewal (`workers/routes/subscriptions.js`) |
 | `POST /api/orders/billing-portal`     | authenticated orders-session Stripe Customer Portal launcher verifying `email_hash` customer ownership (`workers/routes/subscriptions.js`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
@@ -233,7 +234,7 @@ trigger unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 63 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 64 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.
@@ -468,8 +469,8 @@ links and 6-digit codes. All 7 routes answer `503` when `STATE_DB` or
 | Route                           | Body / query | Notes                                                                                                                                                                                                                                                                                                              |
 | ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `POST /api/orders/request-link` | `{email}`    | Rate-limited 3 per 10 minutes per client AND per address hash, plus 10 per day per address. Answers the same neutral `200` whether the address has orders, has none, bounced, or the send failed, the email goes out behind `waitUntil`, so even the timing matches. Transactional (no unsubscribe footer): an unsubscribed address still gets it; a bounced one (`email_suppression.reason = 'bounce'`, which nothing writes yet, there is no bounce webhook) would not. |
-| `POST /api/orders/request-code` | `{email}`    | Inline cart drawer sign-in step 1. Enforces Turnstile (`order_code`) and the same IP + per-address (10-min + shared 10/day `orders-auth:d:` cap) rate limits as `request-link`, stores an HMAC-hashed 10-minute 6-digit challenge in `order_auth_codes`, emails the code via Resend behind `waitUntil`, and returns the same neutral `200` for unknown or suppressed addresses. |
-| `POST /api/orders/verify-code`  | `{email, code}` | Inline cart drawer sign-in step 2. Enforces IP and fail-closed per-address rate limits, atomically claims an attempt slot (5-attempt cap, returning the same neutral `403` on mismatch, expiry, or lockout to prevent account enumeration), validates the 6-digit code in constant time, burns the challenge atomically on success, and mints a 30-minute signed `orders-session` Bearer token (`Cache-Control: no-store`). |
+| `POST /api/orders/request-code` | `{email}`    | 6-digit OTP sign-in step 1 for `orders.html` and the inline cart drawer. Enforces Turnstile (`order_code`) and the same IP + per-address (10-min + shared 10/day `orders-auth:d:` cap) rate limits as `request-link`, stores an HMAC-hashed 10-minute 6-digit challenge in `order_auth_codes`, emails the code via Resend behind `waitUntil`, and returns the same neutral `200` for unknown or suppressed addresses. |
+| `POST /api/orders/verify-code`  | `{email, code}` | 6-digit OTP sign-in step 2 for `orders.html` and the inline cart drawer. Enforces IP and fail-closed per-address rate limits, atomically claims an attempt slot (5-attempt cap, returning the same neutral `403` on mismatch, expiry, or lockout to prevent account enumeration), validates the 6-digit code in constant time, burns the challenge atomically on success, and mints a 30-minute signed `orders-session` Bearer token (`Cache-Control: no-store`). |
 | `GET /api/orders?token=`        | `?token=`    | Verifies the `orders`-purpose token, opens its sealed subject (the address hash, AES-GCM under a key derived from `MAGIC_LINK_SECRET`, the URL never carries the bare hash), lists that hash's orders newest-first (25 at most), resolves `buyerEmail` to attach `emailPreferences` (`bounced`, `manualSuppressed`, `topics`) plus points balance when `enableLoyaltyPoints` is on, then burns the token (`burned_tokens`) last, so an error mid-read does not spend the link. Every refusal, expired, replayed, tampered, wrong purpose, is the same `403`. `Cache-Control: no-store`. |
 | `POST /api/orders/email-preferences` | `Authorization: Bearer` + `{topics}` or `{unsubscribeAll: true}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on missing, expired, or wrong-purpose tokens), enforces per-IP and per-address rate limits (429), and persists all four topic states via `setEmailPreferences` (`Cache-Control: no-store`). Re-enabling at least one topic clears non-bounce, non-manual `email_suppression` rows; hard-bounced and manually suppressed addresses remain protected. |
 | `POST /api/orders/receipt-totals` | `Authorization: Bearer` + `{sessionId}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on missing, expired, or wrong-purpose tokens), enforces per-IP and per-address rate limits (429), verifies order ownership in D1 (404 otherwise), and returns cached itemized totals or lazily backfills legacy NULL rows from Stripe once (`Cache-Control: no-store`). |

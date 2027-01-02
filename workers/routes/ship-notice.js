@@ -47,7 +47,7 @@ import {
   renderEmailButton
 } from "./email-shell.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent, safeUrl } from "../state/stripe-orders.js";
-import { loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadSiteSettings } from "../state/site-data.js";
 import {
   DELIVERED_NOTICE,
   orderEmailSent,
@@ -110,7 +110,7 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
   const track = trackingUrl
     ? renderEmailButton(trackingUrl, "Track this shipment")
     : emailP(
-        "No tracking link on this one yet. If it has not turned up in a few days, hit reply and we will chase it down.",
+        "No tracking link on this one yet. If it has not turned up in a few days, hit reply and I'll chase it down.",
         { muted: true }
       );
 
@@ -320,8 +320,7 @@ async function sendFulfillmentEmail({
 }) {
   const siteOrigin = resolveSiteOrigin(env);
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
-  const automations =
-    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+  const automations = automationsOf(site);
 
   let body;
   if (kind === DELIVERED_NOTICE) {
@@ -498,17 +497,67 @@ export async function emailSessionFulfillmentNotice(args, env, ctx, now = Date.n
 
   const needsSession = !to || !deliveryKind || (kind === PICKUP_READY && !pickupMarket);
   if (needsSession && env && env.STRIPE_SECRET_KEY) {
-    try {
-      const session = await stripeGet(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`);
-      if (session && typeof session === "object") {
-        if (!to) to = buyerEmailOf(session);
-        if (!deliveryKind) deliveryKind = deliveryKindOf(session);
-        if (!pickupMarket) {
-          pickupMarket = String((session.metadata && session.metadata.pickup_market) || "").trim();
+    if (sessionId.startsWith("in_")) {
+      try {
+        const invoice = await stripeGet(env, `/invoices/${encodeURIComponent(sessionId)}`);
+        if (invoice && typeof invoice === "object") {
+          const invMeta =
+            invoice.metadata && typeof invoice.metadata === "object" ? invoice.metadata : null;
+          const parentSubMeta =
+            invoice.parent &&
+            invoice.parent.subscription_details &&
+            invoice.parent.subscription_details.metadata &&
+            typeof invoice.parent.subscription_details.metadata === "object"
+              ? invoice.parent.subscription_details.metadata
+              : null;
+          const legacySubMeta =
+            invoice.subscription_details &&
+            invoice.subscription_details.metadata &&
+            typeof invoice.subscription_details.metadata === "object"
+              ? invoice.subscription_details.metadata
+              : null;
+          if (!to && typeof invoice.customer_email === "string" && invoice.customer_email.trim()) {
+            to = invoice.customer_email.trim();
+          }
+          if (!pickupMarket) {
+            pickupMarket =
+              (invMeta &&
+                typeof invMeta.pickup_market === "string" &&
+                invMeta.pickup_market.trim()) ||
+              (parentSubMeta &&
+                typeof parentSubMeta.pickup_market === "string" &&
+                parentSubMeta.pickup_market.trim()) ||
+              (legacySubMeta &&
+                typeof legacySubMeta.pickup_market === "string" &&
+                legacySubMeta.pickup_market.trim()) ||
+              "";
+          }
+          if (!deliveryKind) {
+            if (pickupMarket) {
+              deliveryKind = "pickup";
+            } else if (invoice.customer_shipping || invoice.shipping_details) {
+              deliveryKind = "ship";
+            }
+          }
         }
+      } catch (err) {
+        console.warn("ship-notice: could not look up Invoice:", err && err.message);
       }
-    } catch (err) {
-      console.warn("ship-notice: could not look up Checkout Session:", err && err.message);
+    } else {
+      try {
+        const session = await stripeGet(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`);
+        if (session && typeof session === "object") {
+          if (!to) to = buyerEmailOf(session);
+          if (!deliveryKind) deliveryKind = deliveryKindOf(session);
+          if (!pickupMarket) {
+            pickupMarket = String(
+              (session.metadata && session.metadata.pickup_market) || ""
+            ).trim();
+          }
+        }
+      } catch (err) {
+        console.warn("ship-notice: could not look up Checkout Session:", err && err.message);
+      }
     }
   }
 
