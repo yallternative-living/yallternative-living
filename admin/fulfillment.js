@@ -1630,7 +1630,7 @@
     );
   }
 
-  function syncCachedOrderHold(sessionId, held, changeRequest) {
+  function syncCachedOrderHold(sessionId, held, changeRequest, deliveryPatch) {
     if (!sessionId) return;
     ["unfulfilled", "all"].forEach(function (bucket) {
       var list = cachedOrders[bucket];
@@ -1639,6 +1639,14 @@
         if (list[i] && String(list[i].session_id || "") === sessionId) {
           list[i].fulfillment_hold = Boolean(held);
           list[i].change_request = held ? changeRequest || null : null;
+          if (deliveryPatch && typeof deliveryPatch === "object") {
+            if (Object.prototype.hasOwnProperty.call(deliveryPatch, "delivery")) {
+              list[i].delivery = deliveryPatch.delivery;
+            }
+            if (Object.prototype.hasOwnProperty.call(deliveryPatch, "pickup_market")) {
+              list[i].pickup_market = deliveryPatch.pickup_market;
+            }
+          }
         }
       }
     });
@@ -2076,15 +2084,30 @@
     var crLabel = holdRequestLabel(cr);
     var crRef = crId ? " (" + escapeHtml(crId) + ")" : "";
     var crResNote = cr.resolution_note ? String(cr.resolution_note).trim() : "";
-    var holdNoteInputId =
-      "hold-note-" + crId.replace(/[^A-Za-z0-9_-]/g, "") + "-" + Math.floor(Math.random() * 1e5);
+    var isReschedulePickup = cr.request_type === "reschedule_pickup";
+    var isConvertToShipping = cr.request_type === "convert_to_shipping";
+    var idSuffix = crId.replace(/[^A-Za-z0-9_-]/g, "") + "-" + Math.floor(Math.random() * 1e5);
+    var holdNoteInputId = "hold-note-" + idSuffix;
+    var holdMarketInputId = "hold-market-" + idSuffix;
 
     var banner = document.createElement("div");
     banner.className = "order-gift-note order-fulfillment-hold";
     banner.setAttribute("role", "status");
 
-    var actionsHtml = crId
+    var marketFieldHtml = isReschedulePickup
       ? '<div class="order-hold-note-field">' +
+        '<label class="order-hold-note-label" for="' +
+        escapeHtml(holdMarketInputId) +
+        '">New pickup market (optional, max 160 chars)</label>' +
+        '<input type="text" id="' +
+        escapeHtml(holdMarketInputId) +
+        '" class="order-hold-market-input" maxlength="160" placeholder="Leave blank to keep current market">' +
+        "</div>"
+      : "";
+
+    var actionsHtml = crId
+      ? marketFieldHtml +
+        '<div class="order-hold-note-field">' +
         '<label class="order-hold-note-label" for="' +
         escapeHtml(holdNoteInputId) +
         '">Resolution note (optional, max 500 chars)</label>' +
@@ -2124,6 +2147,7 @@
 
     if (!crId) return banner;
 
+    var marketInput = banner.querySelector(".order-hold-market-input");
     var noteInput = banner.querySelector(".order-hold-note-input");
     var actionsWrap = banner.querySelector(".order-hold-actions");
     var confirmWrap = banner.querySelector(".order-hold-confirm");
@@ -2134,15 +2158,40 @@
     var pendingAction = "";
     var lastTriggerBtn = null;
 
-    function unlockCardAfterResolution(statusWord, alreadyClosed, emailInfo) {
+    function unlockCardAfterResolution(statusWord, alreadyClosed, emailInfo, nextMarket) {
+      var deliveryPatch = null;
+      if (!alreadyClosed && statusWord === "resolved") {
+        if (isConvertToShipping) {
+          deliveryPatch = { delivery: "ship", pickup_market: null };
+        } else if (isReschedulePickup && nextMarket) {
+          deliveryPatch = { pickup_market: nextMarket };
+        }
+      }
       order.fulfillment_hold = false;
       order.change_request = null;
-      syncCachedOrderHold(sessionId, false, null);
-      if (banner.parentNode) banner.remove();
-      setFormHoldLocked(form, false);
-      if (cardError) {
-        cardError.textContent = "";
-        cardError.hidden = true;
+      if (deliveryPatch) {
+        if (Object.prototype.hasOwnProperty.call(deliveryPatch, "delivery")) {
+          order.delivery = deliveryPatch.delivery;
+        }
+        if (Object.prototype.hasOwnProperty.call(deliveryPatch, "pickup_market")) {
+          order.pickup_market = deliveryPatch.pickup_market;
+        }
+      }
+      syncCachedOrderHold(sessionId, false, null, deliveryPatch);
+      var replacement = null;
+      var targetForm = form;
+      if (deliveryPatch && card && typeof card.replaceWith === "function") {
+        replacement = renderOrder(order, { showStatusBadge: activeTab === "all" });
+        card.replaceWith(replacement);
+        applyActiveFilter();
+        targetForm = replacement.querySelector("form");
+      } else {
+        if (banner.parentNode) banner.remove();
+        setFormHoldLocked(form, false);
+        if (cardError) {
+          cardError.textContent = "";
+          cardError.hidden = true;
+        }
       }
       setLiveMessage(
         alreadyClosed
@@ -2154,10 +2203,10 @@
               ". Shipping unlocked." +
               formatHoldEmailFeedback(emailInfo)
       );
-      if (form) {
+      if (targetForm && (!replacement || !replacement.hidden)) {
         var nextFocus =
-          form.querySelector('input[name="tracking"]') ||
-          form.querySelector('button[type="submit"]');
+          targetForm.querySelector('input[name="tracking"]') ||
+          targetForm.querySelector('button[type="submit"]');
         if (nextFocus && typeof nextFocus.focus === "function") {
           nextFocus.focus();
         }
@@ -2207,13 +2256,18 @@
         confirmBtn.textContent = "Saving...";
         if (cancelBtn) cancelBtn.disabled = true;
         if (noteInput) noteInput.disabled = true;
+        if (marketInput) marketInput.disabled = true;
 
+        var nextPickupMarket = marketInput ? marketInput.value.trim().slice(0, 160) : "";
         var payload = {
           id: crId,
           status: chosenAction,
           resolution_note: noteInput ? noteInput.value.trim() : ""
         };
         if (sessionId) payload.session_id = sessionId;
+        if (chosenAction === "resolved" && nextPickupMarket) {
+          payload.pickup_market = nextPickupMarket;
+        }
 
         fetch("/api/fulfillment/change-request", {
           method: "POST",
@@ -2232,10 +2286,17 @@
           })
           .then(function (data) {
             if (renderSeq !== fetchSeq || !readGitHubToken()) return;
-            unlockCardAfterResolution(chosenAction, false, {
-              emailSent: data && typeof data.email_sent === "boolean" ? data.email_sent : undefined,
-              emailSkippedReason: data && data.email_skipped_reason ? data.email_skipped_reason : ""
-            });
+            unlockCardAfterResolution(
+              chosenAction,
+              false,
+              {
+                emailSent:
+                  data && typeof data.email_sent === "boolean" ? data.email_sent : undefined,
+                emailSkippedReason:
+                  data && data.email_skipped_reason ? data.email_skipped_reason : ""
+              },
+              nextPickupMarket
+            );
           })
           .catch(function (err) {
             if (renderSeq !== fetchSeq || !readGitHubToken()) return;
@@ -2250,6 +2311,7 @@
             confirmBtn.textContent = "Confirm";
             if (cancelBtn) cancelBtn.disabled = false;
             if (noteInput) noteInput.disabled = false;
+            if (marketInput) marketInput.disabled = false;
           });
       });
     }
@@ -2299,7 +2361,11 @@
     var isPickupOrder = Boolean(pickupMarket) || order.delivery === "pickup";
     var canFulfill = tone === "processing" || tone === "ready";
     var defaultStatus =
-      status === "ready_for_pickup" ? "fulfilled" : isPickupOrder ? "ready_for_pickup" : "shipped";
+      status === "ready_for_pickup" && isPickupOrder
+        ? "fulfilled"
+        : isPickupOrder
+          ? "ready_for_pickup"
+          : "shipped";
     var renderStatusBadge = showStatusBadge || status === "ready_for_pickup";
     var isHeld = Boolean(order.fulfillment_hold);
 
