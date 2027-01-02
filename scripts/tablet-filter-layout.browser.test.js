@@ -19,6 +19,10 @@ const {
   playwrightMobileContextOptions,
   measureHorizontalOverflow
 } = require("./lib/mobile-viewport.js");
+const {
+  playwrightLocalOnlyContextOptions,
+  enableLocalOnlyRequestInterception
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -85,10 +89,13 @@ async function run() {
   try {
     // 2. Portrait tablet (768x1024) on /reviews.html and /shop.html
     console.log("\n[2/5] Portrait tablet (768x1024) filter layouts");
-    const tabletCtx = await browser.newContext({
-      viewport: { width: 768, height: 1024 }
-    });
+    const tabletCtx = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 768, height: 1024 }
+      })
+    );
     const tabletPage = await tabletCtx.newPage();
+    await enableLocalOnlyRequestInterception(tabletPage);
 
     await tabletPage.goto(`${baseUrl}/reviews.html`, { waitUntil: "networkidle" });
     const reviewsOverflow = await measureHorizontalOverflow(tabletPage);
@@ -155,10 +162,13 @@ async function run() {
       { code: "en", query: "" },
       { code: "es", query: "?lang=es" }
     ]) {
-      const localeCtx = await browser.newContext({
-        viewport: { width: tabletWidths[0], height: 1024 }
-      });
+      const localeCtx = await browser.newContext(
+        playwrightLocalOnlyContextOptions({
+          viewport: { width: tabletWidths[0], height: 1024 }
+        })
+      );
       const localePage = await localeCtx.newPage();
+      await enableLocalOnlyRequestInterception(localePage);
       for (const width of tabletWidths) {
         await localePage.setViewportSize({ width, height: 1024 });
         await localePage.goto(`${baseUrl}/reviews.html${locale.query}`, {
@@ -242,12 +252,15 @@ async function run() {
 
     // 3. Touch portrait tablet (768x1024 with coarse pointer)
     console.log("\n[3/5] Touch portrait tablet (768x1024, coarse pointer)");
-    const touchTabletCtx = await browser.newContext({
-      viewport: { width: 768, height: 1024 },
-      isMobile: true,
-      hasTouch: true
-    });
+    const touchTabletCtx = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 768, height: 1024 },
+        isMobile: true,
+        hasTouch: true
+      })
+    );
     const touchTabletPage = await touchTabletCtx.newPage();
+    await enableLocalOnlyRequestInterception(touchTabletPage);
     await touchTabletPage.goto(`${baseUrl}/reviews.html`, { waitUntil: "networkidle" });
     const touchReviews = await touchTabletPage.evaluate(() => {
       const select = document.querySelector("#reviewProductFilter");
@@ -273,8 +286,11 @@ async function run() {
 
     // 4. Mobile regression check (390x844)
     console.log("\n[4/5] Mobile (390x844) layout preservation");
-    const mobileCtx = await browser.newContext(playwrightMobileContextOptions("iphone"));
+    const mobileCtx = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("iphone"))
+    );
     const mobilePage = await mobileCtx.newPage();
+    await enableLocalOnlyRequestInterception(mobilePage);
 
     await mobilePage.goto(`${baseUrl}/reviews.html`, { waitUntil: "networkidle" });
     const mobileReviewsOverflow = await measureHorizontalOverflow(mobilePage);
@@ -329,10 +345,13 @@ async function run() {
 
     // 5. Desktop regression check (1280x800)
     console.log("\n[5/5] Desktop (1280x800) layout preservation");
-    const desktopCtx = await browser.newContext({
-      viewport: { width: 1280, height: 800 }
-    });
+    const desktopCtx = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 1280, height: 800 }
+      })
+    );
     const desktopPage = await desktopCtx.newPage();
+    await enableLocalOnlyRequestInterception(desktopPage);
 
     await desktopPage.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
     await desktopPage.waitForSelector("#shopGrid > .card[data-id]", { timeout: 15000 });

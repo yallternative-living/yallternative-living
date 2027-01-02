@@ -168,6 +168,7 @@ async function runServiceWorkerOfflineTests() {
 
   let offlineMode = false;
   const browser = await launchBrowser({
+    localOnly: { allowServiceWorkerScript: true },
     errorGuard: {
       ignoreFailedRequests: () => offlineMode
     }

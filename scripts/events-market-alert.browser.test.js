@@ -23,6 +23,10 @@ const { chromium } = require("playwright");
 const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
+  enableLocalOnlyRequestInterception,
+  playwrightLocalOnlyContextOptions
+} = require("./lib/browser-readiness.js");
+const {
   playwrightMobileContextOptions,
   measureHorizontalOverflow,
   inspectTouchControls
@@ -45,10 +49,12 @@ async function checkAsync(name, fn) {
 
 async function openEventsMobile(browser, baseUrl, routePath, viewportName = "iphone") {
   const context = await browser.newContext(
-    playwrightMobileContextOptions(viewportName, { serviceWorkers: "block" })
+    playwrightMobileContextOptions(viewportName, playwrightLocalOnlyContextOptions())
   );
   const page = await context.newPage();
 
+  // Block all external hosts and /sw.js; register before local fixture route (Playwright LIFO)
+  await enableLocalOnlyRequestInterception(page);
   // Keep #eventsMarketAlertForm deterministic regardless of live assets/data/events.json
   await page.route("**/assets/js/events-data.js*", (route) =>
     route.fulfill({
@@ -57,8 +63,6 @@ async function openEventsMobile(browser, baseUrl, routePath, viewportName = "iph
       body: "window.YL_EVENTS = { upcoming: [], past: [] };"
     })
   );
-  // Block external Turnstile script so zero traffic leaves loopback
-  await page.route("https://challenges.cloudflare.com/**", (route) => route.abort());
 
   await page.goto(`${baseUrl}${routePath}`, { waitUntil: "domcontentloaded" });
   await page.waitForSelector("#eventsMarketAlertForm", { state: "visible", timeout: 10000 });
