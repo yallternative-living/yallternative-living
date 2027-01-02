@@ -41,7 +41,7 @@ import { ensureSchema } from "../state/migrations.js";
 import { claimMonthly, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
-import { CANONICAL_SAFETY_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
+import { CANONICAL_SAFETY_EMAIL, emailP, renderEmail } from "./email-shell.js";
 import { SHOP_TIMEZONE } from "./retention-emails.js";
 
 /** The job's row in `job_state`, and the day of the month it runs on. */
@@ -278,14 +278,12 @@ export function exportEmailBody(label, total, serious) {
   const bodyHtml =
     `<h2>Reaction reports: ${escapeHtml(label)}</h2>` + emailP(escapeHtml(headline)) + followUpHtml;
 
-  const html = renderEmailShell({
+  return renderEmail({
     preheader: headline,
     heading: "",
     bodyHtml,
     footerHtml: "Monthly MoCRA compliance export &middot; Y&#39;allternative Living, Landrum, SC"
   });
-  const text = `Reaction reports: ${label}\n\n${headline}\n\n${followUp}\n`;
-  return { html, text };
 }
 
 /* --------------------------------------------------------------- the job */

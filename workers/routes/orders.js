@@ -98,12 +98,7 @@ import {
 import { findVariantOption, isVariantInStock } from "./restock.js";
 import { TICKET_ID_PREFIX, TICKET_NAME_PREFIX } from "../state/tickets.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
-import {
-  CANONICAL_ORDERS_EMAIL,
-  emailP,
-  renderEmailButton,
-  renderEmailShell
-} from "./email-shell.js";
+import { CANONICAL_ORDERS_EMAIL, emailP, renderEmail, renderEmailButton } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
 import { getReferralSummaryForBuyer } from "./referrals.js";
 import {
@@ -179,18 +174,14 @@ export function orderLinkEmail(linkUrl, intro) {
       "This link works once and expires in 24 hours. If you did not ask for it, you can ignore this email — nothing happens unless it is clicked, and it only ever opens for whoever holds this inbox.",
       { muted: true, margin: "0" }
     );
-  const html = renderEmailShell({
-    preheader: "Your one-time link to view your Y'allternative Living orders.",
-    heading: "Your orders, one click away",
-    bodyHtml
-  });
-  const text =
-    "Your orders, one click away.\n\n" +
-    `${lead}\n\n${linkUrl}\n\n` +
-    "This link works once and expires in 24 hours. If you did not ask for it, ignore this " +
-    "email — nothing happens unless it is clicked, and it only ever opens for whoever holds " +
-    "this inbox.";
-  return { subject: "Your Y'allternative Living orders", html, text };
+  return {
+    subject: "Your Y'allternative Living orders",
+    ...renderEmail({
+      preheader: "Your one-time link to view your Y'allternative Living orders.",
+      heading: "Your orders, one click away",
+      bodyHtml
+    })
+  };
 }
 
 /**
@@ -371,16 +362,16 @@ export function orderCodeEmail(code) {
       "This code works once and expires in 10 minutes. If you did not ask for it, you can ignore this email.",
       { muted: true, margin: "0" }
     );
-  const html = renderEmailShell({
+  const rendered = renderEmail({
     preheader: `Your Y'allternative Living verification code is ${code}.`,
     heading: "Your 6-digit sign-in code",
     bodyHtml
   });
-  const text =
-    "Your 6-digit sign-in code\n\n" +
-    `Use this code in your cart drawer to view and redeem your Alt-Points: ${code}\n\n` +
-    "This code works once and expires in 10 minutes. If you did not ask for it, ignore this email.";
-  return { subject: `${code} is your Y'allternative Living code`, html, text };
+  return {
+    subject: `${code} is your Y'allternative Living code`,
+    html: rendered.html,
+    text: rendered.text.replace(spaced, code)
+  };
 }
 
 async function hasOrdersOrRewards(db, email, emailHash) {

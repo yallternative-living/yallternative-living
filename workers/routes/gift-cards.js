@@ -34,8 +34,8 @@ import {
   emailLink,
   emailP,
   renderCodeWell,
+  renderEmail,
   renderEmailButton,
-  renderEmailShell,
   renderQuoteWell
 } from "./email-shell.js";
 
@@ -473,22 +473,13 @@ export function recipientEmailBody(
       )}.`,
       { muted: true, margin: "0" }
     );
-  const html = renderEmailShell({
-    preheader: `${senderName || "Someone special"} sent you a $${amount} Y'allternative Living gift card.`,
-    heading: themeMeta.emailHeading,
-    bodyHtml
-  });
-  const text =
-    `${senderName ? senderName : "Someone special"} sent you a $${amount} gift card to Y'allternative Living!\n\n` +
-    (note ? `${note}\n\n` : "") +
-    (personalMessage ? `Personal Message:\n"${personalMessage}"\n\n` : "") +
-    `Your Gift Code: ${code}\n` +
-    `Unused balances carry over automatically across purchases.\n\n` +
-    `Enter this code at checkout on https://yallternativeliving.com to redeem your gift card.`;
   return {
     subject: themeMeta.emailSubject.replace("{amount}", `$${amount}`),
-    html,
-    text
+    ...renderEmail({
+      preheader: `${senderName || "Someone special"} sent you a $${amount} Y'allternative Living gift card.`,
+      heading: themeMeta.emailHeading,
+      bodyHtml
+    })
   };
 }
 
@@ -516,40 +507,21 @@ export function buyerEmailBody(code, amountCents, recipient, personalMessage, is
     }) +
     emailP(recordNote, { muted: true }) +
     renderEmailButton("https://yallternativeliving.com/shop.html", "Visit our shop");
-  const html = renderEmailShell({
-    preheader: deliverOn
-      ? `Your $${amount} gift card for ${recipient} is scheduled for ${scheduledDateLabel}.`
-      : isSelfGift
-        ? `Your $${amount} Y'allternative Living gift card is ready.`
-        : `Backup copy of the $${amount} gift card sent to ${recipient}.`,
-    heading: deliverOn ? "Gift card scheduled" : "Gift card confirmation",
-    bodyHtml
-  });
-  const textLead = deliverOn
-    ? `Your gift card for ${recipient} is scheduled to be delivered on ${scheduledDateLabel} (${deliverOn}) at 9:00 AM ET.`
-    : isSelfGift
-      ? `Your gift card is ready to use.`
-      : `We've sent the gift card to ${recipient}.`;
-  const textFooter = deliverOn
-    ? `Need to send it early or resend it later? Visit https://yallternativeliving.com/orders.html\n`
-    : `Keep this code for your records or forward it to your recipient if needed.\n`;
-  const text =
-    `Thank you for your gift card purchase from Y'allternative Living!\n\n` +
-    textLead +
-    `\n\n` +
-    `Gift card code (backup copy): ${code}\n` +
-    `Value: $${amount} USD\n\n` +
-    (personalMessage ? `Personal Message:\n"${personalMessage}"\n\n` : "") +
-    textFooter +
-    `Redeem at checkout on https://yallternativeliving.com`;
   return {
     subject: deliverOn
       ? `Gift Card Scheduled: $${amount} to ${recipient} (${deliverOn})`
       : isSelfGift
         ? `Your $${amount} Y'allternative Living gift card is ready!`
         : `Gift Card Sent: $${amount} to ${recipient}`,
-    html,
-    text
+    ...renderEmail({
+      preheader: deliverOn
+        ? `Your $${amount} gift card for ${recipient} is scheduled for ${scheduledDateLabel}.`
+        : isSelfGift
+          ? `Your $${amount} Y'allternative Living gift card is ready.`
+          : `Backup copy of the $${amount} gift card sent to ${recipient}.`,
+      heading: deliverOn ? "Gift card scheduled" : "Gift card confirmation",
+      bodyHtml
+    })
   };
 }
 
@@ -576,17 +548,11 @@ export function balanceUpdateEmailBody(code, spentCents, remainingCents) {
       renderEmailButton("https://yallternativeliving.com/shop.html", "Shop the collection");
     return {
       subject: `Gift Card Balance Update: $${remaining} remaining on ${code}`,
-      html: renderEmailShell({
+      ...renderEmail({
         preheader: `$${remaining} remaining on gift card ${code}.`,
         heading: "Gift card balance update",
         bodyHtml
-      }),
-      text:
-        `Y'allternative Living Gift Card Balance Update\n\n` +
-        `You spent $${spent} on your recent order.\n` +
-        `Remaining Balance: $${remaining}\n` +
-        `Gift Code: ${code}\n\n` +
-        `Your code remains active and can be redeemed on your next order at https://yallternativeliving.com`
+      })
     };
   }
   const redeemedBodyHtml =
@@ -599,15 +565,11 @@ export function balanceUpdateEmailBody(code, spentCents, remainingCents) {
     renderEmailButton("https://yallternativeliving.com/shop.html", "Visit our shop");
   return {
     subject: `Gift Card Fully Redeemed: ${code}`,
-    html: renderEmailShell({
+    ...renderEmail({
       preheader: `Gift card ${code} has been fully redeemed ($0.00 balance).`,
       heading: "Gift card fully redeemed",
       bodyHtml: redeemedBodyHtml
-    }),
-    text:
-      `Your Y'allternative Living gift card (${code}) has been fully redeemed ($${spent} spent).\n` +
-      `Final Balance: $0.00.\n\n` +
-      `Thank you for supporting small-batch handmade self-care!`
+    })
   };
 }
 
@@ -628,11 +590,10 @@ export function refundEmailBody(code, restoredCents, balanceCents) {
     emailP("Your code stays active and ready for your next order.", { muted: true, margin: "0" });
   return {
     subject: `Gift Card Balance Restored: $${restored} added back to ${code}`,
-    html: renderEmailShell({
+    ...renderEmail({
       preheader: `$${restored} restored to gift card ${code}. New balance: $${balance}.`,
       heading: "Gift card balance restored",
       bodyHtml
-    }),
-    text: `Your gift card balance on ${code} has been restored by $${restored}. Total available balance: $${balance}.`
+    })
   };
 }

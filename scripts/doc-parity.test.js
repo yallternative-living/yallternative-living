@@ -399,6 +399,7 @@ test("detects undocumented browser analytics events in main.js and telemetry.js"
       "assets/js/apothecary-quiz.js",
       "assets/js/thank-you.js",
       "assets/js/translator.js",
+      "assets/js/translator-menu.js",
       "docs/ANALYTICS.md"
     ].forEach((rel) => copyRel(dir, rel));
 
@@ -977,6 +978,7 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "assets/js/cart.js",
       "assets/js/cart-checkout.js",
       "assets/js/translator.js",
+      "assets/js/translator-menu.js",
       "assets/js/translator-engine.js",
       "workers/checkout.js",
       "faq.html",
@@ -1139,32 +1141,32 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
     );
   });
 
-  // Non-vacuous source check: removing html[lang] synchronization from assets/js/translator.js must fail
+  // Non-vacuous source check: removing html[lang] synchronization from assets/js/translator-menu.js must fail
   withTempDir((dir) => {
     seedProjectFixture(dir);
-    const translatorPath = path.join(dir, "assets/js/translator.js");
-    const before = fs.readFileSync(translatorPath, "utf8");
+    const translatorMenuPath = path.join(dir, "assets/js/translator-menu.js");
+    const before = fs.readFileSync(translatorMenuPath, "utf8");
     const mutated = before.replace(
       /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
       "/* removed lang sync */"
     );
-    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
-    fs.writeFileSync(translatorPath, mutated, "utf8");
+    assert.notStrictEqual(mutated, before, "translator-menu.js mutation must apply");
+    fs.writeFileSync(translatorMenuPath, mutated, "utf8");
 
     const c = makeCollector();
     docParity.checkProjectI18nParity(dir, c);
     assert.ok(
       c.fails.length > 0,
-      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+      "expected non-vacuous failure when translator-menu.js omits setAttribute('lang', target)"
     );
     assert.ok(
       c.fails.some(
         (f) =>
-          f.includes("assets/js/translator.js") &&
+          f.includes("assets/js/translator-menu.js") &&
           f.includes('document.documentElement.setAttribute("lang", target)') &&
           f.includes("PROJECT.md")
       ),
-      "failure must name assets/js/translator.js, setAttribute, and PROJECT.md: " +
+      "failure must name assets/js/translator-menu.js, setAttribute, and PROJECT.md: " +
         c.fails.join("; ")
     );
   });
@@ -1182,6 +1184,7 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
       "assets/js/locales/en-index.js",
       "assets/js/locales/es.js",
       "assets/js/translator.js",
+      "assets/js/translator-menu.js",
       "scripts/translator.test.js",
       "scripts/search-enrich.test.js",
       "scripts/claims-review.test.js"
@@ -1343,32 +1346,32 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
     );
   });
 
-  // Non-vacuous source check: removing html[lang] sync from assets/js/translator.js must fail
+  // Non-vacuous source check: removing html[lang] sync from assets/js/translator-menu.js must fail
   withTempDir((dir) => {
     seedTestInfraFixture(dir);
-    const translatorPath = path.join(dir, "assets/js/translator.js");
-    const before = fs.readFileSync(translatorPath, "utf8");
+    const translatorMenuPath = path.join(dir, "assets/js/translator-menu.js");
+    const before = fs.readFileSync(translatorMenuPath, "utf8");
     const mutated = before.replace(
       /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
       "/* removed */"
     );
-    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
-    fs.writeFileSync(translatorPath, mutated, "utf8");
+    assert.notStrictEqual(mutated, before, "translator-menu.js mutation must apply");
+    fs.writeFileSync(translatorMenuPath, mutated, "utf8");
 
     const c = makeCollector();
     docParity.checkTestInfraParity(dir, c);
     assert.ok(
       c.fails.length > 0,
-      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+      "expected non-vacuous failure when translator-menu.js omits setAttribute('lang', target)"
     );
     assert.ok(
       c.fails.some(
         (f) =>
-          f.includes("assets/js/translator.js") &&
+          f.includes("assets/js/translator-menu.js") &&
           f.includes('document.documentElement.setAttribute("lang", target)') &&
           f.includes("TEST_INFRA.md")
       ),
-      "failure must name assets/js/translator.js, setAttribute, and TEST_INFRA.md: " +
+      "failure must name assets/js/translator-menu.js, setAttribute, and TEST_INFRA.md: " +
         c.fails.join("; ")
     );
   });
@@ -6334,6 +6337,7 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
     "package.json",
     "index.html",
     "assets/js/main.js",
+    "assets/js/product-card-helpers.js",
     "assets/js/product-card-grid.js",
     "workers/state/orders.js",
     "assets/js/orders-reorder.js",
@@ -6492,8 +6496,8 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
       expectedToken: "index.html"
     },
     {
-      name: "Vacuous 6: assets/js/main.js missing addToCartHTML / cardHTML",
-      file: "assets/js/main.js",
+      name: "Vacuous 6: assets/js/product-card-helpers.js missing addToCartHTML / cardHTML",
+      file: "assets/js/product-card-helpers.js",
       mutate: () => "/* refactored */\n",
       expectedToken: "assets/js/main.js"
     },
@@ -6737,15 +6741,12 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
     );
   });
 
-  // Drift 6 (docs/TODO.md reverts Event Rollover Deploy (Dormant) to Event Rollover Build Hook (Dormant))
+  // Drift 6 (docs/TODO.md reverts Event Rollover Deploy to Event Rollover Build Hook (Dormant))
   withTempDir((dir) => {
     seedDeployCiDocsFixture(dir);
     const file = path.join(dir, "docs/TODO.md");
     const src = fs.readFileSync(file, "utf8");
-    const mutated = src.replace(
-      "Event Rollover Deploy (Dormant)",
-      "Event Rollover Build Hook (Dormant)"
-    );
+    const mutated = src.replaceAll("Event Rollover Deploy", "Event Rollover Build Hook (Dormant)");
     assert.notStrictEqual(mutated, src, "docs/TODO.md workflow name mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");
     const c = makeCollector();
@@ -6755,7 +6756,7 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
         (f) =>
           f.includes(".github/workflows/daily-build-hook.yml") &&
           f.includes("docs/TODO.md") &&
-          f.includes("Event Rollover Deploy (Dormant)")
+          f.includes("Event Rollover Deploy")
       ),
       "expected docs/TODO.md workflow name drift failure: " + c.fails.join("; ")
     );
@@ -7492,6 +7493,7 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
       "package.json",
       "index.html",
       "assets/js/main.js",
+      "assets/js/product-card-helpers.js",
       "assets/js/product-card-grid.js",
       "workers/state/orders.js",
       "assets/js/orders-reorder.js",

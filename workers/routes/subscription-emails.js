@@ -16,8 +16,8 @@ import {
   CANONICAL_ORDERS_EMAIL,
   emailLink,
   emailP,
+  renderEmail,
   renderEmailButton,
-  renderEmailShell,
   renderKeyValueTable
 } from "./email-shell.js";
 import { suppressionReason } from "../state/retention.js";
@@ -230,33 +230,13 @@ export function subscriptionRenewalNoticeEmail(details, siteOrigin) {
     renewalDate ? ` on ${renewalDate}` : " soon"
   }${amountFormatted ? ` (${amountFormatted})` : ""}.`;
 
-  const html = renderEmailShell({
-    preheader,
-    heading: "Upcoming subscription renewal",
-    bodyHtml
-  });
-
-  const textLines = [
-    "Upcoming subscription renewal",
-    "",
-    `Your Y'allternative Living Subscribe & Save order is scheduled to renew automatically${
-      renewalDate ? ` on ${renewalDate}` : " soon"
-    }.`,
-    "",
-    `Item: ${productLabel}`,
-    ...(cadenceLabel ? [`Cadence: ${cadenceLabel}`] : []),
-    ...(renewalDate ? [`Renewal date: ${renewalDate}`] : []),
-    ...(amountFormatted ? [`Estimated total: ${amountFormatted}`] : []),
-    "",
-    `Manage your subscription: ${ordersUrl}`,
-    "",
-    "Unless skipped, paused, or canceled before the renewal date, the payment method on file will be charged automatically for each recurring cycle. To skip this shipment, change delivery cadence, update your payment method, or cancel at any time, sign in on the shop's Orders page or reply to this email for help from Y'allternative Living."
-  ];
-
   return {
     subject: `Upcoming Subscribe & Save renewal — ${productSummary}`,
-    html,
-    text: textLines.join("\n")
+    ...renderEmail({
+      preheader,
+      heading: "Upcoming subscription renewal",
+      bodyHtml
+    })
   };
 }
 
@@ -285,30 +265,13 @@ export function subscriptionPaymentFailedEmail(details, siteOrigin) {
     amountFormatted ? ` of ${amountFormatted}` : ""
   } did not go through. Update your payment method on the shop's Orders page.`;
 
-  const html = renderEmailShell({
-    preheader,
-    heading: "Subscription payment did not go through",
-    bodyHtml
-  });
-
-  const textLines = [
-    "Subscription payment did not go through",
-    "",
-    "The automatic renewal charge for your Y'allternative Living Subscribe & Save order did not go through, and your subscription is currently marked past due.",
-    "",
-    `Item: ${productLabel}`,
-    ...(amountFormatted ? [`Amount due: ${amountFormatted}`] : []),
-    "Status: Past due",
-    "",
-    `Update your payment method: ${ordersUrl}`,
-    "",
-    "Sign in on the shop's Orders page and open Manage billing to update your card and keep deliveries active. You can also pause or cancel your subscription there at any time, or reply to this email for help from Y'allternative Living."
-  ];
-
   return {
     subject: `Action needed: subscription payment failed — ${productSummary}`,
-    html,
-    text: textLines.join("\n")
+    ...renderEmail({
+      preheader,
+      heading: "Subscription payment did not go through",
+      bodyHtml
+    })
   };
 }
 
@@ -405,33 +368,13 @@ export function subscriptionWelcomeEmail(details, siteOrigin) {
     Number.isFinite(discountPercent) && discountPercent > 0 ? `, ${discountPercent}% off` : ""
   }) — manage anytime on Your Orders.`;
 
-  const html = renderEmailShell({
-    preheader,
-    heading: "Subscribe & Save confirmed",
-    bodyHtml
-  });
-
-  const textLines = [
-    "Subscribe & Save confirmed",
-    "",
-    "Your Y'allternative Living Subscribe & Save plan is active. Here are your recurring delivery details for future reference.",
-    "",
-    `Plan: ${productLabel}`,
-    ...(cadenceLabel ? [`Cadence: ${cadenceLabel}`] : []),
-    ...(Number.isFinite(discountPercent) && discountPercent > 0
-      ? [`Recurring savings: ${discountPercent}% off`]
-      : []),
-    ...(renewalDate ? [`Next renewal: ${renewalDate}`] : []),
-    "",
-    `Manage your subscription: ${ordersUrl}`,
-    "",
-    "Your subscription renews automatically at the cadence above unless you skip, pause, or cancel before the next renewal date. Manage your cadence, skip a shipment, update your payment method, or cancel anytime with a passwordless link on the shop's Orders page or reply to this email for help from Y'allternative Living."
-  ];
-
   return {
     subject: `Subscribe & Save confirmed — ${productSummary}`,
-    html,
-    text: textLines.join("\n")
+    ...renderEmail({
+      preheader,
+      heading: "Subscribe & Save confirmed",
+      bodyHtml
+    })
   };
 }
 

@@ -1,0 +1,105 @@
+/* ==========================================================================
+   PDP Dynamic Allergen Conflict Banner (loaded on demand by allergen-profile.js)
+   ========================================================================== */
+.pdp-allergen-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--rose) 48%, transparent);
+  background: color-mix(in srgb, var(--rose-dim) 24%, var(--ink-2));
+}
+[data-theme="light"] .pdp-allergen-banner {
+  border-color: color-mix(in srgb, var(--rose) 42%, transparent);
+  background: color-mix(in srgb, var(--rose) 8%, var(--ink-2));
+}
+.pdp-allergen-icon-wrap {
+  flex: 0 0 auto;
+  color: var(--rose-text);
+  margin-top: 2px;
+  line-height: 0;
+}
+.pdp-allergen-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pdp-allergen-title {
+  margin: 0 0 4px;
+  font-family: var(--font-body);
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--rose-text) 72%, var(--paper));
+}
+[data-theme="light"] .pdp-allergen-title {
+  color: var(--rose-text);
+}
+.pdp-allergen-copy {
+  margin: 0 0 10px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+.pdp-allergen-copy strong {
+  color: var(--paper);
+  font-weight: 600;
+}
+.pdp-allergen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+}
+.pdp-allergen-alt-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--whiskey);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+.pdp-allergen-alt-link:hover,
+.pdp-allergen-alt-link:focus-visible {
+  text-decoration: underline;
+}
+.pdp-allergen-arrow-wrap {
+  display: inline-flex;
+  line-height: 0;
+}
+.pdp-allergen-clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--control-border);
+  background: transparent;
+  color: var(--paper-dim);
+  font-family: inherit;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.pdp-allergen-clear-btn:hover,
+.pdp-allergen-clear-btn:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+.pdp-allergen-alt-link:focus-visible,
+.pdp-allergen-clear-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-shadow);
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .pdp-allergen-alt-link,
+  .pdp-allergen-clear-btn {
+    min-height: var(--touch-target-min, 44px);
+  }
+}
