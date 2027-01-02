@@ -1706,7 +1706,6 @@
   "thankYou.copyLabel": "Copy",
   "thankYou.coveredInFull": "Covered in full",
   "thankYou.emailOrders": "Email orders@yallternativeliving.com",
-  "thankYou.eventsPage": "Events page",
   "thankYou.eyebrowConfirmed": "Order Confirmed · Receipt Issued",
   "thankYou.feedbackPrompt": "I'd love to hear how your goods treat you. Come back to leave a review on the site anytime, or browse my Etsy shop.",
   "thankYou.keepShopping": "Keep Shopping",
@@ -1825,7 +1824,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
-    window.YL_LOCALES['en']._indexKeyHash = "85daf99600b5";
+    window.YL_LOCALES['en']._indexKeyHash = "db3992f8768b";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1841,6 +1840,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES, _keyHash: "85daf99600b5" };
+    module.exports = { phrases: PHRASES, _keyHash: "db3992f8768b" };
   }
 })();

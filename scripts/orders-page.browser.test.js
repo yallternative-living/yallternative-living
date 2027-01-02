@@ -7194,6 +7194,289 @@ async function main() {
       s26.pageErrors.join(" | ")
     );
     await s26.context.close();
+
+    /* --------------------------------------------------------------- 27 */
+    // Scenario 27: Resolved & unresolved pickup venue/maps/calendar links on
+    // magic-link Orders list + receipt lookup, closed-order calendar omission,
+    // zero PII/tokens in hrefs, and mobile 44px touch targets without overflow.
+    const s27Label =
+      "The Black Lantern Bazaar — January 30, 2027 · Saturday, 11am–3pm (Rock Hill, SC)";
+    const s27UnresolvedLabel = "Cancelled Autumn Pop-Up — October 31, 2099 (Landrum, SC)";
+    const s27Events = {
+      upcoming: [
+        {
+          id: "black-lantern-bazaar-2027-01-30",
+          name: "The Black Lantern Bazaar",
+          date: "2027-01-30",
+          dateLabel: "January 30, 2027 · Saturday, 11am–3pm",
+          venue: "The Pour Market",
+          address: "378 Technology Center Way",
+          location: "Rock Hill, SC",
+          zip: "29730",
+          note: "Oddities, occult, ritual goods & tarot."
+        }
+      ],
+      past: []
+    };
+    const s27Orders = {
+      orders: [
+        {
+          sessionId: "cs_test_pickup_resolved_a4f82c19",
+          placedAt: 1798848000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          items: [
+            {
+              name: "Cedar & Sage Tallow Balm (4 oz)",
+              quantity: 1,
+              unitCents: 2400,
+              productId: plainProduct.id,
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_pickup_unresolved_11223344",
+          placedAt: 1798847000,
+          amountTotalCents: 1800,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickupMarket: s27UnresolvedLabel,
+          items: [
+            {
+              name: "Backroad Soak",
+              quantity: 1,
+              unitCents: 1800,
+              productId: plainProduct.id,
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_pickup_pickedup_55667788",
+          placedAt: 1798846000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "fulfilled",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1, unitCents: 2400 }]
+        },
+        {
+          sessionId: "cs_test_pickup_refunded_9900aabb",
+          placedAt: 1798845000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "refunded",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1, unitCents: 2400 }]
+        },
+        {
+          sessionId: "cs_test_pickup_converted_ccddeeff",
+          placedAt: 1798844000,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "processing",
+          delivery: "pickup",
+          pickupMarket: s27Label,
+          changeRequests: [
+            {
+              id: "YL-CR-CONV-1",
+              requestType: "convert_to_shipping",
+              status: "pending"
+            }
+          ],
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1, unitCents: 2400 }]
+        }
+      ],
+      claims: [],
+      claimToken: "v1.secret-claim-token-s27.sig"
+    };
+    const s27 = await pageWith(browser, base, {
+      mobile: "iphone",
+      events: s27Events,
+      list: () => ({ status: 200, body: s27Orders })
+    });
+    await s27.page.goto(`${base}/orders.html?token=v1.secret-magic-token-s27.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(s27.page, () => document.querySelectorAll(".orders-card").length === 5);
+
+    const s27Audit = await s27.page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll(".orders-card"));
+      const inspectCard = (card) => {
+        const pickup = card?.querySelector(".yl-pickup-card");
+        const links = Array.from(pickup?.querySelectorAll(".yl-pickup-action-link") || []).map(
+          (a) => {
+            const rect = a.getBoundingClientRect();
+            return {
+              text: a.textContent.trim(),
+              href: a.getAttribute("href") || "",
+              target: a.getAttribute("target") || "",
+              rel: a.getAttribute("rel") || "",
+              download: a.getAttribute("download") || "",
+              width: Math.round(rect.width),
+              height: Math.round(rect.height)
+            };
+          }
+        );
+        return {
+          market: pickup?.querySelector(".yl-pickup-value")?.textContent?.trim() || "",
+          date: pickup?.querySelector(".yl-pickup-date")?.textContent?.trim() || "",
+          venue: pickup?.querySelector(".yl-pickup-venue")?.textContent?.trim() || "",
+          fallbackHref: pickup?.querySelector(".yl-pickup-fallback a")?.getAttribute("href") || "",
+          hasReminder: Boolean(pickup?.querySelector(".yl-pickup-reminder")),
+          hasCalendarRow: Boolean(pickup?.querySelector(".yl-pickup-calendar-row")),
+          links
+        };
+      };
+      return cards.map(inspectCard);
+    });
+
+    const resolvedCard = s27Audit[0];
+    const gMapsLink = resolvedCard.links.find((l) => l.text === "Google Maps");
+    const aMapsLink = resolvedCard.links.find((l) => l.text === "Apple Maps");
+    const gCalLink = resolvedCard.links.find((l) => l.text === "Google Calendar");
+    const icsLink = resolvedCard.links.find((l) => l.text === "Download .ics");
+    const allResolvedHrefs = resolvedCard.links.map((l) => l.href).join("\n");
+    check(
+      "Scenario 27: resolved pickup card renders date/hours, venue address, Google/Apple Maps, Google Calendar, .ics download, and 24h reminder",
+      resolvedCard.date === "January 30, 2027 · Saturday, 11am–3pm" &&
+        resolvedCard.venue === "The Pour Market, 378 Technology Center Way, Rock Hill, SC 29730" &&
+        Boolean(gMapsLink) &&
+        gMapsLink.href.startsWith("https://www.google.com/maps/dir/?api=1&destination=") &&
+        gMapsLink.target === "_blank" &&
+        gMapsLink.rel === "noopener noreferrer" &&
+        Boolean(aMapsLink) &&
+        aMapsLink.href.startsWith("https://maps.apple.com/?daddr=") &&
+        aMapsLink.target === "_blank" &&
+        aMapsLink.rel === "noopener noreferrer" &&
+        Boolean(gCalLink) &&
+        gCalLink.href.startsWith("https://calendar.google.com/calendar/render?") &&
+        gCalLink.target === "_blank" &&
+        gCalLink.rel === "noopener noreferrer" &&
+        Boolean(icsLink) &&
+        icsLink.href.startsWith("data:text/calendar;charset=utf-8,") &&
+        icsLink.download === "black-lantern-bazaar-2027-01-30.ics" &&
+        resolvedCard.hasReminder,
+      JSON.stringify(resolvedCard)
+    );
+    check(
+      "Scenario 27: generated map and calendar hrefs contain zero customer PII, order IDs, or tokens",
+      !/secret-magic-token|secret-claim-token|cs_test_pickup|@gmail\.com|@example\.com/i.test(
+        allResolvedHrefs
+      ),
+      allResolvedHrefs
+    );
+    check(
+      "Scenario 27: unresolved market falls back to raw market name, 24h reminder, and events.html link with no map/calendar links",
+      s27Audit[1].market === s27UnresolvedLabel &&
+        s27Audit[1].hasReminder &&
+        s27Audit[1].fallbackHref === "events.html" &&
+        s27Audit[1].links.length === 0,
+      JSON.stringify(s27Audit[1])
+    );
+    check(
+      "Scenario 27: picked-up, refunded, and convert_to_shipping orders omit calendar export links while keeping market label and venue",
+      [s27Audit[2], s27Audit[3], s27Audit[4]].every(
+        (c) =>
+          c.market === s27Label &&
+          c.venue.includes("378 Technology Center Way") &&
+          !c.hasCalendarRow &&
+          !c.hasReminder
+      ),
+      JSON.stringify(s27Audit.slice(2))
+    );
+
+    const s27Overflow = await measureHorizontalOverflow(s27.page);
+    const s27TouchOk = resolvedCard.links.every((l) => l.height >= 44 && l.width >= 44);
+    check(
+      "Scenario 27: mobile Orders pickup action links meet 44px touch targets with zero horizontal overflow",
+      s27TouchOk && s27Overflow.overflowPx === 0,
+      JSON.stringify({ overflow: s27Overflow, links: resolvedCard.links })
+    );
+    check(
+      "Scenario 27 (magic-link list) has zero uncaught page errors",
+      s27.pageErrors.length === 0,
+      s27.pageErrors.join(" | ")
+    );
+    await s27.context.close();
+
+    // Scenario 27b: Single-order receipt lookup renders pickup card with venue, maps, and calendar
+    const s27Lookup = await pageWith(browser, base, {
+      mobile: "iphone",
+      events: s27Events,
+      orderStatus: () => ({
+        status: 200,
+        body: {
+          found: true,
+          sessionId: "cs_test_lookupPickup99887766",
+          status: "complete",
+          paymentStatus: "paid",
+          delivery: "pickup",
+          pickupMarket: "The Black Lantern Bazaar",
+          amountTotalCents: 2400,
+          currency: "usd",
+          placedAt: 1798848000,
+          items: [{ name: "Cedar & Sage Tallow Balm (4 oz)", quantity: 1 }],
+          fulfillment: { status: "processing", trackingUrl: null, shippedAt: null }
+        }
+      })
+    });
+    await s27Lookup.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    await s27Lookup.page.click("#ordersReceiptLookup summary");
+    await s27Lookup.page.type("#orderQueryInput", "cs_test_lookupPickup99887766");
+    await s27Lookup.page.type("#orderEmailInput", "shopper@example.com");
+    await s27Lookup.page.click("#orderLookupSubmitBtn");
+    await waitFor(s27Lookup.page, () =>
+      Boolean(document.querySelector(".order-status-result .yl-pickup-card"))
+    );
+    const lookupPickupInfo = await s27Lookup.page.evaluate(() => {
+      const pickup = document.querySelector(".order-status-result .yl-pickup-card");
+      const links = Array.from(pickup?.querySelectorAll(".yl-pickup-action-link") || []).map(
+        (a) => ({
+          text: a.textContent.trim(),
+          href: a.getAttribute("href") || "",
+          download: a.getAttribute("download") || "",
+          height: Math.round(a.getBoundingClientRect().height)
+        })
+      );
+      return {
+        market: pickup?.querySelector(".yl-pickup-value")?.textContent?.trim() || "",
+        date: pickup?.querySelector(".yl-pickup-date")?.textContent?.trim() || "",
+        venue: pickup?.querySelector(".yl-pickup-venue")?.textContent?.trim() || "",
+        hasReminder: Boolean(pickup?.querySelector(".yl-pickup-reminder")),
+        links
+      };
+    });
+    const lookupOverflow = await measureHorizontalOverflow(s27Lookup.page);
+    const lookupHrefs = lookupPickupInfo.links.map((l) => l.href).join("\n");
+    check(
+      "Scenario 27b: receipt lookup renders resolved pickup card with venue, hours, maps, calendar, 44px touch targets, and zero PII/overflow",
+      lookupPickupInfo.market === "The Black Lantern Bazaar" &&
+        lookupPickupInfo.date === "January 30, 2027 · Saturday, 11am–3pm" &&
+        lookupPickupInfo.venue ===
+          "The Pour Market, 378 Technology Center Way, Rock Hill, SC 29730" &&
+        lookupPickupInfo.links.length === 4 &&
+        lookupPickupInfo.links.every((l) => l.height >= 44) &&
+        lookupPickupInfo.hasReminder &&
+        !/shopper@example\.com|cs_test_lookup_pickup/i.test(lookupHrefs) &&
+        lookupOverflow.overflowPx === 0,
+      JSON.stringify({ lookupPickupInfo, lookupOverflow })
+    );
+    check(
+      "Scenario 27b (receipt lookup) has zero uncaught page errors",
+      s27Lookup.pageErrors.length === 0,
+      s27Lookup.pageErrors.join(" | ")
+    );
+    await s27Lookup.context.close();
   } finally {
     await browser.close();
     server.close();

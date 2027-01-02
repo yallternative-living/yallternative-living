@@ -648,6 +648,7 @@
   "Combinaciones en lotes pequeños elegidas para acompañar tu pedido. Agrega cualquier artículo directo a tu carrito.",
   "Completa tu botica",
   "Entregado por correo",
+  "página de eventos",
   "Pedido confirmado · Suscríbete y ahorra activo",
   "Tu pedido ya entró y va rumbo a la mesa de trabajo en Landrum, SC. La mayoría de los pedidos se envían en 1 a 3 días hábiles. No se cobró nada, así que Stripe no enviará recibo: tu correo de confirmación llega de nuestra parte en Y'allternative Living, y te mandaremos el rastreo en cuanto salga.",
   "Tu pedido ya entró y no hay nada que enviar: se entrega por correo electrónico. Tu recibo va en camino por correo de Stripe.",
@@ -2637,7 +2638,6 @@
   "Copiar",
   "Cubierto por completo",
   "Escribe a orders@yallternativeliving.com",
-  "página de eventos",
   "Pedido confirmado · Recibo emitido",
   "Me encantaría saber qué tal te fue con tus productos. Vuelve a dejar una reseña en el sitio cuando quieras, o visita mi tienda de Etsy.",
   "Seguir comprando",
@@ -2748,7 +2748,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "85daf99600b5";
+  var KEY_HASH = "db3992f8768b";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;

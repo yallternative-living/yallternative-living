@@ -649,6 +649,7 @@
     "thankYou.crossSellLede": "Small-batch pairings picked to go with what you ordered. Add any item straight to your cart.",
     "thankYou.crossSellTitle": "Round Out Your Apothecary",
     "thankYou.deliveredByEmail": "Delivered By Email",
+    "thankYou.eventsPage": "Events page",
     "thankYou.eyebrowSubscription": "Order Confirmed · Subscribe & Save Active",
     "thankYou.freeOrderLede": "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in 1–3 business days. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living, and we'll send tracking the moment it ships.",
     "thankYou.ledeDigital": "Your order is in, and there's nothing to ship: it's delivered by email. Your receipt is on its way by email from Stripe.",
@@ -947,7 +948,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "85daf99600b5";
+    LOCALE._keyHash = "db3992f8768b";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -970,7 +971,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "85daf99600b5",
+      _keyHash: "db3992f8768b",
       _hasFullIndex: true
     };
   }
