@@ -84,9 +84,12 @@ import { fetchStripeOrder, isOrderId } from "./stripe.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import { getAllowedChangeActions, listChangeRequestsForOrders } from "../state/change-requests.js";
 import {
+  hasReceivedGiftCards,
   listGiftCardDeliveriesForOrders,
+  listReceivedGiftCardsForEmail,
   withGiftCardDeliveryEligibility
 } from "../state/gift-card-deliveries.js";
+import { giftCardLedger } from "../state/gift-card-ledger.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { giftReceiptLink } from "./gift-receipt.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
@@ -98,7 +101,7 @@ import {
 } from "../state/restock-signups.js";
 import { findVariantOption, isVariantInStock } from "./restock.js";
 import { TICKET_ID_PREFIX, TICKET_NAME_PREFIX } from "../state/tickets.js";
-import { fromAddress, sendEmail } from "./gift-cards.js";
+import { deriveGiftCardCode, fromAddress, sendEmail } from "./gift-cards.js";
 import { CANONICAL_ORDERS_EMAIL, emailP, renderEmail, renderEmailButton } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
 import { getReferralSummaryForBuyer } from "./referrals.js";
@@ -196,7 +199,11 @@ export async function sendOrderLink(env, email, emailHash, now = Date.now(), int
   const config = retentionConfig(env);
   const buyerHasOrders = await hasOrders(db, emailHash);
   const buyerHasWaitlists = buyerHasOrders ? false : await hasPendingRestockSignups(db, email);
-  if (!buyerHasOrders && !buyerHasWaitlists) return { sent: false, reason: "no-orders" };
+  const buyerHasReceivedGiftCards =
+    buyerHasOrders || buyerHasWaitlists ? false : await hasReceivedGiftCards(db, email);
+  if (!buyerHasOrders && !buyerHasWaitlists && !buyerHasReceivedGiftCards) {
+    return { sent: false, reason: "no-orders" };
+  }
   const suppressed = await suppressionReason(db, email);
   if (suppressed === "bounce" || suppressed === "invalid") {
     return { sent: false, reason: "suppressed" };
@@ -378,16 +385,17 @@ export function orderCodeEmail(code) {
 async function hasOrdersOrRewards(db, email, emailHash) {
   if (await hasOrders(db, emailHash)) return true;
   const canonical = canonicalEmailForDedupe(email);
-  const [ledgerRow, rewardRow, refRow, waitlist] = await Promise.all([
+  const [ledgerRow, rewardRow, refRow, waitlist, receivedGiftCard] = await Promise.all([
     db.prepare("SELECT 1 FROM loyalty_ledger WHERE email = ? LIMIT 1").bind(email).first(),
     db.prepare("SELECT 1 FROM loyalty_rewards WHERE email = ? LIMIT 1").bind(email).first(),
     db
       .prepare("SELECT 1 FROM referral_codes WHERE canonical_email = ? LIMIT 1")
       .bind(canonical)
       .first(),
-    hasPendingRestockSignups(db, email)
+    hasPendingRestockSignups(db, email),
+    hasReceivedGiftCards(db, email)
   ]);
-  return Boolean(ledgerRow || rewardRow || refRow || waitlist);
+  return Boolean(ledgerRow || rewardRow || refRow || waitlist || receivedGiftCard);
 }
 
 /**
@@ -576,6 +584,93 @@ async function listReviewedProductsByOrderRef(db, emailHash) {
   return byRef;
 }
 
+const VISIBLE_GIFT_CARD_LEDGER_KINDS = new Set(["issue", "commit", "restore", "void"]);
+
+function sanitizeGiftCardHistory(historyResult, includeOrderRef) {
+  const ledgerRows = Array.isArray(historyResult && historyResult.ledger)
+    ? historyResult.ledger
+    : [];
+  const reservations = Array.isArray(historyResult && historyResult.reservations)
+    ? historyResult.reservations
+    : [];
+  const committedBySession = new Map();
+  for (const r of reservations) {
+    if (r && r.session_id && r.state === "committed") {
+      committedBySession.set(String(r.session_id), Number(r.cents) || 0);
+    }
+  }
+  const events = [];
+  for (const row of ledgerRows) {
+    if (!row || !VISIBLE_GIFT_CARD_LEDGER_KINDS.has(row.kind)) continue;
+    const ms = Number(row.created_at) || 0;
+    const at = ms > 0 ? Math.floor(ms / 1000) : null;
+    let deltaCents = Number(row.delta_cents) || 0;
+    if (row.kind === "commit" && row.external_id) {
+      const committed = committedBySession.get(String(row.external_id));
+      if (committed > 0) deltaCents = -committed;
+    }
+    const entry = {
+      kind: row.kind,
+      at,
+      deltaCents,
+      balanceAfterCents: Number(row.balance_after) || 0
+    };
+    if (includeOrderRef && row.kind === "commit" && row.external_id) {
+      const ref = shortOrderRef(String(row.external_id));
+      if (ref) entry.orderRef = ref;
+    }
+    events.push(entry);
+  }
+  events.reverse();
+  return events;
+}
+
+async function readGiftCardLedgerSummary(env, sessionId, unitKey, cache) {
+  if (!env || !env.GIFT_CARD_LEDGER || !env.STRIPE_WEBHOOK_SECRET || !sessionId || !unitKey) {
+    return null;
+  }
+  const cacheKey = `${sessionId}:${unitKey}`;
+  if (cache && cache.has(cacheKey)) return cache.get(cacheKey);
+  let result = null;
+  try {
+    const code = await deriveGiftCardCode(sessionId, unitKey, env.STRIPE_WEBHOOK_SECRET);
+    const stub = giftCardLedger(env, code);
+    const [snapshot, historyResult] = await Promise.all([stub.getBalance(), stub.history()]);
+    result = { snapshot, historyResult };
+  } catch (err) {
+    console.warn("orders: gift card ledger lookup failed:", err && err.message);
+  }
+  if (cache) cache.set(cacheKey, result);
+  return result;
+}
+
+async function enrichGiftCardWithLedger(env, card, { includeOrderRef = false, ledgerCache } = {}) {
+  if (!card) return {};
+  const status = String(card.status || "").toLowerCase();
+  if (status === "scheduled") {
+    return {
+      balanceCents: Number(card.amountCents) || 0,
+      pendingCents: 0,
+      spentCents: 0,
+      cardStatus: "scheduled",
+      history: []
+    };
+  }
+  if (status !== "sent") return {};
+  const ledger = await readGiftCardLedgerSummary(env, card.sessionId, card.unitKey, ledgerCache);
+  if (!ledger || !ledger.snapshot || !ledger.snapshot.issued) return {};
+  const balanceCents = Number(ledger.snapshot.balanceCents) || 0;
+  const pendingCents = Number(ledger.snapshot.pendingCents) || 0;
+  const spentCents = Number(ledger.snapshot.spentCents) || 0;
+  return {
+    balanceCents,
+    pendingCents,
+    spentCents,
+    cardStatus: balanceCents > 0 || pendingCents > 0 ? "active" : "used",
+    history: sanitizeGiftCardHistory(ledger.historyResult, includeOrderRef)
+  };
+}
+
 /* ----------------------------------------------------------- GET /api/orders */
 
 export async function handleOrdersList(request, env, origin, ctx) {
@@ -670,10 +765,18 @@ export async function handleOrdersList(request, env, origin, ctx) {
   for (const order of orders) {
     orderStatusBySession.set(order.sessionId, order.status);
   }
-  const enrichedGiftCardDeliveries = giftCardDeliveries.map((card) =>
-    withGiftCardDeliveryEligibility(card, {
-      orderStatus: orderStatusBySession.get(card.sessionId),
-      hasPendingCancel: pendingCancelSessions.has(card.sessionId)
+  const ledgerCache = new Map();
+  const enrichedGiftCardDeliveries = await Promise.all(
+    giftCardDeliveries.map(async (card) => {
+      const withEligibility = withGiftCardDeliveryEligibility(card, {
+        orderStatus: orderStatusBySession.get(card.sessionId),
+        hasPendingCancel: pendingCancelSessions.has(card.sessionId)
+      });
+      const ledgerFields = await enrichGiftCardWithLedger(env, withEligibility, {
+        includeOrderRef: false,
+        ledgerCache
+      });
+      return { ...withEligibility, ...ledgerFields };
     })
   );
   const giftCardsBySession = new Map();
@@ -735,6 +838,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
   let referral = null;
   let emailPreferences = null;
   let restockSignups = [];
+  let receivedGiftCards = [];
   if (!ordersOnly) {
     const site = await loadSiteSettings(env, ctx);
     const buyerEmail = await resolveEmailForOrdersSession(
@@ -744,9 +848,10 @@ export async function handleOrdersList(request, env, origin, ctx) {
       auth.scope
     );
     if (buyerEmail) {
-      const [prefs, signups] = await Promise.all([
+      const [prefs, signups, rawReceived] = await Promise.all([
         getEmailPreferences(env.STATE_DB, buyerEmail),
-        loadEnrichedRestockSignups(env, ctx, buyerEmail)
+        loadEnrichedRestockSignups(env, ctx, buyerEmail),
+        listReceivedGiftCardsForEmail(env.STATE_DB, buyerEmail)
       ]);
       emailPreferences = {
         bounced: Boolean(prefs.bounced),
@@ -754,6 +859,30 @@ export async function handleOrdersList(request, env, origin, ctx) {
         topics: prefs.topics
       };
       restockSignups = signups;
+      receivedGiftCards = await Promise.all(
+        rawReceived.map(async (card) => {
+          const ledgerFields = await enrichGiftCardWithLedger(env, card, {
+            includeOrderRef: true,
+            ledgerCache
+          });
+          return {
+            amountCents: card.amountCents,
+            senderName: card.senderName,
+            personalMessage: card.personalMessage,
+            theme: card.theme,
+            status: card.status,
+            sentAt: card.sentAt,
+            balanceCents:
+              typeof ledgerFields.balanceCents === "number"
+                ? ledgerFields.balanceCents
+                : card.amountCents,
+            pendingCents: ledgerFields.pendingCents || 0,
+            spentCents: ledgerFields.spentCents || 0,
+            cardStatus: ledgerFields.cardStatus || "active",
+            history: ledgerFields.history || []
+          };
+        })
+      );
     }
     if (site.enableLoyaltyPoints !== false && buyerEmail) {
       loyalty = await buildLoyaltySnapshot(env.STATE_DB, buyerEmail, config);
@@ -780,6 +909,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     claims,
     changeRequests,
     giftCardDeliveries: enrichedGiftCardDeliveries,
+    receivedGiftCards,
     restockSignups,
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt

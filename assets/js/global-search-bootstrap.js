@@ -16,6 +16,15 @@
   function makeGlobalSearchBootstrap(S) {
     S = S || {};
     var W = typeof window !== "undefined" ? window : null;
+    var P = Promise;
+    var isFn = function (f) {
+      return typeof f === "function";
+    };
+    var isArr = Array.isArray;
+    var noop = function () {};
+    var loadScriptMod = function (n, g) {
+      return S.loadLazyModule(n, g, { script: 1 }).catch(noop);
+    };
 
     var searchIndexLoadPromise = null;
     var globalSearch = null;
@@ -24,78 +33,65 @@
     var pendingSearchAction = null;
 
     function ensureSearchIndexLoaded() {
-      var hasIdx = !!(W && W.YL_SEARCH_INDEX);
-      var hasEvents = !!(W && W.YL_EVENTS);
-      var hasPastEvents = !!(W && W.YL_EVENTS_PAST);
-      if (hasIdx && hasEvents && hasPastEvents && S.hasMedicalQueryRouter()) {
-        if (globalSearch) globalSearch.onIndexLoaded(W.YL_SEARCH_INDEX);
-        return Promise.resolve(W.YL_SEARCH_INDEX);
+      var D = typeof document !== "undefined" ? document : null;
+      var w = W || {};
+      var hasIdx = !!w.YL_SEARCH_INDEX;
+      var hasP = !!w.YL_PRODUCTS;
+      var hasE = !!w.YL_EVENTS;
+      var hasPE = !!w.YL_EVENTS_PAST;
+      var hasAll = hasP && hasE && hasPE;
+      if (hasIdx && hasAll && S.hasMedicalQueryRouter()) {
+        if (globalSearch) globalSearch.onIndexLoaded(w.YL_SEARCH_INDEX);
+        return P.resolve(w.YL_SEARCH_INDEX);
       }
-      if (typeof document === "undefined" || typeof document.createElement !== "function") {
-        return Promise.resolve(getSearchIndex());
+      if (!D || !isFn(D.createElement)) {
+        return P.resolve(getSearchIndex());
       }
       if (searchIndexLoadPromise) return searchIndexLoadPromise;
       var loadSearchDataScript = function (replaceExisting) {
-        return new Promise(function (resolve) {
-          var existing =
-            typeof document.querySelector === "function"
-              ? S.qs('script[src*="search-data.js"]')
-              : null;
+        return new P(function (resolve) {
+          var existing = isFn(D.querySelector) ? S.qs('script[src*="search-data.js"]') : null;
           if (replaceExisting && existing && existing.parentNode) {
             existing.parentNode.removeChild(existing);
             existing = null;
           }
           var finish = function () {
-            resolve(W && W.YL_SEARCH_INDEX ? W.YL_SEARCH_INDEX : getSearchIndex());
+            resolve(w.YL_SEARCH_INDEX || getSearchIndex());
           };
-          if (existing) {
-            existing.addEventListener("load", finish, { once: true });
-            existing.addEventListener("error", finish, { once: true });
-            return;
+          var el = existing || D.createElement("script");
+          el.addEventListener("load", finish, { once: true });
+          el.addEventListener("error", finish, { once: true });
+          if (!existing) {
+            el.src = "/assets/js/search-data.js?v=2.0";
+            el.async = true;
+            (D.head || D.body || D.documentElement).appendChild(el);
           }
-          var s = document.createElement("script");
-          s.src = "/assets/js/search-data.js?v=2.0";
-          s.async = true;
-          s.addEventListener("load", finish, { once: true });
-          s.addEventListener("error", finish, { once: true });
-          (document.head || document.body || document.documentElement).appendChild(s);
         });
       };
-      var idxPromise =
-        hasIdx && hasEvents && hasPastEvents
-          ? Promise.resolve(W.YL_SEARCH_INDEX)
-          : hasEvents && hasPastEvents
-            ? loadSearchDataScript(false)
-            : (hasEvents
-                ? Promise.resolve(W.YL_EVENTS)
-                : S.loadLazyModule("events-data", "YL_EVENTS", { script: 1 }).catch(function () {
-                    return null;
-                  })
-              )
-                .then(function () {
-                  if (!W || !W.YL_EVENTS || W.YL_EVENTS_PAST) {
-                    return null;
-                  }
-                  return S.loadLazyModule("events-past-data", "YL_EVENTS_PAST", {
-                    script: 1
-                  }).catch(function () {
-                    return null;
-                  });
-                })
-                .then(function () {
-                  var gotNewEvents =
-                    !!W &&
-                    ((!hasEvents && !!W.YL_EVENTS) || (!hasPastEvents && !!W.YL_EVENTS_PAST));
-                  var reload = hasIdx && gotNewEvents;
-                  return hasIdx && !reload ? W.YL_SEARCH_INDEX : loadSearchDataScript(reload);
-                });
-      var medPromise = S.ensureMedicalQueryRouterLoaded().catch(function () {
-        return null;
-      });
-      searchIndexLoadPromise = Promise.all([idxPromise, medPromise]).then(function (res) {
+      var idxPromise = hasAll
+        ? hasIdx
+          ? P.resolve(w.YL_SEARCH_INDEX)
+          : loadSearchDataScript(false)
+        : P.all([
+            hasP || (S.ensureProductsDataLoaded && S.ensureProductsDataLoaded().catch(noop)),
+            P.resolve(hasE || loadScriptMod("events-data", "YL_EVENTS")).then(function () {
+              return w.YL_EVENTS && !w.YL_EVENTS_PAST
+                ? loadScriptMod("events-past-data", "YL_EVENTS_PAST")
+                : 0;
+            })
+          ]).then(function () {
+            var reload =
+              hasIdx &&
+              ((!hasP && w.YL_PRODUCTS) || (!hasE && w.YL_EVENTS) || (!hasPE && w.YL_EVENTS_PAST));
+            return hasIdx && !reload ? w.YL_SEARCH_INDEX : loadSearchDataScript(reload);
+          });
+      searchIndexLoadPromise = P.all([
+        idxPromise,
+        S.ensureMedicalQueryRouterLoaded().catch(noop)
+      ]).then(function (res) {
         searchIndexLoadPromise = null;
-        if (W && W.YL_SEARCH_INDEX && globalSearch) {
-          globalSearch.onIndexLoaded(W.YL_SEARCH_INDEX);
+        if (w.YL_SEARCH_INDEX && globalSearch) {
+          globalSearch.onIndexLoaded(w.YL_SEARCH_INDEX);
         }
         return res[0];
       });
@@ -114,71 +110,54 @@
         fragrance: "Fragrance",
         sls: "Sodium Lauryl Sulfate (SLS)"
       };
-      function map() {
-        return (W && W.YL_CARD_UTILS && W.YL_CARD_UTILS.ALLERGEN_MAP) || MAP;
-      }
+      var norm = (v) =>
+        String(v || "")
+          .trim()
+          .toLowerCase();
+      var prof = () => W?.YL_ALLERGEN_PROFILE;
+      var map = () => W?.YL_CARD_UTILS?.ALLERGEN_MAP || MAP;
       function get() {
         try {
-          var p = W && W.YL_ALLERGEN_PROFILE;
-          var raw =
-            p && typeof p.get === "function"
-              ? p.get()
-              : JSON.parse(localStorage.getItem(KEY) || "null");
-          var list = Array.isArray(raw) ? raw : raw && raw.exclude;
-          if (!Array.isArray(list)) return [];
+          var p = prof();
+          var raw = isFn(p?.get) ? p.get() : JSON.parse(localStorage.getItem(KEY) || "null");
+          var list = isArr(raw) ? raw : raw?.exclude;
+          if (!isArr(list)) return [];
           var m = map();
           var out = [];
-          list.forEach(function (v) {
-            var k = String(v || "")
-              .trim()
-              .toLowerCase();
-            if (k && Object.hasOwn(m, k) && out.indexOf(k) === -1) out.push(k);
+          list.forEach((v) => {
+            var k = norm(v);
+            if (k && Object.hasOwn(m, k) && !out.includes(k)) out.push(k);
           });
           return out;
         } catch {
           return [];
         }
       }
-      function labels(keys) {
+      var labels = (keys) => {
         var m = map();
-        return keys
-          .map(function (k) {
-            return m[k] || k;
-          })
-          .join(", ");
-      }
+        return keys.map((k) => m[k] || k).join(", ");
+      };
       function conflicts(prod, saved, pMap, bundleRec) {
-        if (!prod || !saved || !saved.length) return [];
+        if (!prod || !saved?.length) return [];
         var pm = pMap || S.getProductMap();
-        var live = pm && pm.get ? pm.get(prod.id) : null;
-        var b = (live && Array.isArray(live.productIds) && live) || bundleRec;
+        var live = pm?.get?.(prod.id) || null;
+        var b = (isArr(live?.productIds) && live) || bundleRec;
         var has = {};
-        function add(arr) {
-          if (Array.isArray(arr)) {
-            arr.forEach(function (v) {
-              var k = String(v || "")
-                .trim()
-                .toLowerCase();
-              if (k) has[k] = true;
-            });
-          }
-        }
-        add(live && live.allergens);
-        add(prod.allergens);
-        if (b && Array.isArray(b.productIds)) {
-          b.productIds.forEach(function (id) {
-            var mem = pm && pm.get ? pm.get(id) : null;
-            add(mem && mem.allergens);
+        var add = (arr) =>
+          isArr(arr) &&
+          arr.forEach((v) => {
+            var k = norm(v);
+            if (k) has[k] = 1;
           });
-        }
-        return saved.filter(function (k) {
-          return !!has[k];
-        });
+        add(live?.allergens);
+        add(prod.allergens);
+        if (isArr(b?.productIds)) b.productIds.forEach((id) => add(pm?.get?.(id)?.allergens));
+        return saved.filter((k) => !!has[k]);
       }
       function clear() {
         try {
-          var p = W && W.YL_ALLERGEN_PROFILE;
-          if (p && typeof p.clear === "function") p.clear();
+          var p = prof();
+          if (isFn(p?.clear)) p.clear();
           else localStorage.removeItem(KEY);
         } catch {
           /* unavailable */
@@ -187,41 +166,31 @@
       var syncFlags = 0;
       function sync(onChange) {
         if (!W) return;
-        var p = W.YL_ALLERGEN_PROFILE;
-        if (!(syncFlags & 1) && p && typeof p.subscribe === "function") {
+        var p = prof();
+        if (!(syncFlags & 1) && isFn(p?.subscribe)) {
           syncFlags |= 1;
           p.subscribe(onChange);
         }
-        if (!(syncFlags & 2) && typeof W.addEventListener === "function") {
+        if (!(syncFlags & 2) && isFn(W.addEventListener)) {
           syncFlags |= 2;
-          W.addEventListener("storage", function (e) {
+          W.addEventListener("storage", (e) => {
             if (!e || e.key === null || e.key === KEY) onChange();
           });
         }
       }
-      function barHtml(saved, hideFlagged, warnSvg) {
-        return (
-          '<div class="search-allergen-info">' +
-          warnSvg +
-          "<span>Avoiding: " +
-          S.attrEsc(labels(saved)) +
-          '</span></div><div class="search-allergen-actions"><button type="button" class="search-allergen-toggle" data-allergen-action="hide" aria-pressed="' +
-          hideFlagged +
-          '">Hide flagged</button><button type="button" class="search-allergen-clear" data-allergen-action="clear">Clear</button></div>'
-        );
-      }
-      return {
-        get: get,
-        labels: labels,
-        conflicts: conflicts,
-        clear: clear,
-        sync: sync,
-        barHtml: barHtml
-      };
+      var barHtml = (saved, hideFlagged, warnSvg) =>
+        '<div class="search-allergen-info">' +
+        warnSvg +
+        "<span>Avoiding: " +
+        S.attrEsc(labels(saved)) +
+        '</span></div><div class="search-allergen-actions"><button type="button" class="search-allergen-toggle" data-allergen-action="hide" aria-pressed="' +
+        hideFlagged +
+        '">Hide flagged</button><button type="button" class="search-allergen-clear" data-allergen-action="clear">Clear</button></div>';
+      return { get, labels, conflicts, clear, sync, barHtml };
     }
 
     function ensureGlobalSearchInstance(fn) {
-      if (!globalSearch && typeof fn === "function") {
+      if (!globalSearch && isFn(fn)) {
         globalSearch = fn(
           Object.assign({}, S, {
             ensureSearchIndexLoaded: ensureSearchIndexLoaded,
@@ -245,31 +214,33 @@
     }
 
     function ensureGlobalSearchLoaded() {
-      if (globalSearch) return Promise.resolve(globalSearch);
-      return Promise.all([
-        S.loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
-        S.loadLazyStylesheet("global-search")
-      ]).then(function (res) {
-        return ensureGlobalSearchInstance(res[0]);
-      });
+      return globalSearch
+        ? P.resolve(globalSearch)
+        : P.all([
+            S.loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+            S.loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(noop),
+            S.loadLazyStylesheet("global-search")
+          ]).then((r) => ensureGlobalSearchInstance(r[0]));
     }
 
     function ensureShopSearchUiLoaded() {
-      if (shopSearchUi) return Promise.resolve(shopSearchUi);
-      return Promise.all([
-        ensureGlobalSearchLoaded(),
-        S.loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
-      ]).then(function (res) {
-        if (!shopSearchUi && typeof res[1] === "function") {
-          shopSearchUi = res[1]({ gs: res[0], _S: S._S, byId: S.byId, attrEsc: S.attrEsc });
-        }
-        return shopSearchUi;
-      });
+      return shopSearchUi
+        ? P.resolve(shopSearchUi)
+        : P.all([
+            ensureGlobalSearchLoaded(),
+            S.loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
+          ]).then((r) => {
+            if (!shopSearchUi && isFn(r[1])) {
+              shopSearchUi = r[1]({ gs: r[0], _S: S._S, byId: S.byId, attrEsc: S.attrEsc });
+            }
+            return shopSearchUi;
+          });
     }
 
     function replaceSpanishSearchPhrases(tokens) {
-      if (globalSearch) return globalSearch.replaceSpanishSearchPhrases(tokens);
-      return { tokens: Array.isArray(tokens) ? tokens.slice() : [], changed: false };
+      return globalSearch
+        ? globalSearch.replaceSpanishSearchPhrases(tokens)
+        : { tokens: isArr(tokens) ? tokens.slice() : [], changed: false };
     }
 
     function damerauLevenshtein(a, b, maxDist) {
@@ -277,15 +248,16 @@
     }
 
     function getSearchIndex() {
-      if (globalSearch) return globalSearch.getSearchIndex();
-      return {
-        version: "fallback",
-        products: (W && W.PRODUCTS) || [],
-        journal: [],
-        events: [],
-        faq: [],
-        synonyms: {}
-      };
+      return globalSearch
+        ? globalSearch.getSearchIndex()
+        : {
+            version: "fallback",
+            products: W?.PRODUCTS || [],
+            journal: [],
+            events: [],
+            faq: [],
+            synonyms: {}
+          };
     }
 
     function initGlobalSearchModal() {
@@ -296,16 +268,11 @@
 
     function triggerLazySearch(action) {
       pendingSearchAction = action;
-      if (action && action.open) {
-        var m = S.byId("global-search-modal");
-        if (m && W && W.YL_UTILS && typeof W.YL_UTILS.hydrateDialog === "function") {
-          W.YL_UTILS.hydrateDialog(m);
-        }
-      }
+      if (action?.open) W?.YL_UTILS?.hydrateDialog?.(S.byId("global-search-modal"));
       ensureSearchIndexLoaded();
-      if (S.ensureCardHelpers) S.ensureCardHelpers().catch(function () {});
+      S.ensureCardHelpers?.().catch(noop);
       ensureGlobalSearchLoaded()
-        .then(function (mod) {
+        .then((mod) => {
           if (!mod) return;
           if (!globalSearchModalReady) {
             globalSearchModalReady = true;
@@ -313,7 +280,7 @@
           }
           var act = pendingSearchAction;
           pendingSearchAction = null;
-          if (act && act.open) {
+          if (act?.open) {
             mod.openModal(act.query, act.focusEl, act.recordChip);
           }
         })

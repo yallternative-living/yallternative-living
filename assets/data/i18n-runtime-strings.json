@@ -6763,6 +6763,15 @@
       "note": "calculateMilestoneStatus() when there is exactly one milestone; {reward} is CMS copy"
     },
     {
+      "key": "tpl.mixMatchAdd",
+      "text": "+ Add {name}",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "tpl.mixMatchAdd"
+      ],
+      "note": "one-click qualifying partner button in the Mix & Match volume-tier nudge"
+    },
+    {
       "key": "tpl.mixMatchApplied",
       "text": "{price}/ea {item} volume tier applied!",
       "source": "assets/js/cart-drawer.js",
@@ -6770,6 +6779,15 @@
         "tpl.mixMatchApplied"
       ],
       "note": "the nudge once the tier is reached"
+    },
+    {
+      "key": "tpl.mixMatchBadge",
+      "text": "Mix & Match · {price}/ea",
+      "source": "assets/js/cart-upsells.js",
+      "verify": [
+        "tpl.mixMatchBadge"
+      ],
+      "note": "compact volume-tier badge on qualifying upsell cards"
     },
     {
       "key": "tpl.mixMatchNeed",
@@ -8090,6 +8108,62 @@
       "source": "assets/js/product-compare-modal.js",
       "verify": [
         "tpl.cmpSameN"
+      ]
+    },
+    {
+      "key": "orders.giftFrom",
+      "text": "From {name}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftFrom"
+      ]
+    },
+    {
+      "key": "orders.giftHistBalance",
+      "text": "Balance {amount}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftHistBalance"
+      ]
+    },
+    {
+      "key": "orders.giftHistRedeemedOrder",
+      "text": "Redeemed on order #{ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftHistRedeemedOrder"
+      ]
+    },
+    {
+      "key": "orders.giftOriginal",
+      "text": "{amount} original",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftOriginal"
+      ]
+    },
+    {
+      "key": "orders.giftPendingHold",
+      "text": "{amount} pending at checkout",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftPendingHold"
+      ]
+    },
+    {
+      "key": "orders.giftRemaining",
+      "text": "{amount} remaining",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftRemaining"
+      ]
+    },
+    {
+      "key": "orders.giftRemainingOf",
+      "text": "{remaining} remaining of {original}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftRemainingOf"
       ]
     }
   ]

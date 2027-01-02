@@ -3768,7 +3768,8 @@ const RUNTIME_CONTENT_SITE_KEYS = [
   "enableDispatchCountdown",
   "dispatch",
   "enableGiftOrders",
-  "enableShareCart"
+  "enableShareCart",
+  "freeShippingThreshold"
 ];
 
 const RUNTIME_CONTENT_SECTION_KEYS = {
@@ -4472,6 +4473,20 @@ function emitSiteReviewsDataBundle(siteReviews, opts) {
 function emitContentDataBundle(content, opts) {
   const preamble = (opts && opts.preamble) || "";
   const runtimeContent = projectRuntimeContent(content);
+  const catalogShop = opts && opts.catalog && opts.catalog.shop;
+  const rawThreshold =
+    opts && Object.hasOwn(opts, "freeShippingThreshold")
+      ? opts.freeShippingThreshold
+      : catalogShop && Object.hasOwn(catalogShop, "freeShippingThreshold")
+        ? catalogShop.freeShippingThreshold
+        : undefined;
+  if (rawThreshold !== undefined && rawThreshold !== null && rawThreshold !== "") {
+    const n = Number(rawThreshold);
+    if (Number.isFinite(n)) {
+      runtimeContent.site = runtimeContent.site || {};
+      runtimeContent.site.freeShippingThreshold = n > 0 ? n : 0;
+    }
+  }
   return (
     preamble +
     "/**\n" +
@@ -5333,7 +5348,7 @@ function buildSiteData() {
    journal, and search. Project through an explicit allowlist so build-only
    static HTML copy and Worker-only automation settings never leak into the
    core browser bundle. Shop-only quiz copy lives in assets/js/quiz-data.js. */
-  writeFile("assets/js/content-data.js", emitContentDataBundle(CONTENT));
+  writeFile("assets/js/content-data.js", emitContentDataBundle(CONTENT, { catalog: CATALOG }));
 
   /* ---------- assets/js/quiz-data.js ----------
    Shop-only runtime projection of assets/data/quiz.json, loaded on shop.html
@@ -9048,7 +9063,9 @@ function buildSiteData() {
         // The links TO orders.html (footer, thank-you). The
         // page itself reads the same switch at runtime (assets/js/orders.js)
         // and shows the contact hand-off; the Worker refuses both endpoints.
-        enableOrderHistory: ".orders-history-link"
+        enableOrderHistory: ".orders-history-link, .orders-referral-item",
+        enablePromoCodes: ".orders-referral-item, .orders-perk-referral",
+        enableLoyaltyPoints: ".orders-perk-loyalty"
       };
       updated = updated.replace(
         /<!--YL:featureStyles-->([\s\S]*?)<!--\/YL:featureStyles-->/g,
@@ -10098,6 +10115,9 @@ function renderFreshnessBadgeHtml(p) {
   );
 }
 
+const PDP_ARROW_SVG =
+  '<svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>';
+
 function renderScentProfileHtml(product) {
   if (!product || !product.scentProfile) return "";
   const sp = product.scentProfile;
@@ -10111,14 +10131,22 @@ function renderScentProfileHtml(product) {
       '          <h2 id="scentHeading-' +
       escapeHtml(product.id || "prod") +
       '" class="pdp-section-title">Scent Profile</h2>\n' +
-      '          <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-valuetext="Unscented (0 out of 5)">\n' +
-      '            <span class="intensity-label">Intensity: <strong>Unscented</strong> (0/5)</span>\n' +
-      "          </span>\n" +
+      '          <div class="pdp-intensity-wrap">\n' +
+      '            <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-valuetext="Unscented (0 out of 5)">\n' +
+      '              <span class="intensity-label">Intensity: <strong>Unscented</strong> (0/5)</span>\n' +
+      "            </span>\n" +
+      '            <a class="pdp-intensity-link" href="../shop.html?intensity=' +
+      encodeURIComponent("Unscented") +
+      '">Browse all Unscented items' +
+      PDP_ARROW_SVG +
+      "</a>\n" +
+      "          </div>\n" +
       "        </div>\n" +
       '        <p class="pdp-scent-unscented-note">Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin.</p>\n' +
       "      </section>\n"
     );
   }
+  const intensityLabel = sp.intensity || "Medium";
   const rawScore = Number(sp.intensityScore);
   const safeScore = Number.isFinite(rawScore) ? Math.min(5, Math.max(0, Math.round(rawScore))) : 3;
   const scorePercent = Math.min(100, Math.max(0, safeScore * 20));
@@ -10130,28 +10158,37 @@ function renderScentProfileHtml(product) {
     '          <h2 id="scentHeading-' +
     escapeHtml(product.id || "prod") +
     '" class="pdp-section-title">Scent Profile &amp; Notes</h2>\n' +
+    '          <div class="pdp-intensity-wrap">\n' +
     /* role="meter", not a bare <span> with an aria-label: ARIA 1.2 prohibits
        aria-label on the generic role, so most screen readers dropped it
        outright (audit C, finding M7), and a value-within-a-range bar is
        exactly what meter is for. valuetext carries the same words the
        visible .intensity-label shows, which is what AT announces since a
        meter's descendants are presentational. */
-    '          <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' +
+    '            <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' +
     safeScore +
     '" aria-valuetext="' +
-    escapeHtml(sp.intensity || "Medium") +
+    escapeHtml(intensityLabel) +
     " (" +
     safeScore +
     ' out of 5)">\n' +
-    '            <span class="intensity-label">Intensity: <strong>' +
-    escapeHtml(sp.intensity || "Medium") +
+    '              <span class="intensity-label">Intensity: <strong>' +
+    escapeHtml(intensityLabel) +
     "</strong> (" +
     safeScore +
     "/5)</span>\n" +
-    '            <span class="intensity-meter" aria-hidden="true"><span class="intensity-fill" style="width:' +
+    '              <span class="intensity-meter" aria-hidden="true"><span class="intensity-fill" style="width:' +
     scorePercent +
     '%;"></span></span>\n' +
-    "          </span>\n" +
+    "            </span>\n" +
+    '            <a class="pdp-intensity-link" href="../shop.html?intensity=' +
+    encodeURIComponent(intensityLabel) +
+    '">Browse all ' +
+    escapeHtml(intensityLabel) +
+    " scents" +
+    PDP_ARROW_SVG +
+    "</a>\n" +
+    "          </div>\n" +
     "        </div>\n" +
     '        <div class="scent-notes-grid">\n' +
     '          <div class="scent-note-card top-note">\n' +
@@ -12155,6 +12192,24 @@ function renderPdpSafetyHtml(p, safetyOverrides) {
   );
 }
 
+/* Fixed allowlist of product tags that have matching [data-tag] filter pills
+   on shop.html. Tags outside this set (such as instant-delivery on gift cards)
+   stay plain text so PDPs never emit dead filter links. */
+const SHOP_FILTERABLE_TAGS = Object.freeze({
+  vegan: "Vegan",
+  "essential-oil-free": "Essential Oil Free",
+  unscented: "Unscented",
+  "sensitive-safe": "Sensitive Safe"
+});
+
+function formatPdpTagLabel(tag) {
+  const key = String(tag || "").trim();
+  if (Object.hasOwn(SHOP_FILTERABLE_TAGS, key)) return SHOP_FILTERABLE_TAGS[key];
+  return key.replace(/-/g, " ").replace(/^\w/, function (c) {
+    return c.toUpperCase();
+  });
+}
+
 function renderPdpGoodToKnowHtml(p, sizeLabel) {
   const rows = [];
   /* productSizeLabel() prefixes a multi-option list with "Sizes: " for the
@@ -12163,36 +12218,83 @@ function renderPdpGoodToKnowHtml(p, sizeLabel) {
      -- the row used to read "Size: Sizes Single Soak · 3-Pack". */
   if (sizeLabel) {
     if (sizeLabel.indexOf("Sizes: ") === 0) {
-      rows.push(["Sizes", sizeLabel.slice("Sizes: ".length)]);
+      rows.push({ term: "Sizes", html: escapeHtml(sizeLabel.slice("Sizes: ".length)) });
     } else {
-      rows.push(["Size", sizeLabel]);
+      rows.push({ term: "Size", html: escapeHtml(sizeLabel) });
     }
   }
-  if (p.scent) rows.push(["Scent", p.scent]);
-  if (Array.isArray(p.tags) && p.tags.length) {
-    rows.push([
-      "Good to know",
-      p.tags
-        .map(function (t) {
-          return String(t)
-            .replace(/-/g, " ")
-            .replace(/^\w/, function (c) {
-              return c.toUpperCase();
-            });
-        })
-        .join(", ")
-    ]);
+  const scent = typeof p.scent === "string" ? p.scent.trim() : "";
+  if (scent) {
+    rows.push({
+      term: "Scent",
+      ddClass: "pdp-fact-links",
+      html:
+        '<a class="pdp-fact-link" href="../shop.html?scent=' +
+        encodeURIComponent(scent) +
+        '">' +
+        escapeHtml(scent) +
+        PDP_ARROW_SVG +
+        "</a>"
+    });
   }
-  if (p.category === "apparel") rows.push(["Designed in", "Landrum, South Carolina"]);
-  else if (p.id !== "yallternative-gift-card" && p.category !== "gift-cards") {
-    rows.push(["Made in", "Landrum, South Carolina, in small batches"]);
+  if (Array.isArray(p.tags) && p.tags.length) {
+    const cleanTags = p.tags
+      .map(function (t) {
+        return String(t || "").trim();
+      })
+      .filter(Boolean);
+    const hasFilterable = cleanTags.some(function (t) {
+      return Object.hasOwn(SHOP_FILTERABLE_TAGS, t);
+    });
+    if (hasFilterable) {
+      rows.push({
+        term: "Good to know",
+        ddClass: "pdp-fact-links",
+        html: cleanTags
+          .map(function (t) {
+            const label = formatPdpTagLabel(t);
+            if (Object.hasOwn(SHOP_FILTERABLE_TAGS, t)) {
+              return (
+                '<a class="pdp-fact-link" href="../shop.html?tags=' +
+                encodeURIComponent(t) +
+                '">' +
+                escapeHtml(label) +
+                PDP_ARROW_SVG +
+                "</a>"
+              );
+            }
+            return '<span class="pdp-fact-text">' + escapeHtml(label) + "</span>";
+          })
+          .join("")
+      });
+    } else if (cleanTags.length) {
+      rows.push({
+        term: "Good to know",
+        html: escapeHtml(cleanTags.map(formatPdpTagLabel).join(", "))
+      });
+    }
+  }
+  if (p.category === "apparel") {
+    rows.push({ term: "Designed in", html: escapeHtml("Landrum, South Carolina") });
+  } else if (p.id !== "yallternative-gift-card" && p.category !== "gift-cards") {
+    rows.push({
+      term: "Made in",
+      html: escapeHtml("Landrum, South Carolina, in small batches")
+    });
   }
   return (
     '      <dl class="pdp-facts">\n' +
     rows
       .map(function (r) {
+        const ddAttr = r.ddClass ? ' class="' + r.ddClass + '"' : "";
         return (
-          "        <div><dt>" + escapeHtml(r[0]) + "</dt><dd>" + escapeHtml(r[1]) + "</dd></div>"
+          "        <div><dt>" +
+          escapeHtml(r.term) +
+          "</dt><dd" +
+          ddAttr +
+          ">" +
+          r.html +
+          "</dd></div>"
         );
       })
       .join("\n") +
@@ -14289,11 +14391,31 @@ function renderShopLoyaltyCalloutHtml(siteConfig) {
   const safeName = escapeHtml(loyalty.name);
   const safeUnit = escapeHtml(unit);
   const safeRate = escapeHtml(rateText);
+  const referralsEnabled = !siteConfig || siteConfig.enablePromoCodes !== false;
+  const ordersEnabled = !siteConfig || siteConfig.enableOrderHistory !== false;
+  const loyaltyLink =
+    referralsEnabled || !ordersEnabled
+      ? ""
+      : '\n            <a href="orders.html#loyalty">Check balance</a>';
+  const referralLink = ordersEnabled
+    ? '\n            <a href="orders.html#loyalty">View rewards &amp; referral link</a>'
+    : "";
+  const referralItem = referralsEnabled
+    ? '        <div class="shop-loyalty-item">\n' +
+      '          <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>\n' +
+      '          <p class="shop-loyalty-text">\n' +
+      "            <strong>Give $5, Get $5 Referrals:</strong> Send a friend $5 off their first $20+ order and get a $5 code when they buy." +
+      referralLink +
+      "\n" +
+      "          </p>\n" +
+      "        </div>\n"
+    : "";
   return (
     '      <div class="shop-loyalty-callout" id="shopLoyaltyCallout" role="note">\n' +
-    '        <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>\n' +
-    '        <p class="shop-loyalty-text">\n' +
-    "          <strong>" +
+    '        <div class="shop-loyalty-item">\n' +
+    '          <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>\n' +
+    '          <p class="shop-loyalty-text">\n' +
+    "            <strong>" +
     safeName +
     " Rewards:</strong> Earn " +
     safeRate +
@@ -14301,9 +14423,12 @@ function renderShopLoyaltyCalloutHtml(siteConfig) {
     safeUnit +
     " per whole dollar—hit 100 " +
     safeName +
-    " and a $5 off code lands in your inbox automatically. No account needed.\n" +
-    '          <a href="orders.html">Check balance</a>\n' +
-    "        </p>\n" +
+    " and a $5 off code lands in your inbox automatically. No account needed." +
+    loyaltyLink +
+    "\n" +
+    "          </p>\n" +
+    "        </div>\n" +
+    referralItem +
     "      </div>"
   );
 }
@@ -15433,6 +15558,8 @@ if (typeof module !== "undefined" && module.exports) {
     workshopOfferAvailability: workshopOfferAvailability,
     renderRitualSectionHtml: renderRitualSectionHtml,
     renderRelatedProductsHtml: renderRelatedProductsHtml,
+    renderPdpGoodToKnowHtml: renderPdpGoodToKnowHtml,
+    SHOP_FILTERABLE_TAGS: SHOP_FILTERABLE_TAGS,
     renderStickyBarHtml: renderStickyBarHtml,
     renderProductPdpHtml: renderProductPdpHtml,
     applyFooterJournalGate: applyFooterJournalGate,

@@ -332,6 +332,18 @@
         }));
     },
 
+    ensureProductsDataLoaded() {
+      var p = resolveGlobal("YL_PRODUCTS");
+      if (p) {
+        resolveFn("YL_APPLY_LIVE_SNAPSHOT")?.(p);
+        return P.resolve(p);
+      }
+      return api.loadModule("products-data", "YL_PRODUCTS", { v: "2.0", script: 1 }).then((d) => {
+        resolveFn("YL_APPLY_LIVE_SNAPSHOT")?.(d);
+        return d;
+      });
+    },
+
     observeNear(el, fn, margin) {
       if (!el) return null;
       var doc = G.document,
@@ -366,7 +378,9 @@
       );
     },
 
-    freeShipThreshold(shop = resolveGlobal("YL_PRODUCTS")?.shop) {
+    freeShipThreshold(
+      shop = resolveGlobal("YL_PRODUCTS")?.shop || resolveGlobal("YL_CONTENT")?.site
+    ) {
       var r = shop?.freeShippingThreshold;
       if (r == null || r === "") return DEFAULT_FREE_SHIP;
       var n = +r;

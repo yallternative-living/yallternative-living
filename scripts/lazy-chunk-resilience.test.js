@@ -261,6 +261,15 @@ function createBrowserSandbox(opts = {}) {
               ) {
                 vm.runInContext(CART_ENGINE_SRC, ctx, { filename: "cart-engine.js" });
                 child.dispatchEvent("load");
+              } else if (
+                res !== true &&
+                child.src &&
+                child.src.includes("modules/a11y-modal.js") &&
+                !ctx.YL_A11yModal &&
+                child.parentNode
+              ) {
+                ctx.YL_A11yModal = {};
+                child.dispatchEvent("load");
               }
             });
           }

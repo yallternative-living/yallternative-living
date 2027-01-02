@@ -29,19 +29,18 @@ const ROOT = path.resolve(__dirname, "..");
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 13.0,
   "assets/js/storefront-utils.js": 4.1,
-  "assets/js/modules/a11y-focus-live.js": 3.6,
+  "assets/js/modules/a11y-focus-live.js": 2.6,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 18.5,
   "assets/js/cart.js": 16.5,
   "assets/js/telemetry.js": 4.2,
-  "assets/js/products-data.js": 20,
   "assets/js/content-data.js": 2.5,
   "assets/js/porch-light.js": 0.8,
   "assets/js/locales/en.js": 17.2,
   "assets/js/translator.js": 3.15
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 100;
 const WORKER_BUNDLE_GZ_BUDGET_KB = 205;
 const WORKER_BUDGETS_GZ_KB = {
   "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
@@ -67,7 +66,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/lightbox.css": 1.6,
   "assets/css/longform.css": 1.1,
   "assets/css/medical-note.css": 0.5,
-  "assets/css/orders.css": 5.7,
+  "assets/css/orders.css": 6.2,
   "assets/css/orders-panels.css": 2.9,
   "assets/css/orders-review-drawer.css": 2.0,
   "assets/css/orders-print.css": 0.8,
@@ -112,10 +111,12 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/cart-subscribe.js": 3.5,
   "assets/js/modules/a11y-drawer.js": 2.3,
   "assets/js/modules/a11y-forms.js": 1.3,
+  "assets/js/modules/a11y-modal.js": 2.3,
   "assets/js/cart-milestones.js": 2,
   "assets/js/cart-saved.js": 2.1,
   "assets/js/cart-composite.js": 2.8,
   "assets/js/cart-attendees.js": 3,
+  "assets/js/products-data.js": 20,
   "assets/js/products-details-data.js": 2.5,
   "assets/js/events-data.js": 3.5,
   "assets/js/event-time-utils.js": 2.1,
@@ -138,8 +139,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/orders-email-prefs.js": 2.5,
   "assets/js/orders-filters.js": 4.5,
   "assets/js/orders-subscriptions.js": 2.4,
-  "assets/js/orders-subscriptions-actions.js": 2.0,
+  "assets/js/orders-subscriptions-actions.js": 2.1,
   "assets/js/orders-subscriptions-swap.js": 2.6,
+  "assets/js/orders-subscription-addons.js": 3.8,
   "assets/js/orders-waitlists.js": 2.5,
   "assets/js/orders-gift-cards.js": 4.9,
   "assets/js/orders-gift-receipt.js": 4.3,

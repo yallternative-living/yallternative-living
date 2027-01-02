@@ -239,6 +239,60 @@
   margin: 8px 0 12px;
 }
 
+.orders-perks-strip {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+}
+
+.orders-perk-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.orders-perk-icon {
+  color: var(--whiskey);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.orders-perk-copy {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+}
+
+.orders-perk-copy strong {
+  color: var(--paper);
+}
+
+@media (min-width: 640px) {
+  .orders-perks-strip {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 20px;
+  }
+
+  .orders-perk-referral:not([hidden]) + .orders-perk-loyalty:not([hidden]) {
+    border-left: 1px solid var(--hide);
+    padding-left: 20px;
+  }
+}
+
+.orders-loyalty-anchor {
+  scroll-margin-top: 90px;
+}
+
+.orders-loyalty-anchor:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .order-lookup-card {
   background: var(--ink-2);
   border: 1px solid var(--hide);
@@ -1823,8 +1877,15 @@
   color: var(--whiskey);
 }
 
+.orders-sub-addon-btn[aria-expanded="true"] {
+  border-color: var(--whiskey);
+  background: var(--ink);
+  color: var(--paper);
+}
+
 .orders-sub-order-now-btn:hover,
-.orders-sub-resume-btn:hover {
+.orders-sub-resume-btn:hover,
+.orders-sub-addon-btn:hover {
   background: oklch(from var(--whiskey) l c h / 0.12);
 }
 
@@ -1832,6 +1893,10 @@
 .orders-sub-pause-btn,
 .orders-sub-order-now-btn,
 .orders-sub-resume-btn,
+.orders-sub-addon-btn,
+.orders-sub-addon-remove-btn,
+.orders-sub-picker-close,
+.orders-sub-picker-add-btn,
 .orders-sub-cancel-plan-btn,
 .orders-sub-confirm-btn,
 .orders-sub-cancel-btn,
@@ -1839,6 +1904,162 @@
 #ordersBillingPortalBtn {
   min-height: var(--touch-target-min, 44px);
   max-width: 100%;
+}
+
+.orders-sub-addons,
+.orders-sub-picker-list {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-sub-addons {
+  margin-top: 14px;
+  padding: 12px 14px;
+}
+
+.orders-sub-addons-head {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--paper);
+  padding-bottom: 8px;
+}
+
+.orders-sub-addon-row,
+.orders-sub-picker-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-sub-addon-row {
+  padding-top: 10px;
+}
+
+.orders-sub-addon-meta {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+  flex: 1 1 220px;
+}
+
+.orders-sub-addon-meta strong,
+.orders-sub-picker-name {
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.orders-sub-picker {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-sub-picker[hidden],
+.orders-sub-picker-item[hidden],
+.orders-sub-picker-cap[hidden] {
+  display: none;
+}
+
+.orders-sub-picker-head,
+.orders-sub-picker-allergen-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.orders-sub-picker-title {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--paper);
+}
+
+.orders-sub-picker-sub,
+.orders-sub-picker-cap,
+.orders-sub-picker-empty {
+  margin: 6px 0 12px;
+  font-size: 0.86rem;
+  color: var(--paper-dim);
+}
+
+.orders-sub-picker-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  cursor: pointer;
+}
+
+.orders-sub-picker-item {
+  padding: 12px 14px;
+}
+
+.orders-sub-picker-item:first-child {
+  border-top: 0;
+}
+
+.orders-sub-picker-info {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.orders-sub-picker-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.orders-sub-picker-price {
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-sub-allergen-wrap {
+  margin-top: 6px;
+}
+
+.orders-sub-allergen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.65);
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.orders-sub-picker-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.orders-sub-picker-variant {
+  min-height: var(--touch-target-min, 44px);
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.88rem;
 }
 
 .orders-sub-cancel-plan-btn,
@@ -1933,7 +2154,8 @@
 @media (max-width: 767px), (pointer: coarse) {
   .orders-sub-select,
   .orders-sub-variant-select,
-  .orders-sub-pause-months {
+  .orders-sub-pause-months,
+  .orders-sub-picker-variant {
     font-size: 1rem;
   }
 }
@@ -1947,17 +2169,20 @@
   }
   .orders-sub-controls,
   .orders-sub-inputs,
-  .orders-sub-actions {
+  .orders-sub-actions,
+  .orders-sub-picker-controls {
     width: 100%;
   }
   .orders-sub-field,
   .orders-sub-select,
   .orders-sub-variant-select,
   .orders-sub-pause-months,
+  .orders-sub-picker-variant,
   .orders-sub-skip-btn,
   .orders-sub-pause-btn,
   .orders-sub-order-now-btn,
   .orders-sub-resume-btn,
+  .orders-sub-addon-btn,
   .orders-sub-cancel-plan-btn,
   .orders-sub-save-actions .btn {
     width: 100%;
@@ -2028,5 +2253,141 @@
     box-shadow: none;
   }
 }
+
+/* ---- orders.html: received gift cards & live redemption history ---- */
+.orders-received-gc {
+  margin: 0 0 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--panel, var(--ink));
+}
+
+.orders-received-gc-heading {
+  margin: 0 0 14px;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  color: var(--paper);
+}
+
+.orders-received-gc-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-received-gc-row:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.orders-gift-balance-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-received-gc-balance {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-gift-balance {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-received-gc-sub,
+.orders-gift-pending {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-gift-state {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid var(--hide);
+  color: var(--paper-dim);
+}
+
+.orders-gift-state.is-active {
+  border-color: var(--sage);
+  color: var(--paper);
+  background: oklch(from var(--sage) l c h / 0.18);
+}
+
+.orders-gift-state.is-scheduled {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.orders-gift-history-btn {
+  min-height: 44px;
+}
+
+.orders-gift-history {
+  flex: 1 0 100%;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-gift-history[hidden] {
+  display: none;
+}
+
+.orders-gift-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.orders-gift-history-desc {
+  color: var(--paper-dim);
+}
+
+.orders-gift-history-amounts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--paper);
+}
+
+.orders-gift-history-delta {
+  color: var(--paper-dim);
+}
+
+.orders-gift-history-delta.is-credit {
+  color: var(--sage);
+}
+
+.orders-gift-history-bal {
+  font-weight: 600;
+}
+
 
 

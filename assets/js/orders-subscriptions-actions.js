@@ -1,239 +1,233 @@
 /* global module */
-/** @fileoverview Lazy mutation handlers (cadence, quantity, skip, pause, resume, send-now) for Orders Portal subscriptions. */
+/** @fileoverview Lazy mutation handlers for Orders Portal subscriptions. */
 (function (root) {
   "use strict";
-  var P = "orders-sub-";
-  var q = (el, c) => el.querySelector("." + P + c);
-  var cl = (el, c) => el?.closest?.("." + P + c);
+  var P = "orders-sub-",
+    q = (e, c) => e.querySelector("." + P + c),
+    cl = (e, c) => e?.closest?.("." + P + c),
+    addM = (ms, m) => {
+      var d = new Date(+ms || Date.now()),
+        day = d.getUTCDate();
+      d.setUTCMonth(d.getUTCMonth() + m);
+      if (d.getUTCDate() < day) d.setUTCDate(0);
+      return +d;
+    };
 
-  function addMonths(ms, m) {
-    var d = new Date(+ms || Date.now()),
-      day = d.getUTCDate();
-    d.setUTCMonth(d.getUTCMonth() + m);
-    if (d.getUTCDate() < day) d.setUTCDate(0);
-    return d.getTime();
-  }
-
-  function bind(sec, subs, token, h) {
-    if (!sec || sec.dataset.subActionsBound === "1") return;
+  function bind(sec, subs, tok, h) {
+    if (!sec || sec.dataset.subActionsBound) return;
     sec.dataset.subActionsBound = "1";
-
-    function attachConfirm(card) {
-      var active = !!q(card, "pause-btn");
-      if ((!active && !q(card, "resume-btn")) || q(card, "confirm")) return;
-      q(card, "feedback")?.insertAdjacentHTML(
-        "beforebegin",
-        '<div class="' +
-          P +
-          'confirm" hidden><div class="' +
-          P +
-          'confirm-body"><p class="' +
-          P +
-          'confirm-text"></p>' +
-          (active
-            ? '<label class="' +
-              P +
-              'pause-field" hidden><span class="' +
-              P +
-              'label">Pause for</span><select class="' +
-              P +
-              'pause-months"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option></select></label>'
-            : "") +
-          '</div><div class="' +
-          P +
-          'confirm-actions">' +
-          h.btnHtml("confirm-btn", "Confirm", 1) +
-          h.btnHtml("cancel-btn", "Keep date") +
-          "</div></div>"
-      );
-    }
-
-    var done = (c, i) => h.setBusy(c, false, subs[i]?.quantity || 1);
-    sec.querySelectorAll("." + P + "card").forEach((c, idx) => {
-      attachConfirm(c);
-      done(c, idx);
-    });
-
-    function pauseMsg(s, m) {
-      return (
+    var E = "Could not update subscription right now.",
+      fb = h.feedback,
+      fd = h.fmtDate,
+      setT = (e, c, t) => {
+        var n = q(e, c);
+        if (n) n.textContent = t;
+      },
+      el = (t, c, x = "", a = "") =>
+        "<" + t + ' class="' + P + c + '"' + a + ">" + x + "</" + t + ">",
+      nm = (s, d) => s.productName || s.productId || d,
+      done = (c, i) => h.setBusy(c, false, subs[i]?.quantity || 1),
+      attachConfirm = (card) => {
+        var a = q(card, "pause-btn");
+        if ((!a && !q(card, "resume-btn")) || q(card, "confirm")) return;
+        q(card, "feedback")?.insertAdjacentHTML(
+          "beforebegin",
+          el(
+            "div",
+            "confirm",
+            el(
+              "div",
+              "confirm-body",
+              el("p", "confirm-text") +
+                (a
+                  ? el(
+                      "label",
+                      "pause-field",
+                      el("span", "label", "Pause for") +
+                        el(
+                          "select",
+                          "pause-months",
+                          '<option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option>'
+                        ),
+                      " hidden"
+                    )
+                  : "")
+            ) +
+              el(
+                "div",
+                "confirm-actions",
+                h.btnHtml("confirm-btn", "", 1) + h.btnHtml("cancel-btn", "")
+              ),
+            " hidden"
+          )
+        );
+      },
+      pauseMsg = (s, m) =>
         "Pause billing for " +
         m +
-        (m === 1 ? " month" : " months") +
+        " month" +
+        (m > 1 ? "s" : "") +
         "? Resumes " +
-        h.fmtDate(addMonths(Math.max(+s.currentPeriodEnd || 0, Date.now()), m)) +
-        "."
-      );
-    }
+        fd(addM(Math.max(+s.currentPeriodEnd || 0, Date.now()), m)) +
+        ".",
+      orderNowMsg = (s) => {
+        var ads = s.pendingAddons || [],
+          n = ads.length;
+        return (
+          "Bill " +
+          h.money(
+            ((s.isMultiItem ? 1 : +s.quantity || 1) * (+s.unitAmountCents || 0) +
+              ads.reduce((t, a) => t + (+a.amountCents || 0), 0)) /
+              100
+          ) +
+          " and ship " +
+          nm(s, "this item") +
+          (n ? " + " + n + " add-on" + (n > 1 ? "s" : "") : "") +
+          " right away? Your next cycle will reset from today."
+        );
+      },
+      mutate = (card, idx, ep, body, busyMsg, onOk, onFail) => {
+        var id = card.dataset.subId;
+        if (!id) return;
+        h.setBusy(card, true);
+        fb(card, busyMsg);
+        h.post(h.API + "/" + encodeURIComponent(id) + "/" + ep, tok, body).then((res) => {
+          if (res.ok && res.d.ok) {
+            var sub = res.d.subscription || {};
+            subs[idx] = { ...subs[idx], ...sub };
+            onOk(sub);
+          } else {
+            done(card, idx);
+            onFail?.();
+            fb(card, res.d.error || E, true);
+          }
+        });
+      },
+      rerender = (card, idx, status, sub, msg) => {
+        subs[idx] = { ...subs[idx], status, ...sub };
+        card.insertAdjacentHTML("afterend", h.cardHtml(subs[idx], idx));
+        var next = card.nextElementSibling;
+        attachConfirm(next);
+        card.remove();
+        next.querySelector("button,select")?.focus({ preventScroll: true });
+        fb(next, msg);
+      },
+      openConfirm = (card, act, text, ok, no = "Keep date") => {
+        var box = q(card, "confirm");
+        if (!box) return;
+        box.dataset.action = act;
+        setT(box, "confirm-text", text);
+        setT(box, "confirm-btn", ok);
+        setT(box, "cancel-btn", no);
+        var pf = q(box, "pause-field");
+        if (pf) pf.hidden = act !== "pause";
+        box.hidden = false;
+      },
+      api = [q, cl, mutate, openConfirm, rerender, done],
+      on = (ev, fn) =>
+        sec.addEventListener(ev, (e) => {
+          var c = cl(e.target, "card"),
+            i = c ? +c.dataset.subIdx : -1;
+          if (subs[i]) fn(e.target, c, i, subs[i]);
+        });
 
-    function orderNowMsg(s) {
-      return (
-        "Bill " +
-        h.money(((s.isMultiItem ? 1 : +s.quantity || 1) * (+s.unitAmountCents || 0)) / 100) +
-        " and ship " +
-        (s.productName || s.productId || "this item") +
-        " right away? Your next cycle will reset from today."
-      );
-    }
+    sec.querySelectorAll("." + P + "card").forEach((c, i) => (attachConfirm(c), done(c, i)));
 
-    function mutate(card, idx, ep, body, busyMsg, onOk, onFail) {
-      var id = card.dataset.subId;
-      if (!id) return;
-      h.setBusy(card, true);
-      h.feedback(card, busyMsg);
-      h.post(h.API + "/" + encodeURIComponent(id) + "/" + ep, token, body).then((res) => {
-        if (res.ok && res.d.ok) {
-          var sub = res.d.subscription || {};
-          subs[idx] = { ...subs[idx], ...sub };
-          onOk(sub);
-        } else {
-          done(card, idx);
-          if (onFail) onFail();
-          h.feedback(card, res.d.error || "Could not update subscription right now.", true);
-        }
-      });
-    }
-
-    function rerender(card, idx, status, sub, msg) {
-      subs[idx] = { ...subs[idx], status, ...sub };
-      var tmp = document.createElement("div");
-      tmp.innerHTML = h.cardHtml(subs[idx], idx);
-      var next = tmp.firstElementChild;
-      attachConfirm(next);
-      card.replaceWith(next);
-      next.querySelector("button,select")?.focus?.({ preventScroll: true });
-      h.feedback(next, msg);
-    }
-
-    function openConfirm(card, act, text, okLbl, noLbl) {
-      var box = q(card, "confirm");
-      if (!box) return;
-      box.dataset.action = act;
-      q(box, "confirm-text").textContent = text;
-      q(box, "confirm-btn").textContent = okLbl;
-      q(box, "cancel-btn").textContent = noLbl;
-      var pf = q(box, "pause-field");
-      if (pf) pf.hidden = act !== "pause";
-      box.hidden = false;
-    }
-
-    function cardCtx(ev) {
-      var c = cl(ev.target, "card"),
-        i = c ? +c.dataset.subIdx : -1;
-      return subs[i] ? [c, i, subs[i]] : null;
-    }
-
-    sec.addEventListener("change", (ev) => {
-      var hit = cardCtx(ev);
-      if (!hit) return;
-      var [card, idx, s] = hit;
-      var pm = cl(ev.target, "pause-months");
-      if (pm) {
-        q(card, "confirm-text").textContent = pauseMsg(s, +pm.value || 1);
-        return;
-      }
-      var sel = cl(ev.target, "select");
-      if (!sel || sel.value === (sel.dataset.prev || "every-30-days")) return;
-      var prev = sel.dataset.prev || "every-30-days";
-      var next = sel.value;
-      mutate(
-        card,
-        idx,
-        "cadence",
-        { intervalKey: next },
-        "Updating delivery cadence…",
-        (sub) => {
-          done(card, idx);
-          sel.dataset.prev = next;
-          var dEl = q(card, "next-date");
-          if (dEl && sub.currentPeriodEnd) dEl.textContent = h.fmtDate(sub.currentPeriodEnd);
-          h.feedback(card, "Delivery cadence updated to " + h.cadLabel(next) + ".");
-        },
-        () => {
-          sel.value = prev;
-        }
-      );
+    on("change", (t, card, idx, s) => {
+      var pm = cl(t, "pause-months");
+      if (pm) return setT(card, "confirm-text", pauseMsg(s, +pm.value || 1));
+      var sel = cl(t, "select"),
+        prev = sel?.dataset.prev || "every-30-days",
+        next = sel?.value;
+      if (sel && next !== prev)
+        mutate(
+          card,
+          idx,
+          "cadence",
+          { intervalKey: next },
+          "Updating delivery cadence…",
+          (sub) => {
+            done(card, idx);
+            sel.dataset.prev = next;
+            if (sub.currentPeriodEnd) setT(card, "next-date", fd(sub.currentPeriodEnd));
+            fb(card, "Delivery cadence updated to " + h.cadLabel(next) + ".");
+          },
+          () => (sel.value = prev)
+        );
     });
 
-    sec.addEventListener("click", (ev) => {
-      var hit = cardCtx(ev);
-      if (!hit) return;
-      var [card, idx, s] = hit;
-      var t = ev.target;
-      var box = q(card, "confirm");
-      var qBtn = cl(t, "qty-btn");
+    on("click", (t, card, idx, s) => {
+      var b = (c) => cl(t, c),
+        box = q(card, "confirm");
+      if (b("addon-btn"))
+        return root.YL_UTILS?.loadModule?.("orders-subscription-addons", "YL_ORDERS_SUB_ADDONS")
+          .then((m) => m.handle(card, idx, subs, tok, h, api))
+          .catch(() => fb(card, E, true));
+      var qBtn = b("qty-btn");
       if (qBtn) {
-        var nq = Math.max(1, +s.quantity || 1) + (+qBtn.dataset.qty || 0);
+        var nq = (+s.quantity || 1) + (+qBtn.dataset.qty || 0);
         if (nq < 1 || nq > 10) return;
-        mutate(card, idx, "quantity", { quantity: nq }, "Updating quantity…", (sub) => {
+        return mutate(card, idx, "quantity", { quantity: nq }, "Updating quantity…", (sub) => {
           var v = +sub.quantity || nq;
-          h.setBusy(card, false, v);
-          var vEl = q(card, "qty-val");
-          if (vEl) vEl.textContent = String(v);
-          if (box && !box.hidden && box.dataset.action === "order-now") {
-            q(box, "confirm-text").textContent = orderNowMsg(subs[idx]);
-          }
-          h.feedback(card, "Quantity updated to " + v + ".");
+          subs[idx].quantity = v;
+          done(card, idx);
+          setT(card, "qty-val", v);
+          if (box && !box.hidden && box.dataset.action === "order-now")
+            setT(box, "confirm-text", orderNowMsg(subs[idx]));
+          fb(card, "Quantity updated to " + v + ".");
         });
-        return;
       }
-      if (cl(t, "skip-btn")) {
+      var pmv = () => +q(card, "pause-months")?.value || 1;
+      if (b("skip-btn"))
         openConfirm(
           card,
           "skip",
-          "Move next shipment to " +
-            h.fmtDate(addMonths(s.currentPeriodEnd, h.CAD[s.intervalKey] || 1)) +
-            "?",
-          "Confirm skip",
-          "Keep date"
+          "Move next shipment to " + fd(addM(s.currentPeriodEnd, h.CAD[s.intervalKey] || 1)) + "?",
+          "Confirm skip"
         );
-      } else if (cl(t, "pause-btn")) {
-        var pm = q(card, "pause-months");
-        openConfirm(card, "pause", pauseMsg(s, +(pm && pm.value) || 1), "Confirm pause", "Cancel");
-      } else if (cl(t, "order-now-btn")) {
-        openConfirm(card, "order-now", orderNowMsg(s), "Confirm send now", "Keep date");
-      } else if (cl(t, "resume-btn")) {
+      else if (b("pause-btn"))
+        openConfirm(card, "pause", pauseMsg(s, pmv()), "Confirm pause", "Cancel");
+      else if (b("order-now-btn"))
+        openConfirm(card, "order-now", orderNowMsg(s), "Confirm send now");
+      else if (b("resume-btn"))
         openConfirm(
           card,
           "resume",
-          "Resume billing for " + (s.productName || s.productId || "this subscription") + "?",
+          "Resume billing for " + nm(s, "this subscription") + "?",
           "Confirm resume",
           "Keep paused"
         );
-      } else if (cl(t, "cancel-btn") && box) {
-        box.hidden = true;
-      } else if (cl(t, "confirm-btn") && box) {
-        var act = box.dataset.action || "skip";
-        var body = act === "pause" ? { months: +q(card, "pause-months")?.value || 1 } : {};
+      else if (b("cancel-btn") && box) box.hidden = true;
+      else if (b("confirm-btn") && box) {
+        var act = box.dataset.action || "skip",
+          p = act === "pause";
         mutate(
           card,
           idx,
           act,
-          body,
+          p ? { months: pmv() } : {},
           act === "skip" ? "Skipping next shipment…" : "Updating subscription…",
           (sub) => {
-            var ds = h.fmtDate(sub.currentPeriodEnd);
-            if (act === "pause" || act === "resume") {
-              var p = act === "pause";
-              rerender(
+            var ds = fd(sub.currentPeriodEnd);
+            if (p || act === "resume")
+              return rerender(
                 card,
                 idx,
                 p ? "paused" : "active",
                 sub,
                 p
-                  ? ds
-                    ? "Subscription paused until " + ds + "."
-                    : "Subscription paused."
-                  : ds
-                    ? "Subscription resumed. Next shipment: " + ds + "."
-                    : "Subscription resumed."
+                  ? "Subscription paused" + (ds ? " until " + ds : "") + "."
+                  : "Subscription resumed." + (ds ? " Next shipment: " + ds + "." : "")
               );
-              return;
-            }
             done(card, idx);
             box.hidden = true;
-            var dEl = q(card, "next-date");
-            if (dEl && ds) dEl.textContent = ds;
-            h.feedback(
+            if (act === "order-now") {
+              subs[idx].pendingAddons = [];
+              root.YL_ORDERS_SUB_ADDONS?.sync?.(card, subs[idx], h, q);
+              q(card, "addons")?.remove();
+            }
+            if (ds) setT(card, "next-date", ds);
+            fb(
               card,
               act === "order-now"
                 ? "Immediate shipment requested." + (ds ? " Next cycle: " + ds + "." : "")
@@ -246,16 +240,10 @@
       }
     });
 
-    root.YL_ORDERS_SUB_SWAP?.bind(sec, subs, token, h, [
-      q,
-      cl,
-      mutate,
-      openConfirm,
-      rerender,
-      done
-    ]);
+    root.YL_ORDERS_SUB_SWAP?.bind(sec, subs, tok, h, api);
   }
 
-  root.YL_ORDERS_SUB_ACTIONS = { bind };
-  if (typeof module != "undefined") module.exports = root.YL_ORDERS_SUB_ACTIONS;
+  var out = { bind };
+  root.YL_ORDERS_SUB_ACTIONS = out;
+  if (typeof module != "undefined") module.exports = out;
 })(typeof window != "undefined" ? window : globalThis);

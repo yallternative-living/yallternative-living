@@ -570,7 +570,7 @@
           : null;
         if (!opt || isOptionSoldOut(opt)) return dropped++;
       }
-      if (it.id === "custom-box") {
+      if (it.id === "custom-box" && getCatalog()) {
         var boxCfg = getCatalog()?.shop?.customBox;
         var minBox = isNum(boxCfg?.minItems) ? boxCfg.minItems : 1;
         var maxBox = isNum(boxCfg?.maxItems) ? boxCfg.maxItems : 12;

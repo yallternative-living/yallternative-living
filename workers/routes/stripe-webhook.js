@@ -3267,7 +3267,7 @@ export async function processStripeEvent(event, env, ctx) {
     if (subId && (isRenewal || isImmediateShipment)) {
       try {
         const invLines = inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data : [];
-        const line = invLines[0] || null;
+        const line = invLines.find((l) => l && l.type === "subscription") || invLines[0] || null;
         const periodEnd =
           line && line.period && line.period.end ? Number(line.period.end) * 1000 : undefined;
         const md =
@@ -3285,7 +3285,7 @@ export async function processStripeEvent(event, env, ctx) {
                 const variant = String(
                   (entry && (entry.v || entry.variant || entry.variantLabel)) || ""
                 ).trim();
-                if (pid) renewalItems.push({ id: pid, qty, variant });
+                if (pid) renewalItems.push({ id: pid, qty, variant, kind: "subscription" });
               }
             }
           } catch {
@@ -3296,7 +3296,37 @@ export async function processStripeEvent(event, env, ctx) {
           renewalItems.push({
             id: String(md.yl_product_id).trim(),
             qty: Number(md.yl_quantity) || 1,
-            variant: String(md.yl_variant_label || "").trim()
+            variant: String(md.yl_variant_label || "").trim(),
+            kind: "subscription"
+          });
+        }
+        const addonItems = [];
+        let addonTotalCents = 0;
+        for (const ln of invLines) {
+          if (!ln || typeof ln !== "object") continue;
+          const lmd = (ln.metadata && typeof ln.metadata === "object" && ln.metadata) || {};
+          if (ln.type !== "invoiceitem" && String(lmd.yl_addon || "") !== "1") continue;
+          const pid = String(lmd.yl_product_id || "").trim();
+          const qty = Math.max(1, Math.floor(Number(ln.quantity || lmd.yl_quantity || 1)) || 1);
+          const variant = String(lmd.yl_variant_label || "").trim();
+          const lineAmount = Math.max(0, Math.round(Number(ln.amount) || 0));
+          const unitCents =
+            Math.max(0, Math.round(Number(lmd.yl_unit_amount_cents) || 0)) ||
+            Math.round(lineAmount / qty);
+          addonTotalCents += lineAmount || unitCents * qty;
+          addonItems.push({
+            id: pid,
+            qty,
+            variant,
+            name:
+              String(lmd.yl_product_name || "").trim() ||
+              String(ln.description || "")
+                .replace(/\s+[—-]\s+One-time add-on$/i, "")
+                .trim() ||
+              pid ||
+              "One-time add-on",
+            unitCents,
+            kind: "addon"
           });
         }
         const invoiceKey = inv.id || subId;
@@ -3318,7 +3348,7 @@ export async function processStripeEvent(event, env, ctx) {
             }
             return item.id;
           };
-          const resolvedItems = renewalItems.map((item) => {
+          const resolvedRenewalItems = renewalItems.map((item) => {
             const entry = productIndex.get(item.id);
             const stockUnit = resolveStockUnit(item);
             const candidates = stockUnit !== item.id ? [stockUnit, item.id] : [item.id];
@@ -3329,6 +3359,22 @@ export async function processStripeEvent(event, env, ctx) {
               candidates
             };
           });
+          const resolvedAddonItems = addonItems.map((item) => {
+            const entry = item.id ? productIndex.get(item.id) : null;
+            const stockUnit = item.id ? resolveStockUnit(item) : "";
+            const candidates = item.id
+              ? stockUnit && stockUnit !== item.id
+                ? [stockUnit, item.id]
+                : [item.id]
+              : [];
+            return {
+              ...item,
+              name: (entry && entry.name) || item.name,
+              stockUnit,
+              candidates
+            };
+          });
+          const resolvedItems = [...resolvedRenewalItems, ...resolvedAddonItems];
           let invEmail =
             typeof inv.customer_email === "string" && inv.customer_email.trim()
               ? inv.customer_email.trim()
@@ -3359,26 +3405,43 @@ export async function processStripeEvent(event, env, ctx) {
                 : "";
           let orderRecorded = false;
           if (orderRowKey) {
-            const orderItems = resolvedItems.length
-              ? resolvedItems.map((it) => ({
+            const subPaidCents = Math.max(0, (Number(inv.amount_paid) || 0) - addonTotalCents);
+            const subOrderItems = resolvedRenewalItems.length
+              ? resolvedRenewalItems.map((it) => ({
                   name: it.name,
                   quantity: it.qty,
                   unitCents:
-                    resolvedItems.length === 1 && Number(inv.amount_paid) > 0
-                      ? Math.round(Number(inv.amount_paid) / it.qty)
+                    resolvedRenewalItems.length === 1 && subPaidCents > 0
+                      ? Math.round(subPaidCents / it.qty)
                       : Number(md.yl_unit_amount_cents) || 0,
                   productId: it.id,
                   variant: it.variant,
                   kind: "subscription"
                 }))
-              : invLines.map((ln) => ({
-                  name: String((ln && ln.description) || md.yl_product_name || "Subscription"),
-                  quantity: Math.max(1, Number(ln && ln.quantity) || 1),
-                  unitCents: Number((ln && ln.amount) || 0),
-                  productId: String(md.yl_product_id || ""),
-                  variant: String(md.yl_variant_label || ""),
-                  kind: "subscription"
-                }));
+              : invLines
+                  .filter(
+                    (ln) =>
+                      ln &&
+                      ln.type !== "invoiceitem" &&
+                      !(ln.metadata && String(ln.metadata.yl_addon || "") === "1")
+                  )
+                  .map((ln) => ({
+                    name: String((ln && ln.description) || md.yl_product_name || "Subscription"),
+                    quantity: Math.max(1, Number(ln && ln.quantity) || 1),
+                    unitCents: Number((ln && ln.amount) || 0),
+                    productId: String(md.yl_product_id || ""),
+                    variant: String(md.yl_variant_label || ""),
+                    kind: "subscription"
+                  }));
+            const addonOrderItems = resolvedAddonItems.map((it) => ({
+              name: it.name,
+              quantity: it.qty,
+              unitCents: it.unitCents,
+              productId: it.id,
+              variant: it.variant,
+              kind: "addon"
+            }));
+            const orderItems = [...subOrderItems, ...addonOrderItems];
             let emailForOrder = invEmail;
             if (!emailForOrder) {
               const subRow = await getSubscriptionById(env.STATE_DB, subId).catch(() => null);
@@ -3459,6 +3522,11 @@ export async function processStripeEvent(event, env, ctx) {
             }
           }
         }
+        const addonSummary = addonItems.length
+          ? addonItems
+              .map((a) => `${a.name}${a.variant ? ` (${a.variant})` : ""} x${a.qty}`)
+              .join("; ")
+          : "";
         alertOwner(env, ctx, {
           key: `subscription:renewal:${invoiceKey}`,
           subject: `${isImmediateShipment ? "Subscription sent now" : "Subscription renewed"}: ${md.yl_product_name || md.yl_product_id || subId}`,
@@ -3466,7 +3534,8 @@ export async function processStripeEvent(event, env, ctx) {
             subscriptionId: subId,
             productId: md.yl_product_id || "",
             invoiceId: inv.id || "",
-            billingReason: inv.billing_reason || ""
+            billingReason: inv.billing_reason || "",
+            ...(addonSummary ? { addons: addonSummary } : {})
           }
         });
         outcome.subscriptionRenewal = { subscriptionId: subId };

@@ -1164,6 +1164,7 @@ async function testList() {
       "loyalty",
       "nextOffset",
       "orders",
+      "receivedGiftCards",
       "referral",
       "restockSignups",
       "sessionToken",
@@ -1418,6 +1419,7 @@ async function testList() {
         "loyalty",
         "nextOffset",
         "orders",
+        "receivedGiftCards",
         "referral",
         "restockSignups",
         "statusCounts",
@@ -5750,6 +5752,269 @@ async function testPickupRemindersCron() {
   }
 }
 
+async function testGiftCardBalancesAndRecipientSignIn() {
+  console.log("\n5h. Orders portal live gift card balances, history & recipient sign-in");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+  const { deriveGiftCardCode } = await import("../workers/routes/gift-cards.js");
+  const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const env = await makeEnv();
+  const buyerEmail = "buyer@example.com";
+  const recipientEmail = "recipient@example.com";
+  const scheduledOnlyEmail = "surprise@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_gc_buyer_order_1",
+    email: buyerEmail,
+    created: 1764300000,
+    amountTotalCents: 10000,
+    currency: "usd",
+    status: "fulfilled",
+    items: [{ name: "Digital Gift Card", quantity: 3, unitCents: 2500, kind: "gift-card" }]
+  });
+
+  // 1) Sent active card with partial redemption, refund restore, and active hold
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_buyer_order_1",
+    unitKey: "0-0",
+    buyerEmailHash: buyerHash,
+    amountCents: 5000,
+    recipientEmail: "Recipient@Example.com",
+    senderName: "Jordan M.",
+    personalMessage: "Enjoy!",
+    status: "sent",
+    sentAt: 1764500000000
+  });
+  const activeCode = await deriveGiftCardCode(
+    "cs_gc_buyer_order_1",
+    "0-0",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+  const activeLedger = giftCardLedger(env, activeCode);
+  await activeLedger.issue({
+    code: activeCode,
+    initialCents: 5000,
+    recipientEmail: recipientEmail,
+    source: "stripe_checkout",
+    stripePromoId: "promo_gc_active"
+  });
+  await activeLedger.reserve({ sessionId: "cs_spend_order_B7E49210", cents: 2000 });
+  await activeLedger.commit({ sessionId: "cs_spend_order_B7E49210", cents: 1750 });
+  await activeLedger.restore({
+    chargeId: "ch_refund_01",
+    cents: 500,
+    sessionId: "cs_spend_order_B7E49210"
+  });
+  await activeLedger.reserve({ sessionId: "cs_pending_hold_1", cents: 500 });
+
+  // 2) Sent fully depleted card ($0 remaining -> cardStatus "used")
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_buyer_order_1",
+    unitKey: "0-1",
+    buyerEmailHash: buyerHash,
+    amountCents: 2500,
+    recipientEmail: recipientEmail,
+    senderName: "Jordan M.",
+    status: "sent",
+    sentAt: 1764400000000
+  });
+  const usedCode = await deriveGiftCardCode(
+    "cs_gc_buyer_order_1",
+    "0-1",
+    env.STRIPE_WEBHOOK_SECRET
+  );
+  const usedLedger = giftCardLedger(env, usedCode);
+  await usedLedger.issue({
+    code: usedCode,
+    initialCents: 2500,
+    recipientEmail: recipientEmail,
+    source: "stripe_checkout",
+    stripePromoId: "promo_gc_used"
+  });
+  await usedLedger.reserve({ sessionId: "cs_spend_full_1", cents: 2500 });
+  await usedLedger.commit({ sessionId: "cs_spend_full_1", cents: 2500 });
+
+  // 3) Scheduled (unsent) card for a different recipient -> must NOT unlock recipient sign-in
+  await recordGiftCardDelivery(env.STATE_DB, {
+    sessionId: "cs_gc_buyer_order_1",
+    unitKey: "0-2",
+    buyerEmailHash: buyerHash,
+    amountCents: 2500,
+    recipientEmail: scheduledOnlyEmail,
+    senderName: "Jordan M.",
+    deliverOn: "2027-06-01",
+    deliverAt: 1811851200000,
+    status: "scheduled"
+  });
+
+  await withMocks(async (calls) => {
+    // Scheduled-only recipient gets NO link and NO code
+    const schedLinkRes = await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: scheduledOnlyEmail })
+      }),
+      env,
+      collectingCtx().ctx
+    );
+    eq(schedLinkRes.status, 200, "scheduled-only recipient request-link returns neutral 200");
+    eq(calls.resend.length, 0, "scheduled-only recipient receives no sign-in link");
+
+    // Sent gift card recipient with 0 prior orders receives a magic link
+    const linkRes = await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: recipientEmail })
+      }),
+      env,
+      {}
+    );
+    eq(linkRes.status, 200, "gift-card-only recipient request-link returns 200");
+    eq(calls.resend.length, 1, "gift-card-only recipient receives magic-link email");
+    const linkHtml = (calls.resend[0].message && calls.resend[0].message.html) || "";
+    const tokenMatch = /orders\.html\?token=([^"&]+)/.exec(linkHtml);
+    assert(Boolean(tokenMatch), "magic-link email contains orders.html?token=...");
+    const magicToken = decodeURIComponent(tokenMatch[1]);
+
+    // Sent gift card recipient with 0 prior orders also receives a 6-digit code
+    const codeRes = await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-code", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: recipientEmail })
+      }),
+      env,
+      {}
+    );
+    eq(codeRes.status, 200, "gift-card-only recipient request-code returns 200");
+    eq(calls.resend.length, 2, "gift-card-only recipient receives 6-digit code email");
+
+    // Recipient opens GET /api/orders with magic link
+    const recipListRes = await worker.fetch(
+      new Request(
+        `https://yallternativeliving.com/api/orders?token=${encodeURIComponent(magicToken)}`,
+        {
+          headers: { "CF-Connecting-IP": freshIp(), Origin: SITE }
+        }
+      ),
+      env,
+      collectingCtx().ctx
+    );
+    eq(recipListRes.status, 200, "recipient GET /api/orders returns 200");
+    const recipText = await recipListRes.text();
+    assert(!recipText.includes(activeCode), "recipient response never leaks active plaintext code");
+    assert(!recipText.includes(usedCode), "recipient response never leaks used plaintext code");
+    assert(
+      !recipText.includes("cs_gc_buyer_order_1"),
+      "recipient response never leaks buyer sessionId"
+    );
+    assert(!recipText.includes("promo_gc_"), "recipient response never leaks Stripe promo ID");
+    assert(!recipText.includes("ch_refund_01"), "recipient response never leaks Stripe charge ID");
+
+    const recipData = JSON.parse(recipText);
+    eq(recipData.orders.length, 0, "recipient with zero orders gets empty orders array");
+    eq(recipData.receivedGiftCards.length, 2, "recipient sees both sent gift cards");
+    const rActive = recipData.receivedGiftCards[0];
+    eq(rActive.amountCents, 5000, "active received card original amount is 5000");
+    eq(rActive.balanceCents, 3250, "active received card live balance is 3250");
+    eq(rActive.pendingCents, 500, "active received card pending hold is 500");
+    eq(rActive.spentCents, 1750, "active received card spent total is 1750");
+    eq(rActive.cardStatus, "active", "active received card status is active");
+    eq(rActive.senderName, "Jordan M.", "active received card carries senderName");
+    eq(
+      rActive.history.map((e) => [e.kind, e.deltaCents, e.balanceAfterCents]),
+      [
+        ["restore", 500, 3750],
+        ["commit", -1750, 3250],
+        ["issue", 5000, 5000]
+      ],
+      "active received card history includes restore, commit (actual spent delta), and issue newest-first"
+    );
+    assert(
+      typeof rActive.history[1].orderRef === "string" && rActive.history[1].orderRef.length === 8,
+      "recipient commit entry includes 8-char short orderRef"
+    );
+
+    const rUsed = recipData.receivedGiftCards[1];
+    eq(rUsed.balanceCents, 0, "depleted received card balance is 0");
+    eq(rUsed.cardStatus, "used", "depleted received card status is used");
+    eq(
+      rUsed.history.map((e) => [e.kind, e.deltaCents, e.balanceAfterCents]),
+      [
+        ["commit", -2500, 0],
+        ["issue", 2500, 2500]
+      ],
+      "depleted received card keeps dated redemption history"
+    );
+
+    // Buyer opens GET /api/orders -> purchased giftCardDeliveries enriched without recipient orderRef or codes
+    await worker.fetch(
+      new Request("https://yallternativeliving.com/api/orders/request-link", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": freshIp(),
+          Origin: SITE
+        },
+        body: JSON.stringify({ email: buyerEmail })
+      }),
+      env,
+      {}
+    );
+    const buyerTokenMatch = /orders\.html\?token=([^"&]+)/.exec(
+      (calls.resend[2].message && calls.resend[2].message.html) || ""
+    );
+    const buyerToken = decodeURIComponent(buyerTokenMatch[1]);
+    const buyerListRes = await worker.fetch(
+      new Request(
+        `https://yallternativeliving.com/api/orders?token=${encodeURIComponent(buyerToken)}`,
+        {
+          headers: { "CF-Connecting-IP": freshIp(), Origin: SITE }
+        }
+      ),
+      env,
+      collectingCtx().ctx
+    );
+    eq(buyerListRes.status, 200, "buyer GET /api/orders returns 200");
+    const buyerText = await buyerListRes.text();
+    assert(!buyerText.includes(activeCode), "buyer response never leaks active plaintext code");
+    assert(!buyerText.includes(usedCode), "buyer response never leaks used plaintext code");
+    const buyerData = JSON.parse(buyerText);
+    const deliveries = buyerData.orders[0].giftCardDeliveries;
+    eq(deliveries.length, 3, "buyer sees all 3 purchased gift cards");
+    eq(deliveries[0].balanceCents, 3250, "buyer active card has live balance 3250");
+    eq(deliveries[0].pendingCents, 500, "buyer active card has pending hold 500");
+    eq(deliveries[0].cardStatus, "active", "buyer active card status is active");
+    eq(
+      deliveries[0].history.some((e) => "orderRef" in e),
+      false,
+      "buyer gift card history omits recipient orderRef"
+    );
+    eq(deliveries[1].balanceCents, 0, "buyer depleted card has balance 0");
+    eq(deliveries[1].cardStatus, "used", "buyer depleted card status is used");
+    eq(deliveries[2].balanceCents, 2500, "buyer scheduled card has full balance 2500");
+    eq(deliveries[2].cardStatus, "scheduled", "buyer scheduled card status is scheduled");
+  });
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -5769,6 +6034,7 @@ async function testPickupRemindersCron() {
   await testOrdersEmailPreferences();
   await testOrdersRestockWaitlists();
   await testOrderReceiptTotals();
+  await testGiftCardBalancesAndRecipientSignIn();
   await testPickupRemindersCron();
   testDocsAndPages();
 

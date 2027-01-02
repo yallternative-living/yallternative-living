@@ -110,7 +110,11 @@ async function newPage(browser, base, { items = [], api = {} } = {}) {
     });
   page.stockIs = (id, n) =>
     page.waitForFunction(
-      (pid, want) => window.YL_PRODUCTS.products.find((p) => p.id === pid).stock === want,
+      (pid, want) =>
+        Boolean(
+          window.YL_PRODUCTS &&
+          window.YL_PRODUCTS.products.find((p) => p.id === pid)?.stock === want
+        ),
       { timeout: 5000 },
       id,
       n
@@ -167,10 +171,10 @@ async function run() {
       page.inventoryReads === 1,
       page.inventoryReads
     );
-    await page.stockIs(SOLD_OUT, 0);
     await page.evaluate(() =>
       window.YLCart.addItem({ id: "miracle-balm", name: "Miracle Balm", price: 18, qty: 1 })
     );
+    await page.stockIs(SOLD_OUT, 0);
     await page
       .waitForSelector("[data-upsell-id], .yl-cart-upsell-card, .yl-cart-upsell-item", {
         timeout: 5000

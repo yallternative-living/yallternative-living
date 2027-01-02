@@ -2057,6 +2057,156 @@ async function run() {
         await context.close();
       }
     }
+
+    // ------------------------------------------------------------------
+    // Scenario: non-catalog page defers products-data.js until interaction
+    // ------------------------------------------------------------------
+    {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+
+      try {
+        await page.setViewport({ width: 1280, height: 800 });
+        await page.setRequestInterception(true);
+        const productsDataReqs = [];
+        page.on("request", (req) => {
+          const u = req.url();
+          if (u.endsWith("/sw.js")) {
+            return req.abort("failed");
+          }
+          if (u.includes("/assets/js/products-data.js")) {
+            productsDataReqs.push(new URL(u).pathname);
+          }
+          if (u.includes("/api/")) {
+            return req.respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({})
+            });
+          }
+          return req.continue();
+        });
+
+        await page.goto(`${base}/about.html`, { waitUntil: "networkidle2" });
+        const initialState = await page.evaluate(() => ({
+          hasProducts: !!window.YL_PRODUCTS,
+          productsResourceCount: performance
+            .getEntriesByType("resource")
+            .filter((e) => e.name.includes("/assets/js/products-data.js")).length,
+          productsScriptCount: document.querySelectorAll('script[src*="products-data.js"]').length,
+          contentThreshold: window.YL_CONTENT?.site?.freeShippingThreshold ?? null,
+          announcementText: (document.querySelector(".announcement-bar")?.textContent || "").trim()
+        }));
+        check(
+          "about.html initial load with empty cart makes 0 requests for products-data.js and keeps YL_CONTENT threshold",
+          productsDataReqs.length === 0 &&
+            initialState.productsResourceCount === 0 &&
+            initialState.productsScriptCount === 0 &&
+            initialState.hasProducts === false &&
+            typeof initialState.contentThreshold === "number" &&
+            initialState.contentThreshold > 0,
+          JSON.stringify({ productsDataReqs, initialState })
+        );
+
+        // Opening global search loads products-data.js once and hydrates product index
+        await page.click("#globalSearchTrigger, [data-action='open-global-search']");
+        const searchHydrated = await waitFor(
+          page,
+          () =>
+            !!(
+              window.YL_PRODUCTS &&
+              Array.isArray(window.YL_PRODUCTS.products) &&
+              window.YL_PRODUCTS.products.length > 0 &&
+              window.YL_SEARCH_INDEX &&
+              Array.isArray(window.YL_SEARCH_INDEX.products) &&
+              window.YL_SEARCH_INDEX.products.length > 0
+            ),
+          8000
+        );
+        const afterSearchCounts = await page.evaluate(() => ({
+          productsResourceCount: performance
+            .getEntriesByType("resource")
+            .filter((e) => e.name.includes("/assets/js/products-data.js")).length,
+          productsScriptCount: document.querySelectorAll('script[src*="products-data.js"]').length
+        }));
+        check(
+          "opening global search on about.html loads products-data.js once and hydrates YL_SEARCH_INDEX.products",
+          searchHydrated === true &&
+            afterSearchCounts.productsResourceCount === 1 &&
+            afterSearchCounts.productsScriptCount === 1 &&
+            pageErrors.length === 0,
+          JSON.stringify({ searchHydrated, afterSearchCounts, pageErrors })
+        );
+
+        // Subsequent cart drawer and wishlist drawer opens reuse loaded YL_PRODUCTS without duplicate requests
+        await page.keyboard.press("Escape");
+        await waitFor(
+          page,
+          () => {
+            const m = document.getElementById("global-search-modal");
+            return !m || (!m.open && !m.hasAttribute("open"));
+          },
+          4000
+        );
+        await page.click(".cart-toggle");
+        const cartOpened = await waitFor(
+          page,
+          () => {
+            const d = document.getElementById("yl-cart-drawer");
+            if (!d) return false;
+            if (d.hasAttribute("open") || d.classList.contains("open")) return true;
+            try {
+              return d.matches(":popover-open");
+            } catch {
+              return false;
+            }
+          },
+          8000
+        );
+        await page.keyboard.press("Escape");
+        await waitFor(
+          page,
+          () => {
+            const d = document.getElementById("yl-cart-drawer");
+            if (!d) return true;
+            try {
+              return !d.matches(":popover-open") && !d.classList.contains("open");
+            } catch {
+              return !d.classList.contains("open");
+            }
+          },
+          4000
+        );
+        await page.click(".wish-toggle, [data-action='open-wishlist']");
+        const wishOpened = await waitFor(
+          page,
+          () => {
+            const d = document.getElementById("wishDrawer");
+            return !!(d && d.classList.contains("open") && !d.hasAttribute("inert"));
+          },
+          8000
+        );
+        const afterDrawersCounts = await page.evaluate(() => ({
+          productsResourceCount: performance
+            .getEntriesByType("resource")
+            .filter((e) => e.name.includes("/assets/js/products-data.js")).length,
+          productsScriptCount: document.querySelectorAll('script[src*="products-data.js"]').length
+        }));
+        check(
+          "cart drawer and wishlist drawer on about.html open cleanly and reuse products-data.js without refetching",
+          cartOpened === true &&
+            wishOpened === true &&
+            afterDrawersCounts.productsResourceCount === 1 &&
+            afterDrawersCounts.productsScriptCount === 1 &&
+            pageErrors.length === 0,
+          JSON.stringify({ cartOpened, wishOpened, afterDrawersCounts, pageErrors })
+        );
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     await browser.close();
     server.close();

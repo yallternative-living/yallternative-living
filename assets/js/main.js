@@ -125,6 +125,19 @@
   function loadLazyModule(name, globalName, opts) {
     return utils.loadModule(name, globalName, Object.assign({ v: "2.0" }, opts));
   }
+  function ensureProductsDataLoaded() {
+    if (typeof window !== "undefined" && window.YL_PRODUCTS) {
+      return Promise.resolve(window.YL_PRODUCTS);
+    }
+    return typeof utils.ensureProductsDataLoaded === "function"
+      ? utils.ensureProductsDataLoaded()
+      : loadLazyModule("products-data", "YL_PRODUCTS", { script: 1 });
+  }
+  function loadA11yModal() {
+    return loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(function () {
+      return null;
+    });
+  }
 
   var ensureCssLoads = Object.create(null);
   function ensureCss(href, opts, cb) {
@@ -646,8 +659,9 @@
     navMQ.addEventListener?.("change", syncNavInertLight);
     navToggle.addEventListener("click", () => {
       if (mobileNav) return mobileNav.toggle();
-      loadLazyModule("mobile-nav", "YL_MOBILE_NAV")
-        .then((fn) => {
+      Promise.all([loadLazyModule("mobile-nav", "YL_MOBILE_NAV"), loadA11yModal()])
+        .then((res) => {
+          var fn = res[0];
           if (!mobileNav && typeof fn === "function") {
             mobileNav = fn({
               navToggle,
@@ -1453,6 +1467,28 @@
             .catch(function () {});
         };
       }
+      if (!window.YL_APPLY_LIVE_SNAPSHOT) {
+        window.YL_APPLY_LIVE_SNAPSHOT = function (data) {
+          var ch = getCardHelpers();
+          if (ch && typeof ch.applyRememberedStock === "function") {
+            return ch.applyRememberedStock(data);
+          }
+          try {
+            if (localStorage.getItem("yl_live_stock")) {
+              ensureCardHelpers()
+                .then(function (loaded) {
+                  if (loaded && typeof loaded.applyRememberedStock === "function") {
+                    loaded.applyRememberedStock(data);
+                  }
+                })
+                .catch(function () {});
+            }
+          } catch {
+            /* storage unavailable */
+          }
+          return [];
+        };
+      }
     }
   }
 
@@ -1654,6 +1690,7 @@
         ensureGlobalSearchLoaded,
         ensureMedicalQueryRouterLoaded,
         ensureProductDetailsLoaded,
+        ensureProductsDataLoaded,
         ensureSearchIndexLoaded,
         ensureShopSearchUiLoaded,
         escapeRegExp,
@@ -1703,6 +1740,7 @@
         labelStartClock,
         lazyLoadFail,
         liveStockEnabled,
+        loadA11yModal,
         loadLazyModule,
         loadLazyStylesheet,
         loadScentAlts,
@@ -1813,12 +1851,24 @@
     ensureWishlistDrawerInstance(cjsReq("./wishlist-drawer.js"));
   }
   function ensureWishlistDrawerLoaded() {
-    if (wishlistDrawer && wishlistCore) return Promise.resolve(wishlistDrawer);
+    if (wishlistDrawer && wishlistCore) {
+      return ensureProductsDataLoaded()
+        .catch(function () {
+          return null;
+        })
+        .then(function () {
+          return wishlistDrawer;
+        });
+    }
     return Promise.all([
       loadLazyModule("wishlist-core", "YL_WISHLIST_CORE"),
       loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
+      loadA11yModal(),
       loadLazyStylesheet("wishlist-drawer"),
-      ensureCardHelpers()
+      ensureCardHelpers(),
+      ensureProductsDataLoaded().catch(function () {
+        return null;
+      })
     ]).then(function (res) {
       ensureWishlistCoreInstance(res[0]);
       return ensureWishlistDrawerInstance(res[1]);
@@ -1929,7 +1979,12 @@
           return null;
         })
       : Promise.resolve(null);
-    Promise.all([loadLazyModule("lightbox", "YL_LIGHTBOX"), cssReady, cardHelpersReady])
+    Promise.all([
+      loadLazyModule("lightbox", "YL_LIGHTBOX"),
+      loadA11yModal(),
+      cssReady,
+      cardHelpersReady
+    ])
       .then(function (res) {
         var fn = res[0];
         if (!lightboxCtrl && typeof fn === "function") {
@@ -2008,6 +2063,7 @@
       var reqId = ++pendingRestockReqId;
       Promise.all([
         loadLazyModule("restock-modal", "YL_RESTOCK_MODAL"),
+        loadA11yModal(),
         loadLazyStylesheet("restock-modal").catch(function () {})
       ])
         .then(function (res) {
@@ -2590,7 +2646,12 @@
 
     if (!message && !seasonalActive) {
       var data = window.YL_PRODUCTS;
-      var threshold = data && data.shop && data.shop.freeShippingThreshold;
+      var threshold =
+        data && data.shop && data.shop.freeShippingThreshold != null
+          ? data.shop.freeShippingThreshold
+          : window.YL_CONTENT &&
+            window.YL_CONTENT.site &&
+            window.YL_CONTENT.site.freeShippingThreshold;
       if (!threshold || threshold <= 0) return;
       /* "or more", not "over": workers/checkout.js waives shipping at
          >= the threshold, so a cart of exactly $40.00 ships free while the
@@ -3233,9 +3294,12 @@
   }
   function ensureSearchBootstrapLoaded() {
     if (searchBootstrap) return Promise.resolve(searchBootstrap);
-    return loadLazyModule("global-search-bootstrap", "YL_GLOBAL_SEARCH_BOOTSTRAP").then(
-      ensureSearchBootstrapInstance
-    );
+    return Promise.all([
+      loadLazyModule("global-search-bootstrap", "YL_GLOBAL_SEARCH_BOOTSTRAP"),
+      loadA11yModal()
+    ]).then(function (res) {
+      return ensureSearchBootstrapInstance(res[0]);
+    });
   }
   function ensureSearchIndexLoaded() {
     if (searchBootstrap) return searchBootstrap.ensureSearchIndexLoaded();
@@ -3244,9 +3308,16 @@
     });
   }
   function ensureGlobalSearchLoaded() {
-    if (searchBootstrap) return searchBootstrap.ensureGlobalSearchLoaded();
-    return ensureSearchBootstrapLoaded().then(function (b) {
-      return b ? b.ensureGlobalSearchLoaded() : null;
+    var productsReady = ensureProductsDataLoaded().catch(function () {
+      return null;
+    });
+    var searchReady = searchBootstrap
+      ? searchBootstrap.ensureGlobalSearchLoaded()
+      : ensureSearchBootstrapLoaded().then(function (b) {
+          return b ? b.ensureGlobalSearchLoaded() : null;
+        });
+    return Promise.all([searchReady, productsReady]).then(function (res) {
+      return res[0];
     });
   }
   function ensureShopSearchUiLoaded() {
@@ -3699,6 +3770,9 @@
       );
     }
     parent.appendChild(s);
+    ensureProductsDataLoaded().catch(function () {
+      return null;
+    });
     ensureProductDetailsLoaded().catch(function () {
       return null;
     });

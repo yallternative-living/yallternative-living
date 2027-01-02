@@ -487,10 +487,14 @@
   }
 
   var rememberedStock = [];
-  function applyRememberedStock() {
+  var liveSnapshotAppliedTo = null;
+  function applyRememberedStock(data) {
+    var prods = (data && data.products) || getCatalogProducts();
+    if (!Array.isArray(prods) || !prods.length || liveSnapshotAppliedTo === prods) {
+      return rememberedStock;
+    }
+    liveSnapshotAppliedTo = prods;
     if (!liveStockEnabled()) return rememberedStock;
-    var prods = getCatalogProducts();
-    if (!prods.length) return rememberedStock;
     var changed = applyLiveInventory(readLiveSnapshot(), prods);
     if (changed.length) {
       rememberedStock = changed;
@@ -499,8 +503,10 @@
     return rememberedStock;
   }
   applyRememberedStock();
+  if (root) root.YL_APPLY_LIVE_SNAPSHOT = applyRememberedStock;
 
   function refreshStock() {
+    applyRememberedStock();
     var snap = readLiveSnapshot();
     if (liveReadPending || (snap && Date.now() - snap.at < LIVE_RECHECK_MS)) return;
     fetchLiveInventory(getCatalogProducts());
@@ -524,8 +530,13 @@
         .then((payload) => {
           liveReadPending = false;
           if (!payload) return;
-          var changed = applyLiveInventory(payload, products);
-          if (payload.products) writeLiveSnapshot(payload);
+          var target = getCatalogProducts();
+          if (!target.length) target = products;
+          var changed = applyLiveInventory(payload, target);
+          if (payload.products) {
+            writeLiveSnapshot(payload);
+            if (Array.isArray(target) && target.length) liveSnapshotAppliedTo = target;
+          }
           if (changed.length) tellStockChanged(changed);
         })
         .catch(() => {

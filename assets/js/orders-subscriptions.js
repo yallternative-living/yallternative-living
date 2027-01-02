@@ -9,41 +9,41 @@
     ((s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"));
   var money = u.money || ((n) => "$" + (+n || 0).toFixed(2));
   var tr = u.tr || ((k, v) => v);
-  var API = "/api/orders/subscriptions";
-  var CAD = { "every-30-days": 1, "every-60-days": 2, "every-90-days": 3 };
-  var ST = { active: "Active", paused: "Paused", past_due: "Past due", canceled: "Canceled" };
-  var cadLabel = (k) => (CAD[k] ? "Every " + CAD[k] * 30 + " days" : k || "Every 30 days");
-  var fmtDate = (ms) =>
-    ms
-      ? new Date(+ms).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-          timeZone: "UTC"
-        })
-      : "";
-  var post = (url, token, body) =>
-    fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-      body: JSON.stringify(body || {})
-    })
-      .then((r) =>
-        r
-          .json()
-          .catch(() => ({}))
-          .then((d) => ({ ok: !!r?.ok, d: d || {} }))
-      )
-      .catch(() => ({ ok: false, d: {} }));
-  var btnHtml = (cls, txt, pri) =>
-    '<button type="button" class="btn btn-' +
-    (pri ? "primary" : "outline") +
-    " btn-sm orders-sub-" +
-    cls +
-    '">' +
-    txt +
-    "</button>";
-  var show = (el, msg) => el && ((el.hidden = !msg), (el.textContent = msg || ""));
+  var API = "/api/orders/subscriptions",
+    CAD = { "every-30-days": 1, "every-60-days": 2, "every-90-days": 3 },
+    ST = { active: "Active", paused: "Paused", past_due: "Past due", canceled: "Canceled" },
+    cadLabel = (k) => (CAD[k] ? "Every " + CAD[k] * 30 + " days" : k || "Every 30 days"),
+    fmtDate = (ms) =>
+      ms
+        ? new Date(+ms).toLocaleDateString("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+            timeZone: "UTC"
+          })
+        : "",
+    post = (url, token, body) =>
+      fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+        body: JSON.stringify(body || {})
+      })
+        .then((r) =>
+          r
+            .json()
+            .catch(() => ({}))
+            .then((d) => ({ ok: !!r?.ok, d: d || {} }))
+        )
+        .catch(() => ({ ok: false, d: {} })),
+    btnHtml = (cls, txt, pri) =>
+      '<button type="button" class="btn btn-' +
+      (pri ? "primary" : "outline") +
+      " btn-sm orders-sub-" +
+      cls +
+      '">' +
+      txt +
+      "</button>",
+    show = (el, msg) => el && ((el.hidden = !msg), (el.textContent = msg || ""));
 
   function cardHtml(s, i) {
     var st = s.status || "active";
@@ -103,6 +103,7 @@
         btnHtml("order-now-btn", "Send now") +
         btnHtml("skip-btn", "Skip next shipment") +
         btnHtml("pause-btn", "Pause") +
+        btnHtml("addon-btn", "Add one-time item") +
         "</div></div>"
       : paused
         ? '<div class="orders-sub-actions">' + btnHtml("resume-btn", "Resume plan") + "</div>"
@@ -149,7 +150,7 @@
       .then((r) => (r?.ok ? r.json() : null))
       .then((data) => {
         var list = data?.subscriptions;
-        if (!list?.map || !list.length) return null;
+        if (!list?.length) return null;
         var subs = list.map((x) => ({ ...x }));
         container.querySelector("#ordersSubscriptionsSection")?.remove();
         var sec = document.createElement("section");
@@ -177,7 +178,7 @@
           btn.disabled = true;
           show(statusEl, "Opening billing portal…");
           post("/api/orders/billing-portal", token).then((res) => {
-            var loc = window.location,
+            var loc = root.location,
               u0 = res.ok && typeof res.d.url == "string" ? res.d.url : "",
               o = loc?.origin;
             if (/^https:\/\//i.test(u0) || (o?.startsWith("http") && u0.startsWith(o + "/")))
@@ -202,11 +203,9 @@
         return Promise.resolve(
           root?.YL_ORDERS_SUB_ACTIONS ||
             (typeof module != "undefined" && require("./orders-subscriptions-actions.js")) ||
-            u
-              .loadModule?.("orders-subscriptions-actions", "YL_ORDERS_SUB_ACTIONS")
-              .catch(() => null)
+            u.loadModule?.("orders-subscriptions-actions", "YL_ORDERS_SUB_ACTIONS").catch(() => {})
         ).then((act) => {
-          if (typeof act?.bind == "function") act.bind(sec, subs, token, helpers);
+          if (act?.bind) act.bind(sec, subs, token, helpers);
           else show(statusEl, "Subscription controls couldn't load. Refresh to try again.");
           return sec;
         });

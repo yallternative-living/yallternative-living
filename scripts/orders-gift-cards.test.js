@@ -411,6 +411,115 @@ async function main() {
     }
   });
 
+  await test("sent gift card renders inline balance, status pill, pending hold, and expandable history via gcUi", async () => {
+    const h = createHarness();
+    try {
+      const { win, doc } = h;
+      const el = (tag, cls, text) => {
+        const node = doc.createElement(tag);
+        if (cls) node.className = cls;
+        if (text != null) node.textContent = String(text);
+        return node;
+      };
+      const modWithGcUi = win.YL_ORDERS_GIFT_CARDS.create({
+        el,
+        label: (n, t) => n.setAttribute("aria-label", String(t || "")),
+        tr: (_k, _p, fb) => fb || _k,
+        inSpanish: () => false,
+        request: () => Promise.resolve({ status: 200, data: { ok: true } }),
+        utils: { todayInEastern: () => "2026-06-01" },
+        placedOn: () => "Dec 3, 2026",
+        token: () => "v1.static-gc-token.sig",
+        a11y: () => null,
+        focus: () => true,
+        api: { money: (cents) => `$${(Number(cents || 0) / 100).toFixed(2)}` },
+        gcUi: {
+          initRow: (info, actionsWrap, order, cardData) => {
+            const balRow = el("div", "orders-gift-balance-row");
+            const balText = el("span", "orders-gift-balance", "");
+            const pill = el("span", "orders-gift-state", "");
+            balRow.append(balText, pill);
+            const pend = el("p", "orders-gift-pending", "");
+            pend.hidden = true;
+            info.append(balRow, pend);
+            const histList = el("div", "orders-gift-history");
+            histList.hidden = true;
+            if (Array.isArray(cardData.history) && cardData.history.length > 0) {
+              const btn = el(
+                "button",
+                "btn btn-outline btn-sm orders-gift-history-btn",
+                "View history"
+              );
+              btn.type = "button";
+              btn.setAttribute("aria-expanded", "false");
+              btn.addEventListener("click", () => {
+                const open = btn.getAttribute("aria-expanded") === "true";
+                btn.setAttribute("aria-expanded", String(!open));
+                histList.hidden = open;
+              });
+              actionsWrap.appendChild(btn);
+            }
+            return {
+              histList,
+              paint: (state) => {
+                balText.textContent = `$${state.balanceCents / 100} remaining of $${state.amountCents / 100}`;
+                pill.textContent = state.cardStatus === "used" ? "Used" : "Active";
+                pend.hidden = !(state.pendingCents > 0);
+                pend.textContent =
+                  state.pendingCents > 0 ? `$${state.pendingCents / 100} pending at checkout` : "";
+              }
+            };
+          }
+        }
+      });
+
+      const order = makeScheduledOrder({
+        giftCardDeliveries: [
+          {
+            sessionId: "cs_gc_sent_01",
+            unitKey: "0-0",
+            recipientEmail: "sam@example.com",
+            amountCents: 2500,
+            balanceCents: 0,
+            pendingCents: 0,
+            spentCents: 2500,
+            cardStatus: "used",
+            status: "sent",
+            sentAt: 1764300000,
+            resendCount: 0,
+            maxResends: 5,
+            history: [
+              { kind: "commit", at: 1764720000, deltaCents: -2500, balanceAfterCents: 0 },
+              { kind: "issue", at: 1764300000, deltaCents: 2500, balanceAfterCents: 2500 }
+            ]
+          }
+        ]
+      });
+
+      const wrap = modWithGcUi.renderGiftCardDeliveries(order);
+      doc.body.appendChild(wrap);
+      assert.strictEqual(
+        wrap.querySelector(".orders-gift-balance").textContent,
+        "$0 remaining of $25"
+      );
+      assert.strictEqual(wrap.querySelector(".orders-gift-state").textContent, "Used");
+      const histBtn = wrap.querySelector(".orders-gift-history-btn");
+      const histList = wrap.querySelector(".orders-gift-history");
+      assert.strictEqual(histBtn.getAttribute("aria-expanded"), "false");
+      assert.strictEqual(histList.hidden, true);
+      histBtn.click();
+      assert.strictEqual(histBtn.getAttribute("aria-expanded"), "true");
+      assert.strictEqual(histList.hidden, false);
+      assert.strictEqual(
+        wrap.querySelector(".orders-gift-resend-btn").textContent,
+        "Resend gift card",
+        "existing resend control remains intact"
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
   finish();
 }
 

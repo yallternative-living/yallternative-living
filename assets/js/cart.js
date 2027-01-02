@@ -589,7 +589,16 @@
     }
     return liveEl;
   };
-  var flashAdded = (b) => a11y?.flashInlineConfirm?.(b);
+  var hasA11yModal = () => !!(root.YL_A11yModal || cjsReq("./modules/a11y-modal.js"));
+  var ensureA11yModal = () => loadModule("modules/a11y-modal", "YL_A11yModal").catch(() => null);
+  var flashAdded = (b) => {
+    var target = b || (typeof document !== "undefined" ? document.activeElement : null);
+    if (hasA11yModal()) return a11y?.flashInlineConfirm?.(target);
+    ensureA11yModal().then((m) => {
+      if (m) a11y?.flashInlineConfirm?.(target);
+    });
+    return false;
+  };
 
   var drawerCtrl = null;
   var pendingOpenId = 0;
@@ -679,6 +688,7 @@
       selectedFreeGiftOption,
       giftWrapConfig: () => getEngineMod()?.giftWrapConfig?.() || null,
       getActiveRuleForItem: (...a) => getEngineMod()?.getActiveRuleForItem(...a) || null,
+      itemMatchesRule: (...a) => getEngineMod()?.itemMatchesRule(...a) || false,
       ruleQualifyingCount: (...a) => getEngineMod()?.ruleQualifyingCount(...a) || 0,
       calculateDispatchStatus,
       upcomingPickupEvents,
@@ -768,6 +778,13 @@
     ensureLazy(hasCompositeItem(), getCompMod(), "cart-composite", "YL_CART_COMPOSITE");
   var ensureAttendeesLoaded = () =>
     ensureLazy(state.items.some(isTkt), getAttendeesMod(), "cart-attendees", "YL_CART_ATTENDEES");
+  var ensureProductsDataLoaded = () =>
+    root.YL_PRODUCTS
+      ? Promise.resolve(root.YL_PRODUCTS)
+      : (isFn(utils.ensureProductsDataLoaded)
+          ? utils.ensureProductsDataLoaded()
+          : utils.loadModule("products-data", "YL_PRODUCTS", { v: "2.0", script: 1 })
+        ).catch(() => null);
   var ensureProductDetailsLoaded = () =>
     root.YL_PRODUCT_DETAILS
       ? Promise.resolve(root.YL_PRODUCT_DETAILS)
@@ -792,9 +809,10 @@
     var existing = getDrawer();
     if (existing) {
       warmDrawerDeps();
-      return calendarUpcoming()
-        ? Promise.resolve(existing)
-        : ensureEventsLoaded().then(() => existing);
+      var deps = [];
+      if (!root.YL_PRODUCTS) deps.push(ensureProductsDataLoaded());
+      if (!calendarUpcoming()) deps.push(ensureEventsLoaded());
+      return deps.length ? Promise.all(deps).then(() => existing) : Promise.resolve(existing);
     }
     var hasComp = hasCompositeItem();
     var bgLoad = (p, k, guard) =>
@@ -804,12 +822,14 @@
     var ready = Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
+      ensureA11yModal(),
       loadModule("cart-ops", "YL_CART_OPS"),
       ensureEngineLoaded(),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
       hasComp ? bgLoad("cart-composite", "YL_CART_COMPOSITE", () => false) : Promise.resolve(null),
       ensureAttendeesLoaded(),
       ensureEventsLoaded(),
+      ensureProductsDataLoaded(),
       loadRewards(),
       state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
@@ -837,6 +857,7 @@
     }
     var capturedOpener =
       a11y?.pickOpener?.(opener, null) ||
+      (opener && typeof opener.focus === "function" ? opener : null) ||
       (typeof document !== "undefined" ? document.activeElement : null);
     var openId = ++pendingOpenId;
     loadCartDrawer().then(
@@ -1480,8 +1501,24 @@
     opts = opts || {};
     if (initialized && !opts.force) return;
     initialized = true;
+    var flushLoadNotice = () => {
+      if (!state.loadNotice) return;
+      announce(state.loadNotice);
+      /* Say it on screen too, not only to the live region (verify-B M-12). */
+      state.storageNotice = state.loadNotice;
+      state.loadNotice = "";
+    };
     load();
     updateBadges();
+    if (state.items.length && !root.YL_PRODUCTS) {
+      ensureProductsDataLoaded().then((d) => {
+        if (!d) return;
+        load();
+        flushLoadNotice();
+        updateBadges();
+        if (isDrawerOpen()) render();
+      });
+    }
     if (state.isPickup && (!calendarUpcoming() || !getPickupMod())) {
       ensureEventsLoaded().then(() => isDrawerOpen() && render());
     }
@@ -1490,12 +1527,7 @@
         .then((rm) => rm.hydrateStored(drawerCtx()))
         .catch(() => {});
     }
-    if (state.loadNotice) {
-      announce(state.loadNotice);
-      /* Say it on screen too, not only to the live region (verify-B M-12). */
-      state.storageNotice = state.loadNotice;
-      state.loadNotice = "";
-    }
+    flushLoadNotice();
 
     var siteCfg = siteConf();
     var urlPromo = "";
@@ -1685,6 +1717,7 @@
   var runPromo = (fn, fb) =>
     Promise.all([
       loadModule("promo-banner", "YL_PROMO_BANNER"),
+      ensureA11yModal(),
       getPromoMod() ? Promise.resolve(getPromoMod()) : loadPromo(),
       getRewardsMod() ? Promise.resolve(getRewardsMod()) : loadRewards().catch(() => null)
     ]).then(

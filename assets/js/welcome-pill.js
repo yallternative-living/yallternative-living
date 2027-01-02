@@ -37,6 +37,9 @@
       var reqId = ++pendingWelcomeReqId;
       Promise.all([
         loadLazyModule("welcome-modal", "YL_WELCOME_MODAL"),
+        loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(function () {
+          return null;
+        }),
         loadLazyStylesheet("welcome-modal").catch(function () {})
       ])
         .then(function (res) {

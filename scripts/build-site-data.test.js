@@ -436,8 +436,53 @@ assert(
     scentProfileMarkup.indexOf("Chamomile, Tea Tree") !== -1 &&
     scentProfileMarkup.indexOf("Frankincense, Beeswax") !== -1 &&
     scentProfileMarkup.indexOf("Intensity:") !== -1 &&
-    scentProfileMarkup.indexOf("width:60%;") !== -1,
-  "renderScentProfileHtml generates note pyramid and intensity badge"
+    scentProfileMarkup.indexOf("width:60%;") !== -1 &&
+    scentProfileMarkup.indexOf('role="meter"') !== -1 &&
+    scentProfileMarkup.indexOf(
+      'class="pdp-intensity-link" href="../shop.html?intensity=Medium"'
+    ) !== -1,
+  "renderScentProfileHtml generates note pyramid, role=meter intensity badge, and sibling intensity link"
+);
+
+const bourbonFactsHtml = buildScript.renderPdpGoodToKnowHtml(
+  {
+    id: "beard-salve",
+    category: "salves",
+    scent: "Bourbon & Vanilla",
+    tags: ["vegan", "essential-oil-free", "sensitive-safe"]
+  },
+  "2 oz"
+);
+assert(
+  bourbonFactsHtml.indexOf(
+    '<a class="pdp-fact-link" href="../shop.html?scent=Bourbon%20%26%20Vanilla">Bourbon &amp; Vanilla'
+  ) !== -1,
+  "renderPdpGoodToKnowHtml URL-encodes scent query param and HTML-escapes label for Bourbon & Vanilla"
+);
+assert(
+  bourbonFactsHtml.indexOf('<a class="pdp-fact-link" href="../shop.html?tags=vegan">Vegan') !==
+    -1 &&
+    bourbonFactsHtml.indexOf(
+      '<a class="pdp-fact-link" href="../shop.html?tags=essential-oil-free">Essential Oil Free'
+    ) !== -1 &&
+    bourbonFactsHtml.indexOf(
+      '<a class="pdp-fact-link" href="../shop.html?tags=sensitive-safe">Sensitive Safe'
+    ) !== -1,
+  "renderPdpGoodToKnowHtml renders allowlisted tags as shop filter anchor pills"
+);
+
+const giftCardFactsHtml = buildScript.renderPdpGoodToKnowHtml(
+  {
+    id: "yallternative-gift-card",
+    category: "gift-cards",
+    tags: ["instant-delivery"]
+  },
+  ""
+);
+assert(
+  giftCardFactsHtml.indexOf("<dd>Instant delivery</dd>") !== -1 &&
+    giftCardFactsHtml.indexOf("?tags=instant-delivery") === -1,
+  "renderPdpGoodToKnowHtml keeps non-filterable instant-delivery tag as plain text"
 );
 
 const usageAccordionMarkup = buildScript.renderUsageAccordionsHtml(testApothecaryProd);
@@ -5125,6 +5170,31 @@ assert(
     ),
     "default callout renders singular 1 Alt-Point and 100 Alt-Points"
   );
+  assert(
+    defaultHtml.includes("<strong>Give $5, Get $5 Referrals:</strong>") &&
+      defaultHtml.includes('href="orders.html#loyalty"'),
+    "default callout renders Give $5, Get $5 Referrals side by side with link to orders.html#loyalty"
+  );
+
+  const noPromoHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    enablePromoCodes: false
+  });
+  assert(
+    !noPromoHtml.includes("Give $5, Get $5 Referrals") &&
+      noPromoHtml.includes('href="orders.html#loyalty"'),
+    "enablePromoCodes: false omits referral item while keeping orders.html#loyalty link"
+  );
+
+  const noOrdersHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    enablePromoCodes: true,
+    enableOrderHistory: false
+  });
+  assert(
+    !noOrdersHtml.includes('href="orders.html#loyalty"'),
+    "enableOrderHistory: false omits orders.html#loyalty anchor in shop callout"
+  );
 
   const customPluralHtml = buildScript.renderShopLoyaltyCalloutHtml({
     enableLoyaltyPoints: true,
@@ -5434,7 +5504,22 @@ assert(
     expectedPresentSiteKeys,
     "projectRuntimeContent emits exactly the allowlisted site keys present in content.json"
   );
-  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 35, "RUNTIME_CONTENT_SITE_KEYS has 35 entries");
+  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 36, "RUNTIME_CONTENT_SITE_KEYS has 36 entries");
+
+  const emittedWithCatalog = buildScript.emitContentDataBundle(fullContent, {
+    catalog: { shop: { freeShippingThreshold: 55 } }
+  });
+  assert(
+    emittedWithCatalog.includes('"freeShippingThreshold": 55'),
+    "emitContentDataBundle mirrors catalog.shop.freeShippingThreshold into YL_CONTENT.site"
+  );
+  const emittedDisabledShip = buildScript.emitContentDataBundle(fullContent, {
+    catalog: { shop: { freeShippingThreshold: 0 } }
+  });
+  assert(
+    emittedDisabledShip.includes('"freeShippingThreshold": 0'),
+    "emitContentDataBundle preserves freeShippingThreshold: 0 when disabled"
+  );
 
   for (const key of expectedPresentSiteKeys) {
     eq(projected.site[key], fullContent.site[key], `projectRuntimeContent preserves site.${key}`);

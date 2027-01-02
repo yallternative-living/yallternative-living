@@ -678,6 +678,166 @@ async function run() {
       );
       await page.close();
     }
+
+    // 5. Storefront referral discovery surfaces (footer, shop callout, FAQ, signed-out orders, #loyalty scroll)
+    console.log("5. Storefront referral discovery surfaces and #loyalty anchor scroll");
+    {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 1280, height: 900 });
+      const consoleErrors = [];
+      page.on("pageerror", (err) => consoleErrors.push(String(err)));
+      page.on("console", (msg) => {
+        if (msg.type() === "error") consoleErrors.push(msg.text());
+      });
+
+      // 5a. Shop page: footer Refer a Friend link + side-by-side #shopLoyaltyCallout
+      await page.goto(`${BASE}/shop.html`, { waitUntil: "networkidle2" });
+      const shopState = await page.evaluate(() => {
+        const footerLink = document.querySelector('footer a[href="/orders.html#loyalty"]');
+        const callout = document.getElementById("shopLoyaltyCallout");
+        const calloutLink = callout ? callout.querySelector('a[href="orders.html#loyalty"]') : null;
+        return {
+          footerText: footerLink ? footerLink.textContent.trim() : "",
+          calloutText: callout ? callout.textContent.trim() : "",
+          hasCalloutLink: Boolean(calloutLink)
+        };
+      });
+      check(
+        "shop.html footer displays Refer a Friend link targeting /orders.html#loyalty",
+        shopState.footerText === "Refer a Friend",
+        JSON.stringify(shopState)
+      );
+      check(
+        "shop.html #shopLoyaltyCallout presents both Alt-Points and Give $5, Get $5 with orders.html#loyalty link",
+        shopState.calloutText.includes("Alt-Points Rewards") &&
+          shopState.calloutText.includes("Give $5, Get $5") &&
+          shopState.hasCalloutLink,
+        JSON.stringify(shopState)
+      );
+
+      // 5b. FAQ page: footer link + Give $5, Get $5 FAQ entry under Payments & Gift Cards
+      await page.goto(`${BASE}/faq.html`, { waitUntil: "networkidle2" });
+      const faqState = await page.evaluate(() => {
+        const footerLink = document.querySelector('footer a[href="/orders.html#loyalty"]');
+        const bodyText = document.body.textContent || "";
+        const refFaqLink = document.querySelector('main a[href="orders.html#loyalty"]');
+        return {
+          hasFooterLink: Boolean(footerLink),
+          hasQuestion: bodyText.includes("How does the Give $5, Get $5 referral program work?"),
+          hasTerms: bodyText.includes("$5 off") && bodyText.includes("$20+"),
+          hasOrdersLoyaltyLink: Boolean(refFaqLink)
+        };
+      });
+      check(
+        "faq.html includes Give $5, Get $5 referral FAQ entry and footer link",
+        faqState.hasFooterLink &&
+          faqState.hasQuestion &&
+          faqState.hasTerms &&
+          faqState.hasOrdersLoyaltyLink,
+        JSON.stringify(faqState)
+      );
+
+      // 5c. Signed-out orders.html: perks strip + updated lede
+      await page.goto(`${BASE}/orders.html#loyalty`, { waitUntil: "networkidle2" });
+      const signedOutState = await page.evaluate(() => {
+        const lede = document.querySelector(".order-status-header .lede");
+        const perks = document.getElementById("ordersPerksStrip");
+        return {
+          ledeText: lede ? lede.textContent.trim() : "",
+          perksVisible: Boolean(perks && !perks.hidden),
+          perksText: perks ? perks.textContent.trim() : ""
+        };
+      });
+      check(
+        "signed-out orders.html lede mentions past orders, Alt-Points, and referral link",
+        signedOutState.ledeText.includes("past orders") &&
+          signedOutState.ledeText.includes("Alt-Points") &&
+          signedOutState.ledeText.includes("referral link"),
+        JSON.stringify(signedOutState)
+      );
+      check(
+        "signed-out orders.html displays Rewards & Referrals perks strip",
+        signedOutState.perksVisible &&
+          signedOutState.perksText.includes("Give $5, Get $5") &&
+          signedOutState.perksText.includes("Alt-Points"),
+        JSON.stringify(signedOutState)
+      );
+
+      // 5d. Signed-in orders.html?token=...#loyalty hides perks strip and scrolls #loyalty into view
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const u = req.url();
+        if (u.includes("/api/orders?token=")) {
+          return req.respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              orders: [
+                {
+                  sessionId: "cs_test_hash_1",
+                  placedAt: 1761329640,
+                  amountTotalCents: 3400,
+                  currency: "usd",
+                  status: "paid",
+                  items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, reorderable: true }]
+                }
+              ],
+              loyalty: { balance: 65, threshold: 100, rewardCents: 500, pointsToReward: 35 },
+              referral: {
+                code: "YALL-7K4M",
+                shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-7K4M",
+                completedReferrals: 1,
+                earnedRewards: 1,
+                discountCents: 500,
+                minimumCents: 2000,
+                activeRewards: []
+              },
+              claims: [],
+              changeRequests: [],
+              giftCardDeliveries: []
+            })
+          });
+        }
+        if (u.startsWith(`${BASE}/api/`)) {
+          return req.respond({ status: 200, contentType: "application/json", body: "{}" });
+        }
+        return u.startsWith(BASE) || u.startsWith("data:")
+          ? req.continue()
+          : req.abort("blockedbyclient");
+      });
+
+      await page.goto(`${BASE}/orders.html?token=testtokenhash#loyalty`, {
+        waitUntil: "networkidle2"
+      });
+      await page.waitForSelector("#loyalty .orders-referral", { timeout: 5000 });
+      const signedInState = await page.evaluate(() => {
+        const perks = document.getElementById("ordersPerksStrip");
+        const anchor = document.getElementById("loyalty");
+        const rect = anchor ? anchor.getBoundingClientRect() : null;
+        return {
+          hash: window.location.hash,
+          perksHidden: Boolean(perks && perks.hidden),
+          hasLoyalty: Boolean(anchor && anchor.querySelector(".orders-loyalty")),
+          hasReferral: Boolean(anchor && anchor.querySelector(".orders-referral")),
+          inViewport: Boolean(rect && rect.top >= -20 && rect.top < window.innerHeight)
+        };
+      });
+      check(
+        "signed-in orders.html#loyalty hides perks strip and renders #loyalty with loyalty & referral cards in view",
+        signedInState.hash === "#loyalty" &&
+          signedInState.perksHidden &&
+          signedInState.hasLoyalty &&
+          signedInState.hasReferral &&
+          signedInState.inViewport,
+        JSON.stringify(signedInState)
+      );
+      check(
+        "storefront referral discovery flows run with zero console/page errors",
+        consoleErrors.length === 0,
+        JSON.stringify(consoleErrors)
+      );
+      await page.close();
+    }
   } finally {
     await browser.close();
     server.close();

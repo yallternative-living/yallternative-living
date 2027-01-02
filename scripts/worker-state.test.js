@@ -2130,14 +2130,21 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v35Upgraded = await applyMigrations(v26Db);
-  eq(v35Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v35");
-  eq(SCHEMA_VERSION, 35, "SCHEMA_VERSION is 35");
+  const v36Upgraded = await applyMigrations(v26Db);
+  eq(v36Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v36");
+  eq(SCHEMA_VERSION, 36, "SCHEMA_VERSION is 36");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v35 migration is idempotent on re-run"
+    "v36 migration is idempotent on re-run"
+  );
+  const gcdIndexes = (
+    (await v26Db.prepare("PRAGMA index_list(gift_card_deliveries)").all()).results || []
+  ).map((idx) => idx.name);
+  assert(
+    gcdIndexes.includes("gift_card_deliveries_recipient"),
+    "v36 migration adds gift_card_deliveries_recipient index"
   );
   const gcdCols = (
     (await v26Db.prepare("PRAGMA table_info(gift_card_deliveries)").all()).results || []

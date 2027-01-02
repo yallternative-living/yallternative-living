@@ -12,6 +12,7 @@ const ROOT = path.resolve(__dirname, "..");
 const a11y = require("../assets/js/modules/a11y-focus-live.js");
 const a11yDrawer = require("../assets/js/modules/a11y-drawer.js");
 const a11yForms = require("../assets/js/modules/a11y-forms.js");
+const a11yModal = require("../assets/js/modules/a11y-modal.js");
 
 let passed = 0;
 let failed = 0;
@@ -28,21 +29,25 @@ function test(name, fn) {
 
 console.log("Running a11y-focus-live.js unit tests...\n");
 
-test("exports expected YL_A11y, YL_A11yDrawer, and YL_A11yForms APIs in browser globals without DOM side effects", () => {
+test("exports expected YL_A11y, YL_A11yDrawer, YL_A11yForms, and YL_A11yModal APIs in browser globals without DOM side effects", () => {
   const coreSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
   const drawerSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-drawer.js"), "utf8");
   const formsSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-forms.js"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-modal.js"), "utf8");
   const sandbox = { window: {} };
   sandbox.window = sandbox;
   vm.runInNewContext(coreSrc, sandbox, { filename: "a11y-focus-live.js" });
   vm.runInNewContext(drawerSrc, sandbox, { filename: "a11y-drawer.js" });
   vm.runInNewContext(formsSrc, sandbox, { filename: "a11y-forms.js" });
+  vm.runInNewContext(modalSrc, sandbox, { filename: "a11y-modal.js" });
   const api = sandbox.YL_A11y;
   const drawerApi = sandbox.YL_A11yDrawer;
   const formsApi = sandbox.YL_A11yForms;
+  const modalApi = sandbox.YL_A11yModal;
   assert.ok(api, "window.YL_A11y exposed");
   assert.ok(drawerApi, "window.YL_A11yDrawer exposed");
   assert.ok(formsApi, "window.YL_A11yForms exposed");
+  assert.ok(modalApi, "window.YL_A11yModal exposed");
   [
     "focusQuietly",
     "isFocusable",
@@ -50,8 +55,25 @@ test("exports expected YL_A11y, YL_A11yDrawer, and YL_A11yForms APIs in browser 
     "focusFallback",
     "ensureLiveRegion",
     "updateLiveRegion",
-    "announce"
+    "announce",
+    "prefersReducedMotion",
+    "scrollIntoViewRespectingMotion"
   ].forEach((fn) => assert.strictEqual(typeof api[fn], "function", `YL_A11y.${fn} is a function`));
+  [
+    "setSiblingsInert",
+    "pickOpener",
+    "restoreOpener",
+    "hasOtherModalDialog",
+    "handoffModalDialog",
+    "flashInlineConfirm",
+    "focusIsIn",
+    "createResizeWatcher",
+    "trapDialogTabFocus"
+  ].forEach((fn) => {
+    assert.strictEqual(typeof modalApi[fn], "function", `YL_A11yModal.${fn} is a function`);
+    assert.strictEqual(typeof a11yModal[fn], "function", `CJS a11y-modal.${fn} is a function`);
+    assert.strictEqual(typeof api[fn], "function", `YL_A11y.${fn} delegates to YL_A11yModal`);
+  });
   [
     "buildSelector",
     "captureFocus",
@@ -507,6 +529,11 @@ test("every storefront HTML page loads a11y-focus-live.js with defer before main
     false,
     "sw.js must not precache a11y-forms.js"
   );
+  assert.strictEqual(
+    swSrc.includes("a11y-modal.js"),
+    false,
+    "sw.js must not precache a11y-modal.js"
+  );
 
   const journalDir = path.join(ROOT, "journal");
   const htmlFiles = [
@@ -530,6 +557,11 @@ test("every storefront HTML page loads a11y-focus-live.js with defer before main
       html.includes("a11y-drawer.js"),
       false,
       `${rel} must not eagerly load lazy a11y-drawer.js`
+    );
+    assert.strictEqual(
+      html.includes("a11y-modal.js"),
+      false,
+      `${rel} must not eagerly load lazy a11y-modal.js`
     );
     const formsMatch =
       /<script\b[^>]*src="[^"]*assets\/js\/modules\/a11y-forms\.js[^"]*"[^>]*>/.exec(html);
@@ -626,6 +658,7 @@ test("isFocusable rejects bare <main>/<div> without tabindex so restoreFocus sta
 
 test("setSiblingsInert keeps inert until all overlapping data-*-inert claims are released", () => {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-modal.js"), "utf8");
   const makeNode = (tagName) => {
     const attrs = {};
     return {
@@ -654,6 +687,7 @@ test("setSiblingsInert keeps inert until all overlapping data-*-inert claims are
   };
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(modalSrc, sandbox, { filename: "a11y-modal.js" });
   const api = sandbox.YL_A11y;
 
   api.setSiblingsInert(true, [nav], "data-nav-inert");
@@ -687,10 +721,12 @@ test("setSiblingsInert keeps inert until all overlapping data-*-inert claims are
 
 test("trapDialogTabFocus collapses named radio groups to one Tab stop and handles all-disabled radios", () => {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-modal.js"), "utf8");
   const documentMock = { activeElement: null };
   const sandbox = { window: {}, document: documentMock };
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(modalSrc, sandbox, { filename: "a11y-modal.js" });
   const api = sandbox.YL_A11y;
 
   const makeControl = (tagName, opts = {}) => {
@@ -819,6 +855,7 @@ test("trapDialogTabFocus collapses named radio groups to one Tab stop and handle
 
 test("setSiblingsInert with ancestorAware marks non-header body children and non-exempt header siblings inert and coordinates overlapping claims", () => {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-modal.js"), "utf8");
   const allNodes = [];
   const makeNode = (tagName, id = "") => {
     const attrs = {};
@@ -879,6 +916,7 @@ test("setSiblingsInert with ancestorAware marks non-header body children and non
   };
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(modalSrc, sandbox, { filename: "a11y-modal.js" });
   const api = sandbox.YL_A11y;
 
   api.setSiblingsInert(true, [navLinks, navToggle], "data-nav-inert", { ancestorAware: true });
@@ -921,6 +959,7 @@ test("setSiblingsInert with ancestorAware marks non-header body children and non
 
 test("trapDialogTabFocus with extraStops cycles Tab and Shift+Tab strictly between drawer controls and external toggle", () => {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const modalSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-modal.js"), "utf8");
   const documentMock = { activeElement: null };
   const makeControl = (id, opts = {}) => ({
     id,
@@ -948,6 +987,7 @@ test("trapDialogTabFocus with extraStops cycles Tab and Shift+Tab strictly betwe
   const sandbox = { window: {}, document: documentMock };
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(modalSrc, sandbox, { filename: "a11y-modal.js" });
   const api = sandbox.YL_A11y;
 
   const makeTabEvent = (shiftKey) => ({
@@ -1176,6 +1216,42 @@ test("markScrollGutter skips removals when gutter is 0 and attribute is absent, 
     "write:removeAttribute:data-yl-scroll-gutter",
     "write:removeProperty:--yl-scroll-gutter"
   ]);
+});
+
+test("delegated YL_A11y modal methods degrade safely when YL_A11yModal is not loaded in a browser", () => {
+  const coreSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const sandbox = { window: {} };
+  sandbox.window = sandbox;
+  vm.runInNewContext(coreSrc, sandbox, { filename: "a11y-focus-live.js" });
+  const api = sandbox.YL_A11y;
+  assert.strictEqual(sandbox.YL_A11yModal, undefined);
+
+  const openerBtn = { focus() {} };
+  assert.doesNotThrow(() => {
+    api.setSiblingsInert(true, [], "data-test-inert");
+    assert.strictEqual(api.pickOpener(null, null), null);
+    assert.strictEqual(api.pickOpener(openerBtn, null), openerBtn);
+    assert.strictEqual(api.restoreOpener(null), false);
+    assert.strictEqual(api.hasOtherModalDialog(null), false);
+    assert.deepStrictEqual(
+      { ...api.handoffModalDialog(null) },
+      {
+        blocked: false,
+        opener: null,
+        dialog: null
+      }
+    );
+    assert.strictEqual(api.flashInlineConfirm(null), false);
+    assert.strictEqual(api.focusIsIn(".any"), true);
+    api.trapDialogTabFocus({ key: "Tab", preventDefault() {} }, null, "*");
+  });
+  const watch = api.createResizeWatcher(() => {});
+  assert.strictEqual(
+    typeof watch,
+    "function",
+    "createResizeWatcher returns a callable no-op when YL_A11yModal is absent"
+  );
+  assert.doesNotThrow(() => watch([{}]));
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed.`);

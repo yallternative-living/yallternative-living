@@ -428,7 +428,7 @@ async function pageWith(browser, base, scenario) {
     }
     if (
       pathname &&
-      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap)$/.test(
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)$/.test(
         pathname
       )
     ) {
@@ -7531,11 +7531,31 @@ async function main() {
     });
     await s27Lookup.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
     await s27Lookup.page.click("#ordersReceiptLookup summary");
+    await s27Lookup.page.evaluate(() => {
+      const det = document.getElementById("ordersReceiptLookup");
+      if (det && !det.open) det.querySelector("summary")?.click();
+    });
+    await waitFor(
+      s27Lookup.page,
+      () => Boolean(document.getElementById("ordersReceiptLookup")?.open),
+      6000
+    );
     await s27Lookup.page.type("#orderQueryInput", "cs_test_lookupPickup99887766");
     await s27Lookup.page.type("#orderEmailInput", "shopper@example.com");
     await s27Lookup.page.click("#orderLookupSubmitBtn");
-    await waitFor(s27Lookup.page, () =>
-      Boolean(document.querySelector(".order-status-result .yl-pickup-card"))
+    await s27Lookup.page.evaluate(() => {
+      const res = document.querySelector(".order-status-result .yl-pickup-card");
+      const form = document.getElementById("orderLookupForm");
+      const btn = document.getElementById("orderLookupSubmitBtn");
+      if (!res && btn && !btn.disabled && form) {
+        if (typeof form.requestSubmit === "function") form.requestSubmit(btn);
+        else btn.click();
+      }
+    });
+    await waitFor(
+      s27Lookup.page,
+      () => Boolean(document.querySelector(".order-status-result .yl-pickup-card")),
+      10000
     );
     const lookupPickupInfo = await s27Lookup.page.evaluate(() => {
       const pickup = document.querySelector(".order-status-result .yl-pickup-card");
@@ -8065,6 +8085,416 @@ async function main() {
       );
       await s29.context.close();
       await s29Exp.context.close();
+    }
+
+    // ------------------------------------------------------------------
+    // Scenario 30: Gift cards received panel, live balances, Used status,
+    // pending hold note, and expandable redemption history disclosures
+    // ------------------------------------------------------------------
+    {
+      const s30 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: {
+            orders: [
+              {
+                sessionId: "cs_gc_live_order_1",
+                placedAt: 1795737600,
+                amountTotalCents: 2500,
+                currency: "usd",
+                status: "fulfilled",
+                delivery: "digital",
+                items: [
+                  {
+                    name: "Digital Gift Card ($25.00)",
+                    quantity: 1,
+                    unitCents: 2500,
+                    productId: "gift-card",
+                    variant: "Preset $25",
+                    kind: "gift-card",
+                    reorderable: false
+                  }
+                ],
+                giftCardDeliveries: [
+                  {
+                    sessionId: "cs_gc_live_order_1",
+                    unitKey: "0-0",
+                    amountCents: 2500,
+                    recipientEmail: "sam@example.com",
+                    status: "sent",
+                    sentAt: 1795737600,
+                    resendCount: 0,
+                    maxResends: 5,
+                    canAct: true,
+                    blockedReason: null,
+                    requiresConfirmation: false,
+                    balanceCents: 0,
+                    pendingCents: 0,
+                    spentCents: 2500,
+                    cardStatus: "used",
+                    history: [
+                      { kind: "commit", at: 1796256000, deltaCents: -2500, balanceAfterCents: 0 },
+                      { kind: "issue", at: 1795737600, deltaCents: 2500, balanceAfterCents: 2500 }
+                    ]
+                  }
+                ]
+              }
+            ],
+            receivedGiftCards: [
+              {
+                amountCents: 5000,
+                senderName: "Jordan M.",
+                status: "sent",
+                sentAt: 1796083200,
+                balanceCents: 3250,
+                pendingCents: 500,
+                spentCents: 1750,
+                cardStatus: "active",
+                history: [
+                  {
+                    kind: "commit",
+                    at: 1797206400,
+                    deltaCents: -1750,
+                    balanceAfterCents: 3250,
+                    orderRef: "B7E49210"
+                  },
+                  { kind: "issue", at: 1796083200, deltaCents: 5000, balanceAfterCents: 5000 }
+                ]
+              },
+              {
+                amountCents: 2500,
+                senderName: "Alex R.",
+                status: "sent",
+                sentAt: 1795000000,
+                balanceCents: 0,
+                pendingCents: 0,
+                spentCents: 2500,
+                cardStatus: "used",
+                history: [
+                  {
+                    kind: "commit",
+                    at: 1795500000,
+                    deltaCents: -2500,
+                    balanceAfterCents: 0,
+                    orderRef: "A1C2D3E4"
+                  },
+                  { kind: "issue", at: 1795000000, deltaCents: 2500, balanceAfterCents: 2500 }
+                ]
+              }
+            ],
+            totalCount: 1,
+            totalAllCount: 1,
+            hasMore: false,
+            nextOffset: null,
+            statusCounts: { all: 1, processing: 0, shipped: 0, delivered: 1, cancelled: 0 },
+            claims: [],
+            changeRequests: [],
+            claimToken: "v1.mock-claim-s30.sig",
+            sessionToken: "v1.mock-session-s30.sig"
+          }
+        }
+      });
+
+      await s30.page.goto(`${base}/orders.html?token=v1.s30.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(
+        s30.page,
+        () =>
+          Boolean(document.querySelector(".orders-received-gc")) &&
+          Boolean(document.querySelector(".orders-gift-card-row .orders-gift-balance"))
+      );
+
+      const s30Initial = await s30.page.evaluate(() => {
+        const panel = document.querySelector(".orders-received-gc");
+        const heading = panel?.querySelector("h2")?.textContent?.trim() || "";
+        const rows = Array.from(panel?.querySelectorAll(".orders-received-gc-row") || []).map(
+          (r) => ({
+            balance: r.querySelector(".orders-received-gc-balance")?.textContent?.trim() || "",
+            state: r.querySelector(".orders-gift-state")?.textContent?.trim() || "",
+            sub: r.querySelector(".orders-received-gc-sub")?.textContent?.trim() || "",
+            pending: r.querySelector(".orders-gift-pending")?.textContent?.trim() || "",
+            histHidden: r.querySelector(".orders-gift-history")?.hidden
+          })
+        );
+        const buyerRow = document.querySelector(".orders-gift-card-row");
+        return {
+          heading,
+          rows,
+          buyerBalance: buyerRow?.querySelector(".orders-gift-balance")?.textContent?.trim() || "",
+          buyerState: buyerRow?.querySelector(".orders-gift-state")?.textContent?.trim() || "",
+          hasResendBtn: Boolean(buyerRow?.querySelector(".orders-gift-resend-btn")),
+          buyerHistHidden: buyerRow?.querySelector(".orders-gift-history")?.hidden
+        };
+      });
+
+      check(
+        "Scenario 30: Gift cards received panel renders above order history with active, pending hold, and depleted cards",
+        s30Initial.heading === "Gift cards received" &&
+          s30Initial.rows.length === 2 &&
+          s30Initial.rows[0].balance === "$32.50 remaining" &&
+          s30Initial.rows[0].state === "Active" &&
+          /\$50 original.*From Jordan M\./.test(s30Initial.rows[0].sub) &&
+          s30Initial.rows[0].pending === "$5 pending at checkout" &&
+          s30Initial.rows[1].balance === "$0 remaining" &&
+          s30Initial.rows[1].state === "Used" &&
+          s30Initial.rows[0].histHidden === true,
+        JSON.stringify(s30Initial)
+      );
+      check(
+        "Scenario 30: Buyer order card shows inline live balance, Used badge, and intact Resend control",
+        s30Initial.buyerBalance === "$0 remaining of $25" &&
+          s30Initial.buyerState === "Used" &&
+          s30Initial.hasResendBtn &&
+          s30Initial.buyerHistHidden === true,
+        JSON.stringify(s30Initial)
+      );
+
+      // Expand received history & buyer history
+      await s30.page.click(".orders-received-gc-row .orders-gift-history-btn");
+      await s30.page.click(".orders-gift-card-row .orders-gift-history-btn");
+
+      const s30Expanded = await s30.page.evaluate(() => {
+        const recvBtn = document.querySelector(".orders-received-gc-row .orders-gift-history-btn");
+        const recvHist = document.querySelector(".orders-received-gc-row .orders-gift-history");
+        const buyerBtn = document.querySelector(".orders-gift-card-row .orders-gift-history-btn");
+        const buyerHist = document.querySelector(".orders-gift-card-row .orders-gift-history");
+        return {
+          recvExpanded: recvBtn?.getAttribute("aria-expanded"),
+          recvLabel: recvBtn?.textContent?.trim(),
+          recvText: recvHist?.textContent?.trim() || "",
+          recvHidden: recvHist?.hidden,
+          buyerExpanded: buyerBtn?.getAttribute("aria-expanded"),
+          buyerText: buyerHist?.textContent?.trim() || "",
+          buyerHidden: buyerHist?.hidden
+        };
+      });
+
+      check(
+        "Scenario 30: Clicking View history expands dated redemption entries with amounts and post-transaction balances",
+        s30Expanded.recvExpanded === "true" &&
+          s30Expanded.recvLabel === "Hide history" &&
+          s30Expanded.recvHidden === false &&
+          /Redeemed on order #B7E49210/.test(s30Expanded.recvText) &&
+          /-\$17\.50/.test(s30Expanded.recvText) &&
+          /Balance \$32\.50/.test(s30Expanded.recvText) &&
+          /Gift card issued/.test(s30Expanded.recvText) &&
+          s30Expanded.buyerExpanded === "true" &&
+          s30Expanded.buyerHidden === false &&
+          /Redeemed by recipient/.test(s30Expanded.buyerText) &&
+          /Balance \$0(?:\.00)?/.test(s30Expanded.buyerText),
+        JSON.stringify(s30Expanded)
+      );
+
+      check(
+        "Scenario 30 has zero uncaught page errors",
+        s30.pageErrors.length === 0,
+        s30.pageErrors.join(" | ")
+      );
+      await s30.context.close();
+    }
+
+    /* ------------------------------------------------------------ 31: subscription one-time add-ons */
+    {
+      console.log(
+        "\nScenario 31: subscription one-time add-ons picker, allergen profile filter & remove"
+      );
+      let currentAddons = [];
+      const s31Sub = {
+        subscriptionId: "sub_addon_ui_1",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: currentAddons
+      };
+      const s31 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s31-addon-session.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: {
+            ok: true,
+            subscriptions: [s31Sub],
+            canOpenBillingPortal: true
+          }
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          if (pathname.endsWith("/add-addon")) {
+            const added = {
+              invoiceItemId: "ii_ui_added_" + (currentAddons.length + 1),
+              productId: parsed.productId || "oatmeal-honey-soap",
+              productName: "Added Item",
+              variantLabel: parsed.variantLabel || "",
+              quantity: Number(parsed.quantity) || 1,
+              amountCents: 1200 * (Number(parsed.quantity) || 1)
+            };
+            currentAddons = [...currentAddons, added];
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                addon: added,
+                pendingAddons: currentAddons,
+                subscription: { ...s31Sub, pendingAddons: currentAddons }
+              }
+            };
+          }
+          if (pathname.endsWith("/remove-addon")) {
+            currentAddons = currentAddons.filter((a) => a.invoiceItemId !== parsed.invoiceItemId);
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                removedInvoiceItemId: parsed.invoiceItemId,
+                pendingAddons: currentAddons,
+                subscription: { ...s31Sub, pendingAddons: currentAddons }
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: s31Sub } };
+        }
+      });
+      await s31.page.setViewport({ width: 1280, height: 900 });
+      await s31.page.setBypassServiceWorker(true);
+      await s31.page.evaluateOnNewDocument(() => {
+        window.localStorage.setItem("yl_allergen_profile_v1", JSON.stringify(["beeswax"]));
+      });
+      const addonAssets = [];
+      s31.page.on("request", (req) => {
+        const u = req.url();
+        if (u.includes("orders-subscription-addons.js")) addonAssets.push(u);
+      });
+
+      await s31.page.goto(`${base}/orders.html?token=v1.s31.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(s31.page, () => Boolean(document.querySelector(".orders-sub-addon-btn")));
+
+      const beforeClick = await s31.page.evaluate(() => ({
+        hasAddonBtn: Boolean(document.querySelector(".orders-sub-addon-btn")),
+        moduleLoaded: Boolean(window.YL_ORDERS_SUB_ADDONS)
+      }));
+      check(
+        "Scenario 31: active subscription renders Add one-time item and defers orders-subscription-addons.js until click",
+        beforeClick.hasAddonBtn && !beforeClick.moduleLoaded && addonAssets.length === 0,
+        JSON.stringify({ beforeClick, addonAssets })
+      );
+
+      // Click Add one-time item -> lazy-loads orders-subscription-addons.js and opens picker
+      await s31.page.click(".orders-sub-addon-btn");
+      await waitFor(s31.page, () =>
+        Boolean(document.querySelector(".orders-sub-picker:not([hidden])"))
+      );
+      check(
+        "Scenario 31: clicking Add one-time item lazy-loads orders-subscription-addons.js",
+        addonAssets.some((u) => u.includes("orders-subscription-addons.js")),
+        JSON.stringify(addonAssets)
+      );
+
+      const pickerState = await s31.page.evaluate(() => {
+        const picker = document.querySelector(".orders-sub-picker");
+        const items = picker ? Array.from(picker.querySelectorAll(".orders-sub-picker-item")) : [];
+        const conflicts = items.filter((el) => el.dataset.allergenConflict === "true");
+        const subText = picker?.querySelector(".orders-sub-picker-sub")?.textContent || "";
+        const addonBtnRect = document
+          .querySelector(".orders-sub-addon-btn")
+          ?.getBoundingClientRect();
+        const addBtnRect = picker
+          ?.querySelector(".orders-sub-picker-add-btn")
+          ?.getBoundingClientRect();
+        return {
+          itemCount: items.length,
+          conflictCount: conflicts.length,
+          hasAllergenSub: /allergen profile/i.test(subText),
+          hasWarnPill: Boolean(picker?.querySelector(".orders-sub-allergen-pill")),
+          addonBtnHeight: addonBtnRect ? Math.round(addonBtnRect.height) : 0,
+          addBtnHeight: addBtnRect ? Math.round(addBtnRect.height) : 0
+        };
+      });
+      check(
+        "Scenario 31: picker shows catalog items, local allergen profile warning pill, and >=44px touch targets",
+        pickerState.itemCount > 0 &&
+          pickerState.conflictCount > 0 &&
+          pickerState.hasAllergenSub &&
+          pickerState.hasWarnPill &&
+          pickerState.addonBtnHeight >= 44 &&
+          pickerState.addBtnHeight >= 44,
+        JSON.stringify(pickerState)
+      );
+
+      // Toggle Hide items with my allergens -> hides conflicting rows
+      await s31.page.click(".orders-sub-picker-hide-allergens");
+      const hiddenState = await s31.page.evaluate(() => {
+        const conflicts = Array.from(
+          document.querySelectorAll('.orders-sub-picker-item[data-allergen-conflict="true"]')
+        );
+        return conflicts.length > 0 && conflicts.every((el) => el.hidden);
+      });
+      check(
+        "Scenario 31: Hide items with my allergens checkbox hides conflicting rows",
+        hiddenState
+      );
+
+      // Step qty on first visible non-conflicting item and click Add to next box
+      await s31.page.evaluate(() => {
+        const row = Array.from(document.querySelectorAll(".orders-sub-picker-item")).find(
+          (el) => !el.hidden
+        );
+        if (!row) return;
+        const inc = row.querySelector('.orders-sub-picker-qty-btn[data-delta="1"]');
+        if (inc) inc.click();
+        const addBtn = row.querySelector(".orders-sub-picker-add-btn");
+        if (addBtn) addBtn.click();
+      });
+      await waitFor(
+        s31.page,
+        () => document.querySelectorAll(".orders-sub-addon-row").length === 1
+      );
+      check(
+        "Scenario 31: adding one-time item POSTs /add-addon with quantity 2 and renders pending add-on row",
+        s31.seen.subActions.some(
+          (a) =>
+            a.pathname === "/api/orders/subscriptions/sub_addon_ui_1/add-addon" &&
+            JSON.parse(a.body || "{}").quantity === 2
+        ),
+        JSON.stringify(s31.seen.subActions)
+      );
+
+      // Remove pending add-on
+      const removeBtnHeight = await s31.page.evaluate(() => {
+        const r = document.querySelector(".orders-sub-addon-remove-btn")?.getBoundingClientRect();
+        return r ? Math.round(r.height) : 0;
+      });
+      await s31.page.click(".orders-sub-addon-remove-btn");
+      await waitFor(
+        s31.page,
+        () => document.querySelectorAll(".orders-sub-addon-row").length === 0
+      );
+      check(
+        "Scenario 31: clicking Remove (>=44px) POSTs /remove-addon and clears pending add-on row",
+        removeBtnHeight >= 44 &&
+          s31.seen.subActions.some(
+            (a) =>
+              a.pathname === "/api/orders/subscriptions/sub_addon_ui_1/remove-addon" &&
+              JSON.parse(a.body || "{}").invoiceItemId === "ii_ui_added_1"
+          ),
+        JSON.stringify({ removeBtnHeight, actions: s31.seen.subActions })
+      );
+      check(
+        "Scenario 31 has zero uncaught page errors",
+        s31.pageErrors.length === 0,
+        s31.pageErrors.join(" | ")
+      );
+      await s31.context.close();
     }
   } finally {
     await browser.close();

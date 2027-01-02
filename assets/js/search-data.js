@@ -678,163 +678,171 @@ window.YL_SEARCH_INDEX = (function () {
     },
     {
       "id": "faq-5",
-      "question": "Where can I meet you in person?",
-      "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out the events page or follow my socials so you know exactly where and when I'll be set up next.",
-      "category": "Shipping & Markets",
+      "question": "How does the Give $5, Get $5 referral program work?",
+      "answer": "Share your personal referral link from the post-checkout page or Your Orders. Your friend gets $5 off their first $20+ order at Y'allternative Living, and once they check out, a $5 reward code is emailed to you automatically and saved in your rewards vault—no account needed.",
+      "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-5"
     },
     {
       "id": "faq-6",
-      "question": "What's your return policy?",
-      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged within 14 days of delivery on Your Orders (or email orders@yallternativeliving.com with your order number; you cover exchange postage unless I goofed). Arrived broken or wrong? Submit a claim with photos on Your Orders (or email orders@yallternativeliving.com) within 7 days for a replacement or refund. Full details live on the shipping & returns page.",
-      "category": "Returns & Orders",
+      "question": "Where can I meet you in person?",
+      "answer": "Farmers markets and Pride events around Upstate SC and beyond. Check out the events page or follow my socials so you know exactly where and when I'll be set up next.",
+      "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-6"
     },
     {
       "id": "faq-7",
-      "question": "How do refunds work?",
-      "answer": "Refunds go back to your original payment method, usually within 5–10 business days after I confirm the issue. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email me and I'll restore the gift-card share by hand.",
+      "question": "What's your return policy?",
+      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged within 14 days of delivery on Your Orders (or email orders@yallternativeliving.com with your order number; you cover exchange postage unless I goofed). Arrived broken or wrong? Submit a claim with photos on Your Orders (or email orders@yallternativeliving.com) within 7 days for a replacement or refund. Full details live on the shipping & returns page.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-7"
     },
     {
       "id": "faq-8",
-      "question": "How do I pay, and is sales tax added?",
-      "answer": "Checkout happens on Stripe's secure page, so your card number never touches this site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is calculated by Stripe and shown before you pay. Everything's in US dollars—no account needed.",
-      "category": "Payments & Gift Cards",
+      "question": "How do refunds work?",
+      "answer": "Refunds go back to your original payment method, usually within 5–10 business days after I confirm the issue. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email me and I'll restore the gift-card share by hand.",
+      "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-8"
     },
     {
       "id": "faq-9",
-      "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join the newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
+      "question": "How do I pay, and is sales tax added?",
+      "answer": "Checkout happens on Stripe's secure page, so your card number never touches this site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is calculated by Stripe and shown before you pay. Everything's in US dollars—no account needed.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-9"
     },
     {
       "id": "faq-10",
-      "question": "How do I send someone a gift card?",
-      "answer": "Pick any whole-dollar amount from $10 to $500 on the shop page, add their email, your name, and a note if you like, then check out like normal. Once payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and never expire.",
+      "question": "How do I use a promo code?",
+      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join the newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-10"
     },
     {
       "id": "faq-11",
-      "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "Open your cart, tap \"Add gift card,\" and enter the code (YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and the rest stays on the code—the email address the card was sent to gets a remaining-balance update after each order. Check balances anytime under Check Balance on the shop page. Gift cards stack with promo codes, and they can't be used to buy another gift card.",
+      "question": "How do I send someone a gift card?",
+      "answer": "Pick any whole-dollar amount from $10 to $500 on the shop page, add their email, your name, and a note if you like, then check out like normal. Once payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and never expire.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-11"
     },
     {
       "id": "faq-12",
-      "question": "How long does checkout hold my items?",
-      "answer": "When you click Checkout, your cart is set aside for about 30 minutes while you pay. If the timer runs out, the session closes and anything with a stock count goes back on the shelf for the next person. No harm done, just head back to the shop and try again.",
-      "category": "Returns & Orders",
+      "question": "How do I use a gift card, or check what's left on it?",
+      "answer": "Open your cart, tap \"Add gift card,\" and enter the code (YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and the rest stays on the code—the email address the card was sent to gets a remaining-balance update after each order. Check balances anytime under Check Balance on the shop page. Gift cards stack with promo codes, and they can't be used to buy another gift card.",
+      "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-12"
     },
     {
       "id": "faq-13",
-      "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page once I've set it. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock to get an email when it's back—unsubscribe anytime.",
-      "category": "Products & Ingredients",
+      "question": "How long does checkout hold my items?",
+      "answer": "When you click Checkout, your cart is set aside for about 30 minutes while you pay. If the timer runs out, the session closes and anything with a stock count goes back on the shelf for the next person. No harm done, just head back to the shop and try again.",
+      "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-13"
     },
     {
       "id": "faq-14",
-      "question": "Where are the ingredients listed, and what should I know if I have allergies?",
-      "answer": "Every ingredient is listed under Ingredients on each product page, and you can open the list from any card on the shop page. Most balms, butters, and scrubs contain sweet almond oil (a tree nut). Most are scented with essential oils or fragrance; Miracle Balm is unscented and essential-oil-free. Items with beeswax or lanolin aren't vegan—look for the Vegan badge. New to something? Patch-test on your inner forearm and wait 24 hours.",
+      "question": "What do Coming Soon and Sold Out mean?",
+      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page once I've set it. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock to get an email when it's back—unsubscribe anytime.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-14"
     },
     {
       "id": "faq-15",
-      "question": "Something didn't agree with my skin. What do I do?",
-      "answer": "Stop using it, and tell me on the Report a Reaction page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.",
+      "question": "Where are the ingredients listed, and what should I know if I have allergies?",
+      "answer": "Every ingredient is listed under Ingredients on each product page, and you can open the list from any card on the shop page. Most balms, butters, and scrubs contain sweet almond oil (a tree nut). Most are scented with essential oils or fragrance; Miracle Balm is unscented and essential-oil-free. Items with beeswax or lanolin aren't vegan—look for the Vegan badge. New to something? Patch-test on your inner forearm and wait 24 hours.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-15"
     },
     {
       "id": "faq-16",
-      "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Yes! Y'allternative Miracle Balm has no essential oils or added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of my other salves, soaks, and sprays use essential oils, and every ingredient is listed on each product page.",
+      "question": "Something didn't agree with my skin. What do I do?",
+      "answer": "Stop using it, and tell me on the Report a Reaction page. Only your email and what happened are required, a real person reads every one, and you get a reference number by email so you can follow up.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-16"
     },
     {
       "id": "faq-17",
-      "question": "What is the shelf life of your salves and soaks?",
-      "answer": "See Storage & Shelf Life on each product page: 6–12 months for most salves, scrubs, and body butters, and 12 months for soaks, deodorant, shimmer oil, and sprays. Everything's made in small batches with short ingredient lists; a few items (body butters, sleep salve, hand scrub, outdoor spray, and room mists) include a preservative so they keep—listed right in the ingredients. Store cool, dry, out of direct sun, and tightly sealed.",
+      "question": "Do you have unscented or sensitive-skin options?",
+      "answer": "Yes! Y'allternative Miracle Balm has no essential oils or added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of my other salves, soaks, and sprays use essential oils, and every ingredient is listed on each product page.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-17"
     },
     {
       "id": "faq-18",
-      "question": "How do gift sets and the Build-Your-Own Box work?",
-      "answer": "Gift sets are fixed pairings I put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the shop page: pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.",
+      "question": "What is the shelf life of your salves and soaks?",
+      "answer": "See Storage & Shelf Life on each product page: 6–12 months for most salves, scrubs, and body butters, and 12 months for soaks, deodorant, shimmer oil, and sprays. Everything's made in small batches with short ingredient lists; a few items (body butters, sleep salve, hand scrub, outdoor spray, and room mists) include a preservative so they keep—listed right in the ingredients. Store cool, dry, out of direct sun, and tightly sealed.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-18"
     },
     {
       "id": "faq-19",
-      "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
-      "answer": "The Unisex T-Shirt is soft ring-spun cotton with my rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Live sizes appear on each product's picker (greyed out means out of stock). Wash cold, inside-out, tumble dry low or hang dry, and don't iron over the print. Unworn apparel can be exchanged within 14 days of delivery on Your Orders (or email me your order number).",
+      "question": "How do gift sets and the Build-Your-Own Box work?",
+      "answer": "Gift sets are fixed pairings I put together on purpose, priced a few dollars under what the pieces cost on their own. If a set includes something that comes in more than one size or scent, you pick those right on the set's card before it goes in the cart. Want to choose your own mix? Scroll to Pick & Mix Your Box on the shop page: pick any 3 to 5 items and the whole box is 10% off. And any two or more 2 oz salves ring up at $15 each.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-19"
     },
     {
       "id": "faq-20",
-      "question": "Who writes the reviews, and how do I leave one?",
-      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on my Etsy shop and copied here unedited, and the Verified Buyer badge means I matched a review to an order. Anyone who's tried my goods can leave one on the reviews page or on any product page—no account needed. I read every review before posting it, and your email address always stays private.",
-      "category": "Returns & Orders",
+      "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
+      "answer": "The Unisex T-Shirt is soft ring-spun cotton with my rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Live sizes appear on each product's picker (greyed out means out of stock). Wash cold, inside-out, tumble dry low or hang dry, and don't iron over the print. Unworn apparel can be exchanged within 14 days of delivery on Your Orders (or email me your order number).",
+      "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-20"
     },
     {
       "id": "faq-21",
-      "question": "How do I get the welcome code, and what's the Birthday Club?",
-      "answer": "Drop your email in the Join The List box at the bottom of any page and confirm the link that lands in your inbox; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Share your birth month and day to get a $5 code on your birthday.",
-      "category": "Payments & Gift Cards",
+      "question": "Who writes the reviews, and how do I leave one?",
+      "answer": "Real buyers. Reviews marked \"(Etsy)\" were left on my Etsy shop and copied here unedited, and the Verified Buyer badge means I matched a review to an order. Anyone who's tried my goods can leave one on the reviews page or on any product page—no account needed. I read every review before posting it, and your email address always stays private.",
+      "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-21"
     },
     {
       "id": "faq-22",
-      "question": "How do I find the right thing for me?",
-      "answer": "Take the four-question quiz on the shop page for a tailored match, filter by category, vibe, or scent, or use the header search across products, the journal, events, and this FAQ.",
-      "category": "Products & Ingredients",
+      "question": "How do I get the welcome code, and what's the Birthday Club?",
+      "answer": "Drop your email in the Join The List box at the bottom of any page and confirm the link that lands in your inbox; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Share your birth month and day to get a $5 code on your birthday.",
+      "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-22"
     },
     {
       "id": "faq-23",
-      "question": "Can I shop in another language or currency?",
-      "answer": "The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout, and gift cards are in US dollars, and orders currently ship within the US only.",
-      "category": "Payments & Gift Cards",
+      "question": "How do I find the right thing for me?",
+      "answer": "Take the four-question quiz on the shop page for a tailored match, filter by category, vibe, or scent, or use the header search across products, the journal, events, and this FAQ.",
+      "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-23"
     },
     {
       "id": "faq-24",
+      "question": "Can I shop in another language or currency?",
+      "answer": "The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout, and gift cards are in US dollars, and orders currently ship within the US only.",
+      "category": "Payments & Gift Cards",
+      "keywords": [],
+      "url": "faq.html#faq-24"
+    },
+    {
+      "id": "faq-25",
       "question": "Can I get something custom or in bulk?",
       "answer": "Yep. Gifts, market swag, wedding favors, and wholesale orders for your shop are all welcome. Start with the wholesale & custom order form or email wholesale@yallternativeliving.com directly. Sharing your business or event name, estimated quantity, target date, and products of interest helps me put a quote together faster. I usually write back within two business days.",
       "category": "Returns & Orders",
       "keywords": [],
-      "url": "faq.html#faq-24"
+      "url": "faq.html#faq-25"
     }
   ],
   "synonyms": {
