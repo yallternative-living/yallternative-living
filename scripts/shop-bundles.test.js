@@ -1200,6 +1200,188 @@ test("boxHelpers.applyEntries clamps already-picked slots when a later entry swi
   assert.deepStrictEqual(chosenZero, [], "switching to zero-stock variant clamps all prior slots");
 });
 
+test("shop-tools-bootstrap.js defers shop-tools.js until proximity, interaction, URL, edit event, or draft triggers", async () => {
+  const BOOTSTRAP_SRC = fs.readFileSync(
+    path.join(ROOT_DIR, "assets/js/shop-tools-bootstrap.js"),
+    "utf8"
+  );
+
+  function createBootstrapHarness(opts = {}) {
+    const win = new Window({
+      url: "https://yallternativeliving.com/shop.html" + (opts.urlSuffix || "")
+    });
+    const doc = win.document;
+    doc.body.innerHTML =
+      '<section id="custom-box-section" hidden><div id="customBoxCard"></div></section>';
+    win.YL_CONTENT = {
+      site: { enableCustomBoxBuilder: opts.enabled !== false }
+    };
+    win.YL_PRODUCTS = {
+      shop: { customBox: opts.hasConfig !== false ? { minItems: 3, maxItems: 5 } : null }
+    };
+    if (opts.draft) win.localStorage.setItem("yl_custom_box_draft", opts.draft);
+    if (opts.editKey) win.sessionStorage.setItem("yl-edit-box-key", opts.editKey);
+
+    let observeMargin = null;
+    let observeCb = null;
+    let disconnected = false;
+    win.YL_UTILS = {
+      observeNear(el, fn, margin) {
+        observeMargin = margin;
+        observeCb = fn;
+        return {
+          disconnect() {
+            disconnected = true;
+          }
+        };
+      }
+    };
+
+    const loadCalls = [];
+    const initCalls = [];
+    const replayedEditKeys = [];
+    const errorAlerts = [];
+    let shouldFail = Boolean(opts.failFirst);
+
+    const context = vm.createContext({
+      window: win,
+      document: doc,
+      CustomEvent: win.CustomEvent,
+      console
+    });
+    vm.runInContext(BOOTSTRAP_SRC, context, { filename: "shop-tools-bootstrap.js" });
+
+    const boot = win.YL_SHOP_TOOLS_BOOTSTRAP({
+      byId: (id) => doc.getElementById(id),
+      getShopToolsDeps: () => ({}),
+      loadLazyModule: (name, globalName) => {
+        loadCalls.push({ name, globalName });
+        if (shouldFail) {
+          shouldFail = false;
+          return Promise.reject(new Error("offline"));
+        }
+        return Promise.resolve(() => ({
+          initCustomBox() {
+            initCalls.push(true);
+            win.addEventListener("yl-edit-custom-box", (e) => {
+              replayedEditKeys.push(e?.detail?.key || "");
+            });
+          }
+        }));
+      },
+      notifyLazyLoadError: (msg) => errorAlerts.push(msg)
+    });
+    boot.initCustomBoxLazy();
+
+    return {
+      win,
+      section: doc.getElementById("custom-box-section"),
+      loadCalls,
+      initCalls,
+      replayedEditKeys,
+      errorAlerts,
+      getObserveMargin: () => observeMargin,
+      triggerIntersect: () => observeCb && observeCb(),
+      isDisconnected: () => disconnected,
+      close: () => win.close()
+    };
+  }
+
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  // 1. Default load: does not fetch shop-tools.js; observes with 300px margin; loads once on intersect
+  const h1 = createBootstrapHarness();
+  try {
+    assert.strictEqual(h1.section.hidden, false, "unhides #custom-box-section when enabled");
+    assert.strictEqual(
+      h1.loadCalls.length,
+      0,
+      "does not eagerly load shop-tools.js on default load"
+    );
+    assert.strictEqual(
+      h1.getObserveMargin(),
+      "300px",
+      "observes #custom-box-section with 300px rootMargin"
+    );
+    h1.triggerIntersect();
+    await flush();
+    assert.strictEqual(h1.loadCalls.length, 1, "loads shop-tools.js once when entering proximity");
+    assert.deepStrictEqual(h1.loadCalls[0], { name: "shop-tools", globalName: "YL_SHOP_TOOLS" });
+    assert.strictEqual(h1.initCalls.length, 1, "initializes initCustomBox() after load");
+    assert.strictEqual(h1.isDisconnected(), true, "disconnects observer after loading");
+    h1.section.dispatchEvent(new h1.win.Event("pointerdown"));
+    await flush();
+    assert.strictEqual(
+      h1.loadCalls.length,
+      1,
+      "subsequent interactions do not reload shop-tools.js"
+    );
+  } finally {
+    h1.close();
+  }
+
+  // 2. Disabled flag: keeps section hidden and never loads
+  const h2 = createBootstrapHarness({ enabled: false });
+  try {
+    assert.strictEqual(
+      h2.section.hidden,
+      true,
+      "keeps section hidden when enableCustomBoxBuilder is false"
+    );
+    assert.strictEqual(h2.loadCalls.length, 0, "never loads shop-tools.js when disabled");
+  } finally {
+    h2.close();
+  }
+
+  // 3. Immediate triggers: ?box=, ?editBox=, #custom-box-section, sessionStorage edit key, localStorage draft
+  for (const [label, opts] of [
+    ["?box= query", { urlSuffix: "?box=salve" }],
+    ["?editBox= query", { urlSuffix: "?editBox=1" }],
+    ["#custom-box-section hash", { urlSuffix: "#custom-box-section" }],
+    ["sessionStorage yl-edit-box-key", { editKey: "box-key-1" }],
+    ["localStorage yl_custom_box_draft", { draft: '{"items":[{"id":"a","qty":1}]}' }]
+  ]) {
+    const h = createBootstrapHarness(opts);
+    try {
+      await flush();
+      assert.strictEqual(h.loadCalls.length, 1, `${label} triggers immediate load`);
+      assert.strictEqual(h.initCalls.length, 1, `${label} initializes builder`);
+    } finally {
+      h.close();
+    }
+  }
+
+  // 4. yl-edit-custom-box event triggers load and replays key after initCustomBox()
+  const h4 = createBootstrapHarness();
+  try {
+    h4.win.dispatchEvent(new h4.win.CustomEvent("yl-edit-custom-box", { detail: { key: "k-42" } }));
+    await flush();
+    assert.strictEqual(h4.loadCalls.length, 1, "yl-edit-custom-box triggers load");
+    assert.deepStrictEqual(
+      h4.replayedEditKeys,
+      ["k-42"],
+      "replays pending edit key after initCustomBox()"
+    );
+  } finally {
+    h4.close();
+  }
+
+  // 5. Load error notifies and allows retry on focusin
+  const h5 = createBootstrapHarness({ failFirst: true });
+  try {
+    h5.section.dispatchEvent(new h5.win.Event("pointerdown"));
+    await flush();
+    assert.strictEqual(h5.errorAlerts.length, 1, "notifies lazy load error on failure");
+    assert.strictEqual(h5.initCalls.length, 0, "does not initialize on failed load");
+    h5.section.dispatchEvent(new h5.win.Event("focusin"));
+    await flush();
+    assert.strictEqual(h5.loadCalls.length, 2, "retries load on subsequent focusin");
+    assert.strictEqual(h5.initCalls.length, 1, "initializes builder on retry success");
+  } finally {
+    h5.close();
+  }
+});
+
 Promise.all(pendingAsync).then(() => {
   console.log(`\nshop-bundles.test.js: ${passed} passed, ${failed} failed.`);
   if (failed > 0) {

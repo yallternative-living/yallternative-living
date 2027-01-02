@@ -120,8 +120,8 @@ import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,
   emailP,
+  renderEmail,
   renderEmailButton,
-  renderEmailShell,
   renderKeyValueTable
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
@@ -1021,27 +1021,13 @@ function changeRequestStatusUpdateEmail(req, siteOrigin) {
     ) +
     '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
 
-  const html = renderEmailShell({
-    preheader: `Change request ${req.id}: ${statusLabel}`,
-    heading: `Change request update: ${statusLabel}`,
-    bodyHtml
-  });
-
-  const text =
-    `${summaryLine}\n\n` +
-    `Request reference: ${req.id}\n` +
-    (orderRef ? `Order: #${orderRef}\n` : "") +
-    `Request type: ${typeLabel}\n` +
-    `Status: ${statusLabel}\n` +
-    (note ? `\nNote from the shop:\n${note}\n` : "") +
-    `\nView your orders: ${ordersUrl}\n\n` +
-    `Questions? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${req.id}.\n\n` +
-    "— Y'allternative Living, Landrum, SC\n";
-
   return {
     subject: `Change request update (${req.id}): ${statusLabel}`,
-    html,
-    text
+    ...renderEmail({
+      preheader: `Change request ${req.id}: ${statusLabel}`,
+      heading: `Change request update: ${statusLabel}`,
+      bodyHtml
+    })
   };
 }
 
@@ -1312,27 +1298,13 @@ function claimStatusUpdateEmail(claim, siteOrigin) {
     ) +
     '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
 
-  const html = renderEmailShell({
-    preheader: `Claim ${claim.id}: ${statusLabel}`,
-    heading: `Claim update: ${statusLabel}`,
-    bodyHtml
-  });
-
-  const text =
-    `${summaryLine}\n\n` +
-    `Claim reference: ${claim.id}\n` +
-    (orderRef ? `Order: #${orderRef}\n` : "") +
-    `Claim type: ${typeLabel}\n` +
-    `Status: ${statusLabel}\n` +
-    (note ? `\nNote from the shop:\n${note}\n` : "") +
-    `\nView your orders: ${ordersUrl}\n\n` +
-    `Questions? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${claim.id}.\n\n` +
-    "— Y'allternative Living, Landrum, SC\n";
-
   return {
     subject: `Claim update (${claim.id}): ${statusLabel}`,
-    html,
-    text
+    ...renderEmail({
+      preheader: `Claim ${claim.id}: ${statusLabel}`,
+      heading: `Claim update: ${statusLabel}`,
+      bodyHtml
+    })
   };
 }
 

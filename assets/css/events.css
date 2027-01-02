@@ -191,6 +191,9 @@
   text-align: left;
   background: var(--ink-2);
   border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  min-height: 100%;
 }
 .event-card .card-body {
   display: flex;
@@ -271,13 +274,9 @@
 }
 .event-place {
   font-weight: 500;
-  color: var(--paper-dim);
 }
 .event-addr-divider {
   display: none;
-}
-.event-street {
-  color: var(--paper-dim);
 }
 .event-directions-links {
   display: inline-flex;

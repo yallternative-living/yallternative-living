@@ -64,12 +64,7 @@ import {
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
-import {
-  CANONICAL_SHOP_EMAIL,
-  emailP,
-  renderEmailButton,
-  renderEmailShell
-} from "./email-shell.js";
+import { CANONICAL_SHOP_EMAIL, emailP, renderEmail, renderEmailButton } from "./email-shell.js";
 import {
   RESTOCK_BATCH_LIMIT,
   addRestockSignup,
@@ -249,17 +244,11 @@ export function restockAlertEmail(product, intro, siteOrigin, variant = "", stoc
         "If you have already moved on, no hard feelings — this is the only email you get about it.",
         { muted: true, margin: "0" }
       );
-    const html = renderEmailShell({
+    const { html, text } = renderEmail({
       preheader: `Spots just opened up for ${name}.`,
       heading: `${name} has open seats`,
       bodyHtml
     });
-    const text =
-      `${name} has open seats.\n\n${lead}\n\n` +
-      "You joined the waitlist for this workshop, and a spot just opened up. " +
-      (lowStockNote ? `${lowStockNote}\n\n` : "") +
-      `Seats are limited, so grab yours while it is open:\n\n${url}\n\n` +
-      "This is the only email you get about it.";
     return { subject: `Spot open: ${name}`, html, text };
   }
   const baseUrl = `${siteOrigin}/products/${(product && product.id) || ""}.html`;
@@ -278,17 +267,11 @@ export function restockAlertEmail(product, intro, siteOrigin, variant = "", stoc
       "If you have already moved on, no hard feelings — this is the only email you get about it.",
       { muted: true, margin: "0" }
     );
-  const html = renderEmailShell({
+  const { html, text } = renderEmail({
     preheader: `${name} is back in stock in limited small-batch quantities.`,
     heading: `${name} is back`,
     bodyHtml
   });
-  const text =
-    `${name} is back.\n\n${lead}\n\n` +
-    "You asked us to tell you when it turned up again, so here we are. " +
-    (lowStockNote ? `${lowStockNote}\n\n` : "") +
-    `Small batches, so it is not a huge pile:\n\n${url}\n\n` +
-    "This is the only email you get about it.";
   return { subject: `Back in stock: ${name}`, html, text };
 }
 
@@ -304,11 +287,11 @@ export function lowStockEmail(rows, threshold, siteOrigin) {
   const listHtml = rows
     .map(
       (row) =>
-        `<li style="margin-bottom:8px;"><strong>${escapeHtml(row.name)}</strong> — ` +
+        `<li style="margin-bottom:8px;"><strong>${escapeHtml(row.name)}</strong>: ` +
         `${escapeHtml(String(row.stock))} left` +
         (row.waiting > 0
           ? `, <strong>${escapeHtml(String(row.waiting))}</strong> waiting on a restock alert`
-          : ", nobody on the waiting list") +
+          : ", nobody waiting") +
         "</li>"
     )
     .join("");
@@ -321,23 +304,12 @@ export function lowStockEmail(rows, threshold, siteOrigin) {
       "Anyone on a waiting list is emailed automatically the next hour after the count goes back up. You do not have to do it.",
       { muted: true, margin: "0" }
     );
-  const html = renderEmailShell({
+  const { html, text } = renderEmail({
     preheader: `${heading} (at or under ${threshold} left).`,
     heading,
     bodyHtml,
     footerHtml: "Daily stock check &middot; Y&#39;allternative Living, Landrum, SC"
   });
-  const text =
-    `${count} item${count === 1 ? " is" : "s are"} running low (at or under ${threshold} left):\n\n` +
-    rows
-      .map(
-        (row) =>
-          `- ${row.name}: ${row.stock} left, ` +
-          (row.waiting > 0 ? `${row.waiting} waiting on a restock alert` : "nobody waiting")
-      )
-      .join("\n") +
-    `\n\nUpdate stock: ${siteOrigin}/admin/\n` +
-    "Waiting lists are emailed automatically once the count goes back up.";
   return {
     subject: `Low stock: ${count} item${count === 1 ? "" : "s"} at or under ${threshold}`,
     html,
@@ -524,7 +496,7 @@ export async function handleRestock(request, env, origin) {
 
   let delivered;
   try {
-    const signupHtml = renderEmailShell({
+    const signupEmail = renderEmail({
       preheader: `${email} requested a restock alert for ${safeProduct}.`,
       heading: `Restock request: ${safeProduct}`,
       bodyHtml:
@@ -544,8 +516,8 @@ export async function handleRestock(request, env, origin) {
       // unverified input and this account's sending reputation is not.
       reply_to: stripControlChars(email),
       subject: `Restock request: ${safeProduct}`,
-      html: signupHtml,
-      text: `${email} wants to be told when ${safeProduct} is back in stock.`
+      html: signupEmail.html,
+      text: signupEmail.text
     });
     delivered = Boolean(res && res.ok);
   } catch (err) {
