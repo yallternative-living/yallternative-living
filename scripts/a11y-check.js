@@ -635,6 +635,17 @@ const INCOMPLETE_BASELINE = {
     base: 41,
     perElement: [{ selector: ".ugc-card", allowance: 1 }]
   },
+  /* ingredients.html: 13 chrome nodes (.page-hero gradient + nav/footer chrome +
+     .btn-primary sheen) plus 1 per empty A-Z letter span whose single-character
+     muted marker axe marks "content too short to determine". */
+  "ingredients.html [dark]": {
+    base: 13,
+    perElement: [{ selector: ".az-link.is-empty", allowance: 1 }]
+  },
+  "ingredients.html [light]": {
+    base: 13,
+    perElement: [{ selector: ".az-link.is-empty", allowance: 1 }]
+  },
   /* journal.html scales with the posts, the same way events.html scales with
      its cards: each post card renders a "Read Post" outline button whose
      contrast axe cannot decide over its pseudo-element (measured 2026-09-09

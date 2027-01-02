@@ -813,6 +813,8 @@
     "tpl.etsyRatingInline": "{value} out of 5 on Etsy",
     "tpl.faqShowing": "Showing {visible} of {total} questions",
     "tpl.faqShowingOne": "Showing {visible} of {total} question",
+    "tpl.ingredientsShowing": "Showing {visible} of {total} ingredients",
+    "tpl.ingredientsShowingOne": "Showing {visible} of {total} ingredient",
     "tpl.gcRounded": "Whole dollars only: rounded to {amount}.",
     "tpl.getTickets": "Get Tickets — {price}",
     "tpl.giftInitialAmount": "(of {amount} initial)",
@@ -990,7 +992,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "7f342457c1cd";
+    LOCALE._keyHash = "53722131ec3e";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -1013,7 +1015,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "7f342457c1cd",
+      _keyHash: "53722131ec3e",
       _hasFullIndex: true
     };
   }

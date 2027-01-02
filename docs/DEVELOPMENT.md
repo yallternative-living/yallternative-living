@@ -108,6 +108,7 @@ runs.
   terms.html            Terms & conditions
   safety.html           Cosmetic safety / adverse-event reporting (/safety)
   wholesale.html        Wholesale inquiries & stockist details (/wholesale)
+  ingredients.html      Static A-Z Ingredient Glossary directory (/ingredients)
   welcome.html          Newsletter confirmation welcome page
   offline.html          Service-worker offline fallback
   404.html              Custom not-found page

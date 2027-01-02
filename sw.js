@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-vc0ac9d941f2e";
+const CACHE_NAME = "yallternative-cache-v20097d014fea";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -45,6 +45,7 @@ const ASSETS_TO_CACHE = [
   '/',
   '/offline.html',
   '/shop.html',
+  '/ingredients.html',
   '/assets/css/styles.css',
   '/assets/css/hero.css',
   '/assets/css/product-cards.css',
@@ -53,6 +54,7 @@ const ASSETS_TO_CACHE = [
   '/assets/css/home-discovery.css',
   '/assets/css/global-search.css',
   '/assets/css/shop.css',
+  '/assets/css/ingredients.css',
   '/assets/css/ugc.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',
@@ -67,6 +69,7 @@ const ASSETS_TO_CACHE = [
   '/assets/js/shop-bundles.js',
   '/assets/js/shop-tools-bootstrap.js',
   '/assets/js/shop-tools.js',
+  '/assets/js/ingredients-filter.js',
   '/assets/js/global-search-bootstrap.js',
   '/assets/js/global-search.js',
   '/assets/js/modules/a11y-focus-live.js',

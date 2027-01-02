@@ -1428,6 +1428,24 @@
   "pdp.variantBlackLavaRosemary": "Black Lava Salt & Rosemary (Protect + Purify)",
   "pdp.viewInGiftSets": "View in Gift Sets",
   "pdp.volumeSalves2oz": "2 oz salves",
+  "ingredients.allergenLegend": "Allergen badges:",
+  "ingredients.disclaimer": "Handmade self-care, not medicine. Nothing sold here is intended to diagnose, treat, cure, or prevent any condition.",
+  "ingredients.emptyDesc": "Try clearing your search or selecting \"All\" in the allergen filter.",
+  "ingredients.emptyTitle": "No matching ingredients",
+  "ingredients.eyebrowPrefix": "Full Transparency",
+  "ingredients.eyebrowUnit": "Ingredients",
+  "ingredients.filterAll": "All",
+  "ingredients.foundIn": "Found in:",
+  "ingredients.lede": "Plain-English cosmetic definitions for every botanical, butter, wax, and mineral used across the shop.",
+  "ingredients.resetBtn": "Show all ingredients",
+  "ingredients.searchLabel": "Filter ingredients",
+  "ingredients.searchPlaceholder": "Filter ingredients...",
+  "ingredients.seeAlso": "See also:",
+  "ingredients.shopAll": "Shop all",
+  "ingredients.title": "Ingredient Glossary",
+  "pdp.browseGlossary": "Browse full Ingredient Glossary",
+  "pdp.glossaryEntry": "Glossary entry",
+  "pdp.shopMatchingProducts": "Shop matching products",
   "pdp.whatItIs": "What it is",
   "pdp.youMightAlsoLike": "You Might Also Like",
   "pdp.youMightAlsoLikeLower": "You might also like",
@@ -1849,7 +1867,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
-    window.YL_LOCALES['en']._indexKeyHash = "7f342457c1cd";
+    window.YL_LOCALES['en']._indexKeyHash = "53722131ec3e";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1865,6 +1883,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES, _keyHash: "7f342457c1cd" };
+    module.exports = { phrases: PHRASES, _keyHash: "53722131ec3e" };
   }
 })();

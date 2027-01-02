@@ -416,43 +416,93 @@ const ALLERGEN_INGREDIENT_RULES = [
 
 const NON_TOPICAL_CATEGORIES = new Set(["apparel", "gift-cards"]);
 
+const INGREDIENT_CROSS_REFS = {
+  "Almond Oil": ["Sweet Almond Oil"],
+  "Sweet Almond Oil": ["Almond Oil"],
+  Calendula: ["Calendula Infused Oil"],
+  "Calendula Infused Oil": ["Calendula"],
+  "Cane Sugar": ["Sugar"],
+  Sugar: ["Cane Sugar"],
+  "Coconut Oil": ["Fractionated Coconut Oil"],
+  "Fractionated Coconut Oil": ["Coconut Oil"],
+  "Dried Lavender": ["Dried Lavender Buds"],
+  "Dried Lavender Buds": ["Dried Lavender"],
+  Fragrance: ["Skin-Safe Fragrance", "Fragrance & Essential Oils"],
+  "Skin-Safe Fragrance": ["Fragrance"],
+  "Fragrance & Essential Oils": ["Fragrance", "Essential Oils"],
+  "Essential Oils": ["Fragrance & Essential Oils"],
+  Glycerin: ["Vegetable Glycerin"],
+  "Vegetable Glycerin": ["Glycerin"],
+  "Himalayan Pink Salt": ["Pink Himalayan Salt"],
+  "Pink Himalayan Salt": ["Himalayan Pink Salt"],
+  "Vitamin E": ["Vitamin E Oil"],
+  "Vitamin E Oil": ["Vitamin E"]
+};
+
+function slugifyIngredient(name) {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/&/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 function loadIngredientGlossary(root) {
   const base = root || ROOT;
   const full = path.join(base, "assets/data/ingredient-glossary.json");
-  if (!fs.existsSync(full)) return { allergens: {}, entries: {}, _lowerMap: {} };
+  if (!fs.existsSync(full)) return { allergens: {}, entries: {}, _lowerMap: {}, _keyMap: {} };
   try {
     const raw = JSON.parse(fs.readFileSync(full, "utf8"));
     const entries = raw && typeof raw.entries === "object" ? raw.entries : {};
     const _lowerMap = {};
+    const _keyMap = {};
     Object.keys(entries).forEach(function (k) {
-      _lowerMap[k.toLowerCase()] = entries[k];
+      const lower = k.toLowerCase();
+      _lowerMap[lower] = entries[k];
+      _keyMap[lower] = k;
     });
     return {
       allergens: raw && typeof raw.allergens === "object" ? raw.allergens : {},
       entries: entries,
-      _lowerMap: _lowerMap
+      _lowerMap: _lowerMap,
+      _keyMap: _keyMap
     };
   } catch {
-    return { allergens: {}, entries: {}, _lowerMap: {} };
+    return { allergens: {}, entries: {}, _lowerMap: {}, _keyMap: {} };
   }
 }
 
-function lookupGlossaryNote(rawIngredient, glossary) {
-  if (!glossary) return "";
+function lookupGlossaryEntry(rawIngredient, glossary) {
+  if (!glossary) return { key: "", slug: "", note: "" };
   let lowerMap = glossary._lowerMap;
-  if (!lowerMap) {
+  let keyMap = glossary._keyMap;
+  if (!lowerMap || !keyMap) {
     const entries = glossary.entries || {};
     lowerMap = {};
+    keyMap = {};
     Object.keys(entries).forEach(function (k) {
-      lowerMap[k.toLowerCase()] = entries[k];
+      const lower = k.toLowerCase();
+      lowerMap[lower] = entries[k];
+      keyMap[lower] = k;
     });
   }
   const raw = String(rawIngredient || "").trim();
   const lower = raw.toLowerCase();
-  if (lowerMap[lower]) return lowerMap[lower];
+  if (lowerMap[lower]) {
+    const canonical = keyMap[lower] || raw;
+    return { key: canonical, slug: slugifyIngredient(canonical), note: lowerMap[lower] };
+  }
   const base = lower.replace(/\s*\([^)]*\)\s*$/, "").trim();
-  if (base && lowerMap[base]) return lowerMap[base];
-  return "";
+  if (base && lowerMap[base]) {
+    const canonicalBase = keyMap[base] || raw.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    return {
+      key: canonicalBase,
+      slug: slugifyIngredient(canonicalBase),
+      note: lowerMap[base]
+    };
+  }
+  return { key: "", slug: "", note: "" };
 }
 
 function annotateIngredient(rawIngredient, options) {
@@ -468,8 +518,14 @@ function annotateIngredient(rawIngredient, options) {
       }
     });
   }
-  const note = lookupGlossaryNote(text, glossary);
-  return { text: text, allergens: allergens, note: note };
+  const matched = lookupGlossaryEntry(text, glossary);
+  return {
+    text: text,
+    allergens: allergens,
+    note: matched.note,
+    baseName: matched.key,
+    slug: matched.slug
+  };
 }
 
 function buildClientIngredientGlossary(catalog, glossary) {
@@ -497,10 +553,457 @@ function buildClientIngredientGlossary(catalog, glossary) {
         });
       }
       if (ann.note && !existing.n) existing.n = ann.note;
+      if (ann.slug && !existing.s) existing.s = ann.slug;
+      if (ann.baseName && !existing.b) existing.b = ann.baseName;
       items[key] = existing;
     });
   });
   return { allergens: allergens, items: items };
+}
+
+function buildIngredientDirectoryData(catalog, glossary) {
+  const g = glossary || { allergens: {}, entries: {} };
+  const allergenLabels = Object.assign({}, g.allergens || {});
+  const entryMap = g.entries || {};
+  const entryKeys = Object.keys(entryMap).sort(function (a, b) {
+    return a.localeCompare(b, "en", { sensitivity: "base" });
+  });
+
+  const byKey = {};
+  entryKeys.forEach(function (name) {
+    byKey[name] = {
+      name: name,
+      slug: slugifyIngredient(name),
+      letter: name.charAt(0).toUpperCase(),
+      definition: String(entryMap[name] || "").trim(),
+      allergenKeys: new Set(),
+      products: []
+    };
+  });
+
+  const products = (catalog && Array.isArray(catalog.products) && catalog.products) || [];
+  products.forEach(function (p) {
+    if (!p || !p.id || !Array.isArray(p.ingredients)) return;
+    const cat = String(p.category || "")
+      .trim()
+      .toLowerCase();
+    const isTopical =
+      !NON_TOPICAL_CATEGORIES.has(cat) && resolveIngredientsLabel(p) !== "Materials";
+    p.ingredients.forEach(function (rawIng) {
+      const ann = annotateIngredient(rawIng, { isTopical: isTopical, glossary: g });
+      if (!ann.baseName || !byKey[ann.baseName]) return;
+      const record = byKey[ann.baseName];
+      if (
+        !record.products.some(function (item) {
+          return item.id === p.id;
+        })
+      ) {
+        record.products.push({ id: p.id, name: p.name || p.id });
+      }
+      ann.allergens.forEach(function (a) {
+        record.allergenKeys.add(a.key);
+      });
+    });
+  });
+
+  const allergenFirstSlug = {};
+  const allergenCounts = {};
+  Object.keys(allergenLabels).forEach(function (k) {
+    allergenCounts[k] = 0;
+  });
+
+  const entries = entryKeys.map(function (name) {
+    const rec = byKey[name];
+    rec.products.sort(function (a, b) {
+      return a.name.localeCompare(b.name, "en", { sensitivity: "base" });
+    });
+    const allergens = Object.keys(allergenLabels)
+      .filter(function (k) {
+        return rec.allergenKeys.has(k);
+      })
+      .map(function (k) {
+        allergenCounts[k] = (allergenCounts[k] || 0) + 1;
+        if (!allergenFirstSlug[k]) allergenFirstSlug[k] = rec.slug;
+        return { key: k, label: allergenLabels[k] };
+      });
+    const crossRefs = (INGREDIENT_CROSS_REFS[name] || [])
+      .filter(function (refName) {
+        return Boolean(byKey[refName]);
+      })
+      .map(function (refName) {
+        return { name: refName, slug: byKey[refName].slug };
+      });
+    return {
+      name: rec.name,
+      slug: rec.slug,
+      letter: rec.letter,
+      definition: rec.definition,
+      allergens: allergens,
+      products: rec.products,
+      crossRefs: crossRefs
+    };
+  });
+
+  const sectionsMap = {};
+  entries.forEach(function (entry) {
+    if (!sectionsMap[entry.letter]) sectionsMap[entry.letter] = [];
+    sectionsMap[entry.letter].push(entry);
+  });
+
+  const allergenSummary = Object.keys(allergenLabels).map(function (k) {
+    return {
+      key: k,
+      label: allergenLabels[k],
+      count: allergenCounts[k] || 0,
+      firstSlug: allergenFirstSlug[k] || ""
+    };
+  });
+
+  return {
+    totalCount: entries.length,
+    entries: entries,
+    sectionsMap: sectionsMap,
+    allergenSummary: allergenSummary
+  };
+}
+
+function renderIngredientsPageHtml(catalog, glossary, domain, ctx) {
+  const c = ctx || {};
+  const manifest = c.manifest || null;
+  const dir = buildIngredientDirectoryData(catalog, glossary);
+  const pageUrl = domain + "/ingredients.html";
+  const pageTitle = "Ingredient Glossary | Y'allternative Living";
+  const pageDesc =
+    "Plain-English cosmetic definitions for all " +
+    dir.totalCount +
+    " botanicals, waxes, and minerals at Y'allternative Living, with allergen tags and product links.";
+  const ogImage = domain + "/assets/img/og-image.jpg";
+
+  const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+  const azHtml = ALPHABET.map(function (letter) {
+    if (dir.sectionsMap[letter] && dir.sectionsMap[letter].length) {
+      return (
+        '            <li><a class="az-link" data-letter="' +
+        letter +
+        '" href="#section-' +
+        letter +
+        '">' +
+        letter +
+        "</a></li>"
+      );
+    }
+    return (
+      '            <li><span class="az-link is-empty" aria-hidden="true">' + letter + "</span></li>"
+    );
+  }).join("\n");
+
+  const legendItemsHtml = dir.allergenSummary
+    .filter(function (a) {
+      return a.count > 0 && a.firstSlug;
+    })
+    .map(function (a) {
+      return (
+        '        <a class="ingredients-legend-item" href="#' +
+        escapeHtml(a.firstSlug) +
+        '" data-allergen="' +
+        escapeHtml(a.key) +
+        '">' +
+        escapeHtml(a.label) +
+        ' <span aria-hidden="true">(' +
+        a.count +
+        ")</span></a>"
+      );
+    })
+    .join("\n");
+
+  const filterPillsHtml =
+    '          <button class="ing-filter-pill active" type="button" data-allergen-filter="all" aria-pressed="true" data-i18n="ingredients.filterAll">All</button>\n' +
+    dir.allergenSummary
+      .map(function (a) {
+        return (
+          '          <button class="ing-filter-pill" type="button" data-allergen-filter="' +
+          escapeHtml(a.key) +
+          '" aria-pressed="false">' +
+          escapeHtml(a.label) +
+          "</button>"
+        );
+      })
+      .join("\n");
+
+  const sectionsHtml = ALPHABET.filter(function (letter) {
+    return dir.sectionsMap[letter] && dir.sectionsMap[letter].length;
+  })
+    .map(function (letter) {
+      const cardsHtml = dir.sectionsMap[letter]
+        .map(function (entry) {
+          const allergenKeysAttr = entry.allergens
+            .map(function (a) {
+              return a.key;
+            })
+            .join(",");
+          const badgesHtml = entry.allergens.length
+            ? '              <div class="ingredient-card-badges">' +
+              entry.allergens
+                .map(function (a) {
+                  return (
+                    '<span class="ing-dir-badge" data-allergen="' +
+                    escapeHtml(a.key) +
+                    '">' +
+                    escapeHtml(a.label) +
+                    "</span>"
+                  );
+                })
+                .join("") +
+              "</div>\n"
+            : "";
+          const xrefHtml = entry.crossRefs.length
+            ? '            <p class="ingredient-card-xref"><span data-i18n="ingredients.seeAlso">See also:</span> ' +
+              entry.crossRefs
+                .map(function (ref) {
+                  return '<a href="#' + escapeHtml(ref.slug) + '">' + escapeHtml(ref.name) + "</a>";
+                })
+                .join(", ") +
+              "</p>\n"
+            : "";
+          const foundInHtml = entry.products.length
+            ? entry.products
+                .map(function (prod) {
+                  return (
+                    '<a href="/products/' +
+                    escapeHtml(prod.id) +
+                    '.html">' +
+                    escapeHtml(prod.name) +
+                    "</a>"
+                  );
+                })
+                .join(" ")
+            : "";
+          const shopHref = "/shop.html?q=" + encodeURIComponent(entry.name);
+          const count = entry.products.length;
+          return (
+            '          <article class="ingredient-card" id="' +
+            escapeHtml(entry.slug) +
+            '" data-allergens="' +
+            escapeHtml(allergenKeysAttr) +
+            '" data-name="' +
+            escapeHtml(entry.name.toLowerCase()) +
+            '">\n' +
+            "            <div>\n" +
+            '              <div class="ingredient-card-head">\n' +
+            '                <h3 class="ingredient-card-title">' +
+            escapeHtml(entry.name) +
+            "</h3>\n" +
+            badgesHtml +
+            "              </div>\n" +
+            '              <p class="ingredient-card-def">' +
+            escapeHtml(entry.definition) +
+            "</p>\n" +
+            xrefHtml +
+            "            </div>\n" +
+            '            <div class="ingredient-card-footer">\n' +
+            '              <div class="ingredient-found-in"><span class="ingredient-found-label" data-i18n="ingredients.foundIn">Found in:</span> ' +
+            foundInHtml +
+            "</div>\n" +
+            '              <a class="ingredient-shop-all" href="' +
+            escapeHtml(shopHref) +
+            '"><span data-i18n="ingredients.shopAll">Shop all</span> (' +
+            count +
+            ") &rarr;</a>\n" +
+            "            </div>\n" +
+            "          </article>"
+          );
+        })
+        .join("\n");
+
+      return (
+        '      <section class="glossary-letter-section" id="section-' +
+        letter +
+        '" data-letter="' +
+        letter +
+        '" aria-labelledby="heading-' +
+        letter +
+        '">\n' +
+        '        <h2 class="glossary-letter-heading" id="heading-' +
+        letter +
+        '">' +
+        letter +
+        "</h2>\n" +
+        '        <div class="glossary-grid">\n' +
+        cardsHtml +
+        "\n        </div>\n" +
+        "      </section>"
+      );
+    })
+    .join("\n");
+
+  const breadcrumbLd = {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Home", item: domain + "/" },
+      { "@type": "ListItem", position: 2, name: "Ingredient Glossary", item: pageUrl }
+    ]
+  };
+
+  const definedTermSetLd = {
+    "@context": "https://schema.org",
+    "@type": "DefinedTermSet",
+    name: "Y'allternative Living Ingredient Glossary",
+    description: pageDesc,
+    url: pageUrl,
+    hasDefinedTerm: dir.entries.map(function (entry) {
+      return {
+        "@type": "DefinedTerm",
+        name: entry.name,
+        description: entry.definition,
+        url: pageUrl + "#" + entry.slug
+      };
+    })
+  };
+
+  const footerHtml = c.footerInner
+    ? '<footer class="site-footer">\n' + c.footerInner + "\n</footer>\n"
+    : "";
+
+  return (
+    "<!DOCTYPE html>\n" +
+    '<html lang="en">\n' +
+    "<head>\n" +
+    '<meta charset="UTF-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n' +
+    '<meta name="mobile-web-app-capable" content="yes">\n' +
+    '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n' +
+    '<meta name="apple-mobile-web-app-title" content="Y\'allternative">\n' +
+    '<meta name="color-scheme" content="dark light">\n' +
+    '<meta name="view-transition" content="same-origin">\n' +
+    "<title>" +
+    escapeHtml(pageTitle) +
+    "</title>\n" +
+    '<meta name="description" content="' +
+    escapeHtml(pageDesc) +
+    '">\n' +
+    '<link rel="canonical" href="' +
+    escapeHtml(pageUrl) +
+    '">\n' +
+    '<meta property="og:type" content="website">\n' +
+    '<meta property="og:site_name" content="Y\'allternative Living">\n' +
+    '<meta property="og:title" content="' +
+    escapeHtml(pageTitle) +
+    '">\n' +
+    '<meta property="og:description" content="' +
+    escapeHtml(pageDesc) +
+    '">\n' +
+    '<meta property="og:image" content="' +
+    escapeHtml(ogImage) +
+    '">\n' +
+    '<meta property="og:url" content="' +
+    escapeHtml(pageUrl) +
+    '">\n' +
+    '<meta name="twitter:card" content="summary_large_image">\n' +
+    '<meta name="twitter:title" content="' +
+    escapeHtml(pageTitle) +
+    '">\n' +
+    '<meta name="twitter:description" content="' +
+    escapeHtml(pageDesc) +
+    '">\n' +
+    '<meta name="twitter:image" content="' +
+    escapeHtml(ogImage) +
+    '">\n' +
+    '<link rel="icon" href="assets/img/favicon-32.png" sizes="32x32" type="image/png">\n' +
+    '<link rel="icon" href="assets/img/favicon-192.png" sizes="192x192" type="image/png">\n' +
+    '<link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">\n' +
+    '<link rel="manifest" href="site.webmanifest">\n' +
+    '<meta name="theme-color" content="#c65a6d">\n' +
+    "<!--YL:site.umamiPreconnect--><!--/YL:site.umamiPreconnect-->\n" +
+    '<link rel="stylesheet" href="assets/css/styles.css?v=2.0">\n' +
+    '<link rel="stylesheet" href="assets/css/ingredients.css?v=2.0">\n' +
+    '<link rel="stylesheet" href="assets/css/print.css" media="print">\n' +
+    "<script>\n" +
+    "  // No-flash theme init: runs before paint, before main.js.\n" +
+    "  (function(){\n" +
+    "    var t = localStorage.getItem('yl-theme');\n" +
+    "    if(!t){ t = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'; }\n" +
+    "    document.documentElement.setAttribute('data-theme', t);\n" +
+    "  })();\n" +
+    "</script>\n" +
+    "<!--YL:site.umamiWebsiteId--><!--/YL:site.umamiWebsiteId-->\n" +
+    '<script type="application/ld+json">\n' +
+    escapeJsonForScript(JSON.stringify(breadcrumbLd, null, 2)) +
+    "\n</script>\n" +
+    '<script type="application/ld+json">\n' +
+    escapeJsonForScript(JSON.stringify(definedTermSetLd, null, 2)) +
+    "\n</script>\n" +
+    "<!--YL:featureStyles--><!--/YL:featureStyles-->\n" +
+    "</head>\n" +
+    "<body>\n" +
+    '<a href="#main-content" class="skip-link">Skip to main content</a>\n' +
+    renderSiteHeaderHtml(manifest, { enableJournal: !!c.enableJournal }) +
+    '<main id="main-content">\n' +
+    '  <div class="page-hero ingredients-hero">\n' +
+    '    <div class="container">\n' +
+    '      <nav class="breadcrumb-nav" aria-label="Breadcrumb">\n' +
+    '        <p class="breadcrumb"><a href="/">Home</a> / <span aria-current="page" data-i18n="ingredients.title">Ingredient Glossary</span></p>\n' +
+    "      </nav>\n" +
+    '      <p class="eyebrow"><span data-i18n="ingredients.eyebrowPrefix">Full Transparency</span> &middot; ' +
+    dir.totalCount +
+    ' <span data-i18n="ingredients.eyebrowUnit">Ingredients</span></p>\n' +
+    '      <h1 data-i18n="ingredients.title">Ingredient Glossary</h1>\n' +
+    '      <p class="lede" data-i18n="ingredients.lede">Plain-English cosmetic definitions for every botanical, butter, wax, and mineral used across the shop.</p>\n' +
+    '      <p class="ingredients-disclaimer" data-i18n="ingredients.disclaimer">Handmade self-care, not medicine. Nothing sold here is intended to diagnose, treat, cure, or prevent any condition.</p>\n' +
+    '      <div class="ingredients-legend" role="region" aria-label="Allergen badge legend">\n' +
+    '        <span class="ingredients-legend-label" data-i18n="ingredients.allergenLegend">Allergen badges:</span>\n' +
+    legendItemsHtml +
+    "\n      </div>\n" +
+    "    </div>\n" +
+    "  </div>\n" +
+    '  <section class="ingredients-utility" aria-label="Filter and browse ingredients">\n' +
+    '    <div class="container ingredients-utility-inner">\n' +
+    '      <div class="ingredients-filter-bar" id="ingredientsFilterBar" hidden>\n' +
+    '        <div class="ingredients-search-wrap">\n' +
+    '          <label class="sr-only" for="ingredientSearchInput" data-i18n="ingredients.searchLabel">Filter ingredients</label>\n' +
+    '          <svg class="ingredients-search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>\n' +
+    '          <input class="ingredients-search-input" id="ingredientSearchInput" name="ingredient_q" type="search" placeholder="Filter ingredients..." autocomplete="off">\n' +
+    "        </div>\n" +
+    '        <div class="ingredients-allergen-pills" role="group" aria-label="Filter by allergen">\n' +
+    filterPillsHtml +
+    "\n        </div>\n" +
+    '        <p class="ingredients-filter-status" id="ingredientsFilterStatus" role="status" aria-live="polite">Showing ' +
+    dir.totalCount +
+    " of " +
+    dir.totalCount +
+    " ingredients</p>\n" +
+    "      </div>\n" +
+    '      <nav class="az-jump-nav" aria-label="Alphabetical Jump Bar">\n' +
+    '        <ul class="az-jump-list">\n' +
+    azHtml +
+    "\n        </ul>\n" +
+    "      </nav>\n" +
+    "    </div>\n" +
+    "  </section>\n" +
+    '  <div class="container ingredients-directory">\n' +
+    sectionsHtml +
+    '\n    <div class="ingredients-empty" id="ingredientsEmptyState" hidden>\n' +
+    '      <p class="ingredients-empty-title" data-i18n="ingredients.emptyTitle">No matching ingredients</p>\n' +
+    '      <p class="ingredients-empty-desc" data-i18n="ingredients.emptyDesc">Try clearing your search or selecting "All" in the allergen filter.</p>\n' +
+    '      <button class="btn btn-secondary btn-sm" id="ingredientsResetBtn" type="button" data-i18n="ingredients.resetBtn">Show all ingredients</button>\n' +
+    "    </div>\n" +
+    "  </div>\n" +
+    "</main>\n" +
+    renderGlobalSearchModalHtml(c.search, { withMarkers: true }) +
+    footerHtml +
+    '<script src="assets/js/content-data.js?v=2.0" defer></script>\n' +
+    '<script src="assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '<script src="assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
+    '<script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
+    '<script src="assets/js/dispatch.js?v=2.0" defer></script>\n' +
+    '<script src="assets/js/main.js?v=2.0" defer></script>\n' +
+    '<script src="assets/js/ingredients-filter.js?v=2.0" defer></script>\n' +
+    '<script src="assets/js/cart.js" defer></script>\n' +
+    '<script src="assets/js/telemetry.js?v=2.0" defer></script>\n' +
+    renderTawkChatHtml(c.site) +
+    "</body>\n" +
+    "</html>\n"
+  );
 }
 
 function compileProductAllergens(p, sourceRel) {
@@ -8165,6 +8668,20 @@ function buildSiteData() {
   const FOOTER_BLOCK_NO_SIGNUP = FOOTER_BLOCK.replace(FOOTER_SIGNUP_RE, "\n\n");
   const FOOTER_RE = /<footer class="site-footer">[\s\S]*?<\/footer>/;
 
+  /* Generate root /ingredients.html before TOP_PAGES sync so header logos,
+     shared footer, OG metadata, sameAs, Umami, Tawk, and feature gates stay
+     100% synchronized with every other top-level page. */
+  writeFile(
+    "ingredients.html",
+    renderIngredientsPageHtml(CATALOG, INGREDIENT_GLOSSARY, DOMAIN, {
+      manifest: MANIFEST,
+      enableJournal: !!(CONTENT.site && CONTENT.site.enableJournal),
+      footerInner: FOOTER_INNER,
+      site: CONTENT.site || {},
+      search: CONTENT.search || {}
+    })
+  );
+
   TOP_PAGES.forEach(function (page) {
     const filePath = path.join(ROOT, page);
     if (!fs.existsSync(filePath)) return;
@@ -8299,6 +8816,7 @@ function buildSiteData() {
     { loc: "reviews.html", priority: "0.8" },
     { loc: "contact.html", priority: "0.6" },
     { loc: "faq.html", priority: "0.6" },
+    { loc: "ingredients.html", priority: "0.7" },
     // The MoCRA adverse-event page. Low priority for search, but it MUST be in
     // this list: ALL_HTML_PAGES below is derived from it, and that is what
     // injects the Tawk.to ids, the Umami marker and the feature-gate styles.
@@ -8413,6 +8931,7 @@ function buildSiteData() {
     "shop.html": ["assets/data/products.json", "assets/data/site-reviews.json"],
     "events.html": ["assets/data/events.json"],
     "reviews.html": ["assets/data/site-reviews.json"],
+    "ingredients.html": ["assets/data/ingredient-glossary.json", "assets/data/products.json"],
     "wholesale.html": ["assets/data/wholesale.json", "assets/data/products.json"],
     "journal.html": ((JOURNAL && JOURNAL.posts) || []).map(function (post) {
       return JOURNAL_DIR + "/" + post.id + ".json";
@@ -8734,6 +9253,9 @@ function buildSiteData() {
     "- [About](" +
     DOMAIN +
     "/about.html): founder background and brand story.\n" +
+    "- [Ingredient Glossary](" +
+    DOMAIN +
+    "/ingredients.html): plain-English cosmetic definitions for every botanical, butter, wax, and mineral used across the shop, with allergen badges and product links.\n" +
     "- [FAQ](" +
     DOMAIN +
     "/faq.html): answers on shipping, free-shipping thresholds, local market pickup, returns, gift cards, promo codes, ingredients, sizing, and custom orders.\n" +
@@ -12532,8 +13054,13 @@ function renderRestockModalHtml() {
   );
 }
 
-function renderGlobalSearchModalHtml(searchConfig) {
+function renderGlobalSearchModalHtml(searchConfig, options) {
   const search = searchConfig || getSearchConfig(null);
+  const withMarkers = Boolean(options && options.withMarkers);
+  const chipsInner = renderSearchChipsHtml(search.popularChips, "          ");
+  const chipsWrapped = withMarkers
+    ? "          <!--YL:search.chips-->\n" + chipsInner + "\n          <!--/YL:search.chips-->"
+    : chipsInner;
   return (
     '  <dialog id="global-search-modal" class="global-search-modal gift-modal" aria-labelledby="globalSearchModalTitle" aria-modal="true">\n' +
     '    <div class="global-search-container" role="document">\n' +
@@ -12558,7 +13085,7 @@ function renderGlobalSearchModalHtml(searchConfig) {
     escapeHtml(search.chipsTitle) +
     "</p>\n" +
     '        <div class="global-search-chips-list" role="group" aria-labelledby="globalSearchChipsLabel">\n' +
-    renderSearchChipsHtml(search.popularChips, "          ") +
+    chipsWrapped +
     "\n        </div>\n" +
     "      </div>\n" +
     '      <div class="global-search-results-wrapper" id="globalSearchResultsWrapper">\n' +
@@ -12851,7 +13378,7 @@ function renderProductPdpHtml(
       "</h2>\n" +
       (ingLabel === "Materials"
         ? ""
-        : '        <p class="muted pdp-ingredients-lead"><small>Listed in descending order of predominance, the way they appear on the label.</small></p>\n') +
+        : '        <p class="muted pdp-ingredients-lead"><small>Listed in descending order of predominance, the way they appear on the label. <a class="pdp-ingredients-glossary-link" href="/ingredients.html">Browse full Ingredient Glossary</a></small></p>\n') +
       '        <ul class="pdp-ingredients-list">\n' +
       product.ingredients
         .map(function (ing) {
@@ -12871,12 +13398,24 @@ function renderProductPdpHtml(
               );
             })
             .join("");
+          const linksHtml = ann.slug
+            ? '<div class="ing-glossary-links">' +
+              '<a href="/ingredients.html#' +
+              escapeHtml(ann.slug) +
+              '">Glossary entry</a>' +
+              '<a href="../shop.html?q=' +
+              encodeURIComponent(ann.baseName || ing) +
+              '">Shop matching products</a>' +
+              "</div>"
+            : "";
           const details = ann.note
             ? '<details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: ' +
               escaped +
               '">What it is</summary><p class="ing-glossary-note">' +
               escapeHtml(ann.note) +
-              "</p></details>"
+              "</p>" +
+              linksHtml +
+              "</details>"
             : "";
           return (
             '          <li class="ing-item"><span class="ing-row"><span class="ing-name">' +
@@ -15593,8 +16132,12 @@ if (typeof module !== "undefined" && module.exports) {
     loadCatalog: loadCatalog,
     CANONICAL_ALLERGENS: CANONICAL_ALLERGENS,
     loadIngredientGlossary: loadIngredientGlossary,
+    slugifyIngredient: slugifyIngredient,
+    INGREDIENT_CROSS_REFS: INGREDIENT_CROSS_REFS,
     annotateIngredient: annotateIngredient,
     buildClientIngredientGlossary: buildClientIngredientGlossary,
+    buildIngredientDirectoryData: buildIngredientDirectoryData,
+    renderIngredientsPageHtml: renderIngredientsPageHtml,
     compileProductAllergens: compileProductAllergens,
     resolveIngredientsLabel: resolveIngredientsLabel,
     normalizeLoyaltyConfig: normalizeLoyaltyConfig,

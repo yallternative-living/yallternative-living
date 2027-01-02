@@ -6639,6 +6639,22 @@
       ]
     },
     {
+      "key": "tpl.ingredientsShowing",
+      "text": "Showing {visible} of {total} ingredients",
+      "source": "assets/js/ingredients-filter.js",
+      "verify": [
+        "tpl.ingredientsShowing"
+      ]
+    },
+    {
+      "key": "tpl.ingredientsShowingOne",
+      "text": "Showing {visible} of {total} ingredient",
+      "source": "assets/js/ingredients-filter.js",
+      "verify": [
+        "tpl.ingredientsShowingOne"
+      ]
+    },
+    {
       "key": "tpl.gcRounded",
       "text": "Whole dollars only: rounded to {amount}.",
       "source": "assets/js/gift-card.js",

@@ -1025,12 +1025,31 @@
                           })
                           .join("")
                       : "";
+                  var links = "";
+                  if (entry.s) {
+                    var qName =
+                      entry.b ||
+                      String(i || "")
+                        .replace(/\s*\([^)]*\)\s*$/, "")
+                        .trim();
+                    links =
+                      '<div class="ing-glossary-links">' +
+                      '<a href="/ingredients.html#' +
+                      attrEsc(entry.s) +
+                      '">Glossary entry</a>' +
+                      '<a href="shop.html?q=' +
+                      encodeURIComponent(qName) +
+                      '">Shop matching products</a>' +
+                      "</div>";
+                  }
                   var details = entry.n
                     ? '<details class="ing-glossary"><summary class="ing-glossary-toggle" aria-label="What it is: ' +
                       attrEsc(i) +
                       '">What it is</summary><p class="ing-glossary-note">' +
                       attrEsc(entry.n) +
-                      "</p></details>"
+                      "</p>" +
+                      links +
+                      "</details>"
                     : "";
                   if (!badges && !details) return "<li>" + attrEsc(i) + "</li>";
                   return (

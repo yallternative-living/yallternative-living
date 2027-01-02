@@ -812,6 +812,8 @@
   "{value} de 5 en Etsy",
   "Mostrando {visible} de {total} preguntas",
   "Mostrando {visible} de {total} pregunta",
+  "Mostrando {visible} de {total} ingredientes",
+  "Mostrando {visible} de {total} ingrediente",
   "Solo dólares enteros: se redondeó a {amount}.",
   "Conseguir boletos — {price}",
   "(de {amount} iniciales)",
@@ -2402,6 +2404,24 @@
   "Sal de lava negra y romero (Proteger + Purificar)",
   "Ver en sets de regalo",
   "ungüentos de 2 oz",
+  "Etiquetas de alérgenos:",
+  "Cuidado personal artesanal, no medicina. Nada de lo que se vende aquí está destinado a diagnosticar, tratar, curar ni prevenir ninguna afección.",
+  "Intenta borrar tu búsqueda o seleccionar \"Todos\" en el filtro de alérgenos.",
+  "No hay ingredientes coincidentes",
+  "Transparencia total",
+  "Ingredientes",
+  "Todos",
+  "Presente en:",
+  "Definiciones cosméticas en lenguaje sencillo de cada botánico, manteca, cera y mineral utilizado en la tienda.",
+  "Mostrar todos los ingredientes",
+  "Filtrar ingredientes",
+  "Filtrar ingredientes...",
+  "Ver también:",
+  "Ver todo",
+  "Glosario de ingredientes",
+  "Explorar el Glosario de ingredientes completo",
+  "Entrada del glosario",
+  "Ver productos con este ingrediente",
   "Qué es",
   "También te podría gustar",
   "También te podría gustar",
@@ -2815,7 +2835,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "7f342457c1cd";
+  var KEY_HASH = "53722131ec3e";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;

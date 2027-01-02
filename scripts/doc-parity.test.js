@@ -7331,14 +7331,14 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
       p,
       fs
         .readFileSync(p, "utf8")
-        .replace("17 built static HTML pages", "16 built static HTML pages"),
+        .replace("18 built static HTML pages", "17 built static HTML pages"),
       "utf8"
     );
     const c = makeCollector();
     docParity.checkTestAndCiRunnerDocsParity(dir, c);
     assert.ok(
       c.fails.some((f) => f.includes("PROJECT.md") && f.includes("scripts/lib/site-metadata.js")),
-      "expected stale 16 static HTML pages failure: " + c.fails.join("; ")
+      "expected stale 17 static HTML pages failure: " + c.fails.join("; ")
     );
   });
   withTempDir((dir) => {
@@ -7346,13 +7346,13 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
     const p = path.join(dir, "TEST_INFRA.md");
     fs.writeFileSync(
       p,
-      fs.readFileSync(p, "utf8").replace("21 pages x 6 viewports", "20 pages x 6 viewports"),
+      fs.readFileSync(p, "utf8").replace("22 pages x 6 viewports", "20 pages x 6 viewports"),
       "utf8"
     );
     const c = makeCollector();
     docParity.checkTestAndCiRunnerDocsParity(dir, c);
     assert.ok(
-      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("21 pages x 6 viewports")),
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("22 pages x 6 viewports")),
       "expected stale 20 pages x 6 viewports failure: " + c.fails.join("; ")
     );
   });
