@@ -8052,6 +8052,7 @@ async function main() {
           body: { ok: false, sent: false, error: "Expired" }
         })
       });
+      await s29Exp.page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
       await s29Exp.page.goto(`${base}/orders.html?token=v1.s27exp.sig`, {
         waitUntil: "domcontentloaded"
       });
@@ -8060,6 +8061,129 @@ async function main() {
       await waitFor(s29Exp.page, () =>
         Boolean(document.getElementById("ordersReviewDialog")?.open)
       );
+      await waitFor(s29Exp.page, () => {
+        const addBtn = document.querySelector(".orders-review-photo-add");
+        return Boolean(addBtn && Math.round(addBtn.getBoundingClientRect().width) === 64);
+      });
+
+      // Mobile photo tray: upload 2 photos at 390px and verify 44x44px remove targets & non-overlap
+      const mobilePhotoCheck = await s29Exp.page.evaluate(() => {
+        const input = document.getElementById("ordersReviewPhotos");
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(1024)], "bottle-1.jpg", { type: "image/jpeg" }));
+        dt.items.add(new File([new Uint8Array(1024)], "bottle-2.png", { type: "image/png" }));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+
+        const rectObj = (el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            left: r.left,
+            width: Math.round(r.width),
+            height: Math.round(r.height)
+          };
+        };
+        const overlaps = (a, b) =>
+          !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+
+        const thumbs = [...document.querySelectorAll(".orders-review-photo-thumb")].map(rectObj);
+        const removes = [...document.querySelectorAll(".orders-review-photo-remove")].map(
+          (btn) => ({
+            rect: rectObj(btn),
+            ariaLabel: btn.getAttribute("aria-label") || "",
+            glyphHidden:
+              btn
+                .querySelector(".orders-review-photo-remove-glyph")
+                ?.getAttribute("aria-hidden") === "true"
+          })
+        );
+        const addEl = document.querySelector(".orders-review-photo-add");
+        const addRect = addEl ? rectObj(addEl) : null;
+        return {
+          thumbs,
+          removes,
+          addRect,
+          removeOverlap: removes.length === 2 ? overlaps(removes[0].rect, removes[1].rect) : false,
+          removeAddOverlap: Boolean(addRect && removes.some((rm) => overlaps(rm.rect, addRect))),
+          countText: document.querySelector(".orders-review-photo-count")?.textContent?.trim() || ""
+        };
+      });
+      check(
+        "Scenario 29: mobile photo remove buttons measure >=44x44px, wrap aria-hidden glyph, and do not overlap",
+        mobilePhotoCheck.thumbs.length === 2 &&
+          mobilePhotoCheck.thumbs.every((t) => t.width === 64 && t.height === 64) &&
+          mobilePhotoCheck.addRect?.width === 64 &&
+          mobilePhotoCheck.addRect?.height === 64 &&
+          mobilePhotoCheck.removes.length === 2 &&
+          mobilePhotoCheck.removes.every(
+            (rm) => rm.rect.width >= 44 && rm.rect.height >= 44 && rm.glyphHidden && rm.ariaLabel
+          ) &&
+          !mobilePhotoCheck.removeOverlap &&
+          !mobilePhotoCheck.removeAddOverlap &&
+          mobilePhotoCheck.countText === "2 of 3 uploaded",
+        JSON.stringify(mobilePhotoCheck)
+      );
+
+      // Verify 3 thumbnails fit cleanly at 320px width with zero horizontal overflow, then remove them
+      await s29Exp.page.setViewport({ width: 320, height: 640, isMobile: true, hasTouch: true });
+      const narrowCheck = await s29Exp.page.evaluate(() => {
+        const input = document.getElementById("ordersReviewPhotos");
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(1024)], "bottle-3.webp", { type: "image/webp" }));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        const dialog = document.getElementById("ordersReviewDialog");
+        const tray = dialog?.querySelector(".orders-review-photo-tray");
+        const trayRect = tray ? tray.getBoundingClientRect() : null;
+        const thumbs = [...document.querySelectorAll(".orders-review-photo-thumb")].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { right: r.right, width: Math.round(r.width), height: Math.round(r.height) };
+        });
+        const removes = [...document.querySelectorAll(".orders-review-photo-remove")].map((b) => {
+          const r = b.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        });
+        return {
+          thumbCount: thumbs.length,
+          thumbsFitTray: Boolean(
+            trayRect &&
+            thumbs.every((t) => t.width === 64 && t.height === 64 && t.right <= trayRect.right + 1)
+          ),
+          removes,
+          trayOverflow: tray ? tray.scrollWidth > tray.clientWidth + 1 : true,
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
+        };
+      });
+      check(
+        "Scenario 29: three 64x64px thumbnails fit cleanly at 320px with >=44x44px remove targets and zero overflow",
+        narrowCheck.thumbCount === 3 &&
+          narrowCheck.thumbsFitTray &&
+          narrowCheck.removes.every((r) => r.width >= 44 && r.height >= 44) &&
+          !narrowCheck.trayOverflow &&
+          !narrowCheck.docOverflow,
+        JSON.stringify(narrowCheck)
+      );
+
+      await s29Exp.page.click(".orders-review-photo-remove");
+      const afterRemove = await s29Exp.page.evaluate(() => ({
+        thumbCount: document.querySelectorAll(".orders-review-photo-thumb").length,
+        countText: document.querySelector(".orders-review-photo-count")?.textContent?.trim() || "",
+        focusedClass: document.activeElement?.className || ""
+      }));
+      check(
+        "Scenario 29: clicking photo remove button removes thumbnail, updates counter, and preserves focus",
+        afterRemove.thumbCount === 2 &&
+          afterRemove.countText === "2 of 3 uploaded" &&
+          afterRemove.focusedClass.includes("orders-review-photo-remove"),
+        JSON.stringify(afterRemove)
+      );
+
+      // Clear remaining test photos before 401 submission check
+      await s29Exp.page.click(".orders-review-photo-remove");
+      await s29Exp.page.click(".orders-review-photo-remove");
       await s29Exp.page.type("#ordersReviewDisplayName", "Morgan R.");
       await s29Exp.page.click(".orders-review-star[data-star='4']");
       const preservedText = "My carefully written review that must not be lost on 401.";
