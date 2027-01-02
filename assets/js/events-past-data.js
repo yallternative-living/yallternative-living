@@ -62,7 +62,7 @@
     "venue": "Haywood Park Hotel",
     "address": "46 Haywood St",
     "emoji": "🎄",
-    "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts. Come find our table."
+    "note": "Two-day indoor holiday market in downtown Asheville with handmade self-care, magical goodies, and unique gifts."
   },
   {
     "id": "greenville-punk-flea-market-2026-11-27",
@@ -76,7 +76,7 @@
     "venue": "Hejaz Event Center",
     "address": "119 Beverly Rd",
     "emoji": "🖤",
-    "note": "Three-day punk flea market at Hejaz Event Center. Come find our table."
+    "note": "Three-day punk flea market at Hejaz Event Center."
   },
   {
     "id": "gothic-punk-night-market-2026-11-20",
@@ -130,7 +130,7 @@
     "venue": "The Venue at Locust Hill",
     "address": "2309 Locust Hill Rd",
     "emoji": "🦇",
-    "note": "Alternative makers, oddities & small-batch self-care at The Venue at Locust Hill. Come find our table."
+    "note": "Alternative makers, oddities & small-batch self-care at The Venue at Locust Hill."
   },
   {
     "id": "gothic-punk-night-2026-10-16",
@@ -207,7 +207,7 @@
     "address": "121 College St",
     "emoji": "🎨",
     "url": "https://www.boomtownfestavl.com/",
-    "note": "Free downtown arts & music festival. Come find our table."
+    "note": "Free downtown arts & music festival."
   },
   {
     "id": "spartanburg-punk-flea-market",
@@ -243,7 +243,7 @@
     "location": "Ladson, SC",
     "zip": "29456",
     "address": "9850 Highway 78",
-    "note": "Two-day punk flea market. Come find our table."
+    "note": "Two-day punk flea market."
   },
   {
     "id": "upstate-pride-colors-of-pride",

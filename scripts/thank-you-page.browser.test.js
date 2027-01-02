@@ -202,14 +202,8 @@ async function testConfirmations(browser, base) {
   const rows = [
     ["ship", 4200, "thankYou.ledeShip", "On Its Way", "Ships in 1–3 business days"],
     ["ship", 0, "thankYou.freeOrderLede", "On Its Way", "Ships in 1–3 business days"],
-    ["pickup", 4200, "thankYou.ledePickup", "Market Pick-Up", "Packed and waiting at our table"],
-    [
-      "pickup",
-      0,
-      "thankYou.ledePickupCovered",
-      "Market Pick-Up",
-      "Packed and waiting at our table"
-    ],
+    ["pickup", 4200, "thankYou.ledePickup", "Market Pick-Up", "Packed and waiting at my table"],
+    ["pickup", 0, "thankYou.ledePickupCovered", "Market Pick-Up", "Packed and waiting at my table"],
     ["digital", 4200, "thankYou.ledeDigital", "Delivered By Email", "Check the inbox"],
     ["digital", 0, "thankYou.ledeDigitalCovered", "Delivered By Email", "Check the inbox"]
   ];
@@ -515,7 +509,7 @@ async function testSpanish(browser, base) {
     retry.indexOf(ES["thankYou.stillNotShowing"]) !== -1 &&
       retry.indexOf(ES["thankYou.emailOrders"]) !== -1 &&
       retry.indexOf(ES["thankYou.personWillLook"]) !== -1 &&
-      !/\b(or|and a person|Still not)\b/.test(retry),
+      !/\b(or|and I'll look|Still not)\b/.test(retry),
     retry
   );
   await stuck.page.close();

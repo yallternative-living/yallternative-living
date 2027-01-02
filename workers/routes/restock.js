@@ -53,7 +53,7 @@ import {
   stripControlChars
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
-import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import {
   findVariantOption,
   isOptionCounted,
@@ -86,7 +86,7 @@ export const DEFAULT_LOW_STOCK_THRESHOLD = 3;
 
 /** `site.automations.restockEmailIntro` when the CMS field is unset. */
 export const DEFAULT_RESTOCK_INTRO =
-  "Good news: the thing you asked us to watch is back on the shelf.";
+  "Good news: the thing you asked me to watch is back on the shelf.";
 
 /** The `job_state` key and the New York hour the daily low-stock note runs at. */
 export const LOW_STOCK_JOB = "low-stock";
@@ -104,12 +104,6 @@ export const RESTOCK_LOW_STOCK_NOTE_LIMIT = 5;
 
 /** A product id, as the catalogue spells them: `sleep-salve`, `tank-top`. */
 const PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
-
-/** `site.automations` from content.json, or `{}`. */
-function automationsOf(site) {
-  const a = site && site.automations;
-  return a && typeof a === "object" ? a : {};
-}
 
 /**
  * The numeric unit count for a product, or `null` when it does not track units.
@@ -259,7 +253,7 @@ export function restockAlertEmail(product, intro, siteOrigin, variant = "", stoc
   const bodyHtml =
     emailP(escapeHtml(lead)) +
     emailP(
-      "You asked us to tell you when it turned up again, so here we are. Everything is made in small batches, so this is not a huge pile."
+      "You asked me to tell you when it turned up again, so here it is. Everything is made in small batches, so this is not a huge pile."
     ) +
     (lowStockNote ? emailP(escapeHtml(lowStockNote)) : "") +
     renderEmailButton(url, "Take a look") +
@@ -392,7 +386,7 @@ export async function handleRestock(request, env, origin) {
   if (index.size && !entry) {
     // The catalogue loaded and does not contain it. Refuse rather than pretend.
     return json(
-      { error: "We could not find that product. Please refresh the page and try again." },
+      { error: "Could not find that product. Please refresh the page and try again." },
       400,
       origin,
       env
@@ -408,7 +402,7 @@ export async function handleRestock(request, env, origin) {
         return json(
           {
             error:
-              "We could not find that option for this product. Please refresh the page and try again."
+              "Could not find that option for this product. Please refresh the page and try again."
           },
           400,
           origin,
@@ -424,7 +418,7 @@ export async function handleRestock(request, env, origin) {
   if (!env.RESEND_API_KEY) {
     console.error("restock: RESEND_API_KEY is not configured; request not forwarded");
     return json(
-      { error: "Restock alerts are temporarily unavailable. Please email us instead." },
+      { error: "Restock alerts are temporarily unavailable. Please email me instead." },
       503,
       origin,
       env
@@ -476,7 +470,7 @@ export async function handleRestock(request, env, origin) {
     return json(
       {
         success: true,
-        message: "You're on the list — we'll email you when it's back in stock."
+        message: "You're on the list — I'll email you when it's back in stock."
       },
       200,
       origin,
@@ -527,7 +521,7 @@ export async function handleRestock(request, env, origin) {
 
   if (!delivered) {
     return json(
-      { error: "We could not record that request just now. Please try again shortly." },
+      { error: "Could not record that request just now. Please try again shortly." },
       502,
       origin,
       env
@@ -537,7 +531,7 @@ export async function handleRestock(request, env, origin) {
   return json(
     {
       success: true,
-      message: `Thank you! We'll notify ${email} when ${safeProduct} is back in stock.`
+      message: `Thank you! I'll notify ${email} when ${safeProduct} is back in stock.`
     },
     200,
     origin,

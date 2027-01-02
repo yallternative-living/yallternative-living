@@ -433,7 +433,7 @@
       notesInput.placeholder = tr(
         "orders.changeNotesPlaceholder",
         null,
-        "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
+        "Anything helpful before I pack your order (for example, wrong scent or missing apartment number)."
       );
       notesField.appendChild(notesLabel);
       notesField.appendChild(notesInput);
@@ -443,7 +443,7 @@
         tr(
           "orders.changeWorkshopHelper",
           null,
-          "Our team will update the workshop roster and email your confirmation reference."
+          "I'll update the workshop roster and email your confirmation reference."
         )
       );
       workshopHelper.id = "ordersChangeWorkshopHelper";
@@ -533,18 +533,18 @@
             ? tr(
                 "orders.changePolicyReschedule",
                 null,
-                "Moving your pickup places a hold on your current market bin and alerts the packing desk to transfer your order to the new market date."
+                "Moving your pickup places a hold on your current market bin and alerts me to move your order to the new market date."
               )
             : val === "convert_to_shipping"
               ? tr(
                   "orders.changePolicyConvertShipping",
                   null,
-                  "Switching to US shipping places a hold on your market pickup and alerts the packing desk. Follow-up will cover any shipping difference before packing."
+                  "Switching to US shipping places a hold on your market pickup and alerts me right away. I'll follow up on any shipping difference before packing."
                 )
               : tr(
                   "orders.changePolicyNote",
                   null,
-                  "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
+                  "Submitting this request places a hold flag on your unshipped order and alerts me right away. I handle refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
                 );
         workshopReminderNote.hidden = !isWs && val !== "reschedule_pickup";
         reminderNoteText.textContent =
@@ -711,7 +711,7 @@
                 tr(
                   "orders.changeFailed",
                   null,
-                  "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+                  "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
                 );
               showClaimError(errorBox, String(msg));
             }
@@ -726,7 +726,7 @@
                 tr(
                   "orders.changeFailed",
                   null,
-                  "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+                  "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
                 )
               );
             }
@@ -759,23 +759,23 @@
             ? tr(
                 "orders.changeSavedTransferEmailed",
                 null,
-                "Our team will update the workshop roster and we emailed this reference to the address on your order."
+                "I'll update the workshop roster, and I've emailed this reference to the address on your order."
               )
             : tr(
                 "orders.changeSavedTransferNoEmail",
                 null,
-                "Our team will update the workshop roster. Keep this reference handy while we confirm your transfer."
+                "I'll update the workshop roster. Keep this reference handy while I confirm your transfer."
               )
           : emailed
             ? tr(
                 "orders.changeSavedEmailed",
                 null,
-                "We've placed a hold flag on your order and emailed this reference to the address on your order."
+                "I've placed a hold flag on your order and emailed this reference to the address on your order."
               )
             : tr(
                 "orders.changeSavedNoEmail",
                 null,
-                "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it."
+                "I've placed a hold flag on your order. Keep this reference handy while I review it."
               );
       drawer.renderSuccess(
         successBox,
@@ -928,12 +928,12 @@
           ? tr(
               "orders.changeNotesPickupPlaceholder",
               null,
-              "Any special instructions for the packing desk..."
+              "Any special instructions before I pack your order..."
             )
           : tr(
               "orders.changeNotesPlaceholder",
               null,
-              "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
+              "Anything helpful before I pack your order (for example, wrong scent or missing apartment number)."
             );
       if (typeof dlg._syncChangeFields === "function") dlg._syncChangeFields();
       if (workshopReminderNote && !isWorkshop && typeSelect.value !== "reschedule_pickup") {

@@ -74,7 +74,9 @@ import {
   CANONICAL_SAFETY_EMAIL,
   emailP,
   renderEmail,
+  renderEmailRuleBox,
   renderEmailSectionLabel,
+  renderEmailSignoff,
   renderKeyValueTable
 } from "./email-shell.js";
 
@@ -176,7 +178,7 @@ async function hashIp(env, ip) {
 export function normalizeReport(data, rawOutcomes) {
   const email = line(data.email, MAX_EMAIL).toLowerCase();
   if (!email || !EMAIL_RE.test(email)) {
-    throw new ClientError("Please give an email address we can reach you at.");
+    throw new ClientError("Please give an email address I can reach you at.");
   }
 
   const description = block(data.description, MAX_DESCRIPTION);
@@ -271,7 +273,7 @@ export function ownerEmailBody(row, reference) {
     ["Phone", row.reporter_phone || "not given"],
     ["Age range", row.age_range || "not given"],
     ["Sex", row.sex || "not given"],
-    ["May we follow up?", row.contact_consent ? "Yes" : "No"]
+    ["May I follow up?", row.contact_consent ? "Yes" : "No"]
   ];
 
   const clock = row.serious
@@ -286,11 +288,13 @@ export function ownerEmailBody(row, reference) {
   const bodyHtml =
     clock +
     tableHtml +
-    '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:18px;">' +
-    renderEmailSectionLabel("In their words") +
-    '<div class="yl-body" style="font-size:15px;line-height:1.65;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
-    escapeHtml(row.description).replace(/\n/g, "<br>") +
-    "</div></div>";
+    renderEmailRuleBox(
+      renderEmailSectionLabel("In their words") +
+        '<div class="yl-body" style="font-size:15px;line-height:1.65;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
+        escapeHtml(row.description).replace(/\n/g, "<br>") +
+        "</div>",
+      { padTop: 18 }
+    );
 
   return renderEmail({
     preheader: `${row.serious ? "SERIOUS adverse event — " : ""}Reaction report ${reference}`,
@@ -303,17 +307,17 @@ export function ownerEmailBody(row, reference) {
 /** The reporter's copy: an acknowledgement and the reference. Nothing else. */
 export function reporterEmailBody(reference) {
   const bodyHtml =
-    emailP("Thanks for telling us. Your report is logged.") +
+    emailP("Thanks for telling me. Your report is logged.") +
     emailP(
-      `Your reference number is <strong>${escapeHtml(reference)}</strong>. Keep it — quote it if you write to us again about this.`
+      `Your reference number is <strong>${escapeHtml(reference)}</strong>. Keep it — quote it if you write to me again about this.`
     ) +
     emailP(
-      "A person reads every one of these. If you said we could follow up, we may write with a question or two. If your symptoms get worse, please see a doctor — we are a small handmade shop, not a medical service."
+      "A person reads every one of these. If you said I could follow up, I may write with a question or two. If your symptoms get worse, please see a doctor — this is a small handmade shop, not a medical service."
     ) +
-    '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
+    renderEmailSignoff();
   return renderEmail({
     preheader: `Your report is logged. Reference number: ${reference}.`,
-    heading: "We got your report",
+    heading: "Got your report",
     bodyHtml
   });
 }
@@ -399,8 +403,8 @@ export async function handleSafetyReport(request, env, origin) {
         ok: true,
         filed: false,
         message:
-          "We could not file this report automatically and nothing was saved. " +
-          "Please email safety@yallternativeliving.com and tell us what happened."
+          "Could not file this report automatically and nothing was saved. " +
+          "Please email safety@yallternativeliving.com and tell me what happened."
       },
       200
     );
@@ -423,7 +427,7 @@ export async function handleSafetyReport(request, env, origin) {
   if (!recipientLimit.success) {
     return done(
       {
-        error: "Too many reports for that email address. Please wait an hour or email us directly."
+        error: "Too many reports for that email address. Please wait an hour or email me directly."
       },
       429
     );
@@ -436,7 +440,7 @@ export async function handleSafetyReport(request, env, origin) {
     return done(
       {
         error:
-          "We could not file that report just now. Please email " +
+          "Could not file that report just now. Please email " +
           DEFAULT_SAFETY_EMAIL +
           " so it does not get lost."
       },
@@ -486,7 +490,7 @@ export async function handleSafetyReport(request, env, origin) {
     return done(
       {
         error:
-          "We could not file that report just now. Please email " +
+          "Could not file that report just now. Please email " +
           DEFAULT_SAFETY_EMAIL +
           " so it does not get lost."
       },
@@ -536,7 +540,7 @@ export async function handleSafetyReport(request, env, origin) {
       {
         from,
         to: row.reporter_email,
-        subject: `We got your report (${reference})`,
+        subject: `Got your report (${reference})`,
         html: ack.html,
         text: ack.text
       },

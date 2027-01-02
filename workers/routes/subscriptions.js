@@ -3,7 +3,15 @@
  * and Stripe Billing Portal session routes.
  */
 
-import { ClientError, bearerToken, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
+import {
+  ClientError,
+  bearerToken,
+  clientIp,
+  json,
+  readJson,
+  resolveSiteOrigin,
+  toFormParams
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import {
@@ -60,11 +68,12 @@ import {
   applyGiftOptions,
   applyOrderNote,
   assertMetadataFits,
-  createEphemeralCheckoutCoupon,
+  createFoldedPromoCoupon,
   evaluateCheckoutGiftCards,
   evaluateCheckoutPromo,
   extractPresentedGiftCards,
   extractRawGiftCardCodes,
+  hasPromoInput,
   priorSessionIds,
   priorSessionTokensOf,
   reclaimPriorBrowserSessions,
@@ -113,29 +122,27 @@ async function requireOrdersSessionEmail(request, env) {
 }
 
 function appendLineItem(params, idx, item, taxEnabled = false) {
-  params.append(`line_items[${idx}][price_data][currency]`, "usd");
-  params.append(`line_items[${idx}][price_data][product_data][name]`, item.name);
-  if (item.description) {
-    params.append(
-      `line_items[${idx}][price_data][product_data][description]`,
-      truncate(item.description, 500)
-    );
-  }
-  if (taxEnabled && item.unitCents > 0) {
-    params.append(
-      `line_items[${idx}][price_data][product_data][tax_code]`,
-      item.kind === "shipping" ? TAX_CODE_SHIPPING : TAX_CODE_GOODS
-    );
-    params.append(`line_items[${idx}][price_data][tax_behavior]`, "exclusive");
-  }
-  params.append(`line_items[${idx}][price_data][unit_amount]`, String(item.unitCents));
-  if (item.recurring) {
-    params.append(`line_items[${idx}][price_data][recurring][interval]`, item.recurring.interval);
-    params.append(
-      `line_items[${idx}][price_data][recurring][interval_count]`,
-      String(item.recurring.intervalCount)
-    );
-  }
+  const p = `line_items[${idx}][price_data]`;
+  toFormParams(
+    {
+      [`${p}[currency]`]: "usd",
+      [`${p}[product_data][name]`]: item.name,
+      [`${p}[product_data][description]`]: item.description
+        ? truncate(item.description, 500)
+        : null,
+      [`${p}[product_data][tax_code]`]:
+        taxEnabled && item.unitCents > 0
+          ? item.kind === "shipping"
+            ? TAX_CODE_SHIPPING
+            : TAX_CODE_GOODS
+          : null,
+      [`${p}[tax_behavior]`]: taxEnabled && item.unitCents > 0 ? "exclusive" : null,
+      [`${p}[unit_amount]`]: item.unitCents,
+      [`${p}[recurring][interval]`]: item.recurring ? item.recurring.interval : null,
+      [`${p}[recurring][interval_count]`]: item.recurring ? item.recurring.intervalCount : null
+    },
+    params
+  );
   appendStripeProductMetadata(params, idx, item);
   params.append(`line_items[${idx}][quantity]`, String(item.qty));
 }
@@ -170,13 +177,7 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
   let appliedGiftCardCouponId = null;
   let sessionCreated = false;
   try {
-    const hasPromoInput = Boolean(
-      (typeof body.discount_code === "string" && body.discount_code.trim()) ||
-      (typeof body.discountCode === "string" && body.discountCode.trim()) ||
-      (Array.isArray(body.loyaltyRewardCodes) && body.loyaltyRewardCodes.length > 0) ||
-      (Array.isArray(body.loyalty_reward_codes) && body.loyalty_reward_codes.length > 0)
-    );
-    const siteSettingsPromise = hasPromoInput ? loadSiteSettings(env, ctx) : null;
+    const siteSettingsPromise = hasPromoInput(body) ? loadSiteSettings(env, ctx) : null;
 
     await reclaimPriorBrowserSessions(
       env,
@@ -586,35 +587,17 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
     // discount into one `duration: "once"` ephemeral coupon so renewals bill
     // at the 10% Subscribe & Save price without carrying one-time codes onto
     // future invoices (FTC 16 CFR 465 compliance).
-    if (!appliedGiftCardCouponId && allPromoMetas.length > 0 && promoDiscountCents > 0) {
-      const dueBeforeCap = Math.max(0, goodsTotalCents - promoDiscountCents) + shippingCents;
-      const foldedDiscountCents =
-        dueBeforeCap > 0 && dueBeforeCap < STRIPE_MIN_CHARGE_CENTS
-          ? Math.max(0, goodsTotalCents + shippingCents - STRIPE_MIN_CHARGE_CENTS)
-          : promoDiscountCents;
-      if (foldedDiscountCents > 0) {
-        const couponName =
-          marketingPromoDiscountCents > 0 && loyaltyDiscountCents > 0
-            ? "Promo + Alt-Points Rewards"
-            : loyaltyDiscountCents > 0
-              ? allPromoMetas.length > 1
-                ? `Alt-Points Rewards (${allPromoMetas.length})`
-                : `Alt-Points Reward (${allPromoMetas[0].code})`
-              : allPromoMetas.length === 1
-                ? `Promo (${allPromoMetas[0].code})`
-                : "Combined Discounts";
-        const ephemeralCoupon = await createEphemeralCheckoutCoupon(env, {
-          amountOffCents: foldedDiscountCents,
-          name: couponName,
-          extraMetadata: { "metadata[promo_count]": String(allPromoMetas.length) }
-        });
-        if (!ephemeralCoupon || !ephemeralCoupon.id) {
-          throw new Error("Stripe refused the subscription first-order discount coupon");
-        }
-        appliedGiftCardCouponId = ephemeralCoupon.id;
-        metadata.gift_card_ephemeral_coupon_id = String(ephemeralCoupon.id);
-        metadata.promo_discount_cents = String(foldedDiscountCents);
-      }
+    if (!appliedGiftCardCouponId) {
+      appliedGiftCardCouponId = await createFoldedPromoCoupon(env, metadata, {
+        goodsTotalCents,
+        shippingCents,
+        promoDiscountCents,
+        marketingPromoDiscountCents,
+        loyaltyDiscountCents,
+        allPromoMetas,
+        allowSingle: true,
+        errorMessage: "Stripe refused the subscription first-order discount coupon"
+      });
     }
 
     if (allPromoMetas.length > 0) {
@@ -673,34 +656,28 @@ async function handleMixedCartSubscribeCheckout(body, env, origin, ctx) {
 
     const taxEnabled = await isTaxEnabled(env, ctx).catch(() => false);
     const siteOrigin = resolveSiteOrigin(env);
-    const params = new URLSearchParams();
-    params.append("mode", "subscription");
-    if (taxEnabled) {
-      params.append("automatic_tax[enabled]", "true");
-    }
-    params.append("consent_collection[terms_of_service]", "required");
-    params.append(
-      "custom_text[terms_of_service_acceptance][message]",
-      `I agree to the [Terms of Service & Policies](${siteOrigin}/policies.html).`
-    );
+    const params = toFormParams({
+      mode: "subscription",
+      "automatic_tax[enabled]": taxEnabled ? "true" : null,
+      "consent_collection[terms_of_service]": "required",
+      "custom_text[terms_of_service_acceptance][message]": `I agree to the [Terms of Service & Policies](${siteOrigin}/policies.html).`
+    });
     stripeLines.forEach((li, idx) => appendLineItem(params, idx, li, taxEnabled));
-    params.append("shipping_address_collection[allowed_countries][0]", "US");
-    if (appliedGiftCardCouponId) {
-      params.append("discounts[0][coupon]", appliedGiftCardCouponId);
-    }
-    for (const [k, v] of Object.entries(metadata)) {
-      params.append(`metadata[${k}]`, v);
-    }
-    for (const [k, v] of Object.entries(subMeta)) {
-      params.append(`subscription_data[metadata][${k}]`, v);
-    }
-    params.append(
-      "success_url",
-      `${siteOrigin}/thank-you.html?session_id={CHECKOUT_SESSION_ID}&subscription=1`
+    toFormParams(
+      {
+        "shipping_address_collection[allowed_countries][0]": "US",
+        "discounts[0][coupon]": appliedGiftCardCouponId || null,
+        ...Object.fromEntries(Object.entries(metadata).map(([k, v]) => [`metadata[${k}]`, v])),
+        ...Object.fromEntries(
+          Object.entries(subMeta).map(([k, v]) => [`subscription_data[metadata][${k}]`, v])
+        ),
+        success_url: `${siteOrigin}/thank-you.html?session_id={CHECKOUT_SESSION_ID}&subscription=1`,
+        cancel_url: `${siteOrigin}/shop.html`,
+        expires_at: Math.floor(Date.now() / 1000) + SESSION_EXPIRES_SECONDS,
+        locale: body.locale === "es" ? "es-419" : null
+      },
+      params
     );
-    params.append("cancel_url", `${siteOrigin}/shop.html`);
-    params.append("expires_at", String(Math.floor(Date.now() / 1000) + SESSION_EXPIRES_SECONDS));
-    if (body.locale === "es") params.append("locale", "es-419");
 
     const session = await stripePost(env, "/checkout/sessions", params);
     if (!session || !session.url) {
@@ -1041,104 +1018,130 @@ async function assertSubscriptionStock(env, items, ctx = null) {
   }
 }
 
-export async function handleOrdersSubscriptionPause(request, env, origin, subscriptionId) {
+function subPath(sub) {
+  return `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`;
+}
+
+function resumesAtMsOf(obj) {
+  const s = obj && obj.pause_collection && Number(obj.pause_collection.resumes_at);
+  return s > 0 ? s * 1000 : null;
+}
+
+function periodEndMsOf(obj) {
+  const s = obj && Number(obj.current_period_end);
+  return s > 0 ? s * 1000 : null;
+}
+
+function priceProductIdOf(item) {
+  const p = item && item.price && item.price.product;
+  return typeof p === "string" ? p.trim() : String((p && p.id) || "").trim();
+}
+
+function priceCurrencyOf(item) {
+  const c = item && item.price && item.price.currency;
+  return (typeof c === "string" && c.trim().toLowerCase()) || "usd";
+}
+
+function subOk(sub, origin, env, extra) {
+  return json({ ok: true, ...extra, subscription: toPublicSubscription(sub) }, 200, origin, env);
+}
+
+async function withManagedSub(request, env, origin, subscriptionId, fn, opts) {
   const limited = await enforceManageRateLimit(request, env, origin);
   if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  const owned = opts
+    ? await requireOwnedSubscription(
+        request,
+        env,
+        origin,
+        subscriptionId,
+        opts.statuses,
+        opts.message
+      )
+    : await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
   if (owned.response) return owned.response;
-  const { sub } = owned;
-  const body = await readJson(request, "Invalid pause request.");
-  const rawMonths = body && body.months;
-  if (
-    typeof rawMonths !== "number" ||
-    !Number.isInteger(rawMonths) ||
-    rawMonths < 1 ||
-    rawMonths > 3
-  ) {
-    throw new ClientError("Pause duration must be 1, 2, or 3 months.", 400);
+  return fn(owned.sub);
+}
+
+async function commitSubUpdate(env, origin, sub, entries, failMsg, resolveState) {
+  const updated = await stripePost(env, subPath(sub), toFormParams(entries));
+  if (!updated || !updated.id) return json({ error: failMsg }, 502, origin, env);
+  const { dbPatch, viewPatch } = resolveState(updated);
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, dbPatch);
+  return subOk({ ...sub, ...dbPatch, ...viewPatch }, origin, env);
+}
+
+async function loadSingleLiveSubItem(env, origin, sub, failMsg, multiMsg) {
+  const live = await stripeGet(env, subPath(sub));
+  const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
+  const item0 = items[0] || null;
+  const itemId = item0 && item0.id ? String(item0.id).trim() : "";
+  if (!live || !itemId) return { response: json({ error: failMsg }, 502, origin, env) };
+  const liveMeta = (live && live.metadata) || {};
+  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
+  if (items.length > 1 || parsedSubItems.rawCount > 1) {
+    return { response: json({ error: multiMsg }, 409, origin, env) };
   }
-  const months = rawMonths;
-  const baseMs = Math.max(Number(sub.currentPeriodEnd) || 0, Date.now());
-  const resumesAtMs = addMonthsUtc(baseMs, months);
-  const resumesAtSec = Math.floor(resumesAtMs / 1000);
-  const params = new URLSearchParams();
-  params.append("pause_collection[behavior]", "void");
-  params.append("pause_collection[resumes_at]", String(resumesAtSec));
-  params.append("metadata[yl_paused]", "1");
-  const updated = await stripePost(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
-    params
-  );
-  if (!updated || !updated.id) {
-    return json({ error: "Could not pause this subscription right now." }, 502, origin, env);
-  }
-  const persistedMs =
-    (updated.pause_collection && Number(updated.pause_collection.resumes_at) > 0
-      ? Number(updated.pause_collection.resumes_at) * 1000
-      : null) || resumesAtMs;
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
-    status: "paused",
-    currentPeriodEnd: persistedMs
+  return {
+    live,
+    item0,
+    itemId,
+    liveMeta,
+    singleMetaItem: parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null
+  };
+}
+
+export async function handleOrdersSubscriptionPause(request, env, origin, subscriptionId) {
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    const body = await readJson(request, "Invalid pause request.");
+    const months = body && body.months;
+    if (typeof months !== "number" || !Number.isInteger(months) || months < 1 || months > 3) {
+      throw new ClientError("Pause duration must be 1, 2, or 3 months.", 400);
+    }
+    const resumesAtMs = addMonthsUtc(
+      Math.max(Number(sub.currentPeriodEnd) || 0, Date.now()),
+      months
+    );
+    return commitSubUpdate(
+      env,
+      origin,
+      sub,
+      {
+        "pause_collection[behavior]": "void",
+        "pause_collection[resumes_at]": Math.floor(resumesAtMs / 1000),
+        "metadata[yl_paused]": "1"
+      },
+      "Could not pause this subscription right now.",
+      (u) => ({ dbPatch: { status: "paused", currentPeriodEnd: resumesAtMsOf(u) || resumesAtMs } })
+    );
   });
-  return json(
-    {
-      ok: true,
-      subscription: toPublicSubscription({
-        ...sub,
-        status: "paused",
-        currentPeriodEnd: persistedMs
-      })
-    },
-    200,
-    origin,
-    env
-  );
 }
 
 export async function handleOrdersSubscriptionResume(request, env, origin, subscriptionId) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedSubscription(
+  return withManagedSub(
     request,
     env,
     origin,
     subscriptionId,
-    ["paused"],
-    "Only paused subscriptions can be resumed."
-  );
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  const params = new URLSearchParams();
-  params.append("pause_collection", "");
-  params.append("metadata[yl_paused]", "");
-  const updated = await stripePost(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
-    params
-  );
-  if (!updated || !updated.id) {
-    return json({ error: "Could not resume this subscription right now." }, 502, origin, env);
-  }
-  const periodEndMs =
-    Number(updated.current_period_end) > 0 ? Number(updated.current_period_end) * 1000 : null;
-  const persistedMs = periodEndMs || sub.currentPeriodEnd;
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
-    status: "active",
-    ...(persistedMs ? { currentPeriodEnd: persistedMs } : {})
-  });
-  return json(
-    {
-      ok: true,
-      subscription: toPublicSubscription({
-        ...sub,
-        status: "active",
-        currentPeriodEnd: persistedMs
-      })
-    },
-    200,
-    origin,
-    env
+    async (sub) =>
+      commitSubUpdate(
+        env,
+        origin,
+        sub,
+        { pause_collection: "", "metadata[yl_paused]": "" },
+        "Could not resume this subscription right now.",
+        (u) => {
+          const persistedMs = periodEndMsOf(u) || sub.currentPeriodEnd;
+          return {
+            dbPatch: {
+              status: "active",
+              ...(persistedMs ? { currentPeriodEnd: persistedMs } : {})
+            },
+            viewPatch: { currentPeriodEnd: persistedMs }
+          };
+        }
+      ),
+    { statuses: ["paused"], message: "Only paused subscriptions can be resumed." }
   );
 }
 
@@ -1149,87 +1152,66 @@ export async function handleOrdersSubscriptionQuantity(
   subscriptionId,
   ctx = null
 ) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  const body = await readJson(request, "Invalid quantity update request.");
-  const rawQty = body && body.quantity;
-  if (
-    typeof rawQty !== "number" ||
-    !Number.isInteger(rawQty) ||
-    rawQty < 1 ||
-    rawQty > MAX_SUB_QTY
-  ) {
-    throw new ClientError(`Quantity must be a whole number between 1 and ${MAX_SUB_QTY}.`, 400);
-  }
-  const quantity = rawQty;
-  const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
-  const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
-  const itemId = items[0] && items[0].id ? String(items[0].id).trim() : "";
-  if (!live || !itemId) {
-    return json({ error: "Could not update quantity right now." }, 502, origin, env);
-  }
-  const liveMeta = (live && live.metadata) || {};
-  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-  if (items.length > 1 || parsedSubItems.rawCount > 1) {
-    return json(
-      {
-        error:
-          "This subscription includes multiple items. Use the billing portal to update item quantities."
-      },
-      409,
-      origin,
-      env
-    );
-  }
-  if (sub.quantity === quantity) {
-    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
-  }
-  const singleMetaItem = parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null;
-  const stockProductId = (singleMetaItem && singleMetaItem.productId) || sub.productId;
-  const stockVariant =
-    (singleMetaItem && singleMetaItem.variantLabel) ||
-    sub.variantLabel ||
-    String(liveMeta.yl_variant_label || "").trim();
-  await assertSubscriptionStock(
-    env,
-    [{ productId: stockProductId, variantLabel: stockVariant, qty: quantity }],
-    ctx
-  );
-  const params = new URLSearchParams();
-  params.append("items[0][id]", itemId);
-  params.append("items[0][quantity]", String(quantity));
-  params.append("proration_behavior", "none");
-  params.append("metadata[yl_quantity]", String(quantity));
-  if (singleMetaItem) {
-    const updatedSubItems = JSON.stringify([
-      {
-        id: singleMetaItem.productId,
-        q: quantity,
-        ...(singleMetaItem.variantLabel ? { v: singleMetaItem.variantLabel } : {})
-      }
-    ]);
-    if (updatedSubItems.length <= 490) {
-      params.append("metadata[yl_subscribe_items]", updatedSubItems);
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    const body = await readJson(request, "Invalid quantity update request.");
+    const quantity = body && body.quantity;
+    if (
+      typeof quantity !== "number" ||
+      !Number.isInteger(quantity) ||
+      quantity < 1 ||
+      quantity > MAX_SUB_QTY
+    ) {
+      throw new ClientError(`Quantity must be a whole number between 1 and ${MAX_SUB_QTY}.`, 400);
     }
-  }
-  const updated = await stripePost(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
-    params
-  );
-  if (!updated || !updated.id) {
-    return json({ error: "Could not update quantity right now." }, 502, origin, env);
-  }
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, { quantity });
-  return json(
-    { ok: true, subscription: toPublicSubscription({ ...sub, quantity }) },
-    200,
-    origin,
-    env
-  );
+    const loaded = await loadSingleLiveSubItem(
+      env,
+      origin,
+      sub,
+      "Could not update quantity right now.",
+      "This subscription includes multiple items. Use the billing portal to update item quantities."
+    );
+    if (loaded.response) return loaded.response;
+    if (sub.quantity === quantity) return subOk(sub, origin, env);
+    const { itemId, liveMeta, singleMetaItem } = loaded;
+    await assertSubscriptionStock(
+      env,
+      [
+        {
+          productId: (singleMetaItem && singleMetaItem.productId) || sub.productId,
+          variantLabel:
+            (singleMetaItem && singleMetaItem.variantLabel) ||
+            sub.variantLabel ||
+            String(liveMeta.yl_variant_label || "").trim(),
+          qty: quantity
+        }
+      ],
+      ctx
+    );
+    const updatedSubItems = singleMetaItem
+      ? JSON.stringify([
+          {
+            id: singleMetaItem.productId,
+            q: quantity,
+            ...(singleMetaItem.variantLabel ? { v: singleMetaItem.variantLabel } : {})
+          }
+        ])
+      : "";
+    return commitSubUpdate(
+      env,
+      origin,
+      sub,
+      {
+        "items[0][id]": itemId,
+        "items[0][quantity]": quantity,
+        proration_behavior: "none",
+        "metadata[yl_quantity]": quantity,
+        "metadata[yl_subscribe_items]":
+          updatedSubItems && updatedSubItems.length <= 490 ? updatedSubItems : null
+      },
+      "Could not update quantity right now.",
+      () => ({ dbPatch: { quantity } })
+    );
+  });
 }
 
 export async function handleOrdersSubscriptionOrderNow(
@@ -1239,138 +1221,91 @@ export async function handleOrdersSubscriptionOrderNow(
   subscriptionId,
   ctx = null
 ) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  const live = await stripeGet(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`
-  ).catch(() => null);
-  const liveMeta = (live && live.metadata) || {};
-  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-  const stockItems = parsedSubItems.items.length
-    ? [...parsedSubItems.items]
-    : [
-        {
-          productId: sub.productId || String(liveMeta.yl_product_id || "").trim(),
-          variantLabel: sub.variantLabel || String(liveMeta.yl_variant_label || "").trim(),
-          qty: sub.quantity || 1
-        }
-      ];
-  const pendingAddons = await listPendingAddonsForSubscription(env, sub).catch(() => []);
-  for (const ex of pendingAddons) {
-    if (ex && ex.productId) {
-      stockItems.push({
-        productId: ex.productId,
-        variantLabel: ex.variantLabel || "",
-        qty: Math.max(1, Number(ex.quantity) || 1)
-      });
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    const live = await stripeGet(env, subPath(sub)).catch(() => null);
+    const liveMeta = (live && live.metadata) || {};
+    const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
+    const stockItems = parsedSubItems.items.length
+      ? [...parsedSubItems.items]
+      : [
+          {
+            productId: sub.productId || String(liveMeta.yl_product_id || "").trim(),
+            variantLabel: sub.variantLabel || String(liveMeta.yl_variant_label || "").trim(),
+            qty: sub.quantity || 1
+          }
+        ];
+    for (const ex of await listPendingAddonsForSubscription(env, sub).catch(() => [])) {
+      if (ex && ex.productId) {
+        stockItems.push({
+          productId: ex.productId,
+          variantLabel: ex.variantLabel || "",
+          qty: Math.max(1, Number(ex.quantity) || 1)
+        });
+      }
     }
-  }
-  await assertSubscriptionStock(env, stockItems, ctx);
-  const params = new URLSearchParams();
-  params.append("pause_collection", "");
-  params.append("metadata[yl_paused]", "");
-  params.append("billing_cycle_anchor", "now");
-  params.append("proration_behavior", "none");
-  const updated = await stripePost(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
-    params
-  );
-  if (!updated || !updated.id) {
-    return json({ error: "Could not trigger an immediate shipment right now." }, 502, origin, env);
-  }
-  const periodEndMs =
-    Number(updated.current_period_end) > 0 ? Number(updated.current_period_end) * 1000 : null;
-  const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
-  const persistedMs = periodEndMs || addMonthsUtc(Date.now(), spec.intervalCount);
-  const rawUpdatedStatus = String(updated.status || "active").toLowerCase();
-  const nextStatus =
-    rawUpdatedStatus === "past_due" || rawUpdatedStatus === "unpaid" ? "past_due" : "active";
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
-    status: nextStatus,
-    currentPeriodEnd: persistedMs
+    await assertSubscriptionStock(env, stockItems, ctx);
+    const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
+    return commitSubUpdate(
+      env,
+      origin,
+      sub,
+      {
+        pause_collection: "",
+        "metadata[yl_paused]": "",
+        billing_cycle_anchor: "now",
+        proration_behavior: "none"
+      },
+      "Could not trigger an immediate shipment right now.",
+      (u) => {
+        const raw = String(u.status || "active").toLowerCase();
+        return {
+          dbPatch: {
+            status: raw === "past_due" || raw === "unpaid" ? "past_due" : "active",
+            currentPeriodEnd: periodEndMsOf(u) || addMonthsUtc(Date.now(), spec.intervalCount)
+          },
+          viewPatch: { pendingAddons: [] }
+        };
+      }
+    );
   });
-  return json(
-    {
-      ok: true,
-      subscription: toPublicSubscription({
-        ...sub,
-        status: nextStatus,
-        currentPeriodEnd: persistedMs,
-        pendingAddons: []
-      })
-    },
-    200,
-    origin,
-    env
-  );
 }
 
 export async function handleOrdersSubscriptionSkip(request, env, origin, subscriptionId) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
-  let baseMs = Number(sub.currentPeriodEnd) || 0;
-  let anchorMs = 0;
-  if (!baseMs) {
-    const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
-    const resumesAt =
-      live && live.pause_collection && Number(live.pause_collection.resumes_at) > 0
-        ? Number(live.pause_collection.resumes_at) * 1000
-        : 0;
-    const periodEnd =
-      live && Number(live.current_period_end) > 0 ? Number(live.current_period_end) * 1000 : 0;
-    anchorMs = periodEnd;
-    baseMs = Math.max(resumesAt, periodEnd, Date.now());
-  } else if (
-    Number(sub.updatedAt) > 0 &&
-    Number(sub.createdAt) > 0 &&
-    sub.updatedAt > sub.createdAt
-  ) {
-    // Only enforce the cumulative skip horizon against repeat skips (where the
-    // subscription row has already been updated past creation), keeping
-    // first-time skips on any valid future period end unaffected.
-    anchorMs = Math.max(Date.now(), Number(sub.createdAt));
-  }
-  const nextRenewalMs = addMonthsUtc(baseMs, spec.intervalCount);
-  if (anchorMs > 0 && nextRenewalMs > anchorMs + MAX_SKIP_HORIZON_MS) {
-    throw new ClientError(
-      "Next shipment is already pushed as far out as allowed. Pause or manage your plan instead.",
-      409
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
+    let baseMs = Number(sub.currentPeriodEnd) || 0;
+    let anchorMs = 0;
+    if (!baseMs) {
+      const live = await stripeGet(env, subPath(sub));
+      const periodEnd = periodEndMsOf(live) || 0;
+      anchorMs = periodEnd;
+      baseMs = Math.max(resumesAtMsOf(live) || 0, periodEnd, Date.now());
+    } else if (
+      Number(sub.updatedAt) > 0 &&
+      Number(sub.createdAt) > 0 &&
+      sub.updatedAt > sub.createdAt
+    ) {
+      anchorMs = Math.max(Date.now(), Number(sub.createdAt));
+    }
+    const nextRenewalMs = addMonthsUtc(baseMs, spec.intervalCount);
+    if (anchorMs > 0 && nextRenewalMs > anchorMs + MAX_SKIP_HORIZON_MS) {
+      throw new ClientError(
+        "Next shipment is already pushed as far out as allowed. Pause or manage your plan instead.",
+        409
+      );
+    }
+    return commitSubUpdate(
+      env,
+      origin,
+      sub,
+      {
+        "pause_collection[behavior]": "void",
+        "pause_collection[resumes_at]": Math.floor(nextRenewalMs / 1000)
+      },
+      "Could not skip the next shipment right now.",
+      (u) => ({ dbPatch: { currentPeriodEnd: resumesAtMsOf(u) || nextRenewalMs } })
     );
-  }
-  const resumesAtSec = Math.floor(nextRenewalMs / 1000);
-  const params = new URLSearchParams();
-  params.append("pause_collection[behavior]", "void");
-  params.append("pause_collection[resumes_at]", String(resumesAtSec));
-  const updated = await stripePost(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
-    params
-  );
-  if (!updated || !updated.id) {
-    return json({ error: "Could not skip the next shipment right now." }, 502, origin, env);
-  }
-  const persistedMs =
-    (updated.pause_collection && Number(updated.pause_collection.resumes_at) > 0
-      ? Number(updated.pause_collection.resumes_at) * 1000
-      : null) || nextRenewalMs;
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
-    currentPeriodEnd: persistedMs
   });
-  return json(
-    { ok: true, subscription: toPublicSubscription({ ...sub, currentPeriodEnd: persistedMs }) },
-    200,
-    origin,
-    env
-  );
 }
 
 async function resolveSubscriptionItemTaxBehavior(item, live, env, ctx, taxEnabledMemo = null) {
@@ -1402,103 +1337,61 @@ export async function handleOrdersSubscriptionCadence(
   subscriptionId,
   ctx = null
 ) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  const body = await readJson(request, "Invalid cadence update request.");
-  const intervalKey = String((body && body.intervalKey) || "").trim();
-  const spec = SUBSCRIBE_INTERVALS[intervalKey];
-  if (!spec) throw new ClientError("Invalid delivery cadence.", 400);
-  if (sub.intervalKey === intervalKey) {
-    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
-  }
-  const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
-  const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
-  if (!live || !items.length) {
-    return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
-  }
-  const params = new URLSearchParams();
-  const taxEnabledMemo = { resolved: false, value: false };
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    const itemId = item && item.id ? String(item.id).trim() : "";
-    const productId =
-      item && item.price
-        ? typeof item.price.product === "string"
-          ? item.price.product.trim()
-          : String((item.price.product && item.price.product.id) || "").trim()
-        : "";
-    const currency =
-      (item &&
-        item.price &&
-        typeof item.price.currency === "string" &&
-        item.price.currency.trim().toLowerCase()) ||
-      "usd";
-    const rawUnitAmount = item && item.price ? item.price.unit_amount : undefined;
-    const hasLiveUnitAmount = rawUnitAmount !== undefined && rawUnitAmount !== null;
-    const unitAmount = hasLiveUnitAmount
-      ? Number(rawUnitAmount)
-      : items.length === 1
-        ? Number(sub.unitAmountCents)
-        : 0;
-    if (!itemId || !productId || !Number.isFinite(unitAmount) || unitAmount <= 0) {
-      return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    const body = await readJson(request, "Invalid cadence update request.");
+    const intervalKey = String((body && body.intervalKey) || "").trim();
+    const spec = SUBSCRIBE_INTERVALS[intervalKey];
+    if (!spec) throw new ClientError("Invalid delivery cadence.", 400);
+    if (sub.intervalKey === intervalKey) return subOk(sub, origin, env);
+    const live = await stripeGet(env, subPath(sub));
+    const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
+    const failMsg = "Could not update delivery cadence right now.";
+    if (!live || !items.length) return json({ error: failMsg }, 502, origin, env);
+    const entries = [];
+    const taxEnabledMemo = { resolved: false, value: false };
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const itemId = item && item.id ? String(item.id).trim() : "";
+      const productId = priceProductIdOf(item);
+      const rawUnit = item && item.price ? item.price.unit_amount : undefined;
+      const unitAmount =
+        rawUnit !== undefined && rawUnit !== null
+          ? Number(rawUnit)
+          : items.length === 1
+            ? Number(sub.unitAmountCents)
+            : 0;
+      if (!itemId || !productId || !Number.isFinite(unitAmount) || unitAmount <= 0) {
+        return json({ error: failMsg }, 502, origin, env);
+      }
+      const taxBehavior = await resolveSubscriptionItemTaxBehavior(
+        item,
+        live,
+        env,
+        ctx,
+        taxEnabledMemo
+      );
+      const p = `items[${i}]`;
+      entries.push(
+        [`${p}[id]`, itemId],
+        [`${p}[price_data][currency]`, priceCurrencyOf(item)],
+        [`${p}[price_data][product]`, productId],
+        [`${p}[price_data][unit_amount]`, Math.round(unitAmount)],
+        [`${p}[price_data][recurring][interval]`, spec.interval],
+        [`${p}[price_data][recurring][interval_count]`, spec.intervalCount],
+        [`${p}[price_data][tax_behavior]`, taxBehavior || null]
+      );
     }
-    const taxBehavior = await resolveSubscriptionItemTaxBehavior(
-      item,
-      live,
-      env,
-      ctx,
-      taxEnabledMemo
-    );
-    params.append(`items[${i}][id]`, itemId);
-    params.append(`items[${i}][price_data][currency]`, currency);
-    params.append(`items[${i}][price_data][product]`, productId);
-    params.append(`items[${i}][price_data][unit_amount]`, String(Math.round(unitAmount)));
-    params.append(`items[${i}][price_data][recurring][interval]`, spec.interval);
-    params.append(`items[${i}][price_data][recurring][interval_count]`, String(spec.intervalCount));
-    if (taxBehavior) {
-      params.append(`items[${i}][price_data][tax_behavior]`, taxBehavior);
-    }
-  }
-  params.append("proration_behavior", "none");
-  params.append("metadata[yl_interval_key]", intervalKey);
-  const updated = await stripePost(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
-    params
-  );
-  if (!updated || !updated.id) {
-    return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
-  }
-  const resumesAtMs =
-    updated.pause_collection && Number(updated.pause_collection.resumes_at) > 0
-      ? Number(updated.pause_collection.resumes_at) * 1000
-      : null;
-  const periodEndMs =
-    Number(updated.current_period_end) > 0 ? Number(updated.current_period_end) * 1000 : null;
-  const persistedMs =
-    (resumesAtMs && (!periodEndMs || resumesAtMs > periodEndMs) ? resumesAtMs : periodEndMs) ||
-    sub.currentPeriodEnd;
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
-    intervalKey,
-    ...(persistedMs ? { currentPeriodEnd: persistedMs } : {})
+    entries.push(["proration_behavior", "none"], ["metadata[yl_interval_key]", intervalKey]);
+    return commitSubUpdate(env, origin, sub, entries, failMsg, (u) => {
+      const rMs = resumesAtMsOf(u);
+      const pMs = periodEndMsOf(u);
+      const persistedMs = (rMs && (!pMs || rMs > pMs) ? rMs : pMs) || sub.currentPeriodEnd;
+      return {
+        dbPatch: { intervalKey, ...(persistedMs ? { currentPeriodEnd: persistedMs } : {}) },
+        viewPatch: { currentPeriodEnd: persistedMs }
+      };
+    });
   });
-  return json(
-    {
-      ok: true,
-      subscription: toPublicSubscription({
-        ...sub,
-        intervalKey,
-        currentPeriodEnd: persistedMs
-      })
-    },
-    200,
-    origin,
-    env
-  );
 }
 
 export async function handleOrdersSubscriptionSwap(
@@ -1508,144 +1401,88 @@ export async function handleOrdersSubscriptionSwap(
   subscriptionId,
   ctx = null
 ) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  const body = await readJson(request, "Invalid variant swap request.");
-  const requestedVariant = String((body && (body.variantLabel || body.variant)) || "").trim();
-  if (!requestedVariant) {
-    throw new ClientError("Please select a scent or size.", 400);
-  }
-  const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
-  const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
-  const item0 = items[0] || null;
-  const itemId = item0 && item0.id ? String(item0.id).trim() : "";
-  if (!live || !itemId) {
-    return json({ error: "Could not update this subscription right now." }, 502, origin, env);
-  }
-  const liveMeta = (live && live.metadata) || {};
-  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-  if (items.length > 1 || parsedSubItems.rawCount > 1) {
-    return json(
-      {
-        error:
-          "This subscription includes multiple items. Use the billing portal to update item options."
-      },
-      409,
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    const body = await readJson(request, "Invalid variant swap request.");
+    const requestedVariant = String((body && (body.variantLabel || body.variant)) || "").trim();
+    if (!requestedVariant) throw new ClientError("Please select a scent or size.", 400);
+    const failMsg = "Could not update this subscription right now.";
+    const loaded = await loadSingleLiveSubItem(
+      env,
       origin,
-      env
+      sub,
+      failMsg,
+      "This subscription includes multiple items. Use the billing portal to update item options."
     );
-  }
-  const singleMetaItem = parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null;
-  const productId =
-    (singleMetaItem && singleMetaItem.productId) ||
-    sub.productId ||
-    String(liveMeta.yl_product_id || "").trim();
-  const catalog = await loadCatalog(env, ctx);
-  const entry = findEntry(catalog, productId);
-  if (!entry || !isSubscribableProduct(entry)) {
-    throw new ClientError("This subscription item cannot be swapped right now.", 409);
-  }
-  const opt = findVariantOption(entry, requestedVariant);
-  if (!opt) {
-    throw new ClientError("Selected option is not available for this product.", 400);
-  }
-  const nextVariant = String(opt.label || requestedVariant).trim();
-  const currentVariant = String(
-    sub.variantLabel ||
-      (singleMetaItem && singleMetaItem.variantLabel) ||
-      liveMeta.yl_variant_label ||
-      ""
-  ).trim();
-  if (currentVariant && currentVariant.toLowerCase() === nextVariant.toLowerCase()) {
-    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
-  }
-  const qty = Math.max(1, Number(sub.quantity) || (singleMetaItem && singleMetaItem.qty) || 1);
-  const stockItems = [{ productId: entry.id || productId, variantLabel: nextVariant, qty }];
-  const pendingAddons = await listPendingAddonsForSubscription(env, sub).catch(() => []);
-  for (const ex of pendingAddons) {
-    if (ex && ex.productId) {
-      stockItems.push({
-        productId: ex.productId,
-        variantLabel: ex.variantLabel || "",
-        qty: Math.max(1, Number(ex.quantity) || 1)
-      });
+    if (loaded.response) return loaded.response;
+    const { live, item0, itemId, liveMeta, singleMetaItem } = loaded;
+    const productId =
+      (singleMetaItem && singleMetaItem.productId) ||
+      sub.productId ||
+      String(liveMeta.yl_product_id || "").trim();
+    const catalog = await loadCatalog(env, ctx);
+    const entry = findEntry(catalog, productId);
+    if (!entry || !isSubscribableProduct(entry)) {
+      throw new ClientError("This subscription item cannot be swapped right now.", 409);
     }
-  }
-  await assertSubscriptionStock(env, stockItems, ctx);
-  const nextUnitCents = computeSubscriptionUnitCents(
-    entry.price,
-    opt.priceDelta || 0,
-    SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
-  );
-  const stripeProductId =
-    item0 && item0.price
-      ? typeof item0.price.product === "string"
-        ? item0.price.product.trim()
-        : String((item0.price.product && item0.price.product.id) || "").trim()
-      : "";
-  const currency =
-    (item0 &&
-      item0.price &&
-      typeof item0.price.currency === "string" &&
-      item0.price.currency.trim().toLowerCase()) ||
-    "usd";
-  const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
-  const interval =
-    (item0 && item0.price && item0.price.recurring && item0.price.recurring.interval) ||
-    spec.interval;
-  const intervalCount =
-    Number(item0 && item0.price && item0.price.recurring && item0.price.recurring.interval_count) ||
-    spec.intervalCount;
-  if (!stripeProductId) {
-    return json({ error: "Could not update this subscription right now." }, 502, origin, env);
-  }
-  const taxBehavior = await resolveSubscriptionItemTaxBehavior(item0, live, env, ctx);
-  const params = new URLSearchParams();
-  params.append("items[0][id]", itemId);
-  params.append("items[0][price_data][currency]", currency);
-  params.append("items[0][price_data][product]", stripeProductId);
-  params.append("items[0][price_data][unit_amount]", String(nextUnitCents));
-  params.append("items[0][price_data][recurring][interval]", interval);
-  params.append("items[0][price_data][recurring][interval_count]", String(intervalCount));
-  if (taxBehavior) {
-    params.append("items[0][price_data][tax_behavior]", taxBehavior);
-  }
-  params.append("items[0][quantity]", String(qty));
-  params.append("proration_behavior", "none");
-  params.append("metadata[yl_variant_label]", nextVariant);
-  params.append("metadata[yl_unit_amount_cents]", String(nextUnitCents));
-  const updatedSubItems = JSON.stringify([{ id: entry.id || productId, q: qty, v: nextVariant }]);
-  if (updatedSubItems.length <= 490) {
-    params.append("metadata[yl_subscribe_items]", updatedSubItems);
-  }
-  const updated = await stripePost(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
-    params
-  );
-  if (!updated || !updated.id) {
-    return json({ error: "Could not update this subscription right now." }, 502, origin, env);
-  }
-  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
-    variantLabel: nextVariant,
-    unitAmountCents: nextUnitCents
+    const opt = findVariantOption(entry, requestedVariant);
+    if (!opt) throw new ClientError("Selected option is not available for this product.", 400);
+    const nextVariant = String(opt.label || requestedVariant).trim();
+    const currentVariant = String(
+      sub.variantLabel ||
+        (singleMetaItem && singleMetaItem.variantLabel) ||
+        liveMeta.yl_variant_label ||
+        ""
+    ).trim();
+    if (currentVariant && currentVariant.toLowerCase() === nextVariant.toLowerCase()) {
+      return subOk(sub, origin, env);
+    }
+    const qty = Math.max(1, Number(sub.quantity) || (singleMetaItem && singleMetaItem.qty) || 1);
+    const stockItems = [{ productId: entry.id || productId, variantLabel: nextVariant, qty }];
+    const pendingAddons = await listPendingAddonsForSubscription(env, sub).catch(() => []);
+    for (const ex of pendingAddons) {
+      if (ex && ex.productId) {
+        stockItems.push({
+          productId: ex.productId,
+          variantLabel: ex.variantLabel || "",
+          qty: Math.max(1, Number(ex.quantity) || 1)
+        });
+      }
+    }
+    await assertSubscriptionStock(env, stockItems, ctx);
+    const nextUnitCents = computeSubscriptionUnitCents(
+      entry.price,
+      opt.priceDelta || 0,
+      SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
+    );
+    const stripeProductId = priceProductIdOf(item0);
+    if (!stripeProductId) return json({ error: failMsg }, 502, origin, env);
+    const taxBehavior = await resolveSubscriptionItemTaxBehavior(item0, live, env, ctx);
+    const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
+    const rec = item0 && item0.price && item0.price.recurring;
+    const updatedSubItems = JSON.stringify([{ id: entry.id || productId, q: qty, v: nextVariant }]);
+    return commitSubUpdate(
+      env,
+      origin,
+      sub,
+      {
+        "items[0][id]": itemId,
+        "items[0][price_data][currency]": priceCurrencyOf(item0),
+        "items[0][price_data][product]": stripeProductId,
+        "items[0][price_data][unit_amount]": nextUnitCents,
+        "items[0][price_data][recurring][interval]": (rec && rec.interval) || spec.interval,
+        "items[0][price_data][recurring][interval_count]":
+          Number(rec && rec.interval_count) || spec.intervalCount,
+        "items[0][price_data][tax_behavior]": taxBehavior || null,
+        "items[0][quantity]": qty,
+        proration_behavior: "none",
+        "metadata[yl_variant_label]": nextVariant,
+        "metadata[yl_unit_amount_cents]": nextUnitCents,
+        "metadata[yl_subscribe_items]": updatedSubItems.length <= 490 ? updatedSubItems : null
+      },
+      failMsg,
+      () => ({ dbPatch: { variantLabel: nextVariant, unitAmountCents: nextUnitCents } })
+    );
   });
-  return json(
-    {
-      ok: true,
-      subscription: toPublicSubscription({
-        ...sub,
-        variantLabel: nextVariant,
-        unitAmountCents: nextUnitCents
-      })
-    },
-    200,
-    origin,
-    env
-  );
 }
 
 function isIneligibleAddonEntry(productId, entry) {
@@ -1658,7 +1495,7 @@ function isIneligibleAddonEntry(productId, entry) {
   ) {
     return true;
   }
-  if (
+  return Boolean(
     entry.id === GIFT_CARD_ID ||
     entry.id === CUSTOM_BOX_ID ||
     entry.isBundle ||
@@ -1666,10 +1503,7 @@ function isIneligibleAddonEntry(productId, entry) {
     entry.isDigital ||
     entry.isWorkshop ||
     NON_PHYSICAL_ADDON_CATEGORIES.has(String(entry.category || "").toLowerCase())
-  ) {
-    return true;
-  }
-  return false;
+  );
 }
 
 export async function handleOrdersSubscriptionAddAddon(
@@ -1679,186 +1513,160 @@ export async function handleOrdersSubscriptionAddAddon(
   subscriptionId,
   ctx = null
 ) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  if (!sub.customerId) {
-    return json(
-      { error: "Could not add an item to this subscription right now." },
-      409,
-      origin,
-      env
-    );
-  }
-  const body = await readJson(request, "Invalid add-on request.");
-  const productId = String((body && (body.productId || body.id)) || "").trim();
-  const requestedVariant = String((body && (body.variantLabel || body.variant)) || "").trim();
-  const rawQty = body && (body.quantity !== undefined ? body.quantity : body.qty);
-  const qty = rawQty === undefined ? 1 : Number(rawQty);
-  if (!productId || productId.length > 120) {
-    throw new ClientError("Please select a product to add.", 400);
-  }
-  if (!Number.isInteger(qty) || qty < 1 || qty > MAX_ADDON_QTY) {
-    throw new ClientError(`Quantity must be between 1 and ${MAX_ADDON_QTY}.`, 400);
-  }
-  if (
-    productId === GIFT_CARD_ID ||
-    productId === CUSTOM_BOX_ID ||
-    productId.startsWith("bundle-") ||
-    productId.startsWith("workshop-")
-  ) {
-    throw new ClientError(
-      "Gift cards, custom boxes, bundles, and workshops cannot be added to a subscription box.",
-      400
-    );
-  }
-  const catalog = await loadCatalog(env, ctx);
-  const entry = findEntry(catalog, productId);
-  if (!entry) {
-    throw new ClientError("Product not found.", 404);
-  }
-  if (isIneligibleAddonEntry(productId, entry)) {
-    throw new ClientError("Only physical in-stock items can be added to a subscription box.", 400);
-  }
-  if (entry.comingSoon || entry.inStock === false) {
-    throw new ClientError("This item is currently out of stock.", 409, { errorCode: "sold_out" });
-  }
-  let canonicalVariant = "";
-  if (hasVariantOptions(entry)) {
-    const opt = findVariantOption(entry, requestedVariant);
-    if (!opt) {
-      throw new ClientError("Please select a valid option for this item.", 400);
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    if (!sub.customerId) {
+      return json(
+        { error: "Could not add an item to this subscription right now." },
+        409,
+        origin,
+        env
+      );
     }
-    if (opt.soldOut || opt.inStock === false || opt.stock === 0) {
-      throw new ClientError("Selected option is out of stock.", 409, { errorCode: "sold_out" });
+    const body = await readJson(request, "Invalid add-on request.");
+    const productId = String((body && (body.productId || body.id)) || "").trim();
+    const requestedVariant = String((body && (body.variantLabel || body.variant)) || "").trim();
+    const rawQty = body && (body.quantity !== undefined ? body.quantity : body.qty);
+    const qty = rawQty === undefined ? 1 : Number(rawQty);
+    if (!productId || productId.length > 120) {
+      throw new ClientError("Please select a product to add.", 400);
     }
-    canonicalVariant = String(opt.label || requestedVariant).trim();
-  }
-  const unitAmountCents = resolveUnitAmountCents(catalog, entry, canonicalVariant, false);
-  if (!Number.isFinite(unitAmountCents) || unitAmountCents < STRIPE_MIN_CHARGE_CENTS) {
-    throw new ClientError("This item cannot be added right now.", 400);
-  }
-  const existingAddons = await listPendingAddonsForSubscription(env, sub);
-  if (existingAddons.length >= MAX_PENDING_ADDONS) {
-    throw new ClientError(
-      `You can attach up to ${MAX_PENDING_ADDONS} one-time items per shipment.`,
-      409
+    if (!Number.isInteger(qty) || qty < 1 || qty > MAX_ADDON_QTY) {
+      throw new ClientError(`Quantity must be between 1 and ${MAX_ADDON_QTY}.`, 400);
+    }
+    if (
+      productId === GIFT_CARD_ID ||
+      productId === CUSTOM_BOX_ID ||
+      productId.startsWith("bundle-") ||
+      productId.startsWith("workshop-")
+    ) {
+      throw new ClientError(
+        "Gift cards, custom boxes, bundles, and workshops cannot be added to a subscription box.",
+        400
+      );
+    }
+    const catalog = await loadCatalog(env, ctx);
+    const entry = findEntry(catalog, productId);
+    if (!entry) throw new ClientError("Product not found.", 404);
+    if (isIneligibleAddonEntry(productId, entry)) {
+      throw new ClientError(
+        "Only physical in-stock items can be added to a subscription box.",
+        400
+      );
+    }
+    if (entry.comingSoon || entry.inStock === false) {
+      throw new ClientError("This item is currently out of stock.", 409, { errorCode: "sold_out" });
+    }
+    let canonicalVariant = "";
+    if (hasVariantOptions(entry)) {
+      const opt = findVariantOption(entry, requestedVariant);
+      if (!opt) throw new ClientError("Please select a valid option for this item.", 400);
+      if (opt.soldOut || opt.inStock === false || opt.stock === 0) {
+        throw new ClientError("Selected option is out of stock.", 409, { errorCode: "sold_out" });
+      }
+      canonicalVariant = String(opt.label || requestedVariant).trim();
+    }
+    const unitAmountCents = resolveUnitAmountCents(catalog, entry, canonicalVariant, false);
+    if (!Number.isFinite(unitAmountCents) || unitAmountCents < STRIPE_MIN_CHARGE_CENTS) {
+      throw new ClientError("This item cannot be added right now.", 400);
+    }
+    const existingAddons = await listPendingAddonsForSubscription(env, sub);
+    if (existingAddons.length >= MAX_PENDING_ADDONS) {
+      throw new ClientError(
+        `You can attach up to ${MAX_PENDING_ADDONS} one-time items per shipment.`,
+        409
+      );
+    }
+    const combinedStockItems = [
+      ...(sub.productId
+        ? [
+            {
+              productId: sub.productId,
+              variantLabel: sub.variantLabel || "",
+              qty: Math.max(1, Number(sub.quantity) || 1)
+            }
+          ]
+        : []),
+      ...existingAddons
+        .filter((ex) => ex && ex.productId)
+        .map((ex) => ({
+          productId: ex.productId,
+          variantLabel: ex.variantLabel || "",
+          qty: Math.max(1, Number(ex.quantity) || 1)
+        })),
+      { productId: entry.id || productId, variantLabel: canonicalVariant, qty }
+    ];
+    await assertSubscriptionStock(env, combinedStockItems, ctx);
+    const taxEnabled = await isTaxEnabled(env, ctx).catch(() => false);
+    const description = `${entry.name}${canonicalVariant ? ` (${canonicalVariant})` : ""} — One-time add-on`;
+    const created = await stripePost(
+      env,
+      "/invoiceitems",
+      toFormParams({
+        customer: sub.customerId,
+        subscription: sub.subscriptionId,
+        currency: "usd",
+        unit_amount: unitAmountCents,
+        quantity: qty,
+        description: truncate(description, 500),
+        tax_behavior: taxEnabled ? "exclusive" : null,
+        tax_code: taxEnabled ? TAX_CODE_GOODS : null,
+        "metadata[yl_addon]": "1",
+        "metadata[yl_product_id]": entry.id || productId,
+        "metadata[yl_product_name]": truncate(String(entry.name || productId), 200),
+        "metadata[yl_variant_label]": truncate(canonicalVariant, 120),
+        "metadata[yl_quantity]": qty,
+        "metadata[yl_unit_amount_cents]": unitAmountCents,
+        "metadata[yl_subscription_id]": sub.subscriptionId
+      })
     );
-  }
-  const combinedStockItems = [];
-  if (sub.productId) {
-    combinedStockItems.push({
-      productId: sub.productId,
-      variantLabel: sub.variantLabel || "",
-      qty: Math.max(1, Number(sub.quantity) || 1)
-    });
-  }
-  for (const ex of existingAddons) {
-    if (ex && ex.productId) {
-      combinedStockItems.push({
-        productId: ex.productId,
-        variantLabel: ex.variantLabel || "",
-        qty: Math.max(1, Number(ex.quantity) || 1)
-      });
+    if (!created || !created.id) {
+      return json({ error: "Could not add this item right now." }, 502, origin, env);
     }
-  }
-  combinedStockItems.push({
-    productId: entry.id || productId,
-    variantLabel: canonicalVariant,
-    qty
+    const addon = mapPendingAddonItem(created) || {
+      invoiceItemId: String(created.id),
+      productId: String(entry.id || productId),
+      productName: String(entry.name || productId),
+      variantLabel: canonicalVariant,
+      quantity: qty,
+      unitAmountCents,
+      amountCents: unitAmountCents * qty
+    };
+    const pendingAddons = [...existingAddons, addon];
+    return subOk({ ...sub, pendingAddons }, origin, env, { addon, pendingAddons });
   });
-  await assertSubscriptionStock(env, combinedStockItems, ctx);
-  const taxEnabled = await isTaxEnabled(env, ctx).catch(() => false);
-  const description = `${entry.name}${canonicalVariant ? ` (${canonicalVariant})` : ""} — One-time add-on`;
-  const params = new URLSearchParams();
-  params.append("customer", sub.customerId);
-  params.append("subscription", sub.subscriptionId);
-  params.append("currency", "usd");
-  params.append("unit_amount", String(unitAmountCents));
-  params.append("quantity", String(qty));
-  params.append("description", truncate(description, 500));
-  if (taxEnabled) {
-    params.append("tax_behavior", "exclusive");
-    params.append("tax_code", TAX_CODE_GOODS);
-  }
-  params.append("metadata[yl_addon]", "1");
-  params.append("metadata[yl_product_id]", String(entry.id || productId));
-  params.append("metadata[yl_product_name]", truncate(String(entry.name || productId), 200));
-  params.append("metadata[yl_variant_label]", truncate(canonicalVariant, 120));
-  params.append("metadata[yl_quantity]", String(qty));
-  params.append("metadata[yl_unit_amount_cents]", String(unitAmountCents));
-  params.append("metadata[yl_subscription_id]", sub.subscriptionId);
-
-  const created = await stripePost(env, "/invoiceitems", params);
-  if (!created || !created.id) {
-    return json({ error: "Could not add this item right now." }, 502, origin, env);
-  }
-  const addon = mapPendingAddonItem(created) || {
-    invoiceItemId: String(created.id),
-    productId: String(entry.id || productId),
-    productName: String(entry.name || productId),
-    variantLabel: canonicalVariant,
-    quantity: qty,
-    unitAmountCents,
-    amountCents: unitAmountCents * qty
-  };
-  const pendingAddons = [...existingAddons, addon];
-  return json(
-    {
-      ok: true,
-      addon,
-      pendingAddons,
-      subscription: toPublicSubscription({ ...sub, pendingAddons })
-    },
-    200,
-    origin,
-    env
-  );
 }
 
 export async function handleOrdersSubscriptionRemoveAddon(request, env, origin, subscriptionId) {
-  const limited = await enforceManageRateLimit(request, env, origin);
-  if (limited) return limited;
-  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
-  if (owned.response) return owned.response;
-  const { sub } = owned;
-  const body = await readJson(request, "Invalid remove add-on request.");
-  const invoiceItemId = String((body && body.invoiceItemId) || "").trim();
-  if (!INVOICE_ITEM_ID_RE.test(invoiceItemId)) {
-    throw new ClientError("Invalid add-on item ID.", 400);
-  }
-  const item = await stripeGet(env, `/invoiceitems/${encodeURIComponent(invoiceItemId)}`);
-  const itemCustomer =
-    item && (typeof item.customer === "string" ? item.customer : item.customer && item.customer.id);
-  const isAddon = Boolean(item && item.metadata && String(item.metadata.yl_addon || "") === "1");
-  if (
-    !item ||
-    !item.id ||
-    item.invoice ||
-    !isAddon ||
-    itemCustomer !== sub.customerId ||
-    !addonBelongsToSubscription(item, sub.subscriptionId)
-  ) {
-    return json({ error: "Pending add-on not found." }, 404, origin, env);
-  }
-  const deleted = await stripeDelete(env, `/invoiceitems/${encodeURIComponent(invoiceItemId)}`);
-  if (!deleted) {
-    return json({ error: "Could not remove this add-on right now." }, 502, origin, env);
-  }
-  const pendingAddons = (await listPendingAddonsForSubscription(env, sub)).filter(
-    (a) => a.invoiceItemId !== invoiceItemId
-  );
-  return json(
-    {
-      ok: true,
+  return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
+    const body = await readJson(request, "Invalid remove add-on request.");
+    const invoiceItemId = String((body && body.invoiceItemId) || "").trim();
+    if (!INVOICE_ITEM_ID_RE.test(invoiceItemId)) {
+      throw new ClientError("Invalid add-on item ID.", 400);
+    }
+    const item = await stripeGet(env, `/invoiceitems/${encodeURIComponent(invoiceItemId)}`);
+    const itemCustomer =
+      item &&
+      (typeof item.customer === "string" ? item.customer : item.customer && item.customer.id);
+    const isAddon = Boolean(item && item.metadata && String(item.metadata.yl_addon || "") === "1");
+    if (
+      !item ||
+      !item.id ||
+      item.invoice ||
+      !isAddon ||
+      itemCustomer !== sub.customerId ||
+      !addonBelongsToSubscription(item, sub.subscriptionId)
+    ) {
+      return json({ error: "Pending add-on not found." }, 404, origin, env);
+    }
+    if (!(await stripeDelete(env, `/invoiceitems/${encodeURIComponent(invoiceItemId)}`))) {
+      return json({ error: "Could not remove this add-on right now." }, 502, origin, env);
+    }
+    const pendingAddons = (await listPendingAddonsForSubscription(env, sub)).filter(
+      (a) => a.invoiceItemId !== invoiceItemId
+    );
+    return subOk({ ...sub, pendingAddons }, origin, env, {
       removedInvoiceItemId: invoiceItemId,
-      pendingAddons,
-      subscription: toPublicSubscription({ ...sub, pendingAddons })
-    },
-    200,
-    origin,
-    env
-  );
+      pendingAddons
+    });
+  });
 }
