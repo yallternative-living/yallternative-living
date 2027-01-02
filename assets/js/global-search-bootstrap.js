@@ -18,36 +18,15 @@
     var SPANISH_SEARCH_ALIASES = S.SPANISH_SEARCH_ALIASES;
     var _S = S._S;
     var attrEsc = S.attrEsc;
-    var bundleMembersAvailable = S.bundleMembersAvailable;
-    var bundlePriceFor = S.bundlePriceFor;
-    var bundleVariantMembers = S.bundleVariantMembers;
     var byId = S.byId;
     var cjsReq = S.cjsReq;
-    var closeWishDrawer = S.closeWishDrawer;
     var ensureMedicalQueryRouterLoaded = S.ensureMedicalQueryRouterLoaded;
-    var formatMoney = S.formatMoney;
     var getProductMap = S.getProductMap;
     var hasMedicalQueryRouter = S.hasMedicalQueryRouter;
-    var i18nVarsAttr = S.i18nVarsAttr;
     var lazyLoadFail = S.lazyLoadFail;
     var loadLazyModule = S.loadLazyModule;
     var loadLazyStylesheet = S.loadLazyStylesheet;
-    var medicalQueryRoute = S.medicalQueryRoute;
-    var medicalQueryTerms = S.medicalQueryTerms;
-    var normalizeSearchDiacritics = S.normalizeSearchDiacritics;
-    var priceFromHTML = S.priceFromHTML;
-    var pricePrefixFrom = S.pricePrefixFrom;
     var qs = S.qs;
-    var qsa = S.qsa;
-    var renderMedicalNote = S.renderMedicalNote;
-    var rootAbsImage = S.rootAbsImage;
-    var rootAbsLink = S.rootAbsLink;
-    var safeLinkUrl = S.safeLinkUrl;
-    var setMedicalNoindex = S.setMedicalNoindex;
-    var stockListeners = S.stockListeners;
-    var todayInEastern = S.todayInEastern;
-    var tr = S.tr;
-    var trapDialogTabFocus = S.trapDialogTabFocus;
 
     var searchIndexLoadPromise = null;
     var globalSearch = null;
@@ -145,41 +124,140 @@
       return searchIndexLoadPromise;
     }
 
+    function makeAllergenAdapter() {
+      var KEY = "yl_allergen_profile_v1";
+      var MAP = {
+        "tree-nuts": "Tree Nuts",
+        beeswax: "Beeswax",
+        "baking-soda": "Baking Soda",
+        "essential-oils": "Essential Oils",
+        lanolin: "Lanolin",
+        soy: "Soy",
+        fragrance: "Fragrance",
+        sls: "Sodium Lauryl Sulfate (SLS)"
+      };
+      function map() {
+        return (
+          (typeof window !== "undefined" &&
+            window.YL_CARD_UTILS &&
+            window.YL_CARD_UTILS.ALLERGEN_MAP) ||
+          MAP
+        );
+      }
+      function get() {
+        try {
+          var p = typeof window !== "undefined" && window.YL_ALLERGEN_PROFILE;
+          var raw =
+            p && typeof p.get === "function"
+              ? p.get()
+              : JSON.parse(localStorage.getItem(KEY) || "null");
+          var list = Array.isArray(raw) ? raw : raw && raw.exclude;
+          if (!Array.isArray(list)) return [];
+          var m = map();
+          var out = [];
+          list.forEach(function (v) {
+            var k = String(v || "")
+              .trim()
+              .toLowerCase();
+            if (k && Object.hasOwn(m, k) && out.indexOf(k) === -1) out.push(k);
+          });
+          return out;
+        } catch {
+          return [];
+        }
+      }
+      function labels(keys) {
+        var m = map();
+        return keys
+          .map(function (k) {
+            return m[k] || k;
+          })
+          .join(", ");
+      }
+      function conflicts(prod, saved, pMap, bundleRec) {
+        if (!prod || !saved || !saved.length) return [];
+        var pm = pMap || getProductMap();
+        var live = pm && pm.get ? pm.get(prod.id) : null;
+        var b = (live && Array.isArray(live.productIds) && live) || bundleRec;
+        var has = {};
+        function add(arr) {
+          if (Array.isArray(arr)) {
+            arr.forEach(function (v) {
+              var k = String(v || "")
+                .trim()
+                .toLowerCase();
+              if (k) has[k] = true;
+            });
+          }
+        }
+        add(live && live.allergens);
+        add(prod.allergens);
+        if (b && Array.isArray(b.productIds)) {
+          b.productIds.forEach(function (id) {
+            var mem = pm && pm.get ? pm.get(id) : null;
+            add(mem && mem.allergens);
+          });
+        }
+        return saved.filter(function (k) {
+          return !!has[k];
+        });
+      }
+      function clear() {
+        try {
+          var p = typeof window !== "undefined" && window.YL_ALLERGEN_PROFILE;
+          if (p && typeof p.clear === "function") p.clear();
+          else localStorage.removeItem(KEY);
+        } catch {
+          /* unavailable */
+        }
+      }
+      var syncFlags = 0;
+      function sync(onChange) {
+        if (typeof window === "undefined") return;
+        var p = window.YL_ALLERGEN_PROFILE;
+        if (!(syncFlags & 1) && p && typeof p.subscribe === "function") {
+          syncFlags |= 1;
+          p.subscribe(onChange);
+        }
+        if (!(syncFlags & 2) && typeof window.addEventListener === "function") {
+          syncFlags |= 2;
+          window.addEventListener("storage", function (e) {
+            if (!e || e.key === null || e.key === KEY) onChange();
+          });
+        }
+      }
+      function barHtml(saved, hideFlagged, warnSvg) {
+        return (
+          '<div class="search-allergen-info">' +
+          warnSvg +
+          "<span>Avoiding: " +
+          attrEsc(labels(saved)) +
+          '</span></div><div class="search-allergen-actions"><button type="button" class="search-allergen-toggle" data-allergen-action="hide" aria-pressed="' +
+          hideFlagged +
+          '">Hide flagged</button><button type="button" class="search-allergen-clear" data-allergen-action="clear">Clear</button></div>'
+        );
+      }
+      return {
+        get: get,
+        labels: labels,
+        conflicts: conflicts,
+        clear: clear,
+        sync: sync,
+        barHtml: barHtml
+      };
+    }
+
     function ensureGlobalSearchInstance(fn) {
       if (!globalSearch && typeof fn === "function") {
-        globalSearch = fn({
-          byId: byId,
-          qs: qs,
-          qsa: qsa,
-          attrEsc: attrEsc,
-          i18nVarsAttr: i18nVarsAttr,
-          formatMoney: formatMoney,
-          tr: tr,
-          safeLinkUrl: safeLinkUrl,
-          rootAbsImage: rootAbsImage,
-          rootAbsLink: rootAbsLink,
-          todayInEastern: todayInEastern,
-          _S: _S,
-          normalizeSearchDiacritics: normalizeSearchDiacritics,
-          ensureSearchIndexLoaded: ensureSearchIndexLoaded,
-          isSearchIndexLoading: function () {
-            return !!searchIndexLoadPromise;
-          },
-          getProductMap: getProductMap,
-          bundlePriceFor: bundlePriceFor,
-          bundleMembersAvailable: bundleMembersAvailable,
-          bundleVariantMembers: bundleVariantMembers,
-          pricePrefixFrom: pricePrefixFrom,
-          priceFromHTML: priceFromHTML,
-          medicalQueryTerms: medicalQueryTerms,
-          medicalQueryRoute: medicalQueryRoute,
-          renderMedicalNote: renderMedicalNote,
-          setMedicalNoindex: setMedicalNoindex,
-          hasMedicalQueryRouter: hasMedicalQueryRouter,
-          stockListeners: stockListeners,
-          closeWishDrawer: closeWishDrawer,
-          trapDialogTabFocus: trapDialogTabFocus
-        });
+        globalSearch = fn(
+          Object.assign({}, S, {
+            ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+            isSearchIndexLoading: function () {
+              return !!searchIndexLoadPromise;
+            },
+            allergen: makeAllergenAdapter()
+          })
+        );
         if (globalSearch && globalSearch.SPANISH_SEARCH_ALIASES) {
           Object.assign(SPANISH_SEARCH_ALIASES, globalSearch.SPANISH_SEARCH_ALIASES);
         }
