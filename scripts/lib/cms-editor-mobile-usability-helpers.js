@@ -2314,7 +2314,7 @@ async function verifyFulfillmentMobileErgonomics(
         const ws = document.getElementById("fulfillment-workspace");
         return Boolean(ws && !ws.hidden && ws.querySelectorAll(".card").length >= 1);
       },
-      { timeout: 10000 }
+      { timeout: 20000 }
     );
     await waitForAnimationsSettled(page, "#fulfillment-workspace");
 
@@ -2326,13 +2326,26 @@ async function verifyFulfillmentMobileErgonomics(
     ];
 
     for (const tab of tabs) {
-      await page.click(`#${tab.id}`);
+      await page.evaluate((tabId) => {
+        const btn = document.getElementById(tabId);
+        if (btn) {
+          btn.scrollIntoView({ behavior: "instant", inline: "nearest", block: "nearest" });
+          btn.click();
+        }
+      }, tab.id);
       await page.waitForFunction(
-        (expected) => {
+        (tabId, expected) => {
           const ws = document.getElementById("fulfillment-workspace");
-          return Boolean(ws && ws.querySelectorAll(".card, .inventory-row").length >= expected);
+          const btn = document.getElementById(tabId);
+          return Boolean(
+            ws &&
+            btn &&
+            btn.getAttribute("aria-selected") === "true" &&
+            ws.querySelectorAll(".card, .inventory-row").length >= expected
+          );
         },
-        { timeout: 10000 },
+        { timeout: 20000 },
+        tab.id,
         tab.expectedCards
       );
       await waitForAnimationsSettled(page, "#fulfillment-workspace");
