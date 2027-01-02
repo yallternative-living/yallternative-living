@@ -4911,6 +4911,37 @@ assert(
     pillDismiss.getAttribute("aria-label") === "Dismiss 10% off teaser",
   "initWelcomeOfferPill renders bottom-left teaser pill with trigger and dismiss button"
 );
+const welcomePillFactory = require("../assets/js/welcome-pill.js");
+let welcomePillCssArg = null;
+const welcomePillResilient = welcomePillFactory({
+  byId: () => null,
+  dismissWelcomePill: () => {},
+  isNewsletterSubscribed: () => false,
+  isWelcomePillDismissed: () => false,
+  isWelcomePillSuppressedPath: () => false,
+  lazyLoadFail: () => {},
+  loadLazyModule: () => Promise.resolve(),
+  loadLazyStylesheet: (name) => {
+    welcomePillCssArg = name;
+    return Promise.reject(new Error("simulated offline css failure"));
+  },
+  submitNewsletterForm: () => {},
+  trapDialogTabFocus: () => {}
+});
+const resilientPill = welcomePillResilient.initWelcomeOfferPill();
+assert(
+  welcomePillCssArg === "welcome-pill" && resilientPill && resilientPill.id === "yl-welcome-pill",
+  "initWelcomeOfferPill calls loadLazyStylesheet('welcome-pill') and tolerates CSS fetch rejection"
+);
+const mainSourceText = require("fs").readFileSync(
+  require("path").join(__dirname, "..", "assets", "js", "main.js"),
+  "utf8"
+);
+assert(
+  mainSourceText.includes('loadLazyStylesheet("sw-toast")') &&
+    mainSourceText.includes('loadLazyStylesheet("welcome-pill")'),
+  "main.js lazy-loads sw-toast and welcome-pill stylesheets before revealing widgets"
+);
 main.dismissWelcomePill();
 assert(
   main.isWelcomePillDismissed() === true,

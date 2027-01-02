@@ -1,0 +1,123 @@
+/* ---- Lazy-loaded by main.js / welcome-pill.js when welcome teaser pill renders ---- */
+
+/* ── Floating Welcome 10% Off Teaser Pill ─────────────── */
+.yl-welcome-pill {
+  position: fixed;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: 20px;
+  z-index: 88;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--touch-target-gap, 8px);
+  padding: 0 4px 0 8px;
+  border-radius: 999px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  box-shadow: var(--shadow);
+}
+
+.yl-welcome-pill-trigger {
+  background: transparent;
+  border: 0;
+  color: var(--whiskey);
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 0 8px;
+  min-height: var(--touch-target-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.yl-welcome-pill-trigger:hover {
+  color: var(--paper);
+}
+
+.yl-welcome-pill-dismiss {
+  background: transparent;
+  border: 0;
+  color: var(--paper-dim);
+  font-size: 1.25rem;
+  line-height: 1;
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.yl-welcome-pill-dismiss:hover {
+  color: var(--whiskey);
+  background: var(--ink-3);
+}
+
+.yl-welcome-pill-trigger:focus-visible,
+.yl-welcome-pill-dismiss:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow);
+}
+
+body:has(.pdp-sticky-bar.is-visible) .yl-welcome-pill {
+  transform: translateY(-72px);
+}
+
+body:has(.yl-cart-drawer:popover-open) .yl-welcome-pill,
+body:has(.yl-cart-drawer[data-open="true"]) .yl-welcome-pill,
+body:has(.wish-drawer.open) .yl-welcome-pill,
+body:has(.nav-links.open) .yl-welcome-pill,
+body:has(dialog.shop-filter-sheet[open]) .yl-welcome-pill,
+body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-welcome-pill,
+body:has(.yl-promo-banner) .yl-welcome-pill,
+body:has(.yl-compare-bar:not([hidden])) .yl-welcome-pill {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+html:has(.yl-welcome-pill) {
+  --sticky-bottom-offset: calc(76px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-height: 501px) {
+  body:has(.yl-welcome-pill) {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-height: 500px) {
+  .yl-welcome-pill {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .yl-welcome-pill {
+    left: 12px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media print {
+  .yl-welcome-pill {
+    display: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .yl-welcome-pill-trigger:focus-visible,
+  .yl-welcome-pill-dismiss:focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}

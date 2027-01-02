@@ -3305,6 +3305,7 @@ async function run() {
           document.head.appendChild(link);
         });
       await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-product-cards-css", "/assets/css/product-cards.css");
       await loadStylesheet("test-card-parity-card-gallery-css", "/assets/css/card-gallery.css");
       await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
 

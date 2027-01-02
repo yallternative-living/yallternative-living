@@ -3612,9 +3612,9 @@
     if (isWelcomePillSuppressedPath(window.location && window.location.pathname)) return null;
     if (isNewsletterSubscribed() || isWelcomePillDismissed()) return null;
     var boot = function () {
-      loadWelcomePill()
-        .then(function (mod) {
-          if (mod) mod.initWelcomeOfferPill();
+      Promise.all([loadWelcomePill(), loadLazyStylesheet("welcome-pill").catch(function () {})])
+        .then(function (res) {
+          if (res[0]) res[0].initWelcomeOfferPill();
         })
         .catch(function () {});
     };
@@ -3677,77 +3677,82 @@
       } catch {
         /* sessionStorage unavailable */
       }
-      var toast = byId("sw-update-toast");
-      if (!toast) {
-        toast = document.createElement("div");
-        toast.id = "sw-update-toast";
-        toast.className = "sw-update-toast";
-        toast.setAttribute("role", "status");
-        toast.setAttribute("aria-live", "polite");
-        /* Both buttons used to carry inline click attributes, which the CSP
-           blocks outright -- so the only way to dismiss this toast, or to act
-           on it, was to reload the page by hand. Wired as listeners now. */
-        var toastText = document.createElement("span");
-        toastText.textContent = "A new version is available!";
-        toast.appendChild(toastText);
+      if (byId("sw-update-toast")) return;
+      Promise.resolve(loadLazyStylesheet("sw-toast"))
+        .catch(function () {})
+        .then(function () {
+          var toast = byId("sw-update-toast");
+          if (!toast) {
+            toast = document.createElement("div");
+            toast.id = "sw-update-toast";
+            toast.className = "sw-update-toast";
+            toast.setAttribute("role", "status");
+            toast.setAttribute("aria-live", "polite");
+            /* Both buttons used to carry inline click attributes, which the CSP
+               blocks outright -- so the only way to dismiss this toast, or to act
+               on it, was to reload the page by hand. Wired as listeners now. */
+            var toastText = document.createElement("span");
+            toastText.textContent = "A new version is available!";
+            toast.appendChild(toastText);
 
-        var actions = document.createElement("div");
-        actions.className = "sw-update-toast-actions";
+            var actions = document.createElement("div");
+            actions.className = "sw-update-toast-actions";
 
-        var updateBtn = document.createElement("button");
-        updateBtn.type = "button";
-        updateBtn.className = "btn btn-sm btn-primary";
-        updateBtn.textContent = "Update now";
-        updateBtn.addEventListener("click", function () {
-          try {
-            if (window.sessionStorage) window.sessionStorage.removeItem(SW_TOAST_DISMISSED_KEY);
-          } catch {
-            /* sessionStorage unavailable */
-          }
-          /* Umami sends with keepalive:true, so this survives the reload that
-             follows on the very next line -- and the reload is not waiting on
-             it either way. */
-          if (window.plausible) window.plausible("App Updated");
-          window.location.reload();
-        });
-        actions.appendChild(updateBtn);
+            var updateBtn = document.createElement("button");
+            updateBtn.type = "button";
+            updateBtn.className = "btn btn-sm btn-primary";
+            updateBtn.textContent = "Update now";
+            updateBtn.addEventListener("click", function () {
+              try {
+                if (window.sessionStorage) window.sessionStorage.removeItem(SW_TOAST_DISMISSED_KEY);
+              } catch {
+                /* sessionStorage unavailable */
+              }
+              /* Umami sends with keepalive:true, so this survives the reload that
+                 follows on the very next line -- and the reload is not waiting on
+                 it either way. */
+              if (window.plausible) window.plausible("App Updated");
+              window.location.reload();
+            });
+            actions.appendChild(updateBtn);
 
-        function dismissSwToast() {
-          try {
-            if (window.sessionStorage) {
-              window.sessionStorage.setItem(SW_TOAST_DISMISSED_KEY, swToastToken());
+            function dismissSwToast() {
+              try {
+                if (window.sessionStorage) {
+                  window.sessionStorage.setItem(SW_TOAST_DISMISSED_KEY, swToastToken());
+                }
+              } catch {
+                /* sessionStorage unavailable */
+              }
+              if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
             }
-          } catch {
-            /* sessionStorage unavailable */
+
+            var dismissBtn = document.createElement("button");
+            dismissBtn.type = "button";
+            dismissBtn.className = "btn btn-sm btn-outline sw-update-toast-dismiss";
+            dismissBtn.setAttribute("aria-label", "Dismiss");
+            dismissBtn.innerHTML =
+              '<svg class="yl-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
+            dismissBtn.addEventListener("click", dismissSwToast);
+            actions.appendChild(dismissBtn);
+
+            toast.addEventListener("keydown", function (ev) {
+              if (ev.key === "Escape") dismissSwToast();
+            });
+            toast.appendChild(actions);
+
+            /* Inside the main landmark when there is one: axe's "region" rule flags
+               page content outside landmarks, and the toast is fixed-position so
+               its place in the DOM does not matter visually. */
+            (qs("main") || document.body).appendChild(toast);
+            // Animate in
+            requestAnimationFrame(function () {
+              requestAnimationFrame(function () {
+                toast.classList.add("visible");
+              });
+            });
           }
-          if (toast && toast.parentNode) toast.parentNode.removeChild(toast);
-        }
-
-        var dismissBtn = document.createElement("button");
-        dismissBtn.type = "button";
-        dismissBtn.className = "btn btn-sm btn-outline sw-update-toast-dismiss";
-        dismissBtn.setAttribute("aria-label", "Dismiss");
-        dismissBtn.innerHTML =
-          '<svg class="yl-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
-        dismissBtn.addEventListener("click", dismissSwToast);
-        actions.appendChild(dismissBtn);
-
-        toast.addEventListener("keydown", function (ev) {
-          if (ev.key === "Escape") dismissSwToast();
         });
-        toast.appendChild(actions);
-
-        /* Inside the main landmark when there is one: axe's "region" rule flags
-           page content outside landmarks, and the toast is fixed-position so
-           its place in the DOM does not matter visually. */
-        (qs("main") || document.body).appendChild(toast);
-        // Animate in
-        requestAnimationFrame(function () {
-          requestAnimationFrame(function () {
-            toast.classList.add("visible");
-          });
-        });
-      }
     });
 
     function registerSW() {
