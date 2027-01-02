@@ -386,6 +386,18 @@
       var m = modalMod();
       if (m && typeof m[name] === "function") return m[name](...args);
       if (name === "createResizeWatcher") return function () {};
+      if (name === "handoffModalDialog") return { blocked: false, opener: null, dialog: null };
+      if (name === "focusIsIn") return true;
+      if (name === "pickOpener") {
+        return args[0] && typeof args[0].focus === "function" ? args[0] : null;
+      }
+      if (
+        name === "hasOtherModalDialog" ||
+        name === "restoreOpener" ||
+        name === "flashInlineConfirm"
+      ) {
+        return false;
+      }
     };
   });
 

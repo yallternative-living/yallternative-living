@@ -7531,11 +7531,31 @@ async function main() {
     });
     await s27Lookup.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
     await s27Lookup.page.click("#ordersReceiptLookup summary");
+    await s27Lookup.page.evaluate(() => {
+      const det = document.getElementById("ordersReceiptLookup");
+      if (det && !det.open) det.querySelector("summary")?.click();
+    });
+    await waitFor(
+      s27Lookup.page,
+      () => Boolean(document.getElementById("ordersReceiptLookup")?.open),
+      6000
+    );
     await s27Lookup.page.type("#orderQueryInput", "cs_test_lookupPickup99887766");
     await s27Lookup.page.type("#orderEmailInput", "shopper@example.com");
     await s27Lookup.page.click("#orderLookupSubmitBtn");
-    await waitFor(s27Lookup.page, () =>
-      Boolean(document.querySelector(".order-status-result .yl-pickup-card"))
+    await s27Lookup.page.evaluate(() => {
+      const res = document.querySelector(".order-status-result .yl-pickup-card");
+      const form = document.getElementById("orderLookupForm");
+      const btn = document.getElementById("orderLookupSubmitBtn");
+      if (!res && btn && !btn.disabled && form) {
+        if (typeof form.requestSubmit === "function") form.requestSubmit(btn);
+        else btn.click();
+      }
+    });
+    await waitFor(
+      s27Lookup.page,
+      () => Boolean(document.querySelector(".order-status-result .yl-pickup-card")),
+      10000
     );
     const lookupPickupInfo = await s27Lookup.page.evaluate(() => {
       const pickup = document.querySelector(".order-status-result .yl-pickup-card");

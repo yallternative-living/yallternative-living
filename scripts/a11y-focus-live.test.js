@@ -1226,14 +1226,23 @@ test("delegated YL_A11y modal methods degrade safely when YL_A11yModal is not lo
   const api = sandbox.YL_A11y;
   assert.strictEqual(sandbox.YL_A11yModal, undefined);
 
+  const openerBtn = { focus() {} };
   assert.doesNotThrow(() => {
     api.setSiblingsInert(true, [], "data-test-inert");
-    api.pickOpener(null, null);
-    api.restoreOpener(null);
-    api.hasOtherModalDialog(null);
-    api.handoffModalDialog(null);
-    api.flashInlineConfirm(null);
-    api.focusIsIn(".any");
+    assert.strictEqual(api.pickOpener(null, null), null);
+    assert.strictEqual(api.pickOpener(openerBtn, null), openerBtn);
+    assert.strictEqual(api.restoreOpener(null), false);
+    assert.strictEqual(api.hasOtherModalDialog(null), false);
+    assert.deepStrictEqual(
+      { ...api.handoffModalDialog(null) },
+      {
+        blocked: false,
+        opener: null,
+        dialog: null
+      }
+    );
+    assert.strictEqual(api.flashInlineConfirm(null), false);
+    assert.strictEqual(api.focusIsIn(".any"), true);
     api.trapDialogTabFocus({ key: "Tab", preventDefault() {} }, null, "*");
   });
   const watch = api.createResizeWatcher(() => {});

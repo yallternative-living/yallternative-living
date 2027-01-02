@@ -9063,7 +9063,9 @@ function buildSiteData() {
         // The links TO orders.html (footer, thank-you). The
         // page itself reads the same switch at runtime (assets/js/orders.js)
         // and shows the contact hand-off; the Worker refuses both endpoints.
-        enableOrderHistory: ".orders-history-link"
+        enableOrderHistory: ".orders-history-link, .orders-referral-item",
+        enablePromoCodes: ".orders-referral-item, .orders-perk-referral",
+        enableLoyaltyPoints: ".orders-perk-loyalty"
       };
       updated = updated.replace(
         /<!--YL:featureStyles-->([\s\S]*?)<!--\/YL:featureStyles-->/g,
@@ -14390,15 +14392,21 @@ function renderShopLoyaltyCalloutHtml(siteConfig) {
   const safeUnit = escapeHtml(unit);
   const safeRate = escapeHtml(rateText);
   const referralsEnabled = !siteConfig || siteConfig.enablePromoCodes !== false;
-  const loyaltyLink = referralsEnabled
-    ? ""
-    : '\n            <a href="orders.html#loyalty">Check balance</a>';
+  const ordersEnabled = !siteConfig || siteConfig.enableOrderHistory !== false;
+  const loyaltyLink =
+    referralsEnabled || !ordersEnabled
+      ? ""
+      : '\n            <a href="orders.html#loyalty">Check balance</a>';
+  const referralLink = ordersEnabled
+    ? '\n            <a href="orders.html#loyalty">View rewards &amp; referral link</a>'
+    : "";
   const referralItem = referralsEnabled
     ? '        <div class="shop-loyalty-item">\n' +
       '          <svg class="yl-icon shop-loyalty-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>\n' +
       '          <p class="shop-loyalty-text">\n' +
-      "            <strong>Give $5, Get $5 Referrals:</strong> Send a friend $5 off their first $20+ order and get a $5 code when they buy.\n" +
-      '            <a href="orders.html#loyalty">View rewards &amp; referral link</a>\n' +
+      "            <strong>Give $5, Get $5 Referrals:</strong> Send a friend $5 off their first $20+ order and get a $5 code when they buy." +
+      referralLink +
+      "\n" +
       "          </p>\n" +
       "        </div>\n"
     : "";

@@ -1251,7 +1251,7 @@ export async function handleOrdersSubscriptionOrderNow(
   const liveMeta = (live && live.metadata) || {};
   const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
   const stockItems = parsedSubItems.items.length
-    ? parsedSubItems.items
+    ? [...parsedSubItems.items]
     : [
         {
           productId: sub.productId || String(liveMeta.yl_product_id || "").trim(),
@@ -1259,6 +1259,16 @@ export async function handleOrdersSubscriptionOrderNow(
           qty: sub.quantity || 1
         }
       ];
+  const pendingAddons = await listPendingAddonsForSubscription(env, sub).catch(() => []);
+  for (const ex of pendingAddons) {
+    if (ex && ex.productId) {
+      stockItems.push({
+        productId: ex.productId,
+        variantLabel: ex.variantLabel || "",
+        qty: Math.max(1, Number(ex.quantity) || 1)
+      });
+    }
+  }
   await assertSubscriptionStock(env, stockItems, ctx);
   const params = new URLSearchParams();
   params.append("pause_collection", "");
@@ -1290,7 +1300,8 @@ export async function handleOrdersSubscriptionOrderNow(
       subscription: toPublicSubscription({
         ...sub,
         status: nextStatus,
-        currentPeriodEnd: persistedMs
+        currentPeriodEnd: persistedMs,
+        pendingAddons: []
       })
     },
     200,
@@ -1679,11 +1690,6 @@ export async function handleOrdersSubscriptionAddAddon(
   if (!Number.isFinite(unitAmountCents) || unitAmountCents < STRIPE_MIN_CHARGE_CENTS) {
     throw new ClientError("This item cannot be added right now.", 400);
   }
-  await assertSubscriptionStock(
-    env,
-    [{ productId: entry.id || productId, variantLabel: canonicalVariant, qty }],
-    ctx
-  );
   const existingAddons = await listPendingAddonsForSubscription(env, sub);
   if (existingAddons.length >= MAX_PENDING_ADDONS) {
     throw new ClientError(
@@ -1691,6 +1697,29 @@ export async function handleOrdersSubscriptionAddAddon(
       409
     );
   }
+  const combinedStockItems = [];
+  if (sub.productId) {
+    combinedStockItems.push({
+      productId: sub.productId,
+      variantLabel: sub.variantLabel || "",
+      qty: Math.max(1, Number(sub.quantity) || 1)
+    });
+  }
+  for (const ex of existingAddons) {
+    if (ex && ex.productId) {
+      combinedStockItems.push({
+        productId: ex.productId,
+        variantLabel: ex.variantLabel || "",
+        qty: Math.max(1, Number(ex.quantity) || 1)
+      });
+    }
+  }
+  combinedStockItems.push({
+    productId: entry.id || productId,
+    variantLabel: canonicalVariant,
+    qty
+  });
+  await assertSubscriptionStock(env, combinedStockItems, ctx);
   const taxEnabled = await isTaxEnabled(env).catch(() => false);
   const description = `${entry.name}${canonicalVariant ? ` (${canonicalVariant})` : ""} — One-time add-on`;
   const params = new URLSearchParams();

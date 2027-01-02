@@ -8024,6 +8024,216 @@ async function run() {
     }
   });
 
+  await test("add-addon enforces cumulative stock with existing pending add-ons and order-now checks pending add-on stock & clears pendingAddons", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+
+    const secret = "test-magic-link-secret-addon-cumul";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const email = "cumul-addon@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_addon_cumul_1",
+      customerId: "cus_addon_cumul_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      variantLabel: "2 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: Date.UTC(2030, 4, 1)
+    });
+    const now = Date.now();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 5, 5, now, "scarce-soap", 2, 2, now)
+      .run();
+
+    const catalog = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 20,
+          stock: 5,
+          inStock: true
+        },
+        {
+          id: "scarce-soap",
+          name: "Scarce Soap",
+          category: "body",
+          price: 10,
+          stock: 2,
+          inStock: true
+        }
+      ],
+      shop: { shippingFlat: 6, freeShippingThreshold: 40 }
+    };
+    const pendingStore = [
+      {
+        id: "ii_scarce_1",
+        customer: "cus_addon_cumul_1",
+        subscription: "sub_addon_cumul_1",
+        invoice: null,
+        amount: 2000,
+        quantity: 2,
+        description: "Scarce Soap — One-time add-on",
+        metadata: {
+          yl_addon: "1",
+          yl_product_id: "scarce-soap",
+          yl_product_name: "Scarce Soap",
+          yl_variant_label: "",
+          yl_quantity: "2",
+          yl_unit_amount_cents: "1000",
+          yl_subscription_id: "sub_addon_cumul_1"
+        }
+      }
+    ];
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String((init && init.method) || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/content.json")) {
+        return new Response(JSON.stringify({ site: {} }), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/invoiceitems?") && method === "GET") {
+        return new Response(JSON.stringify({ data: pendingStore }), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/sub_addon_cumul_1") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: "sub_addon_cumul_1",
+            status: "active",
+            metadata: { yl_product_id: "sleep-salve", yl_variant_label: "2 oz" }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/sub_addon_cumul_1") && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            id: "sub_addon_cumul_1",
+            status: "active",
+            current_period_end: Math.floor(Date.UTC(2030, 5, 1) / 1000)
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const nextIp = createIpGenerator("198.51.102");
+      // Repeat add-addon for scarce-soap (2 already pending, only 2 on_hand) must fail 409
+      const dupRes = await worker.fetch(
+        new Request(
+          "https://yallternativeliving.com/api/orders/subscriptions/sub_addon_cumul_1/add-addon",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({ productId: "scarce-soap", quantity: 1 })
+          }
+        ),
+        env
+      );
+      assert.strictEqual(
+        dupRes.status,
+        409,
+        "cumulative stock check must reject add-addon exceeding remaining stock alongside existing pending add-ons"
+      );
+
+      // Drop scarce-soap on_hand to 1 -> order-now must reject 409 because pending add-on needs 2
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 1 WHERE product_id = ?")
+        .bind("scarce-soap")
+        .run();
+      const oosNowRes = await worker.fetch(
+        new Request(
+          "https://yallternativeliving.com/api/orders/subscriptions/sub_addon_cumul_1/order-now",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({})
+          }
+        ),
+        env
+      );
+      assert.strictEqual(
+        oosNowRes.status,
+        409,
+        "order-now must reject when an attached pending add-on lacks stock"
+      );
+
+      // Restore scarce-soap stock to 3 -> order-now succeeds and clears pendingAddons: []
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 3 WHERE product_id = ?")
+        .bind("scarce-soap")
+        .run();
+      const okNowRes = await worker.fetch(
+        new Request(
+          "https://yallternativeliving.com/api/orders/subscriptions/sub_addon_cumul_1/order-now",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({})
+          }
+        ),
+        env
+      );
+      const okNowData = await okNowRes.json();
+      assert.strictEqual(okNowRes.status, 200);
+      assert.deepStrictEqual(
+        okNowData.subscription.pendingAddons,
+        [],
+        "order-now response must clear pendingAddons once swept onto immediate invoice"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

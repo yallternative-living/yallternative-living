@@ -461,6 +461,20 @@
     });
   }
 
+  function mountPicker(card, idx, subs, h, api, openBtn) {
+    var [q] = api;
+    var anchor = q(card, "confirm") || q(card, "feedback");
+    var html = buildPickerHtml(subs[idx], idx, h);
+    if (anchor) anchor.insertAdjacentHTML("beforebegin", html);
+    else card.insertAdjacentHTML("beforeend", html);
+    var picker = q(card, "picker");
+    if (picker) {
+      bindPicker(card, picker, idx, subs, h, api);
+      if (openBtn) openBtn.setAttribute("aria-expanded", "true");
+      picker.querySelector("select,button")?.focus?.({ preventScroll: true });
+    }
+  }
+
   function handle(card, idx, subs, token, h, api) {
     var [q] = api;
     var sec = card.closest("section") || card.parentElement;
@@ -475,19 +489,17 @@
       if (!nextHidden) picker.querySelector("select,button")?.focus?.({ preventScroll: true });
       return;
     }
-    var anchor = q(card, "confirm") || q(card, "feedback");
-    var html = buildPickerHtml(subs[idx], idx, h);
-    if (anchor) anchor.insertAdjacentHTML("beforebegin", html);
-    else card.insertAdjacentHTML("beforeend", html);
-    picker = q(card, "picker");
-    if (picker) {
-      bindPicker(card, picker, idx, subs, h, api);
-      if (openBtn) openBtn.setAttribute("aria-expanded", "true");
-      picker.querySelector("select,button")?.focus?.({ preventScroll: true });
+    if (!root?.YL_PRODUCTS && typeof root?.YL_UTILS?.ensureProductsDataLoaded === "function") {
+      return root.YL_UTILS.ensureProductsDataLoaded()
+        .catch(() => null)
+        .then(() => {
+          if (!q(card, "picker")) mountPicker(card, idx, subs, h, api, openBtn);
+        });
     }
+    mountPicker(card, idx, subs, h, api, openBtn);
   }
 
-  var mod = { handle, renderAll, eligibleProducts, getAllergenState };
+  var mod = { handle, renderAll, sync: syncPendingSection, eligibleProducts, getAllergenState };
   root.YL_ORDERS_SUB_ADDONS = mod;
   if (typeof module !== "undefined" && module.exports) module.exports = mod;
 })(typeof window !== "undefined" ? window : globalThis);

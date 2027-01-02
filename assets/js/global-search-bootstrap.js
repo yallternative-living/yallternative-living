@@ -110,72 +110,54 @@
         fragrance: "Fragrance",
         sls: "Sodium Lauryl Sulfate (SLS)"
       };
-      var norm = function (v) {
-        return String(v || "")
+      var norm = (v) =>
+        String(v || "")
           .trim()
           .toLowerCase();
-      };
-      var prof = function () {
-        return W && W.YL_ALLERGEN_PROFILE;
-      };
-      var map = function () {
-        return (W && W.YL_CARD_UTILS && W.YL_CARD_UTILS.ALLERGEN_MAP) || MAP;
-      };
+      var prof = () => W?.YL_ALLERGEN_PROFILE;
+      var map = () => W?.YL_CARD_UTILS?.ALLERGEN_MAP || MAP;
       function get() {
         try {
           var p = prof();
-          var raw = p && isFn(p.get) ? p.get() : JSON.parse(localStorage.getItem(KEY) || "null");
-          var list = isArr(raw) ? raw : raw && raw.exclude;
+          var raw = isFn(p?.get) ? p.get() : JSON.parse(localStorage.getItem(KEY) || "null");
+          var list = isArr(raw) ? raw : raw?.exclude;
           if (!isArr(list)) return [];
           var m = map();
           var out = [];
-          list.forEach(function (v) {
+          list.forEach((v) => {
             var k = norm(v);
-            if (k && Object.hasOwn(m, k) && out.indexOf(k) === -1) out.push(k);
+            if (k && Object.hasOwn(m, k) && !out.includes(k)) out.push(k);
           });
           return out;
         } catch {
           return [];
         }
       }
-      function labels(keys) {
+      var labels = (keys) => {
         var m = map();
-        return keys
-          .map(function (k) {
-            return m[k] || k;
-          })
-          .join(", ");
-      }
+        return keys.map((k) => m[k] || k).join(", ");
+      };
       function conflicts(prod, saved, pMap, bundleRec) {
-        if (!prod || !saved || !saved.length) return [];
+        if (!prod || !saved?.length) return [];
         var pm = pMap || S.getProductMap();
-        var live = pm && pm.get ? pm.get(prod.id) : null;
-        var b = (live && isArr(live.productIds) && live) || bundleRec;
+        var live = pm?.get?.(prod.id) || null;
+        var b = (isArr(live?.productIds) && live) || bundleRec;
         var has = {};
-        function add(arr) {
-          if (isArr(arr)) {
-            arr.forEach(function (v) {
-              var k = norm(v);
-              if (k) has[k] = true;
-            });
-          }
-        }
-        add(live && live.allergens);
-        add(prod.allergens);
-        if (b && isArr(b.productIds)) {
-          b.productIds.forEach(function (id) {
-            var mem = pm && pm.get ? pm.get(id) : null;
-            add(mem && mem.allergens);
+        var add = (arr) =>
+          isArr(arr) &&
+          arr.forEach((v) => {
+            var k = norm(v);
+            if (k) has[k] = 1;
           });
-        }
-        return saved.filter(function (k) {
-          return !!has[k];
-        });
+        add(live?.allergens);
+        add(prod.allergens);
+        if (isArr(b?.productIds)) b.productIds.forEach((id) => add(pm?.get?.(id)?.allergens));
+        return saved.filter((k) => !!has[k]);
       }
       function clear() {
         try {
           var p = prof();
-          if (p && isFn(p.clear)) p.clear();
+          if (isFn(p?.clear)) p.clear();
           else localStorage.removeItem(KEY);
         } catch {
           /* unavailable */
@@ -185,36 +167,26 @@
       function sync(onChange) {
         if (!W) return;
         var p = prof();
-        if (!(syncFlags & 1) && p && isFn(p.subscribe)) {
+        if (!(syncFlags & 1) && isFn(p?.subscribe)) {
           syncFlags |= 1;
           p.subscribe(onChange);
         }
         if (!(syncFlags & 2) && isFn(W.addEventListener)) {
           syncFlags |= 2;
-          W.addEventListener("storage", function (e) {
+          W.addEventListener("storage", (e) => {
             if (!e || e.key === null || e.key === KEY) onChange();
           });
         }
       }
-      function barHtml(saved, hideFlagged, warnSvg) {
-        return (
-          '<div class="search-allergen-info">' +
-          warnSvg +
-          "<span>Avoiding: " +
-          S.attrEsc(labels(saved)) +
-          '</span></div><div class="search-allergen-actions"><button type="button" class="search-allergen-toggle" data-allergen-action="hide" aria-pressed="' +
-          hideFlagged +
-          '">Hide flagged</button><button type="button" class="search-allergen-clear" data-allergen-action="clear">Clear</button></div>'
-        );
-      }
-      return {
-        get: get,
-        labels: labels,
-        conflicts: conflicts,
-        clear: clear,
-        sync: sync,
-        barHtml: barHtml
-      };
+      var barHtml = (saved, hideFlagged, warnSvg) =>
+        '<div class="search-allergen-info">' +
+        warnSvg +
+        "<span>Avoiding: " +
+        S.attrEsc(labels(saved)) +
+        '</span></div><div class="search-allergen-actions"><button type="button" class="search-allergen-toggle" data-allergen-action="hide" aria-pressed="' +
+        hideFlagged +
+        '">Hide flagged</button><button type="button" class="search-allergen-clear" data-allergen-action="clear">Clear</button></div>';
+      return { get, labels, conflicts, clear, sync, barHtml };
     }
 
     function ensureGlobalSearchInstance(fn) {
@@ -242,34 +214,33 @@
     }
 
     function ensureGlobalSearchLoaded() {
-      if (globalSearch) return P.resolve(globalSearch);
-      return P.all([
-        S.loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
-        S.loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(function () {
-          return null;
-        }),
-        S.loadLazyStylesheet("global-search")
-      ]).then(function (res) {
-        return ensureGlobalSearchInstance(res[0]);
-      });
+      return globalSearch
+        ? P.resolve(globalSearch)
+        : P.all([
+            S.loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+            S.loadLazyModule("modules/a11y-modal", "YL_A11yModal").catch(noop),
+            S.loadLazyStylesheet("global-search")
+          ]).then((r) => ensureGlobalSearchInstance(r[0]));
     }
 
     function ensureShopSearchUiLoaded() {
-      if (shopSearchUi) return P.resolve(shopSearchUi);
-      return P.all([
-        ensureGlobalSearchLoaded(),
-        S.loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
-      ]).then(function (res) {
-        if (!shopSearchUi && isFn(res[1])) {
-          shopSearchUi = res[1]({ gs: res[0], _S: S._S, byId: S.byId, attrEsc: S.attrEsc });
-        }
-        return shopSearchUi;
-      });
+      return shopSearchUi
+        ? P.resolve(shopSearchUi)
+        : P.all([
+            ensureGlobalSearchLoaded(),
+            S.loadLazyModule("shop-search-ui", "YL_SHOP_SEARCH_UI")
+          ]).then((r) => {
+            if (!shopSearchUi && isFn(r[1])) {
+              shopSearchUi = r[1]({ gs: r[0], _S: S._S, byId: S.byId, attrEsc: S.attrEsc });
+            }
+            return shopSearchUi;
+          });
     }
 
     function replaceSpanishSearchPhrases(tokens) {
-      if (globalSearch) return globalSearch.replaceSpanishSearchPhrases(tokens);
-      return { tokens: isArr(tokens) ? tokens.slice() : [], changed: false };
+      return globalSearch
+        ? globalSearch.replaceSpanishSearchPhrases(tokens)
+        : { tokens: isArr(tokens) ? tokens.slice() : [], changed: false };
     }
 
     function damerauLevenshtein(a, b, maxDist) {
@@ -277,15 +248,16 @@
     }
 
     function getSearchIndex() {
-      if (globalSearch) return globalSearch.getSearchIndex();
-      return {
-        version: "fallback",
-        products: (W && W.PRODUCTS) || [],
-        journal: [],
-        events: [],
-        faq: [],
-        synonyms: {}
-      };
+      return globalSearch
+        ? globalSearch.getSearchIndex()
+        : {
+            version: "fallback",
+            products: W?.PRODUCTS || [],
+            journal: [],
+            events: [],
+            faq: [],
+            synonyms: {}
+          };
     }
 
     function initGlobalSearchModal() {
@@ -296,16 +268,11 @@
 
     function triggerLazySearch(action) {
       pendingSearchAction = action;
-      if (action && action.open) {
-        var m = S.byId("global-search-modal");
-        if (m && W && W.YL_UTILS && isFn(W.YL_UTILS.hydrateDialog)) {
-          W.YL_UTILS.hydrateDialog(m);
-        }
-      }
+      if (action?.open) W?.YL_UTILS?.hydrateDialog?.(S.byId("global-search-modal"));
       ensureSearchIndexLoaded();
-      if (S.ensureCardHelpers) S.ensureCardHelpers().catch(noop);
+      S.ensureCardHelpers?.().catch(noop);
       ensureGlobalSearchLoaded()
-        .then(function (mod) {
+        .then((mod) => {
           if (!mod) return;
           if (!globalSearchModalReady) {
             globalSearchModalReady = true;
@@ -313,7 +280,7 @@
           }
           var act = pendingSearchAction;
           pendingSearchAction = null;
-          if (act && act.open) {
+          if (act?.open) {
             mod.openModal(act.query, act.focusEl, act.recordChip);
           }
         })

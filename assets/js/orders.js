@@ -2224,10 +2224,23 @@
     var listEl = byId("ordersList");
     if (!form || !listEl) return;
 
+    function syncPerksStripVisibility(show) {
+      if (!perksStrip) return;
+      var refOn = siteFlagEnabled("enablePromoCodes");
+      var loyOn = siteFlagEnabled("enableLoyaltyPoints");
+      var refEl = perksStrip.querySelector?.(".orders-perk-referral");
+      var loyEl = perksStrip.querySelector?.(".orders-perk-loyalty");
+      if (refEl) refEl.hidden = !refOn;
+      if (loyEl) loyEl.hidden = !loyOn;
+      perksStrip.hidden = !show || (!refOn && !loyOn);
+    }
+
     function setRequestCardVisible(show) {
       if (card) card.hidden = !show;
-      if (perksStrip) perksStrip.hidden = !show;
+      syncPerksStripVisibility(show);
     }
+
+    syncPerksStripVisibility(!card || !card.hidden);
 
     /**
      * Unhides the result section containing orders and notices.

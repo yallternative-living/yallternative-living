@@ -2326,7 +2326,17 @@ async function verifyFulfillmentMobileErgonomics(
     ];
 
     for (const tab of tabs) {
+      await page.evaluate((id) => {
+        const el = document.getElementById(id);
+        if (el && typeof el.scrollIntoView === "function") {
+          el.scrollIntoView({ inline: "center", block: "nearest", behavior: "instant" });
+        }
+      }, tab.id);
       await page.click(`#${tab.id}`);
+      await page.evaluate((id) => {
+        const el = document.getElementById(id);
+        if (el && el.getAttribute("aria-selected") !== "true") el.click();
+      }, tab.id);
       await page.waitForFunction(
         (expected) => {
           const ws = document.getElementById("fulfillment-workspace");

@@ -199,7 +199,7 @@
       if (Math.abs(shift) > 1) h.drawer.scrollTop += shift;
     }
     var newKey = h.lineKey({ id: p.id, variantLabel });
-    h.focusQuietly(upsellCard(p.id, h));
+    if (!h.focusQuietly(upsellCard(p.id, h))) h.restoreLineFocus?.(newKey, "inc");
     var tappedAt = Date.now();
     h.resetDrawerTouchedAt();
     setTimeout(() => {

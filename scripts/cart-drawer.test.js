@@ -1970,6 +1970,69 @@ async function testMixAndMatchQuickAdd(env) {
       "OOS partner fallback targets in-cart qualifying item"
     );
 
+    // 10d2. Soak Mix & Match names stay distinct (+ Add Backroad Soak, not ambiguous + Add Salt Soak)
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+    const soakCat = {
+      products: [
+        {
+          id: "lavender-soak",
+          name: "Lavender Epsom Salt Soak",
+          category: "soaks",
+          price: 16,
+          stock: 10,
+          inStock: true,
+          featured: true,
+          image: "assets/img/lavender-soak.jpg"
+        },
+        {
+          id: "backroad-soak",
+          name: "Backroad Recovery Epsom Salt Soak",
+          category: "soaks",
+          price: 16,
+          stock: 10,
+          inStock: true,
+          featured: true,
+          image: "assets/img/backroad-soak.jpg"
+        }
+      ],
+      volumePricing: [
+        {
+          id: "soaks-multi",
+          name: "Soak Multi-Buy",
+          category: "soaks",
+          minQuantity: 2,
+          unitPrice: 14,
+          label: "2+ for $14 each",
+          enabled: true
+        }
+      ]
+    };
+    const fnsSoak = makeMatchFns(soakCat);
+    win.YL_PRODUCTS = soakCat;
+    win.YL_UTILS.resetProductMapCache();
+    const hSoak = createDrawerHarness(env, {
+      getCatalog: () => soakCat,
+      itemMatchesRule: fnsSoak.itemMatchesRule,
+      ruleQualifyingCount: fnsSoak.ruleQualifyingCount,
+      state: {
+        items: [
+          {
+            id: "lavender-soak",
+            name: "Lavender Epsom Salt Soak",
+            category: "soaks",
+            price: 16,
+            qty: 1
+          }
+        ]
+      }
+    });
+    hSoak.drawerApi.openDrawer();
+    const soakBtn = hSoak.drawerApi.getDrawer().querySelector(".yl-cart-salve-nudge-btn");
+    assert(
+      soakBtn?.textContent.includes("+ Add Backroad Soak"),
+      "soak Mix & Match button keeps distinct product name (+ Add Backroad Soak)"
+    );
+
     // 10e. Zero stock remaining anywhere -> button omitted
     doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
     const catNoStock = makeCatalog({ sleepStock: 0, frankStock: 1 });

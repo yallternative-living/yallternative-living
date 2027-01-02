@@ -275,11 +275,11 @@
 
 @media (min-width: 640px) {
   .orders-perks-strip {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 20px;
   }
 
-  .orders-perk-item + .orders-perk-item {
+  .orders-perk-referral:not([hidden]) + .orders-perk-loyalty:not([hidden]) {
     border-left: 1px solid var(--hide);
     padding-left: 20px;
   }

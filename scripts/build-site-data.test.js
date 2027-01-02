@@ -5186,6 +5186,16 @@ assert(
     "enablePromoCodes: false omits referral item while keeping orders.html#loyalty link"
   );
 
+  const noOrdersHtml = buildScript.renderShopLoyaltyCalloutHtml({
+    enableLoyaltyPoints: true,
+    enablePromoCodes: true,
+    enableOrderHistory: false
+  });
+  assert(
+    !noOrdersHtml.includes('href="orders.html#loyalty"'),
+    "enableOrderHistory: false omits orders.html#loyalty anchor in shop callout"
+  );
+
   const customPluralHtml = buildScript.renderShopLoyaltyCalloutHtml({
     enableLoyaltyPoints: true,
     loyaltyPointsName: "Porch Points",

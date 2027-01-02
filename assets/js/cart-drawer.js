@@ -1930,7 +1930,10 @@
                 : tr("tpl.allN", { n: String(minQ) }, "all " + minQ);
             var ptr = pick(r);
             if (ptr) {
-              var nm = ptr[0].name.trim().replace(/^.{12,}\s+(\S+\s+\S+)$/, "$1");
+              var nm = ptr[0].name
+                .trim()
+                .replace(/\s+(?:Recovery\s+)?Epsom\s+Salt\b/i, "")
+                .replace(/^.{12,}\s+(\S+\s+\S+)$/, "$1");
               btn = `<button type="button" class="yl-cart-salve-nudge-btn" data-upsell-add="${escapeHtml(
                 ptr[0].id
               )}"${

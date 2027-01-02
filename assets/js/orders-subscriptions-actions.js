@@ -70,12 +70,22 @@
         "? Resumes " +
         fd(addM(Math.max(+s.currentPeriodEnd || 0, Date.now()), m)) +
         ".",
-      orderNowMsg = (s) =>
-        "Bill " +
-        h.money(((s.isMultiItem ? 1 : +s.quantity || 1) * (+s.unitAmountCents || 0)) / 100) +
-        " and ship " +
-        nm(s, "this item") +
-        " right away? Your next cycle will reset from today.",
+      orderNowMsg = (s) => {
+        var ads = s.pendingAddons || [],
+          n = ads.length;
+        return (
+          "Bill " +
+          h.money(
+            ((s.isMultiItem ? 1 : +s.quantity || 1) * (+s.unitAmountCents || 0) +
+              ads.reduce((t, a) => t + (+a.amountCents || 0), 0)) /
+              100
+          ) +
+          " and ship " +
+          nm(s, "this item") +
+          (n ? " + " + n + " add-on" + (n > 1 ? "s" : "") : "") +
+          " right away? Your next cycle will reset from today."
+        );
+      },
       mutate = (card, idx, ep, body, busyMsg, onOk, onFail) => {
         var id = card.dataset.subId;
         if (!id) return;
@@ -211,6 +221,11 @@
               );
             done(card, idx);
             box.hidden = true;
+            if (act === "order-now") {
+              subs[idx].pendingAddons = [];
+              root.YL_ORDERS_SUB_ADDONS?.sync?.(card, subs[idx], h, q);
+              q(card, "addons")?.remove();
+            }
             if (ds) setT(card, "next-date", ds);
             fb(
               card,

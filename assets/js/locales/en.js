@@ -416,8 +416,20 @@
     "orders.giftEditSaved": "Gift card details updated for {email}.",
     "orders.giftEditSaving": "Saving...",
     "orders.giftFailed": "Delivery issue",
+    "orders.giftFrom": "From {name}",
+    "orders.giftHideHistory": "Hide history",
+    "orders.giftHistBalance": "Balance {amount}",
+    "orders.giftHistIssued": "Gift card issued",
+    "orders.giftHistRedeemed": "Redeemed by recipient",
+    "orders.giftHistRedeemedOrder": "Redeemed on order #{ref}",
+    "orders.giftHistRestored": "Refund restored",
+    "orders.giftHistVoided": "Balance voided",
     "orders.giftKeepScheduled": "Keep scheduled",
+    "orders.giftOriginal": "{amount} original",
     "orders.giftPaused": "Delivery paused",
+    "orders.giftPendingHold": "{amount} pending at checkout",
+    "orders.giftRemaining": "{amount} remaining",
+    "orders.giftRemainingOf": "{remaining} remaining of {original}",
     "orders.giftResend": "Resend gift card",
     "orders.giftResendAria": "Resend gift card to {email}",
     "orders.giftResendFailed": "We couldn't resend that gift card right now. Please try again in a moment.",
@@ -434,6 +446,10 @@
     "orders.giftSent": "Sent",
     "orders.giftSentNowConfirm": "Gift card sent to {email}.",
     "orders.giftSentOn": "Sent {date}",
+    "orders.giftStateActive": "Active",
+    "orders.giftStateScheduled": "Scheduled",
+    "orders.giftStateUsed": "Used",
+    "orders.giftViewHistory": "View history",
     "orders.heading": "Your orders ({count})",
     "orders.historyColActivity": "Activity",
     "orders.historyColDate": "Date",
@@ -484,6 +500,7 @@
     "orders.processing": "Paid, being packed",
     "orders.rateLimited": "Too many requests. Please try again in ten minutes.",
     "orders.rebuildInShop": "Rebuild in the shop",
+    "orders.receivedGiftCardsHeading": "Gift cards received",
     "orders.redeemFailed": "Could not redeem points right now.",
     "orders.redeemPointsBtn": "Redeem {threshold} points for {reward}",
     "orders.redeemSessionExpired": "Your orders session expired. Request a fresh link to redeem points.",
@@ -973,7 +990,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "db986074c3c7";
+    LOCALE._keyHash = "7f342457c1cd";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -996,7 +1013,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "db986074c3c7",
+      _keyHash: "7f342457c1cd",
       _hasFullIndex: true
     };
   }
