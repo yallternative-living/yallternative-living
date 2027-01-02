@@ -1223,7 +1223,8 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/promo-banner.js",
     "assets/js/restock-modal.js",
     "assets/js/thank-you.js",
-    "assets/js/translator.js"
+    "assets/js/translator.js",
+    "assets/js/translator-menu.js"
   ];
   const docPath = "docs/ANALYTICS.md";
   const doc = readRel(root, docPath, { fail });
@@ -2618,6 +2619,7 @@ function checkProjectI18nParity(root, { ok, fail }) {
   const cartCheckoutPath = "assets/js/cart-checkout.js";
   const checkoutPath = "workers/checkout.js";
   const translatorPath = "assets/js/translator.js";
+  const translatorMenuPath = "assets/js/translator-menu.js";
   const translatorEnginePath = "assets/js/translator-engine.js";
 
   const doc = readRel(root, docPath, { fail });
@@ -2629,6 +2631,7 @@ function checkProjectI18nParity(root, { ok, fail }) {
     : "";
   const checkoutSrc = readRel(root, checkoutPath, { fail });
   const translatorSrc = readRel(root, translatorPath, { fail });
+  const translatorMenuSrc = readRel(root, translatorMenuPath, { fail });
   const translatorEngineSrc = readRel(root, translatorEnginePath, { fail });
   if (
     doc === null ||
@@ -2636,20 +2639,21 @@ function checkProjectI18nParity(root, { ok, fail }) {
     cartSrc === null ||
     checkoutSrc === null ||
     translatorSrc === null ||
+    translatorMenuSrc === null ||
     translatorEngineSrc === null
   ) {
     return;
   }
 
-  // Non-vacuous source contract assertions on assets/js/translator.js & translator-engine.js
+  // Non-vacuous source contract assertions on translator.js, translator-menu.js & translator-engine.js
   if (
     !/document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/.test(
-      translatorSrc
+      translatorMenuSrc
     )
   ) {
     fail(
-      `Project i18n parity (${translatorPath} -> ${docPath})`,
-      `could not locate document.documentElement.setAttribute("lang", target) contract in ${translatorPath}`
+      `Project i18n parity (${translatorMenuPath} -> ${docPath})`,
+      `could not locate document.documentElement.setAttribute("lang", target) contract in ${translatorMenuPath}`
     );
     return;
   }
@@ -2661,12 +2665,13 @@ function checkProjectI18nParity(root, { ok, fail }) {
     return;
   }
   if (
-    !translatorSrc.includes("locales-data.js") ||
+    !translatorMenuSrc.includes("locales-data.js") ||
+    !translatorSrc.includes("translator-menu.js") ||
     !translatorSrc.includes("translator-engine.js")
   ) {
     fail(
       `Project i18n parity (${translatorPath} -> ${docPath})`,
-      `could not locate lazy locales-data.js / translator-engine.js loader contract in ${translatorPath}`
+      `could not locate lazy locales-data.js / translator-menu.js / translator-engine.js loader contract in ${translatorPath} and ${translatorMenuPath}`
     );
     return;
   }
@@ -2874,7 +2879,7 @@ function checkTestInfraParity(root, { ok, fail }) {
   const esLocalePath = "assets/js/locales/es.js";
   const searchEnrichTestPath = "scripts/search-enrich.test.js";
   const claimsReviewTestPath = "scripts/claims-review.test.js";
-  const translatorPath = "assets/js/translator.js";
+  const translatorPath = "assets/js/translator-menu.js";
   const translatorTestPath = "scripts/translator.test.js";
 
   const doc = readRel(root, docPath, { fail });

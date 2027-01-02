@@ -399,6 +399,7 @@ test("detects undocumented browser analytics events in main.js and telemetry.js"
       "assets/js/apothecary-quiz.js",
       "assets/js/thank-you.js",
       "assets/js/translator.js",
+      "assets/js/translator-menu.js",
       "docs/ANALYTICS.md"
     ].forEach((rel) => copyRel(dir, rel));
 
@@ -977,6 +978,7 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "assets/js/cart.js",
       "assets/js/cart-checkout.js",
       "assets/js/translator.js",
+      "assets/js/translator-menu.js",
       "assets/js/translator-engine.js",
       "workers/checkout.js",
       "faq.html",
@@ -1139,32 +1141,32 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
     );
   });
 
-  // Non-vacuous source check: removing html[lang] synchronization from assets/js/translator.js must fail
+  // Non-vacuous source check: removing html[lang] synchronization from assets/js/translator-menu.js must fail
   withTempDir((dir) => {
     seedProjectFixture(dir);
-    const translatorPath = path.join(dir, "assets/js/translator.js");
-    const before = fs.readFileSync(translatorPath, "utf8");
+    const translatorMenuPath = path.join(dir, "assets/js/translator-menu.js");
+    const before = fs.readFileSync(translatorMenuPath, "utf8");
     const mutated = before.replace(
       /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
       "/* removed lang sync */"
     );
-    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
-    fs.writeFileSync(translatorPath, mutated, "utf8");
+    assert.notStrictEqual(mutated, before, "translator-menu.js mutation must apply");
+    fs.writeFileSync(translatorMenuPath, mutated, "utf8");
 
     const c = makeCollector();
     docParity.checkProjectI18nParity(dir, c);
     assert.ok(
       c.fails.length > 0,
-      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+      "expected non-vacuous failure when translator-menu.js omits setAttribute('lang', target)"
     );
     assert.ok(
       c.fails.some(
         (f) =>
-          f.includes("assets/js/translator.js") &&
+          f.includes("assets/js/translator-menu.js") &&
           f.includes('document.documentElement.setAttribute("lang", target)') &&
           f.includes("PROJECT.md")
       ),
-      "failure must name assets/js/translator.js, setAttribute, and PROJECT.md: " +
+      "failure must name assets/js/translator-menu.js, setAttribute, and PROJECT.md: " +
         c.fails.join("; ")
     );
   });
@@ -1182,6 +1184,7 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
       "assets/js/locales/en-index.js",
       "assets/js/locales/es.js",
       "assets/js/translator.js",
+      "assets/js/translator-menu.js",
       "scripts/translator.test.js",
       "scripts/search-enrich.test.js",
       "scripts/claims-review.test.js"
@@ -1343,32 +1346,32 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
     );
   });
 
-  // Non-vacuous source check: removing html[lang] sync from assets/js/translator.js must fail
+  // Non-vacuous source check: removing html[lang] sync from assets/js/translator-menu.js must fail
   withTempDir((dir) => {
     seedTestInfraFixture(dir);
-    const translatorPath = path.join(dir, "assets/js/translator.js");
-    const before = fs.readFileSync(translatorPath, "utf8");
+    const translatorMenuPath = path.join(dir, "assets/js/translator-menu.js");
+    const before = fs.readFileSync(translatorMenuPath, "utf8");
     const mutated = before.replace(
       /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
       "/* removed */"
     );
-    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
-    fs.writeFileSync(translatorPath, mutated, "utf8");
+    assert.notStrictEqual(mutated, before, "translator-menu.js mutation must apply");
+    fs.writeFileSync(translatorMenuPath, mutated, "utf8");
 
     const c = makeCollector();
     docParity.checkTestInfraParity(dir, c);
     assert.ok(
       c.fails.length > 0,
-      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+      "expected non-vacuous failure when translator-menu.js omits setAttribute('lang', target)"
     );
     assert.ok(
       c.fails.some(
         (f) =>
-          f.includes("assets/js/translator.js") &&
+          f.includes("assets/js/translator-menu.js") &&
           f.includes('document.documentElement.setAttribute("lang", target)') &&
           f.includes("TEST_INFRA.md")
       ),
-      "failure must name assets/js/translator.js, setAttribute, and TEST_INFRA.md: " +
+      "failure must name assets/js/translator-menu.js, setAttribute, and TEST_INFRA.md: " +
         c.fails.join("; ")
     );
   });

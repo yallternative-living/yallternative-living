@@ -2056,7 +2056,7 @@
     {
       "key": "nav.selectLanguage",
       "text": "Select language",
-      "source": "assets/js/translator.js",
+      "source": "assets/js/translator-menu.js",
       "verify": [
         "nav.selectLanguage"
       ],
@@ -6221,7 +6221,7 @@
     {
       "key": "tpl.selectLanguageCurrent",
       "text": "Select language, current language {code}, {name}",
-      "source": "assets/js/translator.js",
+      "source": "assets/js/translator-menu.js",
       "verify": [
         "tpl.selectLanguageCurrent"
       ],

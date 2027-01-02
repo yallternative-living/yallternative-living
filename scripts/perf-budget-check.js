@@ -169,6 +169,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/welcome-modal.js": 2.5,
   "assets/js/welcome-pill.js": 1.5,
   "assets/js/turnstile-loader.js": 2.2,
+  "assets/js/translator-menu.js": 1.7,
   "assets/js/translator-engine.js": 4.5,
   "assets/js/locales-data.js": 1.9,
   "assets/js/locales/es.js": 60.0,

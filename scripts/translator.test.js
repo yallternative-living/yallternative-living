@@ -2840,6 +2840,10 @@ async function runAllSuites() {
         path.resolve(__dirname, "..", "assets/js/translator.js"),
         "utf8"
       );
+      const menuSource = fs.readFileSync(
+        path.resolve(__dirname, "..", "assets/js/translator-menu.js"),
+        "utf8"
+      );
       const engineSource = fs.readFileSync(
         path.resolve(__dirname, "..", "assets/js/translator-engine.js"),
         "utf8"
@@ -2993,6 +2997,20 @@ async function runAllSuites() {
       // Helper to populate standard chunks inside a VM context
       function hydrateScriptInVm(script, vmContext, ctx, options = {}) {
         const src = String(script.src || "");
+        if (src.includes("/assets/js/translator-menu.js")) {
+          if (options.failMenu) {
+            queueMicrotask(() => script.onerror && script.onerror());
+            return;
+          }
+          if (options.hangMenu) return;
+          queueMicrotask(() => {
+            vm.runInContext(menuSource, vmContext, {
+              filename: "assets/js/translator-menu.js"
+            });
+            script.onload && script.onload();
+          });
+          return;
+        }
         if (src.includes("/assets/js/translator-engine.js")) {
           if (options.failEngine) {
             queueMicrotask(() => script.onerror && script.onerror());
@@ -3435,6 +3453,10 @@ async function runAllSuites() {
         path.resolve(__dirname, "..", "assets/js/translator.js"),
         "utf8"
       );
+      const menuSource = fs.readFileSync(
+        path.resolve(__dirname, "..", "assets/js/translator-menu.js"),
+        "utf8"
+      );
       const engineSource = fs.readFileSync(
         path.resolve(__dirname, "..", "assets/js/translator-engine.js"),
         "utf8"
@@ -3588,6 +3610,15 @@ async function runAllSuites() {
 
         function handleScript(script) {
           const src = String(script.src || "");
+          if (src.includes("/assets/js/translator-menu.js")) {
+            queueMicrotask(() => {
+              vm.runInContext(menuSource, vmContext, {
+                filename: "assets/js/translator-menu.js"
+              });
+              script.onload && script.onload();
+            });
+            return;
+          }
           if (src.includes("/assets/js/translator-engine.js")) {
             queueMicrotask(() => {
               vm.runInContext(engineSource, vmContext, {
