@@ -117,6 +117,10 @@ async function run() {
     await bugPage.click(
       `#pdpRitualSection .pdp-ritual-variant-group[data-product-id="${pricedPair.id}"] .pdp-variant-option`
     );
+    await bugPage.waitForFunction(
+      () => Boolean(document.getElementById("pdpRitualSection")?._ylRitualInit),
+      { timeout: 3000 }
+    );
     const stillChecked = await bugPage.$eval(`#ritual-item-${pricedPair.id}`, (cb) => cb.checked);
     check(
       "clicking inline variant pill does not uncheck the tile checkbox",
