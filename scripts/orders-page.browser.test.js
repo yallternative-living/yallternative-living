@@ -428,7 +428,7 @@ async function pageWith(browser, base, scenario) {
     }
     if (
       pathname &&
-      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap)$/.test(
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)$/.test(
         pathname
       )
     ) {
@@ -8272,6 +8272,209 @@ async function main() {
         s30.pageErrors.join(" | ")
       );
       await s30.context.close();
+    }
+
+    /* ------------------------------------------------------------ 31: subscription one-time add-ons */
+    {
+      console.log(
+        "\nScenario 31: subscription one-time add-ons picker, allergen profile filter & remove"
+      );
+      let currentAddons = [];
+      const s31Sub = {
+        subscriptionId: "sub_addon_ui_1",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: currentAddons
+      };
+      const s31 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s31-addon-session.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: {
+            ok: true,
+            subscriptions: [s31Sub],
+            canOpenBillingPortal: true
+          }
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          if (pathname.endsWith("/add-addon")) {
+            const added = {
+              invoiceItemId: "ii_ui_added_" + (currentAddons.length + 1),
+              productId: parsed.productId || "oatmeal-honey-soap",
+              productName: "Added Item",
+              variantLabel: parsed.variantLabel || "",
+              quantity: Number(parsed.quantity) || 1,
+              amountCents: 1200 * (Number(parsed.quantity) || 1)
+            };
+            currentAddons = [...currentAddons, added];
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                addon: added,
+                pendingAddons: currentAddons,
+                subscription: { ...s31Sub, pendingAddons: currentAddons }
+              }
+            };
+          }
+          if (pathname.endsWith("/remove-addon")) {
+            currentAddons = currentAddons.filter((a) => a.invoiceItemId !== parsed.invoiceItemId);
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                removedInvoiceItemId: parsed.invoiceItemId,
+                pendingAddons: currentAddons,
+                subscription: { ...s31Sub, pendingAddons: currentAddons }
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: s31Sub } };
+        }
+      });
+      await s31.page.setViewport({ width: 1280, height: 900 });
+      await s31.page.setBypassServiceWorker(true);
+      await s31.page.evaluateOnNewDocument(() => {
+        window.localStorage.setItem("yl_allergen_profile_v1", JSON.stringify(["beeswax"]));
+      });
+      const addonAssets = [];
+      s31.page.on("request", (req) => {
+        const u = req.url();
+        if (u.includes("orders-subscription-addons.js")) addonAssets.push(u);
+      });
+
+      await s31.page.goto(`${base}/orders.html?token=v1.s31.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(s31.page, () => Boolean(document.querySelector(".orders-sub-addon-btn")));
+
+      const beforeClick = await s31.page.evaluate(() => ({
+        hasAddonBtn: Boolean(document.querySelector(".orders-sub-addon-btn")),
+        moduleLoaded: Boolean(window.YL_ORDERS_SUB_ADDONS)
+      }));
+      check(
+        "Scenario 31: active subscription renders Add one-time item and defers orders-subscription-addons.js until click",
+        beforeClick.hasAddonBtn && !beforeClick.moduleLoaded && addonAssets.length === 0,
+        JSON.stringify({ beforeClick, addonAssets })
+      );
+
+      // Click Add one-time item -> lazy-loads orders-subscription-addons.js and opens picker
+      await s31.page.click(".orders-sub-addon-btn");
+      await waitFor(s31.page, () =>
+        Boolean(document.querySelector(".orders-sub-picker:not([hidden])"))
+      );
+      check(
+        "Scenario 31: clicking Add one-time item lazy-loads orders-subscription-addons.js",
+        addonAssets.some((u) => u.includes("orders-subscription-addons.js")),
+        JSON.stringify(addonAssets)
+      );
+
+      const pickerState = await s31.page.evaluate(() => {
+        const picker = document.querySelector(".orders-sub-picker");
+        const items = picker ? Array.from(picker.querySelectorAll(".orders-sub-picker-item")) : [];
+        const conflicts = items.filter((el) => el.dataset.allergenConflict === "true");
+        const subText = picker?.querySelector(".orders-sub-picker-sub")?.textContent || "";
+        const addonBtnRect = document
+          .querySelector(".orders-sub-addon-btn")
+          ?.getBoundingClientRect();
+        const addBtnRect = picker
+          ?.querySelector(".orders-sub-picker-add-btn")
+          ?.getBoundingClientRect();
+        return {
+          itemCount: items.length,
+          conflictCount: conflicts.length,
+          hasAllergenSub: /allergen profile/i.test(subText),
+          hasWarnPill: Boolean(picker?.querySelector(".orders-sub-allergen-pill")),
+          addonBtnHeight: addonBtnRect ? Math.round(addonBtnRect.height) : 0,
+          addBtnHeight: addBtnRect ? Math.round(addBtnRect.height) : 0
+        };
+      });
+      check(
+        "Scenario 31: picker shows catalog items, local allergen profile warning pill, and >=44px touch targets",
+        pickerState.itemCount > 0 &&
+          pickerState.conflictCount > 0 &&
+          pickerState.hasAllergenSub &&
+          pickerState.hasWarnPill &&
+          pickerState.addonBtnHeight >= 44 &&
+          pickerState.addBtnHeight >= 44,
+        JSON.stringify(pickerState)
+      );
+
+      // Toggle Hide items with my allergens -> hides conflicting rows
+      await s31.page.click(".orders-sub-picker-hide-allergens");
+      const hiddenState = await s31.page.evaluate(() => {
+        const conflicts = Array.from(
+          document.querySelectorAll('.orders-sub-picker-item[data-allergen-conflict="true"]')
+        );
+        return conflicts.length > 0 && conflicts.every((el) => el.hidden);
+      });
+      check(
+        "Scenario 31: Hide items with my allergens checkbox hides conflicting rows",
+        hiddenState
+      );
+
+      // Step qty on first visible non-conflicting item and click Add to next box
+      await s31.page.evaluate(() => {
+        const row = Array.from(document.querySelectorAll(".orders-sub-picker-item")).find(
+          (el) => !el.hidden
+        );
+        if (!row) return;
+        const inc = row.querySelector('.orders-sub-picker-qty-btn[data-delta="1"]');
+        if (inc) inc.click();
+        const addBtn = row.querySelector(".orders-sub-picker-add-btn");
+        if (addBtn) addBtn.click();
+      });
+      await waitFor(
+        s31.page,
+        () => document.querySelectorAll(".orders-sub-addon-row").length === 1
+      );
+      check(
+        "Scenario 31: adding one-time item POSTs /add-addon with quantity 2 and renders pending add-on row",
+        s31.seen.subActions.some(
+          (a) =>
+            a.pathname === "/api/orders/subscriptions/sub_addon_ui_1/add-addon" &&
+            JSON.parse(a.body || "{}").quantity === 2
+        ),
+        JSON.stringify(s31.seen.subActions)
+      );
+
+      // Remove pending add-on
+      const removeBtnHeight = await s31.page.evaluate(() => {
+        const r = document.querySelector(".orders-sub-addon-remove-btn")?.getBoundingClientRect();
+        return r ? Math.round(r.height) : 0;
+      });
+      await s31.page.click(".orders-sub-addon-remove-btn");
+      await waitFor(
+        s31.page,
+        () => document.querySelectorAll(".orders-sub-addon-row").length === 0
+      );
+      check(
+        "Scenario 31: clicking Remove (>=44px) POSTs /remove-addon and clears pending add-on row",
+        removeBtnHeight >= 44 &&
+          s31.seen.subActions.some(
+            (a) =>
+              a.pathname === "/api/orders/subscriptions/sub_addon_ui_1/remove-addon" &&
+              JSON.parse(a.body || "{}").invoiceItemId === "ii_ui_added_1"
+          ),
+        JSON.stringify({ removeBtnHeight, actions: s31.seen.subActions })
+      );
+      check(
+        "Scenario 31 has zero uncaught page errors",
+        s31.pageErrors.length === 0,
+        s31.pageErrors.join(" | ")
+      );
+      await s31.context.close();
     }
   } finally {
     await browser.close();

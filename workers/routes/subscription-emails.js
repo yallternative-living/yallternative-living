@@ -106,8 +106,9 @@ function formatUtcDate(ms) {
   }).format(new Date(n));
 }
 
-function extractInvoiceDetails(inv, subRow) {
-  const line = inv && inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data[0] : null;
+export function extractInvoiceDetails(inv, subRow) {
+  const invLines = inv && inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data : [];
+  const line = invLines.find((l) => l && l.type === "subscription") || invLines[0] || null;
   const subObj =
     inv && inv.subscription && typeof inv.subscription === "object" ? inv.subscription : null;
   const md =
@@ -137,6 +138,28 @@ function extractInvoiceDetails(inv, subRow) {
     subscribeItems: md.yl_subscribe_items
   });
 
+  const addons = invLines
+    .filter(
+      (l) =>
+        l && (l.type === "invoiceitem" || (l.metadata && String(l.metadata.yl_addon || "") === "1"))
+    )
+    .map((l) => {
+      const lmd = (l && l.metadata) || {};
+      const aName =
+        String(lmd.yl_product_name || "").trim() ||
+        String(l.description || "")
+          .replace(/\s+[—-]\s+One-time add-on$/i, "")
+          .trim() ||
+        "One-time add-on";
+      const aVar = String(lmd.yl_variant_label || "").trim();
+      const aQty = Math.max(1, Number(l.quantity || lmd.yl_quantity || 1) || 1);
+      const aAmt = Number(l.amount);
+      const aAmtStr = Number.isFinite(aAmt) && aAmt > 0 ? ` — ${formatUsd(aAmt)}` : "";
+      const varPart = aVar && !aName.toLowerCase().includes(aVar.toLowerCase()) ? ` (${aVar})` : "";
+      const qtyPart = aQty > 1 ? ` × ${aQty}` : "";
+      return `${aName}${varPart}${qtyPart}${aAmtStr}`;
+    });
+
   const intervalKey =
     String(md.yl_interval_key || "").trim() || String((subRow && subRow.intervalKey) || "").trim();
   const cadenceLabel =
@@ -163,7 +186,14 @@ function extractInvoiceDetails(inv, subRow) {
           : NaN;
   const amountFormatted = Number.isFinite(rawAmount) && rawAmount > 0 ? formatUsd(rawAmount) : "";
 
-  return { productSummary: baseName, productLabel, cadenceLabel, renewalDate, amountFormatted };
+  return {
+    productSummary: baseName,
+    productLabel,
+    addons,
+    cadenceLabel,
+    renewalDate,
+    amountFormatted
+  };
 }
 
 async function resolveSubscriberEmail(inv, subRow, env) {
@@ -207,8 +237,12 @@ async function isAddressBlocked(db, email) {
  */
 export function subscriptionRenewalNoticeEmail(details, siteOrigin) {
   const ordersUrl = `${siteOrigin}/orders.html`;
-  const { productSummary, productLabel, cadenceLabel, renewalDate, amountFormatted } = details;
+  const { productSummary, productLabel, addons, cadenceLabel, renewalDate, amountFormatted } =
+    details;
   const rows = [["Item", productLabel]];
+  if (Array.isArray(addons) && addons.length) {
+    rows.push(["One-time add-ons", addons.join(", ")]);
+  }
   if (cadenceLabel) rows.push(["Cadence", cadenceLabel]);
   if (renewalDate) rows.push(["Renewal date", renewalDate]);
   if (amountFormatted) rows.push(["Estimated total", amountFormatted]);

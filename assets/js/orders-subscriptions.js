@@ -103,6 +103,7 @@
         btnHtml("order-now-btn", "Send now") +
         btnHtml("skip-btn", "Skip next shipment") +
         btnHtml("pause-btn", "Pause") +
+        btnHtml("addon-btn", "Add one-time item") +
         "</div></div>"
       : paused
         ? '<div class="orders-sub-actions">' + btnHtml("resume-btn", "Resume plan") + "</div>"
@@ -206,7 +207,7 @@
               .loadModule?.("orders-subscriptions-actions", "YL_ORDERS_SUB_ACTIONS")
               .catch(() => null)
         ).then((act) => {
-          if (typeof act?.bind == "function") act.bind(sec, subs, token, helpers);
+          if (act?.bind) act.bind(sec, subs, token, helpers);
           else show(statusEl, "Subscription controls couldn't load. Refresh to try again.");
           return sec;
         });

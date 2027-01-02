@@ -7400,6 +7400,630 @@ async function run() {
     }
   });
 
+  await test("stripeDelete sends DELETE to Stripe API and returns null on non-2xx", async () => {
+    const { stripeDelete } = await import("../workers/routes/stripe.js");
+    const env = { STRIPE_SECRET_KEY: "sk_test_del" };
+    const seen = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      seen.push({ url: String(url), method: init.method, auth: init.headers.Authorization });
+      if (String(url).includes("ii_fail")) {
+        return new Response(JSON.stringify({ error: { message: "No such invoiceitem" } }), {
+          status: 404
+        });
+      }
+      return new Response(JSON.stringify({ id: "ii_ok_1", deleted: true }), { status: 200 });
+    };
+    try {
+      const ok = await stripeDelete(env, "/invoiceitems/ii_ok_1");
+      assert.strictEqual(ok.deleted, true);
+      assert.strictEqual(seen[0].method, "DELETE");
+      assert.strictEqual(seen[0].url, "https://api.stripe.com/v1/invoiceitems/ii_ok_1");
+      assert.strictEqual(seen[0].auth, "Bearer sk_test_del");
+      assert.strictEqual(await stripeDelete(env, "/invoiceitems/ii_fail"), null);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("subscription one-time add-ons: GET pendingAddons, POST add-addon validations, and POST remove-addon", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-addon-secret-0123456789abcdef";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_addon",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    const email = "addon-buyer@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_addon_active",
+      customerId: "cus_addon_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      quantity: 1,
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000000
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_addon_paused",
+      customerId: "cus_addon_1",
+      emailHash,
+      status: "paused",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      quantity: 1,
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000000
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_addon_other",
+      customerId: "cus_other_9",
+      emailHash: await hashEmail("other@example.com"),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      quantity: 1,
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000000
+    });
+    await env.STATE_DB.prepare(
+      "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("oatmeal-soap", 4, 0, 4, Date.now())
+      .run();
+
+    const catalog = {
+      products: [
+        {
+          id: "oatmeal-soap",
+          name: "Oatmeal Honey Soap",
+          category: "soaps",
+          price: 9,
+          stock: 4,
+          inStock: true
+        },
+        {
+          id: "body-butter",
+          name: "Whipped Body Butter",
+          category: "butters",
+          price: 22,
+          stock: 5,
+          inStock: true,
+          variants: {
+            label: "Size",
+            options: [
+              { label: "4 oz", priceDelta: 0, inStock: true },
+              { label: "8 oz", priceDelta: 10, inStock: true },
+              { label: "2 oz", priceDelta: -6, soldOut: true }
+            ]
+          }
+        },
+        {
+          id: "oos-salve",
+          name: "Out of Stock Salve",
+          category: "salves",
+          price: 18,
+          stock: 0,
+          inStock: false
+        },
+        {
+          id: "yallternative-gift-card",
+          name: "Gift Card",
+          category: "gift-cards",
+          price: 25,
+          inStock: true
+        },
+        {
+          id: "custom-box-starter",
+          name: "Build Your Own Box",
+          category: "custom-boxes",
+          price: 45,
+          inStock: true
+        },
+        {
+          id: "winter-bundle",
+          name: "Winter Bundle",
+          category: "bundles",
+          price: 38,
+          inStock: true
+        },
+        {
+          id: "herbal-workshop",
+          name: "Salve Making Workshop",
+          category: "workshops",
+          price: 55,
+          inStock: true
+        }
+      ],
+      bundles: []
+    };
+
+    const pendingStore = [
+      {
+        id: "ii_existing_1",
+        customer: "cus_addon_1",
+        subscription: "sub_addon_active",
+        invoice: null,
+        amount: 900,
+        quantity: 1,
+        description: "Oatmeal Honey Soap (one-time add-on)",
+        metadata: {
+          yl_addon: "1",
+          yl_product_id: "oatmeal-soap",
+          yl_product_name: "Oatmeal Honey Soap",
+          yl_variant_label: "",
+          yl_qty: "1",
+          yl_subscription_id: "sub_addon_active"
+        }
+      },
+      {
+        id: "ii_non_addon",
+        customer: "cus_addon_1",
+        subscription: "sub_addon_active",
+        invoice: null,
+        amount: 500,
+        quantity: 1,
+        description: "Manual adjustment",
+        metadata: {}
+      }
+    ];
+    const stripeCreates = [];
+    const stripeDeletes = [];
+    let iiSeq = 100;
+
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = (init.method || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/invoiceitems?") && method === "GET") {
+        return new Response(JSON.stringify({ data: pendingStore.filter((x) => !x.invoice) }), {
+          status: 200
+        });
+      }
+      if (s.endsWith("/v1/invoiceitems") && method === "POST") {
+        const params = new URLSearchParams(String(init.body || ""));
+        stripeCreates.push(params);
+        const id = `ii_created_${++iiSeq}`;
+        const created = {
+          id,
+          customer: params.get("customer"),
+          subscription: params.get("subscription"),
+          invoice: null,
+          amount: Number(params.get("unit_amount")) * Number(params.get("quantity") || 1),
+          quantity: Number(params.get("quantity") || 1),
+          description: params.get("description"),
+          metadata: {
+            yl_addon: params.get("metadata[yl_addon]"),
+            yl_product_id: params.get("metadata[yl_product_id]"),
+            yl_product_name: params.get("metadata[yl_product_name]"),
+            yl_variant_label: params.get("metadata[yl_variant_label]") || "",
+            yl_qty: params.get("metadata[yl_qty]"),
+            yl_subscription_id: params.get("metadata[yl_subscription_id]")
+          }
+        };
+        pendingStore.push(created);
+        return new Response(JSON.stringify(created), { status: 200 });
+      }
+      const singleMatch = s.match(/\/v1\/invoiceitems\/([^/?]+)$/);
+      if (singleMatch && method === "GET") {
+        const found = pendingStore.find((x) => x.id === singleMatch[1]);
+        if (!found)
+          return new Response(JSON.stringify({ error: { message: "Not found" } }), { status: 404 });
+        return new Response(JSON.stringify(found), { status: 200 });
+      }
+      if (singleMatch && method === "DELETE") {
+        stripeDeletes.push(singleMatch[1]);
+        const idx = pendingStore.findIndex((x) => x.id === singleMatch[1]);
+        if (idx >= 0) pendingStore.splice(idx, 1);
+        return new Response(JSON.stringify({ id: singleMatch[1], deleted: true }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // 1. GET /api/orders/subscriptions returns pendingAddons and strips customerId + emailHash
+      const listRes = await handleOrdersSubscriptionsGet(
+        new Request("https://yallternativeliving.com/api/orders/subscriptions", {
+          headers: { Authorization: `Bearer ${tok}` }
+        }),
+        env,
+        "https://yallternativeliving.com"
+      );
+      const listData = await listRes.json();
+      assert.strictEqual(listRes.status, 200);
+      const activeSub = listData.subscriptions.find((s) => s.subscriptionId === "sub_addon_active");
+      const pausedSub = listData.subscriptions.find((s) => s.subscriptionId === "sub_addon_paused");
+      assert.strictEqual(activeSub.customerId, undefined);
+      assert.strictEqual(activeSub.emailHash, undefined);
+      assert.strictEqual(activeSub.pendingAddons.length, 1);
+      assert.strictEqual(activeSub.pendingAddons[0].invoiceItemId, "ii_existing_1");
+      assert.strictEqual(activeSub.pendingAddons[0].amountCents, 900);
+      assert.deepStrictEqual(pausedSub.pendingAddons, []);
+
+      const nextIp = createIpGenerator("198.51.101");
+      const postAddon = (subId, action, payload) =>
+        worker.fetch(
+          new Request(
+            `https://yallternativeliving.com/api/orders/subscriptions/${subId}/${action}`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${tok}`,
+                Origin: "https://yallternativeliving.com",
+                "CF-Connecting-IP": nextIp()
+              },
+              body: JSON.stringify(payload)
+            }
+          ),
+          env,
+          collectingCtx()
+        );
+
+      // 2. Rejections BEFORE calling Stripe POST /v1/invoiceitems
+      assert.strictEqual(
+        (
+          await postAddon("sub_addon_paused", "add-addon", {
+            productId: "oatmeal-soap",
+            quantity: 1
+          })
+        ).status,
+        409
+      );
+      assert.strictEqual(
+        (
+          await postAddon("sub_addon_other", "add-addon", {
+            productId: "oatmeal-soap",
+            quantity: 1
+          })
+        ).status,
+        404
+      );
+      for (const badId of [
+        "yallternative-gift-card",
+        "custom-box-starter",
+        "winter-bundle",
+        "herbal-workshop"
+      ]) {
+        const r = await postAddon("sub_addon_active", "add-addon", {
+          productId: badId,
+          quantity: 1
+        });
+        assert.strictEqual(r.status, 400, `expected 400 for ${badId}`);
+      }
+      assert.strictEqual(
+        (
+          await postAddon("sub_addon_active", "add-addon", {
+            productId: "oatmeal-soap",
+            quantity: 0
+          })
+        ).status,
+        400
+      );
+      assert.strictEqual(
+        (
+          await postAddon("sub_addon_active", "add-addon", {
+            productId: "oatmeal-soap",
+            quantity: 6
+          })
+        ).status,
+        400
+      );
+      assert.strictEqual(
+        (await postAddon("sub_addon_active", "add-addon", { productId: "oos-salve", quantity: 1 }))
+          .status,
+        409
+      );
+      assert.strictEqual(
+        (
+          await postAddon("sub_addon_active", "add-addon", {
+            productId: "body-butter",
+            variantLabel: "2 oz",
+            quantity: 1
+          })
+        ).status,
+        409
+      );
+      assert.strictEqual(
+        (
+          await postAddon("sub_addon_active", "add-addon", {
+            productId: "oatmeal-soap",
+            quantity: 5
+          })
+        ).status,
+        409
+      );
+      assert.strictEqual(
+        stripeCreates.length,
+        0,
+        "no Stripe POST should happen on rejected requests"
+      );
+
+      // 3. Happy path with variant pricing: $22 + $10 = $32 (3200 cents) x 2
+      const okVar = await postAddon("sub_addon_active", "add-addon", {
+        productId: "body-butter",
+        variantLabel: "8 oz",
+        quantity: 2
+      });
+      assert.strictEqual(okVar.status, 200);
+      const okVarData = await okVar.json();
+      assert.strictEqual(okVarData.ok, true);
+      assert.strictEqual(okVarData.addon.amountCents, 6400);
+      assert.strictEqual(okVarData.addon.variantLabel, "8 oz");
+      assert.strictEqual(okVarData.addon.quantity, 2);
+      assert.strictEqual(okVarData.subscription.pendingAddons.length, 2);
+      assert.strictEqual(stripeCreates.length, 1);
+      assert.strictEqual(stripeCreates[0].get("unit_amount"), "3200");
+      assert.strictEqual(stripeCreates[0].get("quantity"), "2");
+      assert.strictEqual(stripeCreates[0].get("metadata[yl_addon]"), "1");
+      assert.strictEqual(stripeCreates[0].get("metadata[yl_subscription_id]"), "sub_addon_active");
+
+      // 4. Fill up to 5-item cap and verify 6th is rejected with 409
+      for (let k = 0; k < 3; k++) {
+        const r = await postAddon("sub_addon_active", "add-addon", {
+          productId: "oatmeal-soap",
+          quantity: 1
+        });
+        assert.strictEqual(r.status, 200);
+      }
+      const capRes = await postAddon("sub_addon_active", "add-addon", {
+        productId: "oatmeal-soap",
+        quantity: 1
+      });
+      assert.strictEqual(capRes.status, 409);
+
+      // 5. remove-addon validations and happy path
+      assert.strictEqual(
+        (await postAddon("sub_addon_active", "remove-addon", { invoiceItemId: "bad_id" })).status,
+        400
+      );
+      assert.strictEqual(
+        (await postAddon("sub_addon_active", "remove-addon", { invoiceItemId: "ii_non_addon" }))
+          .status,
+        404
+      );
+      // Mark one as already invoiced -> must return 404
+      pendingStore.push({
+        id: "ii_invoiced_1",
+        customer: "cus_addon_1",
+        subscription: "sub_addon_active",
+        invoice: "in_already_paid",
+        amount: 900,
+        quantity: 1,
+        metadata: { yl_addon: "1", yl_subscription_id: "sub_addon_active" }
+      });
+      assert.strictEqual(
+        (await postAddon("sub_addon_active", "remove-addon", { invoiceItemId: "ii_invoiced_1" }))
+          .status,
+        404
+      );
+      // Happy path delete
+      const remRes = await postAddon("sub_addon_active", "remove-addon", {
+        invoiceItemId: "ii_existing_1"
+      });
+      assert.strictEqual(remRes.status, 200);
+      const remData = await remRes.json();
+      assert.strictEqual(remData.ok, true);
+      assert.strictEqual(remData.removedInvoiceItemId, "ii_existing_1");
+      assert.strictEqual(remData.subscription.pendingAddons.length, 4);
+      assert.deepStrictEqual(stripeDeletes, ["ii_existing_1"]);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("invoice.paid records one-time add-ons, deducts D1 stock, alerts owner, and invoice.upcoming email lists add-ons", async () => {
+    resetSchemaMemo();
+    const { extractInvoiceDetails, subscriptionRenewalNoticeEmail } =
+      await import("../workers/routes/subscription-emails.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_inv",
+        RESEND_API_KEY: "re_test_inv",
+        OWNER_ALERT_EMAIL: "owner@yallternativeliving.com",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    const email = "renewal-addons@example.com";
+    const emailHash = await hashEmail(email);
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_inv_addon_1",
+      customerId: "cus_inv_addon_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      quantity: 1,
+      unitAmountCents: 1800,
+      currentPeriodEnd: 1900000000000
+    });
+    // Seed D1 stock for both subscription item and add-on item
+    await env.STATE_DB.prepare(
+      "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 10, 0, 10, Date.now())
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT OR REPLACE INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("oatmeal-soap", 8, 0, 8, Date.now())
+      .run();
+
+    // Put invoiceitem BEFORE subscription line to verify primary line extraction is order-independent
+    const invoicePayload = {
+      id: "in_addon_paid_1",
+      subscription: "sub_inv_addon_1",
+      customer: "cus_inv_addon_1",
+      customer_email: email,
+      customer_name: "Jamie Lee",
+      billing_reason: "subscription_cycle",
+      amount_paid: 3600,
+      amount_due: 3600,
+      next_payment_attempt: 1900000000,
+      lines: {
+        data: [
+          {
+            type: "invoiceitem",
+            description: "Oatmeal Honey Soap (one-time add-on)",
+            amount: 1800,
+            quantity: 2,
+            metadata: {
+              yl_addon: "1",
+              yl_product_id: "oatmeal-soap",
+              yl_product_name: "Oatmeal Honey Soap",
+              yl_variant_label: "4 oz",
+              yl_qty: "2",
+              yl_subscription_id: "sub_inv_addon_1"
+            }
+          },
+          {
+            type: "subscription",
+            description: "1 × Sleep Salve",
+            amount: 1800,
+            quantity: 1,
+            period: { end: 1902592000 },
+            metadata: {
+              yl_product_id: "sleep-salve",
+              yl_product_name: "Sleep Salve",
+              yl_interval_key: "every-30-days"
+            }
+          }
+        ]
+      }
+    };
+
+    // 1. Verify extractInvoiceDetails & subscriptionRenewalNoticeEmail for invoice.upcoming
+    const details = extractInvoiceDetails(invoicePayload);
+    assert.strictEqual(details.productLabel, "Sleep Salve");
+    assert.strictEqual(details.addons.length, 1);
+    assert.strictEqual(details.addons[0], "Oatmeal Honey Soap (4 oz) × 2 — $18.00");
+
+    const notice = subscriptionRenewalNoticeEmail({
+      name: "Jamie Lee",
+      productLabel: details.productLabel,
+      amountCents: details.amountCents,
+      renewDate: "March 18, 2030",
+      intervalLabel: "Every 30 days",
+      addons: details.addons,
+      origin: "https://yallternativeliving.com"
+    });
+    assert.ok(
+      notice.html.includes("One-time add-ons"),
+      "HTML email must show One-time add-ons row"
+    );
+    assert.ok(
+      notice.html.includes("Oatmeal Honey Soap (4 oz)"),
+      "HTML email must list add-on name + variant"
+    );
+    assert.ok(notice.html.includes("$18.00"), "HTML email must list add-on price");
+    assert.ok(notice.text.includes("One-time add-ons:"), "Text email must list One-time add-ons");
+
+    // 2. Verify invoice.paid webhook records both lines, deducts D1 stock, and alerts owner
+    const sentEmails = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        sentEmails.push(JSON.parse(String(init.body || "{}")));
+        return new Response(JSON.stringify({ id: "re_addon_ok" }), { status: 200 });
+      }
+      if (s.includes("/v1/customers/cus_inv_addon_1")) {
+        return new Response(JSON.stringify({ id: "cus_inv_addon_1", email, name: "Jamie Lee" }), {
+          status: 200
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+    try {
+      const ctx = collectingCtx();
+      await processStripeEvent(
+        { id: "evt_inv_addon_paid_1", type: "invoice.paid", data: { object: invoicePayload } },
+        env,
+        ctx
+      );
+      if (typeof ctx.flush === "function") await ctx.flush();
+      else if (Array.isArray(ctx.promises)) await Promise.all(ctx.promises);
+
+      const orderRow = await env.STATE_DB.prepare(
+        "SELECT line_items_json, amount_total FROM orders WHERE session_id = ?"
+      )
+        .bind("in_addon_paid_1")
+        .first();
+      assert.ok(orderRow, "renewal order must be persisted in D1");
+      assert.strictEqual(Number(orderRow.amount_total), 3600);
+      const items = JSON.parse(orderRow.line_items_json);
+      assert.strictEqual(items.length, 2);
+      assert.strictEqual(items[0].productId, "sleep-salve");
+      assert.strictEqual(
+        items[0].unitCents,
+        1800,
+        "subscription unitCents must exclude add-on total"
+      );
+      assert.strictEqual(items[1].productId, "oatmeal-soap");
+      assert.strictEqual(items[1].quantity, 2);
+      assert.strictEqual(items[1].unitCents, 900);
+      assert.strictEqual(items[1].variant, "4 oz");
+      assert.strictEqual(items[1].kind, "addon");
+
+      // D1 stock deducted for both items
+      const salveStock = await env.STATE_DB.prepare(
+        "SELECT on_hand FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      const soapStock = await env.STATE_DB.prepare(
+        "SELECT on_hand FROM inventory WHERE product_id = ?"
+      )
+        .bind("oatmeal-soap")
+        .first();
+      assert.strictEqual(Number(salveStock.on_hand), 9);
+      assert.strictEqual(Number(soapStock.on_hand), 6);
+
+      // Owner alert mentions add-ons
+      const ownerAlert = sentEmails.find((m) =>
+        /Subscription renewed/i.test(String(m.subject || ""))
+      );
+      assert.ok(ownerAlert, "owner alert email should be sent");
+      assert.ok(
+        /Oatmeal Honey Soap/i.test(String(ownerAlert.text || "") + String(ownerAlert.html || "")),
+        "owner alert should mention attached add-on"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

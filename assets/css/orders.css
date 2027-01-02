@@ -1877,8 +1877,15 @@
   color: var(--whiskey);
 }
 
+.orders-sub-addon-btn[aria-expanded="true"] {
+  border-color: var(--whiskey);
+  background: var(--ink);
+  color: var(--paper);
+}
+
 .orders-sub-order-now-btn:hover,
-.orders-sub-resume-btn:hover {
+.orders-sub-resume-btn:hover,
+.orders-sub-addon-btn:hover {
   background: oklch(from var(--whiskey) l c h / 0.12);
 }
 
@@ -1886,6 +1893,10 @@
 .orders-sub-pause-btn,
 .orders-sub-order-now-btn,
 .orders-sub-resume-btn,
+.orders-sub-addon-btn,
+.orders-sub-addon-remove-btn,
+.orders-sub-picker-close,
+.orders-sub-picker-add-btn,
 .orders-sub-cancel-plan-btn,
 .orders-sub-confirm-btn,
 .orders-sub-cancel-btn,
@@ -1893,6 +1904,162 @@
 #ordersBillingPortalBtn {
   min-height: var(--touch-target-min, 44px);
   max-width: 100%;
+}
+
+.orders-sub-addons,
+.orders-sub-picker-list {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-sub-addons {
+  margin-top: 14px;
+  padding: 12px 14px;
+}
+
+.orders-sub-addons-head {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--paper);
+  padding-bottom: 8px;
+}
+
+.orders-sub-addon-row,
+.orders-sub-picker-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-sub-addon-row {
+  padding-top: 10px;
+}
+
+.orders-sub-addon-meta {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+  flex: 1 1 220px;
+}
+
+.orders-sub-addon-meta strong,
+.orders-sub-picker-name {
+  color: var(--paper);
+  font-weight: 600;
+}
+
+.orders-sub-picker {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-sub-picker[hidden],
+.orders-sub-picker-item[hidden],
+.orders-sub-picker-cap[hidden] {
+  display: none;
+}
+
+.orders-sub-picker-head,
+.orders-sub-picker-allergen-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.orders-sub-picker-title {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--paper);
+}
+
+.orders-sub-picker-sub,
+.orders-sub-picker-cap,
+.orders-sub-picker-empty {
+  margin: 6px 0 12px;
+  font-size: 0.86rem;
+  color: var(--paper-dim);
+}
+
+.orders-sub-picker-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  cursor: pointer;
+}
+
+.orders-sub-picker-item {
+  padding: 12px 14px;
+}
+
+.orders-sub-picker-item:first-child {
+  border-top: 0;
+}
+
+.orders-sub-picker-info {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.orders-sub-picker-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+}
+
+.orders-sub-picker-price {
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-sub-allergen-wrap {
+  margin-top: 6px;
+}
+
+.orders-sub-allergen-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.65);
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.orders-sub-picker-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.orders-sub-picker-variant {
+  min-height: var(--touch-target-min, 44px);
+  max-width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.88rem;
 }
 
 .orders-sub-cancel-plan-btn,
@@ -1987,7 +2154,8 @@
 @media (max-width: 767px), (pointer: coarse) {
   .orders-sub-select,
   .orders-sub-variant-select,
-  .orders-sub-pause-months {
+  .orders-sub-pause-months,
+  .orders-sub-picker-variant {
     font-size: 1rem;
   }
 }
@@ -2001,17 +2169,20 @@
   }
   .orders-sub-controls,
   .orders-sub-inputs,
-  .orders-sub-actions {
+  .orders-sub-actions,
+  .orders-sub-picker-controls {
     width: 100%;
   }
   .orders-sub-field,
   .orders-sub-select,
   .orders-sub-variant-select,
   .orders-sub-pause-months,
+  .orders-sub-picker-variant,
   .orders-sub-skip-btn,
   .orders-sub-pause-btn,
   .orders-sub-order-now-btn,
   .orders-sub-resume-btn,
+  .orders-sub-addon-btn,
   .orders-sub-cancel-plan-btn,
   .orders-sub-save-actions .btn {
     width: 100%;

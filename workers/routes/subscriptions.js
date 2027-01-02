@@ -9,7 +9,7 @@ import { ensureSchema } from "../state/migrations.js";
 import {
   findOwnedCustomerId,
   getOwnedSubscription,
-  listSubscriptionsByEmailHash,
+  listSubscriptionsRawByEmailHash,
   toPublicSubscription,
   updateSubscriptionStatus
 } from "../state/subscriptions.js";
@@ -17,7 +17,7 @@ import { hashEmail } from "../state/retention.js";
 import { availableCounts } from "../state/inventory.js";
 import { isOptionCounted, optionKey, unitFor, unitId } from "../state/stock-units.js";
 import { availabilityForCheckout, holdsFromAllocation } from "./inventory.js";
-import { deleteCoupon, stripeGet, stripePost } from "./stripe.js";
+import { deleteCoupon, stripeDelete, stripeGet, stripePost } from "./stripe.js";
 import { resolveOrdersSessionEmail } from "./orders-session.js";
 import { retentionConfig } from "./retention-emails.js";
 import { loadSiteSettings } from "../state/site-data.js";
@@ -41,6 +41,7 @@ import {
   findEntry,
   findVariantOption,
   getVolumePricingRules,
+  hasVariantOptions,
   isSubscribableProduct,
   isTaxEnabled,
   itemMatchesVolumeRule,
@@ -75,6 +76,15 @@ import {
 export const SUBSCRIBE_CHECKOUT_RATE_LIMIT = { limit: 10, period: 60 };
 export const SUBSCRIBE_MANAGE_RATE_LIMIT = { limit: 40, period: 60 };
 const MAX_SUB_QTY = 10;
+const MAX_PENDING_ADDONS = 5;
+const MAX_ADDON_QTY = 5;
+const INVOICE_ITEM_ID_RE = /^ii_[A-Za-z0-9_]{4,200}$/;
+const NON_PHYSICAL_ADDON_CATEGORIES = new Set([
+  "gift-cards",
+  "workshops",
+  "custom-boxes",
+  "bundles"
+]);
 const MAX_SKIP_HORIZON_MS = 180 * 86400 * 1000;
 const TAX_CODE_GOODS = "txcd_99999999";
 const TAX_CODE_SHIPPING = "txcd_92010001";
@@ -761,6 +771,70 @@ export async function handleSubscribeCheckout(request, env, origin, ctx) {
   return handleMixedCartSubscribeCheckout(normalizedBody, env, origin, ctx);
 }
 
+function mapPendingAddonItem(item) {
+  if (!item || typeof item !== "object") return null;
+  const md = (item.metadata && typeof item.metadata === "object" && item.metadata) || {};
+  if (String(md.yl_addon || "") !== "1") return null;
+  const qty = Math.max(1, Math.floor(Number(item.quantity || md.yl_quantity || 1)) || 1);
+  const amountCents = Math.max(0, Math.round(Number(item.amount) || 0));
+  const unitAmountCents =
+    Math.max(0, Math.round(Number(item.unit_amount || md.yl_unit_amount_cents) || 0)) ||
+    Math.round(amountCents / qty);
+  const rawName = String(md.yl_product_name || "").trim();
+  const fallbackDesc = String(item.description || "")
+    .replace(/\s+[—-]\s+One-time add-on$/i, "")
+    .trim();
+  return {
+    invoiceItemId: String(item.id || ""),
+    productId: String(md.yl_product_id || "").trim(),
+    productName: rawName || fallbackDesc || "One-time add-on",
+    variantLabel: String(md.yl_variant_label || "").trim(),
+    quantity: qty,
+    unitAmountCents,
+    amountCents: amountCents || unitAmountCents * qty
+  };
+}
+
+function addonBelongsToSubscription(item, subscriptionId) {
+  if (!item || !subscriptionId) return false;
+  const itemSub =
+    typeof item.subscription === "string"
+      ? item.subscription
+      : (item.subscription && item.subscription.id) || "";
+  const mdSub =
+    item.metadata && typeof item.metadata === "object"
+      ? String(item.metadata.yl_subscription_id || "")
+      : "";
+  return itemSub === subscriptionId || mdSub === subscriptionId;
+}
+
+async function fetchPendingInvoiceItemsByCustomer(env, customerId) {
+  if (!customerId || !env || !env.STRIPE_SECRET_KEY) return [];
+  const res = await stripeGet(
+    env,
+    `/invoiceitems?customer=${encodeURIComponent(customerId)}&pending=true&limit=50`
+  );
+  return res && Array.isArray(res.data) ? res.data : [];
+}
+
+async function listPendingAddonsForSubscription(env, sub) {
+  if (
+    !sub ||
+    !sub.customerId ||
+    sub.status !== "active" ||
+    sub.cancelAtPeriodEnd ||
+    !env ||
+    !env.STRIPE_SECRET_KEY
+  ) {
+    return [];
+  }
+  const rawItems = await fetchPendingInvoiceItemsByCustomer(env, sub.customerId);
+  return rawItems
+    .filter((it) => it && !it.invoice && addonBelongsToSubscription(it, sub.subscriptionId))
+    .map(mapPendingAddonItem)
+    .filter(Boolean);
+}
+
 export async function handleOrdersSubscriptionsGet(request, env, origin) {
   const email = await requireOrdersSessionEmail(request, env);
   if (!email) return json({ error: "Unauthorized" }, 401, origin, env);
@@ -768,7 +842,32 @@ export async function handleOrdersSubscriptionsGet(request, env, origin) {
     return json({ ok: true, subscriptions: [], canOpenBillingPortal: false }, 200, origin, env);
   await ensureSchema(env.STATE_DB);
   const emailHash = await hashEmail(email);
-  const subscriptions = await listSubscriptionsByEmailHash(env.STATE_DB, emailHash, 25);
+  const rawSubs = await listSubscriptionsRawByEmailHash(env.STATE_DB, emailHash, 25);
+  const activeCustomerIds = [
+    ...new Set(
+      rawSubs
+        .filter((s) => s && s.status === "active" && !s.cancelAtPeriodEnd && s.customerId)
+        .map((s) => s.customerId)
+    )
+  ];
+  const pendingByCustomer = new Map();
+  if (activeCustomerIds.length && env.STRIPE_SECRET_KEY) {
+    await Promise.all(
+      activeCustomerIds.map(async (cid) => {
+        const items = await fetchPendingInvoiceItemsByCustomer(env, cid).catch(() => []);
+        pendingByCustomer.set(cid, items);
+      })
+    );
+  }
+  const subscriptions = rawSubs.map((s) => {
+    const isActive = s.status === "active" && !s.cancelAtPeriodEnd;
+    const rawItems = isActive && s.customerId ? pendingByCustomer.get(s.customerId) || [] : [];
+    const pendingAddons = rawItems
+      .filter((it) => it && !it.invoice && addonBelongsToSubscription(it, s.subscriptionId))
+      .map(mapPendingAddonItem)
+      .filter(Boolean);
+    return toPublicSubscription({ ...s, pendingAddons });
+  });
   return json(
     { ok: true, subscriptions, canOpenBillingPortal: subscriptions.length > 0 },
     200,
@@ -1481,6 +1580,203 @@ export async function handleOrdersSubscriptionSwap(
         variantLabel: nextVariant,
         unitAmountCents: nextUnitCents
       })
+    },
+    200,
+    origin,
+    env
+  );
+}
+
+function isIneligibleAddonEntry(productId, entry) {
+  if (!productId || !entry) return true;
+  if (
+    productId === GIFT_CARD_ID ||
+    productId === CUSTOM_BOX_ID ||
+    productId.startsWith("bundle-") ||
+    productId.startsWith("workshop-")
+  ) {
+    return true;
+  }
+  if (
+    entry.id === GIFT_CARD_ID ||
+    entry.id === CUSTOM_BOX_ID ||
+    entry.isBundle ||
+    Array.isArray(entry.products) ||
+    entry.isDigital ||
+    entry.isWorkshop ||
+    NON_PHYSICAL_ADDON_CATEGORIES.has(String(entry.category || "").toLowerCase())
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export async function handleOrdersSubscriptionAddAddon(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  ctx = null
+) {
+  const limited = await enforceManageRateLimit(request, env, origin);
+  if (limited) return limited;
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  if (!sub.customerId) {
+    return json(
+      { error: "Could not add an item to this subscription right now." },
+      409,
+      origin,
+      env
+    );
+  }
+  const body = await readJson(request, "Invalid add-on request.");
+  const productId = String((body && (body.productId || body.id)) || "").trim();
+  const requestedVariant = String((body && (body.variantLabel || body.variant)) || "").trim();
+  const rawQty = body && (body.quantity !== undefined ? body.quantity : body.qty);
+  const qty = rawQty === undefined ? 1 : Number(rawQty);
+  if (!productId || productId.length > 120) {
+    throw new ClientError("Please select a product to add.", 400);
+  }
+  if (!Number.isInteger(qty) || qty < 1 || qty > MAX_ADDON_QTY) {
+    throw new ClientError(`Quantity must be between 1 and ${MAX_ADDON_QTY}.`, 400);
+  }
+  if (
+    productId === GIFT_CARD_ID ||
+    productId === CUSTOM_BOX_ID ||
+    productId.startsWith("bundle-") ||
+    productId.startsWith("workshop-")
+  ) {
+    throw new ClientError(
+      "Gift cards, custom boxes, bundles, and workshops cannot be added to a subscription box.",
+      400
+    );
+  }
+  const catalog = await loadCatalog(env, ctx);
+  const entry = findEntry(catalog, productId);
+  if (!entry) {
+    throw new ClientError("Product not found.", 404);
+  }
+  if (isIneligibleAddonEntry(productId, entry)) {
+    throw new ClientError("Only physical in-stock items can be added to a subscription box.", 400);
+  }
+  if (entry.comingSoon || entry.inStock === false) {
+    throw new ClientError("This item is currently out of stock.", 409, { errorCode: "sold_out" });
+  }
+  let canonicalVariant = "";
+  if (hasVariantOptions(entry)) {
+    const opt = findVariantOption(entry, requestedVariant);
+    if (!opt) {
+      throw new ClientError("Please select a valid option for this item.", 400);
+    }
+    if (opt.soldOut || opt.inStock === false || opt.stock === 0) {
+      throw new ClientError("Selected option is out of stock.", 409, { errorCode: "sold_out" });
+    }
+    canonicalVariant = String(opt.label || requestedVariant).trim();
+  }
+  const unitAmountCents = resolveUnitAmountCents(catalog, entry, canonicalVariant, false);
+  if (!Number.isFinite(unitAmountCents) || unitAmountCents < STRIPE_MIN_CHARGE_CENTS) {
+    throw new ClientError("This item cannot be added right now.", 400);
+  }
+  await assertSubscriptionStock(
+    env,
+    [{ productId: entry.id || productId, variantLabel: canonicalVariant, qty }],
+    ctx
+  );
+  const existingAddons = await listPendingAddonsForSubscription(env, sub);
+  if (existingAddons.length >= MAX_PENDING_ADDONS) {
+    throw new ClientError(
+      `You can attach up to ${MAX_PENDING_ADDONS} one-time items per shipment.`,
+      409
+    );
+  }
+  const taxEnabled = await isTaxEnabled(env).catch(() => false);
+  const description = `${entry.name}${canonicalVariant ? ` (${canonicalVariant})` : ""} — One-time add-on`;
+  const params = new URLSearchParams();
+  params.append("customer", sub.customerId);
+  params.append("subscription", sub.subscriptionId);
+  params.append("currency", "usd");
+  params.append("unit_amount", String(unitAmountCents));
+  params.append("quantity", String(qty));
+  params.append("description", truncate(description, 500));
+  if (taxEnabled) {
+    params.append("tax_behavior", "exclusive");
+    params.append("tax_code", TAX_CODE_GOODS);
+  }
+  params.append("metadata[yl_addon]", "1");
+  params.append("metadata[yl_product_id]", String(entry.id || productId));
+  params.append("metadata[yl_product_name]", truncate(String(entry.name || productId), 200));
+  params.append("metadata[yl_variant_label]", truncate(canonicalVariant, 120));
+  params.append("metadata[yl_quantity]", String(qty));
+  params.append("metadata[yl_unit_amount_cents]", String(unitAmountCents));
+  params.append("metadata[yl_subscription_id]", sub.subscriptionId);
+
+  const created = await stripePost(env, "/invoiceitems", params);
+  if (!created || !created.id) {
+    return json({ error: "Could not add this item right now." }, 502, origin, env);
+  }
+  const addon = mapPendingAddonItem(created) || {
+    invoiceItemId: String(created.id),
+    productId: String(entry.id || productId),
+    productName: String(entry.name || productId),
+    variantLabel: canonicalVariant,
+    quantity: qty,
+    unitAmountCents,
+    amountCents: unitAmountCents * qty
+  };
+  const pendingAddons = [...existingAddons, addon];
+  return json(
+    {
+      ok: true,
+      addon,
+      pendingAddons,
+      subscription: toPublicSubscription({ ...sub, pendingAddons })
+    },
+    200,
+    origin,
+    env
+  );
+}
+
+export async function handleOrdersSubscriptionRemoveAddon(request, env, origin, subscriptionId) {
+  const limited = await enforceManageRateLimit(request, env, origin);
+  if (limited) return limited;
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  const body = await readJson(request, "Invalid remove add-on request.");
+  const invoiceItemId = String((body && body.invoiceItemId) || "").trim();
+  if (!INVOICE_ITEM_ID_RE.test(invoiceItemId)) {
+    throw new ClientError("Invalid add-on item ID.", 400);
+  }
+  const item = await stripeGet(env, `/invoiceitems/${encodeURIComponent(invoiceItemId)}`);
+  const itemCustomer =
+    item && (typeof item.customer === "string" ? item.customer : item.customer && item.customer.id);
+  const isAddon = Boolean(item && item.metadata && String(item.metadata.yl_addon || "") === "1");
+  if (
+    !item ||
+    !item.id ||
+    item.invoice ||
+    !isAddon ||
+    itemCustomer !== sub.customerId ||
+    !addonBelongsToSubscription(item, sub.subscriptionId)
+  ) {
+    return json({ error: "Pending add-on not found." }, 404, origin, env);
+  }
+  const deleted = await stripeDelete(env, `/invoiceitems/${encodeURIComponent(invoiceItemId)}`);
+  if (!deleted) {
+    return json({ error: "Could not remove this add-on right now." }, 502, origin, env);
+  }
+  const pendingAddons = (await listPendingAddonsForSubscription(env, sub)).filter(
+    (a) => a.invoiceItemId !== invoiceItemId
+  );
+  return json(
+    {
+      ok: true,
+      removedInvoiceItemId: invoiceItemId,
+      pendingAddons,
+      subscription: toPublicSubscription({ ...sub, pendingAddons })
     },
     200,
     origin,
