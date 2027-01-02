@@ -2206,6 +2206,33 @@ async function run() {
       // 13f. Completing Apothecary Quiz Step 4 with lanolin persists to shop.html
       await apPage.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
       await apPage.waitForFunction(() => window.YL_ALLERGEN_PROFILE, { timeout: 10000 });
+      await apPage.waitForSelector("#open-apothecary-quiz-btn", { visible: true, timeout: 10000 });
+      const quizBtnDeadline = Date.now() + 10000;
+      for (;;) {
+        await apPage.evaluate(() => {
+          document
+            .getElementById("open-apothecary-quiz-btn")
+            ?.scrollIntoView({ behavior: "instant", block: "center" });
+        });
+        await waitForScrollSettled(apPage, { stableFrames: 2, timeout: 1500 });
+        await waitForAnimationFrames(apPage, 2);
+        const btnReady = await apPage.evaluate(() => {
+          const el = document.getElementById("open-apothecary-quiz-btn");
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          const vw = document.documentElement.clientWidth || window.innerWidth;
+          const vh = document.documentElement.clientHeight || window.innerHeight;
+          return (
+            r.width > 0 &&
+            r.height > 0 &&
+            r.top >= 0 &&
+            r.bottom <= vh &&
+            r.left >= 0 &&
+            r.right <= vw
+          );
+        });
+        if (btnReady || Date.now() >= quizBtnDeadline) break;
+      }
       await apPage.click("#open-apothecary-quiz-btn");
       await apPage.waitForFunction(() => document.getElementById("apothecary-quiz-modal")?.open, {
         timeout: 10000

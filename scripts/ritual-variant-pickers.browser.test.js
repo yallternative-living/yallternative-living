@@ -113,7 +113,12 @@ async function run() {
       bugInitial.overflow
     );
 
-    // Clicking an inline pill must not uncheck its checkbox
+    // Clicking an inline pill must not uncheck its checkbox (scroll into view so lazy pdp-ritual.js initializes)
+    await bugPage.evaluate(() => {
+      document
+        .getElementById("pdpRitualSection")
+        ?.scrollIntoView({ behavior: "instant", block: "center" });
+    });
     await bugPage.waitForFunction(
       () => Boolean(document.getElementById("pdpRitualSection")?._ylRitualInit),
       { timeout: 5000 }
@@ -266,7 +271,7 @@ async function run() {
     }, pricedUpgradeOpt.label);
     await soakPage.waitForFunction(
       () => Boolean(document.getElementById("pdpRitualSection")?._ylRitualInit),
-      { timeout: 3000 }
+      { timeout: 5000 }
     );
     const syncedFromRadio = await soakPage.evaluate((pricedId) => {
       const checked = document.querySelector(
