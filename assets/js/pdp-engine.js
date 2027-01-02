@@ -824,8 +824,12 @@
       function setStickyVisible(show) {
         if (show && isStickyViewport()) {
           stickyWantVisible = true;
-          if (typeof window !== "undefined" && typeof window.YL_ENSURE_CSS === "function") {
-            window.YL_ENSURE_CSS(stickyCssHref, applyStickyVisible);
+          if (typeof window !== "undefined" && window.YL_ENSURE_CSS) {
+            var m = stickySheet && !window.YL_A11yModal && loadA11yModal?.();
+            window.YL_ENSURE_CSS(
+              stickyCssHref,
+              m ? () => m.then(applyStickyVisible) : applyStickyVisible
+            );
           } else {
             applyStickyVisible();
           }
@@ -1077,12 +1081,7 @@
     }
 
     function syncPdpVariantUrl(val) {
-      if (
-        !val ||
-        typeof window === "undefined" ||
-        !window.history ||
-        !window.history.replaceState
-      ) {
+      if (!val || typeof window === "undefined" || !window.history?.replaceState) {
         return;
       }
       try {
@@ -1113,20 +1112,16 @@
         var priceEl =
           doc.querySelector(".pdp-details .pdp-price") ||
           doc.querySelector(".pdp-price-row .price");
-        var valEl =
-          priceEl && typeof priceEl.querySelector === "function"
-            ? priceEl.querySelector(".pdp-price-value")
-            : null;
+        var valEl = priceEl?.querySelector?.(".pdp-price-value");
         var rawText = valEl || priceEl ? String((valEl || priceEl).textContent || "") : "";
         price = parseFloat(rawText.replace(/[^0-9.]/g, "")) || 0;
         if (!price) {
           var addBtn = byId("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
-          price = parseFloat(addBtn && addBtn.getAttribute("data-item-price")) || 0;
+          price = parseFloat(addBtn?.getAttribute("data-item-price")) || 0;
         }
       }
       var qtyEl = byId("pdpQty");
-      var q =
-        typeof qty === "number" && isFinite(qty) ? qty : parseInt(qtyEl && qtyEl.value, 10) || 1;
+      var q = typeof qty === "number" && isFinite(qty) ? qty : parseInt(qtyEl?.value, 10) || 1;
       var pts = loyaltyPointsForPrice(price, q, loyalty);
       var ptsUnit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
       setTpl(badge, loyalty.emoji + " Earn " + pts + " " + ptsUnit, "tpl.earnPoints", {
@@ -1143,10 +1138,7 @@
       var sibs = Array.from(qsa('.pdp-variant-group input[name="pdpVariant"]')).map(function (inp) {
         return { label: inp.value };
       });
-      var up =
-        cu && typeof cu.getUnitPricing === "function"
-          ? cu.getUnitPricing(val, price, sibs.length ? sibs : null)
-          : null;
+      var up = cu?.getUnitPricing?.(val, price, sibs.length ? sibs : null);
       if (!up) {
         el.hidden = true;
         el.textContent = "";
@@ -1177,37 +1169,26 @@
       var doc = document;
       var mainImg = byId("pdpMainImage");
       if (!mainImg) return;
-      var gallery =
-        (typeof mainImg.closest === "function" && mainImg.closest(".pdp-gallery")) ||
-        qs(".pdp-gallery");
+      var gallery = mainImg.closest?.(".pdp-gallery") || qs(".pdp-gallery");
       var normalized = String(safe).replace(/^(?:\/+|\.\.?\/)+/, "");
       var resolvedUrl = rootAbsImage(normalized);
-      var thumbs =
-        gallery && typeof gallery.querySelectorAll === "function"
-          ? Array.from(gallery.querySelectorAll(".pdp-thumb"))
-          : [];
+      var thumbs = Array.from(gallery?.querySelectorAll?.(".pdp-thumb") || []);
       var matchedThumb =
         activeThumb ||
         thumbs.find(function (t) {
           return (
-            String(
-              (typeof t.getAttribute === "function" && t.getAttribute("data-image")) || ""
-            ).replace(/^(?:\/+|\.\.?\/)+/, "") === normalized
+            String(t.getAttribute?.("data-image") || "").replace(/^(?:\/+|\.\.?\/)+/, "") ===
+            normalized
           );
         }) ||
         null;
-      var productId =
-        gallery && typeof gallery.getAttribute === "function"
-          ? gallery.getAttribute("data-product-id")
-          : "";
+      var productId = gallery?.getAttribute?.("data-product-id") || "";
       var product = productId ? getProductMap().get(productId) : null;
-      var picture = typeof mainImg.closest === "function" ? mainImg.closest("picture") : null;
+      var picture = mainImg.closest?.("picture") || null;
       var fallbackSwap = function () {
-        if (picture && typeof picture.querySelectorAll === "function") {
-          Array.from(picture.querySelectorAll("source")).forEach(function (s) {
-            s.remove();
-          });
-        }
+        Array.from(picture?.querySelectorAll?.("source") || []).forEach(function (s) {
+          s.remove();
+        });
         mainImg.src = resolvedUrl;
       };
       if (product) {
