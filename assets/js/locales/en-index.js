@@ -316,7 +316,7 @@
   "auto.nextLiveAppearance.6ff239": "Next Live Appearance",
   "auto.nightMarket.eee899": "Night Market",
   "auto.no.816c52": "No",
-  "auto.noAccountNoPassword.edab58": "No account, no password. Enter your checkout email for a link to every order placed with it—what you bought, where it is, and a Reorder button that refills your cart.",
+  "auto.noAccountNoPassword.edab58": "No account, no password. Enter your checkout email for a one-time link to your past orders, Alt-Points balance, and your Give $5, Get $5 referral link.",
   "auto.noEssentialOilsNo.4e022d": "No essential oils, no added fragrance. Contains sweet almond oil (tree nut) and lanolin (wool-derived).",
   "auto.noEssentialOilsNo.57e553": "No essential oils, no added fragrance.",
   "auto.noEssentialOilsNo.b745ba": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Made for family use (supervise young children).",

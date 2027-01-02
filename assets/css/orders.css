@@ -239,6 +239,60 @@
   margin: 8px 0 12px;
 }
 
+.orders-perks-strip {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+}
+
+.orders-perk-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.orders-perk-icon {
+  color: var(--whiskey);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.orders-perk-copy {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+}
+
+.orders-perk-copy strong {
+  color: var(--paper);
+}
+
+@media (min-width: 640px) {
+  .orders-perks-strip {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+
+  .orders-perk-item + .orders-perk-item {
+    border-left: 1px solid var(--hide);
+    padding-left: 20px;
+  }
+}
+
+.orders-loyalty-anchor {
+  scroll-margin-top: 90px;
+}
+
+.orders-loyalty-anchor:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .order-lookup-card {
   background: var(--ink-2);
   border: 1px solid var(--hide);
