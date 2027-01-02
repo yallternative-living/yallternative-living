@@ -436,7 +436,7 @@
           if (!res || res.status !== 200 || !res.data || !isArr(res.data.orders)) {
             summary.textContent = tr(
               "orders.filterFailed",
-              "We couldn't update your orders just now. Please try again."
+              "I couldn't update your orders just now. Please try again."
             );
             renderPager();
             return;
@@ -466,7 +466,7 @@
         () => {
           if (mySeq !== state.reqSeq) return;
           state.loading = false;
-          summary.textContent = "We couldn't update your orders just now. Please try again.";
+          summary.textContent = "I couldn't update your orders just now. Please try again.";
           renderPager();
         }
       );

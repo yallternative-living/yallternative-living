@@ -78,7 +78,7 @@ const mockCatalog = {
   shop: { freeShippingThreshold: 40 }
 };
 
-const INTRO = "Good news: the thing you asked us to watch is back on the shelf.";
+const INTRO = "Good news: the thing you asked me to watch is back on the shelf.";
 
 const mockContent = {
   site: {

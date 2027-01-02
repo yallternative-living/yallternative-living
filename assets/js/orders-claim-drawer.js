@@ -156,7 +156,7 @@
         tr(
           "orders.claimNotesPlaceholder",
           null,
-          "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
+          "Tell me what arrived damaged, which size you need for an exchange, or anything else helpful."
         );
     }
 
@@ -530,7 +530,7 @@
         var failMsg = tr(
           "orders.claimFailed",
           null,
-          "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+          "Couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
         );
         var resetBtn = () => {
           submitBtn.disabled = !activeClaimState.order?.items?.length;
@@ -564,12 +564,12 @@
                     ? tr(
                         "orders.claimSavedEmailed",
                         null,
-                        "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
+                        "I've emailed this reference to the address on your order. I'll review it and follow up within 1–2 business days."
                       )
                     : tr(
                         "orders.claimSavedNoEmail",
                         null,
-                        "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
+                        "Keep this reference handy. I'll review your claim and follow up within 1–2 business days."
                       ),
                   closeClaimDrawer
                 );
@@ -607,7 +607,7 @@
           tr(
             "orders.claimExchangeRule",
             null,
-            "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
+            "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless I made a mistake with your order, exchange return shipping is paid by the customer."
           )
         );
         var hygiene = addP(
@@ -639,7 +639,7 @@
             : tr(
                 "orders.claimDamageRule",
                 null,
-                "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
+                "Broken, damaged, or wrong items are on me within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and I'll make it right with a replacement or refund."
               )
         );
         if (ageDays > 7) {

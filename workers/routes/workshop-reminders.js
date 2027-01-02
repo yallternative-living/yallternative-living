@@ -24,10 +24,11 @@
 import { escapeHtml, intOr, resolveSiteOrigin } from "./http.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
-import { loadEvents, loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { TICKET_ID_PREFIX, workshopIdOf } from "../state/tickets.js";
-import { emailForHash, shortOrderRef } from "../state/orders.js";
-import { getOrderSignal, hashEmail, suppressionReason } from "../state/retention.js";
+import { shortOrderRef } from "../state/orders.js";
+import { hashEmail, suppressionReason } from "../state/retention.js";
+import { resolveBuyerEmailForOrder } from "./pickup-reminders.js";
 import { getConfirmedAttendeesForWorkshop } from "../state/workshop-attendees.js";
 import {
   orderEmailSent,
@@ -65,7 +66,7 @@ export const WORKSHOP_REMINDER_BATCH = MARKET_REMINDER_BATCH;
 
 /** Copy used when `site.automations.workshopReminderIntro` is empty. */
 export const DEFAULT_WORKSHOP_REMINDER_INTRO =
-  "Quick reminder that your workshop is tomorrow! We'll have all your supplies ready and waiting.";
+  "Quick reminder that your workshop is tomorrow! I'll have all your supplies ready and waiting.";
 
 /** Workshops in `events.workshops` that start on `day` (America/New_York). */
 export function workshopsStartingOn(events, day) {
@@ -160,20 +161,6 @@ export function workshopReminderEmail(workshop, orderRef, siteOrigin, intro) {
   };
 }
 
-async function resolveBuyerEmailForOrder(db, orderRow) {
-  const signal = await getOrderSignal(db, orderRow.session_id);
-  if (signal && typeof signal.email === "string" && signal.email.trim()) {
-    return signal.email.trim();
-  }
-  if (orderRow.email_hash) {
-    const byHash = await emailForHash(db, orderRow.email_hash);
-    if (typeof byHash === "string" && byHash.trim()) {
-      return byHash.trim();
-    }
-  }
-  return "";
-}
-
 /**
  * Sends the 24-hour transactional reminder for every workshop starting tomorrow
  * in `America/New_York`.
@@ -188,8 +175,7 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
   const site = await loadSiteSettings(env, ctx);
   if (site.enableWorkshopReminders === false) return { reason: "disabled" };
 
-  const automations =
-    (site.automations && typeof site.automations === "object" && site.automations) || {};
+  const automations = automationsOf(site);
   const hourOpts = { max: 23, rejectBlank: true };
   const fallbackHour = intOr(automations.marketReminderHour, DEFAULT_REMINDER_HOUR, hourOpts);
   const hour = intOr(automations.workshopReminderHour, fallbackHour, hourOpts);

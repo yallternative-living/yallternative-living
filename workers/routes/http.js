@@ -399,3 +399,22 @@ export function bearerToken(request) {
   const match = /^Bearer\s+(\S+)$/i.exec(auth);
   return match ? match[1] : "";
 }
+
+export const RATE_LIMIT_ERROR = "Too many requests. Please try again in a minute.";
+
+export function rateLimitResponse(origin, env) {
+  return json({ error: RATE_LIMIT_ERROR }, 429, origin, env);
+}
+
+/**
+ * Appends defined `[key, value]` pairs (from an object or array of pairs) to a
+ * `URLSearchParams` instance, returning it. Null/undefined values are skipped.
+ */
+export function toFormParams(entries, target) {
+  const params = target || new URLSearchParams();
+  const list = Array.isArray(entries) ? entries : Object.entries(entries || {});
+  for (const [k, v] of list) {
+    if (v !== undefined && v !== null) params.append(k, String(v));
+  }
+  return params;
+}

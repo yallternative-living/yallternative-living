@@ -125,17 +125,17 @@
         return "This order was refunded. Refunds usually land back on the way you paid within 5\u201310 business days.";
       }
       if (words === "On hold") {
-        return "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and a person will sort it out.";
+        return "This payment is under review with the card issuer, so the order is on hold. Email orders@yallternativeliving.com and I'll sort it out.";
       }
       var next = "";
       if (words === "Paid, market pick-up") {
         next =
           (market ? "Pick-up at " + market + ". " : "") +
-          "We'll have it packed and waiting at our table, no shipping needed.";
+          "I'll have it packed and waiting at my table, no shipping needed.";
       } else if (words === "Ready for market pick-up") {
         next =
           (market ? "Ready for pick-up at " + market + ". " : "") +
-          "Packed and waiting at our table, no shipping needed.";
+          "Packed and waiting at my table, no shipping needed.";
       } else if (words === "Seat reserved") {
         next = "Your workshop seat is reserved. Venue details and directions are below.";
       } else if (words === "Paid, delivered by email") {
@@ -143,7 +143,7 @@
           "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.";
       } else if (words === "Paid, being packed") {
         next =
-          "Most orders ship in 1\u20133 business days. We'll email tracking the moment it leaves Landrum.";
+          "Most orders ship in 1\u20133 business days. I'll email tracking the moment it leaves Landrum.";
       }
       /* Said in every state, not only when nothing else is: a part refund on
          an order still being packed went unmentioned. */
@@ -201,7 +201,7 @@
       var nextStep = orderStatusNextStep(order, true);
       if (nextStep) {
         var nextP = el("p", "order-status-next");
-        var market = /^Pick-up at (.+)\. We'll have it/.exec(nextStep);
+        var market = /^Pick-up at (.+)\. I'll have it/.exec(nextStep);
         if (market) setTpl(nextP, nextStep, "tpl.statusPickup", { market: market[1] });
         else nextP.textContent = nextStep;
         card.appendChild(nextP);
@@ -519,7 +519,7 @@
           if (status === 404) {
             showMsg(
               "order-status-not-found",
-              "We couldn't find an order with that reference and email.",
+              "Couldn't find an order with that reference and email.",
               "",
               orderStatusNotFoundHelpHTML(typedReference)
             );
@@ -578,12 +578,12 @@
         "The email address has to be the one typed at checkout &mdash; a different " +
         "address, even your own, comes back as not found.</p>" +
         "<p>Still stuck? " +
-        (safeRef ? "Send us <strong>" + safeRef + "</strong> " : "Send us your receipt code ") +
-        "and the email you paid with, and a real person will check where it stands " +
+        (safeRef ? "Send me <strong>" + safeRef + "</strong> " : "Send me your receipt code ") +
+        "and the email you paid with, and I'll check where it stands " +
         "<strong>within two business days</strong>.</p>" +
         '<p><a class="btn btn-primary" href="' +
         orderStatusMailtoHref(reference) +
-        '">Email us about this order</a></p>' +
+        '">Email me about this order</a></p>' +
         "</div>"
       );
     }
@@ -592,16 +592,16 @@
       var safeRef = attrEsc(reference || "");
       return (
         '<div class="order-lookup-unavailable" role="status">' +
-        "<h2>We look this one up by hand</h2>" +
-        "<p>We couldn&rsquo;t reach the order system just now &mdash; every batch is made and boxed " +
-        "by one person, and that same person can check on it directly. " +
-        (safeRef ? "Send us <strong>" + safeRef + "</strong> " : "Send us your order reference ") +
-        "and we&rsquo;ll check where it stands and write back " +
+        "<h2>I look this one up by hand</h2>" +
+        "<p>Couldn&rsquo;t reach the order system just now &mdash; I make and box every batch " +
+        "myself, and I can check on it directly. " +
+        (safeRef ? "Send me <strong>" + safeRef + "</strong> " : "Send me your order reference ") +
+        "and I&rsquo;ll check where it stands and write back " +
         "<strong>within two business days</strong>.</p>" +
         '<p><a class="btn btn-primary" href="' +
         orderStatusMailtoHref(reference) +
-        '">Email us about this order</a></p>' +
-        '<p class="muted">Prefer to write it yourself? We\'re at ' +
+        '">Email me about this order</a></p>' +
+        '<p class="muted">Prefer to write it yourself? I\'m at ' +
         '<a href="mailto:orders@yallternativeliving.com">orders@yallternativeliving.com</a>.</p>' +
         "</div>"
       );

@@ -63,6 +63,7 @@ import {
 import { alertOwner } from "./alerts.js";
 import { createPromotionCode, deactivatePromotionCode, stripeGet } from "./stripe.js";
 import {
+  automationsOf,
   loadPointsPerDollar,
   loadProductIndex,
   loadSiteSettings,
@@ -377,11 +378,11 @@ function renderLoyaltyEmail(opts, loyaltyConfig) {
 
 /** Fallback intros when the matching `site.automations.*` CMS field is blank. */
 export const DEFAULT_USAGE_GUIDE_INTRO =
-  "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)";
+  "Here's how to actually use the thing, before you just smell it and put it on a shelf. (I see you. I do it too.)";
 export const DEFAULT_RECOVERY_INTRO =
   "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.";
 export const DEFAULT_REPLENISHMENT_INTRO =
-  "Running low? We built you a shortcut before you have to think about it. One click drops your usual back into your cart — no account, no hunting through the shop.";
+  "Running low? I built you a shortcut before you have to think about it. One click drops your usual back into your cart — no account, no hunting through the shop.";
 
 /**
  * Day 4 after dispatch (USAGE_GUIDE_AFTER_DISPATCH_MS): how to actually use the thing.
@@ -473,7 +474,7 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
     return `${siteOrigin}/products/${item.id}.html${qs.length ? `?${qs.join("&")}` : ""}#pdpReviews`;
   };
   const closingHtml = emailP(
-    "No code, no bribe, no strings — we just want the honest version. If something went wrong instead, hit reply and we&#39;ll make it right.",
+    "No code, no bribe, no strings — I just want the honest version. If something went wrong instead, hit reply and I&#39;ll make it right.",
     { muted: true, margin: "0" }
   );
 
@@ -485,14 +486,14 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
       (customIntro
         ? emailP(escapeHtml(customIntro))
         : emailP(
-            "You&#39;ve had it a little while now. Tell us the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; We can take it, and the next person reading the page genuinely needs to know."
+            "You&#39;ve had it a little while now. Tell me the truth. Good, bad, or &ldquo;it&#39;s fine, I guess.&rdquo; I can take it, and the next person reading the page genuinely needs to know."
           )) +
       renderEmailButton(url, "Leave a review") +
       closingHtml;
     return {
       subject: `Quick one — how's the ${name} treating you?`,
       ...renderEmail({
-        preheader: `Tell us honestly how ${name} has been treating you.`,
+        preheader: `Tell me honestly how ${name} has been treating you.`,
         heading: `How's the ${name} treating you?`,
         bodyHtml
       })
@@ -502,7 +503,7 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
   const ordersPortalUrl = `${siteOrigin}/orders.html`;
   const introCopy =
     customIntro ||
-    "You've had your order a little while now — tell us the truth on any item you've tried. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.";
+    "You've had your order a little while now — tell me the truth on any item you've tried. Good, bad, or \"it's fine, I guess.\" I can take it, and the next person reading the page genuinely needs to know.";
   const listHtml =
     '<ul style="margin:0 0 20px;padding-left:20px;">' +
     items
@@ -521,7 +522,7 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
   return {
     subject: "Quick one — how's your recent order treating you?",
     ...renderEmail({
-      preheader: "Tell us honestly how your recent order has been treating you.",
+      preheader: "Tell me honestly how your recent order has been treating you.",
       heading: "How's your order treating you?",
       bodyHtml
     })
@@ -571,7 +572,7 @@ export function replenishmentEmail(items, reorderUrl, siteOrigin, intro, unavail
 
   const unavailableHtml = unavailable.length
     ? emailP(
-        "Heads up — we left these out of your one-click cart because the exact option you ordered is currently sold out. Visit the product page to check other options or join the restock list:",
+        "Heads up — I left these out of your one-click cart because the exact option you ordered is currently sold out. Visit the product page to check other options or join the restock list:",
         { margin: "0 0 8px" }
       ) +
       `<ul style="margin:0 0 18px;padding-left:20px;color:#2b2118;font-size:14px;line-height:1.6;">` +
@@ -783,42 +784,56 @@ export function recoveryEmail(recoveryUrl, intro, options = {}) {
   };
 }
 
+function renderPromoCodeEmail({
+  leadHtml,
+  codeLabel,
+  code,
+  subline,
+  ctaUrl,
+  ctaLabel,
+  extraHtml = "",
+  closingHtml,
+  subject,
+  preheader,
+  heading,
+  loyalty
+}) {
+  const bodyHtml =
+    emailP(leadHtml) +
+    renderCodeWell({ label: codeLabel, value: code, subline }) +
+    renderEmailButton(ctaUrl, ctaLabel) +
+    extraHtml +
+    emailP(closingHtml, { muted: true, margin: "0" });
+  const opts = { preheader, heading, bodyHtml };
+  return { subject, ...(loyalty ? renderLoyaltyEmail(opts, loyalty) : renderEmail(opts)) };
+}
+
+const DEFAULT_PROMO_CLOSING =
+  "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo;.";
+
 /** Birthday club: a single-use $5 code, on the day. */
 export function birthdayEmail(code, amountCents, siteOrigin, intro) {
   const amount = (amountCents / 100).toFixed(2);
   const customIntro = typeof intro === "string" ? intro.trim() : "";
-  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
-  const bodyHtml =
-    (customIntro
-      ? emailP(escapeHtml(customIntro))
-      : emailP(
-          `Here&#39;s <strong>$${escapeHtml(amount)} off</strong>, because you told us when to celebrate you and we wrote it down.`
-        )) +
-    renderCodeWell({
-      label: "Your birthday code",
-      value: code,
-      subline: customIntro
-        ? `$${amount} off on orders $20+ — one use, yours only, good for 30 days.`
-        : "One use, yours only, good for 30 days on orders $20+."
-    }) +
-    renderEmailButton(shopUrl, "Go treat yourself") +
-    emailP(
-      "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo;.",
-      {
-        muted: true,
-        margin: "0"
-      }
-    );
-  const rendered = renderEmail({
+  const rendered = renderPromoCodeEmail({
+    leadHtml: customIntro
+      ? escapeHtml(customIntro)
+      : `Here&#39;s <strong>$${escapeHtml(amount)} off</strong>, because you told me when to celebrate you and I wrote it down.`,
+    codeLabel: "Your birthday code",
+    code,
+    subline: customIntro
+      ? `$${amount} off on orders $20+ — one use, yours only, good for 30 days.`
+      : "One use, yours only, good for 30 days on orders $20+.",
+    ctaUrl: `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`,
+    ctaLabel: "Go treat yourself",
+    closingHtml: DEFAULT_PROMO_CLOSING,
+    subject: `Happy birthday — here's $${amount} on me`,
     preheader: `Happy birthday — here is $${amount} off your next order.`,
-    heading: "Happy birthday, y'all",
-    bodyHtml
+    heading: "Happy birthday, y'all"
   });
-  return {
-    subject: `Happy birthday — here's $${amount} on us`,
-    html: rendered.html,
-    text: customIntro ? rendered.text.replace(code, `$${amount} off: ${code}`) : rendered.text
-  };
+  return customIntro
+    ? { ...rendered, text: rendered.text.replace(code, `$${amount} off: ${code}`) }
+    : rendered;
 }
 
 /**
@@ -828,35 +843,22 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
  * the cart in one click.
  */
 export function welcomeCodeEmail(code, siteOrigin, claimUrl) {
-  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
   const hasClaimUrl = typeof claimUrl === "string" && claimUrl.trim().length > 0;
-  const ctaUrl = hasClaimUrl ? claimUrl.trim() : shopUrl;
-  const ctaLabel = hasClaimUrl ? "Apply 10% off & start shopping" : "Start shopping";
-  const bodyHtml =
-    emailP(
-      "Thanks for joining the list. Here&#39;s the 10% off we promised for your first order."
-    ) +
-    renderCodeWell({
-      label: "Your welcome code",
-      value: code,
-      subline: `One use, first order only, good for ${WELCOME_CODE_DAYS} days.`
-    }) +
-    renderEmailButton(ctaUrl, ctaLabel) +
-    emailP(
-      "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo;.",
-      {
-        muted: true,
-        margin: "0"
-      }
-    );
-  return {
+  return renderPromoCodeEmail({
+    leadHtml:
+      "Thanks for joining the list. Here&#39;s the 10% off I promised for your first order.",
+    codeLabel: "Your welcome code",
+    code,
+    subline: `One use, first order only, good for ${WELCOME_CODE_DAYS} days.`,
+    ctaUrl: hasClaimUrl
+      ? claimUrl.trim()
+      : `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`,
+    ctaLabel: hasClaimUrl ? "Apply 10% off & start shopping" : "Start shopping",
+    closingHtml: DEFAULT_PROMO_CLOSING,
     subject: "Your Y'allternative Living welcome code",
-    ...renderEmail({
-      preheader: "Your 10% welcome code is inside.",
-      heading: "Welcome to the list, y'all",
-      bodyHtml
-    })
-  };
+    preheader: "Your 10% welcome code is inside.",
+    heading: "Welcome to the list, y'all"
+  });
 }
 
 /**
@@ -869,7 +871,7 @@ export function birthdayChangeEmail(monthDay, confirmUrl) {
   const pretty = `${mm}/${dd}`;
   const bodyHtml =
     emailP(
-      `Someone (hopefully you) asked us to change the birthday on file for this address to <strong>${escapeHtml(pretty)}</strong>.`
+      `Someone (hopefully you) asked me to change the birthday on file for this address to <strong>${escapeHtml(pretty)}</strong>.`
     ) +
     renderEmailButton(confirmUrl, "Yes, change it") +
     emailP(
@@ -898,67 +900,40 @@ export function loyaltyRewardEmail(
   const loyalty = normalizeLoyaltyConfig(loyaltyConfig);
   const unit = pointsSpent === 1 ? loyalty.singular : loyalty.name;
   const amount = (amountCents / 100).toFixed(2);
-  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
-  const bodyHtml =
-    emailP(
-      `That&#39;s ${escapeHtml(String(pointsSpent))} ${escapeHtml(unit)} cashed in. No account to log into, no balance to babysit — we did it for you.`
-    ) +
-    renderCodeWell({
-      label: "Your reward code",
-      value: code,
-      subline: "One use, yours only, good for 30 days."
-    }) +
-    renderEmailButton(shopUrl, "Spend it") +
-    pointsLine(pointsUrl, loyalty) +
-    emailP(
+  return renderPromoCodeEmail({
+    leadHtml: `That&#39;s ${escapeHtml(String(pointsSpent))} ${escapeHtml(unit)} cashed in. No account to log into, no balance to babysit — I did it for you.`,
+    codeLabel: "Your reward code",
+    code,
+    subline: "One use, yours only, good for 30 days.",
+    ctaUrl: `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`,
+    ctaLabel: "Spend it",
+    extraHtml: pointsLine(pointsUrl, loyalty),
+    closingHtml:
       "Tap the button above to apply it automatically. Points keep adding up from here; the next code turns up on its own.",
-      {
-        muted: true,
-        margin: "0"
-      }
-    );
-  return {
     subject: `Your ${loyalty.name} just turned into $${amount} off`,
-    ...renderLoyaltyEmail(
-      {
-        preheader: `Your ${pointsSpent} ${unit} turned into $${amount} off.`,
-        heading: `You just earned $${amount} off`,
-        bodyHtml
-      },
-      loyalty
-    )
-  };
+    preheader: `Your ${pointsSpent} ${unit} turned into $${amount} off.`,
+    heading: `You just earned $${amount} off`,
+    loyalty
+  });
 }
 
 /** Referral reward: a friend completed their first order using your link. */
 export function referralRewardEmail(code, amountCents, siteOrigin) {
   const amount = (amountCents / 100).toFixed(2);
-  const shopUrl = `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`;
-  const bodyHtml =
-    emailP(
-      "Your friend just placed their first order using your referral link, so here is your thank-you from the workbench."
-    ) +
-    renderCodeWell({
-      label: "Your $5 referral reward code",
-      value: code,
-      subline: "One use, yours only, good for 30 days."
-    }) +
-    renderEmailButton(shopUrl, "Shop with your $5 off") +
-    emailP(
-      "Tap the button above to apply it automatically in your cart. Your personal referral link in Your Orders keeps working for every new friend you send our way.",
-      {
-        muted: true,
-        margin: "0"
-      }
-    );
-  return {
+  return renderPromoCodeEmail({
+    leadHtml:
+      "Your friend just placed their first order using your referral link, so here is your thank-you from the workbench.",
+    codeLabel: "Your $5 referral reward code",
+    code,
+    subline: "One use, yours only, good for 30 days.",
+    ctaUrl: `${siteOrigin}/shop.html?promo=${encodeURIComponent(code)}`,
+    ctaLabel: "Shop with your $5 off",
+    closingHtml:
+      "Tap the button above to apply it automatically in your cart. Your personal referral link in Your Orders keeps working for every new friend you send my way.",
     subject: `Your friend ordered — here's $${amount} off`,
-    ...renderEmail({
-      preheader: `Your friend ordered — here is your $${amount} off code.`,
-      heading: `You earned $${amount} off`,
-      bodyHtml
-    })
-  };
+    preheader: `Your friend ordered — here is your $${amount} off code.`,
+    heading: `You earned $${amount} off`
+  });
 }
 
 /* -------------------------------------------------------------- the sender */
@@ -1247,8 +1222,7 @@ async function renderQueuedEmail(env, ctx, row, productIndex, site, liveCounts =
     .filter(Boolean);
   const products = ids.map((id) => productIndex.get(id)).filter(Boolean);
 
-  const automations =
-    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+  const automations = automationsOf(site);
 
   const loyalty = normalizeLoyaltyConfig(site);
 
@@ -1510,7 +1484,7 @@ export async function mintAndSendWelcomeCode(env, email, canonical, config, opts
       return {
         ok: false,
         status: 502,
-        error: "We could not make your code just now. Please try again shortly."
+        error: "Could not make your code just now. Please try again shortly."
       };
     }
     await saveWelcomeCode(env.STATE_DB, {
@@ -1567,7 +1541,7 @@ export async function mintAndSendWelcomeCode(env, email, canonical, config, opts
   return {
     ok: false,
     status: 502,
-    error: "We could not send your code just now. Please try again shortly."
+    error: "Could not send your code just now. Please try again shortly."
   };
 }
 
