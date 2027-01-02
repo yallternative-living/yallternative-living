@@ -18,8 +18,10 @@ const {
   inspectTouchControls
 } = require("./lib/mobile-viewport.js");
 const {
+  waitForAnimationFrames,
   waitForCartDrawerOpen: waitForDrawerOpen,
-  waitForCartDrawerClosed: waitForDrawerClosed
+  waitForCartDrawerClosed: waitForDrawerClosed,
+  waitForScrollSettled
 } = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -42,6 +44,29 @@ function check(name, ok, detail) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function scrollIntoViewportAndSettle(page, selector, timeout = 10000) {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (el) el.scrollIntoView({ behavior: "instant", block: "center" });
+    }, selector);
+    await waitForScrollSettled(page, { stableFrames: 2, timeout: 1500 });
+    await waitForAnimationFrames(page, 2);
+    const ready = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      const vw = document.documentElement.clientWidth || window.innerWidth;
+      const vh = document.documentElement.clientHeight || window.innerHeight;
+      return (
+        r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= vh && r.left >= 0 && r.right <= vw
+      );
+    }, selector);
+    if (ready || Date.now() >= deadline) return;
+  }
+}
 
 async function openPage(browser, baseUrl, route, opts = {}) {
   const context = await browser.createBrowserContext();
@@ -329,12 +354,7 @@ async function run() {
     {
       const { page, close } = await openPage(browser, baseUrl, "/shop.html");
       await page.waitForSelector("#open-apothecary-quiz-btn", { visible: true, timeout: 10000 });
-      await page.evaluate(() => {
-        document
-          .getElementById("open-apothecary-quiz-btn")
-          ?.scrollIntoView({ behavior: "instant", block: "center" });
-      });
-      await sleep(50);
+      await scrollIntoViewportAndSettle(page, "#open-apothecary-quiz-btn");
       await page.focus("#open-apothecary-quiz-btn");
       await page.click("#open-apothecary-quiz-btn");
       await page.waitForSelector("#apothecary-quiz-modal[open]", { visible: true, timeout: 10000 });
@@ -451,12 +471,7 @@ async function run() {
       const expectedCount = await page.evaluate(
         () => document.querySelectorAll('#pdpRitualSection input[type="checkbox"]:checked').length
       );
-      await page.evaluate(() => {
-        document
-          .querySelector("#pdpRitualSection .pdp-ritual-add-btn")
-          ?.scrollIntoView({ behavior: "instant", block: "center" });
-      });
-      await sleep(50);
+      await scrollIntoViewportAndSettle(page, "#pdpRitualSection .pdp-ritual-add-btn");
       await page.click("#pdpRitualSection .pdp-ritual-add-btn");
       await waitForDrawerOpen(page);
       const ritualState = await readDrawerAndFocus(page);
@@ -543,12 +558,7 @@ async function run() {
       // 5d. Apothecary quiz modal -> Cart drawer on mobile
       const { page, close } = await openPage(browser, baseUrl, "/shop.html", { mobile: "iphone" });
       await page.waitForSelector("#open-apothecary-quiz-btn", { visible: true, timeout: 10000 });
-      await page.evaluate(() => {
-        document
-          .getElementById("open-apothecary-quiz-btn")
-          ?.scrollIntoView({ behavior: "instant", block: "center" });
-      });
-      await sleep(50);
+      await scrollIntoViewportAndSettle(page, "#open-apothecary-quiz-btn");
       const quizTriggerTouch = await inspectTouchControls(page, ["#open-apothecary-quiz-btn"], {
         minHeight: 36,
         minWidth: 44
