@@ -10,7 +10,7 @@ window.YL_IMAGES = (function () {
     ["backroad-soak-alt1.jpg", 900, 1200, [480, 800]],
     ["backroad-soak-alt2.jpg", 1200, 900, [480, 800]],
     ["backroad-soak-alt3.jpg", 903, 1200, [480, 800]],
-    ["backroad-soak.jpg", 1053, 1400, [480, 800]],
+    ["backroad-soak.jpg", 1053, 702, [480, 800]],
     ["beard-salve-alt1.jpg", 1588, 1017, [480, 800]],
     ["beard-salve.jpg", 1400, 933, [480, 800]],
     ["bug-spray-alt1.jpg", 900, 1200, [480, 800]],

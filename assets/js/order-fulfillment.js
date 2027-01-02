@@ -268,7 +268,7 @@
         titleKey: "orders.banner.unpaidTitle",
         titleEn: "Payment pending",
         detailKey: "orders.banner.unpaidDetail",
-        detailEn: "We'll start preparing this order as soon as payment clears.",
+        detailEn: "I'll start preparing this order as soon as payment clears.",
         trackingUrl: "",
         shippedAt: ""
       };
@@ -313,7 +313,7 @@
         titleEn: "On hold",
         detailKey: "orders.banner.disputedDetail",
         detailEn:
-          "This payment is under review with the card issuer, so fulfillment is paused. Email orders@yallternativeliving.com and a person will help.",
+          "This payment is under review with the card issuer, so fulfillment is paused. Email orders@yallternativeliving.com and I'll help.",
         trackingUrl: "",
         shippedAt: ""
       };
@@ -405,7 +405,7 @@
             : pickedUp
               ? "orders.step.complete"
               : "orders.step.pickupWaiting",
-          subEn: pickupMarket || (pickedUp ? "Complete" : "Waiting at our table")
+          subEn: pickupMarket || (pickedUp ? "Complete" : "Waiting at my table")
         }
       ];
     } else {

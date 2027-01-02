@@ -710,7 +710,7 @@
             showErr(
               ui.errorBox,
               (res.data && res.data.error) ||
-                "We couldn't submit your review right now. Please try again in a moment."
+                "Couldn't submit your review right now. Please try again in a moment."
             );
           }
           renderDrawer();
@@ -720,7 +720,7 @@
           state.submitting = false;
           showErr(
             ui.errorBox,
-            "We couldn't reach the shop right now. Your text is still here — please try again."
+            "Couldn't reach the shop right now. Your text is still here — please try again."
           );
           renderDrawer();
         }

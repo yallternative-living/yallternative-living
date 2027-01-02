@@ -484,9 +484,9 @@ dialog.yl-compare-modal::backdrop {
   .yl-compare-table thead th {
     position: static;
     top: auto;
-    box-shadow: none;
   }
 
+  .yl-compare-table thead th,
   :root[data-theme="light"] .yl-compare-table thead th {
     box-shadow: none;
   }
