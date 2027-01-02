@@ -85,7 +85,10 @@ body:has(.yl-compare-bar:not([hidden])) .yl-welcome-pill {
   pointer-events: none;
 }
 
-html:has(.yl-welcome-pill) {
+/* Specificity (0,1,0): beats :root (0,1,0) by source order when lazy-loaded,
+   while yielding to html:has(.yl-promo-banner) / html:has(.pdp-sticky-bar) (0,1,1)
+   in styles.css. */
+:root:where(:has(.yl-welcome-pill)) {
   --sticky-bottom-offset: calc(76px + env(safe-area-inset-bottom, 0px));
 }
 
