@@ -10098,6 +10098,9 @@ function renderFreshnessBadgeHtml(p) {
   );
 }
 
+const PDP_ARROW_SVG =
+  '<svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg>';
+
 function renderScentProfileHtml(product) {
   if (!product || !product.scentProfile) return "";
   const sp = product.scentProfile;
@@ -10117,7 +10120,9 @@ function renderScentProfileHtml(product) {
       "            </span>\n" +
       '            <a class="pdp-intensity-link" href="../shop.html?intensity=' +
       encodeURIComponent("Unscented") +
-      '">Browse all Unscented items<span aria-hidden="true">&rarr;</span></a>\n' +
+      '">Browse all Unscented items' +
+      PDP_ARROW_SVG +
+      "</a>\n" +
       "          </div>\n" +
       "        </div>\n" +
       '        <p class="pdp-scent-unscented-note">Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin.</p>\n' +
@@ -10163,7 +10168,9 @@ function renderScentProfileHtml(product) {
     encodeURIComponent(intensityLabel) +
     '">Browse all ' +
     escapeHtml(intensityLabel) +
-    ' scents<span aria-hidden="true">&rarr;</span></a>\n' +
+    " scents" +
+    PDP_ARROW_SVG +
+    "</a>\n" +
     "          </div>\n" +
     "        </div>\n" +
     '        <div class="scent-notes-grid">\n' +
@@ -12209,7 +12216,8 @@ function renderPdpGoodToKnowHtml(p, sizeLabel) {
         encodeURIComponent(scent) +
         '">' +
         escapeHtml(scent) +
-        '<span aria-hidden="true">&rarr;</span></a>'
+        PDP_ARROW_SVG +
+        "</a>"
     });
   }
   if (Array.isArray(p.tags) && p.tags.length) {
@@ -12234,7 +12242,8 @@ function renderPdpGoodToKnowHtml(p, sizeLabel) {
                 encodeURIComponent(t) +
                 '">' +
                 escapeHtml(label) +
-                '<span aria-hidden="true">&rarr;</span></a>'
+                PDP_ARROW_SVG +
+                "</a>"
               );
             }
             return '<span class="pdp-fact-text">' + escapeHtml(label) + "</span>";
