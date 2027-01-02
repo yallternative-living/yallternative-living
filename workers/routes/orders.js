@@ -52,7 +52,15 @@
  * answer 404 and the page shows the contact hand-off instead of a form.
  */
 
-import { ClientError, bearerToken, clientIp, escapeHtml, json, readJson } from "./http.js";
+import {
+  ClientError,
+  bearerToken,
+  clientIp,
+  escapeHtml,
+  json,
+  rateLimitResponse,
+  readJson
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { burnToken, sealSubject, sealText, signToken } from "../state/magic-link.js";
@@ -92,7 +100,7 @@ import {
 import { giftCardLedger } from "../state/gift-card-ledger.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { giftReceiptLink } from "./gift-receipt.js";
-import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { availableCounts } from "../state/inventory.js";
 import {
   deleteRestockSignupForEmail,
@@ -134,11 +142,11 @@ const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 
 /** The one answer request-link gives for any address. */
 export const NEUTRAL_MESSAGE =
-  "If we have orders for that address, a link is on its way. It works once and expires in 24 hours.";
+  "If there are orders for that address, a link is on its way. It works once and expires in 24 hours.";
 
 /** The one answer request-code gives for any address. */
 export const NEUTRAL_CODE_MESSAGE =
-  "If we have orders for that address, a 6-digit code is on its way. It expires in 10 minutes.";
+  "If there are orders for that address, a 6-digit code is on its way. It expires in 10 minutes.";
 
 /** The one refusal the list endpoint gives, whatever went wrong with the token. */
 const BAD_LINK_MESSAGE = "That link is not valid any more. Ask for a fresh one below.";
@@ -313,10 +321,7 @@ async function handleOrdersAuth(request, env, origin, ctx, isCode) {
   }
 
   await ensureSchema(env.STATE_DB);
-  const intro =
-    (site && site.automations && typeof site.automations === "object"
-      ? site.automations.orderLinkIntro
-      : "") || "";
+  const intro = automationsOf(site).orderLinkIntro || "";
   // Behind waitUntil so the answer takes the same time whether or not an
   // email goes out. A ctx without waitUntil (the unit harness) awaits it.
   const work = (
@@ -468,14 +473,14 @@ export async function handleOrdersVerifyCode(request, env, origin, ctx) {
     failOpen: true
   });
   if (!ipLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
   const emailLimit = await checkRateLimit(env, `orders-verify:h:${emailHash}`, {
     ...ORDERS_VERIFY_EMAIL_RATE_LIMIT,
     failOpen: false
   });
   if (!emailLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   await ensureSchema(env.STATE_DB);
@@ -690,7 +695,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     failOpen: true
   });
   if (!limit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const reqUrl = new URL(request.url);
@@ -993,7 +998,7 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
     failOpen: true
   });
   if (!ipLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const token = bearerToken(request);
@@ -1008,7 +1013,7 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
     failOpen: true
   });
   if (!addrLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const body = await readJson(request);
@@ -1046,12 +1051,7 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
     auth.scope
   );
   if (!buyerEmail) {
-    return json(
-      { error: "We could not find an email address for this session." },
-      404,
-      origin,
-      env
-    );
+    return json({ error: "Could not find an email address for this session." }, 404, origin, env);
   }
 
   const result = await setEmailPreferences(env.STATE_DB, buyerEmail, nextTopics);
@@ -1084,7 +1084,7 @@ export async function handleOrdersRestockCancel(request, env, origin, ctx) {
     failOpen: true
   });
   if (!ipLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const token = bearerToken(request);
@@ -1099,7 +1099,7 @@ export async function handleOrdersRestockCancel(request, env, origin, ctx) {
     failOpen: true
   });
   if (!addrLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const body = await readJson(request);
@@ -1116,12 +1116,7 @@ export async function handleOrdersRestockCancel(request, env, origin, ctx) {
     auth.scope
   );
   if (!buyerEmail) {
-    return json(
-      { error: "We could not find an email address for this session." },
-      404,
-      origin,
-      env
-    );
+    return json({ error: "Could not find an email address for this session." }, 404, origin, env);
   }
 
   const { deleted } = await deleteRestockSignupForEmail(env.STATE_DB, id, buyerEmail);
@@ -1153,7 +1148,7 @@ export async function handleOrderReceiptTotals(request, env, origin, ctx) {
     failOpen: true
   });
   if (!ipLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const token = bearerToken(request);
@@ -1168,7 +1163,7 @@ export async function handleOrderReceiptTotals(request, env, origin, ctx) {
     failOpen: true
   });
   if (!addrLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   const body = await readJson(request);

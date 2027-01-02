@@ -52,6 +52,8 @@ import {
   emailP,
   renderEmail,
   renderEmailButton,
+  renderEmailRuleBox,
+  renderEmailSignoff,
   renderKeyValueTable
 } from "./email-shell.js";
 import {
@@ -256,10 +258,10 @@ export async function recordReviewedItemSignal(db, { emailHash, orderRef, produc
 
 export const CONFIRMATIONS = {
   contact: {
-    subject: "We got your message",
-    heading: "We got your message",
+    subject: "Got your message",
+    heading: "Got your message",
     paragraphs: [
-      "Thanks, y'all. Your message came through, and we usually reply within two business days.",
+      "Thanks, y'all. Your message came through, and I usually reply within two business days.",
       "If you need to add anything before you hear back, just reply to this email."
     ],
     get text() {
@@ -267,11 +269,11 @@ export const CONFIRMATIONS = {
     }
   },
   review: {
-    subject: "We got your review",
+    subject: "Got your review",
     heading: "Thanks for your review",
     paragraphs: [
       "Thanks, y'all. Your review came through.",
-      "We read every review before posting it to the site, so it can take a few days to show up. Your email stays private and is never published."
+      "I read every review before posting it to the site, so it can take a few days to show up. Your email stays private and is never published."
     ],
     get text() {
       return buildConfirmationEmail("review").text;
@@ -282,11 +284,7 @@ export const CONFIRMATIONS = {
 export function buildConfirmationEmail(kind) {
   const conf = CONFIRMATIONS[kind] || CONFIRMATIONS.contact;
   const paragraphsHtml = conf.paragraphs.map((p) => emailP(escapeHtml(p))).join("");
-  const bodyHtml =
-    paragraphsHtml +
-    '<p class="yl-muted" style="margin:22px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">' +
-    "Y&#39;allternative Living<br>Landrum, SC" +
-    "</p>";
+  const bodyHtml = paragraphsHtml + renderEmailSignoff("22px 0 0");
   return {
     subject: conf.subject,
     ...renderEmail({
@@ -427,11 +425,13 @@ export function buildNotificationEmail(
   const replyButtonHtml = email ? renderEmailButton(replyHref, `Reply to ${subjectName}`) : "";
 
   const jsonSnippetHtml = reviewJsonSnippet
-    ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;margin-top:20px;padding-top:16px;">' +
-      '<p class="yl-muted" style="margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#5b4d3d;">site-reviews.json snippet:</p>' +
-      '<pre style="margin:0;padding:12px;border-radius:6px;background:#f3ecdf;color:#221a14;font-size:12px;line-height:1.5;overflow-x:auto;white-space:pre-wrap;word-break:break-word;">' +
-      escapeHtml(reviewJsonSnippet) +
-      "</pre></div>"
+    ? renderEmailRuleBox(
+        '<p class="yl-muted" style="margin:0 0 8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#5b4d3d;">site-reviews.json snippet:</p>' +
+          '<pre style="margin:0;padding:12px;border-radius:6px;background:#f3ecdf;color:#221a14;font-size:12px;line-height:1.5;overflow-x:auto;white-space:pre-wrap;word-break:break-word;">' +
+          escapeHtml(reviewJsonSnippet) +
+          "</pre>",
+        { padTop: 16, margin: "margin-top:20px" }
+      )
     : "";
 
   const bodyHtml =
@@ -588,7 +588,7 @@ async function handleSubmission(kind, request, env, origin) {
       {
         ok: false,
         sent: false,
-        error: "Too many submissions from this connection. Please wait a bit or email us at "
+        error: "Too many submissions from this connection. Please wait a bit or email me at "
       },
       429,
       "error"
@@ -635,7 +635,7 @@ async function handleSubmission(kind, request, env, origin) {
         error:
           kind === "review"
             ? "Could not submit your review automatically, so it was not sent. Please email it directly to "
-            : "Could not send your message automatically, so it was not sent. Please email us directly at "
+            : "Could not send your message automatically, so it was not sent. Please email me directly at "
       },
       200,
       "email-us"
@@ -774,7 +774,7 @@ async function handleSubmission(kind, request, env, origin) {
         error:
           kind === "review"
             ? "Review submissions are temporarily unavailable. Please email your review to "
-            : "The contact form is temporarily unavailable. Please email us directly at "
+            : "The contact form is temporarily unavailable. Please email me directly at "
       },
       503,
       "error"
@@ -836,14 +836,14 @@ async function handleSubmission(kind, request, env, origin) {
           {
             ok: false,
             sent: false,
-            error: "Verification is temporarily unavailable. Please email us at "
+            error: "Verification is temporarily unavailable. Please email me at "
           },
           503,
           "error"
         );
       }
       return done(
-        { ok: false, sent: false, error: "Bot check failed. Please try again or email us at " },
+        { ok: false, sent: false, error: "Bot check failed. Please try again or email me at " },
         400,
         "error"
       );
@@ -906,7 +906,7 @@ async function handleSubmission(kind, request, env, origin) {
         error:
           kind === "review"
             ? "Could not send your review right now. Please email it directly to "
-            : "Could not send your message right now. Please email us directly at "
+            : "Could not send your message right now. Please email me directly at "
       },
       502,
       "error"
