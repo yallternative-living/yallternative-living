@@ -2312,14 +2312,12 @@ async function runAllSuites() {
         ["sub.every60", "Every 60 days", "Cada 60 días"],
         ["sub.every90", "Every 90 days", "Cada 90 días"],
         ["sub.startBtn", "Add Subscription to Cart", "Agregar suscripción al carrito"],
-        // Remaining 14
+        // Remaining 12
         ["shop.priceAll", "All Prices", "Todos los precios"],
         ["shop.priceUnder15", "Under $15", "Menos de $15"],
         ["faq.trackYourOrder", "Track Your Order", "Rastrea tu pedido"],
         ["events.filterState", "State", "Estado"],
-        ["events.filterAllStates", "All states", "Todos los estados"],
         ["events.filterType", "Type", "Tipo"],
-        ["events.filterAllTypes", "All types", "Todos los tipos"],
         ["pdp.whatItIs", "What it is", "Qué es"],
         ["pdp.allergenTreeNut", "Tree Nut", "Fruto seco"],
         [
@@ -2332,7 +2330,7 @@ async function runAllSuites() {
         ["form.emailExamplePlaceholder", "you@example.com", "tu@ejemplo.com"],
         ["form.yourEmailPlaceholder", "your@email.com", "nombre@correo.com"]
       ];
-      assert.strictEqual(auditedPairs.length, 51, "must pin all 51 audited strings");
+      assert.strictEqual(auditedPairs.length, 49, "must pin all 49 audited strings");
       const enKeys = Object.keys(enDoc.phrases);
       const esKeys = Object.keys(esDoc.phrases);
       assert.strictEqual(

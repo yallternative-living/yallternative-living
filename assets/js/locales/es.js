@@ -1707,8 +1707,6 @@
   "Mercado queer para mayores de 21 — busca mi puesto interior.",
   "Expo bajo techo de dos días (horario tentativo).",
   "cómo llegar (se abre en una pestaña nueva)",
-  "Todos los estados",
-  "Todos los tipos",
   "Estado",
   "Tipo",
   "Entérate de anuncios de fechas, adelantos y novedades del puesto en Instagram, TikTok y Facebook.",
@@ -2750,7 +2748,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "0345810f2336";
+  var KEY_HASH = "85daf99600b5";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;

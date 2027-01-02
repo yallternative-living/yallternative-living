@@ -2448,110 +2448,90 @@ function runCountdownRolloverTests() {
 }
 
 function runEventsFilterAndAlertTests() {
-  console.log("\n=== Events state/type filters & always-visible market alert panel ===");
-  eq(main.extractEventState({ location: "Rock Hill, SC" }), "SC", "extracts SC from City, ST");
-  eq(main.extractEventState({ location: "Asheville, nc" }), "NC", "uppercases lowercase state");
-  eq(main.extractEventState({ location: "Landrum" }), "Landrum", "falls back to trimmed location");
-  eq(main.extractEventState({}), "", "empty location returns empty string");
+  console.log("\n=== Events filter bar retirement & countdown banner structure ===");
+  eq(main.extractEventState, undefined, "extractEventState is retired");
+  eq(main.renderEventsFilterBar, undefined, "renderEventsFilterBar is retired");
 
-  const makeEl = (tag) => {
-    const listeners = {};
-    const classes = new Set();
-    const attrs = {};
-    const node = {
-      tagName: tag,
-      hidden: false,
-      innerHTML: "",
-      textContent: "",
-      dataset: {},
-      classList: {
-        add: (c) => classes.add(c),
-        toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)),
-        contains: (c) => classes.has(c)
-      },
-      setAttribute: (k, v) => {
-        attrs[k] = String(v);
-      },
-      getAttribute: (k) => (k in attrs ? attrs[k] : null),
-      addEventListener: (ev, fn) => {
-        listeners[ev] = listeners[ev] || [];
-        listeners[ev].push(fn);
-      },
-      trigger: (ev, e) => (listeners[ev] || []).forEach((fn) => fn(e)),
-      querySelector: () => null,
-      querySelectorAll: () => []
-    };
-    return node;
+  const eventsHtml = fs.readFileSync(path.join(__dirname, "..", "events.html"), "utf8");
+  assert(
+    !eventsHtml.includes('id="eventsFilterBar"'),
+    "events.html omits the retired #eventsFilterBar container"
+  );
+
+  // Countdown banner renders crisp eyebrow (no inline emoji), optional note,
+  // sibling .countdown-meta, and contiguous units + caption text order
+  const makeCountdownTicker = require("../assets/js/countdown-ticker.js");
+  const buildBanner = (evt) => {
+    const origNow = Date.now;
+    const origSetInterval = global.setInterval;
+    const origClearInterval = global.clearInterval;
+    const origEvents = mockWindow.YL_EVENTS;
+    const bannerEl = createMockElement("div", { treeSelectors: true });
+    bannerEl.id = "eventsCountdownBanner";
+    Date.now = () => Date.parse("2099-01-27T12:00:00-05:00");
+    global.setInterval = () => 1;
+    global.clearInterval = () => {};
+    mockWindow.YL_EVENTS = { upcoming: [evt] };
+    try {
+      const ticker = makeCountdownTicker({
+        _S: { a: "", bolt: "", pin: "" },
+        attrEsc: (s) =>
+          String(s == null ? "" : s)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;"),
+        byId: (id) => (id === "eventsCountdownBanner" ? bannerEl : null),
+        eventEndMs: main.eventEndMs,
+        eventStartMs: () => Date.parse("2099-01-30T16:00:00Z"),
+        rootAbsLink: (p) => "/" + p,
+        todayInEastern: () => "2099-01-27",
+        updateAnnouncementCrowding: () => {}
+      });
+      ticker.initCountdownTicker();
+      return bannerEl.innerHTML;
+    } finally {
+      Date.now = origNow;
+      global.setInterval = origSetInterval;
+      global.clearInterval = origClearInterval;
+      mockWindow.YL_EVENTS = origEvents;
+    }
   };
 
-  // Single-value filter groups hide filter bar completely
-  const singleBar = makeEl("div");
-  const singleUpcoming = makeEl("div");
-  main.renderEventsFilterBar(singleBar, singleUpcoming, [
-    { id: "e1", name: "One", location: "Greer, SC", type: "Market", date: "2028-01-01" }
-  ]);
-  eq(singleBar.hidden, true, "single-event calendar hides filter bar");
-
-  // Multi-state & multi-type filter bar renders groups, filters, and resets
-  let statusNode = makeEl("p");
-  let resetNode = makeEl("button");
-  const barButtons = [];
-  const filterBar = makeEl("div");
-  filterBar.querySelector = (s) => (s === ".events-filter-status" ? statusNode : null);
-  filterBar.querySelectorAll = (s) => (s === "[data-event-filter]" ? barButtons : []);
-  const upcoming = makeEl("div");
-  upcoming.querySelector = (s) => (s === ".events-filter-reset" ? resetNode : null);
-  const sampleMarkets = [
-    {
-      id: "m1",
-      name: "Rock Hill Oddities",
-      location: "Rock Hill, SC",
-      type: "Oddities",
-      date: "2028-02-01"
-    },
-    {
-      id: "m2",
-      name: "Charlotte Pride",
-      location: "Charlotte, NC",
-      type: "Pride",
-      date: "2028-03-01"
-    }
-  ];
-  main.renderEventsFilterBar(filterBar, upcoming, sampleMarkets);
-  eq(filterBar.hidden, false, "multi-state/type filter bar is visible");
-  assert(filterBar.innerHTML.includes("All states"), "filter bar renders All states pill");
-  assert(filterBar.innerHTML.includes("All types"), "filter bar renders All types pill");
-  eq(statusNode.textContent, "Showing 2 of 2 upcoming markets", "initial live count text");
-
-  // Simulate selecting NC + Oddities -> zero matches + Reset restores both
-  const fakeBtn = (grp, val) => ({
-    getAttribute: (k) => (k === "data-event-filter" ? grp : k === "data-value" ? val : null),
-    closest: () => fakeBtn(grp, val)
+  const withNote = buildBanner({
+    id: "black-lantern-2099",
+    date: "2099-01-30",
+    dateLabel: "January 30, 2099 · Saturday, 11am–3pm",
+    name: "The Black Lantern Bazaar",
+    venue: "The Pour Market",
+    location: "Rock Hill, SC",
+    emoji: "🏮",
+    note: "Oddities, occult, ritual goods & tarot."
   });
-  filterBar.trigger("click", { target: fakeBtn("state", "NC") });
-  eq(statusNode.textContent, "Showing 1 of 2 upcoming markets", "state filter updates count");
   assert(
-    upcoming.innerHTML.includes("Charlotte Pride") &&
-      !upcoming.innerHTML.includes("Rock Hill Oddities"),
-    "state filter renders only matching card"
+    withNote.includes('<span class="countdown-eyebrow">Next Live Appearance</span>'),
+    "countdown eyebrow renders clean text without inline emoji"
+  );
+  assert(!withNote.includes("🏮"), "countdown banner omits blurry inline emoji from eyebrow");
+  assert(
+    withNote.includes('<p class="countdown-note">Oddities, occult, ritual goods &amp; tarot.</p>'),
+    "countdown banner renders .countdown-note when event note is present"
+  );
+  assert(
+    withNote.includes("Days") && withNote.includes("Hours") && withNote.includes("until pop-up"),
+    "countdown banner preserves Days/Hours/until pop-up copy"
   );
 
-  resetNode = makeEl("button");
-  filterBar.trigger("click", { target: fakeBtn("type", "Oddities") });
-  eq(
-    statusNode.textContent,
-    "Showing 0 of 2 upcoming markets",
-    "combined zero-match updates count"
-  );
+  const withoutNote = buildBanner({
+    id: "no-note-2099",
+    date: "2099-01-30",
+    dateLabel: "January 30, 2099 · Saturday, 11am–3pm",
+    name: "Minimal Pop-Up",
+    location: "Landrum, SC"
+  });
   assert(
-    upcoming.innerHTML.includes("events-filter-reset"),
-    "zero-match state renders Reset filters button"
-  );
-  resetNode.trigger("click", {});
-  eq(
-    statusNode.textContent,
-    "Showing 2 of 2 upcoming markets",
-    "Reset filters restores all markets"
+    !withoutNote.includes("countdown-note"),
+    "countdown banner omits .countdown-note when event has no note"
   );
 }
 

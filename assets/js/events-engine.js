@@ -146,127 +146,6 @@
         }
       );
 
-    function extractEventState(ev) {
-      var loc = String((ev && ev.location) || "").trim();
-      if (!loc) return "";
-      var m = loc.match(/,\s*([A-Za-z]{2})\b/);
-      return m ? m[1].toUpperCase() : loc;
-    }
-
-    function renderEventsFilterBar(barEl, upcomingEl, marketList) {
-      if (!barEl || !upcomingEl || !Array.isArray(marketList)) return;
-      var stateSet = new Set();
-      var typeSet = new Set();
-      marketList.forEach((ev) => {
-        var st = extractEventState(ev);
-        if (st) stateSet.add(st);
-        var tp = String((ev && ev.type) || "").trim();
-        if (tp) typeSet.add(tp);
-      });
-      var states = Array.from(stateSet).sort();
-      var types = Array.from(typeSet).sort();
-      if (states.length < 2 && types.length < 2) {
-        barEl.hidden = true;
-        barEl.innerHTML = "";
-        return;
-      }
-      var selState = "";
-      var selType = "";
-      var pill = (group, val, label, active) =>
-        '<button type="button" class="filter-pill' +
-        (active ? " active" : "") +
-        '" data-event-filter="' +
-        group +
-        '" data-value="' +
-        attrEsc(val) +
-        '" aria-pressed="' +
-        (active ? "true" : "false") +
-        '">' +
-        attrEsc(label) +
-        "</button>";
-      var groupHtml = (group, label, vals, allLabel) =>
-        vals.length < 2
-          ? ""
-          : '<div class="events-filter-group" role="group" aria-label="' +
-            attrEsc(label) +
-            '"><span class="events-filter-label">' +
-            attrEsc(label) +
-            '</span><div class="events-filter-pills">' +
-            pill(group, "", allLabel, true) +
-            vals.map((v) => pill(group, v, v, false)).join("") +
-            "</div></div>";
-      barEl.innerHTML =
-        groupHtml("state", "State", states, "All states") +
-        groupHtml("type", "Type", types, "All types") +
-        '<p class="events-filter-status muted" aria-live="polite"></p>';
-      barEl.hidden = false;
-
-      var statusEl = barEl.querySelector ? barEl.querySelector(".events-filter-status") : null;
-      var apply = () => {
-        var filtered = marketList.filter(
-          (ev) =>
-            (!selState || extractEventState(ev) === selState) &&
-            (!selType || String((ev && ev.type) || "").trim() === selType)
-        );
-        if (barEl.querySelectorAll) {
-          barEl.querySelectorAll("[data-event-filter]").forEach((btn) => {
-            var grp = btn.getAttribute("data-event-filter");
-            var val = btn.getAttribute("data-value") || "";
-            var active = grp === "state" ? val === selState : val === selType;
-            btn.classList?.toggle("active", active);
-            btn.setAttribute("aria-pressed", active ? "true" : "false");
-          });
-        }
-        if (statusEl) {
-          statusEl.textContent =
-            "Showing " +
-            filtered.length +
-            " of " +
-            marketList.length +
-            " upcoming " +
-            (marketList.length === 1 ? "market" : "markets");
-        }
-        if (filtered.length) {
-          upcomingEl.innerHTML = filtered
-            .map((ev) => eventCardHTML(ev, { noReveal: true }))
-            .join("");
-          wireEventShare(upcomingEl, filtered);
-        } else {
-          upcomingEl.innerHTML =
-            '<div class="events-filter-empty">' +
-            "<p>No upcoming markets match those filters.</p>" +
-            '<button type="button" class="btn btn-outline btn-sm events-filter-reset">Reset filters</button>' +
-            "</div>";
-          var resetBtn = upcomingEl.querySelector
-            ? upcomingEl.querySelector(".events-filter-reset")
-            : null;
-          if (resetBtn && resetBtn.addEventListener) {
-            resetBtn.addEventListener("click", () => {
-              selState = "";
-              selType = "";
-              apply();
-              var first = barEl.querySelector ? barEl.querySelector("[data-event-filter]") : null;
-              if (first && first.focus) first.focus();
-            });
-          }
-        }
-        markReveal(upcomingEl);
-      };
-
-      if (barEl.addEventListener) {
-        barEl.addEventListener("click", (e) => {
-          var btn = e.target && e.target.closest ? e.target.closest("[data-event-filter]") : null;
-          if (!btn) return;
-          var grp = btn.getAttribute("data-event-filter");
-          var val = btn.getAttribute("data-value") || "";
-          if (grp === "state") selState = val;
-          else if (grp === "type") selType = val;
-          apply();
-        });
-      }
-      apply();
-    }
-
     function initEventsPage() {
       var upcomingEl = byId("upcomingEvents");
       var pastEl = byId("pastEvents");
@@ -314,7 +193,6 @@
             ? sortedUpcoming.filter((ev) => !(ev && ev.kind === "workshop"))
             : sortedUpcoming;
           if (workshopsEl) renderWorkshops(workshopsEl, workshopList);
-          var filterBarEl = byId("eventsFilterBar");
           var alertPanelEl = byId("eventsMarketAlertPanel");
           if (marketList.length) {
             upcomingEl.hidden = false;
@@ -327,13 +205,10 @@
               .map((ev) => eventCardHTML(ev, { noReveal: true }))
               .join("");
             wireEventShare(upcomingEl, marketList);
-            renderEventsFilterBar(filterBarEl, upcomingEl, marketList);
           } else if (workshopList.length) {
-            if (filterBarEl) filterBarEl.hidden = true;
             upcomingEl.hidden = true;
             upcomingEl.innerHTML = "";
           } else {
-            if (filterBarEl) filterBarEl.hidden = true;
             upcomingEl.hidden = false;
             /* No `reveal` here: this block only exists once main.js has run,
            and it lands on screen, so a fade-in from opacity 0 read as blank
@@ -1088,8 +963,6 @@
 
     var api = {
       initEventsPage,
-      extractEventState,
-      renderEventsFilterBar,
       getEventStreetAddress,
       buildEventDateTimeISO,
       buildEventJsonLdLocation,

@@ -4690,8 +4690,6 @@
       eventInviteOrganizerHTML: eventsEngine.eventInviteOrganizerHTML,
       eventEmailCaptureHTML: eventsEngine.eventEmailCaptureHTML,
       initMarketAlertForm: eventsEngine.initMarketAlertForm,
-      extractEventState: eventsEngine.extractEventState,
-      renderEventsFilterBar: eventsEngine.renderEventsFilterBar,
       MARKET_ALERT_CONSENT: eventsEngine.MARKET_ALERT_CONSENT,
       parsePickupMarketParam: sfExport.parsePickupMarketParam,
       handlePickupMarketDeepLink: sfExport.handlePickupMarketDeepLink,
