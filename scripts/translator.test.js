@@ -3753,6 +3753,115 @@ async function runAllSuites() {
     }
   );
 
+  await suite(
+    "18. audited_spanish_static_phrases_pinned: all 23 audited English strings exist in en.json and es.json, translate to Spanish, and stay out of eager en.js",
+    () => {
+      const fs = require("fs");
+      const path = require("path");
+      const vm = require("vm");
+
+      const rootDir = path.resolve(__dirname, "..");
+      const enDoc = JSON.parse(
+        fs.readFileSync(path.join(rootDir, "assets/data/locales/en.json"), "utf8")
+      );
+      const esDoc = JSON.parse(
+        fs.readFileSync(path.join(rootDir, "assets/data/locales/es.json"), "utf8")
+      );
+      const enPhrases = enDoc.phrases || {};
+      const esPhrases = esDoc.phrases || {};
+
+      // Load eager en.js and lazy en-index.js in an isolated browser-like VM context
+      const browserSandbox = { window: {} };
+      browserSandbox.window = browserSandbox;
+      vm.runInNewContext(
+        fs.readFileSync(path.join(rootDir, "assets/js/locales/en.js"), "utf8"),
+        browserSandbox,
+        { filename: "assets/js/locales/en.js" }
+      );
+      const eagerEnPhrases = browserSandbox.YL_LOCALES.en._eagerPhrases || {};
+
+      vm.runInNewContext(
+        fs.readFileSync(path.join(rootDir, "assets/js/locales/en-index.js"), "utf8"),
+        browserSandbox,
+        { filename: "assets/js/locales/en-index.js" }
+      );
+      const lazyIndexPhrases = browserSandbox.YL_LOCALES.en._indexPhrases || {};
+
+      const auditedPhrases = [
+        // Cart gifts (4)
+        "Hide prices on packing slip",
+        "Recipient receives a price-free gift slip, even without a note.",
+        "Add gift wrapping",
+        "Hand-wrapped in kraft paper, twine, and dried botanical sprig.",
+        // Order confirmation (4)
+        "Share the Apothecary",
+        "Your personal referral link",
+        "· Tracks in Your Orders",
+        "Your workshop seat is reserved. Check your confirmation email for venue details, or view upcoming workshops on the",
+        // Shop, quiz, and events (5)
+        "No Lanolin",
+        "Search suggestions",
+        "Share Result Link",
+        "Pause slide rotation",
+        "Resume slide rotation",
+        // PDP controls and copy (10)
+        "Filter reviews by size",
+        "Size: All sizes",
+        "Select blend (optional)",
+        "Select scent (optional)",
+        "Sizes: Single Soak · 3-Pack",
+        "Contains sweet almond oil (tree nut), cosmetic mica, and fragrance. Apply 1 drop to inner wrist and wait 24 hours before full body application.",
+        "Pour 1/2 to 1 cup into warm running bathwater, swirl to dissolve, and soak at least 20 minutes.",
+        "Steep 1 filled muslin bag in hot running bathwater for 5 minutes, then squeeze gently while soaking for 20 minutes.",
+        "Stir 1/2 cup into hot bathwater, breathe in the herbal steam, and soak 20–30 minutes.",
+        "Store below 80°F (27°C) to prevent melting. Shelf life: 6–12 months."
+      ];
+
+      assert.strictEqual(auditedPhrases.length, 23, "pins all 23 audited static English phrases");
+
+      const enEntries = Object.entries(enPhrases);
+      for (const phrase of auditedPhrases) {
+        const matchingKeys = enEntries.filter(([, value]) => value === phrase).map(([key]) => key);
+
+        assert.ok(
+          matchingKeys.length >= 1,
+          `en.json must contain audited phrase: ${JSON.stringify(phrase)}`
+        );
+
+        for (const key of matchingKeys) {
+          assert.ok(
+            !key.startsWith("tpl."),
+            `audited static phrase key ${key} must not use tpl.* prefix`
+          );
+          assert.ok(
+            Object.hasOwn(esPhrases, key),
+            `es.json must contain matching key ${key} for ${JSON.stringify(phrase)}`
+          );
+          const esValue = esPhrases[key];
+          assert.ok(
+            typeof esValue === "string" && esValue.trim().length > 0,
+            `es.json[${key}] must be a non-empty Spanish translation`
+          );
+          assert.notStrictEqual(
+            esValue.trim(),
+            phrase.trim(),
+            `es.json[${key}] must translate to non-English Spanish text`
+          );
+          assert.strictEqual(
+            Object.hasOwn(eagerEnPhrases, key),
+            false,
+            `key ${key} must not enter eager assets/js/locales/en.js`
+          );
+          assert.strictEqual(
+            lazyIndexPhrases[key],
+            phrase,
+            `key ${key} must route to lazy assets/js/locales/en-index.js`
+          );
+        }
+      }
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");
