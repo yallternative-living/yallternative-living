@@ -525,13 +525,15 @@ CREATE TABLE IF NOT EXISTS order_claims (
   session_id        TEXT NOT NULL,
   email_hash        TEXT NOT NULL,
   claim_type        TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','missing_item','lost_in_transit','exchange')),
-  resolution        TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')),
+  resolution        TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange','store_credit')),
   items_json        TEXT NOT NULL,
   notes             TEXT NOT NULL DEFAULT '',
   photo_count       INTEGER NOT NULL DEFAULT 0,
   status            TEXT NOT NULL DEFAULT 'submitted',
   resolution_note   TEXT NOT NULL DEFAULT '',
   is_gift_recipient INTEGER NOT NULL DEFAULT 0,
+  credit_cents      INTEGER,
+  credit_issued_at  INTEGER,
   created_at        INTEGER NOT NULL,
   updated_at        INTEGER NOT NULL
 );

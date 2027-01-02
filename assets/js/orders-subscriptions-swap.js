@@ -83,8 +83,10 @@
   }
 
   function revert(card) {
-    var sel = card?.querySelector("." + P + "variant-select");
-    if (sel && sel.dataset.prev) sel.value = sel.dataset.prev;
+    card?.querySelectorAll("." + P + "variant-select").forEach((sel) => {
+      if (sel.dataset.prev) sel.value = sel.dataset.prev;
+      sel.classList.remove("is-pending");
+    });
   }
 
   function restoreStdConfirm(card, box, keepSwap) {
@@ -125,6 +127,8 @@
   }
 
   function bind(sec, subs, token, h, api) {
+    if (!sec || sec.dataset.subSwapBound) return;
+    sec.dataset.subSwapBound = "1";
     var [q, cl, mutate, openConfirm, rerender, done] = api;
 
     function hydrateAll() {
@@ -151,7 +155,7 @@
       "change",
       (ev) => {
         var sel = cl(ev.target, "variant-select");
-        if (!sel) return;
+        if (!sel || sel.dataset.itemId) return;
         ev.stopImmediatePropagation();
         var hit = ctx(ev);
         if (!hit) return;
@@ -210,7 +214,7 @@
           if (box.dataset.action === "swap") revert(card);
           return;
         }
-        if (cl(t, "confirm-btn") && box && box.dataset.action === "swap") {
+        if (cl(t, "confirm-btn") && box && box.dataset.action === "swap" && !box.dataset.itemId) {
           ev.stopImmediatePropagation();
           var nextVar = box.dataset.variant || q(card, "variant-select")?.value || "";
           if (!nextVar) return;
@@ -274,7 +278,7 @@
           if (btn) btn.disabled = true;
           h.feedback(card, "Opening billing portal…");
           h.post("/api/orders/billing-portal", token).then((res) => {
-            var loc = window.location,
+            var loc = root.location,
               u0 = res.ok && typeof res.d.url == "string" ? res.d.url : "",
               o = loc?.origin;
             if (/^https:\/\//i.test(u0) || (o?.startsWith("http") && u0.startsWith(o + "/")))
@@ -286,14 +290,6 @@
       },
       true
     );
-    if (subs.some((s) => s?.pendingAddons?.length)) {
-      Promise.resolve(
-        root.YL_ORDERS_SUB_ADDONS ||
-          root.YL_UTILS?.loadModule?.("orders-subscription-addons", "YL_ORDERS_SUB_ADDONS").catch(
-            () => null
-          )
-      ).then((m) => m?.renderAll?.(sec, subs, h, api));
-    }
   }
 
   var api = { bind };

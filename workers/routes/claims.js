@@ -39,7 +39,9 @@ import {
   emailP,
   renderEmail,
   renderEmailList,
+  renderEmailRuleBox,
   renderEmailSectionLabel,
+  renderEmailSignoff,
   renderKeyValueTable
 } from "./email-shell.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, runOrderSelfService } from "./order-self-service.js";
@@ -64,7 +66,7 @@ export const ORDER_CLAIM_TOKEN_TTL_SECONDS = 60 * 60;
 
 export const CLAIM_IP_RATE_LIMIT = { limit: 5, period: 600 };
 export const CLAIM_EMAIL_RATE_LIMIT = { limit: 5, period: 3600 };
-export const GIFT_CLAIM_RESOLUTIONS = ["replacement", "exchange"];
+export const GIFT_CLAIM_RESOLUTIONS = ["replacement", "exchange", "store_credit"];
 
 export const MAX_CLAIM_PHOTOS = 3;
 const MAX_NOTES_LENGTH = 2000;
@@ -80,7 +82,8 @@ const CLAIM_TYPE_LABELS = {
 const RESOLUTION_LABELS = {
   replacement: "Replacement",
   refund: "Refund",
-  exchange: "Exchange"
+  exchange: "Exchange",
+  store_credit: "Store credit (digital gift card)"
 };
 
 const BAD_SESSION_MESSAGE =
@@ -329,18 +332,19 @@ export function ownerClaimEmailBody({
 
   const tableHtml = renderKeyValueTable(rows, { width: 144, margin: "0 0 18px" });
 
-  const itemsHtml =
-    '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;margin-bottom:16px;">' +
+  const itemsHtml = renderEmailRuleBox(
     renderEmailSectionLabel("Selected items") +
-    renderEmailList(items.map(formatClaimItemHtml).join(""), "0", 14, 18) +
-    "</div>";
+      renderEmailList(items.map(formatClaimItemHtml).join(""), "0", 14, 18),
+    { margin: "margin-bottom:16px" }
+  );
 
   const notesHtml = notes
-    ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;">' +
-      renderEmailSectionLabel("Customer notes") +
-      '<div class="yl-body" style="font-size:14px;line-height:1.6;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
-      escapeHtml(notes).replace(/\n/g, "<br>") +
-      "</div></div>"
+    ? renderEmailRuleBox(
+        renderEmailSectionLabel("Customer notes") +
+          '<div class="yl-body" style="font-size:14px;line-height:1.6;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
+          escapeHtml(notes).replace(/\n/g, "<br>") +
+          "</div>"
+      )
     : "";
 
   return {
@@ -377,10 +381,11 @@ export function buyerClaimConfirmationEmail(
       ? items.filter((item) => item && item.requestedVariant)
       : [];
   const exchangeHtml = exchangeItems.length
-    ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;margin:16px 0;">' +
-      renderEmailSectionLabel("Requested exchange") +
-      renderEmailList(exchangeItems.map(formatClaimItemHtml).join(""), "0", 14, 18) +
-      "</div>"
+    ? renderEmailRuleBox(
+        renderEmailSectionLabel("Requested exchange") +
+          renderEmailList(exchangeItems.map(formatClaimItemHtml).join(""), "0", 14, 18),
+        { margin: "margin:16px 0" }
+      )
     : "";
   const bodyHtml =
     emailP(
@@ -394,7 +399,7 @@ export function buyerClaimConfirmationEmail(
     emailP(
       "A real person at the shop reviews every request and will follow up within 1–2 business days with next steps."
     ) +
-    '<p class="yl-muted" style="margin:20px 0 0;font-size:14px;line-height:1.55;color:#5b4d3d;">Y&#39;allternative Living<br>Landrum, SC</p>';
+    renderEmailSignoff();
 
   return {
     subject: `Your claim is on file (${reference})`,
@@ -411,7 +416,7 @@ export function buyerClaimConfirmationEmail(
 export async function handleOrderClaim(request, env, origin, ctx) {
   return runOrderSelfService(request, env, origin, ctx, {
     unavailableMessage:
-      "Claims are temporarily unavailable. Please email orders@yallternativeliving.com so we can help right away.",
+      "Claims are temporarily unavailable. Please email orders@yallternativeliving.com so I can help right away.",
     rateLimitPrefix: "order-claims",
     logPrefix: "order-claims",
     emailIdempotencyPrefix: "order-claim",
@@ -422,7 +427,7 @@ export async function handleOrderClaim(request, env, origin, ctx) {
       "Too many claim submissions for this email address. Please wait an hour or email orders@yallternativeliving.com.",
     badSessionMessage: BAD_SESSION_MESSAGE,
     writeFailureMessage:
-      "We could not save your claim right now. Please email orders@yallternativeliving.com so we can take care of it.",
+      "Could not save your claim right now. Please email orders@yallternativeliving.com so I can take care of it.",
     responseKey: "claim",
     successStatus: 200,
     allowGiftReceiptToken: true,
@@ -447,13 +452,13 @@ export async function handleOrderClaim(request, env, origin, ctx) {
       if (isGiftRecipient) {
         if (!GIFT_CLAIM_RESOLUTIONS.includes(resolution)) {
           throw new ClientError(
-            "Gift recipients can request an exchange or replacement. Refunds to the original payment method are not available on gift receipts.",
+            "Gift recipients can request an exchange, replacement, or store credit. Refunds to the original payment method are not available on gift receipts.",
             400
           );
         }
       } else if (!CLAIM_RESOLUTIONS.includes(resolution)) {
         throw new ClientError(
-          "Please choose a valid preferred resolution (replacement, refund, or exchange).",
+          "Please choose a valid preferred resolution (replacement, refund, exchange, or store_credit).",
           400
         );
       }
@@ -465,7 +470,7 @@ export async function handleOrderClaim(request, env, origin, ctx) {
           recipientEmail = normalizeEmail(rawRecipientEmail);
         } catch {
           throw new ClientError(
-            "Please enter a valid email address so we can send your claim updates.",
+            "Please enter a valid email address so I can send your claim updates.",
             400
           );
         }

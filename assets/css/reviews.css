@@ -29,19 +29,6 @@
     color: var(--paper);
   }
 }
-@media (max-width: 1024px), (pointer: coarse) {
-  .review-product-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--touch-target-min);
-  }
-  .review-rating-chips .filter-pill,
-  .review-attr-filters .filter-pill,
-  .review-attr-pills .filter-pill,
-  .review-dist-row {
-    min-height: 44px;
-  }
-}
 
 /* "Write a review", beside the filters. The form it jumps to starts twelve
    phone screens down, under every review, and nothing above it said so. */
@@ -277,11 +264,13 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+.review-helpful-btn.is-voted,
 .review-helpful-btn[aria-pressed="true"] {
   background: rgba(198, 90, 109, 0.16);
   border-color: var(--rose);
   color: var(--paper);
 }
+:root[data-theme="light"] .review-helpful-btn.is-voted,
 :root[data-theme="light"] .review-helpful-btn[aria-pressed="true"] {
   background: #f6e8ea;
   border-color: #722634;
@@ -301,6 +290,11 @@
   border: 1px solid rgba(76, 175, 80, 0.3);
 }
 
+/* #2e7d32 sat at 3.66:1 on its own .12 green tint (55 nodes across
+   shop/reviews). Matched to the light --success green (#276030), which
+   clears 5.3:1 on the same tint. The second selector covers
+   OS-preference-only visitors, who previously fell through to the
+   dark-theme #4caf50 on a light fill. */
 :root[data-theme="light"] .badge-verified {
   background: rgba(39, 96, 48, 0.12);
   color: #276030;
@@ -308,6 +302,7 @@
 }
 
 @media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn.is-voted,
   :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn[aria-pressed="true"] {
     background: #f6e8ea;
     border-color: #722634;
@@ -424,6 +419,20 @@
   font-size: 0.78rem;
   color: var(--paper-dim);
   margin: 4px 0 0;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .review-product-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
+  }
+  .review-rating-chips .filter-pill,
+  .review-attr-filters .filter-pill,
+  .review-attr-pills .filter-pill,
+  .review-dist-row {
+    min-height: 44px;
+  }
 }
 
 /* Star-distribution summary above the review grid (main.js

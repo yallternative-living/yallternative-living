@@ -24,7 +24,7 @@
 import { escapeHtml, intOr, resolveSiteOrigin } from "./http.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
-import { loadEvents, loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { emailForHash, shortOrderRef } from "../state/orders.js";
 import { getOrderSignal, suppressionReason } from "../state/retention.js";
 import {
@@ -139,7 +139,7 @@ export function pickupReminderEmail(market, orderRef, siteOrigin, intro) {
   };
 }
 
-async function resolveBuyerEmailForOrder(db, orderRow) {
+export async function resolveBuyerEmailForOrder(db, orderRow) {
   const signal = await getOrderSignal(db, orderRow.session_id);
   if (signal && typeof signal.email === "string" && signal.email.trim()) {
     return signal.email.trim();
@@ -167,8 +167,7 @@ export async function runPickupReminders(env, ctx, now = Date.now()) {
   const site = await loadSiteSettings(env, ctx);
   if (site.enablePickupReminders === false) return { reason: "disabled" };
 
-  const automations =
-    (site.automations && typeof site.automations === "object" && site.automations) || {};
+  const automations = automationsOf(site);
   const hourOpts = { max: 23, rejectBlank: true };
   const fallbackHour = intOr(automations.marketReminderHour, DEFAULT_REMINDER_HOUR, hourOpts);
   const hour = intOr(automations.pickupReminderHour, fallbackHour, hourOpts);

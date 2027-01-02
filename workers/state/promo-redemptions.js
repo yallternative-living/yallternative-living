@@ -41,7 +41,8 @@ export async function countPromoRedemptions(db, promoId, couponId = null, now = 
   const promoRow = await db
     .prepare(
       "SELECT COUNT(*) AS n FROM promo_redemptions WHERE promo_id = ? AND (state = 'committed' OR " +
-        "(state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))"
+        "(state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?) OR " +
+        "session_id LIKE 'sub_%')))"
     )
     .bind(String(promoId), cutoff, asyncCutoff)
     .first();
@@ -50,7 +51,8 @@ export async function countPromoRedemptions(db, promoId, couponId = null, now = 
     const couponRow = await db
       .prepare(
         "SELECT COUNT(*) AS n FROM promo_redemptions WHERE coupon_id = ? AND (state = 'committed' " +
-          "OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))"
+          "OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?) " +
+          "OR session_id LIKE 'sub_%')))"
       )
       .bind(String(couponId), cutoff, asyncCutoff)
       .first();
@@ -173,7 +175,8 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
   const hasPromoCap = Number.isFinite(maxPromo) && maxPromo > 0;
   const hasCouponCap = Number.isFinite(maxCoupon) && maxCoupon > 0;
 
-  if (!hasPromoCap && !hasCouponCap) {
+  const isSubHold = sessionId.startsWith("sub_");
+  if (!hasPromoCap && !hasCouponCap && !isSubHold) {
     await db
       .prepare(
         "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, " +
@@ -191,11 +194,20 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
   const predicates = [];
   const bindings = [sessionId, promoId, couponId, code, now, now];
 
+  if (isSubHold) {
+    // At most one active reward hold per subscription at a time (blocks concurrent
+    // same-subscription double-attach of either the same or a second promo).
+    predicates.push(
+      "NOT EXISTS (SELECT 1 FROM promo_redemptions WHERE session_id = ? AND state = 'active')"
+    );
+    bindings.push(sessionId);
+  }
+
   if (hasPromoCap) {
     predicates.push(
       "(SELECT COUNT(*) FROM promo_redemptions WHERE promo_id = ? AND session_id != ? AND (state " +
         "= 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND " +
-        "created_at > ?))))) + ? < ?"
+        "created_at > ?) OR session_id LIKE 'sub_%')))) + ? < ?"
     );
     bindings.push(
       promoId,
@@ -212,7 +224,7 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
       predicates.push(
         "(SELECT COUNT(*) FROM promo_redemptions WHERE coupon_id = ? AND NOT (session_id = ? AND " +
           "promo_id = ?) AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR " +
-          "(session_id LIKE 'pi_%' AND created_at > ?))))) + ? < ?"
+          "(session_id LIKE 'pi_%' AND created_at > ?) OR session_id LIKE 'sub_%')))) + ? < ?"
       );
       bindings.push(
         couponId,
@@ -297,16 +309,25 @@ export async function commitPromoRedemption(db, sessionId, meta = {}, now = Date
  * @param {string} sessionId
  * @param {number} [now]
  */
-export async function releasePromoRedemption(db, sessionId, now = Date.now()) {
+export async function releasePromoRedemption(db, sessionId, now = Date.now(), promoId = null) {
   if (!db || !sessionId) return { released: false };
   await ensureSchema(db);
-  const res = await db
-    .prepare(
-      "UPDATE promo_redemptions SET state = 'released', updated_at = ? WHERE session_id = ? AND " +
-        "state = 'active'"
-    )
-    .bind(now, String(sessionId))
-    .run();
+  const pid = typeof promoId === "string" ? promoId.trim() : "";
+  const res = pid
+    ? await db
+        .prepare(
+          "UPDATE promo_redemptions SET state = 'released', updated_at = ? WHERE session_id = ? " +
+            "AND promo_id = ? AND state = 'active'"
+        )
+        .bind(now, String(sessionId), pid)
+        .run()
+    : await db
+        .prepare(
+          "UPDATE promo_redemptions SET state = 'released', updated_at = ? WHERE session_id = ? " +
+            "AND state = 'active'"
+        )
+        .bind(now, String(sessionId))
+        .run();
   return { released: Boolean(res && res.meta && res.meta.changes > 0) };
 }
 
@@ -350,8 +371,8 @@ export async function sweepStalePromoHolds(
   const cutoff = now - ttlMs;
   const rows = await db
     .prepare(
-      "SELECT session_id FROM promo_redemptions WHERE state = 'active' AND created_at < ? " +
-        "GROUP BY session_id ORDER BY MIN(created_at) ASC LIMIT 100"
+      "SELECT session_id FROM promo_redemptions WHERE state = 'active' AND created_at < ? AND " +
+        "session_id NOT LIKE 'sub_%' GROUP BY session_id ORDER BY MIN(created_at) ASC LIMIT 100"
     )
     .bind(cutoff)
     .all();

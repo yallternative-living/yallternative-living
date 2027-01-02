@@ -319,11 +319,11 @@
           star +
           '" aria-pressed="false"' +
           disAttr(count) +
-          '><span class="review-dist-label">' +
+          '><span class="review-dist-label" aria-hidden="true">' +
           star +
           '★</span><span class="review-dist-track" aria-hidden="true"><span class="review-dist-fill" style="width:' +
           Math.round((count / total) * 100) +
-          '%"></span></span><span class="review-dist-count">' +
+          '%"></span></span><span class="review-dist-count" aria-hidden="true">' +
           count +
           '</span><span class="sr-only"> ' +
           attrEsc(starAria(star, count)) +

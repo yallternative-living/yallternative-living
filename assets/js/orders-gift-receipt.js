@@ -230,13 +230,14 @@
       typeField.appendChild(typeSelect);
       form.appendChild(typeField);
 
-      /* Preferred resolution (exchange or replacement ONLY — never refund) */
+      /* Preferred resolution (exchange, replacement, or store credit — never cash refund) */
       var resFieldset = el("fieldset", "gift-resolution-fieldset");
       resFieldset.appendChild(el("legend", "", "Preferred resolution"));
       var resGrid = el("div", "gift-resolution-grid");
       [
         ["exchange", "Exchange for another scent/size", true],
-        ["replacement", "Send a replacement", false]
+        ["replacement", "Send a replacement", false],
+        ["store_credit", "Store credit (digital gift card)", false]
       ].forEach(function (opt) {
         var cardLbl = el("label", "gift-resolution-card");
         var radio = el("input", "");
@@ -249,6 +250,15 @@
         resGrid.appendChild(cardLbl);
       });
       resFieldset.appendChild(resGrid);
+      var giftCreditNote = el(
+        "div",
+        "orders-claim-policy orders-claim-credit-note",
+        "Y'allternative Living emails a digital gift card to your address once the shop approves your request. Prices stay hidden and your gift giver is not notified."
+      );
+      giftCreditNote.id = "giftClaimCreditNote";
+      giftCreditNote.setAttribute("role", "note");
+      giftCreditNote.hidden = true;
+      resFieldset.appendChild(giftCreditNote);
       form.appendChild(resFieldset);
 
       /* Select items */
@@ -363,6 +373,13 @@
       var giftFilesState = { files: [] };
       var claimSubmitted = false;
 
+      function syncGiftCreditNote() {
+        var checked = form.querySelector('input[name="resolution"]:checked');
+        giftCreditNote.hidden = !(checked && checked.value === "store_credit");
+      }
+
+      resGrid.addEventListener("change", syncGiftCreditNote);
+
       typeSelect.addEventListener("change", function () {
         var ch = getClaimMod();
         var t = typeSelect.value;
@@ -372,9 +389,15 @@
             itemCb.checked = true;
           });
         }
-        var targetRes = t === "exchange" ? "exchange" : "replacement";
-        var radioMatch = form.querySelector('input[name="resolution"][value="' + targetRes + '"]');
-        if (radioMatch) radioMatch.checked = true;
+        var currentChecked = form.querySelector('input[name="resolution"]:checked');
+        if (!currentChecked || currentChecked.value !== "store_credit") {
+          var targetRes = t === "exchange" ? "exchange" : "replacement";
+          var radioMatch = form.querySelector(
+            'input[name="resolution"][value="' + targetRes + '"]'
+          );
+          if (radioMatch) radioMatch.checked = true;
+        }
+        syncGiftCreditNote();
         clearClaimError(errorBox);
       });
 
@@ -427,7 +450,7 @@
         ) {
           showClaimError(
             errorBox,
-            "Please enter a valid email address so we can send your claim updates.",
+            "Please enter a valid email address so I can send your claim updates.",
             { invalidTargets: emailInput }
           );
           return;
@@ -486,8 +509,8 @@
                   "p",
                   "muted",
                   emailed
-                    ? "We've sent a private confirmation to your email. Your gift giver will not be notified."
-                    : "Keep this reference handy. A real person will review your request and follow up within 1–2 business days. Your gift giver will not be notified."
+                    ? "I've sent a private confirmation to your email. Your gift giver will not be notified."
+                    : "Keep this reference handy. I'll review your request and follow up within 1–2 business days. Your gift giver will not be notified."
                 )
               );
               confirmBox.hidden = false;
@@ -501,7 +524,7 @@
               errorBox,
               String(
                 (res.data && res.data.error) ||
-                  "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+                  "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
               )
             );
           },
@@ -510,7 +533,7 @@
             submitBtn.textContent = "Submit gift request";
             showClaimError(
               errorBox,
-              "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+              "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
             );
           }
         );

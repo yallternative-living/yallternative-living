@@ -1663,7 +1663,8 @@
   var CLAIM_RES_LABELS_MAP = {
     replacement: "Replacement",
     refund: "Refund",
-    exchange: "Exchange"
+    exchange: "Exchange",
+    store_credit: "Store credit (digital gift card)"
   };
   var CLAIM_STATUS_LABELS_MAP = {
     submitted: "Submitted",
@@ -1752,14 +1753,43 @@
     var resLabel = CLAIM_RES_LABELS_MAP[claim.resolution] || String(claim.resolution || "");
     var statusLabel = CLAIM_STATUS_LABELS_MAP[currentStatus] || currentStatus;
     var isGiftRecipient = Boolean(claim.is_gift_recipient);
+    var isStoreCredit =
+      String(claim.resolution || "")
+        .trim()
+        .toLowerCase() === "store_credit";
+    var issuedCreditCents =
+      claim.credit_cents != null && Number(claim.credit_cents) > 0
+        ? Math.round(Number(claim.credit_cents))
+        : 0;
+    var hasIssuedCredit = Boolean(claim.credit_issued_at && issuedCreditCents > 0);
+    var orderTotalCents =
+      order && Number(order.amount_total) > 0 ? Math.round(Number(order.amount_total)) : 0;
+    var suggestedCreditCents = 0;
+    if (isStoreCredit && !hasIssuedCredit) {
+      var itemSum = 0;
+      if (Array.isArray(claim.items)) {
+        for (var ci = 0; ci < claim.items.length; ci++) {
+          var ce = claim.items[ci];
+          if (!ce) continue;
+          var unitCents = Number(ce.unitAmountCents || ce.unit_amount_cents || 0);
+          var qty = Math.max(1, Number(ce.quantity) || 1);
+          if (unitCents > 0) itemSum += Math.round(unitCents * qty);
+        }
+      }
+      suggestedCreditCents = itemSum > 0 ? itemSum : orderTotalCents;
+      if (orderTotalCents > 0 && suggestedCreditCents > orderTotalCents) {
+        suggestedCreditCents = orderTotalCents;
+      }
+    }
+    var buyerEmailOnFile =
+      order && typeof order.customer_email === "string" ? order.customer_email.trim() : "";
     var customerNote = claim.notes ? String(claim.notes).trim() : "";
     var photoCount = Number(claim.photo_count) || 0;
     var resNote = claim.resolution_note ? String(claim.resolution_note).trim() : "";
-    var noteInputId =
-      "claim-note-" +
-      claimId.replace(/[^A-Za-z0-9_-]/g, "") +
-      "-" +
-      Math.floor(Math.random() * 1e5);
+    var idSuffix = claimId.replace(/[^A-Za-z0-9_-]/g, "") + "-" + Math.floor(Math.random() * 1e5);
+    var noteInputId = "claim-note-" + idSuffix;
+    var creditAmtId = "claim-credit-amt-" + idSuffix;
+    var creditEmailId = "claim-credit-email-" + idSuffix;
 
     var item = document.createElement("div");
     item.className = "order-claim-item";
@@ -1768,6 +1798,9 @@
 
     var metaParts = [escapeHtml(typeLabel)];
     if (resLabel) metaParts.push("Requested: " + escapeHtml(resLabel));
+    if (hasIssuedCredit) {
+      metaParts.push("Store credit issued: $" + (issuedCreditCents / 100).toFixed(2));
+    }
     if (photoCount > 0) {
       metaParts.push(photoCount + (photoCount === 1 ? " photo" : " photos"));
     }
@@ -1791,6 +1824,45 @@
           "</button>"
         );
       }).join("");
+      var creditFieldsHtml = "";
+      if (isStoreCredit && !hasIssuedCredit) {
+        var maxDollarsAttr =
+          orderTotalCents > 0 ? ' max="' + (orderTotalCents / 100).toFixed(2) + '"' : "";
+        var suggestedDollars =
+          suggestedCreditCents > 0 ? (suggestedCreditCents / 100).toFixed(2) : "";
+        var maxHint =
+          orderTotalCents > 0 ? " (max $" + (orderTotalCents / 100).toFixed(2) + ")" : "";
+        var recipientFieldHtml = isGiftRecipient
+          ? '<div class="order-claim-note-field">' +
+            '<label class="order-claim-note-label" for="' +
+            escapeHtml(creditEmailId) +
+            '">Gift recipient email (required to issue store credit)</label>' +
+            '<input type="email" id="' +
+            escapeHtml(creditEmailId) +
+            '" class="order-claim-note-input order-claim-credit-email" autocomplete="off" placeholder="recipient@example.com" required>' +
+            "</div>"
+          : '<p class="order-claim-credit-recipient"><strong>Recipient:</strong> ' +
+            escapeHtml(buyerEmailOnFile || "Buyer email on file") +
+            "</p>";
+        creditFieldsHtml =
+          '<div class="order-claim-credit-fields" hidden>' +
+          '<div class="order-claim-note-field">' +
+          '<label class="order-claim-note-label" for="' +
+          escapeHtml(creditAmtId) +
+          '">Store credit amount in USD' +
+          escapeHtml(maxHint) +
+          "</label>" +
+          '<input type="number" id="' +
+          escapeHtml(creditAmtId) +
+          '" class="order-claim-note-input order-claim-credit-amount" step="0.01" min="0.01"' +
+          maxDollarsAttr +
+          ' value="' +
+          escapeHtml(suggestedDollars) +
+          '" placeholder="0.00">' +
+          "</div>" +
+          recipientFieldHtml +
+          "</div>";
+      }
       actionsHtml =
         '<div class="order-claim-note-field">' +
         '<label class="order-claim-note-label" for="' +
@@ -1807,6 +1879,7 @@
         "</div>" +
         '<div class="order-claim-confirm" hidden>' +
         '<span class="order-claim-confirm-text"></span>' +
+        creditFieldsHtml +
         '<div class="order-claim-confirm-buttons">' +
         '<button type="button" class="fulfillment-btn fulfillment-btn--primary order-claim-confirm-btn">Confirm</button>' +
         '<button type="button" class="fulfillment-btn fulfillment-btn--ghost order-claim-cancel-btn">Cancel</button>' +
@@ -1857,6 +1930,9 @@
     if (isClosed || !claimId) return item;
 
     var noteInput = item.querySelector(".order-claim-note-input");
+    var creditFieldsWrap = item.querySelector(".order-claim-credit-fields");
+    var creditAmtInput = item.querySelector(".order-claim-credit-amount");
+    var creditEmailInput = item.querySelector(".order-claim-credit-email");
     var actionsWrap = item.querySelector(".order-claim-actions");
     var confirmWrap = item.querySelector(".order-claim-confirm");
     var confirmText = item.querySelector(".order-claim-confirm-text");
@@ -1917,18 +1993,39 @@
         lastTriggerBtn = btn;
         if (!pendingStatus) return;
         var nextLabel = CLAIM_STATUS_LABELS_MAP[pendingStatus] || pendingStatus;
+        var needsCreditInputs =
+          isStoreCredit &&
+          !hasIssuedCredit &&
+          (pendingStatus === "approved" || pendingStatus === "resolved");
+        if (creditFieldsWrap) creditFieldsWrap.hidden = !needsCreditInputs;
         if (confirmText) {
-          confirmText.textContent = isGiftRecipient
-            ? "Mark " +
-              claimId +
-              " as " +
-              nextLabel +
-              "? (Gift recipient claim — no buyer email will be sent.)"
-            : "Mark " + claimId + " as " + nextLabel + " and email the shopper?";
+          if (needsCreditInputs) {
+            confirmText.textContent = isGiftRecipient
+              ? "Mark " +
+                claimId +
+                " as " +
+                nextLabel +
+                " and issue digital store credit to the gift recipient? (No email sent to the gift buyer.)"
+              : "Mark " +
+                claimId +
+                " as " +
+                nextLabel +
+                " and email a digital store-credit gift card to the shopper?";
+          } else {
+            confirmText.textContent = isGiftRecipient
+              ? "Mark " +
+                claimId +
+                " as " +
+                nextLabel +
+                "? (Gift recipient claim — no buyer email will be sent.)"
+              : "Mark " + claimId + " as " + nextLabel + " and email the shopper?";
+          }
         }
         if (actionsWrap) actionsWrap.hidden = true;
         if (confirmWrap) confirmWrap.hidden = false;
-        if (confirmBtn && typeof confirmBtn.focus === "function") {
+        if (needsCreditInputs && creditAmtInput && typeof creditAmtInput.focus === "function") {
+          creditAmtInput.focus();
+        } else if (confirmBtn && typeof confirmBtn.focus === "function") {
           confirmBtn.focus();
         }
       });
@@ -1937,6 +2034,7 @@
     if (cancelBtn) {
       cancelBtn.addEventListener("click", function () {
         pendingStatus = "";
+        if (creditFieldsWrap) creditFieldsWrap.hidden = true;
         if (confirmWrap) confirmWrap.hidden = true;
         if (actionsWrap) actionsWrap.hidden = false;
         if (lastTriggerBtn && typeof lastTriggerBtn.focus === "function") {
@@ -1954,10 +2052,6 @@
           cardError.textContent = "";
           cardError.hidden = true;
         }
-        confirmBtn.disabled = true;
-        confirmBtn.textContent = "Saving...";
-        if (cancelBtn) cancelBtn.disabled = true;
-        if (noteInput) noteInput.disabled = true;
 
         var payload = {
           id: claimId,
@@ -1965,6 +2059,61 @@
           resolution_note: noteInput ? noteInput.value.trim() : ""
         };
         if (sessionId) payload.session_id = sessionId;
+
+        var needsCreditInputs =
+          isStoreCredit &&
+          !hasIssuedCredit &&
+          (chosenStatus === "approved" || chosenStatus === "resolved");
+        if (needsCreditInputs) {
+          var rawDollars = creditAmtInput ? Number(creditAmtInput.value) : NaN;
+          var creditCents = Number.isFinite(rawDollars) ? Math.round(rawDollars * 100) : 0;
+          if (!Number.isInteger(creditCents) || creditCents <= 0) {
+            if (cardError) {
+              cardError.textContent = "Enter a store credit amount greater than $0.00.";
+              cardError.hidden = false;
+            }
+            if (creditAmtInput && typeof creditAmtInput.focus === "function") {
+              creditAmtInput.focus();
+            }
+            return;
+          }
+          if (orderTotalCents > 0 && creditCents > orderTotalCents) {
+            if (cardError) {
+              cardError.textContent =
+                "Store credit cannot exceed the order total ($" +
+                (orderTotalCents / 100).toFixed(2) +
+                ").";
+              cardError.hidden = false;
+            }
+            if (creditAmtInput && typeof creditAmtInput.focus === "function") {
+              creditAmtInput.focus();
+            }
+            return;
+          }
+          payload.credit_cents = creditCents;
+          if (isGiftRecipient) {
+            var recipEmail = creditEmailInput ? creditEmailInput.value.trim() : "";
+            if (!recipEmail || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(recipEmail)) {
+              if (cardError) {
+                cardError.textContent =
+                  "Enter a valid gift recipient email address to issue store credit.";
+                cardError.hidden = false;
+              }
+              if (creditEmailInput && typeof creditEmailInput.focus === "function") {
+                creditEmailInput.focus();
+              }
+              return;
+            }
+            payload.recipient_email = recipEmail;
+          }
+        }
+
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = "Saving...";
+        if (cancelBtn) cancelBtn.disabled = true;
+        if (noteInput) noteInput.disabled = true;
+        if (creditAmtInput) creditAmtInput.disabled = true;
+        if (creditEmailInput) creditEmailInput.disabled = true;
 
         fetch("/api/fulfillment/claim", {
           method: "POST",
@@ -1999,12 +2148,15 @@
               replaceWithUpdatedClaim(conflictPayload.claim, true);
               return;
             }
+            if (creditFieldsWrap) creditFieldsWrap.hidden = true;
             if (confirmWrap) confirmWrap.hidden = true;
             if (actionsWrap) actionsWrap.hidden = false;
             confirmBtn.disabled = false;
             confirmBtn.textContent = "Confirm";
             if (cancelBtn) cancelBtn.disabled = false;
             if (noteInput) noteInput.disabled = false;
+            if (creditAmtInput) creditAmtInput.disabled = false;
+            if (creditEmailInput) creditEmailInput.disabled = false;
             pendingStatus = "";
             if (cardError) {
               cardError.textContent = (err && err.message) || "Failed to update claim.";

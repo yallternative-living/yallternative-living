@@ -87,7 +87,7 @@ const EVENTS = {
   past: [{ id: "gone", date: "2026-08-29", name: "Gone Market" }]
 };
 
-const INTRO = "Quick reminder that we'll have a table tomorrow. Come say hey.";
+const INTRO = "Quick reminder that I'll have a table tomorrow. Come say hey.";
 const CONTENT = {
   site: {
     enableMarketReminders: true,
@@ -356,7 +356,7 @@ function subscribe(env, email, createdAt, consentText) {
       captureLogs(() => worker.fetch(postJson({ email: "unlucky@example.com" }), env, noCtx))
     );
     assert.equal(res.status, 502);
-    assert.match((await res.json()).error, /could not save/);
+    assert.match((await res.json()).error, /could not save/i);
     assert.match(logs, /D1_ERROR/);
     assert.ok(!logs.includes("unlucky@example.com"), "no address in the log");
   });

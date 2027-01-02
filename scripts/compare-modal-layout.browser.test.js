@@ -295,6 +295,39 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
         headerGeom.minRemoveHeight >= 44,
         { minRemoveHeight: headerGeom.minRemoveHeight }
       );
+      const mobileTouchTargets = await page.evaluate(() => {
+        const diffToggle = document.getElementById("ylCompareDiffToggle");
+        const thumbLinks = Array.from(
+          document.querySelectorAll("#ylCompareModal .yl-compare-col-head > a:first-child")
+        );
+        const thumbRects = thumbLinks.map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            w: Math.round(r.width * 10) / 10,
+            h: Math.round(r.height * 10) / 10
+          };
+        });
+        const diffRect = diffToggle ? diffToggle.getBoundingClientRect() : null;
+        return {
+          diffToggleHeight: diffRect ? Math.round(diffRect.height * 10) / 10 : 0,
+          thumbLinkCount: thumbRects.length,
+          minThumbLinkWidth: thumbRects.length ? Math.min(...thumbRects.map((r) => r.w)) : 0,
+          minThumbLinkHeight: thumbRects.length ? Math.min(...thumbRects.map((r) => r.h)) : 0,
+          thumbRects
+        };
+      });
+      check(
+        `${label}: #ylCompareDiffToggle meets 44px touch-target height on mobile`,
+        mobileTouchTargets.diffToggleHeight >= 44,
+        mobileTouchTargets
+      );
+      check(
+        `${label}: .yl-compare-col-head > a:first-child thumbnail links meet 44x44px touch targets on mobile`,
+        mobileTouchTargets.thumbLinkCount === 3 &&
+          mobileTouchTargets.minThumbLinkWidth >= 44 &&
+          mobileTouchTargets.minThumbLinkHeight >= 44,
+        mobileTouchTargets
+      );
       if (isShortViewport) {
         const initialShortState = await page.evaluate(() => {
           const modal = document.getElementById("ylCompareModal");
