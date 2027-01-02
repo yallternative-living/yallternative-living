@@ -809,7 +809,9 @@
   "¡Agrega {amount} para {reward}!",
   "¡Agrega {amount} más para desbloquear un {reward}!",
   "🎉 ¡Desbloqueaste {reward}!",
+  "+ Agregar {name}",
   "¡Descuento por volumen aplicado: {price} c/u en {item}!",
+  "Mezcla y combina · {price} c/u",
   "¡Agrega {needed} {item} más para llevarte {all} por {price} cada uno!",
   "¡Agrega {amount} para obtener {perk}!",
   "Aún no está a la venta · fecha estimada de lote {date}",
@@ -2794,7 +2796,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "11f555576aec";
+  var KEY_HASH = "db986074c3c7";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;

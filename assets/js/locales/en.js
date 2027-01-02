@@ -810,7 +810,9 @@
     "tpl.milestoneFirst": "Add {amount} for {reward}!",
     "tpl.milestoneNext": "Add {amount} more to unlock a {reward}!",
     "tpl.milestoneSingleUnlocked": "🎉 You've unlocked {reward}!",
+    "tpl.mixMatchAdd": "+ Add {name}",
     "tpl.mixMatchApplied": "{price}/ea {item} volume tier applied!",
+    "tpl.mixMatchBadge": "Mix & Match · {price}/ea",
     "tpl.mixMatchNeed": "Add {needed} more {item} to get {all} for {price} each!",
     "tpl.mixMatchNext": "Add {amount} for {perk}!",
     "tpl.notForSaleBatchDate": "Not for sale yet · estimated batch date {date}",
@@ -971,7 +973,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "11f555576aec";
+    LOCALE._keyHash = "db986074c3c7";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -994,7 +996,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "11f555576aec",
+      _keyHash: "db986074c3c7",
       _hasFullIndex: true
     };
   }

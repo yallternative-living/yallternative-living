@@ -2277,6 +2277,136 @@ async function testUpsells(browser, base) {
 
     await closePageAndContext(fadePage);
   }
+
+  /* Mix & Match quick-add banner, slot-1 volume ranking/badge, touch targets,
+     and 1-click tier unlock across mobile (375x667) and desktop (1280x800). */
+  for (const [w, h] of [
+    [375, 667],
+    [1280, 800]
+  ]) {
+    const vp = `${w}x${h}`;
+    const mmPage = await openCatalogueCart(browser, base, w, h, { count: 1, pick: "plain" });
+    const seeded = await mmPage.evaluate(() => {
+      const rules = (window.YL_PRODUCTS && window.YL_PRODUCTS.volumePricing) || [];
+      const rule = rules.find((r) => r && r.enabled !== false && (r.minQuantity || 2) >= 2);
+      if (!rule) return { skip: true };
+      const prods = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const norm = (s) =>
+        String(s || "")
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, "");
+      const qv = norm(rule.qualifyingVariant);
+      const qualifying = prods.filter((p) => {
+        if (
+          !p ||
+          p.category !== rule.category ||
+          p.stock === 0 ||
+          p.inStock === false ||
+          p.comingSoon
+        )
+          return false;
+        if (!qv) return true;
+        const opts = p.variants && p.variants.options;
+        if (Array.isArray(opts) && opts.length) {
+          return opts.some((o) => o && !o.soldOut && norm(o.label) === qv);
+        }
+        return p.id !== "miracle-balm" && norm((p.name || "") + " " + (p.blurb || "")).includes(qv);
+      });
+      if (qualifying.length < 2) return { skip: true };
+      const first = qualifying[0];
+      const vOpt =
+        first.variants &&
+        Array.isArray(first.variants.options) &&
+        first.variants.options.find((o) => o && norm(o.label) === qv);
+      window.YLCart.clear();
+      window.YLCart.addItem({
+        id: first.id,
+        name: first.name,
+        category: first.category,
+        price: first.price,
+        image: first.image,
+        variantName: vOpt ? first.variants.name : "",
+        variantLabel: vOpt ? vOpt.label : "",
+        variantDelta: vOpt ? vOpt.priceDelta : 0,
+        qty: 1
+      });
+      window.YLCart.open();
+      return {
+        skip: false,
+        firstId: first.id,
+        partnerIds: qualifying.slice(1).map((p) => p.id)
+      };
+    });
+    if (!seeded.skip) {
+      await waitForDomState(
+        mmPage,
+        () =>
+          Boolean(document.querySelector("#yl-cart-foot .yl-cart-salve-nudge-btn")) &&
+          Boolean(document.querySelector("#yl-cart-foot .yl-cart-upsell-item")),
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(mmPage, 2);
+      const beforeMm = await mmPage.evaluate(() => {
+        const nudge = document.querySelector("#yl-cart-foot .yl-cart-salve-nudge");
+        const btn = nudge && nudge.querySelector(".yl-cart-salve-nudge-btn");
+        const drawer = document.querySelector("#yl-cart-drawer");
+        const firstCard = document.querySelector("#yl-cart-foot .yl-cart-upsell-item");
+        const badge = firstCard && firstCard.querySelector(".yl-cart-upsell-badge");
+        const nRect = nudge ? nudge.getBoundingClientRect() : null;
+        const bRect = btn ? btn.getBoundingClientRect() : null;
+        const dRect = drawer ? drawer.getBoundingClientRect() : null;
+        return {
+          btnId: btn ? btn.getAttribute("data-upsell-add") : null,
+          btnHeight: bRect ? Math.round(bRect.height * 10) / 10 : 0,
+          btnWidth: bRect ? Math.round(bRect.width * 10) / 10 : 0,
+          fitsInsideNudge: Boolean(
+            nRect && bRect && bRect.left >= nRect.left - 1 && bRect.right <= nRect.right + 1
+          ),
+          fitsInsideDrawer: Boolean(
+            dRect && bRect && bRect.left >= dRect.left - 1 && bRect.right <= dRect.right + 1
+          ),
+          slot1Id: firstCard ? firstCard.getAttribute("data-upsell-add") : null,
+          badgeVisible: Boolean(badge && !badge.hidden && badge.textContent.trim().length > 0),
+          badgeText: badge ? badge.textContent.trim() : ""
+        };
+      });
+      check(
+        `${vp}: Mix & Match banner renders >=44px quick-add button without overflow`,
+        seeded.partnerIds.includes(beforeMm.btnId) &&
+          beforeMm.btnHeight >= 44 &&
+          beforeMm.fitsInsideNudge &&
+          beforeMm.fitsInsideDrawer,
+        JSON.stringify(beforeMm)
+      );
+      check(
+        `${vp}: qualifying partner is promoted to upsell slot 1 with visible Mix & Match badge`,
+        seeded.partnerIds.includes(beforeMm.slot1Id) && beforeMm.badgeVisible,
+        JSON.stringify(beforeMm)
+      );
+
+      await mmPage.click("#yl-cart-foot .yl-cart-salve-nudge-btn");
+      await waitForDomState(
+        mmPage,
+        () =>
+          Boolean(document.querySelector("#yl-cart-foot .yl-cart-salve-nudge-active")) &&
+          !document.querySelector("#yl-cart-foot .yl-cart-salve-nudge-btn"),
+        { timeout: 3000 }
+      ).catch(() => {});
+      await waitForAnimationFrames(mmPage, 2);
+      const afterMm = await mmPage.evaluate(() => ({
+        activeBanner: Boolean(document.querySelector("#yl-cart-foot .yl-cart-salve-nudge-active")),
+        btnGone: !document.querySelector("#yl-cart-foot .yl-cart-salve-nudge-btn"),
+        itemCount: window.YLCart.items().reduce((s, it) => s + (Number(it.qty) || 1), 0)
+      }));
+      check(
+        `${vp}: 1-click Mix & Match quick-add unlocks active volume tier`,
+        afterMm.activeBanner && afterMm.btnGone && afterMm.itemCount >= 2,
+        JSON.stringify(afterMm)
+      );
+    }
+    await closePageAndContext(mmPage);
+  }
 }
 
 /* F3: the free pocket salve is a line in the order once it is earned. */

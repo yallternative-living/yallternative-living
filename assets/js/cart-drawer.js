@@ -17,7 +17,6 @@
   var utils = root.YL_UTILS || cjsReq("./storefront-utils.js") || {};
   var {
     rootAbsImage: rootRelativeImage,
-    getVolumePricingRules,
     money,
     todayInEastern: todayInEasternCart,
     getLoyaltyConfig,
@@ -283,7 +282,17 @@
           return;
         }
         var sel = e.target?.closest?.(".yl-cart-upsell-variant");
-        if (sel) getUpsellsMod()?.onVariantChange?.(sel, upsellsCtx());
+        var btn = sel?.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
+        if (!btn || btn.classList.contains("is-added")) return;
+        btn.setAttribute("data-upsell-variant", sel.value);
+        var optEl = sel.options?.[sel.selectedIndex];
+        var lbl = btn.querySelector(".yl-cart-upsell-add");
+        var price = Number(optEl?.getAttribute("data-price"));
+        if (lbl && isFinite(price)) {
+          lbl.textContent = tr("tpl.upsellAdd", { price: money(price) }, "+ Add " + money(price));
+        }
+        var badge = btn.querySelector(".yl-cart-upsell-badge");
+        if (badge) badge.hidden = optEl?.getAttribute("data-vq") !== "1";
       });
 
       /* A finger on the Undo notice is someone about to use it: start its
@@ -1413,94 +1422,7 @@
         }
       }
 
-      var volumeNudgesHTML;
-      var allRules = getVolumePricingRules();
-      var nudgeMessages = [];
-      for (var rIdx = 0; rIdx < allRules.length; rIdx++) {
-        var rule = allRules[rIdx];
-        var count = ctx.ruleQualifyingCount(rule, state.items);
-        var minQ = isNum(rule.minQuantity) ? rule.minQuantity : 2;
-        /* Both of these come from products.json shop.volumePricing, which is
-         CMS-editable, so they are untrusted text like any other content
-         field -- not markup. */
-        var catNoun =
-          rule.category === "salves"
-            ? tr("cart.catSalve", "salve")
-            : rule.category === "soaks"
-              ? tr("cart.catSoak", "soak")
-              : String(rule.category || "");
-        var variantPart = rule.qualifyingVariant ? String(rule.qualifyingVariant) + " " : "";
-        var priceFormatted = money(rule.unitPrice);
-
-        if (count > 0 && count < minQ) {
-          var needed = minQ - count;
-          var pluralUnit =
-            minQ === 2
-              ? tr("cart.both", "both")
-              : tr("tpl.allN", { n: String(minQ) }, "all " + minQ);
-          nudgeMessages.push(
-            '<div class="yl-cart-salve-nudge">' +
-              cartSvg("leaf", 13) +
-              " <strong>" +
-              escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:")) +
-              "</strong> " +
-              escapeHtml(
-                tr(
-                  "tpl.mixMatchNeed",
-                  {
-                    needed: String(needed),
-                    item: variantPart + catNoun,
-                    all: pluralUnit,
-                    price: priceFormatted
-                  },
-                  "Add " +
-                    needed +
-                    " more " +
-                    variantPart +
-                    catNoun +
-                    " to get " +
-                    pluralUnit +
-                    " for " +
-                    priceFormatted +
-                    " each!"
-                )
-              ) +
-              "</div>"
-          );
-        } else if (count >= minQ) {
-          /* Name the NEXT perk, whatever it is: once the $40 tier is reached
-           this line kept saying "for FREE SHIPPING!" while the meter beside
-           it was already counting toward the free pocket salve. */
-          var nextPerk = milestoneStatus?.nextMilestone?.reward
-            ? milestoneStatus.nextMilestone.reward
-            : tr("cart.freeShippingLower", "free shipping");
-          var shipExtra =
-            milestoneStatus?.remaining > 0 && !state.isPickup && milestoneStatus?.maxThreshold > 0
-              ? " · " +
-                tr(
-                  "tpl.mixMatchNext",
-                  { amount: money(milestoneStatus.remaining), perk: nextPerk },
-                  "Add " + money(milestoneStatus.remaining) + " for " + nextPerk + "!"
-                )
-              : "";
-          nudgeMessages.push(
-            '<div class="yl-cart-salve-nudge yl-cart-salve-nudge-active">' +
-              cartSvg("star", 13) +
-              " <strong>" +
-              escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:")) +
-              "</strong> " +
-              escapeHtml(
-                tr(
-                  "tpl.mixMatchApplied",
-                  { price: priceFormatted, item: variantPart + catNoun },
-                  priceFormatted + "/ea " + variantPart + catNoun + " volume tier applied!"
-                ) + shipExtra
-              ) +
-              "</div>"
-          );
-        }
-      }
-      volumeNudgesHTML = nudgeMessages.join("");
+      var volumeNudgesHTML = renderVolumeNudgesHTML(milestoneStatus);
 
       var totals = ctx.cartTotals();
       var giftWrapCost = totals.giftWrapCost || 0;
@@ -1914,6 +1836,118 @@
       getSavedMod()?.savedForLaterHTML?.(isEmpty, savedCtx()) || "";
     var actSaved = (id, v, move) => getSavedMod()?.actSaved?.(id, v, move, savedCtx());
 
+    var productIdsInCart = () => {
+      var held = {};
+      state.items.forEach((it) => {
+        if (!it) return;
+        held[it.id] = true;
+        var members =
+          it.id === "custom-box" ? it.boxProductIds : ctx.catalogBundle(it.id)?.productIds;
+        if (isArr(members)) members.forEach((id) => (held[String(id)] = true));
+      });
+      return held;
+    };
+
+    var ruleHit = (p, r, v) =>
+      !!ctx.itemMatchesRule?.({ id: p.id, category: p.category, variantLabel: v || "" }, r);
+
+    var findRuleOpt = (p, r) => {
+      if (!p || p.inStock === false || p.comingSoon || p.id === GIFT_CARD_ID) return;
+      var o = upsellOpts(p);
+      return o
+        ? o.find((x) => ruleHit(p, r, x.label))
+        : p.stock !== 0 && ruleHit(p, r, "")
+          ? {}
+          : 0;
+    };
+
+    var unmetRules = () =>
+      (utils.getVolumePricingRules?.() || []).filter((r) => {
+        var c = r?.enabled !== false ? ctx.ruleQualifyingCount(r, state.items) : 0;
+        return c > 0 && c < (r.minQuantity || 2);
+      });
+
+    var renderVolumeNudgesHTML = (ms) => {
+      var rules = utils.getVolumePricingRules?.() || [];
+      if (!rules.length) return "";
+      var prods = ctx.getCatalog()?.products || [];
+      var lbl = escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:"));
+      var inCart;
+      var pick = (r) => {
+        inCart = inCart || productIdsInCart();
+        var best;
+        for (var p of prods) {
+          var o = findRuleOpt(p, r);
+          var stk = o && (o.label && ctx.optionCounted(p) ? o.stock : p.stock);
+          var k = o && lineKey({ id: p.id, variantLabel: o.label || "" });
+          if (
+            !o ||
+            (stk != null &&
+              (stk <= 0 ||
+                state.items.reduce((s, it) => s + (lineKey(it) === k ? +it.qty || 1 : 0), 0) >=
+                  stk))
+          )
+            continue;
+          var sc = (inCart[p.id] ? 2 : 0) + (p.featured ? 0 : 1);
+          if (!best || sc < best[2]) best = [p, o, sc];
+        }
+        return best;
+      };
+      return rules
+        .map((r) => {
+          var count = ctx.ruleQualifyingCount(r, state.items);
+          var minQ = isNum(r.minQuantity) ? r.minQuantity : 2;
+          if (count <= 0) return "";
+          var cat =
+            r.category === "salves"
+              ? tr("cart.catSalve", "salve")
+              : r.category === "soaks"
+                ? tr("cart.catSoak", "soak")
+                : String(r.category || "");
+          var item = (r.qualifyingVariant ? String(r.qualifyingVariant) + " " : "") + cat;
+          var price = money(r.unitPrice);
+          var act = count >= minQ;
+          var btn = "";
+          var body;
+          if (act) {
+            var perk = ms?.nextMilestone?.reward || tr("cart.freeShippingLower", "free shipping");
+            var rem =
+              !state.isPickup && ms?.remaining > 0 && ms.maxThreshold && money(ms.remaining);
+            body =
+              tr(
+                "tpl.mixMatchApplied",
+                { price, item },
+                `${price}/ea ${item} volume tier applied!`
+              ) +
+              (rem
+                ? " · " + tr("tpl.mixMatchNext", { amount: rem, perk }, `Add ${rem} for ${perk}!`)
+                : "");
+          } else {
+            var need = minQ - count;
+            var all =
+              minQ === 2
+                ? tr("cart.both", "both")
+                : tr("tpl.allN", { n: String(minQ) }, "all " + minQ);
+            var ptr = pick(r);
+            if (ptr) {
+              var nm = ptr[0].name.trim().replace(/^.{12,}\s+(\S+\s+\S+)$/, "$1");
+              btn = `<button type="button" class="yl-cart-salve-nudge-btn" data-upsell-add="${escapeHtml(
+                ptr[0].id
+              )}"${
+                ptr[1].label ? ` data-upsell-variant="${escapeHtml(ptr[1].label)}"` : ""
+              }>${escapeHtml(tr("tpl.mixMatchAdd", { name: nm }, "+ Add " + nm))}</button>`;
+            }
+            body = tr(
+              "tpl.mixMatchNeed",
+              { needed: String(need), item, all, price },
+              `Add ${need} more ${item} to get ${all} for ${price} each!`
+            );
+          }
+          return `<div class="yl-cart-salve-nudge${act ? " yl-cart-salve-nudge-active" : ""}"><span class="yl-cart-salve-nudge-copy">${cartSvg(act ? "star" : "leaf", 13)} <strong>${lbl}</strong> ${escapeHtml(body)}</span>${btn}</div>`;
+        })
+        .join("");
+    };
+
     var upsellsCtx = () => ({
       root,
       state,
@@ -1930,6 +1964,10 @@
       cartSvg,
       formatDelta,
       getCartProductMap,
+      ruleHit,
+      findRuleOpt,
+      unmetRules,
+      productIdsInCart,
       physicalSubtotal,
       GIFT_CARD_ID,
       upsellOpts,
@@ -1946,8 +1984,14 @@
       }
     });
     var upsellHTML = () => getUpsellsMod()?.upsellHTML?.(upsellsCtx()) || "";
-    var addUpsell = (id, chosenLabel) =>
-      getUpsellsMod()?.addUpsell?.(id, chosenLabel, upsellsCtx());
+    var addUpsell = (id, chosenLabel) => {
+      var mod = getUpsellsMod();
+      if (mod?.addUpsell) return mod.addUpsell(id, chosenLabel, upsellsCtx());
+      utils
+        .loadModule("cart-upsells", "YL_CART_UPSELLS")
+        .then((m) => m?.addUpsell?.(id, chosenLabel, upsellsCtx()))
+        .catch(() => {});
+    };
 
     /* The id of the footer control that has focus, when it has one. A late
      answer re-renders the footer; the shopper may be typing in another box

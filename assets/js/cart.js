@@ -688,6 +688,7 @@
       selectedFreeGiftOption,
       giftWrapConfig: () => getEngineMod()?.giftWrapConfig?.() || null,
       getActiveRuleForItem: (...a) => getEngineMod()?.getActiveRuleForItem(...a) || null,
+      itemMatchesRule: (...a) => getEngineMod()?.itemMatchesRule(...a) || false,
       ruleQualifyingCount: (...a) => getEngineMod()?.ruleQualifyingCount(...a) || 0,
       calculateDispatchStatus,
       upcomingPickupEvents,
