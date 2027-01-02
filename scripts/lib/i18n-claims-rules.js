@@ -626,6 +626,30 @@ const CLAIM_EXEMPT = {
       "compare modal row header reads 'Allergens & Sensitivities' in English -- a product " +
       "allergen disclosure label, not an 'allergen-free' cosmetic claim"
   },
+  "ingredients.allergenLegend": {
+    es: ["alérgen"],
+    reason:
+      "ingredient glossary legend label reads 'Allergen badges:' in English -- an allergen " +
+      "disclosure label, not an 'allergen-free' cosmetic claim"
+  },
+  "ingredients.allergenLegendAria": {
+    es: ["alérgen"],
+    reason:
+      "ingredient glossary region aria-label reads 'Allergen badge legend' in English -- an " +
+      "allergen disclosure label, not an 'allergen-free' cosmetic claim"
+  },
+  "ingredients.emptyDesc": {
+    es: ["alérgen"],
+    reason:
+      "ingredient glossary filter empty-state hint references 'the allergen filter' in English -- " +
+      "a UI filter label, not an 'allergen-free' cosmetic claim"
+  },
+  "ingredients.filterByAllergenAria": {
+    es: ["alérgen"],
+    reason:
+      "ingredient glossary filter group aria-label reads 'Filter by allergen' in English -- " +
+      "a UI filter label, not an 'allergen-free' cosmetic claim"
+  },
   "pdp.glossary.note.parabenAndFormaldehydeFreePreservative": {
     es: ["paraben"],
     reason:

@@ -1444,8 +1444,29 @@
   line-height: 1.4;
   color: var(--paper-dim);
 }
+.ing-glossary-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 4px 0 0;
+  font-size: var(--font-size-micro);
+}
+.ing-glossary-links a,
+.pdp-ingredients-glossary-link {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ing-glossary-links a:focus-visible,
+.pdp-ingredients-glossary-link:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
 @media (max-width: 767px), (pointer: coarse) {
-  .ing-glossary-toggle {
+  .ing-glossary-toggle,
+  .ing-glossary-links a,
+  .pdp-ingredients-glossary-link {
     display: inline-flex;
     align-items: center;
     min-width: var(--touch-target-min, 44px);

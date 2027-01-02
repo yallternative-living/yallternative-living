@@ -242,6 +242,7 @@ var PAGES = [
   // widened to close for faq/journal/reviews/order-status.
   "safety.html",
   "wholesale.html",
+  "ingredients.html",
   "offline.html"
 ];
 

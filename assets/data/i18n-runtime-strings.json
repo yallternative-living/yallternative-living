@@ -929,24 +929,6 @@
       ]
     },
     {
-      "key": "cart.optionsSub",
-      "text": "Gift card, promo, gift note, pickup, share",
-      "source": "assets/js/cart-drawer.js",
-      "verify": [
-        "cart.optionsSub",
-        "Gift card, promo, gift note, pickup, share"
-      ]
-    },
-    {
-      "key": "cart.optionsTitle",
-      "text": "Order options & codes",
-      "source": "assets/js/cart-drawer.js",
-      "verify": [
-        "cart.optionsTitle",
-        "Order options & codes"
-      ]
-    },
-    {
       "key": "cart.optOrderNote",
       "text": "Note",
       "source": "assets/js/cart-drawer.js",
@@ -981,6 +963,24 @@
         "cart.optReward"
       ],
       "note": "active cart options summary chip for one applied loyalty reward"
+    },
+    {
+      "key": "cart.optionsSub",
+      "text": "Gift card, promo, gift note, pickup, share",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "cart.optionsSub",
+        "Gift card, promo, gift note, pickup, share"
+      ]
+    },
+    {
+      "key": "cart.optionsTitle",
+      "text": "Order options & codes",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "cart.optionsTitle",
+        "Order options & codes"
+      ]
     },
     {
       "key": "cart.orderNoteLabel",
@@ -1193,15 +1193,6 @@
       ]
     },
     {
-      "key": "cart.savedForLater",
-      "text": "Saved for later",
-      "source": "assets/js/cart-saved.js",
-      "verify": [
-        "Saved for later"
-      ],
-      "note": "Batch 58 saved-for-later toggle title"
-    },
-    {
       "key": "cart.saveForLater",
       "text": "Save for later",
       "source": "assets/js/cart-drawer.js",
@@ -1209,6 +1200,15 @@
         "cart.saveForLater"
       ],
       "note": "the secondary Save for later button on eligible cart drawer lines"
+    },
+    {
+      "key": "cart.savedForLater",
+      "text": "Saved for later",
+      "source": "assets/js/cart-saved.js",
+      "verify": [
+        "Saved for later"
+      ],
+      "note": "Batch 58 saved-for-later toggle title"
     },
     {
       "key": "cart.seasonalNotice",
@@ -1337,6 +1337,14 @@
       ]
     },
     {
+      "key": "compare.allergenConflict",
+      "text": "Avoid: matches your allergen profile",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.allergenConflict"
+      ]
+    },
+    {
       "key": "compare.allergenEssentialOils",
       "text": "Essential Oils",
       "source": "assets/data/products.json",
@@ -1361,14 +1369,6 @@
       ]
     },
     {
-      "key": "compare.allergens",
-      "text": "Allergens & Sensitivities",
-      "source": "assets/js/product-compare.js",
-      "verify": [
-        "Allergens & Sensitivities"
-      ]
-    },
-    {
       "key": "compare.allergenSls",
       "text": "Sodium Lauryl Sulfate (SLS)",
       "source": "assets/js/product-compare-modal.js",
@@ -1390,6 +1390,14 @@
       "source": "assets/js/product-compare-modal.js",
       "verify": [
         "Almond Oil / Tree Nuts"
+      ]
+    },
+    {
+      "key": "compare.allergens",
+      "text": "Allergens & Sensitivities",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "Allergens & Sensitivities"
       ]
     },
     {
@@ -1425,6 +1433,22 @@
         "Comparing"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.diffAll",
+      "text": "All rows differ",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.diffAll"
+      ]
+    },
+    {
+      "key": "compare.diffOnly",
+      "text": "Differences only",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.diffOnly"
+      ]
     },
     {
       "key": "compare.empty",
@@ -1468,6 +1492,30 @@
         "Key Botanicals & Ingredients"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "compare.intensityMedium",
+      "text": "Medium",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensityMedium"
+      ]
+    },
+    {
+      "key": "compare.intensityStrong",
+      "text": "Strong",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensityStrong"
+      ]
+    },
+    {
+      "key": "compare.intensitySubtle",
+      "text": "Subtle",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensitySubtle"
+      ]
     },
     {
       "key": "compare.na",
@@ -2056,6 +2104,16 @@
       "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
     },
     {
+      "key": "home.hourUntil",
+      "text": "Hour until",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Hour\"",
+        "\" until \""
+      ],
+      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
+    },
+    {
       "key": "home.hours",
       "text": "Hours,",
       "source": "assets/js/countdown-ticker.js",
@@ -2075,21 +2133,21 @@
       "note": "countdownHeroHtml runtime label"
     },
     {
-      "key": "home.hourUntil",
-      "text": "Hour until",
-      "source": "assets/js/countdown-ticker.js",
-      "verify": [
-        "\"Hour\"",
-        "\" until \""
-      ],
-      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
-    },
-    {
       "key": "home.lessThanAMinuteUntil",
       "text": "Less than a minute until",
       "source": "assets/js/countdown-ticker.js",
       "verify": [
         "Less than a minute until "
+      ],
+      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
+    },
+    {
+      "key": "home.minUntil",
+      "text": "Min until",
+      "source": "assets/js/countdown-ticker.js",
+      "verify": [
+        "\"Min\"",
+        "\" until \""
       ],
       "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
     },
@@ -2102,16 +2160,6 @@
         "\" until \""
       ],
       "note": "countdown ticker suffix rendered dynamically when event is under 24 hours away"
-    },
-    {
-      "key": "home.minUntil",
-      "text": "Min until",
-      "source": "assets/js/countdown-ticker.js",
-      "verify": [
-        "\"Min\"",
-        "\" until \""
-      ],
-      "note": "countdown ticker unit word, assembled by countdownParts()/countdownHeroHtml() in main.js from the quoted literals"
     },
     {
       "key": "home.nextWorkshop",
@@ -2295,7 +2343,7 @@
     {
       "key": "orders.badEmail",
       "text": "Please enter the email address you ordered with.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "Please enter the email address you ordered with."
       ],
@@ -2334,15 +2382,6 @@
       "source": "assets/js/orders-change-request.js",
       "verify": [
         "City (required)"
-      ],
-      "note": "orders self-service localization"
-    },
-    {
-      "key": "orders.changeAddressLegend",
-      "text": "Replacement US shipping address",
-      "source": "assets/js/orders-change-request.js",
-      "verify": [
-        "Replacement US shipping address"
       ],
       "note": "orders self-service localization"
     },
@@ -2397,6 +2436,15 @@
       "source": "assets/js/orders-change-request.js",
       "verify": [
         "ZIP code (required)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.changeAddressLegend",
+      "text": "Replacement US shipping address",
+      "source": "assets/js/orders-change-request.js",
+      "verify": [
+        "Replacement US shipping address"
       ],
       "note": "orders self-service localization"
     },
@@ -2968,6 +3016,24 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.claimPhotoTooLarge",
+      "text": "Each photo must be 4 MB or smaller.",
+      "source": "assets/js/orders-claim-drawer.js",
+      "verify": [
+        "Each photo must be 4 MB or smaller."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimPhotoTotalTooLarge",
+      "text": "Total photo size must be 10 MB or smaller.",
+      "source": "assets/js/orders-claim-drawer.js",
+      "verify": [
+        "Total photo size must be 10 MB or smaller."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.claimPhotosHint",
       "text": "JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Required for broken or wrong items.",
       "source": "assets/js/orders-claim-drawer.js",
@@ -3000,24 +3066,6 @@
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Photos of the item & packaging (required, up to 3)"
-      ],
-      "note": "orders self-service localization"
-    },
-    {
-      "key": "orders.claimPhotoTooLarge",
-      "text": "Each photo must be 4 MB or smaller.",
-      "source": "assets/js/orders-claim-drawer.js",
-      "verify": [
-        "Each photo must be 4 MB or smaller."
-      ],
-      "note": "orders self-service localization"
-    },
-    {
-      "key": "orders.claimPhotoTotalTooLarge",
-      "text": "Total photo size must be 10 MB or smaller.",
-      "source": "assets/js/orders-claim-drawer.js",
-      "verify": [
-        "Total photo size must be 10 MB or smaller."
       ],
       "note": "orders self-service localization"
     },
@@ -3058,15 +3106,6 @@
       "note": "orders self-service localization"
     },
     {
-      "key": "orders.claimResolutionLabel",
-      "text": "Preferred resolution",
-      "source": "assets/js/orders-claim-drawer.js",
-      "verify": [
-        "Preferred resolution"
-      ],
-      "note": "orders self-service localization"
-    },
-    {
       "key": "orders.claimResRefund",
       "text": "Refund",
       "source": "assets/js/orders.js",
@@ -3081,6 +3120,25 @@
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Replacement"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimResStoreCredit",
+      "text": "Store credit (digital gift card)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.claimResStoreCredit",
+        "Store credit (digital gift card)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimResolutionLabel",
+      "text": "Preferred resolution",
+      "source": "assets/js/orders-claim-drawer.js",
+      "verify": [
+        "Preferred resolution"
       ],
       "note": "orders self-service localization"
     },
@@ -3166,6 +3224,16 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.claimStoreCreditNote",
+      "text": "I'll email you a digital gift card once I approve your claim. Your live balance appears on Your Orders.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.claimStoreCreditNote",
+        "I'll email you a digital gift card once I approve your claim. Your live balance appears on Your Orders."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.claimSubmit",
       "text": "Submit claim",
       "source": "assets/js/orders-claim-drawer.js",
@@ -3245,6 +3313,33 @@
         "Updated "
       ],
       "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.codeBadFormat",
+      "text": "Please enter the 6-digit code from your email.",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.codeBadFormat",
+        "Please enter the 6-digit code from your email."
+      ]
+    },
+    {
+      "key": "orders.codeInvalid",
+      "text": "That code is invalid or has expired. Request a new code and try again.",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.codeInvalid",
+        "That code is invalid or has expired. Request a new code and try again."
+      ]
+    },
+    {
+      "key": "orders.codeSendFailed",
+      "text": "Couldn't send a code just now. Try again in a minute, or",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.codeSendFailed",
+        "Couldn't send a code just now. Try again in a minute, or"
+      ]
     },
     {
       "key": "orders.comingSoon",
@@ -3472,20 +3567,20 @@
       "note": "orders portal email preferences 2026-12-27"
     },
     {
-      "key": "orders.emailPrefsSaved",
-      "text": "Preferences saved",
-      "source": "assets/js/orders-email-prefs.js",
-      "verify": [
-        "orders.emailPrefsSaved"
-      ],
-      "note": "orders portal email preferences 2026-12-27"
-    },
-    {
       "key": "orders.emailPrefsSaveError",
       "text": "Could not update email preferences right now.",
       "source": "assets/js/orders-email-prefs.js",
       "verify": [
         "orders.emailPrefsSaveError"
+      ],
+      "note": "orders portal email preferences 2026-12-27"
+    },
+    {
+      "key": "orders.emailPrefsSaved",
+      "text": "Preferences saved",
+      "source": "assets/js/orders-email-prefs.js",
+      "verify": [
+        "orders.emailPrefsSaved"
       ],
       "note": "orders portal email preferences 2026-12-27"
     },
@@ -3555,7 +3650,7 @@
     {
       "key": "orders.emailUsLower",
       "text": "email us",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "email us"
       ],
@@ -3617,6 +3712,62 @@
       "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftEditSaved"
+      ]
+    },
+    {
+      "key": "orders.giftFrom",
+      "text": "From {name}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftFrom"
+      ]
+    },
+    {
+      "key": "orders.giftHistBalance",
+      "text": "Balance {amount}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftHistBalance"
+      ]
+    },
+    {
+      "key": "orders.giftHistRedeemedOrder",
+      "text": "Redeemed on order #{ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftHistRedeemedOrder"
+      ]
+    },
+    {
+      "key": "orders.giftOriginal",
+      "text": "{amount} original",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftOriginal"
+      ]
+    },
+    {
+      "key": "orders.giftPendingHold",
+      "text": "{amount} pending at checkout",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftPendingHold"
+      ]
+    },
+    {
+      "key": "orders.giftRemaining",
+      "text": "{amount} remaining",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftRemaining"
+      ]
+    },
+    {
+      "key": "orders.giftRemainingOf",
+      "text": "{remaining} remaining of {original}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftRemainingOf"
       ]
     },
     {
@@ -3692,6 +3843,15 @@
       ]
     },
     {
+      "key": "orders.giftStateVoided",
+      "text": "Voided",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftStateVoided",
+        "Voided"
+      ]
+    },
+    {
       "key": "orders.heading",
       "text": "Your orders ({count})",
       "source": "assets/js/orders.js",
@@ -3726,6 +3886,33 @@
         "orders.historyColPoints"
       ],
       "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.linkButtonText",
+      "text": "Email me a link",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.linkButtonText",
+        "Email me a link"
+      ]
+    },
+    {
+      "key": "orders.linkConfirmation",
+      "text": "If there are orders for that address, a one-time link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes.",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.linkConfirmation",
+        "If there are orders for that address, a one-time link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes."
+      ]
+    },
+    {
+      "key": "orders.linkEmailHint",
+      "text": "A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours.",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.linkEmailHint",
+        "A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours."
+      ]
     },
     {
       "key": "orders.linkSpent",
@@ -4072,7 +4259,7 @@
     {
       "key": "orders.rateLimited",
       "text": "Too many requests. Please try again in ten minutes.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "Too many requests. Please try again in ten minutes."
       ],
@@ -4084,15 +4271,6 @@
       "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.redeemFailed"
-      ],
-      "note": "loyalty vault 2026-12-26"
-    },
-    {
-      "key": "orders.redeemingPoints",
-      "text": "Issuing your reward code…",
-      "source": "assets/js/orders-loyalty.js",
-      "verify": [
-        "orders.redeemingPoints"
       ],
       "note": "loyalty vault 2026-12-26"
     },
@@ -4120,6 +4298,15 @@
       "source": "assets/js/orders-loyalty.js",
       "verify": [
         "orders.redeemSuccess"
+      ],
+      "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.redeemingPoints",
+      "text": "Issuing your reward code…",
+      "source": "assets/js/orders-loyalty.js",
+      "verify": [
+        "orders.redeemingPoints"
       ],
       "note": "loyalty vault 2026-12-26"
     },
@@ -4187,6 +4374,15 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.reviewItemsAria",
+      "text": "Review items from order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.reviewItemsAria"
+      ],
+      "note": "orders multi-item review drawer localization"
+    },
+    {
       "key": "orders.rewardAmountOff",
       "text": "{amount} off",
       "source": "assets/js/orders-loyalty.js",
@@ -4232,18 +4428,9 @@
       "note": "loyalty vault 2026-12-26"
     },
     {
-      "key": "orders.reviewItemsAria",
-      "text": "Review items from order {ref}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.reviewItemsAria"
-      ],
-      "note": "orders multi-item review drawer localization"
-    },
-    {
       "key": "orders.sendFailed",
       "text": "We couldn't send a link just now. Try again in a minute, or",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "We couldn't send a link just now. Try again in a minute, or"
       ],
@@ -4252,7 +4439,7 @@
     {
       "key": "orders.sendFailedTail",
       "text": " from the address you ordered with.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         " from the address you ordered with."
       ],
@@ -4261,11 +4448,20 @@
     {
       "key": "orders.sending",
       "text": "Sending your link…",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-otp.js",
       "verify": [
         "Sending your link…"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "orders.sendingCode",
+      "text": "Sending your code…",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.sendingCode",
+        "Sending your code…"
+      ]
     },
     {
       "key": "orders.shipped",
@@ -4331,6 +4527,42 @@
       "note": "orders per-item buy again & skipped summary 2026-12-31"
     },
     {
+      "key": "orders.useCodeInstead",
+      "text": "Prefer a 6-digit code? Email a code instead",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.useCodeInstead",
+        "Prefer a 6-digit code? Email a code instead"
+      ]
+    },
+    {
+      "key": "orders.useLinkInstead",
+      "text": "Prefer a link? Email a one-time link instead",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.useLinkInstead",
+        "Prefer a link? Email a one-time link instead"
+      ]
+    },
+    {
+      "key": "orders.verifyFailed",
+      "text": "Could not verify that code right now. Please try again.",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.verifyFailed",
+        "Could not verify that code right now. Please try again."
+      ]
+    },
+    {
+      "key": "orders.verifyingCode",
+      "text": "Verifying…",
+      "source": "assets/js/orders-otp.js",
+      "verify": [
+        "orders.verifyingCode",
+        "Verifying…"
+      ]
+    },
+    {
       "key": "orders.viewProduct",
       "text": "View product",
       "source": "assets/js/orders-reorder.js",
@@ -4338,6 +4570,15 @@
         "orders.viewProduct"
       ],
       "note": "orders per-item buy again & skipped summary 2026-12-31"
+    },
+    {
+      "key": "orders.waitlistAddToCart",
+      "text": "Add to cart",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistAddToCart"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
     },
     {
       "key": "orders.waitlistAddedStatus",
@@ -4354,15 +4595,6 @@
       "source": "assets/js/orders-waitlists.js",
       "verify": [
         "orders.waitlistAddedToCart"
-      ],
-      "note": "orders portal waitlists card 2026-12-30"
-    },
-    {
-      "key": "orders.waitlistAddToCart",
-      "text": "Add to cart",
-      "source": "assets/js/orders-waitlists.js",
-      "verify": [
-        "orders.waitlistAddToCart"
       ],
       "note": "orders portal waitlists card 2026-12-30"
     },
@@ -4412,15 +4644,6 @@
       "note": "orders portal waitlists card 2026-12-30"
     },
     {
-      "key": "orders.waitlistRemovedStatus",
-      "text": "Removed alert for {name}.",
-      "source": "assets/js/orders-waitlists.js",
-      "verify": [
-        "orders.waitlistRemovedStatus"
-      ],
-      "note": "orders portal waitlists card 2026-12-30"
-    },
-    {
       "key": "orders.waitlistRemoveError",
       "text": "Could not remove this alert right now.",
       "source": "assets/js/orders-waitlists.js",
@@ -4430,20 +4653,20 @@
       "note": "orders portal waitlists card 2026-12-30"
     },
     {
+      "key": "orders.waitlistRemovedStatus",
+      "text": "Removed alert for {name}.",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistRemovedStatus"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
       "key": "orders.waitlistRemoving",
       "text": "Removing alert…",
       "source": "assets/js/orders-waitlists.js",
       "verify": [
         "orders.waitlistRemoving"
-      ],
-      "note": "orders portal waitlists card 2026-12-30"
-    },
-    {
-      "key": "orders.waitlistsAria",
-      "text": "Back-in-stock & workshop waitlists",
-      "source": "assets/js/orders-waitlists.js",
-      "verify": [
-        "orders.waitlistsAria"
       ],
       "note": "orders portal waitlists card 2026-12-30"
     },
@@ -4462,6 +4685,33 @@
       "source": "assets/js/orders-waitlists.js",
       "verify": [
         "orders.waitlistSessionExpired"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistViewWorkshop",
+      "text": "View workshop",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistViewWorkshop"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistWaiting",
+      "text": "Waiting",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistWaiting"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistsAria",
+      "text": "Back-in-stock & workshop waitlists",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistsAria"
       ],
       "note": "orders portal waitlists card 2026-12-30"
     },
@@ -4489,24 +4739,6 @@
       "source": "assets/js/orders-waitlists.js",
       "verify": [
         "orders.waitlistsIntro"
-      ],
-      "note": "orders portal waitlists card 2026-12-30"
-    },
-    {
-      "key": "orders.waitlistViewWorkshop",
-      "text": "View workshop",
-      "source": "assets/js/orders-waitlists.js",
-      "verify": [
-        "orders.waitlistViewWorkshop"
-      ],
-      "note": "orders portal waitlists card 2026-12-30"
-    },
-    {
-      "key": "orders.waitlistWaiting",
-      "text": "Waiting",
-      "source": "assets/js/orders-waitlists.js",
-      "verify": [
-        "orders.waitlistWaiting"
       ],
       "note": "orders portal waitlists card 2026-12-30"
     },
@@ -4963,19 +5195,19 @@
       ]
     },
     {
-      "key": "safety.sending",
-      "text": "Sending…",
-      "source": "assets/js/safety.js",
-      "verify": [
-        "Sending…"
-      ]
-    },
-    {
       "key": "safety.sendReport",
       "text": "Send Report",
       "source": "assets/js/safety.js",
       "verify": [
         "Send Report"
+      ]
+    },
+    {
+      "key": "safety.sending",
+      "text": "Sending…",
+      "source": "assets/js/safety.js",
+      "verify": [
+        "Sending…"
       ]
     },
     {
@@ -5488,42 +5720,6 @@
       "note": "live audit 2026-12-11"
     },
     {
-      "key": "thanks.awaiting",
-      "text": "Awaiting confirmation",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Awaiting confirmation"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "thanks.gcApplied",
-      "text": "Gift card applied: -",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Gift card applied: -"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "thanks.home",
-      "text": "Once You Get It Home",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Once You Get It Home"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
-      "key": "thanks.promoApplied",
-      "text": "Promo code applied: -",
-      "source": "assets/js/thank-you.js",
-      "verify": [
-        "Promo code applied: -"
-      ],
-      "note": "live audit 2026-12-11"
-    },
-    {
       "key": "thankYou.birthdayBadDate",
       "text": "Enter your birthday as month and day, like 06/14.",
       "source": "assets/js/thank-you.js",
@@ -5834,6 +6030,42 @@
         "Couldn't reach the order system to confirm this one just now. That says "
       ],
       "note": "showUnconfirmed(true): the Worker did not answer"
+    },
+    {
+      "key": "thanks.awaiting",
+      "text": "Awaiting confirmation",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Awaiting confirmation"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thanks.gcApplied",
+      "text": "Gift card applied: -",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Gift card applied: -"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thanks.home",
+      "text": "Once You Get It Home",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Once You Get It Home"
+      ],
+      "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "thanks.promoApplied",
+      "text": "Promo code applied: -",
+      "source": "assets/js/thank-you.js",
+      "verify": [
+        "Promo code applied: -"
+      ],
+      "note": "live audit 2026-12-11"
     },
     {
       "key": "tpl.addGiftCard",
@@ -6395,6 +6627,22 @@
       ]
     },
     {
+      "key": "tpl.cmpHid1",
+      "text": "Showing {shown} differing · 1 identical row hidden",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpHid1"
+      ]
+    },
+    {
+      "key": "tpl.cmpHidN",
+      "text": "Showing {shown} differing · {hidden} identical rows hidden",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpHidN"
+      ]
+    },
+    {
       "key": "tpl.cmpPick",
       "text": "{count} picked",
       "source": "assets/js/product-compare.js",
@@ -6424,6 +6672,22 @@
       "source": "assets/js/product-compare.js",
       "verify": [
         "tpl.cmpRm"
+      ]
+    },
+    {
+      "key": "tpl.cmpSame1",
+      "text": "1 identical row",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpSame1"
+      ]
+    },
+    {
+      "key": "tpl.cmpSameN",
+      "text": "{count} identical rows",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpSameN"
       ]
     },
     {
@@ -6681,6 +6945,22 @@
         "tpl.goToSlide"
       ],
       "note": "live audit 2026-12-11"
+    },
+    {
+      "key": "tpl.ingredientsShowing",
+      "text": "Showing {visible} of {total} ingredients",
+      "source": "assets/js/ingredients-filter.js",
+      "verify": [
+        "tpl.ingredientsShowing"
+      ]
+    },
+    {
+      "key": "tpl.ingredientsShowingOne",
+      "text": "Showing {visible} of {total} ingredient",
+      "source": "assets/js/ingredients-filter.js",
+      "verify": [
+        "tpl.ingredientsShowingOne"
+      ]
     },
     {
       "key": "tpl.itemAddedToCart",
@@ -7258,6 +7538,22 @@
       "note": "sr-only star rating on a review card (also built statically by build-site-data.js) (2026-12 audit)"
     },
     {
+      "key": "tpl.reviewViewPhoto",
+      "text": "View customer photo: {alt}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewViewPhoto"
+      ]
+    },
+    {
+      "key": "tpl.reviewViewPhotoMulti",
+      "text": "View customer photo {index} of {total}: {alt}",
+      "source": "assets/js/reviews-engine.js",
+      "verify": [
+        "tpl.reviewViewPhotoMulti"
+      ]
+    },
+    {
       "key": "tpl.reviewsAll",
       "text": "All ratings ({count})",
       "source": "assets/js/reviews-engine.js",
@@ -7321,22 +7617,6 @@
       "source": "assets/js/reviews-engine.js",
       "verify": [
         "tpl.reviewsStarAriaOne"
-      ]
-    },
-    {
-      "key": "tpl.reviewViewPhoto",
-      "text": "View customer photo: {alt}",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewViewPhoto"
-      ]
-    },
-    {
-      "key": "tpl.reviewViewPhotoMulti",
-      "text": "View customer photo {index} of {total}: {alt}",
-      "source": "assets/js/reviews-engine.js",
-      "verify": [
-        "tpl.reviewViewPhotoMulti"
       ]
     },
     {
@@ -7621,6 +7901,14 @@
       "note": "the one multi-buy line on a product card, above its price (cardHTML)"
     },
     {
+      "key": "tpl.wishSaveToSaved",
+      "text": "Save {product} to saved items",
+      "source": "assets/js/wishlist-drawer.js",
+      "verify": [
+        "tpl.wishSaveToSaved"
+      ]
+    },
+    {
       "key": "tpl.wishSavedItem",
       "text": "Saved {product} to your list.",
       "source": "assets/js/wishlist-drawer.js",
@@ -7642,14 +7930,6 @@
       "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "tpl.wishSavedSharedOther"
-      ]
-    },
-    {
-      "key": "tpl.wishSaveToSaved",
-      "text": "Save {product} to saved items",
-      "source": "assets/js/wishlist-drawer.js",
-      "verify": [
-        "tpl.wishSaveToSaved"
       ]
     },
     {
@@ -8029,142 +8309,6 @@
       "verify": [
         "wish.viewCartCheckout",
         "View Cart & Checkout"
-      ]
-    },
-    {
-      "key": "compare.allergenConflict",
-      "text": "Avoid: matches your allergen profile",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "compare.allergenConflict"
-      ]
-    },
-    {
-      "key": "compare.diffAll",
-      "text": "All rows differ",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "compare.diffAll"
-      ]
-    },
-    {
-      "key": "compare.diffOnly",
-      "text": "Differences only",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "compare.diffOnly"
-      ]
-    },
-    {
-      "key": "compare.intensityMedium",
-      "text": "Medium",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "compare.intensityMedium"
-      ]
-    },
-    {
-      "key": "compare.intensityStrong",
-      "text": "Strong",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "compare.intensityStrong"
-      ]
-    },
-    {
-      "key": "compare.intensitySubtle",
-      "text": "Subtle",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "compare.intensitySubtle"
-      ]
-    },
-    {
-      "key": "tpl.cmpHid1",
-      "text": "Showing {shown} differing · 1 identical row hidden",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "tpl.cmpHid1"
-      ]
-    },
-    {
-      "key": "tpl.cmpHidN",
-      "text": "Showing {shown} differing · {hidden} identical rows hidden",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "tpl.cmpHidN"
-      ]
-    },
-    {
-      "key": "tpl.cmpSame1",
-      "text": "1 identical row",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "tpl.cmpSame1"
-      ]
-    },
-    {
-      "key": "tpl.cmpSameN",
-      "text": "{count} identical rows",
-      "source": "assets/js/product-compare-modal.js",
-      "verify": [
-        "tpl.cmpSameN"
-      ]
-    },
-    {
-      "key": "orders.giftFrom",
-      "text": "From {name}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.giftFrom"
-      ]
-    },
-    {
-      "key": "orders.giftHistBalance",
-      "text": "Balance {amount}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.giftHistBalance"
-      ]
-    },
-    {
-      "key": "orders.giftHistRedeemedOrder",
-      "text": "Redeemed on order #{ref}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.giftHistRedeemedOrder"
-      ]
-    },
-    {
-      "key": "orders.giftOriginal",
-      "text": "{amount} original",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.giftOriginal"
-      ]
-    },
-    {
-      "key": "orders.giftPendingHold",
-      "text": "{amount} pending at checkout",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.giftPendingHold"
-      ]
-    },
-    {
-      "key": "orders.giftRemaining",
-      "text": "{amount} remaining",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.giftRemaining"
-      ]
-    },
-    {
-      "key": "orders.giftRemainingOf",
-      "text": "{remaining} remaining of {original}",
-      "source": "assets/js/orders.js",
-      "verify": [
-        "orders.giftRemainingOf"
       ]
     }
   ]

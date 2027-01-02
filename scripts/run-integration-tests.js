@@ -66,10 +66,9 @@ const FIXED_SUITES = [
 
 /* Suites whose own resolvePoolConcurrency({ ciDefault }) is calibrated for
    isolated BrowserContexts on CI and should not be forced down to 1 when
-   INTEGRATION_POOL_CONCURRENCY is unset. */
-const CI_SELF_TUNED_CONCURRENCY_SUITES = new Set([
-  "cms-editor-mobile-usability-editor.browser.test.js"
-]);
+   INTEGRATION_POOL_CONCURRENCY is unset. Currently empty: all suites
+   serialize internal BrowserContexts on CI to avoid four-worker CDP contention. */
+const CI_SELF_TUNED_CONCURRENCY_SUITES = new Set();
 
 const DEFAULT_SUITE_SECONDS = 15;
 const INTEGRATION_TIMEOUT_FLOOR_MS = 120_000;

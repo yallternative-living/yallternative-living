@@ -930,6 +930,72 @@ async function main() {
     );
   }
 
+  console.log(
+    "\n8. Gift recipient claim accepts store_credit without leaking prices or buyer email"
+  );
+  {
+    const env = await makeEnv();
+    const sid = "cs_test_gift_store_credit_1";
+    await seedGiftOrder(env, {
+      sessionId: sid,
+      email: "secret-gift-buyer@example.com",
+      isGiftOrder: true,
+      hidePrices: true
+    });
+    const token = (await signGiftReceiptToken(SIGNING_SECRET, sid)).token;
+    const recipientEmail = "gift-credit-recipient@example.com";
+
+    await withMocks(async (calls) => {
+      const fd = new FormData();
+      fd.append("claim_type", "exchange");
+      fd.append("resolution", "store_credit");
+      fd.append("recipient_email", recipientEmail);
+      fd.append("notes", "Would love store credit to pick a different scent.");
+      fd.append(
+        "items",
+        JSON.stringify([{ productId: "p-salve", name: "Tallow Balm — Lavender", quantity: 1 }])
+      );
+
+      const res = await worker.fetch(
+        new Request(`${SITE}/api/orders/claims`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Origin: SITE,
+            "CF-Connecting-IP": freshIp()
+          },
+          body: fd
+        }),
+        env
+      );
+      eq(res.status, 200, "gift recipient store_credit claim returns 200");
+      const body = await res.json();
+      const rawJson = JSON.stringify(body);
+      eq(body.claim.resolution, "store_credit", "gift claim persists store_credit resolution");
+      assert(!("unitCents" in body.claim.items[0]), "gift store_credit claim omits item prices");
+      assert(!rawJson.includes("secret-gift-buyer@example.com"), "never leaks gift buyer email");
+      assert(!rawJson.includes("3800") && !rawJson.includes("6800"), "never leaks order prices");
+
+      eq(calls.resend.length, 2, "sends owner and recipient emails only");
+      const buyerMail = calls.resend.find((c) => c.message.to === "secret-gift-buyer@example.com");
+      assert(!buyerMail, "gift buyer is NEVER emailed on recipient store_credit claim");
+      const recipMail = calls.resend.find((c) => c.message.to === recipientEmail);
+      assert(Boolean(recipMail), "gift recipient receives confirmation email");
+
+      const dbRow = await env.STATE_DB.prepare(
+        "SELECT resolution, is_gift_recipient, email_hash FROM order_claims WHERE session_id = ?"
+      )
+        .bind(sid)
+        .first();
+      eq(dbRow && dbRow.resolution, "store_credit", "D1 stores store_credit resolution");
+      eq(dbRow && dbRow.is_gift_recipient, 1, "D1 flags is_gift_recipient = 1");
+      assert(
+        dbRow && !String(dbRow.email_hash || "").includes("@"),
+        "D1 never stores raw recipient email in order_claims"
+      );
+    });
+  }
+
   console.log(`\nworker-gift-receipt.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

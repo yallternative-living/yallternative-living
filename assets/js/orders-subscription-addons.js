@@ -2,9 +2,11 @@
 /** @fileoverview Lazy inline one-time add-on catalog picker and remove handler for Orders Portal subscriptions. */
 (function (root) {
   "use strict";
-  var P = "orders-sub-";
-  var MAX_ADDONS = 5;
-  var MAX_QTY = 5;
+  var P = "orders-sub-",
+    isArr = Array.isArray,
+    focusEl = (el) => el?.focus?.({ preventScroll: true }),
+    MAX_ADDONS = 5,
+    MAX_QTY = 5;
   var FALLBACK_ALLERGENS = {
     "tree-nuts": "Tree Nuts",
     beeswax: "Beeswax",
@@ -45,11 +47,7 @@
       var raw = root?.localStorage?.getItem("yl_allergen_profile_v1");
       if (raw) {
         var parsed = JSON.parse(raw);
-        var arr = Array.isArray(parsed)
-          ? parsed
-          : Array.isArray(parsed?.exclude)
-            ? parsed.exclude
-            : [];
+        var arr = isArr(parsed) ? parsed : isArr(parsed?.exclude) ? parsed.exclude : [];
         arr.forEach((v) => {
           var k = String(v ?? "")
             .trim()
@@ -63,32 +61,44 @@
     return { excluded, labelFor };
   }
 
+  function catalogList() {
+    var src = root?.YL_PRODUCTS,
+      list = isArr(src) ? src : src?.products;
+    return isArr(list) ? list : null;
+  }
+
   function eligibleProducts() {
-    var src = root?.YL_PRODUCTS;
-    var list = Array.isArray(src) ? src : src?.products;
-    if (!Array.isArray(list)) return [];
+    var list = catalogList();
+    if (!list) return [];
     return list.filter((p) => {
-      if (!p || !p.id || p.comingSoon || p.inStock === false) return false;
-      if (p.id === "yallternative-gift-card" || p.id === "custom-box") return false;
-      if (p.isDigital || p.isWorkshop || p.isBundle || Array.isArray(p.products)) return false;
-      if (EXCLUDED_CATS[String(p.category || "").toLowerCase()]) return false;
-      if (typeof p.price !== "number" || p.price <= 0) return false;
-      var opts = p.variants?.options;
-      if (Array.isArray(opts) && opts.length && !opts.some((o) => o && !isSoldOutOpt(o))) {
+      if (
+        !p ||
+        !p.id ||
+        p.comingSoon ||
+        p.inStock === false ||
+        p.isDigital ||
+        p.isWorkshop ||
+        p.isTicket ||
+        p.isBundle ||
+        isArr(p.products) ||
+        isArr(p.productIds) ||
+        /^(yallternative-gift-card|custom-box|ticket-)/.test(p.id) ||
+        EXCLUDED_CATS[String(p.category || "").toLowerCase()] ||
+        typeof p.price !== "number" ||
+        p.price <= 0
+      )
         return false;
-      }
-      return true;
+      var opts = p.variants?.options;
+      return !isArr(opts) || !opts.length || opts.some((o) => o && !isSoldOutOpt(o));
     });
   }
 
-  var escHtml = (v) =>
-    root?.YL_UTILS?.escapeHtml
-      ? root.YL_UTILS.escapeHtml(v)
-      : String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+  var escHtml =
+    root?.YL_UTILS?.escapeHtml ||
+    ((v) => String(v ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"));
 
   function addonsHtml(list, h) {
-    if (!Array.isArray(list) || !list.length) return "";
-    var esc = escHtml;
+    if (!isArr(list) || !list.length) return "";
     return (
       '<div class="' +
       P +
@@ -99,30 +109,27 @@
       ")</div>" +
       list
         .map((a) => {
-          var q0 = Math.max(1, +a.quantity || 1);
-          var amt = (+a.amountCents || (+a.unitAmountCents || 0) * q0) / 100;
-          var nm = esc(a.productName || a.productId || "One-time item");
-          var vr = a.variantLabel ? " (" + esc(a.variantLabel) + ")" : "";
+          var q0 = Math.max(1, +a.quantity || 1),
+            amt = (+a.amountCents || (+a.unitAmountCents || 0) * q0) / 100,
+            id = escHtml(a.invoiceItemId || "");
           return (
             '<div class="' +
             P +
             'addon-row" data-ii-id="' +
-            esc(a.invoiceItemId || "") +
+            id +
             '"><p class="' +
             P +
             'addon-meta"><strong>' +
-            nm +
+            escHtml(a.productName || a.productId || "One-time item") +
             "</strong>" +
-            vr +
+            (a.variantLabel ? " (" + escHtml(a.variantLabel) + ")" : "") +
             " &middot; Qty " +
             q0 +
             " &middot; " +
-            esc(h.money(amt)) +
-            ' &middot; Ships free with box</p><button type="button" class="btn btn-outline btn-sm ' +
-            P +
-            'addon-remove-btn" data-ii-id="' +
-            esc(a.invoiceItemId || "") +
-            '">Remove</button></div>'
+            escHtml(h.money(amt)) +
+            " &middot; Ships free with box</p>" +
+            h.btnHtml("addon-remove-btn", "Remove").replace(">", ' data-ii-id="' + id + '">') +
+            "</div>"
           );
         })
         .join("") +
@@ -139,7 +146,7 @@
       if (anchor) anchor.insertAdjacentHTML("beforebegin", html);
       else card.insertAdjacentHTML("beforeend", html);
     }
-    var count = Array.isArray(sub.pendingAddons) ? sub.pendingAddons.length : 0;
+    var count = isArr(sub.pendingAddons) ? sub.pendingAddons.length : 0;
     var atCap = count >= MAX_ADDONS;
     card.querySelectorAll("." + P + "picker-add-btn").forEach((b) => {
       b.disabled = atCap;
@@ -149,8 +156,8 @@
   }
 
   function renderAll(sec, subs, h, api) {
-    var q = Array.isArray(api) ? api[0] : api;
-    if (Array.isArray(api)) bindRemove(sec, subs, h, api);
+    var q = isArr(api) ? api[0] : api;
+    if (isArr(api)) bindRemove(sec, subs, h, api);
     sec.querySelectorAll("." + P + "card").forEach((c) => {
       var i = +c.dataset.subIdx;
       var s = subs[i];
@@ -161,12 +168,11 @@
   }
 
   function buildPickerHtml(s, idx, h) {
-    var esc = escHtml;
     var prods = eligibleProducts();
     var { excluded, labelFor } = getAllergenState();
     var renew = h.fmtDate(s.currentPeriodEnd);
     var heading = renew
-      ? "Add a one-time item to your " + esc(renew) + " box"
+      ? "Add a one-time item to your " + escHtml(renew) + " box"
       : "Add a one-time item to your next box";
     var allergenBar = excluded.length
       ? '<div class="' +
@@ -174,7 +180,7 @@
         'picker-allergen-row"><p class="' +
         P +
         'picker-sub">Checked against your allergen profile (Excluding: ' +
-        esc(excluded.map(labelFor).join(", ")) +
+        escHtml(excluded.map(labelFor).join(", ")) +
         ')</p><label class="' +
         P +
         'picker-filter"><input type="checkbox" class="' +
@@ -182,96 +188,89 @@
         'picker-hide-allergens"><span>Hide items with my allergens</span></label></div>'
       : '<p class="' + P + 'picker-sub">In-stock items ship free with your upcoming box.</p>';
 
-    var count = Array.isArray(s.pendingAddons) ? s.pendingAddons.length : 0;
+    var count = isArr(s.pendingAddons) ? s.pendingAddons.length : 0;
     var atCap = count >= MAX_ADDONS;
     var rowsHtml = prods.length
       ? prods
           .map((p) => {
-            var opts = Array.isArray(p.variants?.options) ? p.variants.options : [];
-            var firstLive = opts.find((o) => o && !isSoldOutOpt(o)) || null;
-            var basePrice = +p.price || 0;
-            var initPrice = basePrice + (+(firstLive && firstLive.priceDelta) || 0);
-            var matchedAllergens =
-              excluded.length && Array.isArray(p.allergens)
-                ? p.allergens.filter((a) => excluded.includes(a))
-                : [];
-            var hasConflict = matchedAllergens.length > 0;
-            var badgeHtml = hasConflict
-              ? '<div class="' +
+            var opts = isArr(p.variants?.options) ? p.variants.options : [],
+              firstLive = opts.find((o) => o && !isSoldOutOpt(o)) || null,
+              basePrice = +p.price || 0,
+              initPrice = basePrice + (+(firstLive && firstLive.priceDelta) || 0),
+              matchedAllergens =
+                excluded.length && isArr(p.allergens)
+                  ? p.allergens.filter((a) => excluded.includes(a))
+                  : [],
+              hasConflict = matchedAllergens.length > 0,
+              pName = escHtml(p.name),
+              badgeHtml = hasConflict
+                ? '<div class="' +
+                  P +
+                  'allergen-wrap"><span class="' +
+                  P +
+                  'allergen-pill">' +
+                  WARN_SVG +
+                  "Contains " +
+                  escHtml(matchedAllergens.map(labelFor).join(", ")) +
+                  "</span></div>"
+                : "",
+              varSelectHtml = opts.length
+                ? '<select class="' +
+                  P +
+                  'picker-variant" aria-label="Select option for ' +
+                  pName +
+                  '">' +
+                  opts
+                    .map((o) => {
+                      var oos = isSoldOutOpt(o);
+                      return (
+                        '<option value="' +
+                        escHtml(o.label) +
+                        '" data-price="' +
+                        (basePrice + (+o.priceDelta || 0)).toFixed(2) +
+                        '"' +
+                        (firstLive && o.label === firstLive.label ? " selected" : "") +
+                        (oos ? " disabled" : "") +
+                        ">" +
+                        escHtml(o.label + (oos ? " (Out of stock)" : "")) +
+                        "</option>"
+                      );
+                    })
+                    .join("") +
+                  "</select>"
+                : "",
+              qtyHtml =
+                '<div class="' +
                 P +
-                'allergen-wrap"><span class="' +
+                "qty " +
                 P +
-                'allergen-pill">' +
-                WARN_SVG +
-                "Contains " +
-                esc(matchedAllergens.map(labelFor).join(", ")) +
-                "</span></div>"
-              : "";
-            var varSelectHtml = opts.length
-              ? '<select class="' +
+                'picker-qty"><button type="button" class="' +
                 P +
-                'picker-variant" aria-label="Select option for ' +
-                esc(p.name) +
-                '">' +
-                opts
-                  .map((o) => {
-                    var oos = isSoldOutOpt(o);
-                    var delta = +o.priceDelta || 0;
-                    return (
-                      '<option value="' +
-                      esc(o.label) +
-                      '" data-price="' +
-                      (basePrice + delta).toFixed(2) +
-                      '"' +
-                      (firstLive && o.label === firstLive.label ? " selected" : "") +
-                      (oos ? " disabled" : "") +
-                      ">" +
-                      esc(o.label + (oos ? " (Out of stock)" : "")) +
-                      "</option>"
-                    );
-                  })
-                  .join("") +
-                "</select>"
-              : "";
-            var qtyHtml =
-              '<div class="' +
-              P +
-              "qty " +
-              P +
-              'picker-qty"><button type="button" class="' +
-              P +
-              "qty-btn " +
-              P +
-              'picker-qty-btn" data-delta="-1" aria-label="Decrease ' +
-              esc(p.name) +
-              ' quantity" disabled>&minus;</button><span class="' +
-              P +
-              "qty-val " +
-              P +
-              'picker-qty-val">1</span><button type="button" class="' +
-              P +
-              "qty-btn " +
-              P +
-              'picker-qty-btn" data-delta="1" aria-label="Increase ' +
-              esc(p.name) +
-              ' quantity">+</button></div>';
-            var addBtn =
-              '<button type="button" class="btn ' +
-              (hasConflict ? "btn-outline" : "btn-primary") +
-              " btn-sm " +
-              P +
-              'picker-add-btn"' +
-              (atCap ? " disabled" : "") +
-              ">" +
-              (hasConflict ? "Add" : "Add to next box") +
-              "</button>";
+                "qty-btn " +
+                P +
+                'picker-qty-btn" data-delta="-1" aria-label="Decrease ' +
+                pName +
+                ' quantity" disabled>&minus;</button><span class="' +
+                P +
+                "qty-val " +
+                P +
+                'picker-qty-val">1</span><button type="button" class="' +
+                P +
+                "qty-btn " +
+                P +
+                'picker-qty-btn" data-delta="1" aria-label="Increase ' +
+                pName +
+                ' quantity">+</button></div>',
+              addBtn = h
+                .btnHtml("picker-add-btn", hasConflict ? "Add" : "Add to next box", !hasConflict)
+                .replace(">", (atCap ? " disabled" : "") + ">");
             return (
               '<div class="' +
               P +
               'picker-item" data-product-id="' +
-              esc(p.id) +
+              escHtml(p.id) +
               '" data-product-name="' +
-              esc(p.name) +
+              pName +
               '"' +
               (hasConflict ? ' data-allergen-conflict="true"' : "") +
               '><div class="' +
@@ -281,11 +280,11 @@
               'picker-name-row"><span class="' +
               P +
               'picker-name">' +
-              esc(p.name) +
+              pName +
               '</span><span class="' +
               P +
               'picker-price">' +
-              esc(h.money(initPrice)) +
+              escHtml(h.money(initPrice)) +
               "</span></div>" +
               badgeHtml +
               '</div><div class="' +
@@ -313,9 +312,9 @@
       P +
       'picker-title">' +
       heading +
-      '</h4><button type="button" class="btn btn-outline btn-sm ' +
-      P +
-      'picker-close" aria-label="Close one-time item picker">Close</button></div>' +
+      "</h4>" +
+      h.btnHtml("picker-close", "Close").replace(">", ' aria-label="Close one-time item picker">') +
+      "</div>" +
       allergenBar +
       '<p class="' +
       P +
@@ -335,19 +334,21 @@
     picker.dataset.addonPickerBound = "1";
     var [q, cl, mutate, , , done] = api;
 
-    picker.addEventListener("keydown", (ev) => {
+    var closePicker = () => {
+      picker.hidden = true;
+      var openBtn = q(card, "addon-btn");
+      openBtn?.setAttribute("aria-expanded", "false");
+      focusEl(openBtn);
+    };
+
+    picker.onkeydown = (ev) => {
       if (ev.key === "Escape") {
         ev.stopPropagation();
-        picker.hidden = true;
-        var openBtn = q(card, "addon-btn");
-        if (openBtn) {
-          openBtn.setAttribute("aria-expanded", "false");
-          openBtn.focus({ preventScroll: true });
-        }
+        closePicker();
       }
-    });
+    };
 
-    picker.addEventListener("change", (ev) => {
+    picker.onchange = (ev) => {
       var hideCb = cl(ev.target, "picker-hide-allergens");
       if (hideCb) {
         picker.querySelectorAll('[data-allergen-conflict="true"]').forEach((row) => {
@@ -365,19 +366,13 @@
           priceEl.textContent = h.money(+opt.dataset.price);
         }
       }
-    });
+    };
 
-    picker.addEventListener("click", (ev) => {
+    picker.onclick = (ev) => {
       var t = ev.target;
       if (cl(t, "picker-close")) {
         ev.stopPropagation();
-        picker.hidden = true;
-        var openBtn = q(card, "addon-btn");
-        if (openBtn) {
-          openBtn.setAttribute("aria-expanded", "false");
-          openBtn.focus({ preventScroll: true });
-        }
-        return;
+        return closePicker();
       }
       var qBtn = cl(t, "picker-qty-btn");
       if (qBtn) {
@@ -385,12 +380,14 @@
         var row = cl(qBtn, "picker-item");
         var valEl = row && q(row, "picker-qty-val");
         if (!row || !valEl) return;
-        var cur = Math.max(1, parseInt(valEl.textContent, 10) || 1);
-        var next = Math.max(1, Math.min(MAX_QTY, cur + (+qBtn.dataset.delta || 0)));
+        var next = Math.max(
+          1,
+          Math.min(MAX_QTY, (parseInt(valEl.textContent, 10) || 1) + (+qBtn.dataset.delta || 0))
+        );
         valEl.textContent = String(next);
-        var btns = row.querySelectorAll("." + P + "picker-qty-btn");
-        if (btns[0]) btns[0].disabled = next <= 1;
-        if (btns[1]) btns[1].disabled = next >= MAX_QTY;
+        row
+          .querySelectorAll("." + P + "picker-qty-btn")
+          .forEach((b, j) => (b.disabled = j ? next >= MAX_QTY : next <= 1));
         return;
       }
       var addBtn = cl(t, "picker-add-btn");
@@ -411,7 +408,7 @@
           { productId, variantLabel, quantity },
           "Adding " + productName + " to next shipment…",
           (sub) => {
-            if (Array.isArray(sub.pendingAddons)) subs[idx].pendingAddons = sub.pendingAddons;
+            if (isArr(sub.pendingAddons)) subs[idx].pendingAddons = sub.pendingAddons;
             done(card, idx);
             syncPendingSection(card, subs[idx], h, q);
             h.feedback(
@@ -424,7 +421,7 @@
           }
         );
       }
-    });
+    };
   }
 
   function bindRemove(sec, subs, h, api) {
@@ -446,7 +443,7 @@
         { invoiceItemId: iiId },
         "Removing one-time item…",
         (sub) => {
-          if (Array.isArray(sub.pendingAddons)) {
+          if (isArr(sub.pendingAddons)) {
             subs[idx].pendingAddons = sub.pendingAddons;
           } else {
             subs[idx].pendingAddons = (subs[idx].pendingAddons || []).filter(
@@ -470,33 +467,43 @@
     var picker = q(card, "picker");
     if (picker) {
       bindPicker(card, picker, idx, subs, h, api);
-      if (openBtn) openBtn.setAttribute("aria-expanded", "true");
-      picker.querySelector("select,button")?.focus?.({ preventScroll: true });
+      openBtn?.setAttribute("aria-expanded", "true");
+      focusEl(picker.querySelector("select,button"));
     }
   }
 
   function handle(card, idx, subs, token, h, api) {
     var [q] = api;
-    var sec = card.closest("section") || card.parentElement;
-    bindRemove(sec, subs, h, api);
-
-    var openBtn = q(card, "addon-btn");
-    var picker = q(card, "picker");
+    bindRemove(card.closest("section") || card.parentElement, subs, h, api);
+    var openBtn = q(card, "addon-btn"),
+      picker = q(card, "picker");
     if (picker) {
-      var nextHidden = !picker.hidden;
-      picker.hidden = nextHidden;
-      if (openBtn) openBtn.setAttribute("aria-expanded", String(!nextHidden));
-      if (!nextHidden) picker.querySelector("select,button")?.focus?.({ preventScroll: true });
+      var h0 = (picker.hidden = !picker.hidden);
+      openBtn?.setAttribute("aria-expanded", String(!h0));
+      if (!h0) focusEl(picker.querySelector("select,button"));
       return;
     }
-    if (!root?.YL_PRODUCTS && typeof root?.YL_UTILS?.ensureProductsDataLoaded === "function") {
-      return root.YL_UTILS.ensureProductsDataLoaded()
-        .catch(() => null)
-        .then(() => {
-          if (!q(card, "picker")) mountPicker(card, idx, subs, h, api, openBtn);
-        });
+    var catErr = () => h.feedback(card, "Could not load item catalog. Please try again.", true);
+    if (catalogList()) {
+      h.feedback(card, "");
+      return mountPicker(card, idx, subs, h, api, openBtn);
     }
-    mountPicker(card, idx, subs, h, api, openBtn);
+    if (card.dataset.addonLoading) return;
+    var load = root?.YL_UTILS?.ensureProductsDataLoaded;
+    if (typeof load !== "function") return catErr();
+    card.dataset.addonLoading = "1";
+    if (openBtn) openBtn.disabled = true;
+    var fin = (ok) => {
+      delete card.dataset.addonLoading;
+      if (openBtn) openBtn.disabled = false;
+      if (!ok || !catalogList()) return catErr();
+      h.feedback(card, "");
+      if (!q(card, "picker")) mountPicker(card, idx, subs, h, api, openBtn);
+    };
+    return load().then(
+      () => fin(1),
+      () => fin(0)
+    );
   }
 
   var mod = { handle, renderAll, sync: syncPendingSection, eligibleProducts, getAllergenState };

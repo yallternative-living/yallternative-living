@@ -4487,13 +4487,14 @@ function checkEditingGuideParity(root, { ok, fail }) {
     filterUiLabels[key] = label;
   }
 
-  // Non-vacuous source contract 6: 7 customer email settings in admin/config.yml
+  // Non-vacuous source contract 6: 8 customer email settings in admin/config.yml
   const customerEmailKeys = [
     "enableUsageGuideEmails",
     "usageGuideDelayDays",
     "enableReplenishmentEmails",
     "replenishmentDelayDays",
     "enableWinbackEmails",
+    "enableRewardExpiryReminders",
     "enableMarketReminders",
     "enableWorkshopReminders"
   ];

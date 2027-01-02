@@ -2224,6 +2224,444 @@ async function main() {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 15b. Store-credit claim approval: idempotent digital gift-card issuance
+  // ---------------------------------------------------------------------------
+  console.log("--- 15b. Store-credit claim approval & idempotent digital gift-card issuance ---");
+  {
+    const { handleUpdateClaimStatus } = await import("../workers/routes/fulfillment.js");
+    const { recordClaim } = await import("../workers/state/claims.js");
+    const { hashEmail, recordOrder } = await import("../workers/state/retention.js");
+    const { listGiftCardDeliveriesForOrders, listReceivedGiftCardsForEmail } =
+      await import("../workers/state/gift-card-deliveries.js");
+    const { GiftCardLedger, giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const { deriveGiftCardCode } = await import("../workers/routes/gift-cards.js");
+    const { makeNamespace } = require("./lib/d1-emulator.js");
+
+    const scDb = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(scDb);
+
+    const buyerEmail = "credit-buyer-wf@example.com";
+    const giftBuyerEmail = "gift-giver-wf@example.com";
+    const giftRecipientEmail = "gift-receiver-wf@example.com";
+    const buyerHash = await hashEmail(buyerEmail);
+    const giftBuyerHash = await hashEmail(giftBuyerEmail);
+
+    await recordOrder(scDb, {
+      orderId: "cs_claim_sc_buyer",
+      email: buyerEmail,
+      placedAt: 1700000000,
+      productIds: ["moonlight-salve"]
+    });
+    await recordOrder(scDb, {
+      orderId: "cs_claim_sc_gift",
+      email: giftBuyerEmail,
+      placedAt: 1700000000,
+      productIds: ["cedar-soak"]
+    });
+    await recordOrder(scDb, {
+      orderId: "cs_claim_sc_retry",
+      email: buyerEmail,
+      placedAt: 1700000000,
+      productIds: ["moonlight-salve"]
+    });
+    await recordOrder(scDb, {
+      orderId: "cs_claim_sc_race",
+      email: buyerEmail,
+      placedAt: 1700000000,
+      productIds: ["moonlight-salve"]
+    });
+
+    for (const [sid, hash, amount, isGift] of [
+      ["cs_claim_sc_buyer", buyerHash, 4600, 0],
+      ["cs_claim_sc_gift", giftBuyerHash, 3200, 1],
+      ["cs_claim_sc_retry", buyerHash, 4600, 0],
+      ["cs_claim_sc_race", buyerHash, 4600, 0]
+    ]) {
+      await scDb
+        .prepare(
+          "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+            "VALUES (?, ?, ?, 1700000000, ?, 'usd', 'delivered', 'shipping', ?, ?, '[]', 1700000000)"
+        )
+        .bind(sid, `pi_${sid}`, hash, amount, isGift, isGift)
+        .run();
+    }
+
+    await recordClaim(scDb, {
+      id: "YL-RC-20261231-SC01",
+      sessionId: "cs_claim_sc_buyer",
+      emailHash: buyerHash,
+      claimType: "damaged",
+      resolution: "store_credit",
+      items: [{ name: "Moonlight Salve", quantity: 1 }],
+      photoCount: 1
+    });
+    await recordClaim(scDb, {
+      id: "YL-RC-20261231-SC02",
+      sessionId: "cs_claim_sc_gift",
+      emailHash: giftBuyerHash,
+      claimType: "exchange",
+      resolution: "store_credit",
+      items: [{ name: "Cedar Soak", quantity: 1 }],
+      photoCount: 0,
+      isGiftRecipient: true
+    });
+    await recordClaim(scDb, {
+      id: "YL-RC-20261231-SC03",
+      sessionId: "cs_claim_sc_retry",
+      emailHash: buyerHash,
+      claimType: "damaged",
+      resolution: "store_credit",
+      items: [{ name: "Moonlight Salve", quantity: 1 }],
+      photoCount: 1
+    });
+    await recordClaim(scDb, {
+      id: "YL-RC-20261231-SC04",
+      sessionId: "cs_claim_sc_race",
+      emailHash: buyerHash,
+      claimType: "damaged",
+      resolution: "store_credit",
+      items: [{ name: "Moonlight Salve", quantity: 1 }],
+      photoCount: 1
+    });
+
+    const scResendCalls = [];
+    let failNextResend = false;
+    const savedScFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.startsWith("https://api.resend.com/emails")) {
+        const headers = init && init.headers ? init.headers : {};
+        scResendCalls.push({
+          idempotencyKey: headers["Idempotency-Key"] || headers["idempotency-key"] || "",
+          body: JSON.parse(String((init && init.body) || "{}"))
+        });
+        if (failNextResend) {
+          failNextResend = false;
+          return new Response(JSON.stringify({ message: "temporary outage" }), { status: 503 });
+        }
+        return new Response(JSON.stringify({ id: `email_sc_${scResendCalls.length}` }), {
+          status: 200
+        });
+      }
+      return savedScFetch(url, init);
+    };
+
+    try {
+      const scEnv = {
+        ...env,
+        STATE_DB: scDb,
+        GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
+        STRIPE_WEBHOOK_SECRET: "whsec_test_store_credit_secret",
+        RESEND_API_KEY: "re_test_sc_key"
+      };
+      const ownerTok = freshOwnerToken();
+      const postSc = async (payload, customEnv = scEnv) => {
+        try {
+          return await handleUpdateClaimStatus(
+            new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+              method: "POST",
+              headers: {
+                Origin: ORIGIN,
+                Authorization: `Bearer ${ownerTok}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify(payload)
+            }),
+            customEnv,
+            ORIGIN
+          );
+        } catch (err) {
+          if (err && typeof err.status === "number") {
+            return new Response(JSON.stringify({ error: err.message }), { status: err.status });
+          }
+          throw err;
+        }
+      };
+
+      // Validation: reject <= 0, non-integer, or exceeding order total
+      const zeroRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 0
+      });
+      assert(zeroRes.status === 400, "rejects credit_cents <= 0 with 400");
+
+      const floatRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 12.5
+      });
+      assert(floatRes.status === 400, "rejects non-integer credit_cents with 400");
+
+      const overCapRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 4601
+      });
+      assert(overCapRes.status === 400, "rejects credit_cents exceeding order total with 400");
+
+      // Valid buyer store_credit approval mints digital gift card once
+      const buyerApproveRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 2400,
+        resolution_note: "Issued store credit for the cracked jar."
+      });
+      assert(buyerApproveRes.status === 200, "buyer store_credit approval returns 200");
+      const buyerApproveBody = await buyerApproveRes.json();
+      const buyerApproveRaw = JSON.stringify(buyerApproveBody);
+      assert(
+        buyerApproveBody.ok === true &&
+          buyerApproveBody.claim.status === "approved" &&
+          buyerApproveBody.claim.credit_cents === 2400 &&
+          typeof buyerApproveBody.claim.credit_issued_at === "number",
+        "buyer approval persists credit_cents and credit_issued_at"
+      );
+      assert(
+        buyerApproveBody.store_credit &&
+          buyerApproveBody.store_credit.issued === true &&
+          buyerApproveBody.store_credit.already_issued === false &&
+          buyerApproveBody.store_credit.credit_cents === 2400 &&
+          typeof buyerApproveBody.store_credit.issued_at === "number",
+        "buyer approval returns store_credit summary without leaking code"
+      );
+      assert(
+        !/YALL-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/.test(buyerApproveRaw),
+        "JSON response never leaks plaintext gift card code"
+      );
+      assert(buyerApproveBody.email_sent === true, "buyer store_credit email sent");
+      assert(scResendCalls.length === 1, "Resend called once for buyer store credit");
+      assert(
+        scResendCalls[0].idempotencyKey === "claim-credit-YL-RC-20261231-SC01",
+        "Resend uses deterministic Idempotency-Key claim-credit-<id>"
+      );
+      const buyerSentTo = Array.isArray(scResendCalls[0].body.to)
+        ? scResendCalls[0].body.to[0]
+        : scResendCalls[0].body.to;
+      assert(buyerSentTo === buyerEmail, "store credit email addressed to buyer");
+      const buyerEmailHtml = String(scResendCalls[0].body.html || "");
+      const buyerEmailText = String(scResendCalls[0].body.text || "");
+      assert(buyerEmailHtml.includes("$24.00"), "store credit email includes formatted amount");
+      assert(
+        buyerEmailText.includes("I approved claim YL-RC-20261231-SC01") &&
+          !/\b(we|our|us|ours)\b/i.test(buyerEmailText) &&
+          buyerEmailHtml.includes("Landrum, SC"),
+        "store credit email uses solo-maker voice and shared note card + signoff"
+      );
+
+      // Delivery row recorded ONCE under receivedGiftCards and NOT duplicated in order.giftCardDeliveries
+      const buyerReceived = await listReceivedGiftCardsForEmail(scDb, buyerEmail);
+      assert(
+        buyerReceived.length === 1 &&
+          buyerReceived[0].sessionId === "cs_claim_sc_buyer" &&
+          buyerReceived[0].unitKey === "claim-YL-RC-20261231-SC01" &&
+          buyerReceived[0].amountCents === 2400,
+        "gift_card_deliveries records buyer store credit for Your Orders balance tracking"
+      );
+      const buyerOrderDeliveries = await listGiftCardDeliveriesForOrders(scDb, buyerHash, [
+        "cs_claim_sc_buyer"
+      ]);
+      assert(
+        buyerOrderDeliveries.length === 0,
+        "buyer store credit blanks buyer_email_hash so it is NOT duplicated in order.giftCardDeliveries"
+      );
+
+      // Idempotent replay of the exact same approval returns 200 without re-minting or re-emailing
+      const replayRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 2400
+      });
+      assert(replayRes.status === 200, "idempotent replay returns 200");
+      const replayBody = await replayRes.json();
+      assert(
+        replayBody.store_credit &&
+          replayBody.store_credit.already_issued === true &&
+          replayBody.email_sent === false,
+        "idempotent replay reports already_issued=true and does not re-send email"
+      );
+      assert(scResendCalls.length === 1, "idempotent replay does not call Resend again");
+
+      // Mismatched amount on already-issued claim returns 409
+      const mismatchRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 1800
+      });
+      assert(mismatchRes.status === 409, "mismatched credit_cents on issued claim returns 409");
+
+      // Gift-recipient store_credit requires recipient_email
+      const giftNoEmailRes = await postSc({
+        id: "YL-RC-20261231-SC02",
+        status: "resolved",
+        credit_cents: 2000
+      });
+      assert(
+        giftNoEmailRes.status === 400,
+        "gift-recipient store_credit approval without recipient_email returns 400"
+      );
+
+      // Gift-recipient store_credit approval emails ONLY recipient, never gift buyer
+      const giftApproveRes = await postSc({
+        id: "YL-RC-20261231-SC02",
+        status: "resolved",
+        credit_cents: 2000,
+        recipient_email: giftRecipientEmail
+      });
+      assert(giftApproveRes.status === 200, "gift-recipient store_credit approval returns 200");
+      const giftApproveBody = await giftApproveRes.json();
+      assert(
+        giftApproveBody.store_credit &&
+          giftApproveBody.store_credit.issued === true &&
+          giftApproveBody.email_sent === true,
+        "gift-recipient store_credit issued and emailed"
+      );
+      assert(scResendCalls.length === 2, "Resend called once for gift recipient");
+      assert(
+        scResendCalls[1].idempotencyKey === "claim-credit-YL-RC-20261231-SC02",
+        "gift-recipient Resend uses deterministic Idempotency-Key claim-credit-<id>"
+      );
+      const giftSentTo = Array.isArray(scResendCalls[1].body.to)
+        ? scResendCalls[1].body.to[0]
+        : scResendCalls[1].body.to;
+      assert(giftSentTo === giftRecipientEmail, "gift store credit emailed to recipient");
+      assert(
+        !scResendCalls.some((c) => {
+          const to = Array.isArray(c.body.to) ? c.body.to[0] : c.body.to;
+          return to === giftBuyerEmail;
+        }),
+        "gift buyer is NEVER emailed on gift-recipient store_credit approval"
+      );
+
+      // Recipient sees card on orders.html, gift buyer does NOT
+      const recipCards = await listReceivedGiftCardsForEmail(scDb, giftRecipientEmail);
+      const giftBuyerCards = await listReceivedGiftCardsForEmail(scDb, giftBuyerEmail);
+      assert(
+        recipCards.length === 1 && recipCards[0].amountCents === 2000,
+        "gift recipient surfaces store-credit card on Your Orders"
+      );
+      assert(
+        giftBuyerCards.length === 0,
+        "gift buyer does not receive gift recipient's store-credit card"
+      );
+      const giftDelivRow = await scDb
+        .prepare("SELECT buyer_email_hash FROM gift_card_deliveries WHERE session_id = ?")
+        .bind("cs_claim_sc_gift")
+        .first();
+      assert(
+        giftDelivRow && giftDelivRow.buyer_email_hash === "",
+        "gift-recipient store-credit delivery blanks buyer_email_hash"
+      );
+
+      // Red-team regression 1: transient Resend 503 failure is recoverable on retry without double-minting
+      failNextResend = true;
+      const failEmailRes = await postSc({
+        id: "YL-RC-20261231-SC03",
+        status: "approved",
+        credit_cents: 1500
+      });
+      assert(failEmailRes.status === 200, "approval succeeds even if Resend returns 503");
+      const failEmailBody = await failEmailRes.json();
+      assert(
+        failEmailBody.store_credit &&
+          failEmailBody.store_credit.issued === true &&
+          failEmailBody.email_sent === false &&
+          failEmailBody.email_skipped_reason === "resend_refused",
+        "transient Resend 503 reports email_sent=false and resend_refused"
+      );
+      const retryEmailRes = await postSc({
+        id: "YL-RC-20261231-SC03",
+        status: "approved",
+        credit_cents: 1500
+      });
+      assert(retryEmailRes.status === 200, "retry after Resend failure returns 200");
+      const retryEmailBody = await retryEmailRes.json();
+      assert(
+        retryEmailBody.store_credit &&
+          retryEmailBody.store_credit.already_issued === true &&
+          retryEmailBody.email_sent === true,
+        "retry after Resend failure delivers the email without double-minting"
+      );
+      assert(
+        scResendCalls[scResendCalls.length - 1].idempotencyKey.startsWith(
+          "claim-credit-YL-RC-20261231-SC03-resend-"
+        ),
+        "Resend retry uses bucketed -resend- idempotency key"
+      );
+      // Explicit resendEmail: true also works after a successful send
+      const explicitResendRes = await postSc({
+        id: "YL-RC-20261231-SC03",
+        status: "approved",
+        credit_cents: 1500,
+        resendEmail: true
+      });
+      assert(explicitResendRes.status === 200, "explicit resendEmail=true returns 200");
+      const explicitResendBody = await explicitResendRes.json();
+      assert(
+        explicitResendBody.store_credit.already_issued === true &&
+          explicitResendBody.email_sent === true,
+        "explicit resendEmail=true re-sends without double-minting"
+      );
+
+      // Red-team regression 2: concurrent close/reject between DO mint and D1 UPDATE immediately voids DO card
+      let racedOnce = false;
+      const racingDb = {
+        prepare(sql) {
+          const stmt = scDb.prepare(sql);
+          if (/^\s*UPDATE\s+order_claims\b/i.test(sql)) {
+            return {
+              bind(...args) {
+                stmt.bind(...args);
+                return {
+                  async run() {
+                    if (!racedOnce) {
+                      racedOnce = true;
+                      await scDb
+                        .prepare("UPDATE order_claims SET status = 'rejected' WHERE id = ?")
+                        .bind("YL-RC-20261231-SC04")
+                        .run();
+                      return { success: true, meta: { changes: 0 } };
+                    }
+                    return stmt.run();
+                  }
+                };
+              }
+            };
+          }
+          return stmt;
+        },
+        batch: scDb.batch ? scDb.batch.bind(scDb) : undefined,
+        exec: scDb.exec ? scDb.exec.bind(scDb) : undefined
+      };
+      const raceRes = await postSc(
+        { id: "YL-RC-20261231-SC04", status: "approved", credit_cents: 2200 },
+        { ...scEnv, STATE_DB: racingDb }
+      );
+      assert(
+        raceRes.status === 409,
+        "raced store_credit approval against concurrent reject returns 409"
+      );
+      const racedCode = await deriveGiftCardCode(
+        "cs_claim_sc_race",
+        "claim-YL-RC-20261231-SC04",
+        scEnv.STRIPE_WEBHOOK_SECRET
+      );
+      const racedBalance = await giftCardLedger(scEnv, racedCode).getBalance();
+      assert(
+        racedBalance.balanceCents === 0 && racedBalance.voidedCents === 2200,
+        "raced store_credit DO card is immediately voided to $0 so zero credit leaks"
+      );
+      const racedDelivery = await scDb
+        .prepare("SELECT 1 FROM gift_card_deliveries WHERE session_id = ?")
+        .bind("cs_claim_sc_race")
+        .first();
+      assert(!racedDelivery, "raced store_credit approval writes no gift_card_deliveries row");
+    } finally {
+      globalThis.fetch = savedScFetch;
+    }
+  }
+
   /* --- 16. Direct milestone emails from handleFulfillOrder (PI & $0 fallback) --- */
   {
     const { DELIVERED_NOTICE, orderEmailSent, PICKUP_READY, SHIP_NOTICE } = await import(
@@ -2643,6 +3081,211 @@ async function main() {
         untouchedOrder.pickup_market === initialMarket,
       "rejecting convert_to_shipping does not mutate orders.delivery or orders.pickup_market"
     );
+  }
+
+  /* --- 18. No-PI Stripe Invoice (in_...) fulfillment: D1 persistence, 409 guards, 500 on dropped writes, idempotency, /invoices/ fallback --- */
+  {
+    const { orderEmailSent, SHIP_NOTICE } = await import(
+      "file://" + process.cwd() + "/workers/state/order-emails.js"
+    );
+    const { hashEmail } = await import("file://" + process.cwd() + "/workers/state/retention.js");
+
+    const invDb = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(invDb);
+    const invBuyerHash = await hashEmail("renewal-buyer@example.com");
+
+    for (const [sid, status] of [
+      ["in_renewal_ship_01", "processing"],
+      ["in_renewal_refunded_01", "refunded"],
+      ["in_renewal_disputed_01", "disputed"],
+      ["in_renewal_lost_01", "disputed_lost"],
+      ["in_renewal_dropped_01", "processing"]
+    ]) {
+      await invDb
+        .prepare(
+          "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+            "VALUES (?, NULL, ?, 1780000000, 2200, 'usd', ?, 'ship', 0, 0, '[]', 1780000000)"
+        )
+        .bind(sid, invBuyerHash, status)
+        .run();
+    }
+
+    const invResendSent = [];
+    const stripePathsHit = [];
+    const invSavedFetch = globalThis.fetch;
+    const invToken = freshOwnerToken();
+    const invAuth = [["Authorization", `Bearer ${invToken}`]];
+    const invEnv = {
+      ...env,
+      STATE_DB: invDb,
+      RESEND_API_KEY: "re_test_invoice_key"
+    };
+
+    globalThis.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        const parsed = JSON.parse((init && init.body) || "{}");
+        const idem = (init && init.headers && init.headers["Idempotency-Key"]) || "";
+        invResendSent.push({ body: parsed, idempotencyKey: idem });
+        return new Response(JSON.stringify({ id: "re_inv_msg_" + invResendSent.length }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      if (s.includes("api.stripe.com/v1/")) {
+        const pathPart = s.split("api.stripe.com/v1")[1];
+        stripePathsHit.push(pathPart);
+        if (pathPart === "/invoices/in_renewal_ship_01") {
+          return new Response(
+            JSON.stringify({
+              id: "in_renewal_ship_01",
+              customer_email: "renewal-buyer@example.com",
+              customer_shipping: { address: { city: "Landrum", state: "SC", country: "US" } },
+              metadata: {}
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        return new Response(JSON.stringify({ error: { message: "Not found" } }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return invSavedFetch(url, init);
+    };
+
+    try {
+      const todayIso = new Date().toISOString().split("T")[0];
+
+      // 1) Eligible in_ order updates D1, fetches /invoices/{id} fallback, emails buyer, returns 200
+      const invOkRes = await handleFulfillOrder(
+        request(invAuth, {
+          session_id: "in_renewal_ship_01",
+          tracking_url: "https://tools.usps.com/go/inv01",
+          status: "shipped"
+        }),
+        invEnv,
+        ORIGIN
+      );
+      assert(invOkRes.status === 200, "POST /api/fulfill-order for in_ order returns 200");
+      const persistedRow = await invDb
+        .prepare("SELECT status, tracking_url, shipped_at FROM orders WHERE session_id = ?")
+        .bind("in_renewal_ship_01")
+        .first();
+      assert(
+        persistedRow &&
+          persistedRow.status === "shipped" &&
+          persistedRow.tracking_url === "https://tools.usps.com/go/inv01" &&
+          persistedRow.shipped_at === todayIso,
+        "in_ fulfillment persists status, tracking_url, and shipped_at in D1"
+      );
+      assert(
+        stripePathsHit.includes("/invoices/in_renewal_ship_01") &&
+          !stripePathsHit.some((p) => p.includes("/checkout/sessions/in_renewal_ship_01")),
+        "in_ fulfillment uses Stripe /invoices/ fallback instead of /checkout/sessions/"
+      );
+      assert(
+        invResendSent.length === 1 &&
+          invResendSent[0].body.to === "renewal-buyer@example.com" &&
+          invResendSent[0].idempotencyKey === "ship-notice-in_renewal_ship_01",
+        "in_ fulfillment sends SHIP_NOTICE to invoice customer_email"
+      );
+      assert(
+        await orderEmailSent(invDb, SHIP_NOTICE, "in_renewal_ship_01"),
+        "in_ SHIP_NOTICE recorded in order_emails"
+      );
+
+      // 2) Identical retry succeeds idempotently (200) without sending a duplicate email
+      const retryRes = await handleFulfillOrder(
+        request(invAuth, {
+          session_id: "in_renewal_ship_01",
+          tracking_url: "https://tools.usps.com/go/inv01",
+          status: "shipped"
+        }),
+        invEnv,
+        ORIGIN
+      );
+      assert(retryRes.status === 200, "identical in_ fulfillment retry returns 200");
+      assert(invResendSent.length === 1, "identical in_ retry sends zero duplicate emails");
+
+      // 3) Refunded, disputed, and disputed_lost in_ orders return HTTP 409 and send zero emails
+      for (const [blockedId, blockedStatus] of [
+        ["in_renewal_refunded_01", "refunded"],
+        ["in_renewal_disputed_01", "disputed"],
+        ["in_renewal_lost_01", "disputed_lost"]
+      ]) {
+        const emailsBefore = invResendSent.length;
+        const blockedRes = await handleFulfillOrder(
+          request(invAuth, {
+            session_id: blockedId,
+            tracking_url: "https://tools.usps.com/go/nope",
+            status: "shipped"
+          }),
+          invEnv,
+          ORIGIN
+        );
+        assert(
+          blockedRes.status === 409,
+          `in_ order with status=${blockedStatus} returns HTTP 409`
+        );
+        assert(
+          invResendSent.length === emailsBefore,
+          `in_ order with status=${blockedStatus} sends zero emails`
+        );
+        const stillBlocked = await invDb
+          .prepare("SELECT status, tracking_url FROM orders WHERE session_id = ?")
+          .bind(blockedId)
+          .first();
+        assert(
+          stillBlocked &&
+            stillBlocked.status === blockedStatus &&
+            stillBlocked.tracking_url === null,
+          `in_ order with status=${blockedStatus} remains unchanged in D1`
+        );
+      }
+
+      // 4) Dropped D1 write (0 rows changed on a non-matching row) returns HTTP 500 and sends zero emails
+      const droppedWriteDb = {
+        prepare(sql) {
+          const stmt = invDb.prepare(sql);
+          if (/^\s*UPDATE\s+orders\b/i.test(sql)) {
+            return {
+              bind(...args) {
+                stmt.bind(...args);
+                return {
+                  async run() {
+                    return { success: true, meta: { changes: 0 } };
+                  }
+                };
+              }
+            };
+          }
+          return stmt;
+        },
+        batch: invDb.batch ? invDb.batch.bind(invDb) : undefined,
+        exec: invDb.exec ? invDb.exec.bind(invDb) : undefined
+      };
+      const emailsBeforeDropped = invResendSent.length;
+      const droppedRes = await handleFulfillOrder(
+        request(invAuth, {
+          session_id: "in_renewal_dropped_01",
+          tracking_url: "https://tools.usps.com/go/dropped",
+          status: "shipped"
+        }),
+        { ...invEnv, STATE_DB: droppedWriteDb },
+        ORIGIN
+      );
+      assert(
+        droppedRes.status === 500,
+        "dropped D1 write on non-matching in_ row returns HTTP 500"
+      );
+      assert(
+        invResendSent.length === emailsBeforeDropped,
+        "dropped D1 write skips emailSessionFulfillmentNotice and sends zero emails"
+      );
+    } finally {
+      globalThis.fetch = invSavedFetch;
+    }
   }
 
   if (failed === 0) {

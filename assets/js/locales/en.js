@@ -326,6 +326,7 @@
     "orders.claimResExchange": "Exchange",
     "orders.claimResRefund": "Refund",
     "orders.claimResReplacement": "Replacement",
+    "orders.claimResStoreCredit": "Store credit (digital gift card)",
     "orders.claimResolutionLabel": "Preferred resolution",
     "orders.claimSavedEmailed": "I've emailed this reference to the address on your order. I'll review it and follow up within 1–2 business days.",
     "orders.claimSavedLead": "Your claim is on file.",
@@ -336,6 +337,7 @@
     "orders.claimStatusResolved": "Resolved",
     "orders.claimStatusReview": "Under review",
     "orders.claimStatusSubmitted": "Submitted",
+    "orders.claimStoreCreditNote": "I'll email you a digital gift card once I approve your claim. Your live balance appears on Your Orders.",
     "orders.claimSubmit": "Submit claim",
     "orders.claimSubmitting": "Submitting claim…",
     "orders.claimTypeDamaged": "Damaged item",
@@ -345,6 +347,9 @@
     "orders.claimTypeMissing": "Missing item",
     "orders.claimTypeWrong": "Wrong item",
     "orders.claimUpdatedOn": "Updated {date}",
+    "orders.codeBadFormat": "Please enter the 6-digit code from your email.",
+    "orders.codeInvalid": "That code is invalid or has expired. Request a new code and try again.",
+    "orders.codeSendFailed": "Couldn't send a code just now. Try again in a minute, or",
     "orders.comingSoon": "Coming soon",
     "orders.copiedCodeBtn": "Copied",
     "orders.copiedCodeNotice": "Copied {code} to clipboard.",
@@ -449,11 +454,15 @@
     "orders.giftStateActive": "Active",
     "orders.giftStateScheduled": "Scheduled",
     "orders.giftStateUsed": "Used",
+    "orders.giftStateVoided": "Voided",
     "orders.giftViewHistory": "View history",
     "orders.heading": "Your orders ({count})",
     "orders.historyColActivity": "Activity",
     "orders.historyColDate": "Date",
     "orders.historyColPoints": "Points",
+    "orders.linkButtonText": "Email me a link",
+    "orders.linkConfirmation": "If there are orders for that address, a one-time link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes.",
+    "orders.linkEmailHint": "A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours.",
     "orders.linkSpent": "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again.",
     "orders.linkUsed": "That link has expired or was already used. Ask for a fresh one below; each link opens once.",
     "orders.loadBreakdown": "Show itemized breakdown",
@@ -536,6 +545,7 @@
     "orders.sendFailed": "We couldn't send a link just now. Try again in a minute, or",
     "orders.sendFailedTail": " from the address you ordered with.",
     "orders.sending": "Sending your link…",
+    "orders.sendingCode": "Sending your code…",
     "orders.sent": "Sent",
     "orders.shipped": "Shipped",
     "orders.shippedOn": "Shipped {date}",
@@ -570,6 +580,10 @@
     "orders.trackingCopied": "Tracking number copied",
     "orders.trackingSelected": "Tracking number selected",
     "orders.unavailableMembers": "Unavailable: {items}",
+    "orders.useCodeInstead": "Prefer a 6-digit code? Email a code instead",
+    "orders.useLinkInstead": "Prefer a link? Email a one-time link instead",
+    "orders.verifyFailed": "Could not verify that code right now. Please try again.",
+    "orders.verifyingCode": "Verifying…",
     "orders.viewProduct": "View product",
     "orders.waitlistAddToCart": "Add to cart",
     "orders.waitlistAddedStatus": "{name} added to your cart.",
@@ -818,6 +832,8 @@
     "tpl.giftInitialAmount": "(of {amount} initial)",
     "tpl.giftPendingHold": "{amount} is held by a checkout that is still in progress; it comes back to the card if that checkout is abandoned.",
     "tpl.goToSlide": "Go to slide {n}",
+    "tpl.ingredientsShowing": "Showing {visible} of {total} ingredients",
+    "tpl.ingredientsShowingOne": "Showing {visible} of {total} ingredient",
     "tpl.itemAddedToCart": "{item} added to cart",
     "tpl.journalPublished": "Published {date}",
     "tpl.journalPublishedOn": "Published on {date}",
@@ -990,7 +1006,7 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
-    LOCALE._keyHash = "36150e1d9299";
+    LOCALE._keyHash = "8ecabc1395cf";
     LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
@@ -1013,7 +1029,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
-      _keyHash: "36150e1d9299",
+      _keyHash: "8ecabc1395cf",
       _hasFullIndex: true
     };
   }

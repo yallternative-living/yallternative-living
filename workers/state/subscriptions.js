@@ -72,7 +72,9 @@ export function toPublicSubscription(sub) {
   if (!sub) return null;
   const out = {
     ...sub,
-    isMultiItem: /(?:\(\+\d+\s+more\)|\s+\+\s+\d+\s+more\b)/i.test(String(sub.productName || ""))
+    isMultiItem:
+      (Array.isArray(sub.items) && sub.items.length > 1) ||
+      /(?:\(\+\d+\s+more\)|\s+\+\s+\d+\s+more\b)/i.test(String(sub.productName || ""))
   };
   delete out.customerId;
   delete out.emailHash;

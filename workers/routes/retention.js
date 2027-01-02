@@ -74,6 +74,7 @@ import {
   mintAndSendWelcomeCode,
   retentionConfig,
   REWARD_CODE_DAYS,
+  scheduleRewardExpiryReminder,
   sendMarketingEmail,
   WELCOME_CLAIM_PURPOSE,
   WELCOME_CODE_EMAIL_RATE_LIMIT
@@ -1513,6 +1514,7 @@ async function mintLoyaltyReward(env, config, email, hash, refId, expiresAt, now
     console.error(`loyalty: Stripe promo ${label} failed:`, err && err.message);
   }
   if (!promo || !promo.code || !promo.id) return { promo: null, reward: null };
+  const rewardExpiresAt = Number(promo.expiresAt) || expiresAt;
   const { reward } = await recordReward(
     env.STATE_DB,
     {
@@ -1523,7 +1525,21 @@ async function mintLoyaltyReward(env, config, email, hash, refId, expiresAt, now
       amountCents: config.loyaltyRewardCents,
       pointsSpent: config.loyaltyThreshold,
       orderId: null,
-      expiresAt: Number(promo.expiresAt) || expiresAt
+      expiresAt: rewardExpiresAt
+    },
+    now
+  );
+  await scheduleRewardExpiryReminder(
+    env.STATE_DB,
+    {
+      id: `reward-expiry-reminder:loyalty:${refId}`,
+      email,
+      source: "loyalty",
+      rewardId: refId,
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: config.loyaltyRewardCents,
+      expiresAt: rewardExpiresAt
     },
     now
   );

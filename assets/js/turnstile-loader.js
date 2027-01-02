@@ -33,7 +33,7 @@
     if (/^[A-Za-z0-9_-]{1,32}$/.test(explicit)) return explicit;
     var id = String(targetForm.id || "");
     var cls = typeof targetForm.className === "string" ? targetForm.className : "";
-    if (id === "ordersRequestForm") return "order_link";
+    if (id === "ordersRequestForm") return "order_code";
     if (id === "quizEmailForm") return "quiz_routine";
     if (id === "pdpQaForm") return "product_question";
     if (id === "eventsMarketAlertForm" || cls.indexOf("events-market-alert-form") !== -1) {
@@ -59,6 +59,23 @@
     return inner && inner.tagName === "FORM" ? inner : container;
   }
 
+  function findTurnstileSlot(targetForm) {
+    var slot =
+      targetForm && typeof targetForm.querySelector === "function"
+        ? targetForm.querySelector(".yl-turnstile-slot")
+        : null;
+    if (
+      !slot &&
+      targetForm &&
+      targetForm.id === "ordersRequestForm" &&
+      targetForm.parentElement &&
+      typeof targetForm.parentElement.querySelector === "function"
+    ) {
+      slot = targetForm.parentElement.querySelector(".yl-turnstile-slot");
+    }
+    return slot;
+  }
+
   /**
    * Reads the current single-use `cf-turnstile-response` token for a form.
    * @param {?Element} form
@@ -73,6 +90,13 @@
         typeof target.querySelector === "function"
           ? target.querySelector('input[name="cf-turnstile-response"]')
           : null;
+      if (!input) {
+        var slot = findTurnstileSlot(target);
+        input =
+          slot && typeof slot.querySelector === "function"
+            ? slot.querySelector('input[name="cf-turnstile-response"]')
+            : null;
+      }
       if (input && typeof input.value === "string" && input.value.trim()) {
         return input.value.trim();
       }
@@ -117,16 +141,36 @@
           : typeof target.getAttribute === "function"
             ? target.getAttribute("data-yl-turnstile-widget-id")
             : null;
-      if (
-        widgetId !== null &&
-        widgetId !== undefined &&
-        widgetId !== "" &&
-        w &&
-        w.turnstile &&
-        typeof w.turnstile.reset === "function"
-      ) {
-        w.turnstile.reset(widgetId);
-        return true;
+      var desiredAction = resolveTurnstileAction(target);
+      var actionChanged = Boolean(
+        target._ylTurnstileAction && desiredAction && target._ylTurnstileAction !== desiredAction
+      );
+      if (widgetId !== null && widgetId !== undefined && widgetId !== "" && w && w.turnstile) {
+        if (actionChanged) {
+          if (typeof w.turnstile.remove === "function") w.turnstile.remove(widgetId);
+          delete target._ylTurnstileWidgetId;
+          delete target._ylTurnstileAction;
+          if (typeof target.removeAttribute === "function") {
+            target.removeAttribute("data-yl-turnstile-rendered");
+            target.removeAttribute("data-yl-turnstile-widget-id");
+          }
+          var oldSlot = findTurnstileSlot(target);
+          if (oldSlot) oldSlot.textContent = "";
+          return true;
+        }
+        if (typeof w.turnstile.reset === "function") {
+          w.turnstile.reset(widgetId);
+          return true;
+        }
+      } else if (actionChanged) {
+        delete target._ylTurnstileWidgetId;
+        delete target._ylTurnstileAction;
+        if (typeof target.removeAttribute === "function") {
+          target.removeAttribute("data-yl-turnstile-rendered");
+          target.removeAttribute("data-yl-turnstile-widget-id");
+        }
+        var staleSlot = findTurnstileSlot(target);
+        if (staleSlot) staleSlot.textContent = "";
       }
     } catch {
       /* ignore */
@@ -237,13 +281,17 @@
             ? container.querySelector("form")
             : null;
       var targetForm = form || container;
+      var action = resolveTurnstileAction(targetForm) || resolveTurnstileAction(container);
       if (
         targetForm.getAttribute &&
         targetForm.getAttribute("data-yl-turnstile-rendered") === "1"
       ) {
-        return;
+        if (!targetForm._ylTurnstileAction || targetForm._ylTurnstileAction === action) {
+          return;
+        }
+        resetTurnstile(targetForm, win);
       }
-      var action = resolveTurnstileAction(targetForm) || resolveTurnstileAction(container);
+      targetForm._ylTurnstileAction = action;
       targetForm._ylTurnstileFailed = false;
       delete targetForm._ylTurnstileFailedAt;
       if (targetForm.setAttribute) {
@@ -259,10 +307,7 @@
           return;
         }
         try {
-          var slot =
-            typeof targetForm.querySelector === "function"
-              ? targetForm.querySelector(".yl-turnstile-slot")
-              : null;
+          var slot = findTurnstileSlot(targetForm);
           if (!slot) {
             slot = doc.createElement("div");
             slot.className = "yl-turnstile-slot";
@@ -365,7 +410,13 @@
       var rendered =
         typeof target.getAttribute === "function" &&
         target.getAttribute("data-yl-turnstile-rendered") === "1";
-      if (!rendered) mountTurnstileInto(form);
+      var desired = resolveTurnstileAction(target);
+      if (
+        !rendered ||
+        (target._ylTurnstileAction && desired && target._ylTurnstileAction !== desired)
+      ) {
+        mountTurnstileInto(form);
+      }
     } catch {
       /* never block a submission on the widget */
     }

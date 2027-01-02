@@ -2556,6 +2556,16 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       expectedToken: "enableWinbackEmails"
     },
     {
+      name: "missing customer email setting (reward expiry reminders)",
+      mutate: (doc) =>
+        doc.replace(
+          "**Emails to customers · Remind shoppers before reward codes expire**",
+          "**Removed reward expiry reminders**"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableRewardExpiryReminders"
+    },
+    {
       name: "missing Automated Email Messages field (Order confirmation email)",
       mutate: (doc) =>
         doc.replace("**Order confirmation email**", "**Removed confirmation email**"),
@@ -2743,6 +2753,14 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       mutate: (src) => src.replace("name: enableWinbackEmails", "name: removedWinbackEmails"),
       expectedSource: "admin/config.yml",
       expectedToken: "enableWinbackEmails"
+    },
+    {
+      name: "removed enableRewardExpiryReminders from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace("name: enableRewardExpiryReminders", "name: removedRewardExpiryReminders"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableRewardExpiryReminders"
     },
     {
       name: "removed automations object from admin/config.yml",
@@ -3870,22 +3888,22 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "**63 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,",
+          "**64 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,",
           "**39 active backend endpoints** (`/checkout`, the 38 entries in `ROUTES`,"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "63 active backend endpoints"]
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "64 active backend endpoints"]
     },
     {
       name: "stale 35 /api/* paths in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) => s.replace("all 63 `/api/*` paths", "all 35 `/api/*` paths"),
+      mutate: (s) => s.replace("all 64 `/api/*` paths", "all 35 `/api/*` paths"),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "/api/*"]
     },
     {
       name: "stale 35-route inventory in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
-      mutate: (s) => s.replace("63-route inventory", "35-route inventory"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "63-route inventory"]
+      mutate: (s) => s.replace("64-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "64-route inventory"]
     },
     {
       name: "swapped workshop reminders before pickup reminders in docs/STATE-LAYER.md",
@@ -7331,14 +7349,14 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
       p,
       fs
         .readFileSync(p, "utf8")
-        .replace("17 built static HTML pages", "16 built static HTML pages"),
+        .replace("18 built static HTML pages", "17 built static HTML pages"),
       "utf8"
     );
     const c = makeCollector();
     docParity.checkTestAndCiRunnerDocsParity(dir, c);
     assert.ok(
       c.fails.some((f) => f.includes("PROJECT.md") && f.includes("scripts/lib/site-metadata.js")),
-      "expected stale 16 static HTML pages failure: " + c.fails.join("; ")
+      "expected stale 17 static HTML pages failure: " + c.fails.join("; ")
     );
   });
   withTempDir((dir) => {
@@ -7346,13 +7364,13 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
     const p = path.join(dir, "TEST_INFRA.md");
     fs.writeFileSync(
       p,
-      fs.readFileSync(p, "utf8").replace("21 pages x 6 viewports", "20 pages x 6 viewports"),
+      fs.readFileSync(p, "utf8").replace("22 pages x 6 viewports", "20 pages x 6 viewports"),
       "utf8"
     );
     const c = makeCollector();
     docParity.checkTestAndCiRunnerDocsParity(dir, c);
     assert.ok(
-      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("21 pages x 6 viewports")),
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("22 pages x 6 viewports")),
       "expected stale 20 pages x 6 viewports failure: " + c.fails.join("; ")
     );
   });
@@ -7633,8 +7651,8 @@ test("checkWorkerRouteParity detects undocumented parameterized subscription act
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
-      "(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)",
-      "(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon|reactivate)"
+      "(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon|apply-reward)",
+      "(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon|apply-reward|reactivate)"
     );
     assert.notStrictEqual(mutated, src, "subActionMatch mutation must apply");
     fs.writeFileSync(checkoutPath, mutated, "utf8");

@@ -1259,292 +1259,450 @@ window.YL_INGREDIENT_GLOSSARY = {
       "a": [
         "beeswax"
       ],
-      "n": "Natural honeycomb wax that thickens salves and balms and creates a protective barrier feel."
+      "n": "Natural honeycomb wax that thickens salves and balms and creates a protective barrier feel.",
+      "s": "beeswax",
+      "b": "Beeswax"
     },
     "shea butter": {
-      "n": "Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters."
+      "n": "Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters.",
+      "s": "shea-butter",
+      "b": "Shea Butter"
     },
     "coconut oil": {
-      "n": "Solid-at-room-temp plant oil that melts on contact and provides rich slip."
+      "n": "Solid-at-room-temp plant oil that melts on contact and provides rich slip.",
+      "s": "coconut-oil",
+      "b": "Coconut Oil"
     },
     "almond oil": {
       "a": [
         "tree-nuts"
       ],
-      "n": "Lightweight nut-derived carrier oil that gives balms and oils smooth glide."
+      "n": "Lightweight nut-derived carrier oil that gives balms and oils smooth glide.",
+      "s": "almond-oil",
+      "b": "Almond Oil"
     },
     "arnica": {
-      "n": "Botanical flower macerated into carrier oils for traditional body-care blends."
+      "n": "Botanical flower macerated into carrier oils for traditional body-care blends.",
+      "s": "arnica",
+      "b": "Arnica"
     },
     "calendula": {
-      "n": "Dried marigold petals traditionally infused into carrier oils for gentle body-care formulas."
+      "n": "Dried marigold petals traditionally infused into carrier oils for gentle body-care formulas.",
+      "s": "calendula",
+      "b": "Calendula"
     },
     "vitamin e": {
-      "n": "Oil-soluble antioxidant (tocopherol) added in small amounts to help keep carrier oils fresh."
+      "n": "Oil-soluble antioxidant (tocopherol) added in small amounts to help keep carrier oils fresh.",
+      "s": "vitamin-e",
+      "b": "Vitamin E"
     },
     "essential oils (lavender, tea tree, frankincense, rosemary, chamomile)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "epsom salt": {
-      "n": "Mineral magnesium sulfate flakes that dissolve quickly in warm bathwater."
+      "n": "Mineral magnesium sulfate flakes that dissolve quickly in warm bathwater.",
+      "s": "epsom-salt",
+      "b": "Epsom Salt"
     },
     "baking soda": {
       "a": [
         "baking-soda"
       ],
-      "n": "Alkaline mineral powder (sodium bicarbonate) used in deodorants and fizzy bath soaks."
+      "n": "Alkaline mineral powder (sodium bicarbonate) used in deodorants and fizzy bath soaks.",
+      "s": "baking-soda",
+      "b": "Baking Soda"
     },
     "cornstarch": {
-      "n": "Plant-derived starch that absorbs moisture and softens skin feel in deodorants and balms."
+      "n": "Plant-derived starch that absorbs moisture and softens skin feel in deodorants and balms.",
+      "s": "cornstarch",
+      "b": "Cornstarch"
     },
     "polysorbate 80": {
-      "n": "Gentle emulsifier that helps fragrance and essential oils blend evenly into water."
+      "n": "Gentle emulsifier that helps fragrance and essential oils blend evenly into water.",
+      "s": "polysorbate-80",
+      "b": "Polysorbate 80"
     },
     "essential oils (peppermint, lavender, black pepper, ylang ylang, cedar, rosemary)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "beeswax (cera alba)": {
       "a": [
         "beeswax"
       ],
-      "n": "Natural honeycomb wax that thickens salves and balms and creates a protective barrier feel."
+      "n": "Natural honeycomb wax that thickens salves and balms and creates a protective barrier feel.",
+      "s": "beeswax",
+      "b": "Beeswax"
     },
     "shea butter (butyrospermum parkii)": {
-      "n": "Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters."
+      "n": "Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters.",
+      "s": "shea-butter",
+      "b": "Shea Butter"
     },
     "castor seed oil (ricinus communis)": {
-      "n": "Rich, glossy plant oil that adds cushion, shine, and thickness to balms and salves."
+      "n": "Rich, glossy plant oil that adds cushion, shine, and thickness to balms and salves.",
+      "s": "castor-seed-oil",
+      "b": "Castor Seed Oil"
     },
     "sweet almond oil (prunus amygdalus dulcis)": {
       "a": [
         "tree-nuts"
       ],
-      "n": "Light, fast-gliding nut oil used as a nourishing base for salves, balms, and scrubs."
+      "n": "Light, fast-gliding nut oil used as a nourishing base for salves, balms, and scrubs.",
+      "s": "sweet-almond-oil",
+      "b": "Sweet Almond Oil"
     },
     "calendula infused oil (calendula officinalis)": {
-      "n": "Carrier oil steeped with marigold petals for a soft, golden botanical base."
+      "n": "Carrier oil steeped with marigold petals for a soft, golden botanical base.",
+      "s": "calendula-infused-oil",
+      "b": "Calendula Infused Oil"
     },
     "lanolin": {
       "a": [
         "lanolin"
       ],
-      "n": "Rich wool-derived wax used in heavy-duty balms to help seal in moisture."
+      "n": "Rich wool-derived wax used in heavy-duty balms to help seal in moisture.",
+      "s": "lanolin",
+      "b": "Lanolin"
     },
     "vitamin e (tocopherol)": {
-      "n": "Oil-soluble antioxidant (tocopherol) added in small amounts to help keep carrier oils fresh."
+      "n": "Oil-soluble antioxidant (tocopherol) added in small amounts to help keep carrier oils fresh.",
+      "s": "vitamin-e",
+      "b": "Vitamin E"
     },
     "sweet almond oil": {
       "a": [
         "tree-nuts"
       ],
-      "n": "Light, fast-gliding nut oil used as a nourishing base for salves, balms, and scrubs."
+      "n": "Light, fast-gliding nut oil used as a nourishing base for salves, balms, and scrubs.",
+      "s": "sweet-almond-oil",
+      "b": "Sweet Almond Oil"
     },
     "magnesium": {
-      "n": "Mineral salt commonly used in bath soaks and evening body-care blends."
+      "n": "Mineral salt commonly used in bath soaks and evening body-care blends.",
+      "s": "magnesium",
+      "b": "Magnesium"
     },
     "optiphen (preservative)": {
-      "n": "Paraben- and formaldehyde-free preservative keeping water-based formulas fresh."
+      "n": "Paraben- and formaldehyde-free preservative keeping water-based formulas fresh.",
+      "s": "optiphen",
+      "b": "Optiphen"
     },
     "essential oils (lavender, cedarwood, chamomile, orange, frankincense)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "fragrance & essential oils": {
       "a": [
         "essential-oils"
       ],
-      "n": "Combination of skin-safe aroma oils and distilled botanical oils for balanced scent."
+      "n": "Combination of skin-safe aroma oils and distilled botanical oils for balanced scent.",
+      "s": "fragrance-and-essential-oils",
+      "b": "Fragrance & Essential Oils"
     },
     "mango butter": {
-      "n": "Firm, silky seed butter that melts slowly on contact for cushiony texture."
+      "n": "Firm, silky seed butter that melts slowly on contact for cushiony texture.",
+      "s": "mango-butter",
+      "b": "Mango Butter"
     },
     "cetyl alcohol": {
-      "n": "Waxy, fatty alcohol derived from plants that thickens emulsions and softens texture without drying."
+      "n": "Waxy, fatty alcohol derived from plants that thickens emulsions and softens texture without drying.",
+      "s": "cetyl-alcohol",
+      "b": "Cetyl Alcohol"
     },
     "arrowroot powder": {
-      "n": "Fine plant starch that absorbs surface moisture and gives balms a silky, non-greasy finish."
+      "n": "Fine plant starch that absorbs surface moisture and gives balms a silky, non-greasy finish.",
+      "s": "arrowroot-powder",
+      "b": "Arrowroot Powder"
     },
     "zinc oxide": {
-      "n": "Non-nano mineral powder commonly used in cream deodorants for a smooth, dry finish."
+      "n": "Non-nano mineral powder commonly used in cream deodorants for a smooth, dry finish.",
+      "s": "zinc-oxide",
+      "b": "Zinc Oxide"
     },
     "essential oils (lavender, cedarwood, orange, tea tree)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "fractionated coconut oil": {
-      "n": "Lightweight, liquid coconut oil refined to stay pourable with a fast-absorbing dry feel."
+      "n": "Lightweight, liquid coconut oil refined to stay pourable with a fast-absorbing dry feel.",
+      "s": "fractionated-coconut-oil",
+      "b": "Fractionated Coconut Oil"
     },
     "squalane": {
-      "n": "Featherlight, non-greasy emollient oil that leaves a smooth, velvety finish."
+      "n": "Featherlight, non-greasy emollient oil that leaves a smooth, velvety finish.",
+      "s": "squalane",
+      "b": "Squalane"
     },
     "mica": {
-      "n": "Naturally occurring mineral pigment ground finely to add shimmer and soft tint."
+      "n": "Naturally occurring mineral pigment ground finely to add shimmer and soft tint.",
+      "s": "mica",
+      "b": "Mica"
     },
     "cosmetic glitter": {
-      "n": "Fine cosmetic-grade shimmer particles added for light-catching sparkle."
+      "n": "Fine cosmetic-grade shimmer particles added for light-catching sparkle.",
+      "s": "cosmetic-glitter",
+      "b": "Cosmetic Glitter"
     },
     "silica dimethyl silylate": {
-      "n": "Lightweight mineral thickener that suspends shimmer evenly in oil blends."
+      "n": "Lightweight mineral thickener that suspends shimmer evenly in oil blends.",
+      "s": "silica-dimethyl-silylate",
+      "b": "Silica Dimethyl Silylate"
     },
     "fragrance": {
-      "n": "Skin-safe aroma blend added in small amounts for scent."
+      "n": "Skin-safe aroma blend added in small amounts for scent.",
+      "s": "fragrance",
+      "b": "Fragrance"
     },
     "essential oils": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "shea butter (raw african + refined)": {
-      "n": "Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters."
+      "n": "Rich, creamy butter pressed from shea nuts that cushions and softens balms and body butters.",
+      "s": "shea-butter",
+      "b": "Shea Butter"
     },
     "pumice": {
-      "n": "Finely ground volcanic rock offering gritty mechanical exfoliation for tough-working hands."
+      "n": "Finely ground volcanic rock offering gritty mechanical exfoliation for tough-working hands.",
+      "s": "pumice",
+      "b": "Pumice"
     },
     "himalayan pink salt": {
-      "n": "Coarse pink mineral sea salt harvested from ancient deposits for bath soaks."
+      "n": "Coarse pink mineral sea salt harvested from ancient deposits for bath soaks.",
+      "s": "himalayan-pink-salt",
+      "b": "Himalayan Pink Salt"
     },
     "sugar": {
-      "n": "Water-soluble crystals that gently buff the skin before dissolving cleanly."
+      "n": "Water-soluble crystals that gently buff the skin before dissolving cleanly.",
+      "s": "sugar",
+      "b": "Sugar"
     },
     "pink clay": {
-      "n": "Gentle mineral clay that adds rose tint and silky slip to bath and body blends."
+      "n": "Gentle mineral clay that adds rose tint and silky slip to bath and body blends.",
+      "s": "pink-clay",
+      "b": "Pink Clay"
     },
     "olive oil": {
-      "n": "Classic plant carrier oil offering rich, lasting glide in infused salves."
+      "n": "Classic plant carrier oil offering rich, lasting glide in infused salves.",
+      "s": "olive-oil",
+      "b": "Olive Oil"
     },
     "surfactant blend (water, sodium lauryl sulfate, sodium laureth sulfate, c10-16 alkyldimethylamine oxide, alcohol denat., sodium chloride, phenoxyethanol, methylisothiazolinone, fragrance)": {
       "a": [
         "sls"
       ],
-      "n": "Foaming cleansing base (including SLS) that lifts dirt, oil, and grease during handwashing."
+      "n": "Foaming cleansing base (including SLS) that lifts dirt, oil, and grease during handwashing.",
+      "s": "surfactant-blend",
+      "b": "Surfactant Blend"
     },
     "bourbon vanilla fragrance": {
-      "n": "Warm, sweet skin-safe fragrance oil blend with vanilla notes."
+      "n": "Warm, sweet skin-safe fragrance oil blend with vanilla notes.",
+      "s": "bourbon-vanilla-fragrance",
+      "b": "Bourbon Vanilla Fragrance"
     },
     "preservative": {
-      "n": "Added in small amounts to keep water-containing formulas safe from microbial growth."
+      "n": "Added in small amounts to keep water-containing formulas safe from microbial growth.",
+      "s": "preservative",
+      "b": "Preservative"
     },
     "dried lavender": {
-      "n": "Whole dried lavender flowers adding natural purple color and gentle herbaceous scent."
+      "n": "Whole dried lavender flowers adding natural purple color and gentle herbaceous scent.",
+      "s": "dried-lavender",
+      "b": "Dried Lavender"
     },
     "vitamin e oil": {
-      "n": "Antioxidant plant oil blend that helps protect delicate oils from going rancid."
+      "n": "Antioxidant plant oil blend that helps protect delicate oils from going rancid.",
+      "s": "vitamin-e-oil",
+      "b": "Vitamin E Oil"
     },
     "essential oils (lavender, black pepper, cedarwood, bergamot)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "black lava salt": {
-      "n": "Mineral sea salt blended with activated charcoal for color and texture in bath and ritual blends."
+      "n": "Mineral sea salt blended with activated charcoal for color and texture in bath and ritual blends.",
+      "s": "black-lava-salt",
+      "b": "Black Lava Salt"
     },
     "pink himalayan salt": {
-      "n": "Pink mineral sea salt used in soaks for color, texture, and mineral bath feel."
+      "n": "Pink mineral sea salt used in soaks for color, texture, and mineral bath feel.",
+      "s": "pink-himalayan-salt",
+      "b": "Pink Himalayan Salt"
     },
     "glass": {
-      "n": "Clear vessel material used for keepsake spell bottles."
+      "n": "Clear vessel material used for keepsake spell bottles.",
+      "s": "glass",
+      "b": "Glass"
     },
     "metal": {
-      "n": "Hardware components such as clasp rings and fittings on keychains and bottles."
+      "n": "Hardware components such as clasp rings and fittings on keychains and bottles.",
+      "s": "metal",
+      "b": "Metal"
     },
     "wax": {
-      "n": "Sealing wax used on the outside of keepsake spell bottles."
+      "n": "Sealing wax used on the outside of keepsake spell bottles.",
+      "s": "wax",
+      "b": "Wax"
     },
     "alcohol": {
-      "n": "Solvent used in spray formulas to disperse aroma oils and help mists dry quickly."
+      "n": "Solvent used in spray formulas to disperse aroma oils and help mists dry quickly.",
+      "s": "alcohol",
+      "b": "Alcohol"
     },
     "glycerin": {
-      "n": "Clear plant-derived humectant that attracts moisture and adds smooth slip."
+      "n": "Clear plant-derived humectant that attracts moisture and adds smooth slip.",
+      "s": "glycerin",
+      "b": "Glycerin"
     },
     "germall plus (preservative)": {
-      "n": "Broad-spectrum preservative used in tiny amounts to keep water-containing formulas fresh and shelf-stable."
+      "n": "Broad-spectrum preservative used in tiny amounts to keep water-containing formulas fresh and shelf-stable.",
+      "s": "germall-plus",
+      "b": "Germall Plus"
     },
     "essential oils (citronella, lemongrass, peppermint, tea tree, lavender, rosemary)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "cane sugar": {
-      "n": "Fine exfoliating crystals that polish away surface buildup and rinse clean with water."
+      "n": "Fine exfoliating crystals that polish away surface buildup and rinse clean with water.",
+      "s": "cane-sugar",
+      "b": "Cane Sugar"
     },
     "skin-safe fragrance": {
-      "n": "IFRA-compliant aroma blend formulated specifically for cosmetic skin contact."
+      "n": "IFRA-compliant aroma blend formulated specifically for cosmetic skin contact.",
+      "s": "skin-safe-fragrance",
+      "b": "Skin-Safe Fragrance"
     },
     "mica (color)": {
-      "n": "Naturally occurring mineral pigment ground finely to add shimmer and soft tint."
+      "n": "Naturally occurring mineral pigment ground finely to add shimmer and soft tint.",
+      "s": "mica",
+      "b": "Mica"
     },
     "citrus peach fragrance": {
-      "n": "Bright, fruity fragrance oil blend formulated for skin-contact products."
+      "n": "Bright, fruity fragrance oil blend formulated for skin-contact products.",
+      "s": "citrus-peach-fragrance",
+      "b": "Citrus Peach Fragrance"
     },
     "distilled water": {
-      "n": "Purified water free of minerals used as the clean liquid base for sprays and washes."
+      "n": "Purified water free of minerals used as the clean liquid base for sprays and washes.",
+      "s": "distilled-water",
+      "b": "Distilled Water"
     },
     "witch hazel": {
-      "n": "Clear botanical distillate used as a refreshing base in linen and room sprays."
+      "n": "Clear botanical distillate used as a refreshing base in linen and room sprays.",
+      "s": "witch-hazel",
+      "b": "Witch Hazel"
     },
     "essential oils (white sage, cedar, sweetgrass, rosemary)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "vegetable glycerin": {
-      "n": "Plant-derived humectant that draws water to the skin surface for smooth texture."
+      "n": "Plant-derived humectant that draws water to the skin surface for smooth texture.",
+      "s": "vegetable-glycerin",
+      "b": "Vegetable Glycerin"
     },
     "dried lavender buds": {
-      "n": "Whole dried lavender blossoms used in bath soaks, teas, and apothecary blends."
+      "n": "Whole dried lavender blossoms used in bath soaks, teas, and apothecary blends.",
+      "s": "dried-lavender-buds",
+      "b": "Dried Lavender Buds"
     },
     "chamomile flowers": {
-      "n": "Dried daisy-like blossoms used for gentle aroma and visual texture in soaks and teas."
+      "n": "Dried daisy-like blossoms used for gentle aroma and visual texture in soaks and teas.",
+      "s": "chamomile-flowers",
+      "b": "Chamomile Flowers"
     },
     "oat straw": {
-      "n": "Dried botanical stems commonly added to bath teas and soaks."
+      "n": "Dried botanical stems commonly added to bath teas and soaks.",
+      "s": "oat-straw",
+      "b": "Oat Straw"
     },
     "rose petals": {
-      "n": "Dried flower petals adding botanical color and light floral scent."
+      "n": "Dried flower petals adding botanical color and light floral scent.",
+      "s": "rose-petals",
+      "b": "Rose Petals"
     },
     "moon water (distilled)": {
-      "n": "Distilled water charged under moonlight as part of ritual spray traditions."
+      "n": "Distilled water charged under moonlight as part of ritual spray traditions.",
+      "s": "moon-water",
+      "b": "Moon Water"
     },
     "essential oils (lemongrass, palo santo, cedarwood)": {
       "a": [
         "essential-oils"
       ],
-      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin."
+      "n": "Concentrated volatile plant oils providing natural scent; patch-test if you have sensitive skin.",
+      "s": "essential-oils",
+      "b": "Essential Oils"
     },
     "black tourmaline crystal chips": {
-      "n": "Decorative mineral chips included in keepsake spell bottles and keychains."
+      "n": "Decorative mineral chips included in keepsake spell bottles and keychains.",
+      "s": "black-tourmaline-crystal-chips",
+      "b": "Black Tourmaline Crystal Chips"
     },
     "red lava salt": {
-      "n": "Mineral sea salt paired with red clay for earthy color and texture."
+      "n": "Mineral sea salt paired with red clay for earthy color and texture.",
+      "s": "red-lava-salt",
+      "b": "Red Lava Salt"
     },
     "wormwood": {
-      "n": "Traditional dried herb included in ritual and spellwork blends."
+      "n": "Traditional dried herb included in ritual and spellwork blends.",
+      "s": "wormwood",
+      "b": "Wormwood"
     },
     "cork": {
-      "n": "Natural bark stopper used to seal glass spell bottles."
+      "n": "Natural bark stopper used to seal glass spell bottles.",
+      "s": "cork",
+      "b": "Cork"
     },
     "jasmine": {
-      "n": "Fragrant dried botanical blossom included for floral aroma."
+      "n": "Fragrant dried botanical blossom included for floral aroma.",
+      "s": "jasmine",
+      "b": "Jasmine"
     },
     "damiana": {
-      "n": "Dried botanical herb used traditionally in aromatic blends and spellwork."
+      "n": "Dried botanical herb used traditionally in aromatic blends and spellwork.",
+      "s": "damiana",
+      "b": "Damiana"
     },
     "osmanthus": {
-      "n": "Delicate dried blossoms with a soft apricot-like botanical aroma."
+      "n": "Delicate dried blossoms with a soft apricot-like botanical aroma.",
+      "s": "osmanthus",
+      "b": "Osmanthus"
     }
   }
 };

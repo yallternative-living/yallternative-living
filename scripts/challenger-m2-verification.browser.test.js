@@ -11,7 +11,11 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { wrapBrowserWithErrorCollector } = require("./lib/browser-error-collector.js");
-const { waitForCartDrawerOpen } = require("./lib/browser-readiness.js");
+const {
+  waitForCartDrawerOpen,
+  playwrightLocalOnlyContextOptions,
+  enableLocalOnlyRequestInterception
+} = require("./lib/browser-readiness.js");
 const { startStaticServer } = require("./serve.js");
 const { chromium, firefox, webkit } = require("playwright");
 
@@ -160,14 +164,9 @@ function check(desc, ok, extra = "") {
    instead. Nothing in this file asserts on chat or analytics, so every page
    aborts whatever is not the suite's own server: the loader fails
    synchronously and idle depends on the local server alone. */
-async function hermeticPage(owner, baseUrl) {
+async function hermeticPage(owner) {
   const page = await owner.newPage();
-  await page.setRequestInterception(true);
-  page.on("request", (req) => {
-    const url = req.url();
-    const local = url.startsWith(baseUrl) || url.startsWith("data:");
-    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
-  });
+  await enableLocalOnlyRequestInterception(page);
   return page;
 }
 
@@ -913,8 +912,9 @@ async function runAdversarialSuite() {
     for (const eng of engines) {
       console.log(`\n  [Engine: ${eng.name}]`);
       const pwBrowser = wrapBrowserWithErrorCollector(await eng.type.launch());
-      const pwContext = await pwBrowser.newContext();
+      const pwContext = await pwBrowser.newContext(playwrightLocalOnlyContextOptions());
       const pwPage = await pwContext.newPage();
+      await enableLocalOnlyRequestInterception(pwPage);
 
       // Load events.html
       await pwPage.goto(`${baseUrl}/events.html`);
