@@ -346,21 +346,6 @@
     );
   }
 
-  function setTpl(el, english, key, vars) {
-    el.textContent = english;
-    if (key) {
-      el.setAttribute("data-i18n-tpl", key);
-      el.setAttribute("data-i18n-vars", JSON.stringify(vars));
-    } else {
-      el.removeAttribute("data-i18n-tpl");
-    }
-    el.__ylOriginalText = undefined;
-    var tx = root && root.YL_TRANSLATOR;
-    if (key && tx && typeof tx.translateNode === "function") {
-      tx.translateNode(el, tx.getCurrentLanguage());
-    }
-  }
-
   /* ---------- Live stock (GET /api/inventory) ---------- */
   var LIVE_INVENTORY_URL = "/api/inventory";
   var LIVE_INVENTORY_RETRY_MS = 1500;
@@ -700,7 +685,6 @@
     sizeStockLeft,
     sizeStockBadgeHTML,
     lowStockBadgeHTML,
-    setTpl,
     applyLiveInventory,
     applyLiveOptionCounts,
     isVariantElSoldOut,

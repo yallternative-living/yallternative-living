@@ -1396,7 +1396,20 @@
   var sizeStockLeft = chFn("sizeStockLeft");
   var sizeStockBadgeHTML = chFn("sizeStockBadgeHTML");
   var lowStockBadgeHTML = chFn("lowStockBadgeHTML");
-  var setTpl = chFn("setTpl");
+  function setTpl(el, english, key, vars) {
+    el.textContent = english;
+    if (key) {
+      el.setAttribute("data-i18n-tpl", key);
+      el.setAttribute("data-i18n-vars", JSON.stringify(vars));
+    } else {
+      el.removeAttribute("data-i18n-tpl");
+    }
+    el.__ylOriginalText = undefined;
+    var tx = typeof window !== "undefined" && window.YL_TRANSLATOR;
+    if (key && tx && typeof tx.translateNode === "function") {
+      tx.translateNode(el, tx.getCurrentLanguage());
+    }
+  }
   var applyLiveInventory = chFn("applyLiveInventory");
   var applyLiveOptionCounts = chFn("applyLiveOptionCounts");
   var isVariantElSoldOut = chFn("isVariantElSoldOut");
@@ -1636,6 +1649,7 @@
         cssAttrEsc,
         damerauLevenshtein,
         dismissWelcomePill,
+        ensureCardHelpers,
         ensureCss,
         ensureGlobalSearchLoaded,
         ensureMedicalQueryRouterLoaded,
