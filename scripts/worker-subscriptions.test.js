@@ -8234,6 +8234,545 @@ async function run() {
     }
   });
 
+  await test("POST /api/orders/subscriptions/:id/apply-reward validates auth, ownership, conflicts, applies Alt-Points & referral codes, and GET returns appliedDiscount", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const { findRewardByCode } = await import("../workers/state/loyalty.js");
+    const { findReferralRewardByCode, saveReferralAttribution } =
+      await import("../workers/state/referrals.js");
+    const { reservePromoRedemption } = await import("../workers/state/promo-redemptions.js");
+    const { isRewardPromoRevoked } = await import("../workers/routes/promo-preview.js");
+    const seedLoyaltyReward = (db, r) =>
+      db
+        .prepare(
+          `INSERT INTO loyalty_rewards
+            (id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`
+        )
+        .bind(
+          r.id,
+          r.email,
+          r.code,
+          r.stripePromotionCodeId,
+          r.amountCents || 500,
+          r.pointsSpent || 100,
+          r.status || "active",
+          Math.floor(r.expiresAt / 1000),
+          r.createdAt || Date.now(),
+          r.createdAt || Date.now()
+        )
+        .run();
+    const secret = "test-magic-link-secret-reward-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", MAGIC_LINK_SECRET: secret, SITE_ORIGIN: siteOrigin }
+    );
+    await ensureSchema(env.STATE_DB);
+
+    const ownerEmail = "reward-member@example.com";
+    const otherEmail = "stranger@example.com";
+    const ownerHash = await hashEmail(ownerEmail);
+    const otherHash = await hashEmail(otherEmail);
+    const now = Date.now();
+    const futureExp = now + 30 * 86400 * 1000;
+    const pastExp = now - 86400 * 1000;
+
+    // Seed subscriptions: active #1, active #2, paused, canceling, and unowned
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_1",
+      customerId: "cus_rw_owner",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 14 * 86400 * 1000,
+      cancelAtPeriodEnd: false
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_2",
+      customerId: "cus_rw_owner",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "cedar-balm",
+      productName: "Cedar Balm",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1600,
+      currentPeriodEnd: now + 20 * 86400 * 1000,
+      cancelAtPeriodEnd: false
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_paused",
+      customerId: "cus_rw_owner",
+      emailHash: ownerHash,
+      status: "paused",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 45 * 86400 * 1000,
+      cancelAtPeriodEnd: false
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_canceling",
+      customerId: "cus_rw_owner",
+      emailHash: ownerHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 10 * 86400 * 1000,
+      cancelAtPeriodEnd: true
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_other",
+      customerId: "cus_rw_other",
+      emailHash: otherHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 14 * 86400 * 1000,
+      cancelAtPeriodEnd: false
+    });
+
+    // Seed loyalty rewards
+    await seedLoyaltyReward(env.STATE_DB, {
+      id: "rw_alt_ok",
+      email: ownerEmail,
+      code: "YL-ALT-5OFF",
+      stripePromotionCodeId: "promo_alt_1",
+      expiresAt: futureExp
+    });
+    await seedLoyaltyReward(env.STATE_DB, {
+      id: "rw_alt_exp",
+      email: ownerEmail,
+      code: "YL-ALT-EXP",
+      stripePromotionCodeId: "promo_alt_exp",
+      expiresAt: pastExp
+    });
+    await seedLoyaltyReward(env.STATE_DB, {
+      id: "rw_alt_cart",
+      email: ownerEmail,
+      code: "YL-ALT-CART",
+      stripePromotionCodeId: "promo_alt_cart",
+      expiresAt: futureExp
+    });
+    await reservePromoRedemption(env.STATE_DB, {
+      promoId: "promo_alt_cart",
+      promoCode: "YL-ALT-CART",
+      sessionId: "cs_cart_in_flight",
+      email: ownerEmail,
+      maxRedemptions: 1
+    });
+    await seedLoyaltyReward(env.STATE_DB, {
+      id: "rw_alt_other",
+      email: otherEmail,
+      code: "YL-OTHER-5OFF",
+      stripePromotionCodeId: "promo_other_1",
+      expiresAt: futureExp
+    });
+
+    // Seed referral reward for ownerEmail
+    await saveReferralAttribution(
+      env.STATE_DB,
+      {
+        referredSessionId: "cs_ref_seed_1",
+        referrerCanonical: ownerEmail,
+        referrerEmailHash: ownerHash,
+        referredCanonicalHash: await hashEmail("pal@example.com"),
+        friendCode: "FRIEND123",
+        friendPromoId: "promo_friend_1",
+        rewardPromoId: "promo_ref_1",
+        rewardCode: "YL-REF-5OFF",
+        rewardExpiresAt: futureExp,
+        status: "rewarded"
+      },
+      now
+    );
+
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, ownerHash),
+        scope: await sealText(secret, ownerEmail, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const stripeState = {
+      sub_rw_1: { id: "sub_rw_1", status: "active", cancel_at_period_end: false, discounts: [] },
+      sub_rw_2: { id: "sub_rw_2", status: "active", cancel_at_period_end: false, discounts: [] }
+    };
+    const stripePostBodies = [];
+    let stripeCallCount = 0;
+
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = (init.method || "GET").toUpperCase();
+      if (s.includes("api.stripe.com/v1/subscriptions?customer=cus_rw_owner")) {
+        stripeCallCount++;
+        return new Response(
+          JSON.stringify({ data: [stripeState.sub_rw_1, stripeState.sub_rw_2] }),
+          { status: 200 }
+        );
+      }
+      const subMatch = /api\.stripe\.com\/v1\/subscriptions\/([^/?]+)/.exec(s);
+      if (subMatch) {
+        stripeCallCount++;
+        const sid = decodeURIComponent(subMatch[1]);
+        const current = stripeState[sid] || {
+          id: sid,
+          status: "active",
+          cancel_at_period_end: false,
+          discounts: []
+        };
+        if (method === "GET") {
+          return new Response(JSON.stringify(current), { status: 200 });
+        }
+        if (method === "POST") {
+          const params = new URLSearchParams(String(init.body || ""));
+          const promoId = params.get("discounts[0][promotion_code]");
+          stripePostBodies.push({ sid, promoId });
+          const codeMap = { promo_alt_1: "YL-ALT-5OFF", promo_ref_1: "YL-REF-5OFF" };
+          current.discounts = [
+            {
+              id: "di_" + sid,
+              promotion_code: {
+                id: promoId,
+                code: codeMap[promoId] || "REWARD",
+                coupon: { id: "coup_5off", amount_off: 500, currency: "usd", duration: "once" }
+              },
+              coupon: { id: "coup_5off", amount_off: 500, currency: "usd", duration: "once" }
+            }
+          ];
+          stripeState[sid] = current;
+          return new Response(JSON.stringify(current), { status: 200 });
+        }
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const nextIp = createIpGenerator("198.51.105");
+      const postReward = (sid, body, authTok = tok) =>
+        worker.fetch(
+          new Request(`${siteOrigin}/api/orders/subscriptions/${sid}/apply-reward`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(authTok ? { Authorization: `Bearer ${authTok}` } : {}),
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify(body)
+          }),
+          env
+        );
+
+      // 401 without token
+      assert.strictEqual((await postReward("sub_rw_1", { code: "YL-ALT-5OFF" }, null)).status, 401);
+      // 404 unowned subscription
+      assert.strictEqual((await postReward("sub_rw_other", { code: "YL-ALT-5OFF" })).status, 404);
+      // 409 paused subscription
+      assert.strictEqual((await postReward("sub_rw_paused", { code: "YL-ALT-5OFF" })).status, 409);
+      // 409 canceling subscription
+      assert.strictEqual(
+        (await postReward("sub_rw_canceling", { code: "YL-ALT-5OFF" })).status,
+        409
+      );
+      // 404 other user's reward code — must NOT touch Stripe
+      assert.strictEqual(stripeCallCount, 0);
+      assert.strictEqual((await postReward("sub_rw_1", { code: "YL-OTHER-5OFF" })).status, 404);
+      assert.strictEqual(
+        stripeCallCount,
+        0,
+        "D1 ownership check must reject before calling Stripe"
+      );
+      // 409 expired reward — must NOT touch Stripe
+      assert.strictEqual((await postReward("sub_rw_1", { code: "YL-ALT-EXP" })).status, 409);
+      assert.strictEqual(stripeCallCount, 0);
+      // 409 cart-reserved reward — must NOT touch Stripe
+      assert.strictEqual((await postReward("sub_rw_1", { code: "YL-ALT-CART" })).status, 409);
+      assert.strictEqual(stripeCallCount, 0);
+
+      // 200 apply owned Alt-Points reward
+      const okAltRes = await postReward("sub_rw_1", { code: "yl-alt-5off" });
+      const okAltData = await okAltRes.json();
+      assert.strictEqual(okAltRes.status, 200);
+      assert.strictEqual(okAltData.ok, true);
+      assert.strictEqual(okAltData.appliedDiscount.code, "YL-ALT-5OFF");
+      assert.strictEqual(okAltData.appliedDiscount.promoId, "promo_alt_1");
+      assert.strictEqual(okAltData.appliedDiscount.amountOffCents, 500);
+      assert.deepStrictEqual(stripePostBodies[0], { sid: "sub_rw_1", promoId: "promo_alt_1" });
+      const altRowAfter = await findRewardByCode(env.STATE_DB, ownerEmail, "YL-ALT-5OFF");
+      assert.strictEqual(altRowAfter.status, "redeemed");
+      // Simultaneous cart checkout must see the applied reward as revoked
+      assert.strictEqual(
+        await isRewardPromoRevoked(env, { id: "promo_alt_1" }),
+        true,
+        "applied reward must be blocked from cart checkout"
+      );
+
+      // 409 applying a second reward to an already-discounted subscription
+      const dupSubRes = await postReward("sub_rw_1", { code: "YL-REF-5OFF" });
+      assert.strictEqual(dupSubRes.status, 409);
+      // Referral row must remain untouched ('rewarded')
+      const refRowStillActive = await findReferralRewardByCode(
+        env.STATE_DB,
+        ownerEmail,
+        "YL-REF-5OFF"
+      );
+      assert.strictEqual(refRowStillActive.status, "rewarded");
+
+      // 409 re-applying the already-redeemed Alt-Points code to a second subscription
+      const dupCodeRes = await postReward("sub_rw_2", { code: "YL-ALT-5OFF" });
+      assert.strictEqual(dupCodeRes.status, 409);
+
+      // 200 applying owned referral reward to sub_rw_2
+      const okRefRes = await postReward("sub_rw_2", { code: "YL-REF-5OFF" });
+      const okRefData = await okRefRes.json();
+      assert.strictEqual(okRefRes.status, 200);
+      assert.strictEqual(okRefData.appliedDiscount.code, "YL-REF-5OFF");
+      assert.strictEqual(okRefData.appliedDiscount.promoId, "promo_ref_1");
+      assert.deepStrictEqual(stripePostBodies[1], { sid: "sub_rw_2", promoId: "promo_ref_1" });
+      const refRowAfter = await findReferralRewardByCode(env.STATE_DB, ownerEmail, "YL-REF-5OFF");
+      assert.strictEqual(refRowAfter.status, "redeemed");
+
+      // GET /api/orders/subscriptions returns appliedDiscount on discounted subscriptions
+      const listRes = await handleOrdersSubscriptionsGet(
+        new Request(`${siteOrigin}/api/orders/subscriptions`, {
+          headers: { Authorization: `Bearer ${tok}` }
+        }),
+        env
+      );
+      const listData = await listRes.json();
+      assert.strictEqual(listRes.status, 200);
+      const byId = Object.fromEntries(listData.subscriptions.map((s) => [s.subscriptionId, s]));
+      assert.strictEqual(byId.sub_rw_1.appliedDiscount.code, "YL-ALT-5OFF");
+      assert.strictEqual(byId.sub_rw_1.appliedDiscount.amountOffCents, 500);
+      assert.strictEqual(byId.sub_rw_2.appliedDiscount.code, "YL-REF-5OFF");
+      assert.strictEqual(byId.sub_rw_paused.appliedDiscount, null);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("apply-reward prevents double-spend under concurrent requests, rolls back D1 on Stripe failure, and invoice.paid settles promo codes", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { ensureSchema } = await import("../workers/state/migrations.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const { findRewardByCode } = await import("../workers/state/loyalty.js");
+    const { findReferralRewardByCode, saveReferralAttribution } =
+      await import("../workers/state/referrals.js");
+    const secret = "test-magic-link-secret-race-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      { STRIPE_SECRET_KEY: "sk_test_123", MAGIC_LINK_SECRET: secret, SITE_ORIGIN: siteOrigin }
+    );
+    await ensureSchema(env.STATE_DB);
+
+    const email = "race-member@example.com";
+    const emailHash = await hashEmail(email);
+    const now = Date.now();
+    const futureExp = now + 30 * 86400 * 1000;
+    const seedLoyaltyReward = (r) =>
+      env.STATE_DB.prepare(
+        `INSERT INTO loyalty_rewards
+          (id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 500, 100, NULL, 'active', ?, ?, ?)`
+      )
+        .bind(r.id, email, r.code, r.promoId, Math.floor(futureExp / 1000), now, now)
+        .run();
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_race_1",
+      customerId: "cus_race",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 14 * 86400 * 1000,
+      cancelAtPeriodEnd: false
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_race_2",
+      customerId: "cus_race",
+      emailHash,
+      status: "active",
+      productId: "cedar-balm",
+      productName: "Cedar Balm",
+      intervalKey: "every-30-days",
+      unitAmountCents: 1600,
+      currentPeriodEnd: now + 20 * 86400 * 1000,
+      cancelAtPeriodEnd: false
+    });
+    await seedLoyaltyReward({ id: "rw_race_1", code: "YL-RACE-5OFF", promoId: "promo_race_1" });
+    await seedLoyaltyReward({ id: "rw_fail_1", code: "YL-FAIL-5OFF", promoId: "promo_fail_1" });
+    await seedLoyaltyReward({
+      id: "rw_settle_alt",
+      code: "YL-SETTLE-ALT",
+      promoId: "promo_settle_alt"
+    });
+    await saveReferralAttribution(
+      env.STATE_DB,
+      {
+        referredSessionId: "cs_ref_settle_1",
+        referrerCanonical: email,
+        referrerEmailHash: emailHash,
+        referredCanonicalHash: await hashEmail("pal2@example.com"),
+        friendCode: "FRIEND999",
+        friendPromoId: "promo_friend_2",
+        rewardPromoId: "promo_settle_ref",
+        rewardCode: "YL-SETTLE-REF",
+        rewardExpiresAt: futureExp,
+        status: "rewarded"
+      },
+      now
+    );
+
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    let failStripePost = false;
+    let stripePosts = 0;
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = (init.method || "GET").toUpperCase();
+      const subMatch = /api\.stripe\.com\/v1\/subscriptions\/([^/?]+)/.exec(s);
+      if (subMatch) {
+        const sid = decodeURIComponent(subMatch[1]);
+        if (method === "GET") {
+          return new Response(
+            JSON.stringify({
+              id: sid,
+              status: "active",
+              cancel_at_period_end: false,
+              discounts: []
+            }),
+            { status: 200 }
+          );
+        }
+        if (method === "POST") {
+          stripePosts++;
+          if (failStripePost) {
+            return new Response(JSON.stringify({ error: { message: "Stripe temporary error" } }), {
+              status: 500
+            });
+          }
+          return new Response(
+            JSON.stringify({
+              id: sid,
+              status: "active",
+              cancel_at_period_end: false,
+              discounts: [
+                {
+                  id: "di_race",
+                  promotion_code: {
+                    id: "promo_race_1",
+                    code: "YL-RACE-5OFF",
+                    coupon: { id: "coup_5off", amount_off: 500, currency: "usd" }
+                  }
+                }
+              ]
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const nextIp = createIpGenerator("198.51.106");
+      const reqFor = (sid, code) =>
+        worker.fetch(
+          new Request(`${siteOrigin}/api/orders/subscriptions/${sid}/apply-reward`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({ code })
+          }),
+          env
+        );
+
+      // 1. Concurrent apply-reward for the same code across two active subscriptions -> one 200, one 409
+      const [r1, r2] = await Promise.all([
+        reqFor("sub_race_1", "YL-RACE-5OFF"),
+        reqFor("sub_race_2", "YL-RACE-5OFF")
+      ]);
+      const statuses = [r1.status, r2.status].sort((a, b) => a - b);
+      assert.deepStrictEqual(
+        statuses,
+        [200, 409],
+        "atomic claim must allow only one concurrent apply"
+      );
+      assert.strictEqual(stripePosts, 1, "Stripe update must only be called once");
+
+      // 2. Stripe POST failure rolls back D1 reward status to 'active' and returns 502
+      failStripePost = true;
+      const failRes = await reqFor("sub_race_2", "YL-FAIL-5OFF");
+      assert.strictEqual(failRes.status, 502);
+      const rolledBack = await findRewardByCode(env.STATE_DB, email, "YL-FAIL-5OFF");
+      assert.strictEqual(
+        rolledBack.status,
+        "active",
+        "D1 reward row must roll back on Stripe failure"
+      );
+
+      // 3. invoice.paid webhook settles redeemed promotion codes in loyalty_rewards and referral_attributions
+      await processStripeEvent(
+        {
+          id: "evt_inv_paid_settle_1",
+          type: "invoice.paid",
+          data: {
+            object: {
+              id: "in_settle_1",
+              subscription: "sub_race_1",
+              customer: "cus_race",
+              customer_email: email,
+              amount_paid: 1300,
+              discounts: [
+                { promotion_code: "promo_settle_alt" },
+                { promotion_code: { id: "promo_settle_ref" } }
+              ]
+            }
+          }
+        },
+        env,
+        null
+      );
+      const settledAlt = await findRewardByCode(env.STATE_DB, email, "YL-SETTLE-ALT");
+      const settledRef = await findReferralRewardByCode(env.STATE_DB, email, "YL-SETTLE-REF");
+      assert.strictEqual(settledAlt.status, "redeemed", "invoice.paid must settle loyalty reward");
+      assert.strictEqual(settledRef.status, "redeemed", "invoice.paid must settle referral reward");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

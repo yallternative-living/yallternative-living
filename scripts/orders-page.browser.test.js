@@ -400,10 +400,13 @@ async function pageWith(browser, base, scenario) {
       seen.analytics.push(url);
     }
     if (pathname === "/api/orders/subscriptions") {
-      const answer = scenario.subscriptions || {
-        status: 200,
-        body: { ok: true, subscriptions: [], canOpenBillingPortal: false }
-      };
+      const answer =
+        typeof scenario.subscriptions === "function"
+          ? scenario.subscriptions()
+          : scenario.subscriptions || {
+              status: 200,
+              body: { ok: true, subscriptions: [], canOpenBillingPortal: false }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/billing-portal") {
@@ -428,7 +431,7 @@ async function pageWith(browser, base, scenario) {
     }
     if (
       pathname &&
-      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)$/.test(
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon|apply-reward)$/.test(
         pathname
       )
     ) {
@@ -8495,6 +8498,360 @@ async function main() {
         s31.pageErrors.join(" | ")
       );
       await s31.context.close();
+    }
+
+    // ------------------------------------------------------------------
+    // Scenario 32: Subscription card inline reward picker (lazy orders-subscription-rewards.js)
+    // ------------------------------------------------------------------
+    console.log("Scenario 32: Subscription card inline reward picker");
+    {
+      const nowMs = Date.now();
+      const expSec1 = Math.floor((nowMs + 25 * 86400 * 1000) / 1000);
+      const expMs2 = nowMs + 18 * 86400 * 1000;
+      let s32Subs = [
+        {
+          subscriptionId: "sub_rw_ui_1",
+          status: "active",
+          productId: "sleep-salve",
+          productName: "Sleep Salve",
+          variantLabel: "2 oz",
+          quantity: 1,
+          intervalKey: "every-30-days",
+          unitAmountCents: 1800,
+          currentPeriodEnd: Date.UTC(2030, 5, 15),
+          cancelAtPeriodEnd: false,
+          appliedDiscount: null
+        },
+        {
+          subscriptionId: "sub_rw_ui_2",
+          status: "active",
+          productId: "cedar-balm",
+          productName: "Cedar Balm",
+          variantLabel: "2 oz",
+          quantity: 1,
+          intervalKey: "every-30-days",
+          unitAmountCents: 1600,
+          currentPeriodEnd: Date.UTC(2030, 5, 22),
+          cancelAtPeriodEnd: false,
+          appliedDiscount: null
+        },
+        {
+          subscriptionId: "sub_rw_ui_pre",
+          status: "active",
+          productId: "oatmeal-soap",
+          productName: "Oatmeal Honey Soap",
+          variantLabel: "4 oz",
+          quantity: 1,
+          intervalKey: "every-60-days",
+          unitAmountCents: 1200,
+          currentPeriodEnd: Date.UTC(2030, 6, 1),
+          cancelAtPeriodEnd: false,
+          appliedDiscount: { code: "YL-PRE-5OFF", promoId: "promo_pre", amountOffCents: 500 }
+        }
+      ];
+      let s32Loyalty = {
+        balance: 140,
+        threshold: 100,
+        rewardCents: 500,
+        rewards: [
+          {
+            id: "rw_ui_1",
+            code: "YL-ALT-7K2M",
+            amountCents: 500,
+            status: "active",
+            expiresAt: expSec1
+          }
+        ],
+        entries: []
+      };
+      let s32Referrals = {
+        code: "FRIEND-UI",
+        activeRewards: [
+          {
+            code: "YL-REF-4N9P",
+            amountCents: 500,
+            expiresAt: expMs2
+          }
+        ]
+      };
+      const s32 = await pageWith(browser, base, {
+        list: () => ({
+          status: 200,
+          body: {
+            ...ORDERS,
+            loyalty: s32Loyalty,
+            referral: s32Referrals,
+            sessionToken: "v1.s32.session.tok"
+          }
+        }),
+        subscriptions: () => ({
+          status: 200,
+          body: { ok: true, subscriptions: s32Subs, canOpenBillingPortal: true }
+        }),
+        loyaltyRedeem: () => {
+          s32Loyalty = {
+            ...s32Loyalty,
+            balance: 40,
+            rewards: [
+              ...s32Loyalty.rewards,
+              {
+                id: "rw_ui_mint",
+                code: "YL-MINT-5OFF",
+                amountCents: 500,
+                status: "active",
+                expiresAt: expSec1
+              }
+            ]
+          };
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              balance: 40,
+              reward: {
+                id: "rw_ui_mint",
+                code: "YL-MINT-5OFF",
+                amountCents: 500,
+                expiresAt: expSec1
+              },
+              loyalty: s32Loyalty
+            }
+          };
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          const m = /\/subscriptions\/([^/]+)\/apply-reward$/.exec(pathname);
+          if (m) {
+            const sid = m[1];
+            const disc = {
+              code: String(parsed.code || "").toUpperCase(),
+              promoId: "promo_" + sid,
+              amountOffCents: 500
+            };
+            s32Subs = s32Subs.map((s) =>
+              s.subscriptionId === sid ? { ...s, appliedDiscount: disc } : s
+            );
+            s32Loyalty = {
+              ...s32Loyalty,
+              rewards: s32Loyalty.rewards.filter((r) => r.code !== disc.code)
+            };
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                appliedDiscount: disc,
+                subscription: s32Subs.find((s) => s.subscriptionId === sid)
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: s32Subs[0] } };
+        }
+      });
+      await s32.page.setViewport({ width: 1280, height: 900 });
+      await s32.page.setBypassServiceWorker(true);
+      const rewardAssets = [];
+      s32.page.on("request", (req) => {
+        const u = req.url();
+        if (u.includes("orders-subscription-rewards.js")) rewardAssets.push(u);
+      });
+
+      await s32.page.goto(`${base}/orders.html?token=v1.s32.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(s32.page, () => {
+        const b = document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-btn'
+        );
+        return Boolean(b && !b.disabled);
+      });
+
+      const initState = await s32.page.evaluate(() => {
+        const c1 = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"]');
+        const cPre = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_pre"]');
+        const btn1 = c1?.querySelector(".orders-sub-reward-btn");
+        const btnPre = cPre?.querySelector(".orders-sub-reward-btn");
+        const r1 = btn1?.getBoundingClientRect();
+        return {
+          moduleLoaded: Boolean(window.YL_ORDERS_SUB_REWARDS),
+          btn1Enabled: Boolean(btn1 && !btn1.disabled),
+          btn1Height: r1 ? Math.round(r1.height) : 0,
+          preDiscountText: cPre?.querySelector(".orders-sub-discount")?.textContent?.trim() || "",
+          preBtnDisabled: Boolean(btnPre && btnPre.disabled)
+        };
+      });
+      check(
+        "Scenario 32: active card renders enabled >=44px Apply reward, defers orders-subscription-rewards.js, and pre-discounted card shows summary + disables Apply reward",
+        !initState.moduleLoaded &&
+          rewardAssets.length === 0 &&
+          initState.btn1Enabled &&
+          initState.btn1Height >= 44 &&
+          /\$5(?:\.00)? off next shipment/.test(initState.preDiscountText) &&
+          initState.preDiscountText.includes("YL-PRE-5OFF") &&
+          initState.preBtnDisabled,
+        JSON.stringify({ initState, rewardAssets })
+      );
+
+      // Click 1: open reward tray on sub_rw_ui_1
+      await s32.page.click('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-btn');
+      await waitFor(s32.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-tray:not([hidden])'
+          )
+        )
+      );
+      const trayState = await s32.page.evaluate(() => {
+        const tray = document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-tray'
+        );
+        const codes = Array.from(tray?.querySelectorAll(".orders-sub-reward-item") || []).map(
+          (el) => el.dataset.rewardCode
+        );
+        const text = tray?.textContent || "";
+        const selRect = tray
+          ?.querySelector(".orders-sub-reward-select-btn")
+          ?.getBoundingClientRect();
+        return {
+          codes,
+          hasRedeemBtn: Boolean(tray?.querySelector(".orders-sub-reward-redeem-btn")),
+          hasExpiry: /Expires/i.test(text),
+          selHeight: selRect ? Math.round(selRect.height) : 0
+        };
+      });
+      check(
+        "Scenario 32: clicking Apply reward lazy-loads orders-subscription-rewards.js and lists Alt-Points + referral codes with expiry and Redeem CTA",
+        rewardAssets.some((u) => u.includes("orders-subscription-rewards.js")) &&
+          trayState.codes.includes("YL-ALT-7K2M") &&
+          trayState.codes.includes("YL-REF-4N9P") &&
+          trayState.hasRedeemBtn &&
+          trayState.hasExpiry &&
+          trayState.selHeight >= 44,
+        JSON.stringify({ trayState, rewardAssets })
+      );
+
+      // Click 2 + Click 3: select YL-ALT-7K2M and confirm
+      await s32.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-item[data-reward-code="YL-ALT-7K2M"] .orders-sub-reward-select-btn'
+      );
+      await waitFor(s32.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-confirm:not([hidden])'
+          )
+        )
+      );
+      await s32.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-confirm-btn'
+      );
+      await waitFor(s32.page, () =>
+        Boolean(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-discount')
+        )
+      );
+      const afterApply1 = await s32.page.evaluate(() => {
+        const c1 = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"]');
+        return {
+          discText: c1?.querySelector(".orders-sub-discount")?.textContent?.trim() || "",
+          btnDisabled: Boolean(c1?.querySelector(".orders-sub-reward-btn")?.disabled),
+          trayGone: !c1?.querySelector(".orders-sub-reward-tray"),
+          vaultText: document.getElementById("loyalty")?.textContent || ""
+        };
+      });
+      check(
+        "Scenario 32: applying existing code POSTs /apply-reward, shows $5.00 off next shipment, disables Apply reward, and removes spent code from vault",
+        /\$5(?:\.00)? off next shipment/.test(afterApply1.discText) &&
+          afterApply1.discText.includes("YL-ALT-7K2M") &&
+          afterApply1.btnDisabled &&
+          afterApply1.trayGone &&
+          !afterApply1.vaultText.includes("YL-ALT-7K2M") &&
+          s32.seen.subActions.some(
+            (a) =>
+              a.pathname === "/api/orders/subscriptions/sub_rw_ui_1/apply-reward" &&
+              JSON.parse(a.body || "{}").code === "YL-ALT-7K2M"
+          ),
+        JSON.stringify({ afterApply1, actions: s32.seen.subActions })
+      );
+
+      // Redeem 100 Alt-Points & apply on sub_rw_ui_2
+      await s32.page.click('.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-btn');
+      await waitFor(s32.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-redeem-btn'
+          )
+        )
+      );
+      await s32.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-redeem-btn'
+      );
+      await waitFor(s32.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-confirm:not([hidden])'
+          )
+        )
+      );
+      await s32.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-confirm-btn'
+      );
+      await waitFor(s32.page, () =>
+        Boolean(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-discount')
+        )
+      );
+      const afterRedeemApply = await s32.page.evaluate(() => {
+        const c2 = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_2"]');
+        return {
+          discText: c2?.querySelector(".orders-sub-discount")?.textContent?.trim() || "",
+          btnDisabled: Boolean(c2?.querySelector(".orders-sub-reward-btn")?.disabled)
+        };
+      });
+      check(
+        "Scenario 32: Redeem 100 Alt-Points & apply mints code via /api/loyalty/redeem and applies it via /apply-reward",
+        s32.seen.loyaltyRedeem.length === 1 &&
+          /\$5(?:\.00)? off next shipment/.test(afterRedeemApply.discText) &&
+          afterRedeemApply.discText.includes("YL-MINT-5OFF") &&
+          afterRedeemApply.btnDisabled &&
+          s32.seen.subActions.some(
+            (a) =>
+              a.pathname === "/api/orders/subscriptions/sub_rw_ui_2/apply-reward" &&
+              JSON.parse(a.body || "{}").code === "YL-MINT-5OFF"
+          ),
+        JSON.stringify({
+          afterRedeemApply,
+          redeems: s32.seen.loyaltyRedeem,
+          actions: s32.seen.subActions
+        })
+      );
+
+      // Reload persists $5.00 off next shipment
+      await s32.page.reload({ waitUntil: "domcontentloaded" });
+      await waitFor(s32.page, () =>
+        Boolean(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-discount')
+        )
+      );
+      const persisted = await s32.page.evaluate(() => ({
+        d1:
+          document
+            .querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-discount')
+            ?.textContent?.trim() || "",
+        d2:
+          document
+            .querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-discount')
+            ?.textContent?.trim() || ""
+      }));
+      check(
+        "Scenario 32: applied discounts persist across page reload",
+        persisted.d1.includes("YL-ALT-7K2M") && persisted.d2.includes("YL-MINT-5OFF"),
+        JSON.stringify(persisted)
+      );
+      check(
+        "Scenario 32 has zero uncaught page errors",
+        s32.pageErrors.length === 0,
+        s32.pageErrors.join(" | ")
+      );
+      await s32.context.close();
     }
   } finally {
     await browser.close();

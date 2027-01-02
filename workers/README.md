@@ -10,8 +10,8 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **63 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,
-and the 9 parameterized `/api/orders/subscriptions/:id/{skip,cadence,pause,resume,quantity,order-now,swap,add-addon,remove-addon}`
+all **64 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,
+and the 10 parameterized `/api/orders/subscriptions/:id/{skip,cadence,pause,resume,quantity,order-now,swap,add-addon,remove-addon,apply-reward}`
 routes in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -77,6 +77,7 @@ live behind the same router:
 | `POST /api/orders/subscriptions/:id/swap` | authenticated orders-session Subscribe-and-Save scent or size variant swap (`workers/routes/subscriptions.js`) |
 | `POST /api/orders/subscriptions/:id/add-addon` | authenticated orders-session Subscribe-and-Save one-time physical add-on attached as a pending Stripe `invoiceitem` (`workers/routes/subscriptions.js`) |
 | `POST /api/orders/subscriptions/:id/remove-addon` | authenticated orders-session removal of a pending Subscribe-and-Save one-time add-on `invoiceitem` (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/apply-reward` | authenticated orders-session single-use Alt-Points or referral `$5` Stripe promotion code attachment to an active Subscribe-and-Save renewal (`workers/routes/subscriptions.js`) |
 | `POST /api/orders/billing-portal`     | authenticated orders-session Stripe Customer Portal launcher verifying `email_hash` customer ownership (`workers/routes/subscriptions.js`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
@@ -233,7 +234,7 @@ trigger unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 63 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 64 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.

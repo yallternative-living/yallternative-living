@@ -3261,6 +3261,68 @@ export async function processStripeEvent(event, env, ctx) {
       typeof inv.subscription === "string"
         ? inv.subscription
         : (inv.subscription && inv.subscription.id) || "";
+    if (env.STATE_DB) {
+      const invDiscounts = Array.isArray(inv.discounts)
+        ? inv.discounts
+        : inv.discount
+          ? [inv.discount]
+          : [];
+      const invPromoEntries = [];
+      const seenPromoIds = new Set();
+      for (const d of invDiscounts) {
+        if (!d || typeof d !== "object") continue;
+        const promoObj =
+          d.promotion_code && typeof d.promotion_code === "object" ? d.promotion_code : null;
+        const promoId =
+          typeof d.promotion_code === "string"
+            ? d.promotion_code.trim()
+            : promoObj && typeof promoObj.id === "string"
+              ? promoObj.id.trim()
+              : "";
+        if (!promoId || seenPromoIds.has(promoId)) continue;
+        seenPromoIds.add(promoId);
+        const couponObj =
+          (d.coupon && typeof d.coupon === "object" ? d.coupon : null) ||
+          (promoObj && promoObj.coupon && typeof promoObj.coupon === "object"
+            ? promoObj.coupon
+            : null);
+        invPromoEntries.push({
+          promoId,
+          couponId: (couponObj && couponObj.id) || null,
+          code: (promoObj && promoObj.code) || ""
+        });
+      }
+      if (invPromoEntries.length) {
+        await ensureSchema(env.STATE_DB);
+        const invSessionKey = String(inv.id || subId || `inv_${Date.now()}`);
+        for (const entry of invPromoEntries) {
+          try {
+            await markRewardStatus(env.STATE_DB, { promoId: entry.promoId }, "redeemed");
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice loyalty_rewards mark redeemed failed:",
+              err && err.message
+            );
+          }
+          try {
+            await markReferralRewardRedeemed(env.STATE_DB, entry.promoId);
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice referral_attributions mark redeemed failed:",
+              err && err.message
+            );
+          }
+          try {
+            await commitPromoRedemption(env.STATE_DB, invSessionKey, entry);
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice promo_redemptions commit failed:",
+              err && err.message
+            );
+          }
+        }
+      }
+    }
     const isRenewal = inv.billing_reason === "subscription_cycle";
     const isImmediateShipment =
       inv.billing_reason === "subscription_update" && Number(inv.amount_paid) > 0;

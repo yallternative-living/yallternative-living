@@ -2626,11 +2626,54 @@
         renderOrders(listEl, res.data);
         var subTok = sessTok || (usingSession ? token : "");
         if (subTok && utils?.loadModule) {
+          var subOpts = {
+            getRewards: () => ({
+              loyalty: lastRenderedOrdersData?.loyalty || null,
+              referral: lastRenderedOrdersData?.referral || null
+            }),
+            onRewardsChanged: (change) => {
+              if (!lastRenderedOrdersData || !change) return;
+              if (change.loyalty) lastRenderedOrdersData.loyalty = change.loyalty;
+              var spent = isStr(change.code) ? change.code.trim().toUpperCase() : "";
+              if (spent && isArr(lastRenderedOrdersData.loyalty?.rewards)) {
+                lastRenderedOrdersData.loyalty = {
+                  ...lastRenderedOrdersData.loyalty,
+                  rewards: lastRenderedOrdersData.loyalty.rewards.filter(
+                    (r) => String(r?.code || "").toUpperCase() !== spent
+                  )
+                };
+              }
+              if (spent && isArr(lastRenderedOrdersData.referral?.activeRewards)) {
+                lastRenderedOrdersData.referral = {
+                  ...lastRenderedOrdersData.referral,
+                  activeRewards: lastRenderedOrdersData.referral.activeRewards.filter(
+                    (r) => String(r?.code || "").toUpperCase() !== spent
+                  )
+                };
+              }
+              if (lastRenderedOrdersData.loyalty) {
+                win()?.YL_LOYALTY_DRAWER?.setSnapshot?.(lastRenderedOrdersData.loyalty);
+              }
+              var loyAnchor = listEl.querySelector("#loyalty");
+              if (loyAnchor) {
+                loyAnchor.textContent = "";
+                if (lastRenderedOrdersData.loyalty) {
+                  loyAnchor.appendChild(renderLoyalty(lastRenderedOrdersData.loyalty));
+                }
+                if (
+                  lastRenderedOrdersData.referral?.code &&
+                  win()?.YL_CONTENT?.site?.enablePromoCodes !== false
+                ) {
+                  loyAnchor.appendChild(renderReferral(lastRenderedOrdersData.referral));
+                }
+              }
+            }
+          };
           Promise.all([
             utils.loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS"),
             utils.loadModule("orders-subscriptions-swap", "YL_ORDERS_SUB_SWAP").catch(() => null)
           ])
-            .then(([m]) => m?.mount?.(listEl, subTok))
+            .then(([m]) => m?.mount?.(listEl, subTok, subOpts))
             .catch(() => {});
         }
         if (!scrollToLoyaltyAnchor(listEl)) {

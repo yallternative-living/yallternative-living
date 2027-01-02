@@ -304,6 +304,7 @@ import {
   handleOrdersSubscriptionPause,
   handleOrdersSubscriptionQuantity,
   handleOrdersSubscriptionRemoveAddon,
+  handleOrdersSubscriptionApplyReward,
   handleOrdersSubscriptionResume,
   handleOrdersSubscriptionSkip,
   handleOrdersSubscriptionSwap,
@@ -2435,7 +2436,7 @@ export default {
     const origin = request.headers.get("Origin") || "";
     const route = routeOf(new URL(request.url).pathname);
     const subActionMatch =
-      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)$/.exec(
+      /^\/orders\/subscriptions\/([^/]+)\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon|apply-reward)$/.exec(
         route
       );
     const known = route === "/checkout" || Object.hasOwn(ROUTES, route) || Boolean(subActionMatch);
@@ -2666,7 +2667,8 @@ export default {
           "order-now": handleOrdersSubscriptionOrderNow,
           swap: handleOrdersSubscriptionSwap,
           "add-addon": handleOrdersSubscriptionAddAddon,
-          "remove-addon": handleOrdersSubscriptionRemoveAddon
+          "remove-addon": handleOrdersSubscriptionRemoveAddon,
+          "apply-reward": handleOrdersSubscriptionApplyReward
         };
         return await subHandlers[subActionMatch[2]](request, env, origin, subId, ctx);
       }

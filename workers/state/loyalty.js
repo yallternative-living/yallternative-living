@@ -294,6 +294,62 @@ export async function listActiveRewards(db, email, now = Date.now(), limit = 20)
 }
 
 /**
+ * Fetches a single reward row for a customer by its promotion code string
+ * (case-insensitive), scoped to the owning customer email.
+ */
+export async function findRewardByCode(db, email, code) {
+  const cleanCode = typeof code === "string" ? code.trim().toUpperCase() : "";
+  if (!cleanCode) return null;
+  const key = normalizeEmail(email);
+  const row = await db
+    .prepare(
+      "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
+        "expires_at, created_at, updated_at FROM loyalty_rewards WHERE email = ? AND UPPER(code) = ? " +
+        "ORDER BY created_at DESC LIMIT 1"
+    )
+    .bind(key, cleanCode)
+    .first();
+  return serializeRewardRow(row);
+}
+
+/**
+ * Atomically transitions an active, unexpired loyalty reward to 'redeemed'.
+ * Returns true only for the single caller whose conditional UPDATE matched.
+ */
+export async function claimRewardForRedemption(db, id, email, now = Date.now()) {
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!cleanId) return false;
+  const key = normalizeEmail(email);
+  const nowSec = Math.floor(now / 1000);
+  const res = await db
+    .prepare(
+      "UPDATE loyalty_rewards SET status = 'redeemed', updated_at = ? " +
+        "WHERE id = ? AND email = ? AND status = 'active' AND expires_at > ?"
+    )
+    .bind(now, cleanId, key, nowSec)
+    .run();
+  return Boolean(res && res.meta && res.meta.changes > 0);
+}
+
+/**
+ * Rolls back a claimed loyalty reward back to 'active' if the downstream
+ * Stripe update fails.
+ */
+export async function rollbackRewardClaim(db, id, email, now = Date.now()) {
+  const cleanId = typeof id === "string" ? id.trim() : "";
+  if (!cleanId) return false;
+  const key = normalizeEmail(email);
+  const res = await db
+    .prepare(
+      "UPDATE loyalty_rewards SET status = 'active', updated_at = ? " +
+        "WHERE id = ? AND email = ? AND status = 'redeemed'"
+    )
+    .bind(now, cleanId, key)
+    .run();
+  return Boolean(res && res.meta && res.meta.changes > 0);
+}
+
+/**
  * Transitions a reward row to 'redeemed' or 'revoked' by id, promoId, or orderId.
  */
 export async function markRewardStatus(db, lookup, status, now = Date.now()) {

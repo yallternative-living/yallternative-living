@@ -1894,6 +1894,11 @@
 .orders-sub-order-now-btn,
 .orders-sub-resume-btn,
 .orders-sub-addon-btn,
+.orders-sub-reward-btn,
+.orders-sub-reward-select-btn,
+.orders-sub-reward-redeem-btn,
+.orders-sub-reward-confirm-btn,
+.orders-sub-reward-cancel-btn,
 .orders-sub-addon-remove-btn,
 .orders-sub-picker-close,
 .orders-sub-picker-add-btn,
@@ -1907,7 +1912,8 @@
 }
 
 .orders-sub-addons,
-.orders-sub-picker-list {
+.orders-sub-picker-list,
+.orders-sub-reward-confirm {
   border: 1px solid var(--hide);
   border-radius: var(--radius);
   background: var(--ink);
@@ -1961,12 +1967,41 @@
 
 .orders-sub-picker[hidden],
 .orders-sub-picker-item[hidden],
-.orders-sub-picker-cap[hidden] {
+.orders-sub-picker-cap[hidden],
+.orders-sub-reward-confirm[hidden] {
   display: none;
 }
 
+.orders-sub-discount {
+  margin: 4px 0 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-sub-reward-line,
+.orders-sub-reward-confirm-text {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.orders-sub-reward-confirm-text {
+  margin-bottom: 10px;
+}
+
+.orders-sub-reward-confirm,
+.orders-sub-reward-footer {
+  margin-top: 12px;
+}
+
+.orders-sub-reward-confirm {
+  padding: 12px 14px;
+}
+
 .orders-sub-picker-head,
-.orders-sub-picker-allergen-row {
+.orders-sub-picker-allergen-row,
+.orders-sub-reward-footer {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2183,6 +2218,9 @@
   .orders-sub-order-now-btn,
   .orders-sub-resume-btn,
   .orders-sub-addon-btn,
+  .orders-sub-reward-btn,
+  .orders-sub-reward-select-btn,
+  .orders-sub-reward-redeem-btn,
   .orders-sub-cancel-plan-btn,
   .orders-sub-save-actions .btn {
     width: 100%;

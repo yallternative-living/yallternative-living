@@ -295,6 +295,85 @@ export async function listActiveReferralRewards(
 }
 
 /**
+ * Looks up a referral reward owned by `referrerCanonical` by its promotion code
+ * string (case-insensitive).
+ */
+export async function findReferralRewardByCode(db, referrerCanonical, code, amountCents = 500) {
+  const cleanCode = typeof code === "string" ? code.trim().toUpperCase() : "";
+  if (!db || !referrerCanonical || !cleanCode) return null;
+  const fallbackTtlMs = 30 * 86400 * 1000;
+  const row = await db
+    .prepare(
+      "SELECT referred_session_id, status, reward_code, reward_promo_id, reward_expires_at, " +
+        "created_at FROM referral_attributions WHERE referrer_canonical = ? AND " +
+        "UPPER(reward_code) = ? ORDER BY created_at DESC LIMIT 1"
+    )
+    .bind(referrerCanonical, cleanCode)
+    .first();
+  if (!row) return null;
+  return {
+    referredSessionId: String(row.referred_session_id),
+    status: String(row.status),
+    code: String(row.reward_code || ""),
+    promoId: row.reward_promo_id ? String(row.reward_promo_id) : null,
+    amountCents: Number(amountCents) || 500,
+    expiresAt:
+      row.reward_expires_at != null
+        ? Number(row.reward_expires_at)
+        : Math.floor((Number(row.created_at) + fallbackTtlMs) / 1000),
+    createdAt: Number(row.created_at) || 0
+  };
+}
+
+/**
+ * Atomically transitions an unexpired 'rewarded' referral attribution to
+ * 'redeemed' for a single caller.
+ */
+export async function claimReferralRewardForRedemption(
+  db,
+  referredSessionId,
+  referrerCanonical,
+  now = Date.now()
+) {
+  const sid = typeof referredSessionId === "string" ? referredSessionId.trim() : "";
+  if (!db || !sid || !referrerCanonical) return false;
+  const nowSec = Math.floor(now / 1000);
+  const fallbackTtlMs = 30 * 86400 * 1000;
+  const res = await db
+    .prepare(
+      "UPDATE referral_attributions SET status = 'redeemed', updated_at = ? " +
+        "WHERE referred_session_id = ? AND referrer_canonical = ? AND status = 'rewarded' AND " +
+        "((reward_expires_at IS NOT NULL AND reward_expires_at > ?) OR " +
+        "(reward_expires_at IS NULL AND created_at + ? > ?))"
+    )
+    .bind(now, sid, referrerCanonical, nowSec, fallbackTtlMs, now)
+    .run();
+  return Boolean(res && res.meta && res.meta.changes > 0);
+}
+
+/**
+ * Rolls back a claimed referral reward back to 'rewarded' if the downstream
+ * Stripe update fails.
+ */
+export async function rollbackReferralRewardClaim(
+  db,
+  referredSessionId,
+  referrerCanonical,
+  now = Date.now()
+) {
+  const sid = typeof referredSessionId === "string" ? referredSessionId.trim() : "";
+  if (!db || !sid || !referrerCanonical) return false;
+  const res = await db
+    .prepare(
+      "UPDATE referral_attributions SET status = 'rewarded', updated_at = ? " +
+        "WHERE referred_session_id = ? AND referrer_canonical = ? AND status = 'redeemed'"
+    )
+    .bind(now, sid, referrerCanonical)
+    .run();
+  return Boolean(res && res.meta && res.meta.changes > 0);
+}
+
+/**
  * Marks a minted referral reward as redeemed once spent at checkout.
  *
  * @param {object} db D1 binding

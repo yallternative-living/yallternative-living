@@ -13,7 +13,18 @@ import {
   toPublicSubscription,
   updateSubscriptionStatus
 } from "../state/subscriptions.js";
-import { hashEmail } from "../state/retention.js";
+import { canonicalEmailForDedupe, hashEmail } from "../state/retention.js";
+import {
+  claimRewardForRedemption,
+  findRewardByCode,
+  rollbackRewardClaim
+} from "../state/loyalty.js";
+import {
+  claimReferralRewardForRedemption,
+  findReferralRewardByCode,
+  rollbackReferralRewardClaim
+} from "../state/referrals.js";
+import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
 import { availableCounts } from "../state/inventory.js";
 import { isOptionCounted, optionKey, unitFor, unitId } from "../state/stock-units.js";
 import { availabilityForCheckout, holdsFromAllocation } from "./inventory.js";
@@ -835,6 +846,46 @@ async function listPendingAddonsForSubscription(env, sub) {
     .filter(Boolean);
 }
 
+function extractAppliedDiscount(stripeSub) {
+  if (!stripeSub || typeof stripeSub !== "object") return null;
+  const list = Array.isArray(stripeSub.discounts)
+    ? stripeSub.discounts
+    : stripeSub.discount
+      ? [stripeSub.discount]
+      : [];
+  for (const d of list) {
+    if (!d || typeof d !== "object") continue;
+    const promo =
+      d.promotion_code && typeof d.promotion_code === "object" ? d.promotion_code : null;
+    const promoId =
+      typeof d.promotion_code === "string" ? d.promotion_code : (promo && promo.id) || "";
+    const coupon =
+      (d.coupon && typeof d.coupon === "object" ? d.coupon : null) ||
+      (promo && promo.coupon && typeof promo.coupon === "object" ? promo.coupon : null);
+    const amountOffCents = Math.max(0, Math.round(Number(coupon && coupon.amount_off) || 0));
+    const percentOff = Number(coupon && coupon.percent_off) || 0;
+    const code = (promo && promo.code) || "";
+    if (promoId || amountOffCents > 0 || percentOff > 0) {
+      return {
+        promoId: String(promoId || ""),
+        code: String(code || ""),
+        amountOffCents: amountOffCents || 500,
+        ...(percentOff > 0 && !amountOffCents ? { percentOff } : {})
+      };
+    }
+  }
+  return null;
+}
+
+async function fetchActiveStripeSubscriptionsByCustomer(env, customerId) {
+  if (!customerId || !env || !env.STRIPE_SECRET_KEY) return [];
+  const res = await stripeGet(
+    env,
+    `/subscriptions?customer=${encodeURIComponent(customerId)}&status=active&limit=25&expand[]=data.discounts.promotion_code&expand[]=data.discounts.coupon`
+  );
+  return res && Array.isArray(res.data) ? res.data : [];
+}
+
 export async function handleOrdersSubscriptionsGet(request, env, origin) {
   const email = await requireOrdersSessionEmail(request, env);
   if (!email) return json({ error: "Unauthorized" }, 401, origin, env);
@@ -851,11 +902,21 @@ export async function handleOrdersSubscriptionsGet(request, env, origin) {
     )
   ];
   const pendingByCustomer = new Map();
+  const discountBySubId = new Map();
   if (activeCustomerIds.length && env.STRIPE_SECRET_KEY) {
     await Promise.all(
       activeCustomerIds.map(async (cid) => {
-        const items = await fetchPendingInvoiceItemsByCustomer(env, cid).catch(() => []);
+        const [items, stripeSubs] = await Promise.all([
+          fetchPendingInvoiceItemsByCustomer(env, cid).catch(() => []),
+          fetchActiveStripeSubscriptionsByCustomer(env, cid).catch(() => [])
+        ]);
         pendingByCustomer.set(cid, items);
+        for (const ss of stripeSubs) {
+          if (ss && ss.id) {
+            const disc = extractAppliedDiscount(ss);
+            if (disc) discountBySubId.set(String(ss.id), disc);
+          }
+        }
       })
     );
   }
@@ -866,7 +927,8 @@ export async function handleOrdersSubscriptionsGet(request, env, origin) {
       .filter((it) => it && !it.invoice && addonBelongsToSubscription(it, s.subscriptionId))
       .map(mapPendingAddonItem)
       .filter(Boolean);
-    return toPublicSubscription({ ...s, pendingAddons });
+    const appliedDiscount = isActive ? discountBySubId.get(s.subscriptionId) || null : null;
+    return toPublicSubscription({ ...s, pendingAddons, appliedDiscount });
   });
   return json(
     { ok: true, subscriptions, canOpenBillingPortal: subscriptions.length > 0 },
@@ -943,7 +1005,7 @@ async function requireOwnedSubscription(
       response: json({ error: conflictMessage }, 409, origin, env)
     };
   }
-  return { sub };
+  return { sub, email };
 }
 
 async function requireOwnedActiveSubscription(request, env, origin, subscriptionId) {
@@ -1806,6 +1868,173 @@ export async function handleOrdersSubscriptionRemoveAddon(request, env, origin, 
       removedInvoiceItemId: invoiceItemId,
       pendingAddons,
       subscription: toPublicSubscription({ ...sub, pendingAddons })
+    },
+    200,
+    origin,
+    env
+  );
+}
+
+export async function handleOrdersSubscriptionApplyReward(request, env, origin, subscriptionId) {
+  const limited = await enforceManageRateLimit(request, env, origin);
+  if (limited) return limited;
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub, email } = owned;
+  const body = await readJson(request, "Invalid reward request.");
+  const rawCode = String((body && (body.code || body.promoCode)) || "")
+    .trim()
+    .toUpperCase();
+  if (!rawCode || rawCode.length > 64) {
+    throw new ClientError("Please select a reward code to apply.", 400);
+  }
+  if (!env.STRIPE_SECRET_KEY) {
+    return json({ error: "Subscriptions are temporarily unavailable." }, 503, origin, env);
+  }
+
+  const now = Date.now();
+  const nowSec = Math.floor(now / 1000);
+  const canonicalEmail = canonicalEmailForDedupe(email);
+
+  // Verify reward ownership in D1 before touching Stripe.
+  let rewardSource = "";
+  let loyaltyRow = await findRewardByCode(env.STATE_DB, email, rawCode);
+  let referralRow = null;
+  if (loyaltyRow) {
+    rewardSource = "loyalty";
+  } else {
+    referralRow = await findReferralRewardByCode(env.STATE_DB, canonicalEmail, rawCode);
+    if (referralRow) rewardSource = "referral";
+  }
+  if (!rewardSource) {
+    return json({ error: "Reward code not found." }, 404, origin, env);
+  }
+
+  const promoId = rewardSource === "loyalty" ? loyaltyRow.promoId : referralRow.promoId;
+  const code = rewardSource === "loyalty" ? loyaltyRow.code : referralRow.code;
+  const amountCents =
+    rewardSource === "loyalty" ? loyaltyRow.amountCents || 500 : referralRow.amountCents || 500;
+  const isSpendable =
+    rewardSource === "loyalty"
+      ? loyaltyRow.status === "active" && loyaltyRow.expiresAt > nowSec
+      : referralRow.status === "rewarded" && referralRow.expiresAt > nowSec;
+  if (!promoId || !isSpendable) {
+    return json(
+      { error: "This reward code has already been used or has expired." },
+      409,
+      origin,
+      env
+    );
+  }
+
+  if (await isPromoExhaustedInD1(env, { id: promoId, max_redemptions: 1 })) {
+    return json(
+      { error: "This reward code is already in use on another checkout." },
+      409,
+      origin,
+      env
+    );
+  }
+
+  const stripeSub = await stripeGet(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}?expand[]=discounts.promotion_code&expand[]=discounts.coupon`
+  );
+  if (!stripeSub || !stripeSub.id) {
+    return json({ error: "Could not verify subscription status right now." }, 502, origin, env);
+  }
+  if (
+    stripeSub.status !== "active" ||
+    stripeSub.cancel_at_period_end ||
+    stripeSub.pause_collection
+  ) {
+    return json(
+      { error: "Only active subscriptions can receive a reward discount." },
+      409,
+      origin,
+      env
+    );
+  }
+  if (extractAppliedDiscount(stripeSub)) {
+    return json(
+      { error: "This subscription already has a reward discount queued for the next shipment." },
+      409,
+      origin,
+      env
+    );
+  }
+
+  // Atomically mark D1 reward row as 'redeemed' before calling Stripe.
+  const claimed =
+    rewardSource === "loyalty"
+      ? await claimRewardForRedemption(env.STATE_DB, loyaltyRow.id, email, now)
+      : await claimReferralRewardForRedemption(
+          env.STATE_DB,
+          referralRow.referredSessionId,
+          canonicalEmail,
+          now
+        );
+  if (!claimed) {
+    return json(
+      { error: "This reward code has already been used or has expired." },
+      409,
+      origin,
+      env
+    );
+  }
+
+  const params = new URLSearchParams();
+  params.append("discounts[0][promotion_code]", promoId);
+  params.append("expand[]", "discounts.promotion_code");
+  params.append("expand[]", "discounts.coupon");
+  let updated;
+  try {
+    updated = await stripePost(
+      env,
+      `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+      params
+    );
+  } catch {
+    updated = null;
+  }
+
+  if (!updated || !updated.id) {
+    const rollbackTime = Date.now();
+    try {
+      if (rewardSource === "loyalty") {
+        await rollbackRewardClaim(env.STATE_DB, loyaltyRow.id, email, rollbackTime);
+      } else {
+        await rollbackReferralRewardClaim(
+          env.STATE_DB,
+          referralRow.referredSessionId,
+          canonicalEmail,
+          rollbackTime
+        );
+      }
+    } catch (rbErr) {
+      console.error("subscriptions: reward claim rollback failed:", rbErr && rbErr.message);
+    }
+    return json(
+      { error: "Could not apply this reward right now. Please try again." },
+      502,
+      origin,
+      env
+    );
+  }
+
+  const appliedDiscount = extractAppliedDiscount(updated) || {
+    promoId,
+    code,
+    amountOffCents: amountCents
+  };
+  if (!appliedDiscount.code && code) appliedDiscount.code = code;
+  if (!appliedDiscount.promoId && promoId) appliedDiscount.promoId = promoId;
+
+  return json(
+    {
+      ok: true,
+      appliedDiscount,
+      subscription: toPublicSubscription({ ...sub, appliedDiscount })
     },
     200,
     origin,
