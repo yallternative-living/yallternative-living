@@ -1007,7 +1007,15 @@
         pendingAdds = [];
         rollbackSnap = null;
         if (cartGen !== gen || !m) return;
-        var rCtx = Object.assign(engineCtx(), { openDrawer: () => false });
+        var notices = [];
+        var noticeSpec = null;
+        var rCtx = Object.assign(engineCtx(), {
+          openDrawer: () => false,
+          showNotice: (text, spec) => {
+            if (text) notices.push(text);
+            noticeSpec = spec || null;
+          }
+        });
         var changed = false;
         adds.forEach((a) => {
           if (m.bundleAddBlocked(a.line, rCtx)) {
@@ -1021,6 +1029,9 @@
         if (changed) {
           save();
           updateBadges();
+        }
+        if (notices.length) {
+          showNotice(notices.join(" "), notices.length === 1 ? noticeSpec : null);
         }
         applyPendingPromo();
         if (isDrawerOpen()) render();
