@@ -8234,6 +8234,718 @@ async function run() {
     }
   });
 
+  await test("cadence preserves tax_behavior, falls back to exclusive when automatic_tax or isTaxEnabled(env, ctx) is active, and omits when untaxed", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+
+    const secret = "test-magic-link-secret-cadence-tax";
+    const siteOrigin = "https://yallternativeliving.com";
+    const email = "cadence-tax@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const makeEnv = (extra = {}) =>
+      makeWorkerEnv(
+        {},
+        {
+          STRIPE_SECRET_KEY: "sk_test_123",
+          MAGIC_LINK_SECRET: secret,
+          SITE_ORIGIN: siteOrigin,
+          ...extra
+        }
+      );
+
+    const seedSub = async (env, subscriptionId, intervalKey = "every-30-days") => {
+      await upsertSubscription(env.STATE_DB, {
+        subscriptionId,
+        customerId: "cus_cad_tax_1",
+        emailHash,
+        status: "active",
+        productId: "sleep-salve",
+        productName: "Sleep Salve",
+        variantLabel: "2 oz",
+        quantity: 1,
+        intervalKey,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2030, 4, 1)
+      });
+    };
+
+    const nextIp = createIpGenerator("198.51.103");
+    const prevFetch = global.fetch;
+    const prevCaches = global.caches;
+
+    try {
+      // 1. Multi-item cadence: item 0 has inclusive, item 1 has unspecified -> falls back to exclusive via automatic_tax.enabled
+      const envAuto = await makeEnv({ STRIPE_TAX_ENABLED: "false" });
+      await seedSub(envAuto, "sub_cad_tax_multi");
+      let postedBodies = [];
+      let taxProbeCalls = 0;
+      global.fetch = async (url, init = {}) => {
+        const s = String(url);
+        const method = String((init && init.method) || "GET").toUpperCase();
+        if (s.includes("/v1/tax/settings")) {
+          taxProbeCalls++;
+          return new Response(JSON.stringify({ status: "active" }), { status: 200 });
+        }
+        if (s.includes("/v1/subscriptions/sub_cad_tax_multi") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              id: "sub_cad_tax_multi",
+              status: "active",
+              automatic_tax: { enabled: true },
+              items: {
+                data: [
+                  {
+                    id: "si_cad_1",
+                    price: {
+                      product: "prod_salve",
+                      currency: "usd",
+                      unit_amount: 1800,
+                      tax_behavior: "inclusive"
+                    }
+                  },
+                  {
+                    id: "si_cad_2",
+                    price: {
+                      product: "prod_soap",
+                      currency: "usd",
+                      unit_amount: 900,
+                      tax_behavior: "unspecified"
+                    }
+                  }
+                ]
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        if (s.includes("/v1/subscriptions/sub_cad_tax_multi") && method === "POST") {
+          postedBodies.push(new URLSearchParams(String(init.body || "")));
+          return new Response(
+            JSON.stringify({
+              id: "sub_cad_tax_multi",
+              status: "active",
+              current_period_end: Math.floor(Date.UTC(2030, 5, 1) / 1000)
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      };
+
+      const resMulti = await worker.fetch(
+        new Request(
+          "https://yallternativeliving.com/api/orders/subscriptions/sub_cad_tax_multi/cadence",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({ intervalKey: "every-60-days" })
+          }
+        ),
+        envAuto
+      );
+      assert.strictEqual(resMulti.status, 200);
+      assert.strictEqual(postedBodies[0].get("items[0][price_data][tax_behavior]"), "inclusive");
+      assert.strictEqual(postedBodies[0].get("items[1][price_data][tax_behavior]"), "exclusive");
+      assert.strictEqual(
+        taxProbeCalls,
+        0,
+        "should not probe /tax/settings when item tax_behavior or live.automatic_tax.enabled resolves it"
+      );
+
+      // 2. Fallback via isTaxEnabled(env, ctx) with ctx.waitUntil cache write when unspecified and automatic_tax is off
+      const envProbe = await makeEnv({ STRIPE_TAX_ENABLED: "auto" });
+      await seedSub(envProbe, "sub_cad_tax_probe");
+      postedBodies = [];
+      taxProbeCalls = 0;
+      const cachePuts = [];
+      global.caches = {
+        default: {
+          async match() {
+            return null;
+          },
+          async put(key, val) {
+            cachePuts.push({ url: key.url, body: await val.clone().json() });
+          }
+        }
+      };
+      global.fetch = async (url, init = {}) => {
+        const s = String(url);
+        const method = String((init && init.method) || "GET").toUpperCase();
+        if (s.includes("/v1/tax/settings")) {
+          taxProbeCalls++;
+          return new Response(JSON.stringify({ status: "active" }), { status: 200 });
+        }
+        if (s.includes("/v1/subscriptions/sub_cad_tax_probe") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              id: "sub_cad_tax_probe",
+              status: "active",
+              automatic_tax: { enabled: false },
+              items: {
+                data: [
+                  {
+                    id: "si_probe_1",
+                    price: {
+                      product: "prod_salve",
+                      currency: "usd",
+                      unit_amount: 1800,
+                      tax_behavior: "unspecified"
+                    }
+                  },
+                  {
+                    id: "si_probe_2",
+                    price: {
+                      product: "prod_soap",
+                      currency: "usd",
+                      unit_amount: 900
+                    }
+                  }
+                ]
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        if (s.includes("/v1/subscriptions/sub_cad_tax_probe") && method === "POST") {
+          postedBodies.push(new URLSearchParams(String(init.body || "")));
+          return new Response(
+            JSON.stringify({
+              id: "sub_cad_tax_probe",
+              status: "active",
+              current_period_end: Math.floor(Date.UTC(2030, 5, 1) / 1000)
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      };
+
+      const ctxProbe = collectingCtx();
+      const resProbe = await worker.fetch(
+        new Request(
+          "https://yallternativeliving.com/api/orders/subscriptions/sub_cad_tax_probe/cadence",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({ intervalKey: "every-90-days" })
+          }
+        ),
+        envProbe,
+        ctxProbe
+      );
+      await ctxProbe.settle();
+      assert.strictEqual(resProbe.status, 200);
+      assert.strictEqual(postedBodies[0].get("items[0][price_data][tax_behavior]"), "exclusive");
+      assert.strictEqual(postedBodies[0].get("items[1][price_data][tax_behavior]"), "exclusive");
+      assert.strictEqual(taxProbeCalls, 1, "isTaxEnabled should probe once across multi-item loop");
+      const taxCachePuts = cachePuts.filter((p) => p.url.includes("/__internal/tax-status"));
+      assert.strictEqual(
+        taxCachePuts.length,
+        1,
+        "ctx must be forwarded to isTaxEnabled so cache.put runs via ctx.waitUntil"
+      );
+      assert.strictEqual(taxCachePuts[0].body.active, true);
+
+      // 3. Untaxed subscription omits tax_behavior when item has no/unspecified tax_behavior and tax is off
+      const envOff = await makeEnv({ STRIPE_TAX_ENABLED: "false" });
+      await seedSub(envOff, "sub_cad_tax_off");
+      postedBodies = [];
+      global.fetch = async (url, init = {}) => {
+        const s = String(url);
+        const method = String((init && init.method) || "GET").toUpperCase();
+        if (s.includes("/v1/subscriptions/sub_cad_tax_off") && method === "GET") {
+          return new Response(
+            JSON.stringify({
+              id: "sub_cad_tax_off",
+              status: "active",
+              automatic_tax: { enabled: false },
+              items: {
+                data: [
+                  {
+                    id: "si_off_1",
+                    price: {
+                      product: "prod_salve",
+                      currency: "usd",
+                      unit_amount: 1800,
+                      tax_behavior: "unspecified"
+                    }
+                  }
+                ]
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        if (s.includes("/v1/subscriptions/sub_cad_tax_off") && method === "POST") {
+          postedBodies.push(new URLSearchParams(String(init.body || "")));
+          return new Response(
+            JSON.stringify({
+              id: "sub_cad_tax_off",
+              status: "active",
+              current_period_end: Math.floor(Date.UTC(2030, 5, 1) / 1000)
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      };
+
+      const resOff = await worker.fetch(
+        new Request(
+          "https://yallternativeliving.com/api/orders/subscriptions/sub_cad_tax_off/cadence",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({ intervalKey: "every-60-days" })
+          }
+        ),
+        envOff
+      );
+      assert.strictEqual(resOff.status, 200);
+      assert.strictEqual(
+        postedBodies[0].get("items[0][price_data][tax_behavior]"),
+        null,
+        "untaxed subscription cadence update should omit tax_behavior"
+      );
+    } finally {
+      global.fetch = prevFetch;
+      global.caches = prevCaches;
+    }
+  });
+
+  await test("swap preserves/falls back tax_behavior, enforces cumulative stock with pending add-ons, and tolerates invoiceitems failure", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+
+    const secret = "test-magic-link-secret-swap-tax-stock";
+    const siteOrigin = "https://yallternativeliving.com";
+    const email = "swap-tax-stock@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin,
+        STRIPE_TAX_ENABLED: "false"
+      }
+    );
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_swap_ts_1",
+      customerId: "cus_swap_ts_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      variantLabel: "2 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: Date.UTC(2030, 4, 1)
+    });
+    const now = Date.now();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)"
+    )
+      .bind("sleep-salve::2-oz", 5, 5, now, "sleep-salve::4-oz", 2, 2, now)
+      .run();
+
+    const catalog = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 20,
+          stock: 5,
+          inStock: true,
+          variants: {
+            label: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0, stock: 5 },
+              { label: "4 oz", priceDelta: 10, stock: 5 }
+            ]
+          }
+        }
+      ],
+      bundles: []
+    };
+
+    let liveTaxBehavior = "inclusive";
+    let liveAutoTax = false;
+    let pendingAddonsMode = "conflict";
+    let postedBodies = [];
+    const nextIp = createIpGenerator("198.51.104");
+    const prevFetch = global.fetch;
+
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String((init && init.method) || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/invoiceitems?") && method === "GET") {
+        if (pendingAddonsMode === "error") {
+          return new Response("upstream error", { status: 500 });
+        }
+        const data =
+          pendingAddonsMode === "conflict"
+            ? [
+                {
+                  id: "ii_swap_conflict_1",
+                  customer: "cus_swap_ts_1",
+                  subscription: "sub_swap_ts_1",
+                  invoice: null,
+                  amount: 6000,
+                  quantity: 2,
+                  description: "Sleep Salve (4 oz) — One-time add-on",
+                  metadata: {
+                    yl_addon: "1",
+                    yl_product_id: "sleep-salve",
+                    yl_product_name: "Sleep Salve",
+                    yl_variant_label: "4 oz",
+                    yl_quantity: "2",
+                    yl_unit_amount_cents: "3000",
+                    yl_subscription_id: "sub_swap_ts_1"
+                  }
+                }
+              ]
+            : [];
+        return new Response(JSON.stringify({ data }), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/sub_swap_ts_1") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: "sub_swap_ts_1",
+            status: "active",
+            automatic_tax: { enabled: liveAutoTax },
+            metadata: { yl_product_id: "sleep-salve", yl_variant_label: "2 oz" },
+            items: {
+              data: [
+                {
+                  id: "si_swap_1",
+                  price: {
+                    product: "prod_salve",
+                    currency: "usd",
+                    unit_amount: 1800,
+                    ...(liveTaxBehavior ? { tax_behavior: liveTaxBehavior } : {}),
+                    recurring: { interval: "month", interval_count: 1 }
+                  }
+                }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/sub_swap_ts_1") && method === "POST") {
+        postedBodies.push(new URLSearchParams(String(init.body || "")));
+        return new Response(JSON.stringify({ id: "sub_swap_ts_1", status: "active" }), {
+          status: 200
+        });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // 1. Cumulative stock check rejects 409: 1 swapped + 2 pending add-on for 4 oz = 3 > 2 on_hand
+      const conflictRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/orders/subscriptions/sub_swap_ts_1/swap", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ variantLabel: "4 oz" })
+        }),
+        env
+      );
+      assert.strictEqual(
+        conflictRes.status,
+        409,
+        "swap must reject 409 when swapped variant plus pending add-ons exceed available stock"
+      );
+
+      // 2. Increase 4 oz stock to 3 -> swap succeeds and preserves inclusive tax_behavior
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 3 WHERE product_id = ?")
+        .bind("sleep-salve::4-oz")
+        .run();
+      const inclusiveRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/orders/subscriptions/sub_swap_ts_1/swap", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ variantLabel: "4 oz" })
+        }),
+        env
+      );
+      assert.strictEqual(inclusiveRes.status, 200);
+      assert.strictEqual(postedBodies[0].get("items[0][price_data][tax_behavior]"), "inclusive");
+
+      // 3. Transient invoiceitems 500 does not block swap, and unspecified + automatic_tax.enabled falls back to exclusive
+      pendingAddonsMode = "error";
+      liveTaxBehavior = "unspecified";
+      liveAutoTax = true;
+      postedBodies = [];
+      const fallbackRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/orders/subscriptions/sub_swap_ts_1/swap", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ variantLabel: "2 oz" })
+        }),
+        env
+      );
+      assert.strictEqual(
+        fallbackRes.status,
+        200,
+        "transient invoiceitems error must fall back to empty pending add-ons list"
+      );
+      assert.strictEqual(postedBodies[0].get("items[0][price_data][tax_behavior]"), "exclusive");
+
+      // 4. Untaxed swap omits tax_behavior
+      pendingAddonsMode = "empty";
+      liveTaxBehavior = "unspecified";
+      liveAutoTax = false;
+      postedBodies = [];
+      const untaxedRes = await worker.fetch(
+        new Request("https://yallternativeliving.com/api/orders/subscriptions/sub_swap_ts_1/swap", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ variantLabel: "4 oz" })
+        }),
+        env
+      );
+      assert.strictEqual(untaxedRes.status, 200);
+      assert.strictEqual(
+        postedBodies[0].get("items[0][price_data][tax_behavior]"),
+        null,
+        "untaxed swap should omit tax_behavior"
+      );
+    } finally {
+      global.fetch = prevFetch;
+    }
+  });
+
+  await test("add-addon passes ctx to isTaxEnabled(env, ctx) so tax status probe caches via ctx.waitUntil", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+
+    const secret = "test-magic-link-secret-addon-tax-ctx";
+    const siteOrigin = "https://yallternativeliving.com";
+    const email = "addon-tax-ctx@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin,
+        STRIPE_TAX_ENABLED: "auto"
+      }
+    );
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_addon_ctx_1",
+      customerId: "cus_addon_ctx_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      variantLabel: "2 oz",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: Date.UTC(2030, 4, 1)
+    });
+    const now = Date.now();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 5, 5, now, "oatmeal-soap", 5, 5, now)
+      .run();
+
+    const catalog = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 20,
+          stock: 5,
+          inStock: true
+        },
+        {
+          id: "oatmeal-soap",
+          name: "Oatmeal Honey Soap",
+          category: "body",
+          price: 10,
+          stock: 5,
+          inStock: true
+        }
+      ],
+      bundles: []
+    };
+
+    const cachePuts = [];
+    const invoiceItemBodies = [];
+    const prevFetch = global.fetch;
+    const prevCaches = global.caches;
+
+    global.caches = {
+      default: {
+        async match() {
+          return null;
+        },
+        async put(key, val) {
+          cachePuts.push({ url: key.url, body: await val.clone().json() });
+        }
+      }
+    };
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String((init && init.method) || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/tax/settings")) {
+        return new Response(JSON.stringify({ status: "active" }), { status: 200 });
+      }
+      if (s.includes("/v1/invoiceitems?") && method === "GET") {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (s.includes("/v1/invoiceitems") && method === "POST") {
+        invoiceItemBodies.push(new URLSearchParams(String(init.body || "")));
+        return new Response(
+          JSON.stringify({
+            id: "ii_tax_ctx_1",
+            customer: "cus_addon_ctx_1",
+            subscription: "sub_addon_ctx_1",
+            amount: 1000,
+            quantity: 1,
+            metadata: {
+              yl_addon: "1",
+              yl_product_id: "oatmeal-soap",
+              yl_product_name: "Oatmeal Honey Soap",
+              yl_variant_label: "",
+              yl_quantity: "1",
+              yl_unit_amount_cents: "1000",
+              yl_subscription_id: "sub_addon_ctx_1"
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const nextIp = createIpGenerator("198.51.105");
+      const ctx = collectingCtx();
+      const res = await worker.fetch(
+        new Request(
+          "https://yallternativeliving.com/api/orders/subscriptions/sub_addon_ctx_1/add-addon",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${tok}`,
+              Origin: siteOrigin,
+              "CF-Connecting-IP": nextIp()
+            },
+            body: JSON.stringify({ productId: "oatmeal-soap", quantity: 1 })
+          }
+        ),
+        env,
+        ctx
+      );
+      await ctx.settle();
+      assert.strictEqual(res.status, 200);
+      assert.strictEqual(invoiceItemBodies.length, 1);
+      assert.strictEqual(invoiceItemBodies[0].get("tax_behavior"), "exclusive");
+      assert.strictEqual(invoiceItemBodies[0].get("tax_code"), "txcd_99999999");
+      const taxCachePuts = cachePuts.filter((p) => p.url.includes("/__internal/tax-status"));
+      assert.strictEqual(
+        taxCachePuts.length,
+        1,
+        "add-addon must forward ctx to isTaxEnabled so tax probe result is cached via ctx.waitUntil"
+      );
+      assert.strictEqual(taxCachePuts[0].body.active, true);
+    } finally {
+      global.fetch = prevFetch;
+      global.caches = prevCaches;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

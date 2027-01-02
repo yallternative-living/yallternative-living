@@ -1373,7 +1373,35 @@ export async function handleOrdersSubscriptionSkip(request, env, origin, subscri
   );
 }
 
-export async function handleOrdersSubscriptionCadence(request, env, origin, subscriptionId) {
+async function resolveSubscriptionItemTaxBehavior(item, live, env, ctx, taxEnabledMemo = null) {
+  const raw =
+    item && item.price && typeof item.price.tax_behavior === "string"
+      ? item.price.tax_behavior.trim().toLowerCase()
+      : "";
+  if (raw === "exclusive" || raw === "inclusive") return raw;
+  if (live && live.automatic_tax && live.automatic_tax.enabled === true) {
+    return "exclusive";
+  }
+  let taxEnabled;
+  if (taxEnabledMemo && taxEnabledMemo.resolved) {
+    taxEnabled = taxEnabledMemo.value;
+  } else {
+    taxEnabled = await isTaxEnabled(env, ctx).catch(() => false);
+    if (taxEnabledMemo) {
+      taxEnabledMemo.resolved = true;
+      taxEnabledMemo.value = taxEnabled;
+    }
+  }
+  return taxEnabled ? "exclusive" : "";
+}
+
+export async function handleOrdersSubscriptionCadence(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  ctx = null
+) {
   const limited = await enforceManageRateLimit(request, env, origin);
   if (limited) return limited;
   const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
@@ -1392,6 +1420,7 @@ export async function handleOrdersSubscriptionCadence(request, env, origin, subs
     return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
   }
   const params = new URLSearchParams();
+  const taxEnabledMemo = { resolved: false, value: false };
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const itemId = item && item.id ? String(item.id).trim() : "";
@@ -1417,12 +1446,22 @@ export async function handleOrdersSubscriptionCadence(request, env, origin, subs
     if (!itemId || !productId || !Number.isFinite(unitAmount) || unitAmount <= 0) {
       return json({ error: "Could not update delivery cadence right now." }, 502, origin, env);
     }
+    const taxBehavior = await resolveSubscriptionItemTaxBehavior(
+      item,
+      live,
+      env,
+      ctx,
+      taxEnabledMemo
+    );
     params.append(`items[${i}][id]`, itemId);
     params.append(`items[${i}][price_data][currency]`, currency);
     params.append(`items[${i}][price_data][product]`, productId);
     params.append(`items[${i}][price_data][unit_amount]`, String(Math.round(unitAmount)));
     params.append(`items[${i}][price_data][recurring][interval]`, spec.interval);
     params.append(`items[${i}][price_data][recurring][interval_count]`, String(spec.intervalCount));
+    if (taxBehavior) {
+      params.append(`items[${i}][price_data][tax_behavior]`, taxBehavior);
+    }
   }
   params.append("proration_behavior", "none");
   params.append("metadata[yl_interval_key]", intervalKey);
@@ -1524,11 +1563,18 @@ export async function handleOrdersSubscriptionSwap(
     return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
   }
   const qty = Math.max(1, Number(sub.quantity) || (singleMetaItem && singleMetaItem.qty) || 1);
-  await assertSubscriptionStock(
-    env,
-    [{ productId: entry.id || productId, variantLabel: nextVariant, qty }],
-    ctx
-  );
+  const stockItems = [{ productId: entry.id || productId, variantLabel: nextVariant, qty }];
+  const pendingAddons = await listPendingAddonsForSubscription(env, sub).catch(() => []);
+  for (const ex of pendingAddons) {
+    if (ex && ex.productId) {
+      stockItems.push({
+        productId: ex.productId,
+        variantLabel: ex.variantLabel || "",
+        qty: Math.max(1, Number(ex.quantity) || 1)
+      });
+    }
+  }
+  await assertSubscriptionStock(env, stockItems, ctx);
   const nextUnitCents = computeSubscriptionUnitCents(
     entry.price,
     opt.priceDelta || 0,
@@ -1556,6 +1602,7 @@ export async function handleOrdersSubscriptionSwap(
   if (!stripeProductId) {
     return json({ error: "Could not update this subscription right now." }, 502, origin, env);
   }
+  const taxBehavior = await resolveSubscriptionItemTaxBehavior(item0, live, env, ctx);
   const params = new URLSearchParams();
   params.append("items[0][id]", itemId);
   params.append("items[0][price_data][currency]", currency);
@@ -1563,6 +1610,9 @@ export async function handleOrdersSubscriptionSwap(
   params.append("items[0][price_data][unit_amount]", String(nextUnitCents));
   params.append("items[0][price_data][recurring][interval]", interval);
   params.append("items[0][price_data][recurring][interval_count]", String(intervalCount));
+  if (taxBehavior) {
+    params.append("items[0][price_data][tax_behavior]", taxBehavior);
+  }
   params.append("items[0][quantity]", String(qty));
   params.append("proration_behavior", "none");
   params.append("metadata[yl_variant_label]", nextVariant);
@@ -1720,7 +1770,7 @@ export async function handleOrdersSubscriptionAddAddon(
     qty
   });
   await assertSubscriptionStock(env, combinedStockItems, ctx);
-  const taxEnabled = await isTaxEnabled(env).catch(() => false);
+  const taxEnabled = await isTaxEnabled(env, ctx).catch(() => false);
   const description = `${entry.name}${canonicalVariant ? ` (${canonicalVariant})` : ""} — One-time add-on`;
   const params = new URLSearchParams();
   params.append("customer", sub.customerId);
