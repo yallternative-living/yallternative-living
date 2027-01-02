@@ -1532,7 +1532,7 @@
     },
     {
       "key": "events.emptyBody",
-      "text": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and we can send you a quick note before the next one.",
+      "text": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and I can send you a quick note before the next one.",
       "source": "assets/js/events-engine.js",
       "verify": [
         "No upcoming pop-ups are on the calendar yet.",
@@ -2056,7 +2056,7 @@
     {
       "key": "nav.selectLanguage",
       "text": "Select language",
-      "source": "assets/js/translator.js",
+      "source": "assets/js/translator-menu.js",
       "verify": [
         "nav.selectLanguage"
       ],
@@ -4021,7 +4021,7 @@
     {
       "key": "shop.batchTba",
       "text": "Batch: To be announced",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "Batch: "
       ],
@@ -4953,7 +4953,7 @@
     {
       "key": "tpl.cartAllInCart",
       "text": "Only {count} of {item} left, and they're in your cart.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-engine.js",
       "verify": [
         "tpl.cartAllInCart"
       ],
@@ -4980,7 +4980,7 @@
     {
       "key": "tpl.cartFewer",
       "text": "That's all there is, so your cart now has: {items}.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-engine.js",
       "verify": [
         "tpl.cartFewer"
       ],
@@ -4998,7 +4998,7 @@
     {
       "key": "tpl.cartGone",
       "text": "No longer available, so it left your cart: {items}.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-engine.js",
       "verify": [
         "tpl.cartGone"
       ],
@@ -5039,7 +5039,7 @@
     {
       "key": "tpl.cartNoRoom",
       "text": "There isn't enough left to add more of {item} to this cart.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-engine.js",
       "verify": [
         "tpl.cartNoRoom"
       ],
@@ -5152,7 +5152,7 @@
     {
       "key": "tpl.cartSoldOut",
       "text": "{item} is sold out, so it couldn't go in your cart.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-engine.js",
       "verify": [
         "tpl.cartSoldOut"
       ],
@@ -5644,7 +5644,7 @@
     {
       "key": "tpl.onlyLeft",
       "text": "Only {count} left",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "tpl.onlyLeft"
       ],
@@ -5827,7 +5827,7 @@
     {
       "key": "tpl.priceFrom",
       "text": "From {price}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "tpl.priceFrom"
       ],
@@ -5970,7 +5970,7 @@
     {
       "key": "tpl.removeFromSaved",
       "text": "Remove {product} from saved items",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-core.js",
       "verify": [
         "tpl.removeFromSaved"
       ],
@@ -6167,7 +6167,7 @@
     {
       "key": "tpl.saveForLater",
       "text": "Save {product} for later",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-core.js",
       "verify": [
         "tpl.saveForLater"
       ],
@@ -6221,7 +6221,7 @@
     {
       "key": "tpl.selectLanguageCurrent",
       "text": "Select language, current language {code}, {name}",
-      "source": "assets/js/translator.js",
+      "source": "assets/js/translator-menu.js",
       "verify": [
         "tpl.selectLanguageCurrent"
       ],
@@ -6353,7 +6353,7 @@
     {
       "key": "tpl.variantFor",
       "text": "{variant} for {product}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "tpl.variantFor"
       ],

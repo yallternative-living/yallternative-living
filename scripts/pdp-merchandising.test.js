@@ -259,6 +259,8 @@ const stylesCssPath = path.join(ROOT, "assets/css/styles.css");
 const stylesCss = fs.readFileSync(stylesCssPath, "utf8");
 const pdpCssPath = path.join(ROOT, "assets/css/pdp.css");
 const pdpCss = fs.readFileSync(pdpCssPath, "utf8");
+const pdpRitualCssPath = path.join(ROOT, "assets/css/pdp-ritual.css");
+const pdpRitualCss = fs.readFileSync(pdpRitualCssPath, "utf8");
 const expectedClasses = [
   ".announcement-accent-whiskey",
   ".announcement-accent-moss",
@@ -276,7 +278,9 @@ const expectedPdpClasses = [
   ".pdp-layout",
   ".scent-notes-grid",
   ".scent-note-card",
-  ".pdp-batch-date",
+  ".pdp-batch-date"
+];
+const expectedPdpRitualClasses = [
   ".pdp-ritual-section",
   ".pdp-ritual-header",
   ".pdp-ritual-title",
@@ -295,6 +299,9 @@ expectedClasses.forEach((cls) => {
 });
 expectedPdpClasses.forEach((cls) => {
   assert(pdpCss.includes(cls), `pdp.css contains required class '${cls}'`);
+});
+expectedPdpRitualClasses.forEach((cls) => {
+  assert(pdpRitualCss.includes(cls), `pdp-ritual.css contains required class '${cls}'`);
 });
 
 const cartCssPath = path.join(ROOT, "assets/css/cart.css");

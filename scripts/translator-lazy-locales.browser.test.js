@@ -94,7 +94,7 @@ function trackLazyCoreRequests(page) {
   const seen = [];
   page.on("request", (req) => {
     if (req.resourceType() !== "script") return;
-    const m = req.url().match(/\/assets\/js\/(locales-data|translator-engine)\.js/);
+    const m = req.url().match(/\/assets\/js\/(locales-data|translator-engine|translator-menu)\.js/);
     if (m) seen.push(m[1]);
   });
   return seen;
@@ -120,7 +120,7 @@ async function main() {
     errorGuard: {
       ignoreFailedRequests: [
         /\/assets\/js\/locales\/[a-z-]+\.js(?:$|\?)/,
-        /\/assets\/js\/(?:translator-engine|locales-data)\.js(?:$|\?)/
+        /\/assets\/js\/(?:translator-engine|translator-menu|locales-data)\.js(?:$|\?)/
       ]
     }
   });
@@ -143,16 +143,17 @@ async function main() {
         hasShim: !!window.YL_TRANSLATOR,
         hasGlossary: !!window.YL_BRAND_GLOSSARY,
         hasManifest: !!window.YL_LOCALE_MANIFEST,
-        hasEngine: !!window.__YL_TE
+        hasEngine: !!window.__YL_TE,
+        hasMenu: !!window.__YL_TM
       }));
       check("control: translator shim is present", ready.hasShim === true, JSON.stringify(ready));
       check(
-        "lazy engine and locales-data globals are NOT loaded on an English visit",
-        !ready.hasGlossary && !ready.hasManifest && !ready.hasEngine,
+        "lazy menu, engine, and locales-data globals are NOT loaded on an English visit",
+        !ready.hasGlossary && !ready.hasManifest && !ready.hasEngine && !ready.hasMenu,
         JSON.stringify(ready)
       );
       check(
-        "zero requests for locales-data.js or translator-engine.js on /",
+        "zero requests for locales-data.js, translator-menu.js, or translator-engine.js on /",
         lazyCoreRequests.length === 0,
         JSON.stringify(lazyCoreRequests)
       );
@@ -239,10 +240,11 @@ async function main() {
 
       const sortedCore = lazyCoreRequests.slice().sort();
       check(
-        "switching to Spanish fetches locales-data.js and translator-engine.js once each",
-        sortedCore.length === 2 &&
+        "switching to Spanish fetches locales-data.js, translator-engine.js, and translator-menu.js once each",
+        sortedCore.length === 3 &&
           sortedCore[0] === "locales-data" &&
-          sortedCore[1] === "translator-engine",
+          sortedCore[1] === "translator-engine" &&
+          sortedCore[2] === "translator-menu",
         JSON.stringify(lazyCoreRequests)
       );
 
@@ -275,7 +277,7 @@ async function main() {
       await sleep(300);
       check(
         "a second switch to the same language re-fetches nothing",
-        localeRequests.length === 3 && lazyCoreRequests.length === 2,
+        localeRequests.length === 3 && lazyCoreRequests.length === 3,
         JSON.stringify({ localeRequests, lazyCoreRequests })
       );
 

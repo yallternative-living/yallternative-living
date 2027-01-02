@@ -4072,9 +4072,13 @@ assert(
   "an unknown product tag is escaped before it reaches the card (product-card-grid.js tagPillsHTML)"
 );
 const ugcFeedJsSource = fs404.readFileSync(path404.join(repoRoot, "assets/js/ugc-feed.js"), "utf8");
+const productCardHelpersJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/product-card-helpers.js"),
+  "utf8"
+);
 assert(
   ugcFeedJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
-    mainJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
+    productCardHelpersJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
   "the UGC feed image src goes through safeImageSrc and pictureHTML escapes it"
 );
 /* rootAbsLink() sanitises through safeLinkUrl() and then makes the path
@@ -4910,6 +4914,37 @@ assert(
     pillDismiss &&
     pillDismiss.getAttribute("aria-label") === "Dismiss 10% off teaser",
   "initWelcomeOfferPill renders bottom-left teaser pill with trigger and dismiss button"
+);
+const welcomePillFactory = require("../assets/js/welcome-pill.js");
+let welcomePillCssArg = null;
+const welcomePillResilient = welcomePillFactory({
+  byId: () => null,
+  dismissWelcomePill: () => {},
+  isNewsletterSubscribed: () => false,
+  isWelcomePillDismissed: () => false,
+  isWelcomePillSuppressedPath: () => false,
+  lazyLoadFail: () => {},
+  loadLazyModule: () => Promise.resolve(),
+  loadLazyStylesheet: (name) => {
+    welcomePillCssArg = name;
+    return Promise.reject(new Error("simulated offline css failure"));
+  },
+  submitNewsletterForm: () => {},
+  trapDialogTabFocus: () => {}
+});
+const resilientPill = welcomePillResilient.initWelcomeOfferPill();
+assert(
+  welcomePillCssArg === "welcome-pill" && resilientPill && resilientPill.id === "yl-welcome-pill",
+  "initWelcomeOfferPill calls loadLazyStylesheet('welcome-pill') and tolerates CSS fetch rejection"
+);
+const mainSourceText = require("fs").readFileSync(
+  require("path").join(__dirname, "..", "assets", "js", "main.js"),
+  "utf8"
+);
+assert(
+  mainSourceText.includes('loadLazyStylesheet("sw-toast")') &&
+    mainSourceText.includes('loadLazyStylesheet("welcome-pill")'),
+  "main.js lazy-loads sw-toast and welcome-pill stylesheets before revealing widgets"
 );
 main.dismissWelcomePill();
 assert(

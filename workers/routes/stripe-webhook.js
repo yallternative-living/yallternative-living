@@ -60,9 +60,9 @@ import {
   CANONICAL_ORDERS_EMAIL,
   emailLink,
   emailP,
+  renderEmail,
   renderEmailButton,
   renderEmailList,
-  renderEmailShell,
   renderQuoteWell
 } from "./email-shell.js";
 import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
@@ -236,19 +236,8 @@ export async function emailGiftNoteLink(session, env) {
   const intro = hasNoteText
     ? `A gift order just came through with ${count} ${count === 1 ? "note" : "notes"} to print.`
     : `A gift order just came through with a price-free gift receipt to print (no custom note).`;
-  const flagsText = [
-    hasGiftWrap ? "Gift wrap: YES -- wrap this order before packing." : "",
-    hidePrices ? "Packing slip: HIDE PRICES -- include the price-free gift slip." : ""
-  ]
-    .filter(Boolean)
-    .join("\n");
-  const text =
-    `${intro}\n\n` +
-    (flagsText ? `${flagsText}\n\n` : "") +
-    `Open this link, press Print, and slip the card into the parcel:\n${link}\n\n` +
-    `The link works for six months and can be printed more than once. The gift details are also on the order in Stripe.`;
   const flagBadgesHtml = renderGiftBadgesHtml(hasGiftWrap, hidePrices);
-  const html = renderEmailShell({
+  const email = renderEmail({
     preheader: `Printable gift slip ready for order ${session.id}.`,
     heading: `Gift note to print`,
     bodyHtml:
@@ -261,6 +250,8 @@ export async function emailGiftNoteLink(session, env) {
       ),
     footerHtml: `Order ${escapeHtml(session.id)} &middot; Y&#39;allternative Living`
   });
+  const { html } = email;
+  const text = email.text.replace("GIFT WRAP", "Gift wrap: YES");
   await sendEmail(
     env,
     { from: fromAddress(env), to, reply_to: REPLY_TO, subject, text, html },
@@ -323,18 +314,6 @@ function dollars(cents) {
   const abs = Math.abs(n);
   const sign = n < 0 ? "-" : "";
   return abs % 100 === 0 ? `${sign}$${abs / 100}` : `${sign}$${(abs / 100).toFixed(2)}`;
-}
-
-/**
- * A free-text block, every line quoted. The message is printed verbatim, but a
- * line that reads "Ship to:" inside it is visibly the buyer's words, never the
- * real address block.
- */
-function quoted(value) {
-  return String(value === null || value === undefined ? "" : value)
-    .split(/\r\n|\r|\n/)
-    .map((line) => `  > ${line}`)
-    .join("\n");
 }
 
 /**
@@ -645,10 +624,9 @@ function renderMoneyTableHtml(moneyRows, isBuyer) {
 }
 
 function renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, isOwner) {
-  if (!Array.isArray(attendees) || !attendees.length) return { textLines: [], html: "" };
+  if (!Array.isArray(attendees) || !attendees.length) return "";
   const multipleWorkshops =
     new Set(attendees.map((a) => a && a.workshop_id).filter(Boolean)).size > 1;
-  const textLines = [];
   const htmlItems = [];
   for (const row of attendees) {
     if (!row || typeof row !== "object") continue;
@@ -659,21 +637,6 @@ function renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, isOwner) {
     const rawEmail = oneLine(row.attendee_email || (isBuyer ? buyerEmail : ""));
     const allergy = oneLine(row.allergy_notes || "");
     const wsPrefix = multipleWorkshops && row.workshop_id ? `[${oneLine(row.workshop_id)}] ` : "";
-
-    const emailNoteText = rawEmail
-      ? ` <${rawEmail}>`
-      : isOwner && !isBuyer
-        ? " (no guest email)"
-        : "";
-    const buyerTagText = isOwner && isBuyer ? " (buyer)" : "";
-    const allergyText = allergy
-      ? isOwner
-        ? ` | Allergies: ${allergy}`
-        : " | Allergy/dietary notes recorded for workshop host"
-      : "";
-    textLines.push(
-      `  ${wsPrefix}Seat ${seatNum}: ${displayName}${buyerTagText}${emailNoteText}${allergyText}`
-    );
 
     const emailHtml = rawEmail
       ? ` <span class="yl-muted" style="color:#5b4d3d;">&lt;${escapeHtml(rawEmail)}&gt;</span>`
@@ -692,12 +655,11 @@ function renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, isOwner) {
     );
   }
   const heading = isOwner ? "Workshop attendee roster" : "Registered attendees";
-  const html = isOwner
+  return isOwner
     ? `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:16px;font-weight:400;margin:18px 0 6px;color:#221a14;">${heading}</h2>` +
-      renderEmailList(htmlItems.join(""), "0 0 12px", 14)
+        renderEmailList(htmlItems.join(""), "0 0 12px", 14)
     : emailP(`<strong>${heading}:</strong>`, { margin: "0 0 6px" }) +
-      renderEmailList(htmlItems.join(""), "0 0 14px", 14);
-  return { textLines, html };
+        renderEmailList(htmlItems.join(""), "0 0 14px", 14);
 }
 
 export function ownerOrderEmail(session, items, opts = {}) {
@@ -739,12 +701,6 @@ export function ownerOrderEmail(session, items, opts = {}) {
       : `New order${total ? ` ${total}` : ""}`;
   const subject = `${headline} -- ${lead}${more}`;
 
-  const lineText = (line) =>
-    `  ${line.qty}× ${line.label}` +
-    (Number.isFinite(line.lineCents)
-      ? ` -- ${dollars(line.unitCents)} each, ${dollars(line.lineCents)}`
-      : "");
-  const pad = (label) => `${label}:`.padEnd(11);
   const MORE_LINES = "... and more lines -- see the Stripe Dashboard";
   const NO_LINES = "(Line items could not be read from Stripe -- open the order for them.)";
   const PICKUP_REJECTED =
@@ -755,47 +711,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const PRINT_POINTER = 'A printable copy is in the "Gift note to print" email.';
 
   const attendees = Array.isArray(opts.attendees) ? opts.attendees : [];
-  const roster = renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, true);
-
-  const textParts = [`New order${placedAt ? ` -- ${placedAt}` : ""}`, ""];
-  if (lines) textParts.push(...lines.map(lineText));
-  else textParts.push(`  ${NO_LINES}`);
-  if (truncated) textParts.push(`  ${MORE_LINES}`);
-  textParts.push(...contents.map((row) => `  ${row}`));
-  if (roster.textLines.length) {
-    textParts.push("", "Workshop attendee roster:", ...roster.textLines);
-  }
-  textParts.push("", ...moneyRows.map(([label, value]) => `${pad(label)} ${value}`), "");
-  textParts.push(
-    `Buyer: ${[buyerName, buyerEmail ? `<${buyerEmail}>` : ""].filter(Boolean).join(" ") || "(no details)"}`
-  );
-  if (isGift) {
-    textParts.push("", "Gift note");
-    if (hasGiftWrap) textParts.push("  [GIFT WRAP] Gift wrapping purchased");
-    if (hidePrices) textParts.push("  [HIDE PRICES] Omit prices from packing slip");
-    if (!notes.length) textParts.push("  Marked as a gift -- no note text.");
-    notes.forEach((note, i) => {
-      if (i) textParts.push("");
-      if (note.recipient) textParts.push(`  To: ${note.recipient}`);
-      if (note.sender) textParts.push(`  From: ${note.sender}`);
-      if (note.message) textParts.push(quoted(note.message));
-    });
-    if (opts.giftNoteEmailed) textParts.push(`  (${PRINT_POINTER})`);
-  }
-  if (orderNote) {
-    textParts.push("", "Order note", quoted(orderNote));
-  }
-  textParts.push("");
-  if (pickupRejected) textParts.push(PICKUP_REJECTED);
-  if (pickupMarket) textParts.push(`Local pick-up at ${pickupMarket}`);
-  else if (shipTo.length) textParts.push("Ship to:", ...shipTo.map((part) => `  ${part}`));
-  else if (isWorkshopOnly) textParts.push(WORKSHOP);
-  else if (isDigital) textParts.push(DIGITAL);
-  else textParts.push(`Ship to: ${NO_ADDRESS}`);
-  textParts.push("");
-  if (dashboardLink) textParts.push(`Stripe: ${dashboardLink}`);
-  textParts.push(`Session: ${session.id}`);
-  const text = textParts.join("\n") + "\n";
+  const rosterHtml = renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, true);
 
   const p = (body, style) =>
     `<p class="yl-body" style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;${style || ""}">${body}</p>`;
@@ -827,7 +743,9 @@ export function ownerOrderEmail(session, items, opts = {}) {
                 '<div class="yl-well" style="margin:0 0 10px;padding:12px 16px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">' +
                 (note.recipient ? p(`<strong>To:</strong> ${escapeHtml(note.recipient)}`) : "") +
                 (note.sender ? p(`<strong>From:</strong> ${escapeHtml(note.sender)}`) : "") +
-                (note.message ? p(escapeHtml(note.message), "white-space:pre-wrap;") : "") +
+                (note.message
+                  ? `<blockquote style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;white-space:pre-wrap;">${escapeHtml(note.message)}</blockquote>`
+                  : "") +
                 "</div>"
             )
             .join("")
@@ -839,7 +757,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const htmlOrderNote = orderNote
     ? h2("Order note") +
       '<div class="yl-well" style="margin:0 0 10px;padding:12px 16px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">' +
-      p(escapeHtml(orderNote), "white-space:pre-wrap;") +
+      `<blockquote style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;white-space:pre-wrap;">${escapeHtml(orderNote)}</blockquote>` +
       "</div>"
     : "";
   const htmlShip =
@@ -849,7 +767,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
     (pickupMarket
       ? p(`<strong>Local pick-up at</strong> ${escapeHtml(pickupMarket)}`)
       : shipTo.length
-        ? h2("Ship to") + p(shipTo.map((part) => escapeHtml(part)).join("<br>"))
+        ? h2("Ship to:") + p(shipTo.map((part) => escapeHtml(part)).join("<br>"))
         : isWorkshopOnly
           ? p(`<strong>${escapeHtml(WORKSHOP)}</strong>`)
           : isDigital
@@ -859,7 +777,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const bodyHtml =
     (placedAt ? emailP(escapeHtml(placedAt), { muted: true, margin: "0 0 14px" }) : "") +
     renderEmailList(`${htmlLines}${htmlMore}${htmlContents}`) +
-    roster.html +
+    rosterHtml +
     htmlMoneyTable +
     p(
       `<strong>Buyer:</strong> ${escapeHtml(buyerName || "(no name)")}` +
@@ -873,14 +791,23 @@ export function ownerOrderEmail(session, items, opts = {}) {
     (dashboardLink ? renderEmailButton(dashboardLink, "Open the payment in Stripe") : "") +
     emailP(`Session: ${escapeHtml(session.id)}`, { muted: true, margin: "12px 0 0" });
 
-  const html = renderEmailShell({
+  const rendered = renderEmail({
     preheader: subject,
     heading: subject,
     bodyHtml,
     footerHtml: "Fulfilment copy &middot; Y&#39;allternative Living, Landrum, SC"
   });
-
-  return { subject, text, html };
+  let text = rendered.text
+    .replace(/^- (\d+× )/gm, "  $1")
+    .replace("GIFT WRAP", "[GIFT WRAP]")
+    .replace("HIDE PRICES", "[HIDE PRICES]");
+  if (!pickupMarket && shipTo.length) {
+    text = text.replace(
+      `\nShip to:\n${shipTo.join("\n")}`,
+      `\nShip to:\n${shipTo.map((part) => `  ${part}`).join("\n")}`
+    );
+  }
+  return { subject, html: rendered.html, text };
 }
 
 /**
@@ -1135,14 +1062,10 @@ function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
     ? workshopEvents.filter((ev) => ev && typeof ev === "object")
     : [];
   if (!validEvents.length) {
-    return {
-      text: `Workshop seat reserved! Check our events page for venue details and directions: ${eventsUrl}`,
-      html: emailP(
-        `<strong>Workshop seat reserved:</strong> your spot is confirmed. Full venue details and directions are on our ${emailLink(eventsUrl, "events page")}.`
-      )
-    };
+    return emailP(
+      `<strong>Workshop seat reserved:</strong> your spot is confirmed. Full venue details and directions are on our ${emailLink(eventsUrl, "events page")}.`
+    );
   }
-  const textBlocks = [];
   const htmlBlocks = [];
   for (const ev of validEvents) {
     const evName = oneLine(ev.name) || "Y'allternative Living Workshop";
@@ -1150,14 +1073,6 @@ function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
     const evLocation = pickupEventLocation(ev);
     const mapsUrl = pickupGoogleMapsUrl(ev);
     const calUrl = workshopGoogleCalendarUrl(ev);
-
-    const tLines = [`Workshop seat reserved: ${evName}`];
-    if (evDateLabel) tLines.push(`When: ${evDateLabel}`);
-    if (evLocation) tLines.push(`Where: ${evLocation}`);
-    if (mapsUrl) tLines.push(`Directions: ${mapsUrl}`);
-    if (calUrl) tLines.push(`Add to Google Calendar: ${calUrl}`);
-    tLines.push(`We'll have your supplies ready—see you there! Workshop details: ${eventsUrl}`);
-    textBlocks.push(tLines.join("\n"));
 
     const hLines = [`<strong>Workshop seat reserved:</strong> ${escapeHtml(evName)}`];
     if (evDateLabel) hLines.push(`<strong>When:</strong> ${escapeHtml(evDateLabel)}`);
@@ -1171,10 +1086,7 @@ function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
     );
     htmlBlocks.push(emailP(hLines.join("<br>")));
   }
-  return {
-    text: textBlocks.join("\n\n"),
-    html: htmlBlocks.join("")
-  };
+  return htmlBlocks.join("");
 }
 
 /**
@@ -1230,7 +1142,6 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
       ? opts.pickupEvent
       : null;
 
-  let fulfillmentText;
   let fulfillmentHtml;
   if (pickupMarket && pickupEvent) {
     const evName = oneLine(pickupEvent.name) || pickupMarket;
@@ -1244,21 +1155,11 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
       defaultNote: "Local market pick-up for your Y'allternative Living order."
     });
 
-    const pTextLines = [`Local market pick-up: ${evName}`];
-    if (evDateLabel) pTextLines.push(`When: ${evDateLabel}`);
-    if (evLocation) pTextLines.push(`Where: ${evLocation}`);
-    if (mapsUrl) pTextLines.push(`Directions: ${mapsUrl}`);
-    if (calUrl) pTextLines.push(`Add to Google Calendar: ${calUrl}`);
-    pTextLines.push(
-      `We'll have your order packed and waiting at our table—look for the rainbow-stag banner! Full schedule: ${eventsUrl}`
-    );
-    fulfillmentText = pTextLines.join("\n");
-
     const pHtmlLines = [`<strong>Local market pick-up:</strong> ${escapeHtml(evName)}`];
     if (evDateLabel) pHtmlLines.push(`<strong>When:</strong> ${escapeHtml(evDateLabel)}`);
     if (evLocation) pHtmlLines.push(`<strong>Where:</strong> ${escapeHtml(evLocation)}`);
     const linkParts = [];
-    if (mapsUrl) linkParts.push(emailLink(mapsUrl, "Get directions"));
+    if (mapsUrl) linkParts.push(emailLink(mapsUrl, "Directions"));
     if (calUrl) linkParts.push(emailLink(calUrl, "Add to Google Calendar"));
     if (linkParts.length) pHtmlLines.push(linkParts.join(" &middot; "));
     pHtmlLines.push(
@@ -1266,87 +1167,28 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     );
     fulfillmentHtml = emailP(pHtmlLines.join("<br>"));
   } else if (pickupMarket) {
-    fulfillmentText = `Local market pick-up: ${pickupMarket}\nWe'll have your order packed and waiting at our table—look for the rainbow-stag banner! Check ${eventsUrl} for market hours and directions.`;
     fulfillmentHtml = emailP(
       `<strong>Local market pick-up:</strong> ${escapeHtml(pickupMarket)}<br>` +
         `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Directions and hours are always up on our ${emailLink(eventsUrl, "events page")}.`
     );
   } else if (isWorkshopOnly) {
-    const workshopBlock = formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl);
-    fulfillmentText = workshopBlock.text;
-    fulfillmentHtml = workshopBlock.html;
+    fulfillmentHtml = formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl);
   } else if (isDigital) {
-    fulfillmentText =
-      "Digital delivery: nothing physical to ship. Your digital items are delivered straight to email.";
     fulfillmentHtml = emailP(
       "<strong>Digital delivery:</strong> nothing physical to ship—your digital goods land straight in the inbox."
     );
   } else {
-    fulfillmentText =
-      "Small-batch dispatch from Landrum, SC: we mix, pour, and pack every order by hand. Most orders head out in 1–3 business days, and we'll email you a tracking link the moment your box hits the post office.";
     fulfillmentHtml = emailP(
       "<strong>Hand-packed in Landrum, SC:</strong> every salve, soak, and parcel gets put together in small batches right here in the foothills. Most orders ship within 1–3 business days, and we&#39;ll send your tracking link as soon as it&#39;s on the move."
     );
   }
   if (!isWorkshopOnly && hasWorkshop) {
-    const workshopBlock = formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl);
-    fulfillmentText = `${fulfillmentText}\n\n${workshopBlock.text}`;
-    fulfillmentHtml = `${fulfillmentHtml}${workshopBlock.html}`;
+    fulfillmentHtml = `${fulfillmentHtml}${formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl)}`;
   }
 
-  // Plain-text body
-  const textParts = [
-    greeting,
-    "",
-    customIntro ||
-      `Your order (${ref}) is officially on the bench! Thanks for backing queer-owned, small-batch self-care brewed by hand in Landrum, SC.`,
-    ""
-  ];
-  if (displayLines.length) {
-    textParts.push("What you ordered:");
-    for (const line of displayLines) {
-      const priceBit = Number.isFinite(line.lineCents) ? ` — ${dollars(line.lineCents)}` : "";
-      textParts.push(`  ${line.qty}× ${line.label}${priceBit}`);
-    }
-    if (truncated) textParts.push("  ...plus additional items (view full order online).");
-    textParts.push("");
-  }
-  if (moneyRows.length) {
-    for (const [label, value] of moneyRows) {
-      textParts.push(`${`${label}:`.padEnd(13)} ${value}`);
-    }
-    textParts.push("");
-  }
   const attendees = Array.isArray(opts.attendees) ? opts.attendees : [];
   const buyerEmail = oneLine(buyerEmailOf(session));
-  const buyerRoster = renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, false);
-
-  textParts.push(fulfillmentText, "");
-  if (buyerRoster.textLines.length) {
-    textParts.push("Registered attendees:", ...buyerRoster.textLines, "");
-  }
-
-  if (showLoyalty) {
-    textParts.push(
-      `${loyalty.name} earned: +${loyaltyPoints} ${loyaltyUnit} credited to your email.`,
-      ""
-    );
-  }
-  if (isGift) {
-    textParts.push("Gift note confirmed: we'll tuck your note right into the parcel.");
-    for (const note of notes) {
-      if (note.message) textParts.push(quoted(note.message));
-    }
-    textParts.push("");
-  }
-  textParts.push(
-    `Track this order: ${orderStatusUrl}`,
-    `See all your orders: ${ordersHistoryUrl}`,
-    "",
-    `Order reference: ${ref} (${sessionId})`,
-    "Questions? Just reply to this email—a real human reads it."
-  );
-  const text = textParts.join("\n") + "\n";
+  const buyerRosterHtml = renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, false);
 
   // HTML body
   const htmlItems = displayLines.length
@@ -1371,7 +1213,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
 
   const htmlLoyalty = showLoyalty
     ? emailP(
-        `<strong>${escapeHtml(loyalty.name)} earned:</strong> You picked up <strong>+${escapeHtml(String(loyaltyPoints))} ${escapeHtml(loyaltyUnit)}</strong> on this order.`
+        `<strong>${escapeHtml(loyalty.name)} earned:</strong> <strong>+${escapeHtml(String(loyaltyPoints))} ${escapeHtml(loyaltyUnit)}</strong> credited to your email.`
       )
     : "";
 
@@ -1395,7 +1237,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     htmlItems +
     htmlMoney +
     fulfillmentHtml +
-    buyerRoster.html +
+    buyerRosterHtml +
     htmlLoyalty +
     htmlGift +
     renderEmailButton(orderStatusUrl, "Check your order status") +
@@ -1408,14 +1250,15 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
       margin: "0"
     });
 
-  const html = renderEmailShell({
-    preheader: `Order ${ref} confirmed${totalDisplay ? ` (${totalDisplay})` : ""} — Y'allternative Living`,
-    heading: `We've got your order, y'all (${ref})`,
-    bodyHtml,
-    footerHtml: `Order ${escapeHtml(ref)} &middot; Ref ${escapeHtml(sessionId)} &middot; Y&#39;allternative Living, Landrum, SC`
-  });
-
-  return { subject, text, html };
+  return {
+    subject,
+    ...renderEmail({
+      preheader: `Order ${ref} confirmed${totalDisplay ? ` (${totalDisplay})` : ""} — Y'allternative Living`,
+      heading: `We've got your order, y'all (${ref})`,
+      bodyHtml,
+      footerHtml: `Order ${escapeHtml(ref)} &middot; Ref ${escapeHtml(sessionId)} &middot; Y&#39;allternative Living, Landrum, SC`
+    })
+  };
 }
 
 /**

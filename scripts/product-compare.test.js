@@ -28,6 +28,7 @@ const { Window } = require("happy-dom");
 const ROOT = path.resolve(__dirname, "..");
 const COMPARE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/product-compare.js"), "utf8");
 const UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+const CART_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-engine.js"), "utf8");
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 
 let passed = 0;
@@ -329,6 +330,7 @@ async function main() {
       h.sandbox.fetch = () => Promise.resolve({ ok: false, json: () => Promise.resolve({}) });
       h.sandbox.requestAnimationFrame = (fn) => fn();
       vm.runInNewContext(UTILS_SRC, h.sandbox, { filename: "assets/js/storefront-utils.js" });
+      vm.runInNewContext(CART_ENGINE_SRC, h.sandbox, { filename: "assets/js/cart-engine.js" });
       vm.runInNewContext(CART_SRC, h.sandbox, { filename: "assets/js/cart.js" });
 
       h.api.initProductCompare();
