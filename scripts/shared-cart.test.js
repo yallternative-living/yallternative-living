@@ -413,6 +413,157 @@ test("custom-box optionDelta adds 0 delta for a zero-stock variant", () => {
   );
 });
 
+/* 6. sharedCart.restore subscribe=1 + interval hydration and conflict guards */
+function makeRestoreCtx(catalog, stateOverrides = {}) {
+  const state = {
+    items: [],
+    isPickup: false,
+    subscribeInterval: "every-30-days",
+    storageNotice: "",
+    recoveryNotice: null,
+    ...stateOverrides
+  };
+  let strippedKeys = null;
+  let saved = 0;
+  let opened = 0;
+  let announced = "";
+  const ctx = {
+    state,
+    siteConf: () => ({ enableShareCart: true }),
+    getCatalog: () => catalog,
+    parseSharedCartParam: cartEngine.parseSharedCartParam,
+    stripQueryParams: (params, keys) => {
+      strippedKeys = keys.slice();
+      keys.forEach((k) => params.delete(k));
+    },
+    track: () => {},
+    tr: (key, varsOrFb, maybeFb) => (maybeFb !== undefined ? maybeFb : varsOrFb || key),
+    catalogEntry: (id) => catalog.products.find((p) => p.id === id) || null,
+    lineKey: cartEngine.lineKey,
+    addToList: cartEngine.addToList,
+    save: () => {
+      saved++;
+      state.storageNotice = "";
+      state.recoveryNotice = null;
+    },
+    openDrawer: () => {
+      opened++;
+    },
+    render: () => {},
+    announce: (msg) => {
+      announced = msg;
+    },
+    applyPendingPromo: () => {}
+  };
+  return {
+    ctx,
+    state,
+    getStrippedKeys: () => strippedKeys,
+    getSaved: () => saved,
+    getOpened: () => opened,
+    getAnnounced: () => announced
+  };
+}
+
+test("sharedCart.restore hydrates subscribe=1 & interval=every-60-days on eligible consumables and strips params", () => {
+  const catalog = buildFixtureCatalog();
+  const { ctx, state, getStrippedKeys, getOpened } = makeRestoreCtx(catalog);
+  const ok = createSharedCart.restore(
+    "?cart=frankincense-salve:1:2%20oz,tank-top:1:L&replenish=1&subscribe=1&interval=every-60-days",
+    ctx
+  );
+  assert.strictEqual(ok, true, "restore returns true");
+  assert.strictEqual(getOpened(), 1, "opens cart drawer");
+  assert.strictEqual(
+    state.subscribeInterval,
+    "every-60-days",
+    "sets validated subscribeInterval=every-60-days"
+  );
+  const salve = state.items.find((it) => it.id === "frankincense-salve");
+  const apparel = state.items.find((it) => it.id === "tank-top");
+  assert.ok(salve && apparel, "both consumable and apparel lines restored");
+  assert.strictEqual(salve.subscribe, true, "eligible salve line pre-set to subscribe: true");
+  assert.strictEqual(apparel.subscribe, undefined, "non-consumable apparel stays one-time");
+  assert.strictEqual(state.storageNotice, "", "no conflict notice when cart is clean");
+  const stripped = getStrippedKeys() || [];
+  assert.ok(
+    stripped.includes("cart") &&
+      stripped.includes("replenish") &&
+      stripped.includes("subscribe") &&
+      stripped.includes("interval"),
+    `strips cart, replenish, subscribe, and interval (got ${JSON.stringify(stripped)})`
+  );
+});
+
+test("sharedCart.restore defaults invalid interval to every-30-days", () => {
+  const catalog = buildFixtureCatalog();
+  const { ctx, state } = makeRestoreCtx(catalog, { subscribeInterval: "every-90-days" });
+  const ok = createSharedCart.restore(
+    "?cart=frankincense-salve:1:2%20oz&replenish=1&subscribe=1&interval=every-7-days",
+    ctx
+  );
+  assert.strictEqual(ok, true);
+  assert.strictEqual(
+    state.subscribeInterval,
+    "every-30-days",
+    "invalid interval falls back to every-30-days"
+  );
+  assert.strictEqual(state.items[0].subscribe, true);
+});
+
+test("sharedCart.restore falls back to one-time items and surfaces notice when gift card is in cart", () => {
+  const catalog = buildFixtureCatalog();
+  const giftCardLine = {
+    id: "yallternative-gift-card",
+    name: "Gift Card",
+    price: 50,
+    qty: 1,
+    isGiftCard: true
+  };
+  const { ctx, state, getAnnounced } = makeRestoreCtx(catalog, {
+    items: [giftCardLine],
+    subscribeInterval: "every-30-days"
+  });
+  const ok = createSharedCart.restore(
+    "?cart=frankincense-salve:1:2%20oz&replenish=1&subscribe=1&interval=every-60-days",
+    ctx
+  );
+  assert.strictEqual(ok, true);
+  assert.ok(
+    state.items.some((it) => it.id === "yallternative-gift-card"),
+    "gift card line is preserved"
+  );
+  const salve = state.items.find((it) => it.id === "frankincense-salve");
+  assert.ok(salve, "consumable is restored");
+  assert.strictEqual(salve.subscribe, undefined, "consumable falls back to one-time line");
+  assert.strictEqual(
+    state.subscribeInterval,
+    "every-30-days",
+    "subscribeInterval unchanged on conflict"
+  );
+  assert.ok(state.storageNotice.length > 0, "conflict notice surfaced in drawer storageNotice");
+  assert.ok(getAnnounced().includes(state.storageNotice), "conflict notice announced");
+});
+
+test("sharedCart.restore falls back to one-time items and preserves pickup when local pickup is active", () => {
+  const catalog = buildFixtureCatalog();
+  const { ctx, state, getAnnounced } = makeRestoreCtx(catalog, {
+    isPickup: true,
+    subscribeInterval: "every-30-days"
+  });
+  const ok = createSharedCart.restore(
+    "?cart=frankincense-salve:1:2%20oz&replenish=1&subscribe=1&interval=every-90-days",
+    ctx
+  );
+  assert.strictEqual(ok, true);
+  assert.strictEqual(state.isPickup, true, "local pickup selection is preserved");
+  const salve = state.items.find((it) => it.id === "frankincense-salve");
+  assert.ok(salve, "consumable is restored");
+  assert.strictEqual(salve.subscribe, undefined, "consumable falls back to one-time line");
+  assert.ok(state.storageNotice.length > 0, "pickup conflict notice surfaced in drawer");
+  assert.ok(getAnnounced().includes(state.storageNotice), "pickup conflict notice announced");
+});
+
 console.log(`\nshared-cart.test.js: ${passed} passed, ${failed} failed`);
 if (failed > 0 || passed === 0) {
   failures.forEach((f) => console.error(f));

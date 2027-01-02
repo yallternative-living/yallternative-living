@@ -3361,9 +3361,10 @@
   }
   function getSearchIndex() {
     if (searchBootstrap) return searchBootstrap.getSearchIndex();
+    var yp = typeof window !== "undefined" ? window.YL_PRODUCTS : null;
     return {
       version: "fallback",
-      products: (typeof window !== "undefined" && window.PRODUCTS) || [],
+      products: Array.isArray(yp) ? yp : Array.isArray(yp && yp.products) ? yp.products : [],
       journal: [],
       events: [],
       faq: [],

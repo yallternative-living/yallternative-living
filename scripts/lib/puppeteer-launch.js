@@ -14,6 +14,7 @@ const fs = require("fs");
 const {
   isSameOriginStaticAssetUrl,
   formatCollectedError,
+  normalizeLocalOnlyOptions,
   createBrowserErrorCollector,
   wrapBrowserWithErrorCollector
 } = require("./browser-error-collector.js");
@@ -38,7 +39,8 @@ const HANDLED_KEYS = new Set([
   "executablePath",
   "protocolTimeout",
   "ignoreDefaultArgs",
-  "errorGuard"
+  "errorGuard",
+  "localOnly"
 ]);
 
 /**
@@ -131,10 +133,13 @@ function resolvePlaywrightChromiumPath() {
  *
  * By default, wraps the returned browser with `wrapBrowserWithErrorCollector()`
  * so `browser.newPage()` and `browser.createBrowserContext()` attach `pageerror`
- * and same-origin static-asset `requestfailed` listeners automatically.
+ * and same-origin static-asset `requestfailed` listeners and enforce local-only
+ * isolation (Service Worker bypass + external-host and `/sw.js` blocking)
+ * automatically.
  *
  * @param {object} [overrides]
  * @param {boolean|object} [overrides.errorGuard] Optional error collector configuration (`enabled`, `ignorePageErrors`, `ignoreFailedRequests`, `failOnClose`).
+ * @param {boolean|object} [overrides.localOnly] Optional local-only isolation configuration (`false`, `{ enabled }`, `{ allowedHosts }`, or `{ allowServiceWorkerScript: true }`). Defaults to enabled.
  * @param {object} [deps] Optional dependency overrides for unit testing.
  * @returns {Promise<import("puppeteer-core").Browser>}
  */
@@ -151,6 +156,7 @@ function launchBrowser(overrides, deps) {
   }
 
   let errorGuard = overrides && typeof overrides === "object" ? overrides.errorGuard : undefined;
+  const localOnly = overrides && typeof overrides === "object" ? overrides.localOnly : undefined;
   if (deps && (deps.stderr || deps.setExitCode)) {
     if (errorGuard === false) {
       errorGuard = { enabled: false, stderr: deps.stderr, setExitCode: deps.setExitCode };
@@ -166,9 +172,11 @@ function launchBrowser(overrides, deps) {
 
   const launched = puppeteer.launch(launchOpts);
   if (launched && typeof launched.then === "function") {
-    return launched.then((browser) => wrapBrowserWithErrorCollector(browser, errorGuard));
+    return launched.then((browser) =>
+      wrapBrowserWithErrorCollector(browser, errorGuard, localOnly)
+    );
   }
-  return wrapBrowserWithErrorCollector(launched, errorGuard);
+  return wrapBrowserWithErrorCollector(launched, errorGuard, localOnly);
 }
 
 module.exports = {
@@ -178,6 +186,7 @@ module.exports = {
   launchBrowser,
   isSameOriginStaticAssetUrl,
   formatCollectedError,
+  normalizeLocalOnlyOptions,
   createBrowserErrorCollector,
   wrapBrowserWithErrorCollector
 };

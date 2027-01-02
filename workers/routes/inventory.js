@@ -139,7 +139,7 @@ export async function availabilityForCheckout(env, catalog, onError) {
  * nothing is wrong with the cart, so the drawer keeps the line.
  */
 export const TICKETS_UNCOUNTED_MESSAGE =
-  "We couldn't check how many workshop spots are left just now, so tickets can't be booked " +
+  "Couldn't check how many workshop spots are left just now, so tickets can't be booked " +
   "this minute. Nothing was charged -- please try again in a moment.";
 
 /**

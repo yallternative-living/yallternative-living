@@ -63,6 +63,8 @@ import {
   renderEmail,
   renderEmailButton,
   renderEmailList,
+  renderEmailSubheading,
+  renderEmailWell,
   renderQuoteWell
 } from "./email-shell.js";
 import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
@@ -120,6 +122,7 @@ import {
   sendSubscriptionWelcomeEmail
 } from "./subscription-emails.js";
 import {
+  automationsOf,
   loadEvents,
   loadProductIndex,
   loadSiteSettings,
@@ -287,9 +290,7 @@ export async function emailSizeConfirmation(session, env, ctx) {
   if (!to) return { skipped: "no-buyer-email" };
 
   const site = await loadSiteSettings(env, ctx);
-  const automations =
-    (site.automations && typeof site.automations === "object" && site.automations) || {};
-  const body = sizeConfirmationEmail(pending, automations.sizeConfirmationIntro);
+  const body = sizeConfirmationEmail(pending, automationsOf(site).sizeConfirmationIntro);
   const delivery = await sendEmail(
     env,
     { from: fromAddress(env), to, reply_to: REPLY_TO, ...body },
@@ -628,6 +629,7 @@ function renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, isOwner) {
   const multipleWorkshops =
     new Set(attendees.map((a) => a && a.workshop_id).filter(Boolean)).size > 1;
   const htmlItems = [];
+  const mutedSpan = (t) => ` <span class="yl-muted" style="color:#5b4d3d;">${t}</span>`;
   for (const row of attendees) {
     if (!row || typeof row !== "object") continue;
     const seatNum = (Number(row.seat_index) || 0) + 1;
@@ -639,12 +641,11 @@ function renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, isOwner) {
     const wsPrefix = multipleWorkshops && row.workshop_id ? `[${oneLine(row.workshop_id)}] ` : "";
 
     const emailHtml = rawEmail
-      ? ` <span class="yl-muted" style="color:#5b4d3d;">&lt;${escapeHtml(rawEmail)}&gt;</span>`
+      ? mutedSpan(`&lt;${escapeHtml(rawEmail)}&gt;`)
       : isOwner && !isBuyer
-        ? ' <span class="yl-muted" style="color:#5b4d3d;">(no guest email)</span>'
+        ? mutedSpan("(no guest email)")
         : "";
-    const buyerTagHtml =
-      isOwner && isBuyer ? ' <span class="yl-muted" style="color:#5b4d3d;">(buyer)</span>' : "";
+    const buyerTagHtml = isOwner && isBuyer ? mutedSpan("(buyer)") : "";
     const allergyHtml = allergy
       ? isOwner
         ? `<br><span style="color:#8a2f1c;font-weight:600;">Allergies:</span> ${escapeHtml(allergy)}`
@@ -656,8 +657,7 @@ function renderWorkshopRosterBlock(attendees, buyerName, buyerEmail, isOwner) {
   }
   const heading = isOwner ? "Workshop attendee roster" : "Registered attendees";
   return isOwner
-    ? `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:16px;font-weight:400;margin:18px 0 6px;color:#221a14;">${heading}</h2>` +
-        renderEmailList(htmlItems.join(""), "0 0 12px", 14)
+    ? renderEmailSubheading(heading) + renderEmailList(htmlItems.join(""), "0 0 12px", 14)
     : emailP(`<strong>${heading}:</strong>`, { margin: "0 0 6px" }) +
         renderEmailList(htmlItems.join(""), "0 0 14px", 14);
 }
@@ -715,8 +715,8 @@ export function ownerOrderEmail(session, items, opts = {}) {
 
   const p = (body, style) =>
     `<p class="yl-body" style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;${style || ""}">${body}</p>`;
-  const h2 = (label) =>
-    `<h2 class="yl-heading" style="font-family:Georgia,&#39;Times New Roman&#39;,serif;font-size:16px;font-weight:400;margin:18px 0 6px;color:#221a14;">${label}</h2>`;
+  const bq = (txt) =>
+    `<blockquote style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;white-space:pre-wrap;">${escapeHtml(txt)}</blockquote>`;
   const htmlLines = lines
     ? lines
         .map(
@@ -734,19 +734,16 @@ export function ownerOrderEmail(session, items, opts = {}) {
   const htmlMoneyTable = renderMoneyTableHtml(moneyRows, false);
   const htmlGiftBadges = renderGiftBadgesHtml(hasGiftWrap, hidePrices);
   const htmlGift = isGift
-    ? h2("Gift note") +
+    ? renderEmailSubheading("Gift note") +
       (htmlGiftBadges ? `<p style="margin:4px 0 8px;">${htmlGiftBadges}</p>` : "") +
       (notes.length
         ? notes
-            .map(
-              (note) =>
-                '<div class="yl-well" style="margin:0 0 10px;padding:12px 16px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">' +
+            .map((note) =>
+              renderEmailWell(
                 (note.recipient ? p(`<strong>To:</strong> ${escapeHtml(note.recipient)}`) : "") +
-                (note.sender ? p(`<strong>From:</strong> ${escapeHtml(note.sender)}`) : "") +
-                (note.message
-                  ? `<blockquote style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;white-space:pre-wrap;">${escapeHtml(note.message)}</blockquote>`
-                  : "") +
-                "</div>"
+                  (note.sender ? p(`<strong>From:</strong> ${escapeHtml(note.sender)}`) : "") +
+                  (note.message ? bq(note.message) : "")
+              )
             )
             .join("")
         : p("Marked as a gift -- no note text.")) +
@@ -755,10 +752,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
         : "")
     : "";
   const htmlOrderNote = orderNote
-    ? h2("Order note") +
-      '<div class="yl-well" style="margin:0 0 10px;padding:12px 16px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">' +
-      `<blockquote style="margin:6px 0;font-size:14px;line-height:1.55;color:#221a14;white-space:pre-wrap;">${escapeHtml(orderNote)}</blockquote>` +
-      "</div>"
+    ? renderEmailSubheading("Order note") + renderEmailWell(bq(orderNote))
     : "";
   const htmlShip =
     (pickupRejected
@@ -767,7 +761,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
     (pickupMarket
       ? p(`<strong>Local pick-up at</strong> ${escapeHtml(pickupMarket)}`)
       : shipTo.length
-        ? h2("Ship to:") + p(shipTo.map((part) => escapeHtml(part)).join("<br>"))
+        ? renderEmailSubheading("Ship to:") + p(shipTo.map((part) => escapeHtml(part)).join("<br>"))
         : isWorkshopOnly
           ? p(`<strong>${escapeHtml(WORKSHOP)}</strong>`)
           : isDigital
@@ -1063,7 +1057,7 @@ function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
     : [];
   if (!validEvents.length) {
     return emailP(
-      `<strong>Workshop seat reserved:</strong> your spot is confirmed. Full venue details and directions are on our ${emailLink(eventsUrl, "events page")}.`
+      `<strong>Workshop seat reserved:</strong> your spot is confirmed. Full venue details and directions are on the ${emailLink(eventsUrl, "events page")}.`
     );
   }
   const htmlBlocks = [];
@@ -1082,7 +1076,7 @@ function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
     if (calUrl) links.push(emailLink(calUrl, "Add to Google Calendar"));
     if (links.length) hLines.push(links.join(" &middot; "));
     hLines.push(
-      `We&#39;ll have your supplies ready—see you at the workshop! Full details on our ${emailLink(eventsUrl, "events page")}.`
+      `I&#39;ll have your supplies ready—see you at the workshop! Full details on the ${emailLink(eventsUrl, "events page")}.`
     );
     htmlBlocks.push(emailP(hLines.join("<br>")));
   }
@@ -1163,13 +1157,13 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     if (calUrl) linkParts.push(emailLink(calUrl, "Add to Google Calendar"));
     if (linkParts.length) pHtmlLines.push(linkParts.join(" &middot; "));
     pHtmlLines.push(
-      `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Full schedule on our ${emailLink(eventsUrl, "events page")}.`
+      `I&#39;ll have your goods packed and waiting at my booth—look for the rainbow-stag banner. Full schedule on the ${emailLink(eventsUrl, "events page")}.`
     );
     fulfillmentHtml = emailP(pHtmlLines.join("<br>"));
   } else if (pickupMarket) {
     fulfillmentHtml = emailP(
       `<strong>Local market pick-up:</strong> ${escapeHtml(pickupMarket)}<br>` +
-        `We&#39;ll have your goods packed and waiting at our booth—look for the rainbow-stag banner. Directions and hours are always up on our ${emailLink(eventsUrl, "events page")}.`
+        `I&#39;ll have your goods packed and waiting at my booth—look for the rainbow-stag banner. Directions and hours are always up on the ${emailLink(eventsUrl, "events page")}.`
     );
   } else if (isWorkshopOnly) {
     fulfillmentHtml = formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl);
@@ -1179,7 +1173,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     );
   } else {
     fulfillmentHtml = emailP(
-      "<strong>Hand-packed in Landrum, SC:</strong> every salve, soak, and parcel gets put together in small batches right here in the foothills. Most orders ship within 1–3 business days, and we&#39;ll send your tracking link as soon as it&#39;s on the move."
+      "<strong>Hand-packed in Landrum, SC:</strong> every salve, soak, and parcel gets put together in small batches right here in the foothills. Most orders ship within 1–3 business days, and I&#39;ll send your tracking link as soon as it&#39;s on the move."
     );
   }
   if (!isWorkshopOnly && hasWorkshop) {
@@ -1219,7 +1213,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
 
   const htmlGift = isGift
     ? emailP(
-        "<strong>Gift note confirmed:</strong> we&#39;ll tuck your personal note into the parcel."
+        "<strong>Gift note confirmed:</strong> I&#39;ll tuck your personal note into the parcel."
       ) +
       notes
         .filter((n) => n.message)
@@ -1254,7 +1248,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     subject,
     ...renderEmail({
       preheader: `Order ${ref} confirmed${totalDisplay ? ` (${totalDisplay})` : ""} — Y'allternative Living`,
-      heading: `We've got your order, y'all (${ref})`,
+      heading: `Your order's in, y'all (${ref})`,
       bodyHtml,
       footerHtml: `Order ${escapeHtml(ref)} &middot; Ref ${escapeHtml(sessionId)} &middot; Y&#39;allternative Living, Landrum, SC`
     })
@@ -1270,8 +1264,7 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
   try {
     const site = await loadSiteSettings(env, ctx);
     if (site.enableOrderEmails === false) return { skipped: "disabled" };
-    const automations =
-      (site.automations && typeof site.automations === "object" && site.automations) || {};
+    const automations = automationsOf(site);
     const { items, truncated } = await lineItemsFor(session, env);
     let pickupEvent = opts && opts.pickupEvent ? opts.pickupEvent : null;
     let workshopEvents = Array.isArray(opts && opts.workshopEvents) ? opts.workshopEvents : null;
@@ -1439,6 +1432,19 @@ async function settleRedemption(session, env) {
   ).filter((id, i, arr) => id && arr.indexOf(id) === i);
   const promoSettlementErrors = [];
 
+  const markRewardsRedeemed = async (ids) => {
+    for (const promoId of ids) {
+      await markRewardStatus(env.STATE_DB, { promoId }, "redeemed").catch((err) => {
+        console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
+      });
+      await markReferralRewardRedeemed(env.STATE_DB, promoId).catch((err) => {
+        console.warn(
+          "stripe-webhook: referral_attributions mark redeemed failed:",
+          err && err.message
+        );
+      });
+    }
+  };
   if (promoIds.length > 0 && env && env.STATE_DB) {
     if (metadata.promo_via === "promotion_code") {
       try {
@@ -1525,44 +1531,13 @@ async function settleRedemption(session, env) {
         }
       }
     }
-    for (const promoId of promoIds) {
-      try {
-        await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
-      } catch (err) {
-        console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
-      }
-      try {
-        await markReferralRewardRedeemed(env.STATE_DB, promoId);
-      } catch (err) {
-        console.warn(
-          "stripe-webhook: referral_attributions mark redeemed failed:",
-          err && err.message
-        );
-      }
-    }
+    await markRewardsRedeemed(promoIds);
   } else if (
     env &&
     env.STATE_DB &&
     Number(session && session.total_details && session.total_details.amount_discount) > 0
   ) {
-    // Handle promotion codes entered manually inside Stripe's hosted Checkout
-    // (`allow_promotion_codes=true`), where metadata.promo_id is absent.
-    const manualPromoIds = await resolveSessionPromoIds(env, session);
-    for (const promoId of manualPromoIds) {
-      try {
-        await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
-      } catch (err) {
-        console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
-      }
-      try {
-        await markReferralRewardRedeemed(env.STATE_DB, promoId);
-      } catch (err) {
-        console.warn(
-          "stripe-webhook: referral_attributions mark redeemed failed:",
-          err && err.message
-        );
-      }
-    }
+    await markRewardsRedeemed(await resolveSessionPromoIds(env, session));
   }
 
   const redemptions = parseGiftCardRedemptions(metadata);
@@ -1664,9 +1639,7 @@ async function issuePurchasedCards(session, env, ctx) {
   const buyer = buyerEmailOf(session);
   const buyerEmailHash = buyer ? await hashEmail(buyer) : "";
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
-  const automations =
-    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
-  const shopGiftNote = automations.giftCardRecipientNote || "";
+  const shopGiftNote = automationsOf(site).giftCardRecipientNote || "";
   const now = Date.now();
   const issued = [];
   for (const unit of units) {
@@ -2885,6 +2858,24 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
  * retries the event as a whole -- which is safe because every step is
  * idempotent.
  */
+async function releaseFailedCheckout(obj, env, ctx, failLabel, invReason, outcome, failures) {
+  try {
+    outcome.expired = await handleSessionExpired(obj, env);
+  } catch (err) {
+    failures.push(`${failLabel}: ${err && err.message}`);
+  }
+  try {
+    outcome.inventory = await releaseInventoryForSession(obj, env, invReason, ctx);
+  } catch (err) {
+    failures.push(`inventory: ${err && err.message}`);
+  }
+  if (env.STATE_DB && obj.id) {
+    await releaseAttendeesForSession(env.STATE_DB, obj.id).catch((err) => {
+      console.warn("stripe-webhook: releaseAttendeesForSession failed:", err && err.message);
+    });
+  }
+}
+
 export async function processStripeEvent(event, env, ctx) {
   const failures = [];
   const outcome = { type: event.type };
@@ -3053,90 +3044,36 @@ export async function processStripeEvent(event, env, ctx) {
     if (!isExpressPaymentIntent(pi)) {
       outcome.ignored = true;
     } else {
-      try {
-        outcome.expired = await handleSessionExpired(pi, env);
-      } catch (err) {
-        failures.push(`canceled: ${err && err.message}`);
-      }
-      try {
-        outcome.inventory = await releaseInventoryForSession(
-          pi,
-          env,
-          "payment_intent_canceled",
-          ctx
-        );
-      } catch (err) {
-        failures.push(`inventory: ${err && err.message}`);
-      }
-      if (env.STATE_DB && pi.id) {
-        await releaseAttendeesForSession(env.STATE_DB, pi.id).catch((err) => {
-          console.warn("stripe-webhook: releaseAttendeesForSession failed:", err && err.message);
-        });
-      }
+      await releaseFailedCheckout(
+        pi,
+        env,
+        ctx,
+        "canceled",
+        "payment_intent_canceled",
+        outcome,
+        failures
+      );
     }
   } else if (event.type === "payment_intent.updated") {
-    /* NOTE: Stripe does not send this event -- a metadata edit on a
-       PaymentIntent fires nothing (verified against the event list,
-       2026-09-04). The ship notice is really sent by the hourly cron sweep in
-       routes/ship-notice.js. This branch stays so that, should Stripe ever
-       add the event, the notice arrives within seconds instead of within the
-       hour; it costs nothing while it never fires.
-
-       PUSHED TO `failures` ON PURPOSE, unlike the owner's copy and the revenue
-       ping in the branch above. This one is the customer's only push
-       notification that their parcel exists, and a Resend outage must make
-       Stripe redeliver rather than leave them watching a mailbox. */
     try {
       outcome.shipNotice = await emailShipNotice(event.data.object || {}, env, ctx);
     } catch (err) {
       failures.push(`ship-notice: ${err && err.message}`);
     }
   } else if (event.type === "checkout.session.async_payment_failed") {
-    /* The delayed payment never cleared. The session is dead the same way an
-       abandoned one is: the hold goes back on the card and the coupon goes. */
-    try {
-      outcome.expired = await handleSessionExpired(event.data.object || {}, env);
-    } catch (err) {
-      failures.push(`async-payment-failed: ${err && err.message}`);
-    }
-    try {
-      outcome.inventory = await releaseInventoryForSession(
-        event.data.object || {},
-        env,
-        "async_payment_failed",
-        ctx
-      );
-    } catch (err) {
-      failures.push(`inventory: ${err && err.message}`);
-    }
-    if (env.STATE_DB && event.data.object && event.data.object.id) {
-      await releaseAttendeesForSession(env.STATE_DB, event.data.object.id).catch((err) => {
-        console.warn("stripe-webhook: releaseAttendeesForSession failed:", err && err.message);
-      });
-    }
+    await releaseFailedCheckout(
+      event.data.object || {},
+      env,
+      ctx,
+      "async-payment-failed",
+      "async_payment_failed",
+      outcome,
+      failures
+    );
   } else if (event.type === "checkout.session.expired") {
     const session = event.data.object || {};
+    await releaseFailedCheckout(session, env, ctx, "expiry", "session_expired", outcome, failures);
     try {
-      outcome.expired = await handleSessionExpired(session, env);
-    } catch (err) {
-      failures.push(`expiry: ${err && err.message}`);
-    }
-    /* The units the session held go back on sale (routes/inventory.js). */
-    try {
-      outcome.inventory = await releaseInventoryForSession(session, env, "session_expired", ctx);
-    } catch (err) {
-      failures.push(`inventory: ${err && err.message}`);
-    }
-    if (env.STATE_DB && session.id) {
-      await releaseAttendeesForSession(env.STATE_DB, session.id).catch((err) => {
-        console.warn("stripe-webhook: releaseAttendeesForSession failed:", err && err.message);
-      });
-    }
-    try {
-      // Only when Stripe issued a recovery URL (or checkout.js recorded a
-      // storefront recovery_cart fallback for tracked-stock carts), the
-      // shopper left an address, AND they opted in to promotional email in
-      // Checkout's own consent box.
       outcome.recovery = env.STATE_DB
         ? await scheduleRecoveryEmail(
             env.STATE_DB,
@@ -3250,6 +3187,14 @@ export async function processStripeEvent(event, env, ctx) {
           currentPeriodEnd: nextRenewalMs,
           cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end)
         });
+        if (event.type === "customer.subscription.deleted") {
+          await releasePromoRedemption(env.STATE_DB, `sub_${sub.id}`).catch((relErr) => {
+            console.warn(
+              "stripe-webhook: subscription cancel promo hold release failed:",
+              relErr && relErr.message
+            );
+          });
+        }
         outcome.subscription = { id: sub.id, status: effectiveStatus };
       } catch (err) {
         failures.push(`subscription-sync: ${err && err.message}`);
@@ -3261,9 +3206,118 @@ export async function processStripeEvent(event, env, ctx) {
       typeof inv.subscription === "string"
         ? inv.subscription
         : (inv.subscription && inv.subscription.id) || "";
+    if (env.STATE_DB) {
+      let invDiscounts = Array.isArray(inv.discounts)
+        ? inv.discounts
+        : inv.discount
+          ? [inv.discount]
+          : [];
+      if (
+        invDiscounts.some((d) => typeof d === "string") &&
+        typeof inv.id === "string" &&
+        inv.id.trim() &&
+        env.STRIPE_SECRET_KEY
+      ) {
+        const expandedInv = await stripeGet(
+          env,
+          `/invoices/${encodeURIComponent(inv.id.trim())}?expand[]=discounts.promotion_code`
+        ).catch(() => null);
+        if (expandedInv) {
+          invDiscounts = Array.isArray(expandedInv.discounts)
+            ? expandedInv.discounts
+            : expandedInv.discount
+              ? [expandedInv.discount]
+              : invDiscounts;
+        }
+      }
+      const invPromoEntries = [];
+      const seenPromoIds = new Set();
+      for (const d of invDiscounts) {
+        if (!d || typeof d !== "object") continue;
+        const promoObj =
+          d.promotion_code && typeof d.promotion_code === "object" ? d.promotion_code : null;
+        const promoId =
+          typeof d.promotion_code === "string"
+            ? d.promotion_code.trim()
+            : promoObj && typeof promoObj.id === "string"
+              ? promoObj.id.trim()
+              : "";
+        if (!promoId || seenPromoIds.has(promoId)) continue;
+        seenPromoIds.add(promoId);
+        const couponObj =
+          (d.coupon && typeof d.coupon === "object" ? d.coupon : null) ||
+          (d.source && d.source.coupon && typeof d.source.coupon === "object"
+            ? d.source.coupon
+            : null) ||
+          (promoObj && promoObj.coupon && typeof promoObj.coupon === "object"
+            ? promoObj.coupon
+            : null) ||
+          (promoObj &&
+          promoObj.promotion &&
+          promoObj.promotion.coupon &&
+          typeof promoObj.promotion.coupon === "object"
+            ? promoObj.promotion.coupon
+            : null);
+        const couponId =
+          (couponObj && couponObj.id) ||
+          (typeof d.coupon === "string" && d.coupon.trim() ? d.coupon.trim() : null) ||
+          (d.source && typeof d.source.coupon === "string" && d.source.coupon.trim()
+            ? d.source.coupon.trim()
+            : null);
+        invPromoEntries.push({
+          promoId,
+          couponId: couponId || null,
+          code: (promoObj && promoObj.code) || ""
+        });
+      }
+      if (invPromoEntries.length) {
+        await ensureSchema(env.STATE_DB);
+        const invSessionKey = String(inv.id || subId || `inv_${Date.now()}`);
+        for (const entry of invPromoEntries) {
+          try {
+            await markRewardStatus(env.STATE_DB, { promoId: entry.promoId }, "redeemed");
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice loyalty_rewards mark redeemed failed:",
+              err && err.message
+            );
+          }
+          try {
+            await markReferralRewardRedeemed(env.STATE_DB, entry.promoId);
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice referral_attributions mark redeemed failed:",
+              err && err.message
+            );
+          }
+          try {
+            await commitPromoRedemption(env.STATE_DB, invSessionKey, entry);
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice promo_redemptions commit failed:",
+              err && err.message
+            );
+          }
+          if (subId) {
+            await releasePromoRedemption(
+              env.STATE_DB,
+              `sub_${subId}`,
+              Date.now(),
+              entry.promoId
+            ).catch((relErr) => {
+              console.warn(
+                "stripe-webhook: invoice subscription hold release failed:",
+                relErr && relErr.message
+              );
+            });
+          }
+        }
+      }
+    }
     const isRenewal = inv.billing_reason === "subscription_cycle";
     const isImmediateShipment =
-      inv.billing_reason === "subscription_update" && Number(inv.amount_paid) > 0;
+      inv.billing_reason === "subscription_update" &&
+      (Number(inv.amount_paid) > 0 || Number(inv.subtotal) > 0);
     if (subId && (isRenewal || isImmediateShipment)) {
       try {
         const invLines = inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data : [];

@@ -1262,7 +1262,7 @@
        sentence must not promise one. */
     function nextStepsLede(kind, covered, hasPickupDetails, hasWorkshopDetails) {
       var receipt = covered
-        ? "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living"
+        ? "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from me at Y'allternative Living"
         : "Your receipt is on its way by email from Stripe";
       var key;
       var fallback;
@@ -1272,21 +1272,21 @@
             ? "thankYou.ledePickupWithDetailsCovered"
             : "thankYou.ledePickupWithDetails";
           fallback =
-            "Your order is in. We'll have it packed and waiting at our table\u2014your pick-up " +
+            "Your order is in. I'll have it packed and waiting at my table\u2014your pick-up " +
             "details, directions, and calendar links are below. " +
             receipt +
             (covered
               ? " and includes the market details too."
-              : ", and we've included the market details in your confirmation from us too.");
+              : ", and I've included the market details in your confirmation email too.");
         } else {
           key = covered ? "thankYou.ledePickupCovered" : "thankYou.ledePickup";
           fallback =
-            "Your order is in. We'll have it packed and waiting at our table at the market you " +
+            "Your order is in. I'll have it packed and waiting at my table at the market you " +
             "picked, no shipping needed. " +
             receipt +
             (covered
               ? " with the market, date, and hours."
-              : ", and the market, date, and hours are in your confirmation from us.");
+              : ", and the market, date, and hours are in your confirmation email.");
         }
       } else if (kind === "workshop") {
         if (hasWorkshopDetails) {
@@ -1299,7 +1299,7 @@
               receipt +
               "."
             : "Your workshop seat is reserved. Your venue address, directions, and calendar " +
-              "invite links are below, and we've emailed a copy to your inbox.";
+              "invite links are below, and I've emailed a copy to your inbox.";
         } else {
           key = covered ? "thankYou.ledeWorkshopCovered" : "thankYou.ledeWorkshop";
           fallback = covered
@@ -1308,7 +1308,7 @@
               " with your venue address, directions, and calendar links."
             : "Your workshop seat is reserved. " +
               receipt +
-              ", and we've emailed your venue address, directions, and calendar links too.";
+              ", and I've emailed your venue address, directions, and calendar links too.";
         }
       } else if (kind === "digital") {
         key = covered ? "thankYou.ledeDigitalCovered" : "thankYou.ledeDigital";
@@ -1322,7 +1322,7 @@
           "Your order is in and headed for the workbench in Landrum, SC. Most orders ship in " +
           "1\u20133 business days. " +
           receipt +
-          ", and we'll send tracking the moment it ships.";
+          ", and I'll send tracking the moment it ships.";
       }
       return tr(key, null, fallback);
     }
@@ -1345,7 +1345,7 @@
       if (timelineStep3SubEl) {
         timelineStep3SubEl.textContent =
           kind === "pickup"
-            ? tr("thankYou.packedWaiting", null, "Packed and waiting at our table")
+            ? tr("thankYou.packedWaiting", null, "Packed and waiting at my table")
             : workshop
               ? tr("thankYou.seeYouAtWorkshop", null, "See you at the workshop")
               : digital
@@ -1383,9 +1383,9 @@
          still there. */
       if (ledeEl) {
         ledeEl.textContent = unreachable
-          ? "We couldn't reach our order system to confirm this one just now. That says " +
+          ? "Couldn't reach the order system to confirm this one just now. That says " +
             "nothing about your payment: if Stripe emailed you a receipt, your order is in."
-          : "We couldn't find a finished payment for this checkout. If Stripe emailed you a " +
+          : "Couldn't find a finished payment for this checkout. If Stripe emailed you a " +
             "receipt, your order is in and this page is just behind; if not, nothing was " +
             "charged and your cart is still saved.";
       }
@@ -1448,7 +1448,7 @@
         stuck.className = "thank-you-retry-note";
         stuck.appendChild(document.createTextNode("Still not showing? "));
         stuck.appendChild(mail);
-        stuck.appendChild(document.createTextNode(" and a person will look."));
+        stuck.appendChild(document.createTextNode(" and I'll look."));
         retryWrap.appendChild(again);
         retryWrap.appendChild(stuck);
         ledeEl.parentNode.insertBefore(retryWrap, ledeEl.nextSibling);
@@ -1484,7 +1484,7 @@
       }
       if (ledeEl) {
         ledeEl.textContent =
-          "One moment while we confirm your payment with Stripe. This usually takes a " +
+          "One moment while I confirm your payment with Stripe. This usually takes a " +
           "second or two; your order details will appear right here.";
       }
     }
@@ -1502,7 +1502,7 @@
       if (ledeEl) {
         ledeEl.textContent =
           "This page fills in right after a checkout finishes. If you just placed an order, " +
-          "look it up below with the reference from our order confirmation email.";
+          "look it up below with the reference from your order confirmation email.";
       }
       /* .is-gone collapses the space the hidden card reserves (see the
          thank-you CSS): this path is the rare one, so it takes the shift. */
@@ -2070,7 +2070,7 @@
   try {
     var landed = new URLSearchParams(window.location.search).get("birthday");
     if (landed === "saved") {
-      say("You're in. We'll send something your way on the day.", false);
+      say("You're in. I'll send something your way on the day.", false);
     } else if (landed === "error") {
       say("That didn't save. Check the email and the MM/DD date and try again.", true);
     }
@@ -2227,7 +2227,7 @@
            including refusals, which is how someone ends up believing they
            signed up for something they did not. */
         if (result.ok && result.body.success) {
-          sayAndFocus(result.body.message || "You're in. We'll send something on the day.", false);
+          sayAndFocus(result.body.message || "You're in. I'll send something on the day.", false);
           form.reset();
         } else {
           sayAndFocus(result.body.error || "That didn't save. Please try again in a moment.", true);
@@ -2235,7 +2235,7 @@
       })
       .catch(function () {
         restore();
-        sayAndFocus("We couldn't reach the server. Please try again in a moment.", true);
+        sayAndFocus("Couldn't reach the server. Please try again in a moment.", true);
       });
   });
 })();

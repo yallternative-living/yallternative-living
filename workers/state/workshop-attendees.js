@@ -15,6 +15,7 @@
  */
 
 import { ensureSchema } from "./migrations.js";
+import { oneLine, stripControlChars } from "../routes/http.js";
 
 export const MAX_ATTENDEE_NAME_LEN = 160;
 export const MAX_ATTENDEE_EMAIL_LEN = 160;
@@ -25,19 +26,8 @@ export const ATTENDEE_PII_RETENTION_DAYS = 30;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-function stripControlChars(str, keepWhitespace = true) {
-  let out = "";
-  for (let i = 0; i < str.length; i++) {
-    const c = str.charCodeAt(i);
-    if (c >= 32 && c !== 127) out += str[i];
-    else if (keepWhitespace && (c === 9 || c === 10 || c === 13)) out += " ";
-  }
-  return out;
-}
-
 function cleanText(raw, maxLen) {
-  if (typeof raw !== "string") return "";
-  return stripControlChars(raw, true).replace(/\s+/g, " ").trim().slice(0, maxLen);
+  return oneLine(raw, { stringOnly: true, stripControl: true, maxLen });
 }
 
 /**
@@ -122,15 +112,12 @@ export function validateWorkshopAttendees(rawAttendees, qty, workshopId, worksho
       };
     }
 
-    const nameStr = stripControlChars(rawName || "", true)
-      .replace(/\s+/g, " ")
-      .trim();
-    const emailStr = stripControlChars(rawEmail || "", false)
+    const nameStr = oneLine(rawName || "", { stripControl: true });
+    const emailStr = stripControlChars(rawEmail || "")
+      .replace(/[\r\n\t]+/g, "")
       .trim()
       .toLowerCase();
-    const allergyStr = stripControlChars(rawAllergies || "", true)
-      .replace(/\s+/g, " ")
-      .trim();
+    const allergyStr = oneLine(rawAllergies || "", { stripControl: true });
 
     if (nameStr.length > MAX_ATTENDEE_NAME_LEN) {
       return {

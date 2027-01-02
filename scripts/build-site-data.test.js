@@ -4950,7 +4950,7 @@ assert(
     "site-metadata.productImageSrc matches build-site-data.productImageSrc re-export"
   );
   assert(Array.isArray(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is an array");
-  eq(siteMetadata.TOP_PAGES.length, 17, "site-metadata.TOP_PAGES contains all 17 top-level pages");
+  eq(siteMetadata.TOP_PAGES.length, 18, "site-metadata.TOP_PAGES contains all 18 top-level pages");
   assert(
     siteMetadata.TOP_PAGES.includes("safety.html"),
     "site-metadata.TOP_PAGES includes safety.html"
@@ -4959,7 +4959,56 @@ assert(
     siteMetadata.TOP_PAGES.includes("wholesale.html"),
     "site-metadata.TOP_PAGES includes wholesale.html"
   );
+  assert(
+    siteMetadata.TOP_PAGES.includes("ingredients.html"),
+    "site-metadata.TOP_PAGES includes ingredients.html"
+  );
   assert(Object.isFrozen(siteMetadata.TOP_PAGES), "site-metadata.TOP_PAGES is frozen");
+})();
+
+/* Static Ingredient Glossary directory (/ingredients.html) & PDP discovery links */
+(function testIngredientDirectoryAndProductLinks() {
+  const glossary = buildScript.loadIngredientGlossary(path.join(__dirname, ".."));
+  const catalog = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+  );
+  const dir = buildScript.buildIngredientDirectoryData(catalog, glossary);
+  eq(
+    dir.totalCount,
+    Object.keys(glossary.entries).length,
+    "ingredient directory includes every curated glossary entry"
+  );
+  assert(
+    dir.entries.every((e) => e.slug && e.definition && e.products.length > 0),
+    "every ingredient directory entry has a slug, cosmetic definition, and at least one matching product"
+  );
+  const ingredientsHtml = fs.readFileSync(path.join(__dirname, "../ingredients.html"), "utf8");
+  assert(
+    ingredientsHtml.includes('id="arnica"') &&
+      ingredientsHtml.includes('id="almond-oil"') &&
+      ingredientsHtml.includes('id="sweet-almond-oil"'),
+    "ingredients.html renders stable #<slug> anchors for entries"
+  );
+  assert(
+    ingredientsHtml.includes('href="#sweet-almond-oil"') &&
+      ingredientsHtml.includes('href="#vitamin-e-oil"'),
+    "ingredients.html includes cross-reference links between near-duplicate naming pairs"
+  );
+  assert(
+    ingredientsHtml.includes("/shop.html?q=Arnica") &&
+      ingredientsHtml.includes("/products/sleep-salve.html"),
+    "ingredients.html links to matching product pages and shop.html?q= search"
+  );
+  const sleepSalveHtml = fs.readFileSync(
+    path.join(__dirname, "../products/sleep-salve.html"),
+    "utf8"
+  );
+  assert(
+    sleepSalveHtml.includes('href="/ingredients.html#arnica"') &&
+      sleepSalveHtml.includes('href="../shop.html?q=Arnica"') &&
+      sleepSalveHtml.includes('class="pdp-ingredients-glossary-link" href="/ingredients.html"'),
+    "products/sleep-salve.html links Arnica disclosure to /ingredients.html#arnica, ../shop.html?q=Arnica, and the full glossary"
+  );
 })();
 
 /* SERP <title> clamping via pdpPageTitle and HTML renderers */

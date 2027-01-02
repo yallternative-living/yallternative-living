@@ -41,7 +41,7 @@ import {
 import { giftCardLedger } from "../state/gift-card-ledger.js";
 import { suppressionReason } from "../state/retention.js";
 import { ensureSchema } from "../state/migrations.js";
-import { loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadSiteSettings } from "../state/site-data.js";
 import { CANONICAL_ORDERS_EMAIL } from "./email-shell.js";
 import {
   deriveGiftCardCode,
@@ -142,9 +142,7 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
   }
 
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
-  const automations =
-    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
-  const shopGiftNote = automations.giftCardRecipientNote || "";
+  const shopGiftNote = automationsOf(site).giftCardRecipientNote || "";
 
   let sent = 0;
   let failed = 0;
@@ -295,7 +293,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
             conflict: {
               status: 429,
               body: {
-                error: `This gift card has reached the maximum of ${MAX_GIFT_CARD_RESENDS} resends. Please contact us if you still need help.`,
+                error: `This gift card has reached the maximum of ${MAX_GIFT_CARD_RESENDS} resends. Please reach out if you still need help.`,
                 code: "resend_limit_reached",
                 delivery: serializedDelivery
               }
@@ -393,10 +391,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
         sendLeaseAt = claim.leaseAt;
       }
 
-      const automations =
-        (site && site.automations && typeof site.automations === "object" && site.automations) ||
-        {};
-      const shopGiftNote = automations.giftCardRecipientNote || "";
+      const shopGiftNote = automationsOf(site).giftCardRecipientNote || "";
 
       const code = await deriveGiftCardCode(
         validated.sessionId,
@@ -439,7 +434,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
         }
         console.error("gift-card-resend: send threw:", err && err.message);
         return json(
-          { error: "We couldn't send the gift card right now. Please try again in a moment." },
+          { error: "Couldn't send the gift card right now. Please try again in a moment." },
           502,
           execOrigin,
           execEnv
@@ -458,7 +453,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           `gift-card-resend: Resend refused (${sendRes ? sendRes.status : "unknown"}) for ${validated.sessionId}/${validated.unitKey}`
         );
         return json(
-          { error: "We couldn't send the gift card right now. Please try again in a moment." },
+          { error: "Couldn't send the gift card right now. Please try again in a moment." },
           502,
           execOrigin,
           execEnv

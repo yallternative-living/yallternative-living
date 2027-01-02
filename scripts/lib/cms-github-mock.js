@@ -86,7 +86,16 @@ function readAdminCsp(rootDir = DEFAULT_ROOT) {
  */
 function createLocalSveltiaResponder({ rootDir = DEFAULT_ROOT, sveltiaVersion } = {}) {
   const resolvedSveltiaVersion = sveltiaVersion || readPackageSveltiaVersion(rootDir);
-  const localSveltiaRoot = path.resolve(rootDir, "node_modules", "@sveltia", "cms");
+  const localPackages = [
+    {
+      pattern: /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/,
+      root: path.resolve(rootDir, "node_modules", "@sveltia", "cms")
+    },
+    {
+      pattern: /^https:\/\/unpkg\.com\/@sindresorhus\/transliterate@[^/]+\/(.+?)(?:[?#].*)?$/,
+      root: path.resolve(rootDir, "node_modules", "@sindresorhus", "transliterate")
+    }
+  ];
 
   return function matchLocalSveltiaAsset(url) {
     if (!url || typeof url !== "string") {
@@ -100,28 +109,29 @@ function createLocalSveltiaResponder({ rootDir = DEFAULT_ROOT, sveltiaVersion } 
         body: JSON.stringify({ name: "@sveltia/cms", version: resolvedSveltiaVersion })
       };
     }
-    const localSveltiaMatch = url.match(
-      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
-    );
-    if (!localSveltiaMatch) {
-      return null;
+    for (const pkg of localPackages) {
+      const match = url.match(pkg.pattern);
+      if (!match) {
+        continue;
+      }
+      const rel = match[1];
+      const abs = path.resolve(pkg.root, rel);
+      if (
+        !abs.startsWith(pkg.root + path.sep) ||
+        !fs.existsSync(abs) ||
+        !fs.statSync(abs).isFile()
+      ) {
+        return null;
+      }
+      const ext = path.extname(abs).toLowerCase();
+      return {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
+        body: fs.readFileSync(abs)
+      };
     }
-    const rel = localSveltiaMatch[1];
-    const abs = path.resolve(localSveltiaRoot, rel);
-    if (
-      !abs.startsWith(localSveltiaRoot + path.sep) ||
-      !fs.existsSync(abs) ||
-      !fs.statSync(abs).isFile()
-    ) {
-      return null;
-    }
-    const ext = path.extname(abs).toLowerCase();
-    return {
-      status: 200,
-      headers: CORS_HEADERS,
-      contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
-      body: fs.readFileSync(abs)
-    };
+    return null;
   };
 }
 

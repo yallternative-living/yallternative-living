@@ -8821,6 +8821,11 @@ async function runFullQa() {
         keys: ["tpl.faqShowing", "tpl.faqShowingOne"]
       },
       {
+        surface: "Ingredient glossary filter runtime (ingredients-filter.js)",
+        file: "assets/js/ingredients-filter.js",
+        keys: ["tpl.ingredientsShowing", "tpl.ingredientsShowingOne"]
+      },
+      {
         surface: "Cart drawer milestones & options (cart-drawer.js)",
         file: "assets/js/cart-drawer.js",
         keys: [
@@ -9592,6 +9597,7 @@ async function runFullQa() {
       "contact.html",
       "events.html",
       "faq.html",
+      "ingredients.html",
       "journal.html",
       "policies.html",
       "privacy.html",
@@ -9624,7 +9630,7 @@ async function runFullQa() {
       }
       var crumbHtml = pMatch[1];
       var hasHome = crumbHtml.indexOf('<a href="/">Home</a>') !== -1;
-      var hasCurrent = /<span\s+aria-current="page">[^<]+<\/span>/.test(crumbHtml);
+      var hasCurrent = /<span\b[^>]*\baria-current="page"[^>]*>[^<]+<\/span>/.test(crumbHtml);
       if (hasHome && hasCurrent) {
         ok(
           file +

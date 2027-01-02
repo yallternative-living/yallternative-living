@@ -187,7 +187,7 @@ function createHarness(opts = {}) {
         if (claimType === "store_credit") {
           return {
             opt: "Store credit (digital gift card)",
-            note: "Y'allternative Living emails a digital gift card once the shop approves your claim. Your live balance appears on Your Orders."
+            note: "I'll email you a digital gift card once I approve your claim. Your live balance appears on Your Orders."
           };
         }
         return null;

@@ -120,7 +120,7 @@
           "orders-waitlists-intro",
           tr(
             "orders.waitlistsIntro",
-            "We will email you once when a sold-out batch or workshop seat opens up. Remove any item anytime."
+            "I'll email you once when a sold-out batch or workshop seat opens up. Remove any item anytime."
           )
         )
       );

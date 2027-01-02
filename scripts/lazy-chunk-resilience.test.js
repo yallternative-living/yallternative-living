@@ -52,6 +52,7 @@ const GLOBAL_SEARCH_BOOTSTRAP_SRC = fs.readFileSync(
   path.join(ROOT, "assets/js/global-search-bootstrap.js"),
   "utf8"
 );
+const GLOBAL_SEARCH_SRC = fs.readFileSync(path.join(ROOT, "assets/js/global-search.js"), "utf8");
 const EVENTS_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/events-engine.js"), "utf8");
 const ORDERS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
 const ORDERS_FILTERS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders-filters.js"), "utf8");
@@ -1479,6 +1480,183 @@ async function run() {
       assert.strictEqual(eventsAttempts, 2, "retry must reload events-data.js");
       assert.strictEqual(searchAttempts, 2, "retry must reload search-data.js with events");
       assert.strictEqual(env.window.YL_SEARCH_INDEX.events.length, 1);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("ensureSearchIndexLoaded removes failed or empty search-data.js tags, falls back to YL_PRODUCTS, and retries cleanly", async () => {
+    let searchAttempts = 0;
+    const searchScripts = [];
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("global-search-bootstrap.js")) {
+          vm.runInContext(GLOBAL_SEARCH_BOOTSTRAP_SRC, ctx, {
+            filename: "global-search-bootstrap.js"
+          });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("global-search.js")) {
+          vm.runInContext(GLOBAL_SEARCH_SRC, ctx, { filename: "global-search.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-past-data.js")) {
+          ctx.YL_EVENTS_PAST = [];
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("search-data.js")) {
+          searchAttempts++;
+          searchScripts.push(scriptEl);
+          if (searchAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          if (searchAttempts === 2) {
+            // Simulate empty/corrupt response that fires load without setting YL_SEARCH_INDEX
+            scriptEl.dispatchEvent("load");
+            return;
+          }
+          ctx.YL_SEARCH_INDEX = {
+            version: "test-v2",
+            products: FIXTURE_PRODUCTS.products,
+            journal: [],
+            events: [],
+            faq: [],
+            synonyms: {}
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("medical-query-router.js")) {
+          ctx.YL_MEDICAL_QUERY_ROUTER = { match: () => null };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      env.window.YL_PRODUCTS = FIXTURE_PRODUCTS;
+      let capturedEnsureSearch = null;
+      let capturedBootstrapGetIndex = null;
+      vm.runInContext(GLOBAL_SEARCH_SRC, env.ctx, { filename: "global-search.js" });
+      const realGlobalSearch = env.window.YL_GLOBAL_SEARCH;
+      env.window.YL_GLOBAL_SEARCH = (shared) => {
+        capturedEnsureSearch = shared.ensureSearchIndexLoaded;
+        const inst = realGlobalSearch(shared);
+        capturedBootstrapGetIndex = inst.getSearchIndex;
+        return inst;
+      };
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+
+      const modal = env.document.createElement("dialog");
+      modal.id = "global-search-modal";
+      const trigger = env.document.createElement("button");
+      trigger.id = "globalSearchTrigger";
+      env.document.body.appendChild(modal);
+      env.document.body.appendChild(trigger);
+
+      // Attempt 1: search-data.js errors -> failed script tag removed, fallback returns YL_PRODUCTS.products
+      env.document.dispatchEvent({ type: "click", target: trigger });
+      await flushMicrotasks();
+      assert.strictEqual(searchAttempts, 1, "attempt 1 must inject search-data.js");
+      assert.strictEqual(
+        searchScripts[0].parentNode,
+        null,
+        "failed search-data.js script element must be removed from DOM"
+      );
+      assert.strictEqual(
+        env.document.querySelector('script[src*="search-data.js"]'),
+        null,
+        "no stale search-data.js script element may remain in DOM after error"
+      );
+      assert.strictEqual(env.window.YL_SEARCH_INDEX, undefined);
+      assert.strictEqual(typeof capturedEnsureSearch, "function");
+
+      const fallbackIdx1 = capturedBootstrapGetIndex();
+      assert.strictEqual(fallbackIdx1.version, "fallback");
+      assert.deepStrictEqual(
+        Array.from(fallbackIdx1.products),
+        FIXTURE_PRODUCTS.products,
+        "global-search.js fallback must read YL_PRODUCTS.products"
+      );
+
+      // Attempt 2: search-data.js fires load without setting YL_SEARCH_INDEX -> removed & returns fallback
+      const fallbackIdx2 = await capturedEnsureSearch();
+      assert.strictEqual(searchAttempts, 2, "attempt 2 must inject a fresh search-data.js tag");
+      assert.notStrictEqual(searchScripts[1], searchScripts[0]);
+      assert.strictEqual(
+        searchScripts[1].parentNode,
+        null,
+        "empty search-data.js script element must be removed from DOM"
+      );
+      assert.strictEqual(fallbackIdx2.version, "fallback");
+      assert.deepStrictEqual(
+        Array.from(fallbackIdx2.products),
+        FIXTURE_PRODUCTS.products,
+        "fallback after empty load must return YL_PRODUCTS.products"
+      );
+
+      // Attempt 3: search-data.js succeeds -> fresh script stays in DOM and populates YL_SEARCH_INDEX
+      const loadedIdx = await capturedEnsureSearch();
+      assert.strictEqual(searchAttempts, 3, "attempt 3 must inject a fresh search-data.js tag");
+      assert.notStrictEqual(searchScripts[2], searchScripts[1]);
+      assert.notStrictEqual(
+        searchScripts[2].parentNode,
+        null,
+        "successful search-data.js script element stays attached"
+      );
+      assert.strictEqual(loadedIdx, env.window.YL_SEARCH_INDEX);
+      assert.strictEqual(loadedIdx.version, "test-v2");
+      assert.strictEqual(loadedIdx.products.length, FIXTURE_PRODUCTS.products.length);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("getSearchIndex fallback handles YL_PRODUCTS object, array, missing, and non-array shapes", async () => {
+    const env = createBrowserSandbox();
+    try {
+      vm.runInContext(GLOBAL_SEARCH_BOOTSTRAP_SRC, env.ctx, {
+        filename: "global-search-bootstrap.js"
+      });
+      const bootstrap = env.window.YL_GLOBAL_SEARCH_BOOTSTRAP({});
+
+      env.window.YL_PRODUCTS = FIXTURE_PRODUCTS;
+      assert.deepStrictEqual(
+        Array.from(bootstrap.getSearchIndex().products),
+        FIXTURE_PRODUCTS.products,
+        "bootstrap fallback reads YL_PRODUCTS.products object shape"
+      );
+
+      env.window.YL_PRODUCTS = FIXTURE_PRODUCTS.products;
+      assert.deepStrictEqual(
+        Array.from(bootstrap.getSearchIndex().products),
+        FIXTURE_PRODUCTS.products,
+        "bootstrap fallback reads YL_PRODUCTS direct array shape"
+      );
+
+      env.window.YL_PRODUCTS = { products: "not-an-array" };
+      assert.deepStrictEqual(
+        Array.from(bootstrap.getSearchIndex().products),
+        [],
+        "bootstrap fallback returns [] for non-array YL_PRODUCTS.products"
+      );
+
+      delete env.window.YL_PRODUCTS;
+      assert.deepStrictEqual(
+        Array.from(bootstrap.getSearchIndex().products),
+        [],
+        "bootstrap fallback returns [] when YL_PRODUCTS is missing"
+      );
     } finally {
       env.cleanup();
     }

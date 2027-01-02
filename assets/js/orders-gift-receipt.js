@@ -450,7 +450,7 @@
         ) {
           showClaimError(
             errorBox,
-            "Please enter a valid email address so we can send your claim updates.",
+            "Please enter a valid email address so I can send your claim updates.",
             { invalidTargets: emailInput }
           );
           return;
@@ -509,8 +509,8 @@
                   "p",
                   "muted",
                   emailed
-                    ? "We've sent a private confirmation to your email. Your gift giver will not be notified."
-                    : "Keep this reference handy. A real person will review your request and follow up within 1–2 business days. Your gift giver will not be notified."
+                    ? "I've sent a private confirmation to your email. Your gift giver will not be notified."
+                    : "Keep this reference handy. I'll review your request and follow up within 1–2 business days. Your gift giver will not be notified."
                 )
               );
               confirmBox.hidden = false;
@@ -524,7 +524,7 @@
               errorBox,
               String(
                 (res.data && res.data.error) ||
-                  "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+                  "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
               )
             );
           },
@@ -533,7 +533,7 @@
             submitBtn.textContent = "Submit gift request";
             showClaimError(
               errorBox,
-              "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+              "Couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
             );
           }
         );

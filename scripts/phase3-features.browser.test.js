@@ -1005,12 +1005,33 @@ async function main() {
         );
         await cartPage.click(toggleSel);
       }
+      await cartPage.waitForFunction(
+        () =>
+          Boolean(
+            document.querySelector('#yl-cart-options-panel label[for="yl-cart-pickup-checkbox"]')
+          ),
+        { timeout: 5000 }
+      );
+    };
+    const clickPickupCheckbox = async () => {
+      const sel = 'label[for="yl-cart-pickup-checkbox"]';
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          await cartPage.$eval(sel, (el) =>
+            el.scrollIntoView({ behavior: "instant", block: "center" })
+          );
+          await cartPage.click(sel);
+          return;
+        } catch (err) {
+          if (attempt === 2 || !/detached from document/i.test(String(err?.message || err))) {
+            throw err;
+          }
+          await cartPage.waitForSelector(sel, { timeout: 5000 });
+        }
+      }
     };
     await ensureOptionsOpen();
-    await cartPage.$eval('label[for="yl-cart-pickup-checkbox"]', (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await cartPage.click('label[for="yl-cart-pickup-checkbox"]');
+    await clickPickupCheckbox();
     await cartPage.waitForSelector(".yl-cart-sub-upgrade[disabled]", { timeout: 5000 });
     const pickupConflictState = await cartPage.evaluate(() => {
       const btn = document.querySelector(".yl-cart-sub-upgrade");
@@ -1032,10 +1053,7 @@ async function main() {
 
     // Disable local pickup, add gift card -> upgrade button becomes disabled with gift-card conflict helper
     await ensureOptionsOpen();
-    await cartPage.$eval('label[for="yl-cart-pickup-checkbox"]', (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await cartPage.click('label[for="yl-cart-pickup-checkbox"]');
+    await clickPickupCheckbox();
     await cartPage.waitForSelector(".yl-cart-sub-upgrade:not([disabled])", { timeout: 5000 });
     await cartPage.evaluate((gc) => {
       window.YLCart.add({

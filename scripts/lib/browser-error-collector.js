@@ -10,6 +10,8 @@
 
 "use strict";
 
+const { isLocalOrDataUrl, isPlaywrightPage } = require("./browser-readiness.js");
+
 const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|css|woff2?|ttf|otf|svg|png|jpe?g|webp|avif|gif|ico)$/i;
 // Chromium emits an unhandled DOMException when a declarative CSS `@view-transition`
 // cross-document transition is cancelled by page.close() or a superseding navigation.
@@ -311,21 +313,164 @@ function thenOrSync(value, fn) {
 }
 
 /**
+ * Normalizes `localOnly` isolation option input (`false`, `true`, `undefined`,
+ * or configuration object). Defaults to enabled (`true`) with Service Worker
+ * bypass and `/sw.js` blocking active.
+ *
+ * @param {boolean|object|undefined} raw
+ * @returns {{enabled: boolean, allowServiceWorkerScript: boolean, allowedHosts: Iterable<string>|undefined}}
+ */
+function normalizeLocalOnlyOptions(raw) {
+  if (raw === false) {
+    return {
+      enabled: false,
+      allowServiceWorkerScript: false,
+      allowedHosts: undefined
+    };
+  }
+  if (!raw || typeof raw !== "object") {
+    return {
+      enabled: true,
+      allowServiceWorkerScript: false,
+      allowedHosts: undefined
+    };
+  }
+  return {
+    enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : true,
+    allowServiceWorkerScript: Boolean(raw.allowServiceWorkerScript),
+    allowedHosts: raw.allowedHosts
+  };
+}
+
+const isolatedPages = new WeakSet();
+
+/**
+ * Attaches default local-only isolation to a Puppeteer page:
+ * - Calls `page.setBypassServiceWorker(true)` unless `allowServiceWorkerScript` is true.
+ * - Enables request interception and attaches a cooperative priority-0 request handler
+ *   that aborts non-loopback URLs and `/sw.js` via `isLocalOrDataUrl()`.
+ * - Defers local requests when the test explicitly calls `page.setRequestInterception(true)`
+ *   and attaches its own `page.on("request", ...)` listener(s), preventing double-handling
+ *   errors and preserving both sync and async custom route mocks.
+ *
+ * No-ops for Playwright pages (which isolate via `playwrightLocalOnlyContextOptions` and
+ * `enableLocalOnlyRequestInterception`) and minimal mock pages without Puppeteer
+ * interception methods.
+ *
+ * @param {object} page
+ * @param {boolean|object} [localOnlyOptions]
+ * @returns {object|Promise<object>}
+ */
+function attachLocalOnlyIsolation(page, localOnlyOptions) {
+  const opts = normalizeLocalOnlyOptions(localOnlyOptions);
+  if (!opts.enabled || !page || typeof page !== "object" || isPlaywrightPage(page)) {
+    return page;
+  }
+  if (isolatedPages.has(page)) {
+    return page;
+  }
+
+  const hasBypassSw = typeof page.setBypassServiceWorker === "function";
+  const hasIntercept = typeof page.setRequestInterception === "function";
+  if (!hasBypassSw && !hasIntercept) {
+    return page;
+  }
+
+  isolatedPages.add(page);
+
+  let callerEnabledInterception = false;
+  let origSetRequestInterception = null;
+
+  if (hasIntercept) {
+    origSetRequestInterception = page.setRequestInterception.bind(page);
+    page.setRequestInterception = function wrappedSetRequestInterception(value) {
+      callerEnabledInterception = Boolean(value);
+      return origSetRequestInterception(true);
+    };
+  }
+
+  const localOnlyHandler = (req) => {
+    if (!req || typeof req.url !== "function") return;
+    if (
+      typeof req.interceptResolutionState === "function" &&
+      req.interceptResolutionState().action === "disabled"
+    ) {
+      return;
+    }
+    if (
+      typeof req.isInterceptResolutionHandled === "function" &&
+      req.isInterceptResolutionHandled()
+    ) {
+      return;
+    }
+
+    const url = String(req.url() || "");
+    if (!isLocalOrDataUrl(url, opts)) {
+      if (typeof req.abort === "function") {
+        Promise.resolve(req.abort("blockedbyclient", 0)).catch(() => {});
+      }
+      return;
+    }
+
+    const hasOtherRequestListeners =
+      typeof page.listenerCount === "function" && page.listenerCount("request") > 1;
+    if (!callerEnabledInterception || !hasOtherRequestListeners) {
+      if (typeof req.continue === "function") {
+        Promise.resolve(req.continue({}, 0)).catch(() => {});
+      }
+    }
+  };
+
+  let chain = undefined;
+  if (hasBypassSw && !opts.allowServiceWorkerScript) {
+    chain = page.setBypassServiceWorker(true);
+  }
+
+  return thenOrSync(chain, () => {
+    const interceptStep = origSetRequestInterception ? origSetRequestInterception(true) : undefined;
+    return thenOrSync(interceptStep, () => {
+      if (typeof page.on === "function") {
+        page.on("request", localOnlyHandler);
+      }
+      return page;
+    });
+  });
+}
+
+/**
  * Wraps a Puppeteer-like browser instance in place so `browser.newPage()`,
  * `browser.createBrowserContext()` (and its `newPage()`), and `browser.close()`
  * automatically collect and report runtime errors and same-origin static-asset
- * request failures.
+ * request failures, and enforce local-only isolation on Puppeteer pages by default.
  *
  * @param {object} browser
  * @param {boolean|object} [errorGuardOptions]
+ * @param {boolean|object} [localOnlyOptions]
  * @returns {object}
  */
-function wrapBrowserWithErrorCollector(browser, errorGuardOptions) {
+function wrapBrowserWithErrorCollector(browser, errorGuardOptions, localOnlyOptions) {
   if (!browser || typeof browser !== "object") {
     return browser;
   }
   const collector = createBrowserErrorCollector(errorGuardOptions);
+  const resolvedLocalOnly =
+    localOnlyOptions !== undefined
+      ? localOnlyOptions
+      : errorGuardOptions && typeof errorGuardOptions === "object"
+        ? errorGuardOptions.localOnly
+        : undefined;
+  const localOnly = normalizeLocalOnlyOptions(resolvedLocalOnly);
   const wrappedContexts = new WeakSet();
+
+  function instrumentPage(page) {
+    if (collector.enabled) {
+      collector.attachPage(page);
+    }
+    if (localOnly.enabled) {
+      return attachLocalOnlyIsolation(page, localOnly);
+    }
+    return page;
+  }
 
   function wrapContext(context) {
     if (!context || typeof context !== "object" || wrappedContexts.has(context)) {
@@ -335,7 +480,7 @@ function wrapBrowserWithErrorCollector(browser, errorGuardOptions) {
     if (typeof context.newPage === "function") {
       const origContextNewPage = context.newPage.bind(context);
       context.newPage = function wrappedContextNewPage(...args) {
-        return thenOrSync(origContextNewPage(...args), (page) => collector.attachPage(page));
+        return thenOrSync(origContextNewPage(...args), (page) => instrumentPage(page));
       };
     }
     return context;
@@ -346,11 +491,11 @@ function wrapBrowserWithErrorCollector(browser, errorGuardOptions) {
   browser.consume = () => collector.consume();
   browser.consumeErrors = () => collector.consume();
 
-  if (collector.enabled) {
+  if (collector.enabled || localOnly.enabled) {
     if (typeof browser.newPage === "function") {
       const origNewPage = browser.newPage.bind(browser);
       browser.newPage = function wrappedNewPage(...args) {
-        return thenOrSync(origNewPage(...args), (page) => collector.attachPage(page));
+        return thenOrSync(origNewPage(...args), (page) => instrumentPage(page));
       };
     }
 
@@ -374,17 +519,17 @@ function wrapBrowserWithErrorCollector(browser, errorGuardOptions) {
         return thenOrSync(origDefaultContext(...args), (ctx) => wrapContext(ctx));
       };
     }
+  }
 
-    if (typeof browser.close === "function") {
-      const origClose = browser.close.bind(browser);
-      browser.close = async function wrappedClose(...args) {
-        try {
-          return await origClose(...args);
-        } finally {
-          collector.reportUnconsumedOnClose();
-        }
-      };
-    }
+  if (collector.enabled && typeof browser.close === "function") {
+    const origClose = browser.close.bind(browser);
+    browser.close = async function wrappedClose(...args) {
+      try {
+        return await origClose(...args);
+      } finally {
+        collector.reportUnconsumedOnClose();
+      }
+    };
   }
 
   return browser;
@@ -396,6 +541,8 @@ module.exports = {
   isSameOriginStaticAssetUrl,
   formatCollectedError,
   normalizeErrorGuardOptions,
+  normalizeLocalOnlyOptions,
+  attachLocalOnlyIsolation,
   createBrowserErrorCollector,
   wrapBrowserWithErrorCollector
 };
