@@ -20,10 +20,11 @@ const {
   installGitHubMock
 } = require("./cms-github-mock.js");
 const { resolvePoolConcurrency, runWorkerPool } = require("./browser-test-pool.js");
+const { waitForIntentionalCooldown } = require("./browser-readiness.js");
 
 const ROOT_DIR = path.resolve(__dirname, "../..");
 const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
-const CONCURRENCY = resolvePoolConcurrency({ ciDefault: 2, localDefault: 2, max: 2 });
+const CONCURRENCY = resolvePoolConcurrency({ ciDefault: 1, localDefault: 2, max: 2 });
 
 const MOCK_REPO_FILES = [
   {
@@ -342,150 +343,193 @@ const GITHUB_MOCK_OPTIONS = {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const TRANSIENT_EXECUTION_CONTEXT_RE =
+  /Execution context was destroyed|Cannot find context with specified id/i;
+const CLOSED_TARGET_RE =
+  /Target closed|Session closed|Connection closed|Target\.detachedFromTarget/i;
+
+function isTransientExecutionContextError(err) {
+  const message = String(err && err.message ? err.message : err || "");
+  if (!message || CLOSED_TARGET_RE.test(message)) return false;
+  return TRANSIENT_EXECUTION_CONTEXT_RE.test(message);
+}
+
+async function withTransientEvalRetry(fn, { maxRetries = 2, retryDelayMs = 50 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= maxRetries || !isTransientExecutionContextError(err)) {
+        throw err;
+      }
+      if (retryDelayMs > 0) {
+        await waitForIntentionalCooldown(
+          retryDelayMs,
+          "brief pause for Sveltia route execution context to recreate before retrying evaluate"
+        );
+      }
+    }
+  }
+}
+
 async function waitForDoubleRaf(page) {
-  await page.evaluate(
-    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  await withTransientEvalRetry(() =>
+    page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    )
   );
 }
 
 async function waitForAnimationsSettled(page, selector = null, timeoutMs = 1500) {
-  await page.evaluate(
-    async (targetSelector, maxWait) => {
-      const deadline = performance.now() + maxWait;
-      const collectFinite = () => {
-        const seen = new Set();
-        const addFrom = (target) => {
-          if (!target || typeof target.getAnimations !== "function") return;
-          for (const anim of target.getAnimations({ subtree: true })) {
-            if (seen.has(anim)) continue;
-            if (anim.playState === "finished" || anim.playState === "idle") continue;
-            const timing =
-              anim.effect && typeof anim.effect.getComputedTiming === "function"
-                ? anim.effect.getComputedTiming()
-                : null;
-            if (timing && Number.isFinite(timing.iterations)) {
-              seen.add(anim);
+  await withTransientEvalRetry(() =>
+    page.evaluate(
+      async (targetSelector, maxWait) => {
+        const deadline = performance.now() + maxWait;
+        const collectFinite = () => {
+          const seen = new Set();
+          const addFrom = (target) => {
+            if (!target || typeof target.getAnimations !== "function") return;
+            for (const anim of target.getAnimations({ subtree: true })) {
+              if (seen.has(anim)) continue;
+              if (anim.playState === "finished" || anim.playState === "idle") continue;
+              const timing =
+                anim.effect && typeof anim.effect.getComputedTiming === "function"
+                  ? anim.effect.getComputedTiming()
+                  : null;
+              if (timing && Number.isFinite(timing.iterations)) {
+                seen.add(anim);
+              }
+            }
+          };
+          // Always include document-level animations so View Transitions (::view-transition*)
+          // triggered by Sveltia route navigation are awaited before hit-tests or clicks.
+          addFrom(document);
+          if (targetSelector) {
+            for (const root of document.querySelectorAll(targetSelector)) {
+              addFrom(root);
             }
           }
+          return Array.from(seen);
         };
-        // Always include document-level animations so View Transitions (::view-transition*)
-        // triggered by Sveltia route navigation are awaited before hit-tests or clicks.
-        addFrom(document);
-        if (targetSelector) {
-          for (const root of document.querySelectorAll(targetSelector)) {
-            addFrom(root);
+
+        // Wait up to two passes so animations/view-transitions launched on the frame after mount settle.
+        for (let pass = 0; pass < 2; pass++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const finiteRunning = collectFinite();
+          if (finiteRunning.length === 0) {
+            if (pass === 0) continue;
+            break;
           }
-        }
-        return Array.from(seen);
-      };
-
-      // Wait up to two passes so animations/view-transitions launched on the frame after mount settle.
-      for (let pass = 0; pass < 2; pass++) {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
-        const finiteRunning = collectFinite();
-        if (finiteRunning.length === 0) {
-          if (pass === 0) continue;
-          break;
-        }
-        const remaining = deadline - performance.now();
-        if (remaining <= 0) break;
-        let timerId;
-        await Promise.race([
-          Promise.allSettled(finiteRunning.map((anim) => anim.finished)),
-          new Promise((resolve) => {
-            timerId = setTimeout(resolve, remaining);
-          })
-        ]);
-        if (timerId !== undefined) clearTimeout(timerId);
-      }
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    },
-    selector,
-    timeoutMs
-  );
-}
-
-async function waitForIframeAnimationsSettled(page, iframeSelector = "iframe", timeoutMs = 1500) {
-  await page.evaluate(
-    async (frameSel, maxWait) => {
-      await new Promise((resolve) => requestAnimationFrame(resolve));
-      const iframe = document.querySelector(frameSel);
-      const doc = iframe && iframe.contentDocument;
-      if (doc && typeof doc.getAnimations === "function") {
-        const finiteRunning = doc.getAnimations({ subtree: true }).filter((anim) => {
-          if (anim.playState === "finished" || anim.playState === "idle") return false;
-          const timing =
-            anim.effect && typeof anim.effect.getComputedTiming === "function"
-              ? anim.effect.getComputedTiming()
-              : null;
-          return Boolean(timing && Number.isFinite(timing.iterations));
-        });
-        if (finiteRunning.length > 0) {
+          const remaining = deadline - performance.now();
+          if (remaining <= 0) break;
           let timerId;
           await Promise.race([
             Promise.allSettled(finiteRunning.map((anim) => anim.finished)),
             new Promise((resolve) => {
-              timerId = setTimeout(resolve, maxWait);
+              timerId = setTimeout(resolve, remaining);
             })
           ]);
           if (timerId !== undefined) clearTimeout(timerId);
         }
-      }
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    },
-    iframeSelector,
-    timeoutMs
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      },
+      selector,
+      timeoutMs
+    )
+  );
+}
+
+async function waitForIframeAnimationsSettled(page, iframeSelector = "iframe", timeoutMs = 1500) {
+  await withTransientEvalRetry(() =>
+    page.evaluate(
+      async (frameSel, maxWait) => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const iframe = document.querySelector(frameSel);
+        const doc = iframe && iframe.contentDocument;
+        if (doc && typeof doc.getAnimations === "function") {
+          const finiteRunning = doc.getAnimations({ subtree: true }).filter((anim) => {
+            if (anim.playState === "finished" || anim.playState === "idle") return false;
+            const timing =
+              anim.effect && typeof anim.effect.getComputedTiming === "function"
+                ? anim.effect.getComputedTiming()
+                : null;
+            return Boolean(timing && Number.isFinite(timing.iterations));
+          });
+          if (finiteRunning.length > 0) {
+            let timerId;
+            await Promise.race([
+              Promise.allSettled(finiteRunning.map((anim) => anim.finished)),
+              new Promise((resolve) => {
+                timerId = setTimeout(resolve, maxWait);
+              })
+            ]);
+            if (timerId !== undefined) clearTimeout(timerId);
+          }
+        }
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      },
+      iframeSelector,
+      timeoutMs
+    )
   );
 }
 
 async function waitForElementHidden(page, selector, timeout = 5000) {
-  await page.waitForFunction(
-    (sel) => {
-      const els = Array.from(document.querySelectorAll(sel));
-      return els.every((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width === 0 || r.height === 0;
-      });
-    },
-    { timeout },
-    selector
+  await withTransientEvalRetry(() =>
+    page.waitForFunction(
+      (sel) => {
+        const els = Array.from(document.querySelectorAll(sel));
+        return els.every((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width === 0 || r.height === 0;
+        });
+      },
+      { timeout },
+      selector
+    )
   );
   await waitForDoubleRaf(page);
 }
 
 async function navigateHash(page, hash) {
-  await page.evaluate((targetHash) => {
-    const normalized = targetHash.startsWith("#") ? targetHash : `#${targetHash}`;
-    if (window.location.hash === normalized) {
-      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    }
-    return new Promise((resolve) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timerId);
-        window.removeEventListener("hashchange", done);
-        requestAnimationFrame(() => requestAnimationFrame(resolve));
-      };
-      const timerId = setTimeout(done, 1000);
-      window.addEventListener("hashchange", done, { once: true });
-      window.location.hash = normalized;
-    });
-  }, hash);
+  await withTransientEvalRetry(() =>
+    page.evaluate((targetHash) => {
+      const normalized = targetHash.startsWith("#") ? targetHash : `#${targetHash}`;
+      if (window.location.hash === normalized) {
+        return new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))
+        );
+      }
+      return new Promise((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timerId);
+          window.removeEventListener("hashchange", done);
+          requestAnimationFrame(() => requestAnimationFrame(resolve));
+        };
+        const timerId = setTimeout(done, 1000);
+        window.addEventListener("hashchange", done, { once: true });
+        window.location.hash = normalized;
+      });
+    }, hash)
+  );
 }
 
 async function waitForVisibleInput(page, selector, timeout = 12000) {
-  await page.waitForFunction(
-    (sel) => {
-      const els = Array.from(document.querySelectorAll(sel));
-      return els.some((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0;
-      });
-    },
-    { timeout },
-    selector
+  await withTransientEvalRetry(() =>
+    page.waitForFunction(
+      (sel) => {
+        const els = Array.from(document.querySelectorAll(sel));
+        return els.some((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+      },
+      { timeout },
+      selector
+    )
   );
 }
 
@@ -3911,6 +3955,8 @@ module.exports = {
   IPHONE_SE_PORTRAIT,
   MOTO_G5_PORTRAIT,
   MOTO_G5_LANDSCAPE,
+  isTransientExecutionContextError,
+  withTransientEvalRetry,
   buildPaginatedMockTree,
   withContexts,
   runPoolWithContexts,
