@@ -276,7 +276,9 @@ export async function findRewardForOrder(db, orderId) {
 }
 
 /**
- * Lists unexpired active rewards for a customer, newest first.
+ * Lists unexpired active rewards for a customer, newest first, excluding
+ * rewards currently held on an active subscription (`sub_%`) or already
+ * committed in `promo_redemptions`.
  */
 export async function listActiveRewards(db, email, now = Date.now(), limit = 20) {
   const key = normalizeEmail(email);
@@ -286,11 +288,32 @@ export async function listActiveRewards(db, email, now = Date.now(), limit = 20)
     .prepare(
       "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
         "expires_at, created_at, updated_at FROM loyalty_rewards WHERE email = ? AND status = " +
-        "'active' AND expires_at > ? ORDER BY created_at DESC LIMIT ?"
+        "'active' AND expires_at > ? AND NOT EXISTS (SELECT 1 FROM promo_redemptions pr WHERE " +
+        "pr.promo_id = loyalty_rewards.promo_id AND (pr.state = 'committed' OR (pr.state = " +
+        "'active' AND pr.session_id LIKE 'sub_%'))) ORDER BY created_at DESC LIMIT ?"
     )
     .bind(key, nowSec, cap)
     .all();
   return ((res && res.results) || []).map(serializeRewardRow);
+}
+
+/**
+ * Fetches a single reward row for a customer by its promotion code string
+ * (case-insensitive), scoped to the owning customer email.
+ */
+export async function findRewardByCode(db, email, code) {
+  const cleanCode = typeof code === "string" ? code.trim().toUpperCase() : "";
+  if (!cleanCode) return null;
+  const key = normalizeEmail(email);
+  const row = await db
+    .prepare(
+      "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
+        "expires_at, created_at, updated_at FROM loyalty_rewards WHERE email = ? AND UPPER(code) = ? " +
+        "ORDER BY created_at DESC LIMIT 1"
+    )
+    .bind(key, cleanCode)
+    .first();
+  return serializeRewardRow(row);
 }
 
 /**

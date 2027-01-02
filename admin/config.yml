@@ -2430,6 +2430,14 @@ singletons:
               hint: "Once a day, emails a one-time code to anyone whose last order was 75 to 365 days ago (skipping subscribers, unsubscribes, and the shop's own addresses). The email states the discount from the Stripe win-back coupon. Turning this off also stops codes already waiting to go out."
             }
           - {
+              name: enableRewardExpiryReminders,
+              label: "Emails to customers · Remind shoppers before reward codes expire",
+              widget: boolean,
+              default: false,
+              required: false,
+              hint: "Sends one reminder 5 days before an unused welcome, birthday, Alt-Points, or referral code expires, checking D1 and Stripe first so redeemed, revoked, or opted-out codes are skipped. Turning this off also stops reminders already waiting to go out."
+            }
+          - {
               name: enableMarketReminders,
               label: "Emails to customers · Remind subscribers before a market",
               widget: boolean,

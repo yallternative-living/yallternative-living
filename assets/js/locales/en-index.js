@@ -137,6 +137,8 @@
   "auto.describeTheReaction.7ae265": "Describe the reaction",
   "auto.designedIn.4a75ad": "Designed in",
   "auto.didYouStopUsing.dd6d57": "Did you stop using the product?",
+  "auto.digitSignInCode.65356e": "A 6-digit sign-in code will be emailed to that address. It works once and expires in 10 minutes.",
+  "auto.digitSignInCode.ff8132": "6-Digit Sign-In Code",
   "auto.digitalCertificateDeliveredInstantly.35af5e": "Sent straight to their inbox. Save or print the code so you've got it handy.",
   "auto.digitalCreditValidFor.151ac9": "Store credit that never expires. Good on anything in the shop except other gift cards.",
   "auto.digitalGiftCards.a23c50": "8. Digital Gift Cards",
@@ -146,7 +148,7 @@
   "auto.dropYourEmailIn.4d7dea": "Drop your email in the Join The List box at the bottom of any page and confirm the link that lands in your inbox; you'll land on a welcome page with 10% off your first order, plus market dates and new-batch news (no spam, unsubscribe whenever). The Birthday Club is separate: after you place an order, the confirmation page has a Join The Birthday Club box. Share your birth month and day to get a $5 code on your birthday.",
   "auto.each.698342": "$15 each",
   "auto.emailMe.013452": "Email me",
-  "auto.emailMeLink.618fa7": "Email me a link",
+  "auto.emailMeDigitCode.b68713": "Email me a 6-digit code",
   "auto.english.649df0": "English",
   "auto.enlargedProductImage.5c2918": "Enlarged product image",
   "auto.enterYourUniqueDigital.80cb9c": "Enter your gift card code in the cart at yallternativeliving.com to use it on your order. Stacks with promo codes, though it can't be used to buy another gift card.",
@@ -198,7 +200,6 @@
   "auto.fridayNightGothicPunk.e61b6f": "Friday night gothic & punk market at NoDa Brewing Co.",
   "auto.fullDayFantasyFestival.9472ac": "Full-day fantasy festival in downtown Tryon with potions, bath soaks, salves & magic.",
   "auto.generalConditions.8c9d59": "1. General Conditions",
-  "auto.getLinkToYour.3d57ac": "Get a link to your orders",
   "auto.gettingYouToThat.6de58c": "Getting you to that Stripe page and fulfilling your order runs through our service on",
   "auto.giftCardBalanceCheck.c0b701": "Gift card balance check (in the shop): the gift card code you type. Looked up by the same Cloudflare service, which holds gift card codes, recipient email addresses, and balances.",
   "auto.giftCardRecipientDetails.99156c": "Gift card recipient details: if you buy a gift card for someone, the recipient's email address, your name and your message travel with the order through checkout so the code can be emailed to them.",
@@ -244,7 +245,7 @@
   "auto.ifRefundIsIssued.d2d238": "Once we approve a refund, it goes back to your original payment method; banks typically take 5–10 business days to show it. On full refunds of orders paid with a digital gift card, the gift card balance restores automatically (email",
   "auto.ifSomethingMadeDidnt.bf89b3": "If something I made didn't sit right with your skin, I want to know. This is the form for it. It takes a couple of minutes and I read every single one.",
   "auto.ifThatListEver.b18910": "If that list ever changes, this page changes with it. That's the deal.",
-  "auto.ifThereAreOrders.63a5a9": "If there are orders for that address, a link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes.",
+  "auto.ifThereAreOrders.3bb183": "If there are orders for that address, a 6-digit code is on its way. It expires in 10 minutes.",
   "auto.ifYouSignUp.70bf09": "If you sign up for our email updates, the email address you provide is stored by",
   "auto.ifYoureNotSure.8e4d60": "If you're not sure about a policy, just ask. Email us at",
   "auto.ifYoureOnlyHere.44e2a7": "If you're only here to look around, here's the good news: this site doesn't require an account, and it doesn't create one for you in the background. A handful of things get saved as you poke around, and all of them live in your browser's",
@@ -316,7 +317,7 @@
   "auto.nextLiveAppearance.6ff239": "Next Live Appearance",
   "auto.nightMarket.eee899": "Night Market",
   "auto.no.816c52": "No",
-  "auto.noAccountNoPassword.edab58": "No account, no password. Enter your checkout email for a one-time link to your past orders, Alt-Points balance, and your Give $5, Get $5 referral link.",
+  "auto.noAccountNoPassword.e324e0": "No account, no password. Enter your checkout email for a 6-digit sign-in code to view your past orders, Alt-Points balance, and your Give $5, Get $5 referral link.",
   "auto.noEssentialOilsNo.4e022d": "No essential oils, no added fragrance. Contains sweet almond oil (tree nut) and lanolin (wool-derived).",
   "auto.noEssentialOilsNo.57e553": "No essential oils, no added fragrance.",
   "auto.noEssentialOilsNo.b745ba": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Made for family use (supervise young children).",
@@ -334,7 +335,6 @@
   "auto.onceYourBoxArrives.cb7881": "Once Your Box Arrives",
   "auto.onceYoureSafeAnd.7e0d6f": "Once you're safe and steady, fill in the form below. Nothing here replaces seeing a doctor; it just makes sure the shop knows, on the record.",
   "auto.oneLittleTinWhole.5ccb2c": "One little tin, a whole lot of jobs: dry cuticles, rough heels, wind-chapped patches, post-shave dryness. Whatever's rough, this goes on it. Calendula, arnica, and five essential oils in a beeswax-shea base, mixed by hand in Landrum, SC.",
-  "auto.oneTimeSignIn.0fe1b9": "A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours.",
   "auto.openYourCartTap.458e9d": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join the newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
   "auto.openedOrUsedSalves.bb5670": "Opened or used salves, scrubs, balms, and soaks.",
   "auto.optional.b16c7a": "(optional)",
@@ -397,6 +397,7 @@
   "auto.replyFromSavanna.c85c30": "Reply from Savanna",
   "auto.reportFiledThankYou.5aa5cc": "Report filed. Thank you.",
   "auto.reportReactionYallternativeLiving.fea158": "Report a Reaction | Y'allternative Living",
+  "auto.resendCode.1d3cb8": "Resend code",
   "auto.restockLaunchAlertsThe.cebf55": "Restock & launch alerts (the “Notify me when it's back” box in the shop): your email address and which item you asked about. That goes to our small service on",
   "auto.returnExchangePolicy.dc1fa0": "Return & Exchange Policy",
   "auto.reviewFormAtThe.3d3a0c": "Review form (at the bottom of the Shop page, on the Reviews page, and on every product page): your name or handle, an optional email address, which product (or the whole shop), a star rating and your review. Delivered the same way through Cloudflare Workers and Resend. We read them by hand and publish approved ones; the email address is never published.",
@@ -441,6 +442,7 @@
   "auto.shippingReturnsYallternativeLiving.514868": "Shipping & Returns | Y'allternative Living",
   "auto.shopPage.ca311c": "shop page",
   "auto.shoppingOnEtsy.fc958f": "Shopping On Etsy",
+  "auto.signInToView.0880ae": "Sign in to view your orders",
   "auto.significantDisfigurementScarringHair.32747e": "Significant disfigurement (scarring, hair loss, permanent discoloration)",
   "auto.siteNavigation.72d9c4": "Site Navigation",
   "auto.sizes.ce070d": "Sizes: S · M · L · 1X",
@@ -538,6 +540,7 @@
   "auto.usedAnOverThe.929f3e": "Used an over-the-counter product from the drugstore",
   "auto.verifiedBuyer.73a425": "Verified buyer",
   "auto.verifiedCustomer.759b59": "Verified Customer",
+  "auto.verifyCode.91a22c": "Verify code",
   "auto.vibe.becbde": "Vibe",
   "auto.viewPost.996d8e": "View Post",
   "auto.visitMyEtsyShop.6a17b7": "Visit My Etsy Shop",
@@ -989,6 +992,25 @@
   "home.ugcText": "From bedtime rituals to farmers market hauls, see how these handmade salves & soaks fit into your daily life.",
   "home.viewAllFaqs": "View All FAQs",
   "home.whatYallAreSaying": "What Y'all Are Saying",
+  "ingredients.allergenLegend": "Allergen badges:",
+  "ingredients.allergenLegendAria": "Allergen badge legend",
+  "ingredients.azJumpAria": "Alphabetical Jump Bar",
+  "ingredients.disclaimer": "Handmade self-care, not medicine. Nothing sold here is intended to diagnose, treat, cure, or prevent any condition.",
+  "ingredients.emptyDesc": "Try clearing your search or selecting \"All\" in the allergen filter.",
+  "ingredients.emptyTitle": "No matching ingredients",
+  "ingredients.eyebrowPrefix": "Full Transparency",
+  "ingredients.eyebrowUnit": "Ingredients",
+  "ingredients.filterAll": "All",
+  "ingredients.filterByAllergenAria": "Filter by allergen",
+  "ingredients.foundIn": "Found in:",
+  "ingredients.lede": "Plain-English cosmetic definitions for every botanical, butter, wax, and mineral used across the shop.",
+  "ingredients.resetBtn": "Show all ingredients",
+  "ingredients.searchLabel": "Filter ingredients",
+  "ingredients.searchPlaceholder": "Filter ingredients...",
+  "ingredients.seeAlso": "See also:",
+  "ingredients.shopAll": "Shop all",
+  "ingredients.title": "Ingredient Glossary",
+  "ingredients.utilityAria": "Filter and browse ingredients",
   "journal.addToCart": "+ Add to Cart",
   "journal.backToJournal": "← Back to Journal",
   "journal.clearFilter": "Clear Filter ✕",
@@ -1071,6 +1093,7 @@
   "pdp.baseNotes": "Base Notes",
   "pdp.bathTeaHowToApply": "Steep 1 filled muslin bag in hot running bathwater for 5 minutes, then squeeze gently while soaking for 20 minutes.",
   "pdp.botanicalPairing": "Pair this item with complementary botanicals crafted to work together.",
+  "pdp.browseGlossary": "Browse full Ingredient Glossary",
   "pdp.browseIntensityMedium": "Browse all Medium scents",
   "pdp.browseIntensityStrong": "Browse all Strong scents",
   "pdp.browseIntensitySubtle": "Browse all Subtle scents",
@@ -1298,6 +1321,7 @@
   "pdp.glossary.note.waxyFattyAlcoholDerivedFrom": "Waxy, fatty alcohol derived from plants that thickens emulsions and softens texture without drying.",
   "pdp.glossary.note.wholeDriedLavenderBlossomsUsed": "Whole dried lavender blossoms used in bath soaks, teas, and apothecary blends.",
   "pdp.glossary.note.wholeDriedLavenderFlowersAdding": "Whole dried lavender flowers adding natural purple color and gentle herbaceous scent.",
+  "pdp.glossaryEntry": "Glossary entry",
   "pdp.goodToKnow": "Good to know",
   "pdp.hadAReaction": "Had a reaction? Tell us and we will log it and make it right.",
   "pdp.handmadeByOne": "Handmade in small batches by one person in Landrum, SC",
@@ -1403,6 +1427,7 @@
   "pdp.shimmerOilPatchTest": "Contains sweet almond oil (tree nut), cosmetic mica, and fragrance. Apply 1 drop to inner wrist and wait 24 hours before full body application.",
   "pdp.shippingNote": "Free tracked shipping at $40+ · ships from Landrum, SC in 1–3 business days",
   "pdp.shippingReturnsCheckout": "Shipping, returns and checkout",
+  "pdp.shopMatchingProducts": "Shop matching products",
   "pdp.showPhoto1of2": "Show photo 1 of 2",
   "pdp.showPhoto1of3": "Show photo 1 of 3",
   "pdp.showPhoto1of4": "Show photo 1 of 4",
@@ -1848,7 +1873,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
-    window.YL_LOCALES['en']._indexKeyHash = "36150e1d9299";
+    window.YL_LOCALES['en']._indexKeyHash = "8ecabc1395cf";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1864,6 +1889,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES, _keyHash: "36150e1d9299" };
+    module.exports = { phrases: PHRASES, _keyHash: "8ecabc1395cf" };
   }
 })();

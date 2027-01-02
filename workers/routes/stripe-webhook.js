@@ -3187,6 +3187,14 @@ export async function processStripeEvent(event, env, ctx) {
           currentPeriodEnd: nextRenewalMs,
           cancelAtPeriodEnd: Boolean(sub.cancel_at_period_end)
         });
+        if (event.type === "customer.subscription.deleted") {
+          await releasePromoRedemption(env.STATE_DB, `sub_${sub.id}`).catch((relErr) => {
+            console.warn(
+              "stripe-webhook: subscription cancel promo hold release failed:",
+              relErr && relErr.message
+            );
+          });
+        }
         outcome.subscription = { id: sub.id, status: effectiveStatus };
       } catch (err) {
         failures.push(`subscription-sync: ${err && err.message}`);
@@ -3198,9 +3206,118 @@ export async function processStripeEvent(event, env, ctx) {
       typeof inv.subscription === "string"
         ? inv.subscription
         : (inv.subscription && inv.subscription.id) || "";
+    if (env.STATE_DB) {
+      let invDiscounts = Array.isArray(inv.discounts)
+        ? inv.discounts
+        : inv.discount
+          ? [inv.discount]
+          : [];
+      if (
+        invDiscounts.some((d) => typeof d === "string") &&
+        typeof inv.id === "string" &&
+        inv.id.trim() &&
+        env.STRIPE_SECRET_KEY
+      ) {
+        const expandedInv = await stripeGet(
+          env,
+          `/invoices/${encodeURIComponent(inv.id.trim())}?expand[]=discounts.promotion_code`
+        ).catch(() => null);
+        if (expandedInv) {
+          invDiscounts = Array.isArray(expandedInv.discounts)
+            ? expandedInv.discounts
+            : expandedInv.discount
+              ? [expandedInv.discount]
+              : invDiscounts;
+        }
+      }
+      const invPromoEntries = [];
+      const seenPromoIds = new Set();
+      for (const d of invDiscounts) {
+        if (!d || typeof d !== "object") continue;
+        const promoObj =
+          d.promotion_code && typeof d.promotion_code === "object" ? d.promotion_code : null;
+        const promoId =
+          typeof d.promotion_code === "string"
+            ? d.promotion_code.trim()
+            : promoObj && typeof promoObj.id === "string"
+              ? promoObj.id.trim()
+              : "";
+        if (!promoId || seenPromoIds.has(promoId)) continue;
+        seenPromoIds.add(promoId);
+        const couponObj =
+          (d.coupon && typeof d.coupon === "object" ? d.coupon : null) ||
+          (d.source && d.source.coupon && typeof d.source.coupon === "object"
+            ? d.source.coupon
+            : null) ||
+          (promoObj && promoObj.coupon && typeof promoObj.coupon === "object"
+            ? promoObj.coupon
+            : null) ||
+          (promoObj &&
+          promoObj.promotion &&
+          promoObj.promotion.coupon &&
+          typeof promoObj.promotion.coupon === "object"
+            ? promoObj.promotion.coupon
+            : null);
+        const couponId =
+          (couponObj && couponObj.id) ||
+          (typeof d.coupon === "string" && d.coupon.trim() ? d.coupon.trim() : null) ||
+          (d.source && typeof d.source.coupon === "string" && d.source.coupon.trim()
+            ? d.source.coupon.trim()
+            : null);
+        invPromoEntries.push({
+          promoId,
+          couponId: couponId || null,
+          code: (promoObj && promoObj.code) || ""
+        });
+      }
+      if (invPromoEntries.length) {
+        await ensureSchema(env.STATE_DB);
+        const invSessionKey = String(inv.id || subId || `inv_${Date.now()}`);
+        for (const entry of invPromoEntries) {
+          try {
+            await markRewardStatus(env.STATE_DB, { promoId: entry.promoId }, "redeemed");
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice loyalty_rewards mark redeemed failed:",
+              err && err.message
+            );
+          }
+          try {
+            await markReferralRewardRedeemed(env.STATE_DB, entry.promoId);
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice referral_attributions mark redeemed failed:",
+              err && err.message
+            );
+          }
+          try {
+            await commitPromoRedemption(env.STATE_DB, invSessionKey, entry);
+          } catch (err) {
+            console.warn(
+              "stripe-webhook: invoice promo_redemptions commit failed:",
+              err && err.message
+            );
+          }
+          if (subId) {
+            await releasePromoRedemption(
+              env.STATE_DB,
+              `sub_${subId}`,
+              Date.now(),
+              entry.promoId
+            ).catch((relErr) => {
+              console.warn(
+                "stripe-webhook: invoice subscription hold release failed:",
+                relErr && relErr.message
+              );
+            });
+          }
+        }
+      }
+    }
     const isRenewal = inv.billing_reason === "subscription_cycle";
     const isImmediateShipment =
-      inv.billing_reason === "subscription_update" && Number(inv.amount_paid) > 0;
+      inv.billing_reason === "subscription_update" &&
+      (Number(inv.amount_paid) > 0 || Number(inv.subtotal) > 0);
     if (subId && (isRenewal || isImmediateShipment)) {
       try {
         const invLines = inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data : [];

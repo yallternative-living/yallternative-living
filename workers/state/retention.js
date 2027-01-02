@@ -49,7 +49,8 @@ export const EMAIL_KINDS = [
   "loyalty-reward",
   "referral-reward",
   "welcome-code",
-  "winback"
+  "winback",
+  "reward-expiry-reminder"
 ];
 
 /**
@@ -69,6 +70,7 @@ export const EMAIL_KIND_TOPICS = Object.freeze({
   "referral-reward": "lifecycle",
   "welcome-code": "lifecycle",
   winback: "lifecycle",
+  "reward-expiry-reminder": "lifecycle",
   birthday: "birthday"
 });
 
@@ -951,13 +953,17 @@ export async function saveWelcomeCode(db, args, now = Date.now()) {
  */
 export async function getWelcomeCode(db, email, now = Date.now()) {
   const row = await db
-    .prepare("SELECT code, expires_at FROM welcome_codes WHERE email = ?")
+    .prepare("SELECT code, promo_id, expires_at FROM welcome_codes WHERE email = ?")
     .bind(normalizeEmail(email))
     .first();
   if (!row) return null;
   const expiresAt = Number(row.expires_at) || 0;
   if (expiresAt > 0 && expiresAt * 1000 <= now) return null;
-  return { code: String(row.code), expiresAt };
+  return {
+    code: String(row.code),
+    promoId: row.promo_id ? String(row.promo_id) : null,
+    expiresAt
+  };
 }
 
 /** One queued row by id. Used to decide whether a reward still needs minting. */

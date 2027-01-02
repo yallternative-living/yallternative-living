@@ -148,6 +148,8 @@ async function pageWith(browser, base, scenario) {
   }
   const seen = {
     link: [],
+    codeRequest: [],
+    codeVerify: [],
     list: [],
     claims: [],
     changeRequests: [],
@@ -194,7 +196,29 @@ async function pageWith(browser, base, scenario) {
     }
     if (pathname === "/api/orders/request-link") {
       seen.link.push({ method: req.method(), body: req.postData() || "" });
-      const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
+      const answer =
+        typeof scenario.link === "function"
+          ? scenario.link({ method: req.method(), body: req.postData() || "" })
+          : scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/request-code") {
+      seen.codeRequest.push({ method: req.method(), body: req.postData() || "" });
+      const answer =
+        typeof scenario.codeRequest === "function"
+          ? scenario.codeRequest({ method: req.method(), body: req.postData() || "" })
+          : scenario.codeRequest || { status: 200, body: { ok: true, message: "neutral" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/verify-code") {
+      seen.codeVerify.push({ method: req.method(), body: req.postData() || "" });
+      const answer =
+        typeof scenario.codeVerify === "function"
+          ? scenario.codeVerify({ method: req.method(), body: req.postData() || "" })
+          : scenario.codeVerify || {
+              status: 200,
+              body: { ok: true, sessionToken: "v1.otp-session-token.sig", expiresAt: 1900000000 }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/email-preferences") {
@@ -400,10 +424,13 @@ async function pageWith(browser, base, scenario) {
       seen.analytics.push(url);
     }
     if (pathname === "/api/orders/subscriptions") {
-      const answer = scenario.subscriptions || {
-        status: 200,
-        body: { ok: true, subscriptions: [], canOpenBillingPortal: false }
-      };
+      const answer =
+        typeof scenario.subscriptions === "function"
+          ? scenario.subscriptions()
+          : scenario.subscriptions || {
+              status: 200,
+              body: { ok: true, subscriptions: [], canOpenBillingPortal: false }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/billing-portal") {
@@ -428,7 +455,7 @@ async function pageWith(browser, base, scenario) {
     }
     if (
       pathname &&
-      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon)$/.test(
+      /^\/api\/orders\/subscriptions\/[^/]+\/(skip|cadence|pause|resume|quantity|order-now|swap|add-addon|remove-addon|apply-reward)$/.test(
         pathname
       )
     ) {
@@ -482,6 +509,9 @@ async function pageWith(browser, base, scenario) {
         })
         .catch(() => {});
     }
+    if (typeof scenario.onRequest === "function" && scenario.onRequest(req, pathname)) {
+      return;
+    }
     const local = pathname !== null || url.startsWith("data:");
     (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
@@ -498,6 +528,21 @@ async function waitFor(page, fn, timeoutMs = 4000) {
     if (Date.now() > deadline) return null;
     await sleep(60);
   }
+}
+
+async function clickOrderLookupSubmit(page, timeoutMs = 4000) {
+  await waitFor(
+    page,
+    () => {
+      const btn = document.getElementById("orderLookupSubmitBtn");
+      return Boolean(btn && !btn.disabled);
+    },
+    timeoutMs
+  );
+  await page.$eval("#orderLookupSubmitBtn", (el) =>
+    el.scrollIntoView({ behavior: "instant", block: "center" })
+  );
+  await page.click("#orderLookupSubmitBtn");
 }
 
 async function formSnapshot(page) {
@@ -531,7 +576,10 @@ async function main() {
     errorGuard: {
       ignoreFailedRequests: [
         /\/assets\/js\/orders-claim-drawer\.js(?:$|\?)/,
-        /\/assets\/js\/orders-gift-receipt\.js(?:$|\?)/
+        /\/assets\/js\/orders-gift-receipt\.js(?:$|\?)/,
+        /\/assets\/js\/orders-subscriptions-swap\.js(?:$|\?)/,
+        /\/assets\/js\/orders-subscriptions-actions\.js(?:$|\?)/,
+        /\/assets\/js\/products-data\.js(?:$|\?)/
       ]
     }
   });
@@ -566,7 +614,10 @@ async function main() {
       "a bad address is refused on the page",
       badState.error === false && badState.text.length > 0
     );
-    check("and NO request leaves the browser for it", known.seen.link.length === 0);
+    check(
+      "and NO request leaves the browser for it",
+      known.seen.codeRequest.length === 0 && known.seen.link.length === 0
+    );
 
     await known.page.evaluate(() => {
       document.getElementById("ordersEmailInput").value = "Buyer@Example.com";
@@ -578,12 +629,14 @@ async function main() {
     );
     check("a good address shows the confirmation", !!confirmed);
     check(
-      "exactly one POST went to /api/orders/request-link",
-      known.seen.link.length === 1 && known.seen.link[0].method === "POST"
+      "exactly one POST went to /api/orders/request-code",
+      known.seen.codeRequest.length === 1 &&
+        known.seen.codeRequest[0].method === "POST" &&
+        known.seen.link.length === 0
     );
     let posted = null;
     try {
-      posted = JSON.parse(known.seen.link[0].body);
+      posted = JSON.parse(known.seen.codeRequest[0].body);
     } catch {
       posted = null;
     }
@@ -593,7 +646,11 @@ async function main() {
       JSON.stringify(posted)
     );
     const afterKnown = await formSnapshot(known.page);
-    check("the form is gone once the link is requested", afterKnown.formHidden);
+    check("the email form is hidden once the code is requested", afterKnown.formHidden);
+    check(
+      "the 6-digit code verification form is visible",
+      await known.page.evaluate(() => !document.getElementById("ordersVerifyForm").hidden)
+    );
     const content = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
     );
@@ -611,7 +668,7 @@ async function main() {
 
     // The same flow for an address the (mocked) Worker knows nothing about.
     const unknown = await pageWith(browser, base, {
-      link: { status: 200, body: { ok: true, message: "neutral" } }
+      codeRequest: { status: 200, body: { ok: true, message: "different worker copy" } }
     });
     await unknown.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
     await waitFor(unknown.page, () => !document.getElementById("ordersRequestBtn").disabled);
@@ -633,9 +690,30 @@ async function main() {
     );
     await unknown.context.close();
 
+    // And a bounced address produces the exact same DOM as well.
+    const bounced = await pageWith(browser, base, {
+      codeRequest: { status: 200, body: { ok: true, message: "bounced neutral" } }
+    });
+    await bounced.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    await waitFor(bounced.page, () => !document.getElementById("ordersRequestBtn").disabled);
+    await bounced.page.type("#ordersEmailInput", "not-an-address");
+    await bounced.page.click("#ordersRequestBtn");
+    await waitFor(bounced.page, () => !document.getElementById("ordersRequestError").hidden);
+    await bounced.page.evaluate(() => {
+      document.getElementById("ordersEmailInput").value = "bounced@example.com";
+    });
+    await bounced.page.click("#ordersRequestBtn");
+    await waitFor(bounced.page, () => !document.getElementById("ordersRequestConfirm").hidden);
+    const afterBounced = await formSnapshot(bounced.page);
+    check(
+      "NEUTRALITY: the page after a bounced address is byte-identical to the page after a known one",
+      strip(afterBounced) === strip(afterKnown)
+    );
+    await bounced.context.close();
+
     // A rate limit is the one thing the page does say.
     const limited = await pageWith(browser, base, {
-      link: { status: 429, body: { error: "slow" } }
+      codeRequest: { status: 429, body: { error: "slow" } }
     });
     await limited.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
     await waitFor(limited.page, () => !document.getElementById("ordersRequestBtn").disabled);
@@ -1434,10 +1512,7 @@ async function main() {
       JSON.stringify(redirState)
     );
     await redir.page.type("#orderEmailInput", "shopper@example.com");
-    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await redir.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(redir.page);
     const unavailableRendered = await waitFor(redir.page, () => {
       const el = document.querySelector("#orderTimelineContainer .order-lookup-unavailable");
       return el && !document.getElementById("orderStatusResultSection").hidden;
@@ -1450,10 +1525,7 @@ async function main() {
       el.scrollIntoView({ behavior: "instant", block: "center" });
     });
     await redir.page.type("#orderQueryInput", "NOT-A-CODE");
-    await redir.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await redir.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(redir.page);
     await waitFor(redir.page, () => {
       const err = document.getElementById("orderStatusError");
       return err && !err.hidden && err.textContent.trim().length > 0;
@@ -2212,10 +2284,7 @@ async function main() {
     );
 
     await singlePage.page.type("#orderEmailInput", "shopper@example.com");
-    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await singlePage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(singlePage.page);
     const singleCardReady = await waitFor(
       singlePage.page,
       () => !!document.querySelector("#orderTimelineContainer .order-status-result")
@@ -2297,10 +2366,7 @@ async function main() {
 
     // Re-lookup with existing cancellation hold + claim badge
     singleOrderMode = "cancel_hold";
-    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await singlePage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(singlePage.page);
     const holdBadges = await waitFor(singlePage.page, () => {
       const badges = Array.from(
         document.querySelectorAll("#orderTimelineContainer .orders-claim-badge")
@@ -2319,10 +2385,7 @@ async function main() {
 
     // Re-lookup as a shipped order with tracking link -> hides Cancel or edit address
     singleOrderMode = "shipped";
-    await singlePage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await singlePage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(singlePage.page);
     const shippedState = await waitFor(singlePage.page, () => {
       const heading = document.querySelector(
         "#orderTimelineContainer .order-status-result-heading"
@@ -3936,10 +3999,7 @@ async function main() {
       waitUntil: "networkidle2"
     });
     await capPage.page.type("#orderEmailInput", "cap@example.com");
-    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await capPage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(capPage.page);
     const singlePickupBtn = await waitFor(capPage.page, () => {
       const btn = document.querySelector("#orderTimelineContainer .orders-change-btn");
       return btn
@@ -3958,10 +4018,7 @@ async function main() {
       const refInput = document.getElementById("orderQueryInput");
       if (refInput) refInput.value = "cs_test_capdigsent4444";
     });
-    await capPage.page.$eval("#orderLookupSubmitBtn", (el) =>
-      el.scrollIntoView({ behavior: "instant", block: "center" })
-    );
-    await capPage.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(capPage.page);
     const singleSentState = await waitFor(capPage.page, () => {
       const heading = document.querySelector(
         "#orderTimelineContainer .order-status-result-heading"
@@ -5370,18 +5427,32 @@ async function main() {
     await mobileMagic.page.click('#ordersRequestForm button[type="submit"]');
     const magicConfirmed = await waitFor(mobileMagic.page, () => {
       const confirm = document.getElementById("ordersRequestConfirm");
-      return !!(confirm && !confirm.hidden);
+      const verifyForm = document.getElementById("ordersVerifyForm");
+      return !!(confirm && !confirm.hidden && verifyForm && !verifyForm.hidden);
     });
     const magicOverflowAfter = await measureHorizontalOverflow(mobileMagic.page);
+    const otpTouch = await inspectTouchControls(
+      mobileMagic.page,
+      [
+        "#ordersCodeInput",
+        "#ordersVerifyBtn",
+        "#ordersResendCodeBtn",
+        "#ordersChangeEmailBtn",
+        "#ordersFallbackLinkBtn"
+      ],
+      { minHeight: 40, minWidth: 44 }
+    );
     check(
-      "[mobile 375x667] magic-link submit POSTs /api/orders/request-link and shows confirmation with zero overflow",
+      "[mobile 375x667] OTP submit POSTs /api/orders/request-code, reveals code step with usable touch targets and zero overflow",
       Boolean(magicConfirmed) &&
-        mobileMagic.seen.link.length === 1 &&
+        mobileMagic.seen.codeRequest.length === 1 &&
+        otpTouch.ok &&
         !magicOverflowAfter.hasOverflow &&
         mobileMagic.pageErrors.length === 0,
       JSON.stringify({
         magicConfirmed,
-        links: mobileMagic.seen.link,
+        codeRequests: mobileMagic.seen.codeRequest,
+        otpTouch: otpTouch.results,
         magicOverflowAfter,
         pageErrors: mobileMagic.pageErrors
       })
@@ -6672,7 +6743,7 @@ async function main() {
     };
 
     const s24 = await pageWith(browser, base, { mobile: "iphone", list: mockPaged });
-    await s24.page.goto(`${base}/orders.html?token=v1.b58.sig`, { waitUntil: "domcontentloaded" });
+    await s24.page.goto(`${base}/orders.html?token=v1.b58.sig`, { waitUntil: "networkidle2" });
     await waitFor(s24.page, () => document.querySelectorAll(".orders-card").length === 20);
     const s24Init = await s24.page.evaluate(() => {
       const cards = Array.from(document.querySelectorAll(".orders-card"));
@@ -7542,10 +7613,10 @@ async function main() {
     );
     await s27Lookup.page.type("#orderQueryInput", "cs_test_lookupPickup99887766");
     await s27Lookup.page.type("#orderEmailInput", "shopper@example.com");
-    await s27Lookup.page.click("#orderLookupSubmitBtn");
+    await clickOrderLookupSubmit(s27Lookup.page, 6000);
     await s27Lookup.page.evaluate(() => {
       const res = document.querySelector(".order-status-result .yl-pickup-card");
-      const form = document.getElementById("orderLookupForm");
+      const form = document.getElementById("orderStatusPageForm");
       const btn = document.getElementById("orderLookupSubmitBtn");
       if (!res && btn && !btn.disabled && form) {
         if (typeof form.requestSubmit === "function") form.requestSubmit(btn);
@@ -7958,7 +8029,7 @@ async function main() {
         }
       });
       await s29.page.goto(`${base}/orders.html?token=v1.s29.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(s29.page, () => document.querySelectorAll(".orders-card").length === 1);
       const s27BeforeClick = await s29.page.evaluate(() => ({
@@ -8052,14 +8123,138 @@ async function main() {
           body: { ok: false, sent: false, error: "Expired" }
         })
       });
+      await s29Exp.page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
       await s29Exp.page.goto(`${base}/orders.html?token=v1.s27exp.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(s29Exp.page, () => Boolean(document.querySelector(".orders-item-review-link")));
       await s29Exp.page.click(".orders-item-review-link");
       await waitFor(s29Exp.page, () =>
         Boolean(document.getElementById("ordersReviewDialog")?.open)
       );
+      await waitFor(s29Exp.page, () => {
+        const addBtn = document.querySelector(".orders-review-photo-add");
+        return Boolean(addBtn && Math.round(addBtn.getBoundingClientRect().width) === 64);
+      });
+
+      // Mobile photo tray: upload 2 photos at 390px and verify 44x44px remove targets & non-overlap
+      const mobilePhotoCheck = await s29Exp.page.evaluate(() => {
+        const input = document.getElementById("ordersReviewPhotos");
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(1024)], "bottle-1.jpg", { type: "image/jpeg" }));
+        dt.items.add(new File([new Uint8Array(1024)], "bottle-2.png", { type: "image/png" }));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+
+        const rectObj = (el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+            left: r.left,
+            width: Math.round(r.width),
+            height: Math.round(r.height)
+          };
+        };
+        const overlaps = (a, b) =>
+          !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+
+        const thumbs = [...document.querySelectorAll(".orders-review-photo-thumb")].map(rectObj);
+        const removes = [...document.querySelectorAll(".orders-review-photo-remove")].map(
+          (btn) => ({
+            rect: rectObj(btn),
+            ariaLabel: btn.getAttribute("aria-label") || "",
+            glyphHidden:
+              btn
+                .querySelector(".orders-review-photo-remove-glyph")
+                ?.getAttribute("aria-hidden") === "true"
+          })
+        );
+        const addEl = document.querySelector(".orders-review-photo-add");
+        const addRect = addEl ? rectObj(addEl) : null;
+        return {
+          thumbs,
+          removes,
+          addRect,
+          removeOverlap: removes.length === 2 ? overlaps(removes[0].rect, removes[1].rect) : false,
+          removeAddOverlap: Boolean(addRect && removes.some((rm) => overlaps(rm.rect, addRect))),
+          countText: document.querySelector(".orders-review-photo-count")?.textContent?.trim() || ""
+        };
+      });
+      check(
+        "Scenario 29: mobile photo remove buttons measure >=44x44px, wrap aria-hidden glyph, and do not overlap",
+        mobilePhotoCheck.thumbs.length === 2 &&
+          mobilePhotoCheck.thumbs.every((t) => t.width === 64 && t.height === 64) &&
+          mobilePhotoCheck.addRect?.width === 64 &&
+          mobilePhotoCheck.addRect?.height === 64 &&
+          mobilePhotoCheck.removes.length === 2 &&
+          mobilePhotoCheck.removes.every(
+            (rm) => rm.rect.width >= 44 && rm.rect.height >= 44 && rm.glyphHidden && rm.ariaLabel
+          ) &&
+          !mobilePhotoCheck.removeOverlap &&
+          !mobilePhotoCheck.removeAddOverlap &&
+          mobilePhotoCheck.countText === "2 of 3 uploaded",
+        JSON.stringify(mobilePhotoCheck)
+      );
+
+      // Verify 3 thumbnails fit cleanly at 320px width with zero horizontal overflow, then remove them
+      await s29Exp.page.setViewport({ width: 320, height: 640, isMobile: true, hasTouch: true });
+      const narrowCheck = await s29Exp.page.evaluate(() => {
+        const input = document.getElementById("ordersReviewPhotos");
+        const dt = new DataTransfer();
+        dt.items.add(new File([new Uint8Array(1024)], "bottle-3.webp", { type: "image/webp" }));
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        const dialog = document.getElementById("ordersReviewDialog");
+        const tray = dialog?.querySelector(".orders-review-photo-tray");
+        const trayRect = tray ? tray.getBoundingClientRect() : null;
+        const thumbs = [...document.querySelectorAll(".orders-review-photo-thumb")].map((el) => {
+          const r = el.getBoundingClientRect();
+          return { right: r.right, width: Math.round(r.width), height: Math.round(r.height) };
+        });
+        const removes = [...document.querySelectorAll(".orders-review-photo-remove")].map((b) => {
+          const r = b.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        });
+        return {
+          thumbCount: thumbs.length,
+          thumbsFitTray: Boolean(
+            trayRect &&
+            thumbs.every((t) => t.width === 64 && t.height === 64 && t.right <= trayRect.right + 1)
+          ),
+          removes,
+          trayOverflow: tray ? tray.scrollWidth > tray.clientWidth + 1 : true,
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1
+        };
+      });
+      check(
+        "Scenario 29: three 64x64px thumbnails fit cleanly at 320px with >=44x44px remove targets and zero overflow",
+        narrowCheck.thumbCount === 3 &&
+          narrowCheck.thumbsFitTray &&
+          narrowCheck.removes.every((r) => r.width >= 44 && r.height >= 44) &&
+          !narrowCheck.trayOverflow &&
+          !narrowCheck.docOverflow,
+        JSON.stringify(narrowCheck)
+      );
+
+      await s29Exp.page.click(".orders-review-photo-remove");
+      const afterRemove = await s29Exp.page.evaluate(() => ({
+        thumbCount: document.querySelectorAll(".orders-review-photo-thumb").length,
+        countText: document.querySelector(".orders-review-photo-count")?.textContent?.trim() || "",
+        focusedClass: document.activeElement?.className || ""
+      }));
+      check(
+        "Scenario 29: clicking photo remove button removes thumbnail, updates counter, and preserves focus",
+        afterRemove.thumbCount === 2 &&
+          afterRemove.countText === "2 of 3 uploaded" &&
+          afterRemove.focusedClass.includes("orders-review-photo-remove"),
+        JSON.stringify(afterRemove)
+      );
+
+      // Clear remaining test photos before 401 submission check
+      await s29Exp.page.click(".orders-review-photo-remove");
+      await s29Exp.page.click(".orders-review-photo-remove");
       await s29Exp.page.type("#ordersReviewDisplayName", "Morgan R.");
       await s29Exp.page.click(".orders-review-star[data-star='4']");
       const preservedText = "My carefully written review that must not be lost on 401.";
@@ -8196,7 +8391,7 @@ async function main() {
       });
 
       await s30.page.goto(`${base}/orders.html?token=v1.s30.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(
         s30.page,
@@ -8375,7 +8570,7 @@ async function main() {
       });
 
       await s31.page.goto(`${base}/orders.html?token=v1.s31.sig`, {
-        waitUntil: "domcontentloaded"
+        waitUntil: "networkidle2"
       });
       await waitFor(s31.page, () => Boolean(document.querySelector(".orders-sub-addon-btn")));
 
@@ -8498,7 +8693,7 @@ async function main() {
     }
 
     // ------------------------------------------------------------------
-    // Scenario 32: Inline itemized multi-item subscription rows
+    // Scenario 32: Inline itemized multi-item subscription rows (#1127)
     // ------------------------------------------------------------------
     {
       console.log(
@@ -8648,7 +8843,6 @@ async function main() {
         JSON.stringify(initMulti)
       );
 
-      // Increment first item quantity (+1)
       await s32.page.click(
         '.orders-sub-item-row[data-item-id="si_browser_1"] .orders-sub-item-qty-btn[data-qty="1"]'
       );
@@ -8681,7 +8875,6 @@ async function main() {
         JSON.stringify({ afterQty, actions: s32.seen.subActions })
       );
 
-      // Select new variant on item 2 -> inline confirm banner -> confirm switch
       await s32.page.select(
         '.orders-sub-item-row[data-item-id="si_browser_2"] .orders-sub-item-variant',
         optB1.label
@@ -8721,7 +8914,6 @@ async function main() {
         JSON.stringify(s32.seen.subActions)
       );
 
-      // Clicking Cancel plan shows Switch scent or size in retention bar and focuses first swappable dropdown
       await s32.page.click(".orders-sub-cancel-plan-btn");
       await waitFor(s32.page, () => Boolean(document.querySelector(".orders-sub-save-swap-btn")));
       await s32.page.click(".orders-sub-save-swap-btn");
@@ -8734,7 +8926,6 @@ async function main() {
         focusedItemId
       );
 
-      // Mobile 390x844 overflow & 44px touch targets
       const ov32 = await measureHorizontalOverflow(s32.page);
       check(
         "[mobile 390x844] multi-item subscription card has zero horizontal overflow",
@@ -8757,6 +8948,922 @@ async function main() {
         s32.pageErrors.join(" | ")
       );
       await s32.context.close();
+    }
+
+    /* ---------------------------------------------------- Scenario 33: OTP (#1130) */
+    {
+      console.log(
+        "\nScenario 33: 6-digit OTP verification (spaced & plain), 403 errors, resend, change email, and magic-link fallback"
+      );
+
+      let verifyCalls = 0;
+      const s33a = await pageWith(browser, base, {
+        codeVerify: ({ body }) => {
+          verifyCalls++;
+          const parsed = JSON.parse(body || "{}");
+          if (verifyCalls === 1) {
+            return {
+              status: 403,
+              body: { error: "<img src=x onerror=alert(1)> That code is invalid or has expired." }
+            };
+          }
+          if (parsed.email === "otp-spaced@example.com" && parsed.code === "482910") {
+            return {
+              status: 200,
+              body: { ok: true, sessionToken: "v1.spaced-otp-session.sig", expiresAt: 1900000000 }
+            };
+          }
+          return { status: 403, body: { error: "Invalid code" } };
+        }
+      });
+      await s33a.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+      await waitFor(s33a.page, () => !document.getElementById("ordersRequestBtn").disabled);
+      await s33a.page.type("#ordersEmailInput", "otp-spaced@example.com");
+      await s33a.page.click("#ordersRequestBtn");
+      await waitFor(s33a.page, () => !document.getElementById("ordersVerifyForm").hidden);
+
+      const slotVisibleStep2 = await s33a.page.evaluate(() => {
+        const slot = document.querySelector("#ordersRequestCard > .yl-turnstile-slot");
+        const reqForm = document.getElementById("ordersRequestForm");
+        return Boolean(slot && reqForm && reqForm.hidden && !reqForm.contains(slot));
+      });
+      check(
+        "Scenario 33A: .yl-turnstile-slot stays outside hidden #ordersRequestForm on Step 2",
+        slotVisibleStep2
+      );
+
+      await s33a.page.type("#ordersCodeInput", "123");
+      await s33a.page.click("#ordersVerifyBtn");
+      await waitFor(s33a.page, () => !document.getElementById("ordersVerifyError").hidden);
+      const shortErr = await s33a.page.evaluate(() => ({
+        hidden: document.getElementById("ordersVerifyError").hidden,
+        text: document.getElementById("ordersVerifyError").textContent.trim()
+      }));
+      check(
+        "Scenario 33A: non-6-digit code is rejected client-side with zero network calls",
+        shortErr.hidden === false && shortErr.text.length > 0 && s33a.seen.codeVerify.length === 0,
+        JSON.stringify(shortErr)
+      );
+
+      await s33a.page.evaluate(() => {
+        document.getElementById("ordersCodeInput").value = "000 000";
+      });
+      await s33a.page.click("#ordersVerifyBtn");
+      await waitFor(
+        s33a.page,
+        () =>
+          !document.getElementById("ordersVerifyError").hidden &&
+          /invalid or has expired/i.test(document.getElementById("ordersVerifyError").textContent)
+      );
+      const errSafety = await s33a.page.evaluate(() => {
+        const el = document.getElementById("ordersVerifyError");
+        return {
+          hasImg: el.querySelectorAll("img").length > 0,
+          verifyHidden: document.getElementById("ordersVerifyForm").hidden
+        };
+      });
+      check(
+        "Scenario 33A: 403 error renders safely via textContent and keeps code form visible",
+        !errSafety.hasImg && !errSafety.verifyHidden,
+        JSON.stringify(errSafety)
+      );
+
+      await s33a.page.click("#ordersResendCodeBtn");
+      await waitFor(
+        s33a.page,
+        () =>
+          document.getElementById("ordersVerifyError").hidden &&
+          !document.getElementById("ordersResendCodeBtn").disabled &&
+          document.getElementById("ordersCodeInput").value === ""
+      );
+      check(
+        "Scenario 33A: Resend code sends another POST /api/orders/request-code and clears error",
+        s33a.seen.codeRequest.length === 2,
+        JSON.stringify(s33a.seen.codeRequest)
+      );
+
+      await s33a.page.type("#ordersCodeInput", "482 910");
+      await s33a.page.click("#ordersVerifyBtn");
+      const s33aPainted = await waitFor(
+        s33a.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      );
+      const s33aState = await s33a.page.evaluate(() => ({
+        url: window.location.href,
+        storedToken: window.sessionStorage.getItem("yl_orders_session_token"),
+        cardHidden: document.getElementById("ordersRequestCard").hidden
+      }));
+      check(
+        "Scenario 33A: spaced 6-digit code verifies, stores yl_orders_session_token, loads orders via Bearer with zero URL PII/token and zero analytics",
+        Boolean(s33aPainted) &&
+          s33aState.storedToken === "v1.spaced-otp-session.sig" &&
+          s33aState.cardHidden &&
+          !s33aState.url.includes("token=") &&
+          !s33aState.url.includes("otp-spaced") &&
+          s33a.seen.list.length === 1 &&
+          s33a.seen.list[0].authorization === "Bearer v1.spaced-otp-session.sig" &&
+          s33a.seen.analytics.length === 0 &&
+          s33a.pageErrors.length === 0,
+        JSON.stringify({ s33aState, list: s33a.seen.list, errors: s33a.pageErrors })
+      );
+      await s33a.context.close();
+
+      const s33b = await pageWith(browser, base, {
+        codeVerify: ({ body }) => {
+          const parsed = JSON.parse(body || "{}");
+          return parsed.email === "otp-plain@example.com" && parsed.code === "654321"
+            ? {
+                status: 200,
+                body: { ok: true, sessionToken: "v1.plain-otp-session.sig", expiresAt: 1900000000 }
+              }
+            : { status: 403, body: { error: "Invalid code" } };
+        }
+      });
+      await s33b.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+      await waitFor(s33b.page, () => !document.getElementById("ordersRequestBtn").disabled);
+      await s33b.page.type("#ordersEmailInput", "otp-plain@example.com");
+      await s33b.page.click("#ordersRequestBtn");
+      await waitFor(s33b.page, () => !document.getElementById("ordersVerifyForm").hidden);
+      await s33b.page.type("#ordersCodeInput", "654321");
+      await s33b.page.click("#ordersVerifyBtn");
+      const s33bPainted = await waitFor(
+        s33b.page,
+        () => document.querySelectorAll(".orders-card").length === 2
+      );
+      check(
+        "Scenario 33B: plain 6-digit code verifies and opens orders via Bearer session",
+        Boolean(s33bPainted) &&
+          s33b.seen.list.length === 1 &&
+          s33b.seen.list[0].authorization === "Bearer v1.plain-otp-session.sig" &&
+          s33b.pageErrors.length === 0,
+        JSON.stringify({ list: s33b.seen.list, errors: s33b.pageErrors })
+      );
+      await s33b.context.close();
+
+      const s33c = await pageWith(browser, base, {});
+      await s33c.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+      await waitFor(s33c.page, () => !document.getElementById("ordersRequestBtn").disabled);
+      await s33c.page.type("#ordersEmailInput", "fallback-user@example.com");
+      await s33c.page.click("#ordersRequestBtn");
+      await waitFor(s33c.page, () => !document.getElementById("ordersVerifyForm").hidden);
+
+      await s33c.page.click("#ordersChangeEmailBtn");
+      const afterChange = await s33c.page.evaluate(() => ({
+        formHidden: document.getElementById("ordersRequestForm").hidden,
+        verifyHidden: document.getElementById("ordersVerifyForm").hidden,
+        confirmHidden: document.getElementById("ordersRequestConfirm").hidden,
+        emailVal: document.getElementById("ordersEmailInput").value,
+        action: document.getElementById("ordersRequestForm").getAttribute("data-turnstile-action")
+      }));
+      check(
+        "Scenario 33C: Try a different email resets back to email form in order_code mode",
+        !afterChange.formHidden &&
+          afterChange.verifyHidden &&
+          afterChange.confirmHidden &&
+          afterChange.emailVal === "" &&
+          afterChange.action === "order_code",
+        JSON.stringify(afterChange)
+      );
+
+      await s33c.page.click("#ordersUseLinkBtn");
+      await waitFor(
+        s33c.page,
+        () =>
+          document.getElementById("ordersRequestForm").getAttribute("data-turnstile-action") ===
+          "order_link"
+      );
+      await s33c.page.type("#ordersEmailInput", "link-user@example.com");
+      await s33c.page.click("#ordersRequestBtn");
+      await waitFor(
+        s33c.page,
+        () =>
+          !document.getElementById("ordersRequestConfirm").hidden &&
+          !document.getElementById("ordersTryAnotherWrap").hidden
+      );
+      const afterEmailLink = await s33c.page.evaluate(() => ({
+        verifyHidden: document.getElementById("ordersVerifyForm").hidden,
+        confirmText: document.getElementById("ordersRequestConfirm").textContent.trim()
+      }));
+      check(
+        "Scenario 33C: magic-link toggle from email step switches action to order_link and POSTs /api/orders/request-link",
+        s33c.seen.link.length === 1 &&
+          JSON.parse(s33c.seen.link[0].body).email === "link-user@example.com" &&
+          afterEmailLink.verifyHidden &&
+          /one-time link/i.test(afterEmailLink.confirmText),
+        JSON.stringify({ links: s33c.seen.link, afterEmailLink })
+      );
+
+      await s33c.page.click("#ordersTryAnotherBtn");
+      await waitFor(s33c.page, () => !document.getElementById("ordersRequestForm").hidden);
+      await s33c.page.type("#ordersEmailInput", "code-to-link@example.com");
+      await s33c.page.click("#ordersRequestBtn");
+      await waitFor(s33c.page, () => !document.getElementById("ordersVerifyForm").hidden);
+      await s33c.page.click("#ordersFallbackLinkBtn");
+      await waitFor(
+        s33c.page,
+        () =>
+          document.getElementById("ordersVerifyForm").hidden &&
+          !document.getElementById("ordersTryAnotherWrap").hidden
+      );
+      check(
+        "Scenario 33C: magic-link fallback from code-entry step POSTs /api/orders/request-link and shows neutral link confirmation",
+        s33c.seen.link.length === 2 &&
+          JSON.parse(s33c.seen.link[1].body).email === "code-to-link@example.com" &&
+          s33c.pageErrors.length === 0,
+        JSON.stringify({ links: s33c.seen.link, errors: s33c.pageErrors })
+      );
+      await s33c.context.close();
+    }
+
+    /* ------------------------------------------------------------ 34: swap script failure decouples pendingAddons & inline retry (#1132) */
+    {
+      console.log(
+        "\nScenario 34: orders-subscriptions-swap.js failure preserves pendingAddons and recovers via inline retry"
+      );
+      let failSwapOnce = true;
+      let swapRequests = 0;
+      let currentAddons = [
+        {
+          invoiceItemId: "ii_s34_sched_1",
+          productId: "oatmeal-honey-soap",
+          productName: "Oatmeal Honey Soap",
+          variantLabel: "Standard",
+          quantity: 1,
+          amountCents: 1200
+        }
+      ];
+      const s34Sub = {
+        subscriptionId: "sub_s34_swap_retry",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: currentAddons
+      };
+      const s34 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s34-swap-retry.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: { ok: true, subscriptions: [s34Sub], canOpenBillingPortal: true }
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          if (pathname.endsWith("/remove-addon")) {
+            currentAddons = currentAddons.filter((a) => a.invoiceItemId !== parsed.invoiceItemId);
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                removedInvoiceItemId: parsed.invoiceItemId,
+                pendingAddons: currentAddons,
+                subscription: { ...s34Sub, pendingAddons: currentAddons }
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: s34Sub } };
+        },
+        onRequest: (req, pathname) => {
+          if (pathname === "/assets/js/orders-subscriptions-swap.js") {
+            swapRequests++;
+            if (failSwapOnce) {
+              failSwapOnce = false;
+              req.abort("failed").catch(() => {});
+              return true;
+            }
+          }
+          return false;
+        }
+      });
+      await s34.page.setViewport({ width: 1280, height: 900 });
+      await s34.page.setBypassServiceWorker(true);
+      await s34.page.goto(`${base}/orders.html?token=v1.s34.sig`, {
+        waitUntil: "networkidle2"
+      });
+      await waitFor(
+        s34.page,
+        () =>
+          document.querySelectorAll(".orders-sub-addon-row").length === 1 &&
+          Boolean(document.querySelector("#ordersSubStatus .orders-sub-retry-btn"))
+      );
+
+      const s34Before = await s34.page.evaluate(() => {
+        const st = document.querySelector("#ordersSubStatus");
+        const retryBtn = st?.querySelector(".orders-sub-retry-btn");
+        const rect = retryBtn?.getBoundingClientRect();
+        return {
+          addonCount: document.querySelectorAll(".orders-sub-addon-row").length,
+          hasVariantSelect: Boolean(document.querySelector(".orders-sub-variant-select")),
+          hasCancelPlan: Boolean(document.querySelector(".orders-sub-cancel-plan-btn")),
+          statusHidden: st ? st.hidden : true,
+          statusRole: st?.getAttribute("role"),
+          statusLive: st?.getAttribute("aria-live"),
+          statusText: st?.textContent || "",
+          retryType: retryBtn?.getAttribute("type"),
+          retryHeight: rect ? Math.round(rect.height) : 0,
+          selectDisabled: document.querySelector(".orders-sub-select")?.disabled
+        };
+      });
+      check(
+        "Scenario 34: failed swap load still hydrates pendingAddons, keeps core controls enabled, and shows accessible inline retry",
+        s34Before.addonCount === 1 &&
+          !s34Before.hasVariantSelect &&
+          !s34Before.hasCancelPlan &&
+          !s34Before.statusHidden &&
+          s34Before.statusRole === "status" &&
+          s34Before.statusLive === "polite" &&
+          /switching and cancel options couldn't load/i.test(s34Before.statusText) &&
+          s34Before.retryType === "button" &&
+          s34Before.retryHeight >= 44 &&
+          s34Before.selectDisabled === false,
+        JSON.stringify(s34Before)
+      );
+
+      await s34.page.click(".orders-sub-addon-remove-btn");
+      await waitFor(
+        s34.page,
+        () => document.querySelectorAll(".orders-sub-addon-row").length === 0
+      );
+      check(
+        "Scenario 34: scheduled add-on remains removable when swap script failed",
+        s34.seen.subActions.some((a) => a.pathname.endsWith("/remove-addon"))
+      );
+
+      await s34.page.click("#ordersSubStatus .orders-sub-retry-btn");
+      await waitFor(
+        s34.page,
+        () =>
+          Boolean(document.querySelector(".orders-sub-cancel-plan-btn")) &&
+          Boolean(document.querySelector("#ordersSubStatus")?.hidden)
+      );
+      const s34After = await s34.page.evaluate(() => ({
+        hasCancelPlan: Boolean(document.querySelector(".orders-sub-cancel-plan-btn")),
+        hasVariantSelect: Boolean(document.querySelector(".orders-sub-variant-select")),
+        statusHidden: document.querySelector("#ordersSubStatus")?.hidden === true
+      }));
+      check(
+        "Scenario 34: clicking inline retry reloads orders-subscriptions-swap.js, binds cancel/swap controls, and clears status",
+        swapRequests === 2 && s34After.hasCancelPlan && s34After.statusHidden,
+        JSON.stringify({ swapRequests, s34After })
+      );
+      check(
+        "Scenario 34 has zero uncaught page errors",
+        s34.pageErrors.length === 0,
+        s34.pageErrors.join(" | ")
+      );
+      await s34.context.close();
+    }
+
+    /* ------------------------------------------------------------ 35: actions script failure & inline retry recovery (#1132) */
+    {
+      console.log(
+        "\nScenario 35: orders-subscriptions-actions.js failure recovers via inline retry button"
+      );
+      let failActionsOnce = true;
+      let actionsRequests = 0;
+      const s35Sub = {
+        subscriptionId: "sub_s35_act_retry",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: []
+      };
+      const s35 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s35-act-retry.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: { ok: true, subscriptions: [s35Sub], canOpenBillingPortal: true }
+        },
+        onRequest: (req, pathname) => {
+          if (pathname === "/assets/js/orders-subscriptions-actions.js") {
+            actionsRequests++;
+            if (failActionsOnce) {
+              failActionsOnce = false;
+              req.abort("failed").catch(() => {});
+              return true;
+            }
+          }
+          return false;
+        }
+      });
+      await s35.page.setViewport({ width: 1280, height: 900 });
+      await s35.page.setBypassServiceWorker(true);
+      await s35.page.goto(`${base}/orders.html?token=v1.s35.sig`, {
+        waitUntil: "networkidle2"
+      });
+      await waitFor(s35.page, () =>
+        Boolean(document.querySelector("#ordersSubStatus .orders-sub-retry-btn"))
+      );
+
+      const s35Before = await s35.page.evaluate(() => {
+        const st = document.querySelector("#ordersSubStatus");
+        const btn = st?.querySelector(".orders-sub-retry-btn");
+        const rect = btn?.getBoundingClientRect();
+        return {
+          selectDisabled: document.querySelector(".orders-sub-select")?.disabled === true,
+          pauseDisabled: document.querySelector(".orders-sub-pause-btn")?.disabled === true,
+          portalDisabled: document.querySelector("#ordersBillingPortalBtn")?.disabled === true,
+          statusText: st?.textContent || "",
+          retryType: btn?.getAttribute("type"),
+          retryHeight: rect ? Math.round(rect.height) : 0
+        };
+      });
+      check(
+        "Scenario 35: failed actions load disables cards, keeps portal button enabled, and renders accessible inline retry",
+        s35Before.selectDisabled &&
+          s35Before.pauseDisabled &&
+          !s35Before.portalDisabled &&
+          /couldn't load/i.test(s35Before.statusText) &&
+          s35Before.retryType === "button" &&
+          s35Before.retryHeight >= 44,
+        JSON.stringify(s35Before)
+      );
+
+      await s35.page.click("#ordersSubStatus .orders-sub-retry-btn");
+      await waitFor(
+        s35.page,
+        () =>
+          document.querySelector(".orders-sub-select")?.disabled === false &&
+          document.querySelector("#ordersSubscriptionsSection")?.dataset?.subActionsBound === "1"
+      );
+      const s35After = await s35.page.evaluate(() => ({
+        selectDisabled: document.querySelector(".orders-sub-select")?.disabled,
+        pauseDisabled: document.querySelector(".orders-sub-pause-btn")?.disabled,
+        statusHidden: document.querySelector("#ordersSubStatus")?.hidden === true
+      }));
+      check(
+        "Scenario 35: clicking inline retry reloads actions, binds listeners, re-enables controls, and clears status",
+        actionsRequests === 2 &&
+          s35After.selectDisabled === false &&
+          s35After.pauseDisabled === false &&
+          s35After.statusHidden,
+        JSON.stringify({ actionsRequests, s35After })
+      );
+      check(
+        "Scenario 35 has zero uncaught page errors",
+        s35.pageErrors.length === 0,
+        s35.pageErrors.join(" | ")
+      );
+      await s35.context.close();
+    }
+
+    /* ------------------------------------------------------------ 36: products-data.js failure does not cache empty add-on picker (#1132) */
+    {
+      console.log(
+        "\nScenario 36: products-data.js failure shows card feedback without caching empty picker and recovers on next click"
+      );
+      let productsRequests = 0;
+      const s36Sub = {
+        subscriptionId: "sub_s36_cat_retry",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: []
+      };
+      const s36 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s36-cat-retry.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: { ok: true, subscriptions: [s36Sub], canOpenBillingPortal: true }
+        },
+        onRequest: (req, pathname) => {
+          if (pathname === "/assets/js/products-data.js") {
+            productsRequests++;
+            if (productsRequests <= 2) {
+              req.abort("failed").catch(() => {});
+              return true;
+            }
+          }
+          return false;
+        }
+      });
+      await s36.page.setViewport({ width: 1280, height: 900 });
+      await s36.page.setBypassServiceWorker(true);
+      await s36.page.goto(`${base}/orders.html?token=v1.s36.sig`, {
+        waitUntil: "networkidle2"
+      });
+      await waitFor(
+        s36.page,
+        () =>
+          document.querySelector(".orders-sub-addon-btn") &&
+          document.querySelector(".orders-sub-addon-btn").disabled === false
+      );
+
+      await s36.page.click(".orders-sub-addon-btn");
+      await waitFor(s36.page, () => {
+        const fb = document.querySelector(".orders-sub-feedback");
+        return Boolean(fb && !fb.hidden && fb.classList.contains("is-error"));
+      });
+      const s36AfterFail = await s36.page.evaluate(() => ({
+        hasPicker: Boolean(document.querySelector(".orders-sub-picker")),
+        feedbackText: document.querySelector(".orders-sub-feedback")?.textContent || "",
+        btnDisabled: document.querySelector(".orders-sub-addon-btn")?.disabled
+      }));
+      check(
+        "Scenario 36: failed products-data.js load shows error feedback without mounting empty picker",
+        !s36AfterFail.hasPicker &&
+          /catalog/i.test(s36AfterFail.feedbackText) &&
+          s36AfterFail.btnDisabled === false,
+        JSON.stringify({ productsRequests, s36AfterFail })
+      );
+
+      await s36.page.click(".orders-sub-addon-btn");
+      await waitFor(
+        s36.page,
+        () =>
+          Boolean(document.querySelector(".orders-sub-picker:not([hidden])")) &&
+          document.querySelectorAll(".orders-sub-picker-item").length > 0
+      );
+      const s36Recovered = await s36.page.evaluate(() => ({
+        itemCount: document.querySelectorAll(".orders-sub-picker-item").length,
+        feedbackHidden: document.querySelector(".orders-sub-feedback")?.hidden === true
+      }));
+      check(
+        "Scenario 36: second click retries products-data.js, clears error feedback, and opens populated picker",
+        productsRequests >= 3 && s36Recovered.itemCount > 0 && s36Recovered.feedbackHidden,
+        JSON.stringify({ productsRequests, s36Recovered })
+      );
+      check(
+        "Scenario 36 has zero uncaught page errors",
+        s36.pageErrors.length === 0,
+        s36.pageErrors.join(" | ")
+      );
+      await s36.context.close();
+    }
+
+    // ------------------------------------------------------------------
+    // Scenario 37: Subscription card inline reward picker (#1137)
+    // ------------------------------------------------------------------
+    console.log("\nScenario 37: Subscription card inline reward picker");
+    {
+      const nowMs = Date.now();
+      const expSec1 = Math.floor((nowMs + 25 * 86400 * 1000) / 1000);
+      const expMs2 = nowMs + 18 * 86400 * 1000;
+      let s37Subs = [
+        {
+          subscriptionId: "sub_rw_ui_1",
+          status: "active",
+          productId: "sleep-salve",
+          productName: "Sleep Salve",
+          variantLabel: "2 oz",
+          quantity: 1,
+          intervalKey: "every-30-days",
+          unitAmountCents: 1800,
+          currentPeriodEnd: Date.UTC(2030, 5, 15),
+          cancelAtPeriodEnd: false,
+          appliedDiscount: null
+        },
+        {
+          subscriptionId: "sub_rw_ui_2",
+          status: "active",
+          productId: "cedar-balm",
+          productName: "Cedar Balm",
+          variantLabel: "2 oz",
+          quantity: 1,
+          intervalKey: "every-30-days",
+          unitAmountCents: 1600,
+          currentPeriodEnd: Date.UTC(2030, 5, 22),
+          cancelAtPeriodEnd: false,
+          appliedDiscount: null
+        },
+        {
+          subscriptionId: "sub_rw_ui_pre",
+          status: "active",
+          productId: "oatmeal-soap",
+          productName: "Oatmeal Honey Soap",
+          variantLabel: "4 oz",
+          quantity: 1,
+          intervalKey: "every-60-days",
+          unitAmountCents: 1200,
+          currentPeriodEnd: Date.UTC(2030, 6, 1),
+          cancelAtPeriodEnd: false,
+          appliedDiscount: { code: "YL-PRE-5OFF", promoId: "promo_pre", amountOffCents: 500 }
+        }
+      ];
+      let s37Loyalty = {
+        balance: 140,
+        threshold: 100,
+        rewardCents: 500,
+        rewards: [
+          {
+            id: "rw_ui_1",
+            code: "YL-ALT-7K2M",
+            amountCents: 500,
+            status: "active",
+            expiresAt: expSec1
+          }
+        ],
+        entries: []
+      };
+      let s37Referrals = {
+        code: "FRIEND-UI",
+        activeRewards: [
+          {
+            code: "YL-REF-4N9P",
+            amountCents: 500,
+            expiresAt: expMs2
+          }
+        ]
+      };
+      const s37 = await pageWith(browser, base, {
+        list: () => ({
+          status: 200,
+          body: {
+            ...ORDERS,
+            loyalty: s37Loyalty,
+            referral: s37Referrals,
+            sessionToken: "v1.s37.session.tok"
+          }
+        }),
+        subscriptions: () => ({
+          status: 200,
+          body: { ok: true, subscriptions: s37Subs, canOpenBillingPortal: true }
+        }),
+        loyaltyRedeem: () => {
+          s37Loyalty = {
+            ...s37Loyalty,
+            balance: 40,
+            rewards: [
+              ...s37Loyalty.rewards,
+              {
+                id: "rw_ui_mint",
+                code: "YL-MINT-5OFF",
+                amountCents: 500,
+                status: "active",
+                expiresAt: expSec1
+              }
+            ]
+          };
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              balance: 40,
+              reward: {
+                id: "rw_ui_mint",
+                code: "YL-MINT-5OFF",
+                amountCents: 500,
+                expiresAt: expSec1
+              },
+              loyalty: s37Loyalty
+            }
+          };
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          const m = /\/subscriptions\/([^/]+)\/apply-reward$/.exec(pathname);
+          if (m) {
+            const sid = m[1];
+            const disc = {
+              code: String(parsed.code || "").toUpperCase(),
+              promoId: "promo_" + sid,
+              amountOffCents: 500
+            };
+            s37Subs = s37Subs.map((s) =>
+              s.subscriptionId === sid ? { ...s, appliedDiscount: disc } : s
+            );
+            s37Loyalty = {
+              ...s37Loyalty,
+              rewards: s37Loyalty.rewards.filter((r) => r.code !== disc.code)
+            };
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                appliedDiscount: disc,
+                subscription: s37Subs.find((s) => s.subscriptionId === sid)
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: s37Subs[0] } };
+        }
+      });
+      await s37.page.setViewport({ width: 1280, height: 900 });
+      await s37.page.setBypassServiceWorker(true);
+      const rewardAssets = [];
+      s37.page.on("request", (req) => {
+        const u = req.url();
+        if (u.includes("orders-subscription-rewards.js")) rewardAssets.push(u);
+      });
+
+      await s37.page.goto(`${base}/orders.html?token=v1.s37.sig`, {
+        waitUntil: "networkidle2"
+      });
+      await waitFor(s37.page, () => {
+        const b = document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-btn'
+        );
+        return Boolean(b && !b.disabled);
+      });
+
+      const initState = await s37.page.evaluate(() => {
+        const c1 = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"]');
+        const cPre = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_pre"]');
+        const btn1 = c1?.querySelector(".orders-sub-reward-btn");
+        const btnPre = cPre?.querySelector(".orders-sub-reward-btn");
+        const r1 = btn1?.getBoundingClientRect();
+        return {
+          moduleLoaded: Boolean(window.YL_ORDERS_SUB_REWARDS),
+          btn1Enabled: Boolean(btn1 && !btn1.disabled),
+          btn1Height: r1 ? Math.round(r1.height) : 0,
+          preDiscountText: cPre?.querySelector(".orders-sub-discount")?.textContent?.trim() || "",
+          preBtnDisabled: Boolean(btnPre && btnPre.disabled)
+        };
+      });
+      check(
+        "Scenario 37: active card renders enabled >=44px Apply reward, defers orders-subscription-rewards.js, and pre-discounted card shows summary + disables Apply reward",
+        !initState.moduleLoaded &&
+          rewardAssets.length === 0 &&
+          initState.btn1Enabled &&
+          initState.btn1Height >= 44 &&
+          /\$5(?:\.00)? off next shipment/.test(initState.preDiscountText) &&
+          initState.preDiscountText.includes("YL-PRE-5OFF") &&
+          initState.preBtnDisabled,
+        JSON.stringify({ initState, rewardAssets })
+      );
+
+      await s37.page.click('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-btn');
+      await waitFor(s37.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-tray:not([hidden])'
+          )
+        )
+      );
+      const trayState = await s37.page.evaluate(() => {
+        const tray = document.querySelector(
+          '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-tray'
+        );
+        const codes = Array.from(tray?.querySelectorAll(".orders-sub-reward-item") || []).map(
+          (el) => el.dataset.rewardCode
+        );
+        const text = tray?.textContent || "";
+        const selRect = tray
+          ?.querySelector(".orders-sub-reward-select-btn")
+          ?.getBoundingClientRect();
+        return {
+          codes,
+          hasRedeemBtn: Boolean(tray?.querySelector(".orders-sub-reward-redeem-btn")),
+          hasExpiry: /Expires/i.test(text),
+          selHeight: selRect ? Math.round(selRect.height) : 0
+        };
+      });
+      check(
+        "Scenario 37: clicking Apply reward lazy-loads orders-subscription-rewards.js and lists Alt-Points + referral codes with expiry and Redeem CTA",
+        rewardAssets.some((u) => u.includes("orders-subscription-rewards.js")) &&
+          trayState.codes.includes("YL-ALT-7K2M") &&
+          trayState.codes.includes("YL-REF-4N9P") &&
+          trayState.hasRedeemBtn &&
+          trayState.hasExpiry &&
+          trayState.selHeight >= 44,
+        JSON.stringify({ trayState, rewardAssets })
+      );
+
+      await s37.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-item[data-reward-code="YL-ALT-7K2M"] .orders-sub-reward-select-btn'
+      );
+      await waitFor(s37.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-confirm:not([hidden])'
+          )
+        )
+      );
+      await s37.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-reward-confirm-btn'
+      );
+      await waitFor(s37.page, () =>
+        Boolean(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-discount')
+        )
+      );
+      const afterApply1 = await s37.page.evaluate(() => {
+        const c1 = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"]');
+        return {
+          discText: c1?.querySelector(".orders-sub-discount")?.textContent?.trim() || "",
+          btnDisabled: Boolean(c1?.querySelector(".orders-sub-reward-btn")?.disabled),
+          trayGone: !c1?.querySelector(".orders-sub-reward-tray"),
+          vaultText: document.getElementById("loyalty")?.textContent || ""
+        };
+      });
+      check(
+        "Scenario 37: applying existing code POSTs /apply-reward, shows $5.00 off next shipment, disables Apply reward, and removes spent code from vault",
+        /\$5(?:\.00)? off next shipment/.test(afterApply1.discText) &&
+          afterApply1.discText.includes("YL-ALT-7K2M") &&
+          afterApply1.btnDisabled &&
+          afterApply1.trayGone &&
+          !afterApply1.vaultText.includes("YL-ALT-7K2M") &&
+          s37.seen.subActions.some(
+            (a) =>
+              a.pathname === "/api/orders/subscriptions/sub_rw_ui_1/apply-reward" &&
+              JSON.parse(a.body || "{}").code === "YL-ALT-7K2M"
+          ),
+        JSON.stringify({ afterApply1, actions: s37.seen.subActions })
+      );
+
+      await s37.page.click('.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-btn');
+      await waitFor(s37.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-redeem-btn'
+          )
+        )
+      );
+      await s37.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-redeem-btn'
+      );
+      await waitFor(s37.page, () =>
+        Boolean(
+          document.querySelector(
+            '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-confirm:not([hidden])'
+          )
+        )
+      );
+      await s37.page.click(
+        '.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-reward-confirm-btn'
+      );
+      await waitFor(s37.page, () =>
+        Boolean(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-discount')
+        )
+      );
+      const afterRedeemApply = await s37.page.evaluate(() => {
+        const c2 = document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_2"]');
+        return {
+          discText: c2?.querySelector(".orders-sub-discount")?.textContent?.trim() || "",
+          btnDisabled: Boolean(c2?.querySelector(".orders-sub-reward-btn")?.disabled)
+        };
+      });
+      check(
+        "Scenario 37: Redeem 100 Alt-Points & apply mints code via /api/loyalty/redeem and applies it via /apply-reward",
+        s37.seen.loyaltyRedeem.length === 1 &&
+          /\$5(?:\.00)? off next shipment/.test(afterRedeemApply.discText) &&
+          afterRedeemApply.discText.includes("YL-MINT-5OFF") &&
+          afterRedeemApply.btnDisabled &&
+          s37.seen.subActions.some(
+            (a) =>
+              a.pathname === "/api/orders/subscriptions/sub_rw_ui_2/apply-reward" &&
+              JSON.parse(a.body || "{}").code === "YL-MINT-5OFF"
+          ),
+        JSON.stringify({
+          afterRedeemApply,
+          redeems: s37.seen.loyaltyRedeem,
+          actions: s37.seen.subActions
+        })
+      );
+
+      await s37.page.reload({ waitUntil: "networkidle2" });
+      await waitFor(s37.page, () =>
+        Boolean(
+          document.querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-discount')
+        )
+      );
+      const persisted = await s37.page.evaluate(() => ({
+        d1:
+          document
+            .querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_1"] .orders-sub-discount')
+            ?.textContent?.trim() || "",
+        d2:
+          document
+            .querySelector('.orders-sub-card[data-sub-id="sub_rw_ui_2"] .orders-sub-discount')
+            ?.textContent?.trim() || ""
+      }));
+      check(
+        "Scenario 37: applied discounts persist across page reload",
+        persisted.d1.includes("YL-ALT-7K2M") && persisted.d2.includes("YL-MINT-5OFF"),
+        JSON.stringify(persisted)
+      );
+      check(
+        "Scenario 37 has zero uncaught page errors",
+        s37.pageErrors.length === 0,
+        s37.pageErrors.join(" | ")
+      );
+      await s37.context.close();
     }
   } finally {
     await browser.close();

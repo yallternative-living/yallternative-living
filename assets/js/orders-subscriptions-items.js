@@ -16,6 +16,14 @@
     return Array.isArray(list) ? list.find((p) => p && p.id === id) || null : null;
   }
 
+  function findItemRow(card, id) {
+    return (
+      Array.from(card.querySelectorAll("." + P + "item-row")).find(
+        (r) => r.dataset.itemId === id
+      ) || null
+    );
+  }
+
   function variantOptions(productId) {
     var prod = findProduct(productId);
     var opts = prod?.variants?.options;
@@ -212,6 +220,14 @@
     sec.dataset.subItemsBound = "1";
     var [q, cl, mutate, openConfirm, , done] = api;
 
+    var refreshOrderNow = (card, sub) => {
+      var box = q(card, "confirm");
+      if (box && !box.hidden && box.dataset.action === "order-now" && h.orderNowMsg) {
+        var ct = q(box, "confirm-text");
+        if (ct) ct.textContent = h.orderNowMsg(sub);
+      }
+    };
+
     var origSetBusy = h.setBusy;
     if (origSetBusy && !h._itemsWrapped) {
       h._itemsWrapped = 1;
@@ -339,12 +355,11 @@
               var updatedItem = nextItems.find((it) => it.stripeItemId === qItemId) || qItem;
               var v = +updatedItem.quantity || nq;
               subs[idx].unitAmountCents = +sub.unitAmountCents || calcTotalCents(nextItems);
-              var row = card.querySelector(
-                "." + P + 'item-row[data-item-id="' + CSS.escape(qItemId) + '"]'
-              );
+              var row = findItemRow(card, qItemId);
               var valEl = row?.querySelector("." + P + "item-qty-val");
               if (valEl) valEl.textContent = String(v);
               syncMetaTotal(card, subs[idx], h);
+              refreshOrderNow(card, subs[idx]);
               done(card, idx);
               h.feedback(
                 card,
@@ -404,9 +419,7 @@
               var lbl = updatedItem.variantLabel || nextVar;
               var cents = +updatedItem.unitAmountCents || fallbackCents;
               subs[idx].unitAmountCents = +sub.unitAmountCents || calcTotalCents(nextItems);
-              var row = card.querySelector(
-                "." + P + 'item-row[data-item-id="' + CSS.escape(sItemId) + '"]'
-              );
+              var row = findItemRow(card, sItemId);
               var priceEl = row?.querySelector("." + P + "item-price");
               if (priceEl) priceEl.textContent = h.money(cents / 100) + " each";
               var sel = row?.querySelector("." + P + "item-variant");
@@ -418,6 +431,7 @@
               clearPending(card, box);
               box.hidden = true;
               syncMetaTotal(card, subs[idx], h);
+              refreshOrderNow(card, subs[idx]);
               done(card, idx);
               h.feedback(
                 card,

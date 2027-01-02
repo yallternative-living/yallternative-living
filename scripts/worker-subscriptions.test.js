@@ -8229,64 +8229,25 @@ async function run() {
         [],
         "order-now response must clear pendingAddons once swept onto immediate invoice"
       );
+      assert.strictEqual(
+        okNowData.subscription.appliedDiscount,
+        null,
+        "order-now response must clear appliedDiscount once immediate renewal is triggered"
+      );
     } finally {
       global.fetch = prev;
     }
   });
 
-  await test("multi-item GET hydrates live Stripe items and quantity/swap accept valid owned stripeItemId", async () => {
+  await test("PR #1118: cadence, swap (on targetItem), and add-addon preserve/fallback tax_behavior and cache isTaxEnabled(env, ctx)", async () => {
     resetSchemaMemo();
-    const secret = "test-multi-inline-secret-0123456789";
-    const siteOrigin = "https://yallternativeliving.com";
-    const env = await makeWorkerEnv(
-      {},
-      {
-        STRIPE_SECRET_KEY: "sk_test_multi_inline",
-        MAGIC_LINK_SECRET: secret,
-        SITE_ORIGIN: siteOrigin
-      }
-    );
     const { default: worker } = await import("../workers/checkout.js");
     const { upsertSubscription } = await import("../workers/state/subscriptions.js");
-    const email = "multi-inline@example.com";
+    const { resetTaxStatusCache } = await import("../workers/checkout-internals.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const email = "taxbehav@example.com";
     const emailHash = await hashEmail(email);
-    const now = Date.now();
-    await upsertSubscription(env.STATE_DB, {
-      subscriptionId: "sub_multi_inline_1",
-      customerId: "cus_multi_inline_1",
-      emailHash,
-      status: "active",
-      productId: "shimmer-oil",
-      productName: "Shimmer Body Oil + 1 more",
-      variantLabel: "Seduction",
-      quantity: 2,
-      intervalKey: "every-30-days",
-      unitAmountCents: 3330,
-      currentPeriodEnd: now + 20 * 86400 * 1000,
-      cancelAtPeriodEnd: false,
-      now
-    });
-    await env.STATE_DB.prepare(
-      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
-    )
-      .bind("shimmer-oil::seduction", 3, 3, now)
-      .run();
-    await env.STATE_DB.prepare(
-      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
-    )
-      .bind("shimmer-oil::y-all-means-all", 4, 4, now)
-      .run();
-    await env.STATE_DB.prepare(
-      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
-    )
-      .bind("shea-butter::4-oz", 4, 4, now)
-      .run();
-    await env.STATE_DB.prepare(
-      "INSERT OR REPLACE INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?)"
-    )
-      .bind("shea-butter::8-oz", 4, 4, now)
-      .run();
-
     const tok = (
       await signToken(secret, {
         purpose: ORDERS_SESSION_PURPOSE,
@@ -8295,34 +8256,56 @@ async function run() {
         ttlSeconds: 3600
       })
     ).token;
+    const nextIp = createIpGenerator(198, 51, 100, 120);
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_taxbehav",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_tax_multi_1",
+      customerId: "cus_tax_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve + 1 more",
+      variantLabel: "2 oz",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 3870,
+      currentPeriodEnd: Date.now() + 20 * 86400 * 1000
+    });
     const catalog = {
       products: [
         {
-          id: "shimmer-oil",
-          name: "Shimmer Body Oil",
-          category: "body",
-          price: 19,
-          inStock: true,
-          variants: {
-            label: "Scent",
-            options: [
-              { label: "Seduction", priceDelta: 0, stock: 5 },
-              { label: "Y'all Means All", priceDelta: 0, stock: 5 },
-              { label: "Coconut Barefoot & Dangerous", priceDelta: 0, stock: 0, soldOut: true }
-            ]
-          }
-        },
-        {
-          id: "shea-butter",
-          name: "Lavender Shea Body Butter",
-          category: "body",
-          price: 18,
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 20,
           inStock: true,
           variants: {
             label: "Size",
             options: [
-              { label: "4 oz", priceDelta: 0, stock: 5 },
-              { label: "8 oz", priceDelta: 5, stock: 5 }
+              { label: "2 oz", priceDelta: 0, stock: 10 },
+              { label: "4 oz", priceDelta: 5, stock: 10 }
+            ]
+          }
+        },
+        {
+          id: "bath-soak",
+          name: "Bath Soak",
+          category: "soaks",
+          price: 23,
+          inStock: true,
+          variants: {
+            label: "Scent",
+            options: [
+              { label: "Lavender", priceDelta: 0, stock: 10 },
+              { label: "Eucalyptus", priceDelta: 0, stock: 10 }
             ]
           }
         }
@@ -8330,35 +8313,355 @@ async function run() {
       bundles: []
     };
 
-    const stripePosts = [];
-    let liveSub = {
-      id: "sub_multi_inline_1",
+    const postedBodies = [];
+    const invoiceItemBodies = [];
+    let taxProbeCalls = 0;
+    let taxProbeActive = true;
+    let liveSubPayload = {
+      id: "sub_tax_multi_1",
       status: "active",
+      automatic_tax: { enabled: false },
       metadata: {
         yl_subscribe_items: JSON.stringify([
-          { id: "shimmer-oil", q: 1, v: "Seduction" },
-          { id: "shea-butter", q: 1, v: "4 oz" }
+          { id: "sleep-salve", q: 1, v: "2 oz" },
+          { id: "bath-soak", q: 1, v: "Lavender" }
         ])
       },
       items: {
         data: [
           {
-            id: "si_inline_1",
+            id: "si_tax_1",
             quantity: 1,
             price: {
-              product: "prod_oil",
+              product: "prod_tax_1",
               currency: "usd",
-              unit_amount: 1710,
+              unit_amount: 1800,
+              tax_behavior: "inclusive",
               recurring: { interval: "month", interval_count: 1 }
             }
           },
           {
-            id: "si_inline_2",
+            id: "si_tax_2",
             quantity: 1,
             price: {
-              product: "prod_shea",
+              product: "prod_tax_2",
               currency: "usd",
-              unit_amount: 1620,
+              unit_amount: 2070,
+              tax_behavior: "unspecified",
+              recurring: { interval: "month", interval_count: 1 }
+            }
+          }
+        ]
+      }
+    };
+
+    const taxCachePuts = [];
+    const prevCaches = global.caches;
+    global.caches = {
+      default: {
+        match: async () => undefined,
+        put: async (req, res) => {
+          taxCachePuts.push({
+            url: String(req),
+            body: await res
+              .clone()
+              .json()
+              .catch(() => null)
+          });
+        }
+      }
+    };
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/v1/tax/settings")) {
+        taxProbeCalls += 1;
+        return new Response(JSON.stringify({ status: taxProbeActive ? "active" : "pending" }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/invoiceitems") && method === "GET") {
+        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      }
+      if (s.includes("/v1/invoiceitems") && method === "POST") {
+        invoiceItemBodies.push(new URLSearchParams(String(init.body || "")));
+        return new Response(
+          JSON.stringify({
+            id: "ii_tax_1",
+            customer: "cus_tax_1",
+            subscription: "sub_tax_multi_1",
+            amount: 2000,
+            quantity: 1,
+            metadata: { yl_addon: "1", yl_product_id: "sleep-salve", yl_variant_label: "2 oz" }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/sub_tax_multi_1") && method === "GET") {
+        return new Response(JSON.stringify(liveSubPayload), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/sub_tax_multi_1") && method === "POST") {
+        postedBodies.push(new URLSearchParams(String(init.body || "")));
+        return new Response(
+          JSON.stringify({
+            id: "sub_tax_multi_1",
+            status: "active",
+            current_period_end: 1900000000
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // 1. Cadence preserves item0=inclusive and falls back item1=exclusive via single tax probe
+      if (typeof resetTaxStatusCache === "function") resetTaxStatusCache();
+      const ctx1 = collectingCtx();
+      const cadRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_tax_multi_1/cadence`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ intervalKey: "every-60-days" })
+        }),
+        env,
+        ctx1
+      );
+      await ctx1.settle();
+      assert.strictEqual(cadRes.status, 200);
+      assert.strictEqual(postedBodies[0].get("items[0][price_data][tax_behavior]"), "inclusive");
+      assert.strictEqual(postedBodies[0].get("items[1][price_data][tax_behavior]"), "exclusive");
+      assert.strictEqual(taxProbeCalls, 1, "isTaxEnabled should probe once across multi-item loop");
+      assert.ok(taxCachePuts.some((p) => p.body && p.body.active === true));
+
+      // 2. Swap on item 2 (targetItem != item0) resolves targetItem's tax_behavior (NOT item0's inclusive!)
+      liveSubPayload.items.data[1].price.tax_behavior = "exclusive";
+      const swapRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_tax_multi_1/swap`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ stripeItemId: "si_tax_2", variantLabel: "Eucalyptus" })
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(swapRes.status, 200);
+      assert.strictEqual(
+        postedBodies[1].get("items[0][price_data][tax_behavior]"),
+        "exclusive",
+        "swap must resolve tax_behavior from targetItem, not item0"
+      );
+
+      // 3. add-addon passes ctx to isTaxEnabled(env, ctx) and sets exclusive + tax_code
+      taxCachePuts.length = 0;
+      if (typeof resetTaxStatusCache === "function") resetTaxStatusCache();
+      const ctxAddon = collectingCtx();
+      const addonRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_tax_multi_1/add-addon`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ productId: "sleep-salve", variantLabel: "2 oz", quantity: 1 })
+        }),
+        env,
+        ctxAddon
+      );
+      await ctxAddon.settle();
+      assert.strictEqual(addonRes.status, 200);
+      assert.strictEqual(invoiceItemBodies[0].get("tax_behavior"), "exclusive");
+      assert.strictEqual(invoiceItemBodies[0].get("tax_code"), "txcd_99999999");
+      assert.ok(taxCachePuts.some((p) => p.body && p.body.active === true));
+
+      // 4. Tax disabled omits tax_behavior
+      taxProbeActive = false;
+      if (typeof resetTaxStatusCache === "function") resetTaxStatusCache();
+      liveSubPayload.items.data[1].price.tax_behavior = "unspecified";
+      const swapOffRes = await worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_tax_multi_1/swap`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ stripeItemId: "si_tax_2", variantLabel: "Eucalyptus" })
+        }),
+        env,
+        collectingCtx()
+      );
+      assert.strictEqual(swapOffRes.status, 200);
+      assert.strictEqual(postedBodies[2].get("items[0][price_data][tax_behavior]"), null);
+    } finally {
+      global.fetch = prev;
+      global.caches = prevCaches;
+    }
+  });
+
+  await test("PR #1120 + #1127 + red-team: catalog-only add-ons, coalesced GET hydration, multi-item quantity/swap, and cumulative stock across all 4 mutators", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const email = "multiwave@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+    const nextIp = createIpGenerator(198, 51, 100, 140);
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_multiwave",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_wave_multi_1",
+      customerId: "cus_wave_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve + 1 more",
+      variantLabel: "2 oz",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 3600,
+      currentPeriodEnd: Date.now() + 20 * 86400 * 1000
+    });
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve::2-oz", 4, 0, 4, Date.now())
+      .run();
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve::4-oz", 3, 0, 3, Date.now())
+      .run();
+
+    const catalog = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 20,
+          inStock: true,
+          variants: {
+            label: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0, stock: 4 },
+              { label: "4 oz", priceDelta: 5, stock: 3 }
+            ]
+          }
+        },
+        {
+          id: "ticket-salve-class",
+          name: "Salve Workshop Seat",
+          category: "salves",
+          price: 45,
+          isTicket: true,
+          inStock: true
+        },
+        {
+          id: "unprefixed-fake-bundle",
+          name: "Sneaky Bundle Product",
+          category: "salves",
+          price: 35,
+          productIds: ["sleep-salve"],
+          inStock: true
+        }
+      ],
+      bundles: [
+        { id: "cozy-set", name: "Cozy Set", price: 32, productIds: ["sleep-salve"], inStock: true }
+      ]
+    };
+
+    let catalogFetches = 0;
+    const perSubGets = [];
+    const customerListGets = [];
+    const stripePosts = [];
+    let pendingAddons = [
+      {
+        id: "ii_wave_addon_1",
+        customer: "cus_wave_1",
+        subscription: "sub_wave_multi_1",
+        amount: 2000,
+        quantity: 1,
+        metadata: {
+          yl_addon: "1",
+          yl_product_id: "sleep-salve",
+          yl_product_name: "Sleep Salve",
+          yl_variant_label: "4 oz",
+          yl_quantity: "1",
+          yl_unit_amount_cents: "2500"
+        }
+      }
+    ];
+    // Stale yl_subscribe_items says qty=1 for item 2, while live Stripe item.quantity is 2!
+    let liveSub = {
+      id: "sub_wave_multi_1",
+      customer: "cus_wave_1",
+      status: "active",
+      discounts: [
+        {
+          id: "di_wave_1",
+          promotion_code: { id: "promo_wave_1", code: "YL-WAVE-5" },
+          coupon: { id: "cpn_wave_1", amount_off: 500, duration: "once", valid: true }
+        }
+      ],
+      metadata: {
+        yl_subscribe_items: JSON.stringify([
+          { id: "sleep-salve", q: 1, v: "2 oz" },
+          { id: "sleep-salve", q: 1, v: "4 oz" }
+        ])
+      },
+      items: {
+        data: [
+          {
+            id: "si_wave_1",
+            quantity: 1,
+            price: {
+              product: "prod_wave_1",
+              currency: "usd",
+              unit_amount: 1800,
+              recurring: { interval: "month", interval_count: 1 }
+            }
+          },
+          {
+            id: "si_wave_2",
+            quantity: 2,
+            price: {
+              product: "prod_wave_2",
+              currency: "usd",
+              unit_amount: 2250,
               recurring: { interval: "month", interval_count: 1 }
             }
           }
@@ -8369,53 +8672,40 @@ async function run() {
     const prev = global.fetch;
     global.fetch = async (url, init) => {
       const s = String(url);
+      const method = (init && init.method) || "GET";
       if (s.includes("/assets/data/products.json")) {
+        catalogFetches += 1;
         return new Response(JSON.stringify(catalog), { status: 200 });
       }
-      if (s.includes("/v1/invoiceitems")) {
-        return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      if (s.includes("/v1/invoiceitems") && method === "GET") {
+        return new Response(JSON.stringify({ data: pendingAddons }), { status: 200 });
       }
-      if (s.includes("/v1/subscriptions/sub_multi_inline_1")) {
-        if (init && init.method === "POST") {
-          const bodyStr = String(init.body || "");
-          stripePosts.push(bodyStr);
-          const p = new URLSearchParams(bodyStr);
-          const targetId = p.get("items[0][id]");
-          const nextQty = p.get("items[0][quantity]") ? Number(p.get("items[0][quantity]")) : null;
-          const nextAmt = p.get("items[0][price_data][unit_amount]")
-            ? Number(p.get("items[0][price_data][unit_amount]"))
-            : null;
-          liveSub = {
-            ...liveSub,
-            metadata: {
-              ...liveSub.metadata,
-              ...(p.get("metadata[yl_subscribe_items]")
-                ? { yl_subscribe_items: p.get("metadata[yl_subscribe_items]") }
-                : {})
-            },
-            items: {
-              data: liveSub.items.data.map((it) =>
-                it.id === targetId
-                  ? {
-                      ...it,
-                      ...(nextQty ? { quantity: nextQty } : {}),
-                      ...(nextAmt ? { price: { ...it.price, unit_amount: nextAmt } } : {})
-                    }
-                  : it
-              )
-            }
-          };
-          return new Response(JSON.stringify(liveSub), { status: 200 });
-        }
+      if (s.includes("/v1/subscriptions?customer=")) {
+        customerListGets.push(s);
+        return new Response(JSON.stringify({ data: [liveSub] }), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/sub_wave_multi_1") && method === "GET") {
+        perSubGets.push(s);
         return new Response(JSON.stringify(liveSub), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/sub_wave_multi_1") && method === "POST") {
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        stripePosts.push(params);
+        return new Response(
+          JSON.stringify({
+            id: "sub_wave_multi_1",
+            status: "active",
+            current_period_end: 1900000000
+          }),
+          { status: 200 }
+        );
       }
       return new Response("not found", { status: 404 });
     };
 
-    const nextIp = createIpGenerator("198.51.111");
-    const postAction = (ep, payload) =>
+    const callPost = (action, body) =>
       worker.fetch(
-        new Request(`${siteOrigin}/api/orders/subscriptions/sub_multi_inline_1/${ep}`, {
+        new Request(`${siteOrigin}/api/orders/subscriptions/sub_wave_multi_1/${action}`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -8423,123 +8713,597 @@ async function run() {
             Origin: siteOrigin,
             "CF-Connecting-IP": nextIp()
           },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(body || {})
         }),
         env,
         collectingCtx()
       );
 
     try {
-      // 1. GET /api/orders/subscriptions hydrates live Stripe items for active multi-item plan
+      // 1. Coalesced GET /api/orders/subscriptions uses ONE batched customer list call (zero per-sub GETs)
       const listRes = await worker.fetch(
         new Request(`${siteOrigin}/api/orders/subscriptions`, {
-          method: "GET",
           headers: { Authorization: `Bearer ${tok}`, Origin: siteOrigin }
         }),
         env,
         collectingCtx()
       );
-      assert.strictEqual(listRes.status, 200);
       const listData = await listRes.json();
-      assert.strictEqual(listData.subscriptions.length, 1);
-      const hydrated = listData.subscriptions[0];
-      assert.strictEqual(hydrated.isMultiItem, true);
-      assert.strictEqual(hydrated.items.length, 2);
-      assert.deepStrictEqual(hydrated.items[0], {
-        stripeItemId: "si_inline_1",
-        productId: "shimmer-oil",
-        productName: "Shimmer Body Oil",
-        variantLabel: "Seduction",
-        quantity: 1,
-        unitAmountCents: 1710
-      });
-      assert.deepStrictEqual(hydrated.items[1], {
-        stripeItemId: "si_inline_2",
-        productId: "shea-butter",
-        productName: "Lavender Shea Body Butter",
-        variantLabel: "4 oz",
-        quantity: 1,
-        unitAmountCents: 1620
-      });
-
-      // 2. Invalid or unowned stripeItemId rejected with 400 / 404
+      assert.strictEqual(listRes.status, 200);
       assert.strictEqual(
-        (await postAction("quantity", { stripeItemId: "bad_id", quantity: 2 })).status,
+        customerListGets.length,
+        1,
+        "one batched Stripe customer subscriptions GET"
+      );
+      assert.strictEqual(perSubGets.length, 0, "zero N+1 per-subscription GETs on list");
+      assert.strictEqual(catalogFetches, 1, "catalog loaded once for multi-item hydration");
+      assert.strictEqual(listData.subscriptions[0].isMultiItem, true);
+      assert.strictEqual(listData.subscriptions[0].items.length, 2);
+      assert.strictEqual(listData.subscriptions[0].items[1].quantity, 2);
+      assert.strictEqual(listData.subscriptions[0].appliedDiscount.code, "YL-WAVE-5");
+
+      // 2. #1120 catalog-only add-on rejections (tickets, unprefixed bundles, productIds)
+      for (const badId of [
+        "ticket-salve-class",
+        "cozy-set",
+        "bundle-cozy-set",
+        "unprefixed-fake-bundle"
+      ]) {
+        const badRes = await callPost("add-addon", { productId: badId, quantity: 1 });
+        assert.strictEqual(badRes.status, 400, `add-addon must reject ${badId} with 400`);
+      }
+
+      // 3. Cumulative stock across live Stripe item quantity (2) + pending add-on (1) = 3 for 4 oz (on_hand=3):
+      //    - add-addon of +1 (total 4 > 3) -> 409! (Even though stale yl_subscribe_items said qty=1!)
+      const addonOverRes = await callPost("add-addon", {
+        productId: "sleep-salve",
+        variantLabel: "4 oz",
+        quantity: 1
+      });
+      assert.strictEqual(
+        addonOverRes.status,
+        409,
+        "add-addon must use live Stripe item.quantity + pending add-ons"
+      );
+
+      //    - quantity raising si_wave_2 from 2 -> 3 (3 + 1 addon = 4 > 3) -> 409!
+      const qtyOverRes = await callPost("quantity", { stripeItemId: "si_wave_2", quantity: 3 });
+      assert.strictEqual(
+        qtyOverRes.status,
+        409,
+        "quantity must enforce cumulative stock with pending add-ons"
+      );
+
+      //    - swap moving si_wave_1 (qty 1) from 2 oz -> 4 oz (1 + sibling 2 + addon 1 = 4 > 3) -> 409!
+      const swapOverRes = await callPost("swap", {
+        stripeItemId: "si_wave_1",
+        variantLabel: "4 oz"
+      });
+      assert.strictEqual(
+        swapOverRes.status,
+        409,
+        "swap must enforce cumulative stock across multi-item siblings + pending add-ons"
+      );
+
+      //    - order-now when stock drops to 2 (needs 2 live + 1 addon = 3 > 2) -> 409!
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 2 WHERE product_id = ?")
+        .bind("sleep-salve::4-oz")
+        .run();
+      const nowOverRes = await callPost("order-now", {});
+      assert.strictEqual(
+        nowOverRes.status,
+        409,
+        "order-now must enforce cumulative stock using live Stripe item.quantity + pending add-ons"
+      );
+
+      // Restore 4 oz stock to 3 before happy-path multi-item quantity & swap checks
+      await env.STATE_DB.prepare("UPDATE inventory SET on_hand = 3 WHERE product_id = ?")
+        .bind("sleep-salve::4-oz")
+        .run();
+
+      // 4. Multi-item quantity & swap happy path + invalid/omitted stripeItemId checks
+      assert.strictEqual((await callPost("quantity", { quantity: 2 })).status, 409);
+      assert.strictEqual(
+        (await callPost("quantity", { stripeItemId: "bad", quantity: 2 })).status,
         400
       );
       assert.strictEqual(
-        (await postAction("quantity", { stripeItemId: "si_other_999", quantity: 2 })).status,
+        (await callPost("quantity", { stripeItemId: "si_other_999", quantity: 2 })).status,
         404
+      );
+
+      const qtyOk = await callPost("quantity", { stripeItemId: "si_wave_1", quantity: 2 });
+      const qtyOkData = await qtyOk.json();
+      assert.strictEqual(qtyOk.status, 200);
+      assert.strictEqual(qtyOkData.subscription.quantity, 4);
+      assert.strictEqual(qtyOkData.subscription.items[0].quantity, 2);
+      assert.strictEqual(stripePosts[0].get("items[0][id]"), "si_wave_1");
+      assert.strictEqual(stripePosts[0].get("items[0][quantity]"), "2");
+
+      // Swap si_wave_2 (4 oz -> 2 oz): needs 1 (si_wave_1) + 2 (si_wave_2) = 3 <= 4 on_hand -> 200!
+      const swapOk = await callPost("swap", { stripeItemId: "si_wave_2", variantLabel: "2 oz" });
+      const swapOkData = await swapOk.json();
+      assert.strictEqual(swapOk.status, 200);
+      assert.strictEqual(swapOkData.subscription.items[1].variantLabel, "2 oz");
+      assert.strictEqual(stripePosts[1].get("items[0][id]"), "si_wave_2");
+      assert.strictEqual(stripePosts[1].get("metadata[yl_variant_label]"), null);
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("PR #1137 + red-team: apply-reward site flags, Stripe promo validation, TOCTOU lock, 35m non-expiry, cancel-before-billing release, and unexpanded di_... invoice.paid settlement", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const { recordReward, listActiveRewards } = await import("../workers/state/loyalty.js");
+    const { saveReferralAttribution, listActiveReferralRewards } =
+      await import("../workers/state/referrals.js");
+    const {
+      countPromoRedemptions,
+      isPromoExhaustedInD1,
+      reservePromoRedemption,
+      sweepStalePromoHolds
+    } = await import("../workers/state/promo-redemptions.js");
+    const { revokeReferralForOrder } = await import("../workers/routes/referrals.js");
+
+    const secret = "test-magic-link-secret-0123456789";
+    const siteOrigin = "https://yallternativeliving.com";
+    const email = "rewarder@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+    const nextIp = createIpGenerator(198, 51, 100, 170);
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_rewards",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const now = Date.now();
+    const futureExp = Math.floor(now / 1000) + 30 * 86400;
+
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_1",
+      customerId: "cus_rw_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 20 * 86400 * 1000
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_2",
+      customerId: "cus_rw_1",
+      emailHash,
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 20 * 86400 * 1000
+    });
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_rw_cheap",
+      customerId: "cus_rw_1",
+      emailHash,
+      status: "active",
+      productId: "lip-balm",
+      productName: "Lip Balm",
+      quantity: 1,
+      intervalKey: "every-30-days",
+      unitAmountCents: 525,
+      currentPeriodEnd: now + 20 * 86400 * 1000
+    });
+
+    await recordReward(
+      env.STATE_DB,
+      {
+        id: "rw_alt_1",
+        email,
+        code: "YL-ALT-5",
+        promoId: "promo_alt_1",
+        amountCents: 500,
+        pointsSpent: 100,
+        expiresAt: futureExp
+      },
+      now
+    );
+    await recordReward(
+      env.STATE_DB,
+      {
+        id: "rw_forever",
+        email,
+        code: "YL-FOREVER",
+        promoId: "promo_forever",
+        amountCents: 500,
+        pointsSpent: 100,
+        expiresAt: futureExp
+      },
+      now
+    );
+    await recordReward(
+      env.STATE_DB,
+      {
+        id: "rw_minspend",
+        email,
+        code: "YL-MIN25",
+        promoId: "promo_min25",
+        amountCents: 500,
+        pointsSpent: 100,
+        expiresAt: futureExp
+      },
+      now
+    );
+    await saveReferralAttribution(
+      env.STATE_DB,
+      {
+        referredSessionId: "cs_referred_rw_1",
+        referrerCanonical: email,
+        referrerEmailHash: emailHash,
+        referredCanonicalHash: await hashEmail("friend@example.com"),
+        friendCode: "FRIEND5",
+        friendPromoId: "promo_friend_1",
+        rewardPromoId: "promo_ref_1",
+        rewardCode: "YL-REF-5",
+        rewardExpiresAt: futureExp,
+        status: "rewarded"
+      },
+      now
+    );
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 5, 0, 5, now)
+      .run();
+
+    let siteConfig = { enablePromoCodes: true, enableLoyaltyPoints: true };
+    const promoFixtures = {
+      promo_alt_1: {
+        id: "promo_alt_1",
+        code: "YL-ALT-5",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: { id: "cpn_alt_5", valid: true, duration: "once", amount_off: 500 }
+      },
+      promo_ref_1: {
+        id: "promo_ref_1",
+        code: "YL-REF-5",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: { id: "cpn_ref_5", valid: true, duration: "once", amount_off: 500 }
+      },
+      promo_forever: {
+        id: "promo_forever",
+        code: "YL-FOREVER",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        coupon: { id: "cpn_forever", valid: true, duration: "forever", amount_off: 500 }
+      },
+      promo_min25: {
+        id: "promo_min25",
+        code: "YL-MIN25",
+        active: true,
+        max_redemptions: 1,
+        times_redeemed: 0,
+        restrictions: { minimum_amount: 2500 },
+        coupon: { id: "cpn_min25", valid: true, duration: "once", amount_off: 500 }
+      }
+    };
+    const subDiscounts = { sub_rw_1: [], sub_rw_2: [], sub_rw_cheap: [] };
+    const subAmounts = { sub_rw_1: 1800, sub_rw_2: 1800, sub_rw_cheap: 525 };
+    let failNextAttach = false;
+    let attachPostCount = 0;
+    let expandedInvoiceFetches = 0;
+
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      const method = (init && init.method) || "GET";
+      if (s.includes("/assets/data/content.json")) {
+        return new Response(JSON.stringify({ site: siteConfig }), { status: 200 });
+      }
+      if (s.includes("/v1/promotion_codes/") && method === "GET") {
+        const id = decodeURIComponent(s.split("/v1/promotion_codes/")[1].split("?")[0]);
+        const fixture = promoFixtures[id];
+        if (!fixture) return new Response("not found", { status: 404 });
+        return new Response(JSON.stringify(fixture), { status: 200 });
+      }
+      if (s.includes("/v1/promotion_codes/") && method === "POST") {
+        const id = decodeURIComponent(s.split("/v1/promotion_codes/")[1].split("?")[0]);
+        if (promoFixtures[id]) promoFixtures[id].active = false;
+        return new Response(JSON.stringify({ id, active: false }), { status: 200 });
+      }
+      if (s.includes("/v1/subscriptions/") && method === "GET") {
+        const sid = decodeURIComponent(s.split("/v1/subscriptions/")[1].split("?")[0]);
+        return new Response(
+          JSON.stringify({
+            id: sid,
+            status: "active",
+            discounts: subDiscounts[sid] || [],
+            items: {
+              data: [
+                { id: `si_${sid}`, quantity: 1, price: { unit_amount: subAmounts[sid] || 1800 } }
+              ]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/") && method === "POST") {
+        attachPostCount += 1;
+        if (failNextAttach) {
+          failNextAttach = false;
+          return new Response(JSON.stringify({ error: { message: "boom" } }), { status: 500 });
+        }
+        const sid = decodeURIComponent(s.split("/v1/subscriptions/")[1].split("?")[0]);
+        const params = new URLSearchParams(String((init && init.body) || ""));
+        const pid = params.get("discounts[0][promotion_code]");
+        const pObj = promoFixtures[pid];
+        subDiscounts[sid] = [
+          { id: `di_${sid}`, promotion_code: pObj, coupon: pObj && pObj.coupon }
+        ];
+        return new Response(
+          JSON.stringify({ id: sid, status: "active", discounts: subDiscounts[sid] }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/invoices/in_unexp_1?expand[]=discounts.promotion_code")) {
+        expandedInvoiceFetches += 1;
+        return new Response(
+          JSON.stringify({
+            id: "in_unexp_1",
+            subscription: "sub_rw_1",
+            discounts: [
+              {
+                id: "di_unexp_1",
+                promotion_code: {
+                  id: "promo_alt_1",
+                  code: "YL-ALT-5",
+                  coupon: { id: "cpn_alt_5", amount_off: 500 }
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    const applyReward = (sid, code) =>
+      worker.fetch(
+        new Request(`${siteOrigin}/api/orders/subscriptions/${sid}/apply-reward`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${tok}`,
+            Origin: siteOrigin,
+            "CF-Connecting-IP": nextIp()
+          },
+          body: JSON.stringify({ code })
+        }),
+        env,
+        collectingCtx()
+      );
+
+    try {
+      // 1. Site feature flags gate apply-reward (enablePromoCodes / enableLoyaltyPoints)
+      siteConfig = { enablePromoCodes: false, enableLoyaltyPoints: true };
+      assert.strictEqual((await applyReward("sub_rw_1", "YL-ALT-5")).status, 404);
+      siteConfig = { enablePromoCodes: true, enableLoyaltyPoints: false };
+      assert.strictEqual((await applyReward("sub_rw_1", "YL-ALT-5")).status, 404);
+      siteConfig = { enablePromoCodes: true, enableLoyaltyPoints: true };
+
+      // 2. Pre-attach Stripe validations: duration !== "once", restrictions.minimum_amount, min charge
+      assert.strictEqual(
+        (await applyReward("sub_rw_1", "YL-FOREVER")).status,
+        400,
+        "non-once coupon duration must be rejected"
       );
       assert.strictEqual(
-        (await postAction("swap", { stripeItemId: "si_other_999", variantLabel: "8 oz" })).status,
-        404
+        (await applyReward("sub_rw_1", "YL-MIN25")).status,
+        400,
+        "minimum_amount above subscription subtotal must be rejected"
+      );
+      assert.strictEqual(
+        (await applyReward("sub_rw_cheap", "YL-ALT-5")).status,
+        400,
+        "subtotal < discount + STRIPE_MIN_CHARGE_CENTS must be rejected"
+      );
+      assert.strictEqual(attachPostCount, 0, "no Stripe subscription update on rejected promos");
+
+      // 3. Stripe attach failure releases promo_redemptions hold immediately
+      failNextAttach = true;
+      assert.strictEqual((await applyReward("sub_rw_1", "YL-ALT-5")).status, 502);
+      assert.strictEqual(
+        (await isPromoExhaustedInD1(env, { id: "promo_alt_1", max_redemptions: 1 })).valueOf(),
+        false,
+        "failed Stripe attach must release sub_% hold"
       );
 
-      // 3. Per-item quantity stock check rejects 5 when only 3 in stock
-      const stock409 = await postAction("quantity", { stripeItemId: "si_inline_1", quantity: 5 });
-      assert.strictEqual(stock409.status, 409);
-      assert.strictEqual(stripePosts.length, 0);
+      // 4. Concurrent TOCTOU race across sub_rw_1 and sub_rw_2 for the SAME reward: only ONE wins
+      attachPostCount = 0;
+      const [r1, r2] = await Promise.all([
+        applyReward("sub_rw_1", "YL-ALT-5"),
+        applyReward("sub_rw_2", "YL-ALT-5")
+      ]);
+      const statuses = [r1.status, r2.status].sort();
+      assert.deepStrictEqual(statuses, [200, 409], "only one concurrent apply-reward may succeed");
+      assert.strictEqual(attachPostCount, 1, "Stripe POST fires only once under TOCTOU race");
+      const winnerSubId = r1.status === 200 ? "sub_rw_1" : "sub_rw_2";
 
-      // 4. Per-item quantity update succeeds for si_inline_1 (1 -> 2), updates Stripe + D1 totals
-      const qtyRes = await postAction("quantity", { stripeItemId: "si_inline_1", quantity: 2 });
-      assert.strictEqual(qtyRes.status, 200);
-      const qtyData = await qtyRes.json();
-      assert.strictEqual(qtyData.subscription.quantity, 3);
-      assert.strictEqual(qtyData.subscription.unitAmountCents, 5040);
-      assert.strictEqual(qtyData.subscription.items[0].quantity, 2);
-      assert.strictEqual(qtyData.subscription.items[1].quantity, 1);
-      const qtyParams = new URLSearchParams(stripePosts[0]);
-      assert.strictEqual(qtyParams.get("items[0][id]"), "si_inline_1");
-      assert.strictEqual(qtyParams.get("items[0][quantity]"), "2");
-      assert.strictEqual(qtyParams.get("proration_behavior"), "none");
-      assert.strictEqual(qtyParams.get("metadata[yl_quantity]"), "3");
-      assert.strictEqual(qtyParams.get("metadata[yl_unit_amount_cents]"), "5040");
-      const d1AfterQty = await env.STATE_DB.prepare(
-        "SELECT quantity, unit_amount_cents, variant_label FROM subscriptions WHERE subscription_id = ?"
+      // 5. While attached (unbilled): loyalty_rewards stays 'active', sub_% hold does NOT expire after 35m,
+      //    checkout cannot double-spend it, and listActiveRewards hides it!
+      const altRowBeforeInvoice = await env.STATE_DB.prepare(
+        "SELECT status FROM loyalty_rewards WHERE id = ?"
       )
-        .bind("sub_multi_inline_1")
+        .bind("rw_alt_1")
         .first();
-      assert.strictEqual(Number(d1AfterQty.quantity), 3);
-      assert.strictEqual(Number(d1AfterQty.unit_amount_cents), 5040);
+      assert.strictEqual(altRowBeforeInvoice.status, "active");
+      const afterTwoHours = Date.now() + 2 * 60 * 60 * 1000;
+      assert.strictEqual(
+        (await countPromoRedemptions(env.STATE_DB, "promo_alt_1", null, afterTwoHours)).promoCount,
+        1,
+        "sub_% hold must stay active past 35m TTL"
+      );
+      assert.strictEqual(
+        await isPromoExhaustedInD1(env, { id: "promo_alt_1", max_redemptions: 1 }, afterTwoHours),
+        true,
+        "isPromoExhaustedInD1 must treat active sub_% hold as unavailable"
+      );
+      const swept = await sweepStalePromoHolds(env.STATE_DB, afterTwoHours);
+      assert.strictEqual(swept.released, 0, "sweepStalePromoHolds must not expire sub_% holds");
+      const checkoutRace = await reservePromoRedemption(
+        env.STATE_DB,
+        {
+          sessionId: "cs_race_1",
+          promoId: "promo_alt_1",
+          code: "YL-ALT-5",
+          maxPromoRedemptions: 1
+        },
+        afterTwoHours
+      );
+      assert.strictEqual(checkoutRace.ok, false, "checkout cannot double-spend a sub-held reward");
+      const activeVaultWhileHeld = await listActiveRewards(env.STATE_DB, email, now);
+      assert.strictEqual(
+        activeVaultWhileHeld.some((r) => r.promoId === "promo_alt_1"),
+        false,
+        "listActiveRewards must hide rewards currently held on a subscription"
+      );
 
-      // 5. Per-item variant swap on second item (si_inline_2: 4 oz -> 8 oz = 2070 cents)
-      // Total becomes 2*1710 + 1*2070 = 5490; D1 variant_label stays "Seduction" (first item)
-      const swap2Res = await postAction("swap", {
-        stripeItemId: "si_inline_2",
-        variantLabel: "8 oz"
-      });
-      assert.strictEqual(swap2Res.status, 200);
-      const swap2Data = await swap2Res.json();
-      assert.strictEqual(swap2Data.subscription.unitAmountCents, 5490);
-      assert.strictEqual(swap2Data.subscription.variantLabel, "Seduction");
-      assert.strictEqual(swap2Data.subscription.items[1].variantLabel, "8 oz");
-      assert.strictEqual(swap2Data.subscription.items[1].unitAmountCents, 2070);
-      const swap2Params = new URLSearchParams(stripePosts[1]);
-      assert.strictEqual(swap2Params.get("items[0][id]"), "si_inline_2");
-      assert.strictEqual(swap2Params.get("items[0][price_data][unit_amount]"), "2070");
-      assert.strictEqual(swap2Params.get("proration_behavior"), "none");
-      assert.strictEqual(swap2Params.get("metadata[yl_variant_label]"), null);
-      assert.strictEqual(swap2Params.get("metadata[yl_unit_amount_cents]"), "5490");
+      // 6. Cancel-before-billing lifecycle on referral reward:
+      //    Attach promo_ref_1 to the other sub -> listActiveReferralRewards hides it ->
+      //    customer.subscription.deleted releases hold -> reward becomes available again!
+      const otherSubId = winnerSubId === "sub_rw_1" ? "sub_rw_2" : "sub_rw_1";
+      const refAttachRes = await applyReward(otherSubId, "YL-REF-5");
+      assert.strictEqual(refAttachRes.status, 200);
+      assert.strictEqual(
+        (await listActiveReferralRewards(env.STATE_DB, email, now)).some(
+          (r) => r.promoId === "promo_ref_1"
+        ),
+        false,
+        "listActiveReferralRewards must hide referral rewards held on a subscription"
+      );
+      await processStripeEvent(
+        {
+          id: "evt_sub_del_cancel_1",
+          type: "customer.subscription.deleted",
+          data: { object: { id: otherSubId, customer: "cus_rw_1", status: "canceled" } }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(
+        await isPromoExhaustedInD1(env, { id: "promo_ref_1", max_redemptions: 1 }, afterTwoHours),
+        false,
+        "customer.subscription.deleted must release unbilled sub_% promo hold"
+      );
+      assert.strictEqual(
+        (await listActiveReferralRewards(env.STATE_DB, email, now)).some(
+          (r) => r.promoId === "promo_ref_1"
+        ),
+        true,
+        "canceled-before-billing referral reward must reappear as available"
+      );
+      // Refunding the referred order before billing revokes cleanly without false clawback
+      const revokeRes = await revokeReferralForOrder(
+        env,
+        "cs_referred_rw_1",
+        "order_refunded",
+        now
+      );
+      assert.strictEqual(revokeRes.revoked, true);
+      assert.strictEqual(revokeRes.alreadyRedeemed, false);
 
-      // 6. Per-item swap on first item (si_inline_1) updates D1 variant_label too; OOS rejected 409
-      const swapOos = await postAction("swap", {
-        stripeItemId: "si_inline_1",
-        variantLabel: "Coconut Barefoot & Dangerous"
-      });
-      assert.strictEqual(swapOos.status, 409);
-      const swap1Res = await postAction("swap", {
-        stripeItemId: "si_inline_1",
-        variantLabel: "Y'all Means All"
-      });
-      assert.strictEqual(swap1Res.status, 200);
-      const d1AfterSwap1 = await env.STATE_DB.prepare(
-        "SELECT variant_label, unit_amount_cents FROM subscriptions WHERE subscription_id = ?"
+      // 7. invoice.paid with unexpanded string discount ID ("di_unexp_1") AND fully discounted
+      //    immediate renewal (amount_paid=0, subtotal=1800) expands invoice, marks reward redeemed,
+      //    commits promo_redemptions (releasing sub_% hold), records order, and decrements stock!
+      const invOutcome = await processStripeEvent(
+        {
+          id: "evt_inv_unexp_1",
+          type: "invoice.paid",
+          data: {
+            object: {
+              id: "in_unexp_1",
+              subscription: winnerSubId,
+              billing_reason: "subscription_update",
+              amount_paid: 0,
+              subtotal: 1800,
+              currency: "usd",
+              customer_email: email,
+              discounts: ["di_unexp_1"],
+              lines: {
+                data: [
+                  {
+                    type: "subscription",
+                    period: { end: Math.floor(now / 1000) + 30 * 86400 },
+                    metadata: {
+                      yl_product_id: "sleep-salve",
+                      yl_product_name: "Sleep Salve",
+                      yl_quantity: "1",
+                      yl_unit_amount_cents: "1800"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(
+        expandedInvoiceFetches,
+        1,
+        "unexpanded di_... must trigger invoice expand"
+      );
+      assert.strictEqual(invOutcome.subscriptionRenewal.subscriptionId, winnerSubId);
+      const settledAlt = await env.STATE_DB.prepare(
+        "SELECT status FROM loyalty_rewards WHERE id = ?"
       )
-        .bind("sub_multi_inline_1")
+        .bind("rw_alt_1")
         .first();
-      assert.strictEqual(d1AfterSwap1.variant_label, "Y'all Means All");
-      assert.strictEqual(Number(d1AfterSwap1.unit_amount_cents), 5490);
+      assert.strictEqual(settledAlt.status, "redeemed", "invoice.paid must mark reward redeemed");
+      assert.strictEqual(
+        (await countPromoRedemptions(env.STATE_DB, "promo_alt_1")).promoCount,
+        1,
+        "committed invoice + released sub hold must count as 1 (no double-count)"
+      );
+      const orderRow = await env.STATE_DB.prepare(
+        "SELECT session_id, amount_total, amount_subtotal FROM orders WHERE session_id = ?"
+      )
+        .bind("in_unexp_1")
+        .first();
+      assert.strictEqual(orderRow && orderRow.session_id, "in_unexp_1");
+      assert.strictEqual(orderRow && orderRow.amount_total, 0);
+      assert.strictEqual(orderRow && orderRow.amount_subtotal, 1800);
+      const invAfter = await env.STATE_DB.prepare(
+        "SELECT on_hand FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve")
+        .first();
+      assert.strictEqual(
+        invAfter.on_hand,
+        4,
+        "fully discounted immediate renewal must decrement stock"
+      );
     } finally {
       global.fetch = prev;
     }

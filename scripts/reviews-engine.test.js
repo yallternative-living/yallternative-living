@@ -1794,6 +1794,331 @@ console.log(
   console.log(
     "  ✓ PDP reviews lazy bootstrap triggers (IO, pointerdown, focusin, #reviews/#pdpReviews, i18n), deduplication, retry, and fallback"
   );
+
+  // 19. Interactive rating histogram bars, PDP attribute filters, and generated PDP markup
+  (function testHistogramBarsAndPdpAttrFilters() {
+    var makeEngine = require("../assets/js/reviews-engine.js");
+
+    function makeInteractiveEl(tag) {
+      var el = createMockElement(tag);
+      el.disabled = false;
+      el.classList = {
+        _set: new Set(),
+        add: function (c) {
+          this._set.add(c);
+        },
+        remove: function (c) {
+          this._set.delete(c);
+        },
+        toggle: function (c, force) {
+          if (force === undefined) {
+            if (this._set.has(c)) {
+              this._set.delete(c);
+              return false;
+            }
+            this._set.add(c);
+            return true;
+          }
+          if (force) this._set.add(c);
+          else this._set.delete(c);
+          return !!force;
+        },
+        contains: function (c) {
+          return this._set.has(c);
+        }
+      };
+      el.closest = function (sel) {
+        if (
+          (sel === "button[data-rating]" || sel === ".review-dist-row") &&
+          el.getAttribute("data-rating")
+        )
+          return el;
+        if (sel === "button[data-attr]" && el.getAttribute("data-attr")) return el;
+        return null;
+      };
+      el.hasAttribute = function (k) {
+        return Object.hasOwn(el.attributes, k);
+      };
+      return el;
+    }
+
+    var sampleReviews = [
+      {
+        id: "h1",
+        productId: "frankincense-salve",
+        name: "Maya",
+        rating: 5,
+        text: "Rich balm for winter hands.",
+        date: "2026-06-02",
+        skinType: "Dry",
+        scentFeel: "Balanced"
+      },
+      {
+        id: "h2",
+        productId: "frankincense-salve",
+        name: "Tess",
+        rating: 4,
+        text: "Gentle and subtle.",
+        date: "2026-06-01",
+        skinType: "Sensitive",
+        scentFeel: "Subtle"
+      }
+    ];
+
+    // 19a. reviewDistributionHTML outputs role="group" with interactive buttons and disabled zero rows
+    var engHtml = makeEngine({
+      byId: function () {
+        return null;
+      },
+      qs: function () {
+        return null;
+      },
+      attrEsc: function (s) {
+        return String(s == null ? "" : s).replace(/"/g, "&quot;");
+      },
+      rootAbsLink: function (p) {
+        return "/" + p;
+      },
+      i18nVarsAttr: function (v) {
+        return JSON.stringify(v);
+      },
+      setTpl: function () {},
+      wireReveal: function () {},
+      focusElementFallback: function () {}
+    });
+    var distHtml = engHtml.reviewDistributionHTML(sampleReviews);
+    assert.ok(distHtml.includes('role="group"'), "distribution container uses role='group'");
+    assert.ok(
+      !distHtml.includes('<div aria-hidden="true">'),
+      "distribution does not wrap interactive buttons in aria-hidden='true'"
+    );
+    assert.ok(
+      distHtml.includes(
+        '<button class="review-dist-row" type="button" data-rating="5" aria-pressed="false">'
+      ) && distHtml.includes('<span class="sr-only"> 5 star, 1 review</span>'),
+      "non-zero 5-star bar renders enabled interactive button"
+    );
+    assert.ok(
+      distHtml.includes(
+        '<button class="review-dist-row" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true">'
+      ) && distHtml.includes('<span class="sr-only"> 3 star, 0 reviews</span>'),
+      "zero-count 3-star bar renders disabled button with aria-disabled='true'"
+    );
+
+    // 19b. Clicking histogram bars and PDP attribute chips synchronizes state & filters grid
+    var grid = makeInteractiveEl("div");
+    grid.setAttribute("data-product-id", "frankincense-salve");
+    var banner = makeInteractiveEl("div");
+    var empty = makeInteractiveEl("div");
+    var resetBtn = makeInteractiveEl("button");
+    var chipRow = makeInteractiveEl("div");
+    var distEl = makeInteractiveEl("div");
+    var attrRow = makeInteractiveEl("div");
+
+    var chipAll = makeInteractiveEl("button");
+    chipAll.setAttribute("data-rating", "all");
+    chipAll.setAttribute("aria-pressed", "true");
+    chipAll.classList.add("active");
+    var chip5 = makeInteractiveEl("button");
+    chip5.setAttribute("data-rating", "5");
+    chip5.setAttribute("aria-pressed", "false");
+    var chip4 = makeInteractiveEl("button");
+    chip4.setAttribute("data-rating", "4");
+    chip4.setAttribute("aria-pressed", "false");
+    chipRow.querySelectorAll = function (sel) {
+      if (sel === "button[data-rating]") return [chipAll, chip5, chip4];
+      return [];
+    };
+
+    var bar5 = makeInteractiveEl("button");
+    bar5.setAttribute("data-rating", "5");
+    bar5.setAttribute("aria-pressed", "false");
+    var bar3 = makeInteractiveEl("button");
+    bar3.setAttribute("data-rating", "3");
+    bar3.setAttribute("aria-pressed", "false");
+    bar3.disabled = true;
+    bar3.setAttribute("aria-disabled", "true");
+    distEl.querySelectorAll = function (sel) {
+      if (sel === "button[data-rating]" || sel === ".review-dist-row") return [bar5, bar3];
+      return [];
+    };
+
+    var attrDry = makeInteractiveEl("button");
+    attrDry.setAttribute("data-attr", "skinType");
+    attrDry.setAttribute("data-val", "Dry");
+    attrDry.setAttribute("aria-pressed", "false");
+    var attrBold = makeInteractiveEl("button");
+    attrBold.setAttribute("data-attr", "scentFeel");
+    attrBold.setAttribute("data-val", "Bold");
+    attrBold.setAttribute("aria-pressed", "false");
+    attrBold.disabled = true;
+    attrBold.setAttribute("aria-disabled", "true");
+    attrRow.querySelectorAll = function (sel) {
+      if (sel === "button" || sel === "button[data-attr]") return [attrDry, attrBold];
+      if (sel === 'button[data-attr="skinType"]') return [attrDry];
+      if (sel === 'button[data-attr="scentFeel"]') return [attrBold];
+      return [];
+    };
+
+    var pdpSection = makeInteractiveEl("section");
+    pdpSection.querySelector = function (sel) {
+      if (sel === ".review-rating-chips") return chipRow;
+      return null;
+    };
+
+    var elMap = {
+      pdpReviewsGrid: grid,
+      pdpReviews: pdpSection,
+      pdpReviewsCountBanner: banner,
+      pdpReviewsEmptyState: empty,
+      pdpReviewsResetBtn: resetBtn,
+      pdpReviewsDistribution: distEl
+    };
+
+    var prevReviews = global.window.YL_SITE_REVIEWS;
+    var prevProds = global.window.YL_PRODUCTS;
+    global.window.YL_SITE_REVIEWS = sampleReviews;
+    global.window.YL_PRODUCTS = {
+      products: [{ id: "frankincense-salve", name: "Frankincense Salve", category: "salves" }]
+    };
+    try {
+      var eng = makeEngine({
+        byId: function (id) {
+          return elMap[id] || null;
+        },
+        qs: function (sel) {
+          if (sel === "#pdpReviews .review-rating-chips") return chipRow;
+          if (sel === "#pdpReviews .review-attr-filters") return attrRow;
+          return null;
+        },
+        attrEsc: function (s) {
+          return String(s == null ? "" : s).replace(/"/g, "&quot;");
+        },
+        rootAbsLink: function (p) {
+          return "/" + p;
+        },
+        i18nVarsAttr: function (v) {
+          return JSON.stringify(v);
+        },
+        setTpl: function (el, text) {
+          el.textContent = text;
+        },
+        wireReveal: function () {},
+        focusElementFallback: function () {}
+      });
+      eng.initReviewsEngine();
+
+      // Click disabled 3-star bar -> ignored
+      distEl.dispatchEvent({ type: "click", target: bar3 });
+      assert.strictEqual(bar3.getAttribute("aria-pressed"), "false", "disabled bar ignores click");
+      assert.strictEqual(chipAll.getAttribute("aria-pressed"), "true", "All chip remains active");
+
+      // Click enabled 5-star bar -> filters to Maya & syncs chip5 + bar5
+      distEl.dispatchEvent({ type: "click", target: bar5 });
+      assert.strictEqual(
+        bar5.getAttribute("aria-pressed"),
+        "true",
+        "clicked bar sets aria-pressed=true"
+      );
+      assert.strictEqual(
+        chip5.getAttribute("aria-pressed"),
+        "true",
+        "matching star chip syncs aria-pressed=true"
+      );
+      assert.strictEqual(chipAll.getAttribute("aria-pressed"), "false", "All chip clears");
+      assert.ok(
+        grid.innerHTML.includes("Maya") && !grid.innerHTML.includes("Tess"),
+        "grid filters to 5-star review"
+      );
+
+      // Clicking 5-star bar again toggles back to All
+      distEl.dispatchEvent({ type: "click", target: bar5 });
+      assert.strictEqual(
+        bar5.getAttribute("aria-pressed"),
+        "false",
+        "second click toggles bar off"
+      );
+      assert.strictEqual(
+        chipAll.getAttribute("aria-pressed"),
+        "true",
+        "second click restores All chip"
+      );
+      assert.ok(
+        grid.innerHTML.includes("Maya") && grid.innerHTML.includes("Tess"),
+        "grid restores all reviews"
+      );
+
+      // Click disabled attribute chip -> ignored
+      attrBold.dispatchEvent({ type: "click", target: attrBold });
+      assert.strictEqual(
+        attrBold.getAttribute("aria-pressed"),
+        "false",
+        "disabled attr chip ignores click"
+      );
+
+      // Click enabled PDP skinType=Dry chip -> filters to Maya
+      attrDry.dispatchEvent({ type: "click", target: attrDry });
+      assert.strictEqual(attrDry.getAttribute("aria-pressed"), "true", "PDP attr chip activates");
+      assert.ok(
+        grid.innerHTML.includes("Maya") && !grid.innerHTML.includes("Tess"),
+        "PDP attr chip filters grid"
+      );
+
+      // Reset clears both star and attr filters
+      distEl.dispatchEvent({ type: "click", target: bar5 });
+      resetBtn.dispatchEvent({ type: "click", target: resetBtn });
+      assert.strictEqual(bar5.getAttribute("aria-pressed"), "false", "reset clears histogram bar");
+      assert.strictEqual(chipAll.getAttribute("aria-pressed"), "true", "reset restores All chip");
+      assert.strictEqual(
+        attrDry.getAttribute("aria-pressed"),
+        "false",
+        "reset clears PDP attr chip"
+      );
+    } finally {
+      global.window.YL_SITE_REVIEWS = prevReviews;
+      global.window.YL_PRODUCTS = prevProds;
+    }
+
+    // 19c. Generated PDP HTML includes interactive bars & attrs on topical PDPs and omits attrs on non-topical PDPs
+    var topicalHtml = fs.readFileSync(
+      path.join(__dirname, "..", "products/frankincense-salve.html"),
+      "utf8"
+    );
+    assert.ok(
+      topicalHtml.includes(
+        'id="pdpReviewsDistribution"><div class="review-distribution" role="group"'
+      ) && topicalHtml.includes('<button type="button" class="review-dist-row" data-rating="5"'),
+      "Topical PDP emits interactive histogram bar buttons"
+    );
+    assert.ok(
+      topicalHtml.includes('class="review-attr-filters"') &&
+        topicalHtml.includes('id="review_skin_type"') &&
+        topicalHtml.includes('id="review_scent_feel"'),
+      "Topical PDP emits attribute filter chips and skin/scent form pickers"
+    );
+
+    for (var nonTopicalSlug of [
+      "yallternative-gift-card.html",
+      "unisex-tshirt.html",
+      "protection-keychain.html"
+    ]) {
+      var nonTopicalHtml = fs.readFileSync(
+        path.join(__dirname, "..", "products", nonTopicalSlug),
+        "utf8"
+      );
+      assert.ok(
+        !nonTopicalHtml.includes('class="review-attr-filters"') &&
+          !nonTopicalHtml.includes('id="review_skin_type"') &&
+          !nonTopicalHtml.includes('id="review_scent_feel"'),
+        nonTopicalSlug + " omits skin-type and scent-strength filters and form pickers"
+      );
+    }
+
+    console.log(
+      "  ✓ Interactive rating histogram bars, PDP attribute filters, and topical vs. non-topical PDP markup"
+    );
+  })();
+
   console.log("\nAll reviews-engine unit tests passed successfully!");
 })().catch(function (err) {
   console.error(err);

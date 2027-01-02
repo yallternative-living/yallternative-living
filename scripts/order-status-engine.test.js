@@ -894,7 +894,7 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   ["orders.html", "thank-you.html", "shop.html"].forEach((page) => {
     const src = fs.readFileSync(path.join(repoRoot, page), "utf8");
     assert.strictEqual(
-      /\bverif(y|ied|ication)\b/i.test(src.replace(/Verified Stripe Payment/g, "")),
+      /\bverif(y|ied|ication)\b/i.test(src.replace(/Verified Stripe Payment|Verify code/g, "")),
       false,
       `${page} carries no wording implying the browser verifies the email`
     );

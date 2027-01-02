@@ -37,6 +37,10 @@ const {
 } = require("./lib/parallel-test-runner.js");
 const { parseSuiteDurations } = require("./integration-shards.js");
 const { envFor } = require("./run-integration-tests.js");
+const {
+  isTransientExecutionContextError,
+  withTransientEvalRetry
+} = require("./lib/cms-editor-mobile-usability-helpers.js");
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -598,15 +602,15 @@ async function run() {
 
   console.log("\n--- Integration runner CI concurrency & CMS waitForFunction timeouts ---");
 
-  await test("envFor skips CI concurrency=1 override for cms-editor-mobile-usability-editor.browser.test.js", () => {
+  await test("envFor sets CI concurrency=1 for cms-editor-mobile-usability-editor.browser.test.js when unset", () => {
     const cmsEnv = envFor("cms-editor-mobile-usability-editor.browser.test.js", {
       env: { CI: "true" },
       isCi: true
     });
-    assert.strictEqual(cmsEnv.INTEGRATION_POOL_CONCURRENCY, undefined);
+    assert.strictEqual(cmsEnv.INTEGRATION_POOL_CONCURRENCY, "1");
     assert.strictEqual(
-      resolvePoolConcurrency({ env: cmsEnv, ciDefault: 2, localDefault: 2, max: 2 }),
-      2
+      resolvePoolConcurrency({ env: cmsEnv, ciDefault: 1, localDefault: 2, max: 2 }),
+      1
     );
 
     const overlaysEnv = envFor("cms-editor-mobile-usability-overlays.browser.test.js", {
@@ -615,7 +619,7 @@ async function run() {
     });
     assert.strictEqual(overlaysEnv.INTEGRATION_POOL_CONCURRENCY, "1");
     assert.strictEqual(
-      resolvePoolConcurrency({ env: overlaysEnv, ciDefault: 2, localDefault: 2, max: 2 }),
+      resolvePoolConcurrency({ env: overlaysEnv, ciDefault: 1, localDefault: 2, max: 2 }),
       1
     );
 
@@ -630,17 +634,21 @@ async function run() {
       isCi: false
     });
     assert.strictEqual(localCmsEnv.INTEGRATION_POOL_CONCURRENCY, "2");
+    assert.strictEqual(
+      resolvePoolConcurrency({ env: localCmsEnv, ciDefault: 1, localDefault: 2, max: 2 }),
+      2
+    );
   });
 
   await test("envFor preserves explicit INTEGRATION_POOL_CONCURRENCY overrides for all suites", () => {
-    const forcedSingle = envFor("cms-editor-mobile-usability-editor.browser.test.js", {
-      env: { CI: "true", INTEGRATION_POOL_CONCURRENCY: "1" },
+    const forcedDoubleCms = envFor("cms-editor-mobile-usability-editor.browser.test.js", {
+      env: { CI: "true", INTEGRATION_POOL_CONCURRENCY: "2" },
       isCi: true
     });
-    assert.strictEqual(forcedSingle.INTEGRATION_POOL_CONCURRENCY, "1");
+    assert.strictEqual(forcedDoubleCms.INTEGRATION_POOL_CONCURRENCY, "2");
     assert.strictEqual(
-      resolvePoolConcurrency({ env: forcedSingle, ciDefault: 2, localDefault: 2, max: 2 }),
-      1
+      resolvePoolConcurrency({ env: forcedDoubleCms, ciDefault: 1, localDefault: 2, max: 2 }),
+      2
     );
 
     const forcedDouble = envFor("shop-grid-ux.browser.test.js", {
@@ -652,6 +660,74 @@ async function run() {
       resolvePoolConcurrency({ env: forcedDouble, ciDefault: 1, localDefault: 2, max: 2 }),
       2
     );
+  });
+
+  await test("withTransientEvalRetry retries transient execution-context teardown up to 2 times", async () => {
+    let attempts = 0;
+    const result = await withTransientEvalRetry(
+      async () => {
+        attempts++;
+        if (attempts === 1) {
+          throw new Error("Execution context was destroyed, most likely because of a navigation.");
+        }
+        if (attempts === 2) {
+          throw new Error(
+            "Protocol error (Runtime.callFunctionOn): Cannot find context with specified id"
+          );
+        }
+        return "settled";
+      },
+      { maxRetries: 2, retryDelayMs: 0 }
+    );
+    assert.strictEqual(result, "settled");
+    assert.strictEqual(attempts, 3);
+  });
+
+  await test("withTransientEvalRetry rethrows after retry exhaustion", async () => {
+    let attempts = 0;
+    await assert.rejects(
+      () =>
+        withTransientEvalRetry(
+          async () => {
+            attempts++;
+            throw new Error(`Execution context was destroyed (attempt ${attempts})`);
+          },
+          { maxRetries: 2, retryDelayMs: 0 }
+        ),
+      /Execution context was destroyed \(attempt 3\)/
+    );
+    assert.strictEqual(attempts, 3);
+  });
+
+  await test("withTransientEvalRetry immediately rethrows non-transient errors without retrying", async () => {
+    const nonTransientErrors = [
+      new assert.AssertionError({ message: "expected width >= 44" }),
+      new Error("Waiting failed: 5000ms exceeded"),
+      new Error("Protocol error (Runtime.evaluate): Target closed"),
+      new Error(
+        "Protocol error (Runtime.evaluate): Session closed. Most likely the page has been closed."
+      )
+    ];
+    for (const err of nonTransientErrors) {
+      assert.strictEqual(
+        isTransientExecutionContextError(err),
+        false,
+        `should not classify "${err.message}" as transient`
+      );
+      let attempts = 0;
+      await assert.rejects(
+        () =>
+          withTransientEvalRetry(
+            async () => {
+              attempts++;
+              throw err;
+            },
+            { maxRetries: 2, retryDelayMs: 0 }
+          ),
+        (caught) => caught === err
+      );
+      assert.strictEqual(attempts, 1, `should not retry "${err.message}"`);
+    }
   });
 
   await test("every page.waitForFunction call in cms-editor-mobile-usability-helpers.js sets an explicit timeout", () => {

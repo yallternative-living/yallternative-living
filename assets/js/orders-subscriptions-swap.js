@@ -127,6 +127,8 @@
   }
 
   function bind(sec, subs, token, h, api) {
+    if (!sec || sec.dataset.subSwapBound) return;
+    sec.dataset.subSwapBound = "1";
     var [q, cl, mutate, openConfirm, rerender, done] = api;
 
     function hydrateAll() {
@@ -276,7 +278,7 @@
           if (btn) btn.disabled = true;
           h.feedback(card, "Opening billing portal…");
           h.post("/api/orders/billing-portal", token).then((res) => {
-            var loc = window.location,
+            var loc = root.location,
               u0 = res.ok && typeof res.d.url == "string" ? res.d.url : "",
               o = loc?.origin;
             if (/^https:\/\//i.test(u0) || (o?.startsWith("http") && u0.startsWith(o + "/")))
@@ -288,22 +290,6 @@
       },
       true
     );
-    if (subs.some((s) => s?.pendingAddons?.length)) {
-      Promise.resolve(
-        root.YL_ORDERS_SUB_ADDONS ||
-          root.YL_UTILS?.loadModule?.("orders-subscription-addons", "YL_ORDERS_SUB_ADDONS").catch(
-            () => null
-          )
-      ).then((m) => m?.renderAll?.(sec, subs, h, api));
-    }
-    if (subs.some((s) => s?.isMultiItem && s?.items?.length)) {
-      Promise.resolve(
-        root.YL_ORDERS_SUB_ITEMS ||
-          root.YL_UTILS?.loadModule?.("orders-subscriptions-items", "YL_ORDERS_SUB_ITEMS").catch(
-            () => null
-          )
-      ).then((m) => m?.bind?.(sec, subs, token, h, api));
-    }
   }
 
   var api = { bind };
