@@ -21,6 +21,7 @@ import { deleteCoupon, stripeDelete, stripeGet, stripePost } from "./stripe.js";
 import { resolveOrdersSessionEmail } from "./orders-session.js";
 import { retentionConfig } from "./retention-emails.js";
 import { loadSiteSettings } from "../state/site-data.js";
+import { TICKET_ID_PREFIX } from "../state/tickets.js";
 import {
   CUSTOM_BOX_ID,
   FLAT_SHIPPING_CENTS,
@@ -970,6 +971,29 @@ function parseSubscribeItemsMetadata(raw) {
   }
 }
 
+async function resolveRecurringStockItems(env, sub) {
+  const live =
+    sub && sub.subscriptionId
+      ? await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`).catch(
+          () => null
+        )
+      : null;
+  const liveMeta = (live && live.metadata) || {};
+  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
+  if (parsedSubItems.items.length) {
+    return [...parsedSubItems.items];
+  }
+  const fallbackProductId = String((sub && sub.productId) || liveMeta.yl_product_id || "").trim();
+  if (!fallbackProductId) return [];
+  return [
+    {
+      productId: fallbackProductId,
+      variantLabel: String((sub && sub.variantLabel) || liveMeta.yl_variant_label || "").trim(),
+      qty: Math.max(1, Math.floor(Number(sub && sub.quantity) || 1))
+    }
+  ];
+}
+
 function resolveStockUnitCandidates(item, catalog) {
   const productId = String((item && item.productId) || "").trim();
   if (!productId) return [];
@@ -1244,21 +1268,7 @@ export async function handleOrdersSubscriptionOrderNow(
   const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
   if (owned.response) return owned.response;
   const { sub } = owned;
-  const live = await stripeGet(
-    env,
-    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`
-  ).catch(() => null);
-  const liveMeta = (live && live.metadata) || {};
-  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-  const stockItems = parsedSubItems.items.length
-    ? [...parsedSubItems.items]
-    : [
-        {
-          productId: sub.productId || String(liveMeta.yl_product_id || "").trim(),
-          variantLabel: sub.variantLabel || String(liveMeta.yl_variant_label || "").trim(),
-          qty: sub.quantity || 1
-        }
-      ];
+  const stockItems = await resolveRecurringStockItems(env, sub);
   const pendingAddons = await listPendingAddonsForSubscription(env, sub).catch(() => []);
   for (const ex of pendingAddons) {
     if (ex && ex.productId) {
@@ -1598,23 +1608,37 @@ export async function handleOrdersSubscriptionSwap(
   );
 }
 
-function isIneligibleAddonEntry(productId, entry) {
+function isIneligibleAddonEntry(productId, entry, catalog = null) {
   if (!productId || !entry) return true;
   if (
     productId === GIFT_CARD_ID ||
     productId === CUSTOM_BOX_ID ||
     productId.startsWith("bundle-") ||
-    productId.startsWith("workshop-")
+    productId.startsWith("workshop-") ||
+    productId.startsWith(TICKET_ID_PREFIX)
   ) {
     return true;
+  }
+  if (catalog) {
+    const bundles = bundleMapOf(catalog);
+    const strippedId = productId.startsWith("bundle-")
+      ? productId.slice("bundle-".length)
+      : productId;
+    const entryId = String(entry.id || "").trim();
+    if (bundles.has(productId) || bundles.has(strippedId) || (entryId && bundles.has(entryId))) {
+      return true;
+    }
   }
   if (
     entry.id === GIFT_CARD_ID ||
     entry.id === CUSTOM_BOX_ID ||
+    (typeof entry.id === "string" && entry.id.startsWith(TICKET_ID_PREFIX)) ||
     entry.isBundle ||
     Array.isArray(entry.products) ||
+    Array.isArray(entry.productIds) ||
     entry.isDigital ||
     entry.isWorkshop ||
+    entry.isTicket === true ||
     NON_PHYSICAL_ADDON_CATEGORIES.has(String(entry.category || "").toLowerCase())
   ) {
     return true;
@@ -1657,7 +1681,8 @@ export async function handleOrdersSubscriptionAddAddon(
     productId === GIFT_CARD_ID ||
     productId === CUSTOM_BOX_ID ||
     productId.startsWith("bundle-") ||
-    productId.startsWith("workshop-")
+    productId.startsWith("workshop-") ||
+    productId.startsWith(TICKET_ID_PREFIX)
   ) {
     throw new ClientError(
       "Gift cards, custom boxes, bundles, and workshops cannot be added to a subscription box.",
@@ -1665,11 +1690,21 @@ export async function handleOrdersSubscriptionAddAddon(
     );
   }
   const catalog = await loadCatalog(env, ctx);
-  const entry = findEntry(catalog, productId);
+  const bundles = bundleMapOf(catalog);
+  const normalizedBundleId = productId.startsWith("bundle-")
+    ? productId.slice("bundle-".length)
+    : productId;
+  if (bundles.has(productId) || bundles.has(normalizedBundleId)) {
+    throw new ClientError(
+      "Gift cards, custom boxes, bundles, and workshops cannot be added to a subscription box.",
+      400
+    );
+  }
+  const entry = productMapOf(catalog).get(productId) || null;
   if (!entry) {
     throw new ClientError("Product not found.", 404);
   }
-  if (isIneligibleAddonEntry(productId, entry)) {
+  if (isIneligibleAddonEntry(productId, entry, catalog)) {
     throw new ClientError("Only physical in-stock items can be added to a subscription box.", 400);
   }
   if (entry.comingSoon || entry.inStock === false) {
@@ -1697,14 +1732,7 @@ export async function handleOrdersSubscriptionAddAddon(
       409
     );
   }
-  const combinedStockItems = [];
-  if (sub.productId) {
-    combinedStockItems.push({
-      productId: sub.productId,
-      variantLabel: sub.variantLabel || "",
-      qty: Math.max(1, Number(sub.quantity) || 1)
-    });
-  }
+  const combinedStockItems = await resolveRecurringStockItems(env, sub);
   for (const ex of existingAddons) {
     if (ex && ex.productId) {
       combinedStockItems.push({

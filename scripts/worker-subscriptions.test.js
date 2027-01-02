@@ -7541,9 +7541,9 @@ async function run() {
           inStock: true
         },
         {
-          id: "winter-bundle",
-          name: "Winter Bundle",
-          category: "bundles",
+          id: "product-ids-kit",
+          name: "Product IDs Kit",
+          productIds: ["sleep-salve", "oatmeal-soap"],
           price: 38,
           inStock: true
         },
@@ -7553,9 +7553,40 @@ async function run() {
           category: "workshops",
           price: 55,
           inStock: true
+        },
+        {
+          id: "ticket-salve-class-2030-05-01",
+          name: "Ticket: Salve Class",
+          price: 55,
+          stock: 10,
+          inStock: true,
+          isTicket: true
+        },
+        {
+          id: "special-class-seat",
+          name: "Special Class Seat",
+          price: 45,
+          stock: 10,
+          inStock: true,
+          isTicket: true
         }
       ],
-      bundles: []
+      bundles: [
+        {
+          id: "starter-self-care-set",
+          name: "Grit & Grace Starter Set",
+          productIds: ["sleep-salve", "oatmeal-soap"],
+          discountPercent: 10,
+          price: 40
+        },
+        {
+          id: "frost-flannel-reset",
+          name: "Frost & Flannel Reset",
+          productIds: ["sleep-salve", "body-butter"],
+          discountPercent: 10,
+          price: 43
+        }
+      ]
     };
 
     const pendingStore = [
@@ -7710,8 +7741,14 @@ async function run() {
       for (const badId of [
         "yallternative-gift-card",
         "custom-box-starter",
-        "winter-bundle",
-        "herbal-workshop"
+        "starter-self-care-set",
+        "bundle-starter-self-care-set",
+        "frost-flannel-reset",
+        "product-ids-kit",
+        "herbal-workshop",
+        "ticket-salve-class-2030-05-01",
+        "ticket-unlisted-workshop",
+        "special-class-seat"
       ]) {
         const r = await postAddon("sub_addon_active", "add-addon", {
           productId: badId,
@@ -7719,6 +7756,16 @@ async function run() {
         });
         assert.strictEqual(r.status, 400, `expected 400 for ${badId}`);
       }
+      assert.strictEqual(
+        (
+          await postAddon("sub_addon_active", "add-addon", {
+            productId: "does-not-exist-anywhere",
+            quantity: 1
+          })
+        ).status,
+        404,
+        "unknown non-bundle product IDs must still return 404"
+      );
       assert.strictEqual(
         (
           await postAddon("sub_addon_active", "add-addon", {
@@ -8229,6 +8276,242 @@ async function run() {
         [],
         "order-now response must clear pendingAddons once swept onto immediate invoice"
       );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("add-addon reads per-item quantities from Stripe yl_subscribe_items on multi-item subscriptions and falls back to D1 on Stripe GET failure", async () => {
+    resetSchemaMemo();
+    const { default: worker } = await import("../workers/checkout.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+
+    const secret = "test-magic-link-secret-addon-multi";
+    const siteOrigin = "https://yallternativeliving.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: siteOrigin
+      }
+    );
+    const email = "multi-addon@example.com";
+    const emailHash = await hashEmail(email);
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    // Multi-item subscription: D1 stores summed quantity = 3 (2x item-a + 1x item-b) on item-a
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_addon_multi_1",
+      customerId: "cus_addon_multi_1",
+      emailHash,
+      status: "active",
+      productId: "item-a",
+      productName: "Item A Salve",
+      variantLabel: "",
+      quantity: 3,
+      intervalKey: "every-30-days",
+      unitAmountCents: 4600,
+      currentPeriodEnd: Date.UTC(2030, 4, 1)
+    });
+    // Legacy single-item subscription for fallback verification when Stripe GET fails
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_addon_legacy_fallback",
+      customerId: "cus_addon_multi_1",
+      emailHash,
+      status: "active",
+      productId: "item-a",
+      productName: "Item A Salve",
+      variantLabel: "",
+      quantity: 3,
+      intervalKey: "every-30-days",
+      unitAmountCents: 5400,
+      currentPeriodEnd: Date.UTC(2030, 4, 1)
+    });
+
+    const now = Date.now();
+    // item-a stock = 3 (enough for 2 recurring + 1 add-on, NOT enough for summed 3 + 1)
+    // item-b stock = 1 (enough for 1 recurring only; adding 1 more must 409 sold_out)
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, seed_stock, updated_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?)"
+    )
+      .bind("item-a", 3, 3, now, "item-b", 1, 1, now)
+      .run();
+
+    const catalog = {
+      products: [
+        {
+          id: "item-a",
+          name: "Item A Salve",
+          category: "salves",
+          price: 18,
+          stock: 3,
+          inStock: true
+        },
+        {
+          id: "item-b",
+          name: "Item B Soap",
+          category: "body",
+          price: 10,
+          stock: 1,
+          inStock: true
+        }
+      ],
+      bundles: [],
+      shop: { shippingFlat: 6, freeShippingThreshold: 40 }
+    };
+
+    const stripeCreates = [];
+    const pendingBySub = new Map();
+    let iiSeq = 500;
+    const prev = global.fetch;
+    global.fetch = async (url, init = {}) => {
+      const s = String(url);
+      const method = String((init && init.method) || "GET").toUpperCase();
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/content.json")) {
+        return new Response(JSON.stringify({ site: {} }), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      if (s.includes("/v1/subscriptions/sub_addon_multi_1") && method === "GET") {
+        return new Response(
+          JSON.stringify({
+            id: "sub_addon_multi_1",
+            status: "active",
+            metadata: {
+              yl_product_id: "item-a",
+              yl_subscribe_items: JSON.stringify([
+                { id: "item-a", q: 2 },
+                { id: "item-b", q: 1 }
+              ])
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/v1/subscriptions/sub_addon_legacy_fallback") && method === "GET") {
+        return new Response(JSON.stringify({ error: { message: "upstream unavailable" } }), {
+          status: 500
+        });
+      }
+      if (s.includes("/v1/invoiceitems?") && method === "GET") {
+        return new Response(JSON.stringify({ data: pendingBySub.get("sub_addon_multi_1") || [] }), {
+          status: 200
+        });
+      }
+      if (s.endsWith("/v1/invoiceitems") && method === "POST") {
+        const params = new URLSearchParams(String(init.body || ""));
+        stripeCreates.push(params);
+        const subId = params.get("subscription");
+        const created = {
+          id: `ii_multi_${++iiSeq}`,
+          customer: params.get("customer"),
+          subscription: subId,
+          invoice: null,
+          amount: Number(params.get("unit_amount")) * Number(params.get("quantity") || 1),
+          quantity: Number(params.get("quantity") || 1),
+          description: params.get("description"),
+          metadata: {
+            yl_addon: params.get("metadata[yl_addon]"),
+            yl_product_id: params.get("metadata[yl_product_id]"),
+            yl_product_name: params.get("metadata[yl_product_name]"),
+            yl_variant_label: params.get("metadata[yl_variant_label]") || "",
+            yl_quantity: params.get("metadata[yl_quantity]"),
+            yl_unit_amount_cents: params.get("metadata[yl_unit_amount_cents]"),
+            yl_subscription_id: subId
+          }
+        };
+        const list = pendingBySub.get(subId) || [];
+        list.push(created);
+        pendingBySub.set(subId, list);
+        return new Response(JSON.stringify(created), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      const nextIp = createIpGenerator("198.51.103");
+      const postAddAddon = (subId, payload) =>
+        worker.fetch(
+          new Request(
+            `https://yallternativeliving.com/api/orders/subscriptions/${subId}/add-addon`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${tok}`,
+                Origin: siteOrigin,
+                "CF-Connecting-IP": nextIp()
+              },
+              body: JSON.stringify(payload)
+            }
+          ),
+          env,
+          collectingCtx()
+        );
+
+      // 1. Item B (recurring item #2) has stock 1 and recurring qty 1 -> adding 1 must fail 409 sold_out
+      const itemBRes = await postAddAddon("sub_addon_multi_1", {
+        productId: "item-b",
+        quantity: 1
+      });
+      const itemBData = await itemBRes.json();
+      assert.strictEqual(
+        itemBRes.status,
+        409,
+        "item 2..N recurring qty from yl_subscribe_items must block oversold add-on"
+      );
+      assert.strictEqual(itemBData.errorCode, "sold_out");
+      assert.strictEqual(stripeCreates.length, 0);
+
+      // 2. Item A (recurring item #1) has stock 3, D1 sub.quantity = 3, but recurring qty = 2 -> adding 1 succeeds!
+      const itemARes = await postAddAddon("sub_addon_multi_1", {
+        productId: "item-a",
+        quantity: 1
+      });
+      assert.strictEqual(
+        itemARes.status,
+        200,
+        "item 1 must use per-item qty (2) from yl_subscribe_items instead of summed D1 sub.quantity (3)"
+      );
+      assert.strictEqual(stripeCreates.length, 1);
+
+      // 3. Adding a second unit of item A now requires 2 recurring + 1 pending + 1 requested = 4 > 3 -> 409 sold_out
+      const itemAOverRes = await postAddAddon("sub_addon_multi_1", {
+        productId: "item-a",
+        quantity: 1
+      });
+      const itemAOverData = await itemAOverRes.json();
+      assert.strictEqual(itemAOverRes.status, 409);
+      assert.strictEqual(itemAOverData.errorCode, "sold_out");
+      assert.strictEqual(stripeCreates.length, 1);
+
+      // 4. Legacy fallback: when Stripe GET fails, falls back to D1 sub.quantity (3) on item-a -> 3 + 1 > 3 -> 409
+      const fallbackRes = await postAddAddon("sub_addon_legacy_fallback", {
+        productId: "item-a",
+        quantity: 1
+      });
+      const fallbackData = await fallbackRes.json();
+      assert.strictEqual(
+        fallbackRes.status,
+        409,
+        "when Stripe GET fails, add-addon must safely fall back to D1 subscription row quantity"
+      );
+      assert.strictEqual(fallbackData.errorCode, "sold_out");
+      assert.strictEqual(stripeCreates.length, 1);
     } finally {
       global.fetch = prev;
     }
