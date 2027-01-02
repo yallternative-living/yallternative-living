@@ -1147,7 +1147,34 @@
       };
     }
     if (type === "exchange") {
-      return { placeholder: "Add extra notes (replacement selected above)." };
+      return {
+        rule: tr(
+          "orders.claimExchangeRule",
+          "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
+        ),
+        hygiene: tr(
+          "orders.claimHygieneRule",
+          "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons and cannot be returned. Special question? "
+        ),
+        placeholder: "Add extra notes (replacement selected above)."
+      };
+    }
+    if (type === "damaged" || type === "wrong_item") {
+      return {
+        rule: tr(
+          "orders.claimDamageRule",
+          "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
+        )
+      };
+    }
+    if (type === "store_credit") {
+      return {
+        opt: tr("orders.claimResStoreCredit", "Store credit (digital gift card)"),
+        note: tr(
+          "orders.claimStoreCreditNote",
+          "Y'allternative Living emails a digital gift card once the shop approves your claim. Your live balance appears on Your Orders."
+        )
+      };
     }
     return null;
   }
@@ -1672,6 +1699,34 @@
         a11y: getA11y,
         a11yForms: getA11yForms,
         focus: focusControl,
+        photoStatus: (parentEl) => {
+          var id = "ordersClaimPhotoStatus";
+          var existing = byId(id);
+          if (existing) return existing;
+          var parent =
+            parentEl ||
+            byId("ordersClaimPhotos")?.parentNode ||
+            byId("ordersClaimDialog") ||
+            document.body;
+          var a11y = getA11y();
+          if (a11y?.ensureLiveRegion) {
+            return a11y.ensureLiveRegion({
+              id: id,
+              className: "sr-only",
+              role: "status",
+              live: "polite",
+              atomic: true,
+              parent: parent
+            });
+          }
+          var r = el("span", "sr-only");
+          r.id = id;
+          r.setAttribute("role", "status");
+          r.setAttribute("aria-live", "polite");
+          r.setAttribute("aria-atomic", "true");
+          parent?.appendChild?.(r);
+          return r;
+        },
         gcUi: createGiftCardUiHelpers(),
         drawer: createOrderDrawerHelpers(),
         api: window.YL_ORDERS_PAGE

@@ -2224,6 +2224,290 @@ async function main() {
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 15b. Store-credit claim approval: idempotent digital gift-card issuance
+  // ---------------------------------------------------------------------------
+  console.log("--- 15b. Store-credit claim approval & idempotent digital gift-card issuance ---");
+  {
+    const { handleUpdateClaimStatus } = await import("../workers/routes/fulfillment.js");
+    const { recordClaim } = await import("../workers/state/claims.js");
+    const { hashEmail, recordOrder } = await import("../workers/state/retention.js");
+    const { listReceivedGiftCardsForEmail } =
+      await import("../workers/state/gift-card-deliveries.js");
+    const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+    const { makeNamespace } = require("./lib/d1-emulator.js");
+
+    const scDb = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(scDb);
+
+    const buyerEmail = "credit-buyer-wf@example.com";
+    const giftBuyerEmail = "gift-giver-wf@example.com";
+    const giftRecipientEmail = "gift-receiver-wf@example.com";
+    const buyerHash = await hashEmail(buyerEmail);
+    const giftBuyerHash = await hashEmail(giftBuyerEmail);
+
+    await recordOrder(scDb, {
+      orderId: "cs_claim_sc_buyer",
+      email: buyerEmail,
+      placedAt: 1700000000,
+      productIds: ["moonlight-salve"]
+    });
+    await recordOrder(scDb, {
+      orderId: "cs_claim_sc_gift",
+      email: giftBuyerEmail,
+      placedAt: 1700000000,
+      productIds: ["cedar-soak"]
+    });
+
+    for (const [sid, hash, amount, isGift] of [
+      ["cs_claim_sc_buyer", buyerHash, 4600, 0],
+      ["cs_claim_sc_gift", giftBuyerHash, 3200, 1]
+    ]) {
+      await scDb
+        .prepare(
+          "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+            "VALUES (?, ?, ?, 1700000000, ?, 'usd', 'delivered', 'shipping', ?, ?, '[]', 1700000000)"
+        )
+        .bind(sid, `pi_${sid}`, hash, amount, isGift, isGift)
+        .run();
+    }
+
+    await recordClaim(scDb, {
+      id: "YL-RC-20261231-SC01",
+      sessionId: "cs_claim_sc_buyer",
+      emailHash: buyerHash,
+      claimType: "damaged",
+      resolution: "store_credit",
+      items: [{ name: "Moonlight Salve", quantity: 1 }],
+      photoCount: 1
+    });
+    await recordClaim(scDb, {
+      id: "YL-RC-20261231-SC02",
+      sessionId: "cs_claim_sc_gift",
+      emailHash: giftBuyerHash,
+      claimType: "exchange",
+      resolution: "store_credit",
+      items: [{ name: "Cedar Soak", quantity: 1 }],
+      photoCount: 0,
+      isGiftRecipient: true
+    });
+
+    const scResendCalls = [];
+    const savedScFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.startsWith("https://api.resend.com/emails")) {
+        const headers = init && init.headers ? init.headers : {};
+        scResendCalls.push({
+          idempotencyKey: headers["Idempotency-Key"] || headers["idempotency-key"] || "",
+          body: JSON.parse(String((init && init.body) || "{}"))
+        });
+        return new Response(JSON.stringify({ id: `email_sc_${scResendCalls.length}` }), {
+          status: 200
+        });
+      }
+      return savedScFetch(url, init);
+    };
+
+    try {
+      const scEnv = {
+        ...env,
+        STATE_DB: scDb,
+        GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
+        STRIPE_WEBHOOK_SECRET: "whsec_test_store_credit_secret",
+        RESEND_API_KEY: "re_test_sc_key"
+      };
+      const ownerTok = freshOwnerToken();
+      const postSc = async (payload) => {
+        try {
+          return await handleUpdateClaimStatus(
+            new Request("https://yallternativeliving.com/api/fulfillment/claim", {
+              method: "POST",
+              headers: {
+                Origin: ORIGIN,
+                Authorization: `Bearer ${ownerTok}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify(payload)
+            }),
+            scEnv,
+            ORIGIN
+          );
+        } catch (err) {
+          if (err && typeof err.status === "number") {
+            return new Response(JSON.stringify({ error: err.message }), { status: err.status });
+          }
+          throw err;
+        }
+      };
+
+      // Validation: reject <= 0, non-integer, or exceeding order total
+      const zeroRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 0
+      });
+      assert(zeroRes.status === 400, "rejects credit_cents <= 0 with 400");
+
+      const floatRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 12.5
+      });
+      assert(floatRes.status === 400, "rejects non-integer credit_cents with 400");
+
+      const overCapRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 4601
+      });
+      assert(overCapRes.status === 400, "rejects credit_cents exceeding order total with 400");
+
+      // Valid buyer store_credit approval mints digital gift card once
+      const buyerApproveRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 2400,
+        resolution_note: "Issued store credit for the cracked jar."
+      });
+      assert(buyerApproveRes.status === 200, "buyer store_credit approval returns 200");
+      const buyerApproveBody = await buyerApproveRes.json();
+      const buyerApproveRaw = JSON.stringify(buyerApproveBody);
+      assert(
+        buyerApproveBody.ok === true &&
+          buyerApproveBody.claim.status === "approved" &&
+          buyerApproveBody.claim.credit_cents === 2400 &&
+          typeof buyerApproveBody.claim.credit_issued_at === "number",
+        "buyer approval persists credit_cents and credit_issued_at"
+      );
+      assert(
+        buyerApproveBody.store_credit &&
+          buyerApproveBody.store_credit.issued === true &&
+          buyerApproveBody.store_credit.already_issued === false &&
+          buyerApproveBody.store_credit.credit_cents === 2400 &&
+          typeof buyerApproveBody.store_credit.issued_at === "number",
+        "buyer approval returns store_credit summary without leaking code"
+      );
+      assert(
+        !/YALL-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/.test(buyerApproveRaw),
+        "JSON response never leaks plaintext gift card code"
+      );
+      assert(buyerApproveBody.email_sent === true, "buyer store_credit email sent");
+      assert(scResendCalls.length === 1, "Resend called once for buyer store credit");
+      assert(
+        scResendCalls[0].idempotencyKey === "claim-credit-YL-RC-20261231-SC01",
+        "Resend uses deterministic Idempotency-Key claim-credit-<id>"
+      );
+      const buyerSentTo = Array.isArray(scResendCalls[0].body.to)
+        ? scResendCalls[0].body.to[0]
+        : scResendCalls[0].body.to;
+      assert(buyerSentTo === buyerEmail, "store credit email addressed to buyer");
+      assert(
+        String(scResendCalls[0].body.html || "").includes("$24.00"),
+        "store credit email includes formatted amount"
+      );
+
+      // Delivery row recorded and surfaced on orders.html via listReceivedGiftCardsForEmail
+      const buyerReceived = await listReceivedGiftCardsForEmail(scDb, buyerEmail);
+      assert(
+        buyerReceived.length === 1 &&
+          buyerReceived[0].sessionId === "cs_claim_sc_buyer" &&
+          buyerReceived[0].unitKey === "claim-YL-RC-20261231-SC01" &&
+          buyerReceived[0].amountCents === 2400,
+        "gift_card_deliveries records buyer store credit for Your Orders balance tracking"
+      );
+
+      // Idempotent replay of the exact same approval returns 200 without re-minting or re-emailing
+      const replayRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 2400
+      });
+      assert(replayRes.status === 200, "idempotent replay returns 200");
+      const replayBody = await replayRes.json();
+      assert(
+        replayBody.store_credit &&
+          replayBody.store_credit.already_issued === true &&
+          replayBody.email_sent === false,
+        "idempotent replay reports already_issued=true and does not re-send email"
+      );
+      assert(scResendCalls.length === 1, "idempotent replay does not call Resend again");
+
+      // Mismatched amount on already-issued claim returns 409
+      const mismatchRes = await postSc({
+        id: "YL-RC-20261231-SC01",
+        status: "approved",
+        credit_cents: 1800
+      });
+      assert(mismatchRes.status === 409, "mismatched credit_cents on issued claim returns 409");
+
+      // Gift-recipient store_credit requires recipient_email
+      const giftNoEmailRes = await postSc({
+        id: "YL-RC-20261231-SC02",
+        status: "resolved",
+        credit_cents: 2000
+      });
+      assert(
+        giftNoEmailRes.status === 400,
+        "gift-recipient store_credit approval without recipient_email returns 400"
+      );
+
+      // Gift-recipient store_credit approval emails ONLY recipient, never gift buyer
+      const giftApproveRes = await postSc({
+        id: "YL-RC-20261231-SC02",
+        status: "resolved",
+        credit_cents: 2000,
+        recipient_email: giftRecipientEmail
+      });
+      assert(giftApproveRes.status === 200, "gift-recipient store_credit approval returns 200");
+      const giftApproveBody = await giftApproveRes.json();
+      assert(
+        giftApproveBody.store_credit &&
+          giftApproveBody.store_credit.issued === true &&
+          giftApproveBody.email_sent === true,
+        "gift-recipient store_credit issued and emailed"
+      );
+      assert(scResendCalls.length === 2, "Resend called once for gift recipient");
+      assert(
+        scResendCalls[1].idempotencyKey === "claim-credit-YL-RC-20261231-SC02",
+        "gift-recipient Resend uses deterministic Idempotency-Key claim-credit-<id>"
+      );
+      const giftSentTo = Array.isArray(scResendCalls[1].body.to)
+        ? scResendCalls[1].body.to[0]
+        : scResendCalls[1].body.to;
+      assert(giftSentTo === giftRecipientEmail, "gift store credit emailed to recipient");
+      assert(
+        !scResendCalls.some((c) => {
+          const to = Array.isArray(c.body.to) ? c.body.to[0] : c.body.to;
+          return to === giftBuyerEmail;
+        }),
+        "gift buyer is NEVER emailed on gift-recipient store_credit approval"
+      );
+
+      // Recipient sees card on orders.html, gift buyer does NOT
+      const recipCards = await listReceivedGiftCardsForEmail(scDb, giftRecipientEmail);
+      const giftBuyerCards = await listReceivedGiftCardsForEmail(scDb, giftBuyerEmail);
+      assert(
+        recipCards.length === 1 && recipCards[0].amountCents === 2000,
+        "gift recipient surfaces store-credit card on Your Orders"
+      );
+      assert(
+        giftBuyerCards.length === 0,
+        "gift buyer does not receive gift recipient's store-credit card"
+      );
+      const giftDelivRow = await scDb
+        .prepare("SELECT buyer_email_hash FROM gift_card_deliveries WHERE session_id = ?")
+        .bind("cs_claim_sc_gift")
+        .first();
+      assert(
+        giftDelivRow && giftDelivRow.buyer_email_hash === "",
+        "gift-recipient store-credit delivery blanks buyer_email_hash"
+      );
+    } finally {
+      globalThis.fetch = savedScFetch;
+    }
+  }
+
   /* --- 16. Direct milestone emails from handleFulfillOrder (PI & $0 fallback) --- */
   {
     const { DELIVERED_NOTICE, orderEmailSent, PICKUP_READY, SHIP_NOTICE } = await import(

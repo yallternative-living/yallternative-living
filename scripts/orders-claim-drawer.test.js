@@ -184,6 +184,12 @@ function createHarness(opts = {}) {
               "Optional — any extra notes (the replacement size or scent is selected above)."
           };
         }
+        if (claimType === "store_credit") {
+          return {
+            opt: "Store credit (digital gift card)",
+            note: "Y'allternative Living emails a digital gift card once the shop approves your claim. Your live balance appears on Your Orders."
+          };
+        }
         return null;
       }
     }
@@ -893,6 +899,43 @@ async function main() {
       assert.strictEqual(h.requests.length, 1);
       assert.strictEqual(h.requests[0].body.get("claim_type"), "missing_item");
       assert.strictEqual(h.requests[0].body.getAll("photos").length, 0);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("store_credit option toggles inline info note and submits resolution=store_credit", async () => {
+    const h = createHarness();
+    try {
+      const orderA = h.makeOrderDom("cs_claim_store_credit_1", [
+        { name: "Sleep Salve", productId: "sleep-salve", variant: "", quantity: 1 }
+      ]);
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      await flushMicrotasks();
+
+      const resSelect = h.doc.getElementById("ordersClaimResolution");
+      const creditNote = h.doc.getElementById("ordersClaimCreditNote");
+      const resValues = Array.from(resSelect.querySelectorAll("option")).map((o) => o.value);
+      assert.deepStrictEqual(resValues, ["replacement", "refund", "exchange", "store_credit"]);
+      assert.strictEqual(creditNote.hidden, true, "credit note starts hidden");
+
+      resSelect.value = "store_credit";
+      resSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+      assert.strictEqual(creditNote.hidden, false, "credit note shows when store_credit selected");
+      assert.match(creditNote.textContent, /digital gift card/i);
+
+      resSelect.value = "refund";
+      resSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+      assert.strictEqual(creditNote.hidden, true, "credit note hides when switching away");
+
+      resSelect.value = "store_credit";
+      resSelect.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+      h.attachFiles([{ name: "jar.jpg", type: "image/jpeg", size: 2048 }]);
+      h.dispatchSubmit();
+      await flushMicrotasks();
+
+      assert.strictEqual(h.requests.length, 1);
+      assert.strictEqual(h.requests[0].body.get("resolution"), "store_credit");
     } finally {
       h.cleanup();
     }

@@ -84,6 +84,7 @@ import { stripePost } from "./stripe.js";
 import {
   emailsForHashes,
   findOrderByPaymentIntent,
+  findOrderBySessionId,
   mergeShipment,
   mergeShipmentBySession,
   shortOrderRef
@@ -107,19 +108,26 @@ import {
   resolveChangeRequest
 } from "../state/change-requests.js";
 import {
+  CLOSED_CLAIM_STATUSES,
+  findClaimById,
   listClaimsBySessions,
   MAX_RESOLUTION_NOTE_LENGTH,
   UPDATABLE_CLAIM_STATUSES,
   updateClaimStatus
 } from "../state/claims.js";
-import { suppressionReason } from "../state/retention.js";
-import { cancelScheduledGiftCardDeliveries } from "../state/gift-card-deliveries.js";
+import { normalizeEmail, suppressionReason } from "../state/retention.js";
+import {
+  cancelScheduledGiftCardDeliveries,
+  recordGiftCardDelivery
+} from "../state/gift-card-deliveries.js";
+import { giftCardLedger, LedgerError } from "../state/gift-card-ledger.js";
 import { isOptionCounted, resolveUnit, splitUnitId, unitsOf } from "../state/stock-units.js";
 import { tellRegister } from "./inventory.js";
-import { fromAddress, sendEmail } from "./gift-cards.js";
+import { deriveGiftCardCode, fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,
   emailP,
+  renderCodeWell,
   renderEmail,
   renderEmailButton,
   renderKeyValueTable
@@ -1251,8 +1259,53 @@ function serializeFulfillmentClaim(claim) {
     status: claim.status,
     resolution_note: claim.resolutionNote || "",
     is_gift_recipient: Boolean(claim.isGiftRecipient),
+    credit_cents: claim.creditCents != null ? claim.creditCents : null,
+    credit_issued_at: claim.creditIssuedAt != null ? claim.creditIssuedAt : null,
     created_at: claim.createdAt,
     updated_at: claim.updatedAt
+  };
+}
+
+function claimStoreCreditEmail(claim, code, creditCents, siteOrigin) {
+  const amount = (creditCents / 100).toFixed(2);
+  const originUrl = siteOrigin || "https://yallternativeliving.com";
+  const orderRef = shortOrderRef(claim.sessionId);
+  const note = claim.resolutionNote || "";
+  const rows = [
+    ["Claim reference", claim.id],
+    ...(orderRef && !claim.isGiftRecipient ? [["Order", `#${orderRef}`]] : []),
+    ["Store credit", `$${amount}`]
+  ];
+  const noteHtml = note
+    ? '<div class="yl-well" style="margin:18px 0;padding:14px 16px;background-color:#f4ecdc;border:1px solid #d8cbb4;border-radius:4px;">' +
+      '<div class="yl-subheading" style="font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#7f4a13;margin-bottom:6px;">Note from the shop</div>' +
+      `<p class="yl-body" style="margin:0;font-size:14px;line-height:1.55;color:#221a14;">${escapeHtml(note)}</p>` +
+      "</div>"
+    : "";
+  const bodyHtml =
+    emailP(
+      `Y&#39;allternative Living approved claim ${escapeHtml(claim.id)} and issued <strong>$${escapeHtml(amount)}</strong> in digital store credit.`
+    ) +
+    renderKeyValueTable(rows) +
+    noteHtml +
+    renderCodeWell({
+      label: "Your store credit gift code",
+      value: code,
+      subline:
+        "Enter this code at checkout. Unused balances carry over automatically and appear on Your Orders."
+    }) +
+    renderEmailButton(`${originUrl}/shop.html`, "Shop Y'allternative Living") +
+    emailP(
+      `Check your live balance any time on Your Orders (${originUrl}/orders.html). Questions? Reply to this email or write to ${CANONICAL_ORDERS_EMAIL} with reference ${escapeHtml(claim.id)}.`,
+      { muted: true, margin: "0" }
+    );
+  return {
+    subject: `Your $${amount} Y'allternative Living store credit is ready (${claim.id})`,
+    ...renderEmail({
+      preheader: `Claim ${claim.id} approved: $${amount} digital gift card ready to use.`,
+      heading: "Your store credit is ready",
+      bodyHtml
+    })
   };
 }
 
@@ -1361,12 +1414,210 @@ export async function handleUpdateClaimStatus(request, env, origin) {
     resolutionNote = cleanedNote;
   }
 
-  const result = await updateClaimStatus(env.STATE_DB, {
-    id: rawId,
-    status: rawStatus,
-    resolutionNote,
-    sessionId: rawSessionId || undefined
-  });
+  const rawCreditInput = body.credit_cents !== undefined ? body.credit_cents : body.creditCents;
+  const hasCreditInput =
+    rawCreditInput !== undefined && rawCreditInput !== null && rawCreditInput !== "";
+  let parsedCreditCents = null;
+  if (hasCreditInput) {
+    const n = Number(rawCreditInput);
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new ClientError("credit_cents must be a positive whole number of cents.");
+    }
+    parsedCreditCents = n;
+  }
+
+  const rawRecipientEmail =
+    typeof body.recipient_email === "string"
+      ? body.recipient_email.trim()
+      : typeof body.recipientEmail === "string"
+        ? body.recipientEmail.trim()
+        : "";
+
+  const existing = await findClaimById(env.STATE_DB, rawId, rawSessionId || undefined);
+  if (!existing) {
+    return json({ error: "Claim not found." }, 404, origin, env);
+  }
+
+  const isStoreCredit = existing.resolution === "store_credit";
+  const wantsCreditIssuance =
+    isStoreCredit && (rawStatus === "approved" || rawStatus === "resolved");
+
+  // Idempotent replay: re-sending the exact same approval/resolution after credit
+  // was already issued returns the existing state without double-minting or re-emailing.
+  if (wantsCreditIssuance && existing.creditIssuedAt != null && rawStatus === existing.status) {
+    if (parsedCreditCents != null && parsedCreditCents !== existing.creditCents) {
+      return json(
+        {
+          error: `Store credit of $${(existing.creditCents / 100).toFixed(2)} was already issued for claim ${existing.id}.`,
+          code: "credit_already_issued",
+          claim: serializeFulfillmentClaim(existing)
+        },
+        409,
+        origin,
+        env
+      );
+    }
+    return json(
+      {
+        ok: true,
+        claim: serializeFulfillmentClaim(existing),
+        store_credit: {
+          issued: true,
+          already_issued: true,
+          credit_cents: existing.creditCents,
+          issued_at: existing.creditIssuedAt
+        },
+        email_sent: false,
+        email_skipped_reason: "already_issued"
+      },
+      200,
+      origin,
+      env
+    );
+  }
+
+  if (
+    wantsCreditIssuance &&
+    existing.creditIssuedAt != null &&
+    parsedCreditCents != null &&
+    parsedCreditCents !== existing.creditCents
+  ) {
+    return json(
+      {
+        error: `Store credit of $${(existing.creditCents / 100).toFixed(2)} was already issued for claim ${existing.id}.`,
+        code: "credit_already_issued",
+        claim: serializeFulfillmentClaim(existing)
+      },
+      409,
+      origin,
+      env
+    );
+  }
+
+  const shouldMintCredit =
+    wantsCreditIssuance &&
+    existing.creditIssuedAt == null &&
+    !CLOSED_CLAIM_STATUSES.includes(existing.status);
+
+  let mintedCredit = null;
+  let creditRecipientEmail = "";
+  let creditCode = "";
+  const now = Date.now();
+
+  if (shouldMintCredit) {
+    if (parsedCreditCents == null) {
+      throw new ClientError(
+        "credit_cents (positive whole number of cents) is required when approving or resolving a store credit claim."
+      );
+    }
+
+    const order = await findOrderBySessionId(env.STATE_DB, existing.sessionId);
+    const maxCreditCents =
+      order && Number(order.amountTotalCents) > 0 ? Number(order.amountTotalCents) : 0;
+    if (!order || maxCreditCents <= 0) {
+      throw new ClientError(
+        "Original order total could not be verified for store credit issuance."
+      );
+    }
+    if (parsedCreditCents > maxCreditCents) {
+      throw new ClientError(
+        `Store credit amount cannot exceed the original order total ($${(maxCreditCents / 100).toFixed(2)}).`
+      );
+    }
+
+    if (existing.isGiftRecipient) {
+      // Never look up or email the original gift buyer on a gift-recipient claim.
+      try {
+        creditRecipientEmail = normalizeEmail(rawRecipientEmail);
+      } catch {
+        throw new ClientError(
+          "A valid gift recipient email address is required to issue store credit for a gift claim."
+        );
+      }
+    } else {
+      const emailMap = existing.emailHash
+        ? await emailsForHashes(env.STATE_DB, [existing.emailHash])
+        : new Map();
+      creditRecipientEmail = emailMap.get(existing.emailHash) || "";
+      if (!creditRecipientEmail) {
+        throw new ClientError("Buyer email could not be resolved for this order.");
+      }
+    }
+
+    if (!env.GIFT_CARD_LEDGER || !env.STRIPE_WEBHOOK_SECRET) {
+      return json(
+        { error: "Digital gift card issuance is not configured on this Worker." },
+        503,
+        origin,
+        env
+      );
+    }
+
+    const unitKey = `claim-${existing.id}`;
+    creditCode = await deriveGiftCardCode(existing.sessionId, unitKey, env.STRIPE_WEBHOOK_SECRET);
+    const stub = giftCardLedger(env, creditCode);
+    let ledgerRes;
+    try {
+      ledgerRes = await stub.issue({
+        code: creditCode,
+        initialCents: parsedCreditCents,
+        recipientEmail: creditRecipientEmail,
+        source: `claim:${existing.id}`
+      });
+    } catch (err) {
+      if (err instanceof LedgerError && err.code === "already_issued") {
+        return json(
+          {
+            error: `Store credit was already issued for claim ${existing.id} with a different amount.`,
+            code: "credit_already_issued",
+            claim: serializeFulfillmentClaim(existing)
+          },
+          409,
+          origin,
+          env
+        );
+      }
+      throw err;
+    }
+
+    await recordGiftCardDelivery(
+      env.STATE_DB,
+      {
+        sessionId: existing.sessionId,
+        unitKey,
+        buyerEmailHash: existing.isGiftRecipient ? "" : existing.emailHash,
+        amountCents: parsedCreditCents,
+        recipientEmail: creditRecipientEmail,
+        senderName: "Y'allternative Living",
+        personalMessage: `Store credit issued for claim ${existing.id}`,
+        theme: "classic",
+        status: "sent",
+        deliverAt: now,
+        sentAt: now
+      },
+      now
+    );
+
+    mintedCredit = {
+      creditCents: parsedCreditCents,
+      issuedAtMs: now,
+      alreadyIssued: Boolean(ledgerRes && ledgerRes.alreadyIssued)
+    };
+  }
+
+  const result = await updateClaimStatus(
+    env.STATE_DB,
+    {
+      id: rawId,
+      status: rawStatus,
+      resolutionNote,
+      sessionId: rawSessionId || undefined,
+      ...(mintedCredit
+        ? { creditCents: mintedCredit.creditCents, creditIssuedAtMs: mintedCredit.issuedAtMs }
+        : {})
+    },
+    now
+  );
 
   if (!result.ok) {
     if (result.reason === "not_found") {
@@ -1394,7 +1645,51 @@ export async function handleUpdateClaimStatus(request, env, origin) {
   let emailSent = false;
   let emailSkippedReason = null;
 
-  if (updated.isGiftRecipient) {
+  if (mintedCredit && creditCode && creditRecipientEmail) {
+    if (!env.RESEND_API_KEY) {
+      emailSkippedReason = "resend_unconfigured";
+    } else {
+      const suppressed = await suppressionReason(env.STATE_DB, creditRecipientEmail);
+      if (suppressed === "bounce" || suppressed === "invalid") {
+        emailSkippedReason = "suppressed";
+      } else {
+        const { siteOrigin } = retentionConfig(env);
+        const mail = claimStoreCreditEmail(
+          updated,
+          creditCode,
+          mintedCredit.creditCents,
+          siteOrigin
+        );
+        const idempotencyKey = `claim-credit-${updated.id}`;
+        try {
+          const delivery = await sendEmail(
+            env,
+            {
+              from: fromAddress(env),
+              to: creditRecipientEmail,
+              reply_to: CANONICAL_ORDERS_EMAIL,
+              ...mail
+            },
+            idempotencyKey
+          );
+          if (delivery && delivery.ok) {
+            emailSent = true;
+          } else {
+            emailSkippedReason = "resend_refused";
+            console.error(
+              `fulfillment: store credit email refused for ${updated.id} (${delivery ? delivery.status : "unknown"})`
+            );
+          }
+        } catch (err) {
+          emailSkippedReason = "resend_error";
+          console.error(
+            `fulfillment: store credit email failed for ${updated.id}:`,
+            err && err.message
+          );
+        }
+      }
+    }
+  } else if (updated.isGiftRecipient) {
     emailSkippedReason = "gift_recipient";
   } else if (!env.RESEND_API_KEY) {
     emailSkippedReason = "resend_unconfigured";
@@ -1444,12 +1739,30 @@ export async function handleUpdateClaimStatus(request, env, origin) {
   }
 
   console.log(
-    `fulfillment: ${login || "(unknown login)"} set claim ${updated.id} (${updated.sessionId}) to ${updated.status}`
+    `fulfillment: ${login || "(unknown login)"} set claim ${updated.id} (${updated.sessionId}) to ${updated.status}` +
+      (mintedCredit ? ` (store_credit=${mintedCredit.creditCents}c)` : "")
   );
+  const storeCreditPayload = mintedCredit
+    ? {
+        issued: true,
+        already_issued: mintedCredit.alreadyIssued,
+        credit_cents: mintedCredit.creditCents,
+        issued_at: updated.creditIssuedAt
+      }
+    : wantsCreditIssuance && updated.creditIssuedAt != null
+      ? {
+          issued: true,
+          already_issued: true,
+          credit_cents: updated.creditCents,
+          issued_at: updated.creditIssuedAt
+        }
+      : null;
+
   return json(
     {
       ok: true,
       claim: serializeFulfillmentClaim(updated),
+      ...(storeCreditPayload ? { store_credit: storeCreditPayload } : {}),
       email_sent: emailSent,
       ...(emailSkippedReason ? { email_skipped_reason: emailSkippedReason } : {})
     },

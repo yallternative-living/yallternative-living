@@ -64,7 +64,7 @@ export const ORDER_CLAIM_TOKEN_TTL_SECONDS = 60 * 60;
 
 export const CLAIM_IP_RATE_LIMIT = { limit: 5, period: 600 };
 export const CLAIM_EMAIL_RATE_LIMIT = { limit: 5, period: 3600 };
-export const GIFT_CLAIM_RESOLUTIONS = ["replacement", "exchange"];
+export const GIFT_CLAIM_RESOLUTIONS = ["replacement", "exchange", "store_credit"];
 
 export const MAX_CLAIM_PHOTOS = 3;
 const MAX_NOTES_LENGTH = 2000;
@@ -80,7 +80,8 @@ const CLAIM_TYPE_LABELS = {
 const RESOLUTION_LABELS = {
   replacement: "Replacement",
   refund: "Refund",
-  exchange: "Exchange"
+  exchange: "Exchange",
+  store_credit: "Store credit (digital gift card)"
 };
 
 const BAD_SESSION_MESSAGE =
@@ -447,13 +448,13 @@ export async function handleOrderClaim(request, env, origin, ctx) {
       if (isGiftRecipient) {
         if (!GIFT_CLAIM_RESOLUTIONS.includes(resolution)) {
           throw new ClientError(
-            "Gift recipients can request an exchange or replacement. Refunds to the original payment method are not available on gift receipts.",
+            "Gift recipients can request an exchange, replacement, or store credit. Refunds to the original payment method are not available on gift receipts.",
             400
           );
         }
       } else if (!CLAIM_RESOLUTIONS.includes(resolution)) {
         throw new ClientError(
-          "Please choose a valid preferred resolution (replacement, refund, or exchange).",
+          "Please choose a valid preferred resolution (replacement, refund, exchange, or store_credit).",
           400
         );
       }

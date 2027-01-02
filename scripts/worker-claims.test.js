@@ -1102,6 +1102,54 @@ async function main() {
     });
   }
 
+  console.log("\n11. Buyer store_credit resolution claim persists and notifies owner/buyer");
+  {
+    const scEnv = await makeEnv();
+    const scSid = "cs_test_store_credit_1";
+    const scHash = await seedOrder(scEnv, {
+      sessionId: scSid,
+      email: "credit-buyer@example.com"
+    });
+    const scToken = (await mintOrdersLinkToken(scHash, { purpose: "order_claim" })).token;
+
+    await withMocks(async (calls) => {
+      const res = await worker.fetch(
+        claimPost(
+          makeClaimFormData({
+            sessionId: scSid,
+            claimType: "damaged",
+            resolution: "store_credit",
+            items: [{ index: 0, quantity: 1 }],
+            notes: "Jar arrived cracked; store credit works great.",
+            photos: [{ bytes: JPEG_BYTES, type: "image/jpeg", name: "jar.jpg" }]
+          }),
+          scToken
+        ),
+        scEnv,
+        noCtx
+      );
+      eq(res.status, 200, "buyer store_credit claim returns 200");
+      const body = await res.json();
+      eq(body.claim.resolution, "store_credit", "store_credit resolution persisted in response");
+      const scRow = await scEnv.STATE_DB.prepare(
+        "SELECT resolution, credit_cents, credit_issued_at FROM order_claims WHERE id = ?"
+      )
+        .bind(body.reference)
+        .first();
+      eq(scRow && scRow.resolution, "store_credit", "D1 stores store_credit resolution");
+      eq(scRow && scRow.credit_cents, null, "credit_cents starts null until staff approves");
+      eq(
+        scRow && scRow.credit_issued_at,
+        null,
+        "credit_issued_at starts null until staff approves"
+      );
+      assert(
+        calls.resend.some((c) => /Store credit \(digital gift card\)/.test(c.message.html || "")),
+        "claim email includes Store credit (digital gift card) label"
+      );
+    });
+  }
+
   console.log(`\nworker-claims.test.js: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }
