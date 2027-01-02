@@ -1072,6 +1072,10 @@
   "pdp.baseNotes": "Base Notes",
   "pdp.bathTeaHowToApply": "Steep 1 filled muslin bag in hot running bathwater for 5 minutes, then squeeze gently while soaking for 20 minutes.",
   "pdp.botanicalPairing": "Pair this item with complementary botanicals crafted to work together.",
+  "pdp.browseIntensityMedium": "Browse all Medium scents",
+  "pdp.browseIntensityStrong": "Browse all Strong scents",
+  "pdp.browseIntensitySubtle": "Browse all Subtle scents",
+  "pdp.browseIntensityUnscented": "Browse all Unscented items",
   "pdp.bundleAndSave": "Bundle & Save",
   "pdp.buyNow": "Buy Now",
   "pdp.closeLightbox": "Close lightbox",
@@ -1296,7 +1300,6 @@
   "pdp.glossary.note.wholeDriedLavenderBlossomsUsed": "Whole dried lavender blossoms used in bath soaks, teas, and apothecary blends.",
   "pdp.glossary.note.wholeDriedLavenderFlowersAdding": "Whole dried lavender flowers adding natural purple color and gentle herbaceous scent.",
   "pdp.goodToKnow": "Good to know",
-  "pdp.goodToKnowUnscented": "Unscented, Essential oil free, Sensitive safe",
   "pdp.hadAReaction": "Had a reaction? Tell us and we will log it and make it right.",
   "pdp.handmadeByOne": "Handmade in small batches by one person in Landrum, SC",
   "pdp.heartNotes": "Heart Notes",
@@ -1676,7 +1679,6 @@
   "shop.title": "The Full Collection, Y'all",
   "shop.unscented": "Unscented",
   "shop.vegan": "Vegan",
-  "shop.veganEoFree": "Vegan, Essential oil free",
   "status.badEmail": "Enter the email address you used at checkout.",
   "status.badRef": "That doesn't look like an order number or receipt code. Enter the 8-character #XXXXXXXX order number or full code from your confirmation page or email.",
   "status.byHand": "We look this one up by hand",
@@ -1847,7 +1849,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
-    window.YL_LOCALES['en']._indexKeyHash = "11f555576aec";
+    window.YL_LOCALES['en']._indexKeyHash = "a0f82a564ffc";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1863,6 +1865,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES, _keyHash: "11f555576aec" };
+    module.exports = { phrases: PHRASES, _keyHash: "a0f82a564ffc" };
   }
 })();

@@ -2320,17 +2320,12 @@ async function runAllSuites() {
         ["events.filterType", "Type", "Tipo"],
         ["pdp.whatItIs", "What it is", "Qué es"],
         ["pdp.allergenTreeNut", "Tree Nut", "Fruto seco"],
-        [
-          "pdp.goodToKnowUnscented",
-          "Unscented, Essential oil free, Sensitive safe",
-          "Sin aroma, sin aceites esenciales, apto para piel sensible"
-        ],
         ["pdp.selectSizeOptional", "Select size (optional)", "Selecciona tamaño (opcional)"],
         ["form.emailPlaceholder", "you@email.com", "tu@correo.com"],
         ["form.emailExamplePlaceholder", "you@example.com", "tu@ejemplo.com"],
         ["form.yourEmailPlaceholder", "your@email.com", "nombre@correo.com"]
       ];
-      assert.strictEqual(auditedPairs.length, 49, "must pin all 49 audited strings");
+      assert.strictEqual(auditedPairs.length, 48, "must pin all 48 audited strings");
       const enKeys = Object.keys(enDoc.phrases);
       const esKeys = Object.keys(esDoc.phrases);
       assert.strictEqual(

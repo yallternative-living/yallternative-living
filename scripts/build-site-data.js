@@ -10111,14 +10111,20 @@ function renderScentProfileHtml(product) {
       '          <h2 id="scentHeading-' +
       escapeHtml(product.id || "prod") +
       '" class="pdp-section-title">Scent Profile</h2>\n' +
-      '          <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-valuetext="Unscented (0 out of 5)">\n' +
-      '            <span class="intensity-label">Intensity: <strong>Unscented</strong> (0/5)</span>\n' +
-      "          </span>\n" +
+      '          <div class="pdp-intensity-wrap">\n' +
+      '            <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0" aria-valuetext="Unscented (0 out of 5)">\n' +
+      '              <span class="intensity-label">Intensity: <strong>Unscented</strong> (0/5)</span>\n' +
+      "            </span>\n" +
+      '            <a class="pdp-intensity-link" href="../shop.html?intensity=' +
+      encodeURIComponent("Unscented") +
+      '">Browse all Unscented items<span aria-hidden="true">&rarr;</span></a>\n' +
+      "          </div>\n" +
       "        </div>\n" +
       '        <p class="pdp-scent-unscented-note">Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin.</p>\n' +
       "      </section>\n"
     );
   }
+  const intensityLabel = sp.intensity || "Medium";
   const rawScore = Number(sp.intensityScore);
   const safeScore = Number.isFinite(rawScore) ? Math.min(5, Math.max(0, Math.round(rawScore))) : 3;
   const scorePercent = Math.min(100, Math.max(0, safeScore * 20));
@@ -10130,28 +10136,35 @@ function renderScentProfileHtml(product) {
     '          <h2 id="scentHeading-' +
     escapeHtml(product.id || "prod") +
     '" class="pdp-section-title">Scent Profile &amp; Notes</h2>\n' +
+    '          <div class="pdp-intensity-wrap">\n' +
     /* role="meter", not a bare <span> with an aria-label: ARIA 1.2 prohibits
        aria-label on the generic role, so most screen readers dropped it
        outright (audit C, finding M7), and a value-within-a-range bar is
        exactly what meter is for. valuetext carries the same words the
        visible .intensity-label shows, which is what AT announces since a
        meter's descendants are presentational. */
-    '          <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' +
+    '            <span class="pdp-intensity-bar" role="meter" aria-label="Scent intensity" aria-valuemin="0" aria-valuemax="5" aria-valuenow="' +
     safeScore +
     '" aria-valuetext="' +
-    escapeHtml(sp.intensity || "Medium") +
+    escapeHtml(intensityLabel) +
     " (" +
     safeScore +
     ' out of 5)">\n' +
-    '            <span class="intensity-label">Intensity: <strong>' +
-    escapeHtml(sp.intensity || "Medium") +
+    '              <span class="intensity-label">Intensity: <strong>' +
+    escapeHtml(intensityLabel) +
     "</strong> (" +
     safeScore +
     "/5)</span>\n" +
-    '            <span class="intensity-meter" aria-hidden="true"><span class="intensity-fill" style="width:' +
+    '              <span class="intensity-meter" aria-hidden="true"><span class="intensity-fill" style="width:' +
     scorePercent +
     '%;"></span></span>\n' +
-    "          </span>\n" +
+    "            </span>\n" +
+    '            <a class="pdp-intensity-link" href="../shop.html?intensity=' +
+    encodeURIComponent(intensityLabel) +
+    '">Browse all ' +
+    escapeHtml(intensityLabel) +
+    ' scents<span aria-hidden="true">&rarr;</span></a>\n' +
+    "          </div>\n" +
     "        </div>\n" +
     '        <div class="scent-notes-grid">\n' +
     '          <div class="scent-note-card top-note">\n' +
@@ -12155,6 +12168,24 @@ function renderPdpSafetyHtml(p, safetyOverrides) {
   );
 }
 
+/* Fixed allowlist of product tags that have matching [data-tag] filter pills
+   on shop.html. Tags outside this set (such as instant-delivery on gift cards)
+   stay plain text so PDPs never emit dead filter links. */
+const SHOP_FILTERABLE_TAGS = Object.freeze({
+  vegan: "Vegan",
+  "essential-oil-free": "Essential Oil Free",
+  unscented: "Unscented",
+  "sensitive-safe": "Sensitive Safe"
+});
+
+function formatPdpTagLabel(tag) {
+  const key = String(tag || "").trim();
+  if (Object.hasOwn(SHOP_FILTERABLE_TAGS, key)) return SHOP_FILTERABLE_TAGS[key];
+  return key.replace(/-/g, " ").replace(/^\w/, function (c) {
+    return c.toUpperCase();
+  });
+}
+
 function renderPdpGoodToKnowHtml(p, sizeLabel) {
   const rows = [];
   /* productSizeLabel() prefixes a multi-option list with "Sizes: " for the
@@ -12163,36 +12194,81 @@ function renderPdpGoodToKnowHtml(p, sizeLabel) {
      -- the row used to read "Size: Sizes Single Soak · 3-Pack". */
   if (sizeLabel) {
     if (sizeLabel.indexOf("Sizes: ") === 0) {
-      rows.push(["Sizes", sizeLabel.slice("Sizes: ".length)]);
+      rows.push({ term: "Sizes", html: escapeHtml(sizeLabel.slice("Sizes: ".length)) });
     } else {
-      rows.push(["Size", sizeLabel]);
+      rows.push({ term: "Size", html: escapeHtml(sizeLabel) });
     }
   }
-  if (p.scent) rows.push(["Scent", p.scent]);
-  if (Array.isArray(p.tags) && p.tags.length) {
-    rows.push([
-      "Good to know",
-      p.tags
-        .map(function (t) {
-          return String(t)
-            .replace(/-/g, " ")
-            .replace(/^\w/, function (c) {
-              return c.toUpperCase();
-            });
-        })
-        .join(", ")
-    ]);
+  const scent = typeof p.scent === "string" ? p.scent.trim() : "";
+  if (scent) {
+    rows.push({
+      term: "Scent",
+      ddClass: "pdp-fact-links",
+      html:
+        '<a class="pdp-fact-link" href="../shop.html?scent=' +
+        encodeURIComponent(scent) +
+        '">' +
+        escapeHtml(scent) +
+        '<span aria-hidden="true">&rarr;</span></a>'
+    });
   }
-  if (p.category === "apparel") rows.push(["Designed in", "Landrum, South Carolina"]);
-  else if (p.id !== "yallternative-gift-card" && p.category !== "gift-cards") {
-    rows.push(["Made in", "Landrum, South Carolina, in small batches"]);
+  if (Array.isArray(p.tags) && p.tags.length) {
+    const cleanTags = p.tags
+      .map(function (t) {
+        return String(t || "").trim();
+      })
+      .filter(Boolean);
+    const hasFilterable = cleanTags.some(function (t) {
+      return Object.hasOwn(SHOP_FILTERABLE_TAGS, t);
+    });
+    if (hasFilterable) {
+      rows.push({
+        term: "Good to know",
+        ddClass: "pdp-fact-links",
+        html: cleanTags
+          .map(function (t) {
+            const label = formatPdpTagLabel(t);
+            if (Object.hasOwn(SHOP_FILTERABLE_TAGS, t)) {
+              return (
+                '<a class="pdp-fact-link" href="../shop.html?tags=' +
+                encodeURIComponent(t) +
+                '">' +
+                escapeHtml(label) +
+                '<span aria-hidden="true">&rarr;</span></a>'
+              );
+            }
+            return '<span class="pdp-fact-text">' + escapeHtml(label) + "</span>";
+          })
+          .join("")
+      });
+    } else if (cleanTags.length) {
+      rows.push({
+        term: "Good to know",
+        html: escapeHtml(cleanTags.map(formatPdpTagLabel).join(", "))
+      });
+    }
+  }
+  if (p.category === "apparel") {
+    rows.push({ term: "Designed in", html: escapeHtml("Landrum, South Carolina") });
+  } else if (p.id !== "yallternative-gift-card" && p.category !== "gift-cards") {
+    rows.push({
+      term: "Made in",
+      html: escapeHtml("Landrum, South Carolina, in small batches")
+    });
   }
   return (
     '      <dl class="pdp-facts">\n' +
     rows
       .map(function (r) {
+        const ddAttr = r.ddClass ? ' class="' + r.ddClass + '"' : "";
         return (
-          "        <div><dt>" + escapeHtml(r[0]) + "</dt><dd>" + escapeHtml(r[1]) + "</dd></div>"
+          "        <div><dt>" +
+          escapeHtml(r.term) +
+          "</dt><dd" +
+          ddAttr +
+          ">" +
+          r.html +
+          "</dd></div>"
         );
       })
       .join("\n") +
@@ -15433,6 +15509,8 @@ if (typeof module !== "undefined" && module.exports) {
     workshopOfferAvailability: workshopOfferAvailability,
     renderRitualSectionHtml: renderRitualSectionHtml,
     renderRelatedProductsHtml: renderRelatedProductsHtml,
+    renderPdpGoodToKnowHtml: renderPdpGoodToKnowHtml,
+    SHOP_FILTERABLE_TAGS: SHOP_FILTERABLE_TAGS,
     renderStickyBarHtml: renderStickyBarHtml,
     renderProductPdpHtml: renderProductPdpHtml,
     applyFooterJournalGate: applyFooterJournalGate,

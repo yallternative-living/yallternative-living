@@ -2027,6 +2027,10 @@
   "Notas de fondo",
   "Deja en infusión 1 bolsita de muselina llena bajo el chorro de agua caliente de la tina durante 5 minutos y luego exprímela suavemente mientras te sumerges por 20 minutos.",
   "Combina este artículo con botánicos complementarios elaborados para actuar en conjunto.",
+  "Explora todos los aromas medios",
+  "Explora todos los aromas intensos",
+  "Explora todos los aromas suaves",
+  "Explora todos los productos sin aroma",
   "Arma un paquete y ahorra",
   "Comprar ahora",
   "Cerrar visor",
@@ -2251,7 +2255,6 @@
   "Flores enteras secas de lavanda utilizadas en baños de inmersión, infusiones y mezclas de botica.",
   "Flores enteras secas de lavanda que aportan un color morado natural y un suave aroma herbáceo.",
   "Para tener en cuenta",
-  "Sin aroma, sin aceites esenciales, apto para piel sensible",
   "¿Tuviste alguna reacción? Cuéntanos; tomaremos nota y lo resolveremos.",
   "Hecho a mano en lotes pequeños por una sola persona en Landrum, SC",
   "Notas de corazón",
@@ -2631,7 +2634,6 @@
   "La colección completa, mi gente",
   "Sin aroma",
   "Vegano",
-  "Vegano, sin aceites esenciales",
   "Escribe la dirección de correo que usaste al pagar.",
   "Eso no parece un número de pedido o código de recibo. Escribe el número de pedido de 8 caracteres #XXXXXXXX o el código completo de tu página de confirmación o correo.",
   "Este lo buscamos a mano",
@@ -2794,7 +2796,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "11f555576aec";
+  var KEY_HASH = "a0f82a564ffc";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;

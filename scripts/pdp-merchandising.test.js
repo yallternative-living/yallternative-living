@@ -157,8 +157,17 @@ assert(
     scentHtml.includes("Lavender, Bergamot") &&
     scentHtml.includes("Rosemary, Thyme") &&
     scentHtml.includes("Frankincense, Cedar") &&
-    scentHtml.includes("width:60%;"),
-  "renderScentProfileHtml formats scent pyramid notes and 60% intensity meter"
+    scentHtml.includes("width:60%;") &&
+    scentHtml.includes('href="../shop.html?intensity=Medium"') &&
+    scentHtml.includes("Browse all Medium scents"),
+  "renderScentProfileHtml formats scent pyramid notes, 60% intensity meter, and sibling intensity link"
+);
+const meterMatch = scentHtml.match(
+  /<span class="pdp-intensity-bar"[^>]*role="meter"[\s\S]*?<\/span>\s*<\/span>/
+);
+assert(
+  meterMatch && !meterMatch[0].includes("<a "),
+  'renderScentProfileHtml keeps interactive intensity link outside role="meter"'
 );
 
 const sampleUnscented = {
@@ -174,8 +183,11 @@ const sampleUnscented = {
 };
 const unscentedHtml = buildScript.renderScentProfileHtml(sampleUnscented);
 assert(
-  unscentedHtml.includes("pdp-scent-unscented") && unscentedHtml.includes("Naturally unscented"),
-  "renderScentProfileHtml renders unscented note for unscented products"
+  unscentedHtml.includes("pdp-scent-unscented") &&
+    unscentedHtml.includes("Naturally unscented") &&
+    unscentedHtml.includes('href="../shop.html?intensity=Unscented"') &&
+    unscentedHtml.includes("Browse all Unscented items"),
+  "renderScentProfileHtml renders unscented note and sibling Unscented intensity link"
 );
 
 const nullScentHtml = buildScript.renderScentProfileHtml({ id: "tee", scentProfile: null });
@@ -242,6 +254,10 @@ productsData.products.forEach((p) => {
   );
 
   if (p.scentProfile) {
+    const expectedIntensity =
+      p.scentProfile.intensity === "Unscented" || p.scentProfile.intensityScore === 0
+        ? "Unscented"
+        : p.scentProfile.intensity || "Medium";
     assert(
       html.includes('class="pdp-scent-profile'),
       `products/${p.id}.html contains pdp-scent-profile`
@@ -250,6 +266,37 @@ productsData.products.forEach((p) => {
       html.includes('class="pdp-intensity-bar"'),
       `products/${p.id}.html contains pdp-intensity-bar`
     );
+    assert(
+      html.includes(
+        `class="pdp-intensity-link" href="../shop.html?intensity=${encodeURIComponent(expectedIntensity)}"`
+      ),
+      `products/${p.id}.html links scent intensity to shop.html?intensity=${expectedIntensity}`
+    );
+  }
+  if (typeof p.scent === "string" && p.scent.trim()) {
+    assert(
+      html.includes(
+        `class="pdp-fact-link" href="../shop.html?scent=${encodeURIComponent(p.scent.trim())}"`
+      ),
+      `products/${p.id}.html links scent family to shop.html?scent=${encodeURIComponent(p.scent.trim())}`
+    );
+  }
+  if (Array.isArray(p.tags) && p.tags.length) {
+    p.tags.forEach((tag) => {
+      const cleanTag = String(tag || "").trim();
+      const expectedHref = `href="../shop.html?tags=${encodeURIComponent(cleanTag)}"`;
+      if (Object.hasOwn(buildScript.SHOP_FILTERABLE_TAGS, cleanTag)) {
+        assert(
+          html.includes(expectedHref),
+          `products/${p.id}.html links filterable tag '${cleanTag}' to shop.html`
+        );
+      } else {
+        assert(
+          !html.includes(expectedHref),
+          `products/${p.id}.html keeps non-filterable tag '${cleanTag}' as plain text`
+        );
+      }
+    });
   }
 });
 
@@ -274,6 +321,9 @@ const expectedPdpClasses = [
   ".pdp-accordion-content",
   ".pdp-scent-profile",
   ".pdp-intensity-bar",
+  ".pdp-intensity-link",
+  ".pdp-fact-links",
+  ".pdp-fact-link",
   ".pdp-freshness-badge",
   ".pdp-layout",
   ".scent-notes-grid",
