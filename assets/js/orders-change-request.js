@@ -164,38 +164,33 @@
     }
 
     function upcomingPickupMarkets(currentMarket) {
-      var evts =
-        typeof window !== "undefined" &&
-        window.YL_EVENTS &&
-        Array.isArray(window.YL_EVENTS.upcoming)
-          ? window.YL_EVENTS.upcoming
-          : [];
-      var tu = typeof window !== "undefined" ? window.YL_EVENT_TIME_UTILS : null;
-      var todayIso =
-        tu && typeof tu.easternTodayIso === "function"
-          ? tu.easternTodayIso()
-          : new Date().toISOString().slice(0, 10);
+      var w = typeof window !== "undefined" ? window : root || {};
+      var evts = Array.isArray(w.YL_EVENTS?.upcoming) ? w.YL_EVENTS.upcoming : [];
+      var tu = w.YL_EVENT_TIME_UTILS;
+      var todayIso = w.YL_UTILS?.todayInEastern?.() || new Date().toISOString().slice(0, 10);
       var cur = String(currentMarket || "")
         .trim()
         .toLowerCase();
       var out = [];
       for (var i = 0; i < evts.length; i++) {
         var ev = evts[i];
+        if (!ev || ev.kind === "workshop" || ev.status === "cancelled") continue;
+        var lastDay = ev.endDate || ev.date;
         if (
-          !ev ||
-          ev.kind === "workshop" ||
-          ev.status === "cancelled" ||
-          ev.pickupAvailable === false
+          tu?.isStillOnCalendar
+            ? !tu.isStillOnCalendar(ev, todayIso)
+            : lastDay && String(lastDay).slice(0, 10) < todayIso
         )
           continue;
-        if (!ev.date || String(ev.date) < todayIso) continue;
-        if (tu && typeof tu.isPickupCutoffPassed === "function" && tu.isPickupCutoffPassed(ev))
-          continue;
+        if (tu?.isPickupCutoffPassed?.(ev)) continue;
         var lbl =
-          String(ev.name || "").trim() +
-          " — " +
-          String(ev.dateLabel || ev.date || "").trim() +
-          (ev.location ? " (" + String(ev.location).trim() + ")" : "");
+          w.YLCart?.pickupLabelFor?.(ev) ||
+          (ev.name || "Pop-up Market") +
+            " \u2014 " +
+            (ev.dateLabel || "") +
+            " (" +
+            (ev.location || "Landrum, SC") +
+            ")";
         if (!lbl.trim()) continue;
         if (cur && (lbl.toLowerCase() === cur || String(ev.id || "").toLowerCase() === cur))
           continue;

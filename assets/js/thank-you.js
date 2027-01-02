@@ -29,15 +29,14 @@
       ? require("./storefront-utils.js")
       : {});
   var money = utils.money;
-  var pickupLabelFor = (evt) =>
-    evt
-      ? (evt.name || "Pop-up Market") +
-        " \u2014 " +
-        (evt.dateLabel || "") +
-        " (" +
-        (evt.location || "Landrum, SC") +
-        ")"
-      : "";
+  var pickupLabelFor = (evt) => {
+    var cart =
+      (typeof window !== "undefined" && window.YLCart) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./cart.js")
+        : null);
+    return cart && typeof cart.pickupLabelFor === "function" ? cart.pickupLabelFor(evt) : "";
+  };
   var safeLinkUrl = utils.safeLinkUrl;
   var tr = utils.tr;
 

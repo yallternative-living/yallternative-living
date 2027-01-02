@@ -770,6 +770,188 @@ async function main() {
     }
   });
 
+  await test("pickup drawer delegates formatting to YLCart.pickupLabelFor, uses YL_UTILS.todayInEastern, and keeps active multi-day and dateless markets", async () => {
+    const fs = require("fs");
+    const path = require("path");
+    const eventTimeUtils = require("../assets/js/event-time-utils.js");
+    const cartMod = require("../assets/js/cart.js");
+    const src = fs.readFileSync(
+      path.join(__dirname, "..", "assets/js/orders-change-request.js"),
+      "utf8"
+    );
+    assert.strictEqual(
+      /pickupAvailable/.test(src),
+      false,
+      "orders-change-request.js must not reference unused pickupAvailable flag"
+    );
+    assert.strictEqual(
+      /easternTodayIso/.test(src),
+      false,
+      "orders-change-request.js must not reference nonexistent easternTodayIso helper"
+    );
+
+    const h = createHarness();
+    try {
+      let delegatedCalls = 0;
+      h.win.YLCart = {
+        pickupLabelFor(ev) {
+          delegatedCalls++;
+          return cartMod.pickupLabelFor(ev);
+        }
+      };
+      // Eastern today is 2026-08-21 even if UTC has rolled over
+      h.win.YL_UTILS = {
+        todayInEastern() {
+          return "2026-08-21";
+        }
+      };
+      const fixedNowMs = Date.parse("2026-08-21T12:00:00-04:00");
+      h.win.YL_EVENT_TIME_UTILS = {
+        isStillOnCalendar: eventTimeUtils.isStillOnCalendar,
+        isPickupCutoffPassed(ev) {
+          // Multi-day event already started yesterday has cutoff passed unless
+          // it has no date; keep a separate test below for cutoffPassed vs multi-day.
+          return eventTimeUtils.isPickupCutoffPassed(ev, fixedNowMs);
+        }
+      };
+
+      h.win.YL_EVENTS = {
+        upcoming: [
+          {
+            id: "defaults-future",
+            // Missing name, dateLabel, and location -> must get canonical defaults
+            date: "2026-08-29",
+            kind: "market",
+            status: "upcoming",
+            pickupAvailable: false
+          },
+          {
+            id: "multiday-open",
+            name: "Mountain Heritage Festival",
+            date: "2026-08-22",
+            endDate: "2026-08-24",
+            dateLabel: "August 22–24, 2026",
+            location: "Tryon, NC",
+            kind: "market",
+            status: "upcoming"
+          },
+          {
+            id: "dateless-standing",
+            name: "Standing Porch Pickup",
+            dateLabel: "Saturdays 9am–12pm",
+            location: "Landrum, SC",
+            kind: "market",
+            status: "upcoming"
+          },
+          {
+            id: "cutoff-passed-same-day",
+            name: "Same Day Market",
+            date: "2026-08-21",
+            dateLabel: "August 21, 2026 · 10am–4pm",
+            location: "Landrum, SC",
+            kind: "market",
+            status: "upcoming"
+          },
+          {
+            id: "past-single",
+            name: "Yesterday Market",
+            date: "2026-08-20",
+            dateLabel: "August 20, 2026",
+            location: "Landrum, SC",
+            kind: "market",
+            status: "upcoming"
+          },
+          {
+            id: "past-multiday",
+            name: "Ended Festival",
+            date: "2026-08-18",
+            endDate: "2026-08-20",
+            dateLabel: "August 18–20, 2026",
+            location: "Landrum, SC",
+            kind: "market",
+            status: "upcoming"
+          },
+          {
+            id: "cancelled-future",
+            name: "Cancelled Market",
+            date: "2026-09-05",
+            dateLabel: "September 5, 2026",
+            location: "Landrum, SC",
+            kind: "market",
+            status: "cancelled"
+          }
+        ]
+      };
+
+      const pickupOrder = h.makeOrderDom("cs_pickup_consolidated_1", {
+        delivery: "pickup",
+        pickupMarket: "Some Other Market — August 15, 2026 (Landrum, SC)",
+        allowedChangeActions: ["reschedule_pickup", "convert_to_shipping", "cancel_order"]
+      });
+      h.mod.openChangeRequestDrawer(
+        pickupOrder.order,
+        pickupOrder.badgesWrap,
+        pickupOrder.triggerBtn,
+        pickupOrder.card
+      );
+
+      const opts = Array.from(
+        h.doc.getElementById("ordersChangePickupMarket").querySelectorAll("option")
+      ).map((o) => o.value);
+
+      assert.ok(
+        delegatedCalls >= 3,
+        "must delegate label formatting to window.YLCart.pickupLabelFor"
+      );
+      assert.deepStrictEqual(opts, [
+        "Pop-up Market —  (Landrum, SC)",
+        "Mountain Heritage Festival — August 22–24, 2026 (Tryon, NC)",
+        "Standing Porch Pickup — Saturdays 9am–12pm (Landrum, SC)"
+      ]);
+
+      // Active multi-day market whose start date is before Eastern today but endDate >= today
+      // is kept by isStillOnCalendar when cutoff has not passed (e.g., cutoff check returns false)
+      h.mod.closeChangeRequestDrawer();
+      h.win.YL_EVENT_TIME_UTILS = {
+        isStillOnCalendar: eventTimeUtils.isStillOnCalendar,
+        isPickupCutoffPassed() {
+          return false;
+        }
+      };
+      h.win.YL_EVENTS = {
+        upcoming: [
+          {
+            id: "multiday-in-progress",
+            name: "Weekend Artisan Fair",
+            date: "2026-08-20",
+            endDate: "2026-08-22",
+            dateLabel: "August 20–22, 2026",
+            location: "Greer, SC",
+            kind: "market",
+            status: "upcoming"
+          }
+        ]
+      };
+      const pickupOrder2 = h.makeOrderDom("cs_pickup_consolidated_2", {
+        delivery: "pickup",
+        pickupMarket: "Other Market — August 15, 2026 (Landrum, SC)",
+        allowedChangeActions: ["reschedule_pickup", "cancel_order"]
+      });
+      h.mod.openChangeRequestDrawer(
+        pickupOrder2.order,
+        pickupOrder2.badgesWrap,
+        pickupOrder2.triggerBtn,
+        pickupOrder2.card
+      );
+      const opts2 = Array.from(
+        h.doc.getElementById("ordersChangePickupMarket").querySelectorAll("option")
+      ).map((o) => o.value);
+      assert.deepStrictEqual(opts2, ["Weekend Artisan Fair — August 20–22, 2026 (Greer, SC)"]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   finish();
 }
 

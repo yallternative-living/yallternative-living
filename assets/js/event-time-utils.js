@@ -282,6 +282,18 @@
     }
   }
 
+  /* Mirrors workers/checkout-internals.js isStillOnCalendar(): keeps events
+     whose endDate || date is on or after Eastern today, and preserves
+     dateless standing markets (no valid ISO day). */
+  function isStillOnCalendar(evt, todayStr) {
+    if (!evt) return false;
+    var rawEnd = typeof evt.endDate === "string" && evt.endDate.trim() ? evt.endDate : "";
+    var rawStart = typeof evt.date === "string" && evt.date.trim() ? evt.date : "";
+    var lastDay = extractEventIsoDay(rawEnd || rawStart);
+    if (!lastDay || !todayStr) return true;
+    return !(lastDay < String(todayStr).slice(0, 10));
+  }
+
   var api = {
     labelClockMinutes: labelClockMinutes,
     labelStartClock: labelStartClock,
@@ -295,7 +307,8 @@
     eventDateLabelWithTime: eventDateLabelWithTime,
     pickupCutoffMs: pickupCutoffMs,
     isPickupCutoffPassed: isPickupCutoffPassed,
-    formatPickupCutoff: formatPickupCutoff
+    formatPickupCutoff: formatPickupCutoff,
+    isStillOnCalendar: isStillOnCalendar
   };
 
   if (root) root.YL_EVENT_TIME_UTILS = api;

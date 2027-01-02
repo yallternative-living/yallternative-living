@@ -607,8 +607,10 @@ as a trust signal (reviews and sale count) but is no longer the only way to buy.
   `scripts/backend-functions.test.js`.
 
   One coupling to know about: `pickupLabelFor()` in `workers/routes/stripe-webhook.js`
-  must stay byte-identical to the `<option>` label cart.js builds for the
-  pickup dropdown. Change one and change the other; the test suite pins both.
+  must stay byte-identical to `window.YLCart.pickupLabelFor()` in `assets/js/cart.js`,
+  which all storefront pickup consumers (`assets/js/cart-pickup.js`,
+  `assets/js/thank-you.js`, and `assets/js/orders-change-request.js`) delegate to.
+  Change one and change the other; the test suite pins both.
 
   **Discounts and tax together:** Stripe rates the subtotal _after_
   discounts, which is the right answer for this site's own markdowns, a
