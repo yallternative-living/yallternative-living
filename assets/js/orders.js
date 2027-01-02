@@ -1019,6 +1019,9 @@
     var add = (n) => container.appendChild(n);
     var orders = isArr(data?.orders) ? data.orders : [];
     var totalAll = data?.totalAllCount ?? data?.totalCount ?? orders.length;
+    if (isArr(data?.receivedGiftCards) && data.receivedGiftCards.length > 0) {
+      add(renderReceivedGiftCards(data.receivedGiftCards));
+    }
     add(
       el(
         "h2",
@@ -1630,6 +1633,7 @@
         a11y: getA11y,
         a11yForms: getA11yForms,
         focus: focusControl,
+        gcUi: createGiftCardUiHelpers(),
         drawer: createOrderDrawerHelpers(),
         api: window.YL_ORDERS_PAGE
       })
@@ -1693,6 +1697,216 @@
     });
     box.appendChild(btn);
     host.appendChild(box);
+  }
+
+  function shortGcMoney(cents, currency) {
+    var n = Number(cents);
+    if (!Number.isFinite(n)) return "";
+    var formatted = money(Math.abs(n), currency || "usd");
+    return formatted ? formatted.replace(/\.00$/, "") : "";
+  }
+
+  function gcStateLabel(status) {
+    if (status === "used") return tr("orders.giftStateUsed", "Used");
+    if (status === "scheduled") return tr("orders.giftStateScheduled", "Scheduled");
+    return tr("orders.giftStateActive", "Active");
+  }
+
+  function gcHistLabel(ev, isRecipient) {
+    var k = String(ev?.kind || "");
+    if (k === "issue") return tr("orders.giftHistIssued", "Gift card issued");
+    if (k === "restore") return tr("orders.giftHistRestored", "Refund restored");
+    if (k === "void") return tr("orders.giftHistVoided", "Balance voided");
+    if (isRecipient && ev?.orderRef) {
+      return tr(
+        "orders.giftHistRedeemedOrder",
+        { ref: ev.orderRef },
+        "Redeemed on order #" + ev.orderRef
+      );
+    }
+    return tr("orders.giftHistRedeemed", "Redeemed by recipient");
+  }
+
+  function buildGiftCardHistory(history, listId, currency, isRecipient) {
+    var list = el("div", "orders-gift-history");
+    list.id = listId;
+    list.hidden = true;
+    for (var i = 0; i < history.length; i++) {
+      var ev = history[i];
+      if (!ev) continue;
+      var item = el("div", "orders-gift-history-row");
+      var dt = ev.at ? placedOn(ev.at) : "";
+      item.appendChild(
+        el("div", "orders-gift-history-desc", (dt ? dt + " · " : "") + gcHistLabel(ev, isRecipient))
+      );
+      var right = el("div", "orders-gift-history-amounts");
+      var d = Number(ev.deltaCents) || 0;
+      var sign = d > 0 ? "+" : d < 0 ? "-" : "";
+      right.appendChild(
+        el(
+          "span",
+          d > 0 ? "orders-gift-history-delta is-credit" : "orders-gift-history-delta",
+          sign + money(Math.abs(d), currency || "usd")
+        )
+      );
+      var bal = money(ev.balanceAfterCents, currency || "usd");
+      right.appendChild(
+        el(
+          "span",
+          "orders-gift-history-bal",
+          tr("orders.giftHistBalance", { amount: bal }, "Balance " + bal)
+        )
+      );
+      item.appendChild(right);
+      list.appendChild(item);
+    }
+    var btn = mkBtn(
+      "btn btn-outline btn-sm orders-gift-history-btn",
+      tr("orders.giftViewHistory", "View history")
+    );
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-controls", listId);
+    btn.addEventListener("click", () => {
+      var open = btn.getAttribute("aria-expanded") === "true";
+      btn.setAttribute("aria-expanded", String(!open));
+      list.hidden = open;
+      btn.textContent = open
+        ? tr("orders.giftViewHistory", "View history")
+        : tr("orders.giftHideHistory", "Hide history");
+    });
+    return { btn: btn, list: list };
+  }
+
+  function renderReceivedGiftCards(cards) {
+    var list = isArr(cards) ? cards : [];
+    var sec = el("section", "orders-received-gc");
+    sec.setAttribute("aria-labelledby", "ordersReceivedGcHeading");
+    var h2 = el(
+      "h2",
+      "orders-received-gc-heading",
+      tr("orders.receivedGiftCardsHeading", "Gift cards received")
+    );
+    h2.id = "ordersReceivedGcHeading";
+    sec.appendChild(h2);
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i] || {};
+      var row = el("div", "orders-received-gc-row");
+      var info = el("div", "orders-gift-card-info");
+      var balRow = el("div", "orders-gift-balance-row");
+      var balVal = typeof c.balanceCents === "number" ? c.balanceCents : c.amountCents;
+      var cState =
+        c.cardStatus ||
+        (c.status === "scheduled"
+          ? "scheduled"
+          : balVal > 0 || c.pendingCents > 0
+            ? "active"
+            : "used");
+      var remStr = shortGcMoney(balVal, "usd");
+      balRow.appendChild(
+        el(
+          "span",
+          "orders-received-gc-balance",
+          tr("orders.giftRemaining", { amount: remStr }, remStr + " remaining")
+        )
+      );
+      balRow.appendChild(el("span", "orders-gift-state is-" + cState, gcStateLabel(cState)));
+      info.appendChild(balRow);
+      var origStr = shortGcMoney(c.amountCents, "usd");
+      var subText = tr("orders.giftOriginal", { amount: origStr }, origStr + " original");
+      if (c.senderName) {
+        subText += " · " + tr("orders.giftFrom", { name: c.senderName }, "From " + c.senderName);
+      }
+      info.appendChild(el("p", "orders-received-gc-sub", subText));
+      if (Number(c.pendingCents) > 0) {
+        var pendStr = shortGcMoney(c.pendingCents, "usd");
+        info.appendChild(
+          el(
+            "p",
+            "orders-gift-pending",
+            tr("orders.giftPendingHold", { amount: pendStr }, pendStr + " pending at checkout")
+          )
+        );
+      }
+      row.appendChild(info);
+      if (isArr(c.history) && c.history.length > 0) {
+        var disc = buildGiftCardHistory(c.history, "gc-recv-hist-" + i, "usd", true);
+        var act = el("div", "orders-gift-card-actions");
+        act.appendChild(disc.btn);
+        row.appendChild(act);
+        row.appendChild(disc.list);
+      }
+      sec.appendChild(row);
+    }
+    return sec;
+  }
+
+  function createGiftCardUiHelpers() {
+    return {
+      shortMoney: shortGcMoney,
+      stateLabel: gcStateLabel,
+      buildHistory: buildGiftCardHistory,
+      initRow: (info, actionsWrap, order, cardData, cardIndex) => {
+        var balanceRow = el("div", "orders-gift-balance-row");
+        balanceRow.hidden = true;
+        var balanceText = el("span", "orders-gift-balance", "");
+        var statePill = el("span", "orders-gift-state", "");
+        balanceRow.append(balanceText, statePill);
+        var pendingNote = el("p", "orders-gift-pending", "");
+        pendingNote.hidden = true;
+        info.append(balanceRow, pendingNote);
+        var histList = null;
+        if (isArr(cardData.history) && cardData.history.length > 0) {
+          var histId =
+            "gc-hist-" +
+            String(order.sessionId || "o").replace(/[^A-Za-z0-9_-]/g, "") +
+            "-" +
+            String(cardData.unitKey || cardIndex).replace(/[^A-Za-z0-9_-]/g, "");
+          var disc = buildGiftCardHistory(cardData.history, histId, order.currency, false);
+          actionsWrap.appendChild(disc.btn);
+          histList = disc.list;
+        }
+        return {
+          histList: histList,
+          paint: (state, status) => {
+            if (
+              typeof state.balanceCents === "number" &&
+              (status === "sent" || status === "scheduled")
+            ) {
+              var remStr = shortGcMoney(state.balanceCents, order.currency);
+              var origStr = shortGcMoney(state.amountCents, order.currency);
+              var cState =
+                state.cardStatus ||
+                (status === "scheduled"
+                  ? "scheduled"
+                  : state.balanceCents > 0 || state.pendingCents > 0
+                    ? "active"
+                    : "used");
+              balanceText.textContent = tr(
+                "orders.giftRemainingOf",
+                { remaining: remStr, original: origStr },
+                remStr + " remaining of " + origStr
+              );
+              statePill.className = "orders-gift-state is-" + cState;
+              statePill.textContent = gcStateLabel(cState);
+              balanceRow.hidden = false;
+            } else {
+              balanceRow.hidden = true;
+            }
+            if (Number(state.pendingCents) > 0) {
+              var pendStr = shortGcMoney(state.pendingCents, order.currency);
+              pendingNote.textContent = tr(
+                "orders.giftPendingHold",
+                { amount: pendStr },
+                pendStr + " pending at checkout"
+              );
+              pendingNote.hidden = false;
+            } else {
+              pendingNote.hidden = true;
+            }
+          }
+        };
+      }
+    };
   }
 
   function mountGiftCardDeliveries(order) {

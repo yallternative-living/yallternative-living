@@ -649,6 +649,7 @@ CREATE TABLE IF NOT EXISTS gift_card_deliveries (
 );
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_due ON gift_card_deliveries (status, deliver_at);
 CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (buyer_email_hash, session_id);
+CREATE INDEX IF NOT EXISTS gift_card_deliveries_recipient ON gift_card_deliveries (LOWER(recipient_email), status, sent_at);
 
 -- ---------------------------------------------------------------------------
 -- v19 (2026-12-26): referral_codes & referral_attributions -- first-party

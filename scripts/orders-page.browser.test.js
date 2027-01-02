@@ -8066,6 +8066,213 @@ async function main() {
       await s29.context.close();
       await s29Exp.context.close();
     }
+
+    // ------------------------------------------------------------------
+    // Scenario 30: Gift cards received panel, live balances, Used status,
+    // pending hold note, and expandable redemption history disclosures
+    // ------------------------------------------------------------------
+    {
+      const s30 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: {
+            orders: [
+              {
+                sessionId: "cs_gc_live_order_1",
+                placedAt: 1795737600,
+                amountTotalCents: 2500,
+                currency: "usd",
+                status: "fulfilled",
+                delivery: "digital",
+                items: [
+                  {
+                    name: "Digital Gift Card ($25.00)",
+                    quantity: 1,
+                    unitCents: 2500,
+                    productId: "gift-card",
+                    variant: "Preset $25",
+                    kind: "gift-card",
+                    reorderable: false
+                  }
+                ],
+                giftCardDeliveries: [
+                  {
+                    sessionId: "cs_gc_live_order_1",
+                    unitKey: "0-0",
+                    amountCents: 2500,
+                    recipientEmail: "sam@example.com",
+                    status: "sent",
+                    sentAt: 1795737600,
+                    resendCount: 0,
+                    maxResends: 5,
+                    canAct: true,
+                    blockedReason: null,
+                    requiresConfirmation: false,
+                    balanceCents: 0,
+                    pendingCents: 0,
+                    spentCents: 2500,
+                    cardStatus: "used",
+                    history: [
+                      { kind: "commit", at: 1796256000, deltaCents: -2500, balanceAfterCents: 0 },
+                      { kind: "issue", at: 1795737600, deltaCents: 2500, balanceAfterCents: 2500 }
+                    ]
+                  }
+                ]
+              }
+            ],
+            receivedGiftCards: [
+              {
+                amountCents: 5000,
+                senderName: "Jordan M.",
+                status: "sent",
+                sentAt: 1796083200,
+                balanceCents: 3250,
+                pendingCents: 500,
+                spentCents: 1750,
+                cardStatus: "active",
+                history: [
+                  {
+                    kind: "commit",
+                    at: 1797206400,
+                    deltaCents: -1750,
+                    balanceAfterCents: 3250,
+                    orderRef: "B7E49210"
+                  },
+                  { kind: "issue", at: 1796083200, deltaCents: 5000, balanceAfterCents: 5000 }
+                ]
+              },
+              {
+                amountCents: 2500,
+                senderName: "Alex R.",
+                status: "sent",
+                sentAt: 1795000000,
+                balanceCents: 0,
+                pendingCents: 0,
+                spentCents: 2500,
+                cardStatus: "used",
+                history: [
+                  {
+                    kind: "commit",
+                    at: 1795500000,
+                    deltaCents: -2500,
+                    balanceAfterCents: 0,
+                    orderRef: "A1C2D3E4"
+                  },
+                  { kind: "issue", at: 1795000000, deltaCents: 2500, balanceAfterCents: 2500 }
+                ]
+              }
+            ],
+            totalCount: 1,
+            totalAllCount: 1,
+            hasMore: false,
+            nextOffset: null,
+            statusCounts: { all: 1, processing: 0, shipped: 0, delivered: 1, cancelled: 0 },
+            claims: [],
+            changeRequests: [],
+            claimToken: "v1.mock-claim-s30.sig",
+            sessionToken: "v1.mock-session-s30.sig"
+          }
+        }
+      });
+
+      await s30.page.goto(`${base}/orders.html?token=v1.s30.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(
+        s30.page,
+        () =>
+          Boolean(document.querySelector(".orders-received-gc")) &&
+          Boolean(document.querySelector(".orders-gift-card-row .orders-gift-balance"))
+      );
+
+      const s30Initial = await s30.page.evaluate(() => {
+        const panel = document.querySelector(".orders-received-gc");
+        const heading = panel?.querySelector("h2")?.textContent?.trim() || "";
+        const rows = Array.from(panel?.querySelectorAll(".orders-received-gc-row") || []).map(
+          (r) => ({
+            balance: r.querySelector(".orders-received-gc-balance")?.textContent?.trim() || "",
+            state: r.querySelector(".orders-gift-state")?.textContent?.trim() || "",
+            sub: r.querySelector(".orders-received-gc-sub")?.textContent?.trim() || "",
+            pending: r.querySelector(".orders-gift-pending")?.textContent?.trim() || "",
+            histHidden: r.querySelector(".orders-gift-history")?.hidden
+          })
+        );
+        const buyerRow = document.querySelector(".orders-gift-card-row");
+        return {
+          heading,
+          rows,
+          buyerBalance: buyerRow?.querySelector(".orders-gift-balance")?.textContent?.trim() || "",
+          buyerState: buyerRow?.querySelector(".orders-gift-state")?.textContent?.trim() || "",
+          hasResendBtn: Boolean(buyerRow?.querySelector(".orders-gift-resend-btn")),
+          buyerHistHidden: buyerRow?.querySelector(".orders-gift-history")?.hidden
+        };
+      });
+
+      check(
+        "Scenario 30: Gift cards received panel renders above order history with active, pending hold, and depleted cards",
+        s30Initial.heading === "Gift cards received" &&
+          s30Initial.rows.length === 2 &&
+          s30Initial.rows[0].balance === "$32.50 remaining" &&
+          s30Initial.rows[0].state === "Active" &&
+          /\$50 original.*From Jordan M\./.test(s30Initial.rows[0].sub) &&
+          s30Initial.rows[0].pending === "$5 pending at checkout" &&
+          s30Initial.rows[1].balance === "$0 remaining" &&
+          s30Initial.rows[1].state === "Used" &&
+          s30Initial.rows[0].histHidden === true,
+        JSON.stringify(s30Initial)
+      );
+      check(
+        "Scenario 30: Buyer order card shows inline live balance, Used badge, and intact Resend control",
+        s30Initial.buyerBalance === "$0 remaining of $25" &&
+          s30Initial.buyerState === "Used" &&
+          s30Initial.hasResendBtn &&
+          s30Initial.buyerHistHidden === true,
+        JSON.stringify(s30Initial)
+      );
+
+      // Expand received history & buyer history
+      await s30.page.click(".orders-received-gc-row .orders-gift-history-btn");
+      await s30.page.click(".orders-gift-card-row .orders-gift-history-btn");
+
+      const s30Expanded = await s30.page.evaluate(() => {
+        const recvBtn = document.querySelector(".orders-received-gc-row .orders-gift-history-btn");
+        const recvHist = document.querySelector(".orders-received-gc-row .orders-gift-history");
+        const buyerBtn = document.querySelector(".orders-gift-card-row .orders-gift-history-btn");
+        const buyerHist = document.querySelector(".orders-gift-card-row .orders-gift-history");
+        return {
+          recvExpanded: recvBtn?.getAttribute("aria-expanded"),
+          recvLabel: recvBtn?.textContent?.trim(),
+          recvText: recvHist?.textContent?.trim() || "",
+          recvHidden: recvHist?.hidden,
+          buyerExpanded: buyerBtn?.getAttribute("aria-expanded"),
+          buyerText: buyerHist?.textContent?.trim() || "",
+          buyerHidden: buyerHist?.hidden
+        };
+      });
+
+      check(
+        "Scenario 30: Clicking View history expands dated redemption entries with amounts and post-transaction balances",
+        s30Expanded.recvExpanded === "true" &&
+          s30Expanded.recvLabel === "Hide history" &&
+          s30Expanded.recvHidden === false &&
+          /Redeemed on order #B7E49210/.test(s30Expanded.recvText) &&
+          /-\$17\.50/.test(s30Expanded.recvText) &&
+          /Balance \$32\.50/.test(s30Expanded.recvText) &&
+          /Gift card issued/.test(s30Expanded.recvText) &&
+          s30Expanded.buyerExpanded === "true" &&
+          s30Expanded.buyerHidden === false &&
+          /Redeemed by recipient/.test(s30Expanded.buyerText) &&
+          /Balance \$0(?:\.00)?/.test(s30Expanded.buyerText),
+        JSON.stringify(s30Expanded)
+      );
+
+      check(
+        "Scenario 30 has zero uncaught page errors",
+        s30.pageErrors.length === 0,
+        s30.pageErrors.join(" | ")
+      );
+      await s30.context.close();
+    }
   } finally {
     await browser.close();
     server.close();

@@ -415,8 +415,20 @@
   "Detalles de la tarjeta de regalo actualizados para {email}.",
   "Guardando...",
   "Problema de entrega",
+  "De {name}",
+  "Ocultar historial",
+  "Saldo {amount}",
+  "Tarjeta de regalo emitida",
+  "Canjeada por el destinatario",
+  "Canjeada en el pedido #{ref}",
+  "Reembolso restaurado",
+  "Saldo anulado",
   "Mantener programada",
+  "Valor original: {amount}",
   "Entrega en pausa",
+  "{amount} pendiente en el pago",
+  "{amount} restantes",
+  "{remaining} restantes de {original}",
   "Reenviar tarjeta de regalo",
   "Reenviar tarjeta de regalo a {email}",
   "No pudimos reenviar esa tarjeta de regalo en este momento. Inténtalo de nuevo en un momento.",
@@ -433,6 +445,10 @@
   "Enviada",
   "Tarjeta de regalo enviada a {email}.",
   "Enviada el {date}",
+  "Activa",
+  "Programada",
+  "Usada",
+  "Ver historial",
   "Tus pedidos ({count})",
   "Actividad",
   "Fecha",
@@ -483,6 +499,7 @@
   "Pagado, en preparación",
   "Demasiadas solicitudes. Inténtalo de nuevo en diez minutos.",
   "Volver a armar en la tienda",
+  "Tarjetas de regalo recibidas",
   "No se pudieron canjear los puntos en este momento.",
   "Canjear {threshold} puntos por {reward}",
   "Tu sesión de pedidos expiró. Solicita un enlace nuevo para canjear puntos.",
@@ -2794,7 +2811,7 @@
   "Enlace copiado al portapapeles.",
   "Enlace seleccionado — presiona Ctrl+C o Cmd+C para copiar."
 ];
-  var KEY_HASH = "11f555576aec";
+  var KEY_HASH = "12d6c236d130";
 
   function hydrate(keys, keyHash) {
     if (!Array.isArray(keys) || keys.length !== VALUES.length) return null;
