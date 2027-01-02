@@ -7,7 +7,7 @@
   var esc =
     u.escapeHtml ||
     ((s) => String(s ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";"));
-  var money = u.money || ((n) => "$" + (+n || 0).toFixed(2));
+  var money = u.money;
   var tr = u.tr || ((k, v) => v);
   var API = "/api/orders/subscriptions",
     CAD = { "every-30-days": 1, "every-60-days": 2, "every-90-days": 3 },
@@ -43,17 +43,25 @@
       '">' +
       txt +
       "</button>",
-    show = (el, msg) => el && ((el.hidden = !msg), (el.textContent = msg || ""));
+    show = (el, msg, fn) => {
+      if (!el) return;
+      el.hidden = !msg;
+      if (msg && fn) {
+        el.innerHTML = esc(msg) + " " + btnHtml("retry-btn", "Try again");
+        el.lastChild.onclick = (e) => ((e.target.disabled = 1), fn());
+      } else el.textContent = msg || "";
+    };
 
   function cardHtml(s, i) {
-    var st = s.status || "active";
-    var active = st === "active" && !s.cancelAtPeriodEnd;
-    var paused = st === "paused" && !s.cancelAtPeriodEnd;
+    var st = s.status || "active",
+      end = s.cancelAtPeriodEnd,
+      active = st === "active" && !end,
+      paused = st === "paused" && !end;
     var multi = !!s.isMultiItem;
     var key = CAD[s.intervalKey] ? s.intervalKey : "every-30-days";
     var qty = Math.max(1, Math.min(10, +s.quantity || 1));
     var unit =
-      esc(money((+s.unitAmountCents || 0) / 100)) + (multi ? "/shipment" : active ? " each" : "");
+      money((+s.unitAmountCents || 0) / 100) + (multi ? "/shipment" : active ? " each" : "");
     var renew = fmtDate(s.currentPeriodEnd);
     var name =
       (s.productName || s.productId || "") + (s.variantLabel ? " (" + s.variantLabel + ")" : "");
@@ -73,7 +81,7 @@
       ? " &middot; " +
         (paused ? "Resumes: " : "Next shipment: ") +
         '<span class="orders-sub-next-date">' +
-        esc(renew) +
+        renew +
         "</span>"
       : "";
     var meta = active
@@ -118,7 +126,7 @@
       '</h3><span class="orders-sub-badge' +
       (active ? " is-active" : paused ? " is-paused" : "") +
       '">' +
-      esc(s.cancelAtPeriodEnd ? "Ending soon" : ST[st] || st) +
+      esc(end ? "Ending soon" : ST[st] || st) +
       '</span></div><p class="orders-sub-meta">' +
       meta +
       "</p></div>" +
@@ -137,17 +145,16 @@
 
   function setBusy(card, busy, qty) {
     card.querySelectorAll("select,button").forEach((el) => (el.disabled = busy));
-    if (!busy && qty) {
-      var [d, u0] = card.querySelectorAll(".orders-sub-qty-btn");
-      if (d) d.disabled = qty <= 1;
-      if (u0) u0.disabled = qty >= 10;
-    }
+    if (!busy && qty)
+      card
+        .querySelectorAll(".orders-sub-qty-btn")
+        .forEach((b, j) => (b.disabled = j ? qty >= 10 : qty <= 1));
   }
 
-  function mount(container, token) {
+  function mount(container, token, onSwapFail) {
     if (!container || !token || typeof fetch != "function") return Promise.resolve(null);
     return fetch(API, { headers: { Authorization: "Bearer " + token } })
-      .then((r) => (r?.ok ? r.json() : null))
+      .then((r) => r?.ok && r.json())
       .then((data) => {
         var list = data?.subscriptions;
         if (!list?.length) return null;
@@ -164,29 +171,33 @@
           subs.map(cardHtml).join("") +
           "</div>" +
           (data.canOpenBillingPortal
-            ? '<div class="orders-sub-footer"><button type="button" class="btn btn-outline btn-sm" id="ordersBillingPortalBtn">' +
-              esc(tr("orders.manageSubscriptions", "Update payment method")) +
-              '</button><p class="orders-sub-portal-hint muted">Update your card or billing details in Stripe Billing Portal.</p></div>'
+            ? '<div class="orders-sub-footer">' +
+              btnHtml(
+                'portal-btn" id="ordersBillingPortalBtn',
+                esc(tr("orders.manageSubscriptions", "Update payment method"))
+              ) +
+              '<p class="orders-sub-portal-hint muted">Update your card or billing details in Stripe Billing Portal.</p></div>'
             : "") +
-          '<p class="muted orders-sub-status" id="ordersSubStatus" role="status" aria-live="polite" hidden></p>';
+          '<p class="orders-sub-status muted" id="ordersSubStatus" role="status" aria-live="polite" hidden></p>';
         container.prepend(sec);
-        sec.querySelectorAll(".orders-sub-card").forEach((c) => setBusy(c, 1));
+        setBusy(sec.querySelector(".orders-sub-list"), 1);
 
-        var btn = sec.querySelector("#ordersBillingPortalBtn");
-        var statusEl = sec.querySelector("#ordersSubStatus");
-        btn?.addEventListener("click", () => {
-          btn.disabled = true;
-          show(statusEl, "Opening billing portal…");
-          post("/api/orders/billing-portal", token).then((res) => {
-            var loc = root.location,
-              u0 = res.ok && typeof res.d.url == "string" ? res.d.url : "",
-              o = loc?.origin;
-            if (/^https:\/\//i.test(u0) || (o?.startsWith("http") && u0.startsWith(o + "/")))
-              return loc.assign(u0);
-            show(statusEl, res.d.error || "Could not open billing portal right now.");
-            btn.disabled = false;
-          });
-        });
+        var btn = sec.querySelector("#ordersBillingPortalBtn"),
+          statusEl = sec.querySelector("#ordersSubStatus");
+        if (btn)
+          btn.onclick = () => {
+            btn.disabled = 1;
+            show(statusEl, "Opening billing portal…");
+            post("/api/orders/billing-portal", token).then((res) => {
+              var loc = root.location,
+                u0 = res.ok && typeof res.d.url == "string" ? res.d.url : "",
+                o = loc?.origin;
+              if (/^https:\/\//i.test(u0) || (o?.startsWith("http") && u0.startsWith(o + "/")))
+                return loc.assign(u0);
+              show(statusEl, res.d.error || "Could not open billing portal right now.");
+              btn.disabled = 0;
+            });
+          };
 
         var helpers = {
           API,
@@ -198,17 +209,25 @@
           fmtDate,
           money,
           post,
-          setBusy
+          setBusy,
+          show
         };
-        return Promise.resolve(
-          root?.YL_ORDERS_SUB_ACTIONS ||
-            (typeof module != "undefined" && require("./orders-subscriptions-actions.js")) ||
-            u.loadModule?.("orders-subscriptions-actions", "YL_ORDERS_SUB_ACTIONS").catch(() => {})
-        ).then((act) => {
-          if (act?.bind) act.bind(sec, subs, token, helpers);
-          else show(statusEl, "Subscription controls couldn't load. Refresh to try again.");
-          return sec;
-        });
+        var load = () =>
+          Promise.resolve(
+            root?.YL_ORDERS_SUB_ACTIONS ||
+              (typeof module != "undefined" && require("./orders-subscriptions-actions.js")) ||
+              u
+                .loadModule?.("orders-subscriptions-actions", "YL_ORDERS_SUB_ACTIONS")
+                .catch(() => {})
+          ).then((act) => {
+            if (act?.bind) {
+              var api = act.bind(sec, subs, token, helpers);
+              show(statusEl);
+              onSwapFail?.(sec, subs, helpers, api);
+            } else show(statusEl, "Subscription controls couldn't load.", load);
+            return sec;
+          });
+        return load();
       })
       .catch(() => null);
   }

@@ -482,6 +482,9 @@ async function pageWith(browser, base, scenario) {
         })
         .catch(() => {});
     }
+    if (typeof scenario.onRequest === "function" && scenario.onRequest(req, pathname)) {
+      return;
+    }
     const local = pathname !== null || url.startsWith("data:");
     (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
@@ -531,7 +534,10 @@ async function main() {
     errorGuard: {
       ignoreFailedRequests: [
         /\/assets\/js\/orders-claim-drawer\.js(?:$|\?)/,
-        /\/assets\/js\/orders-gift-receipt\.js(?:$|\?)/
+        /\/assets\/js\/orders-gift-receipt\.js(?:$|\?)/,
+        /\/assets\/js\/orders-subscriptions-swap\.js(?:$|\?)/,
+        /\/assets\/js\/orders-subscriptions-actions\.js(?:$|\?)/,
+        /\/assets\/js\/products-data\.js(?:$|\?)/
       ]
     }
   });
@@ -8495,6 +8501,364 @@ async function main() {
         s31.pageErrors.join(" | ")
       );
       await s31.context.close();
+    }
+
+    /* ------------------------------------------------------------ 32: swap script failure decouples pendingAddons & inline retry */
+    {
+      console.log(
+        "\nScenario 32: orders-subscriptions-swap.js failure preserves pendingAddons and recovers via inline retry"
+      );
+      let failSwapOnce = true;
+      let swapRequests = 0;
+      let currentAddons = [
+        {
+          invoiceItemId: "ii_s32_sched_1",
+          productId: "oatmeal-honey-soap",
+          productName: "Oatmeal Honey Soap",
+          variantLabel: "Standard",
+          quantity: 1,
+          amountCents: 1200
+        }
+      ];
+      const s32Sub = {
+        subscriptionId: "sub_s32_swap_retry",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: currentAddons
+      };
+      const s32 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s32-swap-retry.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: { ok: true, subscriptions: [s32Sub], canOpenBillingPortal: true }
+        },
+        subscriptionAction: ({ pathname, body }) => {
+          const parsed = JSON.parse(body || "{}");
+          if (pathname.endsWith("/remove-addon")) {
+            currentAddons = currentAddons.filter((a) => a.invoiceItemId !== parsed.invoiceItemId);
+            return {
+              status: 200,
+              body: {
+                ok: true,
+                removedInvoiceItemId: parsed.invoiceItemId,
+                pendingAddons: currentAddons,
+                subscription: { ...s32Sub, pendingAddons: currentAddons }
+              }
+            };
+          }
+          return { status: 200, body: { ok: true, subscription: s32Sub } };
+        },
+        onRequest: (req, pathname) => {
+          if (pathname === "/assets/js/orders-subscriptions-swap.js") {
+            swapRequests++;
+            if (failSwapOnce) {
+              failSwapOnce = false;
+              req.abort("failed").catch(() => {});
+              return true;
+            }
+          }
+          return false;
+        }
+      });
+      await s32.page.setViewport({ width: 1280, height: 900 });
+      await s32.page.setBypassServiceWorker(true);
+      await s32.page.goto(`${base}/orders.html?token=v1.s32.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(
+        s32.page,
+        () =>
+          document.querySelectorAll(".orders-sub-addon-row").length === 1 &&
+          Boolean(document.querySelector("#ordersSubStatus .orders-sub-retry-btn"))
+      );
+      if (process.env.SAVE_SCREENSHOTS === "1") {
+        const subSec = await s32.page.$("#ordersSubscriptionsSection");
+        if (subSec) await subSec.screenshot({ path: "/tmp/orders-sub-swap-retry.png" });
+      }
+
+      const s32Before = await s32.page.evaluate(() => {
+        const st = document.querySelector("#ordersSubStatus");
+        const retryBtn = st?.querySelector(".orders-sub-retry-btn");
+        const rect = retryBtn?.getBoundingClientRect();
+        return {
+          addonCount: document.querySelectorAll(".orders-sub-addon-row").length,
+          hasVariantSelect: Boolean(document.querySelector(".orders-sub-variant-select")),
+          hasCancelPlan: Boolean(document.querySelector(".orders-sub-cancel-plan-btn")),
+          statusHidden: st ? st.hidden : true,
+          statusRole: st?.getAttribute("role"),
+          statusLive: st?.getAttribute("aria-live"),
+          statusText: st?.textContent || "",
+          retryType: retryBtn?.getAttribute("type"),
+          retryHeight: rect ? Math.round(rect.height) : 0,
+          selectDisabled: document.querySelector(".orders-sub-select")?.disabled
+        };
+      });
+      check(
+        "Scenario 32: failed swap load still hydrates pendingAddons, keeps core controls enabled, and shows accessible inline retry",
+        s32Before.addonCount === 1 &&
+          !s32Before.hasVariantSelect &&
+          !s32Before.hasCancelPlan &&
+          !s32Before.statusHidden &&
+          s32Before.statusRole === "status" &&
+          s32Before.statusLive === "polite" &&
+          /switching and cancel options couldn't load/i.test(s32Before.statusText) &&
+          s32Before.retryType === "button" &&
+          s32Before.retryHeight >= 44 &&
+          s32Before.selectDisabled === false,
+        JSON.stringify(s32Before)
+      );
+
+      // Remove scheduled add-on while swap is still failed
+      await s32.page.click(".orders-sub-addon-remove-btn");
+      await waitFor(
+        s32.page,
+        () => document.querySelectorAll(".orders-sub-addon-row").length === 0
+      );
+      check(
+        "Scenario 32: scheduled add-on remains removable when swap script failed",
+        s32.seen.subActions.some((a) => a.pathname.endsWith("/remove-addon"))
+      );
+
+      // Click inline retry -> loads orders-subscriptions-swap.js and mounts swap/cancel controls
+      await s32.page.click("#ordersSubStatus .orders-sub-retry-btn");
+      await waitFor(
+        s32.page,
+        () =>
+          Boolean(document.querySelector(".orders-sub-cancel-plan-btn")) &&
+          Boolean(document.querySelector("#ordersSubStatus")?.hidden)
+      );
+      const s32After = await s32.page.evaluate(() => ({
+        hasCancelPlan: Boolean(document.querySelector(".orders-sub-cancel-plan-btn")),
+        hasVariantSelect: Boolean(document.querySelector(".orders-sub-variant-select")),
+        statusHidden: document.querySelector("#ordersSubStatus")?.hidden === true
+      }));
+      check(
+        "Scenario 32: clicking inline retry reloads orders-subscriptions-swap.js, binds cancel/swap controls, and clears status",
+        swapRequests === 2 && s32After.hasCancelPlan && s32After.statusHidden,
+        JSON.stringify({ swapRequests, s32After })
+      );
+      check(
+        "Scenario 32 has zero uncaught page errors",
+        s32.pageErrors.length === 0,
+        s32.pageErrors.join(" | ")
+      );
+      await s32.context.close();
+    }
+
+    /* ------------------------------------------------------------ 33: actions script failure & inline retry recovery */
+    {
+      console.log(
+        "\nScenario 33: orders-subscriptions-actions.js failure recovers via inline retry button"
+      );
+      let failActionsOnce = true;
+      let actionsRequests = 0;
+      const s33Sub = {
+        subscriptionId: "sub_s33_act_retry",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: []
+      };
+      const s33 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s33-act-retry.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: { ok: true, subscriptions: [s33Sub], canOpenBillingPortal: true }
+        },
+        onRequest: (req, pathname) => {
+          if (pathname === "/assets/js/orders-subscriptions-actions.js") {
+            actionsRequests++;
+            if (failActionsOnce) {
+              failActionsOnce = false;
+              req.abort("failed").catch(() => {});
+              return true;
+            }
+          }
+          return false;
+        }
+      });
+      await s33.page.setViewport({ width: 1280, height: 900 });
+      await s33.page.setBypassServiceWorker(true);
+      await s33.page.goto(`${base}/orders.html?token=v1.s33.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(s33.page, () =>
+        Boolean(document.querySelector("#ordersSubStatus .orders-sub-retry-btn"))
+      );
+      if (process.env.SAVE_SCREENSHOTS === "1") {
+        const subSec = await s33.page.$("#ordersSubscriptionsSection");
+        if (subSec) await subSec.screenshot({ path: "/tmp/orders-sub-actions-retry.png" });
+      }
+
+      const s33Before = await s33.page.evaluate(() => {
+        const st = document.querySelector("#ordersSubStatus");
+        const btn = st?.querySelector(".orders-sub-retry-btn");
+        const rect = btn?.getBoundingClientRect();
+        return {
+          selectDisabled: document.querySelector(".orders-sub-select")?.disabled === true,
+          pauseDisabled: document.querySelector(".orders-sub-pause-btn")?.disabled === true,
+          portalDisabled: document.querySelector("#ordersBillingPortalBtn")?.disabled === true,
+          statusText: st?.textContent || "",
+          retryType: btn?.getAttribute("type"),
+          retryHeight: rect ? Math.round(rect.height) : 0
+        };
+      });
+      check(
+        "Scenario 33: failed actions load disables cards, keeps portal button enabled, and renders accessible inline retry",
+        s33Before.selectDisabled &&
+          s33Before.pauseDisabled &&
+          !s33Before.portalDisabled &&
+          /couldn't load/i.test(s33Before.statusText) &&
+          s33Before.retryType === "button" &&
+          s33Before.retryHeight >= 44,
+        JSON.stringify(s33Before)
+      );
+
+      await s33.page.click("#ordersSubStatus .orders-sub-retry-btn");
+      await waitFor(
+        s33.page,
+        () =>
+          document.querySelector(".orders-sub-select")?.disabled === false &&
+          document.querySelector("#ordersSubscriptionsSection")?.dataset?.subActionsBound === "1"
+      );
+      const s33After = await s33.page.evaluate(() => ({
+        selectDisabled: document.querySelector(".orders-sub-select")?.disabled,
+        pauseDisabled: document.querySelector(".orders-sub-pause-btn")?.disabled,
+        statusHidden: document.querySelector("#ordersSubStatus")?.hidden === true
+      }));
+      check(
+        "Scenario 33: clicking inline retry reloads actions, binds listeners, re-enables controls, and clears status",
+        actionsRequests === 2 &&
+          s33After.selectDisabled === false &&
+          s33After.pauseDisabled === false &&
+          s33After.statusHidden,
+        JSON.stringify({ actionsRequests, s33After })
+      );
+      check(
+        "Scenario 33 has zero uncaught page errors",
+        s33.pageErrors.length === 0,
+        s33.pageErrors.join(" | ")
+      );
+      await s33.context.close();
+    }
+
+    /* ------------------------------------------------------------ 34: products-data.js failure does not cache empty add-on picker */
+    {
+      console.log(
+        "\nScenario 34: products-data.js failure shows card feedback without caching empty picker and recovers on next click"
+      );
+      let productsRequests = 0;
+      const s34Sub = {
+        subscriptionId: "sub_s34_cat_retry",
+        status: "active",
+        productId: "frankincense-salve",
+        productName: "Frankincense & Myrrh Salve",
+        variantLabel: "2 oz",
+        intervalKey: "every-30-days",
+        quantity: 1,
+        unitAmountCents: 1800,
+        currentPeriodEnd: Date.UTC(2026, 4, 15, 12, 0, 0),
+        cancelAtPeriodEnd: false,
+        pendingAddons: []
+      };
+      const s34 = await pageWith(browser, base, {
+        list: {
+          status: 200,
+          body: { ...ORDERS, sessionToken: "v1.s34-cat-retry.sig" }
+        },
+        subscriptions: {
+          status: 200,
+          body: { ok: true, subscriptions: [s34Sub], canOpenBillingPortal: true }
+        },
+        onRequest: (req, pathname) => {
+          if (pathname === "/assets/js/products-data.js") {
+            productsRequests++;
+            // Fail initial deferred script load (#1) and first Add one-time item click (#2)
+            if (productsRequests <= 2) {
+              req.abort("failed").catch(() => {});
+              return true;
+            }
+          }
+          return false;
+        }
+      });
+      await s34.page.setViewport({ width: 1280, height: 900 });
+      await s34.page.setBypassServiceWorker(true);
+      await s34.page.goto(`${base}/orders.html?token=v1.s34.sig`, {
+        waitUntil: "domcontentloaded"
+      });
+      await waitFor(
+        s34.page,
+        () =>
+          document.querySelector(".orders-sub-addon-btn") &&
+          document.querySelector(".orders-sub-addon-btn").disabled === false
+      );
+
+      // First click: products-data.js fails -> shows error in .orders-sub-feedback, does NOT mount .orders-sub-picker
+      await s34.page.click(".orders-sub-addon-btn");
+      await waitFor(s34.page, () => {
+        const fb = document.querySelector(".orders-sub-feedback");
+        return Boolean(fb && !fb.hidden && fb.classList.contains("is-error"));
+      });
+      if (process.env.SAVE_SCREENSHOTS === "1") {
+        const subSec = await s34.page.$("#ordersSubscriptionsSection");
+        if (subSec) await subSec.screenshot({ path: "/tmp/orders-sub-catalog-error.png" });
+      }
+      const s34AfterFail = await s34.page.evaluate(() => ({
+        hasPicker: Boolean(document.querySelector(".orders-sub-picker")),
+        feedbackText: document.querySelector(".orders-sub-feedback")?.textContent || "",
+        btnDisabled: document.querySelector(".orders-sub-addon-btn")?.disabled
+      }));
+      check(
+        "Scenario 34: failed products-data.js load shows error feedback without mounting empty picker",
+        !s34AfterFail.hasPicker &&
+          /catalog/i.test(s34AfterFail.feedbackText) &&
+          s34AfterFail.btnDisabled === false,
+        JSON.stringify({ productsRequests, s34AfterFail })
+      );
+
+      // Second click: retries products-data.js -> succeeds and opens populated picker
+      await s34.page.click(".orders-sub-addon-btn");
+      await waitFor(
+        s34.page,
+        () =>
+          Boolean(document.querySelector(".orders-sub-picker:not([hidden])")) &&
+          document.querySelectorAll(".orders-sub-picker-item").length > 0
+      );
+      const s34Recovered = await s34.page.evaluate(() => ({
+        itemCount: document.querySelectorAll(".orders-sub-picker-item").length,
+        feedbackHidden: document.querySelector(".orders-sub-feedback")?.hidden === true
+      }));
+      check(
+        "Scenario 34: second click retries products-data.js, clears error feedback, and opens populated picker",
+        productsRequests >= 3 && s34Recovered.itemCount > 0 && s34Recovered.feedbackHidden,
+        JSON.stringify({ productsRequests, s34Recovered })
+      );
+      check(
+        "Scenario 34 has zero uncaught page errors",
+        s34.pageErrors.length === 0,
+        s34.pageErrors.join(" | ")
+      );
+      await s34.context.close();
     }
   } finally {
     await browser.close();

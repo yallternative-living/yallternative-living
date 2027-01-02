@@ -2149,6 +2149,14 @@
 
 .orders-sub-status {
   margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.orders-sub-retry-btn {
+  min-height: 44px;
 }
 
 @media (max-width: 767px), (pointer: coarse) {

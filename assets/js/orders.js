@@ -2626,11 +2626,36 @@
         renderOrders(listEl, res.data);
         var subTok = sessTok || (usingSession ? token : "");
         if (subTok && utils?.loadModule) {
+          var loadSwap = () => utils.loadModule("orders-subscriptions-swap", "YL_ORDERS_SUB_SWAP");
           Promise.all([
             utils.loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS"),
-            utils.loadModule("orders-subscriptions-swap", "YL_ORDERS_SUB_SWAP").catch(() => null)
+            loadSwap().catch(() => false)
           ])
-            .then(([m]) => m?.mount?.(listEl, subTok))
+            .then(([m, sw]) =>
+              m?.mount?.(
+                listEl,
+                subTok,
+                sw === false
+                  ? (sec, subs, h, api) => {
+                      var st = sec.querySelector("#ordersSubStatus"),
+                        retry = () =>
+                          h.show(
+                            st,
+                            "Scent or size switching and cancel options couldn't load.",
+                            () =>
+                              loadSwap().then(
+                                (s) =>
+                                  s?.bind
+                                    ? (s.bind(sec, subs, subTok, h, api), h.show(st, ""))
+                                    : retry(),
+                                retry
+                              )
+                          );
+                      if (!window.YL_ORDERS_SUB_SWAP) retry();
+                    }
+                  : null
+              )
+            )
             .catch(() => {});
         }
         if (!scrollToLoyaltyAnchor(listEl)) {
