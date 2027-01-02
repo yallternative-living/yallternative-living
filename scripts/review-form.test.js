@@ -782,6 +782,20 @@ async function run() {
       sensPill.setAttribute("aria-pressed", "false");
       h.form.appendChild(sensPill);
 
+      const scentHidden = makeTreeElement("input");
+      scentHidden.type = "hidden";
+      scentHidden.id = "review_scent_feel";
+      scentHidden.name = "scentFeel";
+      scentHidden.value = "";
+      h.form.appendChild(scentHidden);
+
+      const balancedPill = makeTreeElement("button");
+      balancedPill.classList.add("review-attr-pill");
+      balancedPill.setAttribute("data-attr-input", "review_scent_feel");
+      balancedPill.setAttribute("data-attr-value", "Balanced");
+      balancedPill.setAttribute("aria-pressed", "false");
+      h.form.appendChild(balancedPill);
+
       const origQs = h.form.querySelector.bind(h.form);
       h.form.querySelector = (s) => {
         if (s === 'input[name="orderRef"]') return orderInput;
@@ -797,12 +811,21 @@ async function run() {
       );
 
       dryPill.click();
+      balancedPill.click();
       assert.strictEqual(skinHidden.value, "Dry");
+      assert.strictEqual(scentHidden.value, "Balanced");
       assert.strictEqual(dryPill.classList.contains("active"), true);
       assert.strictEqual(dryPill.getAttribute("aria-pressed"), "true");
+      assert.strictEqual(balancedPill.classList.contains("active"), true);
+      assert.strictEqual(balancedPill.getAttribute("aria-pressed"), "true");
 
       sensPill.click();
       assert.strictEqual(skinHidden.value, "Sensitive");
+      assert.strictEqual(
+        scentHidden.value,
+        "Balanced",
+        "scent selection stays independent of skinType"
+      );
       assert.strictEqual(dryPill.classList.contains("active"), false);
       assert.strictEqual(sensPill.classList.contains("active"), true);
 
@@ -812,13 +835,16 @@ async function run() {
       assert.strictEqual(sensPill.classList.contains("active"), false);
       assert.strictEqual(sensPill.getAttribute("aria-pressed"), "false");
 
-      // Form reset clears active pill and hidden input
+      // Form reset clears active pills and hidden inputs across both groups
       dryPill.click();
       assert.strictEqual(skinHidden.value, "Dry");
       h.form.reset();
       assert.strictEqual(skinHidden.value, "");
+      assert.strictEqual(scentHidden.value, "");
       assert.strictEqual(dryPill.classList.contains("active"), false);
       assert.strictEqual(dryPill.getAttribute("aria-pressed"), "false");
+      assert.strictEqual(balancedPill.classList.contains("active"), false);
+      assert.strictEqual(balancedPill.getAttribute("aria-pressed"), "false");
     } finally {
       h.cleanup();
       global.window = prevWin;

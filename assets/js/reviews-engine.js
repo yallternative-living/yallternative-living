@@ -46,6 +46,14 @@
 
     var setPill = (el, active, cls = "active") =>
       el && (el.classList.toggle(cls, !!active), el.setAttribute?.("aria-pressed", "" + !!active));
+    var disAttr = (n) => (n ? "" : ' disabled aria-disabled="true"');
+    var revWord = (n) => n + (n === 1 ? " review" : " reviews");
+    var starAria = (star, count) =>
+      tr(
+        count === 1 ? "tpl.reviewsStarAriaOne" : "tpl.reviewsStarAria",
+        { star, count },
+        star + " star, " + revWord(count)
+      );
 
     var addProdOpt = (sel, p) => {
       var opt = document.createElement("option");
@@ -54,30 +62,22 @@
       sel.appendChild(opt);
     };
 
-    var MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
     var cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
     var formatReviewDate = (iso) => {
       var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
       if (!m) return "";
-      var y = +m[1];
-      var mo = +m[2];
-      var day = +m[3];
-      var max = mo - 2 ? 30 + ((mo + (mo > 7)) & 1) : y % 4 || (!(y % 100) && y % 400) ? 28 : 29;
-      if (!mo || mo > 12 || !day || day > max) return "";
-      var lang = getLang();
+      var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+      if (d.toISOString().slice(0, 10) !== iso) return "";
       try {
-        if (lang !== "en") {
-          return new Intl.DateTimeFormat(lang, {
-            month: "short",
-            year: "numeric",
-            timeZone: "UTC"
-          }).format(Date.UTC(y, mo - 1, day));
-        }
+        return new Intl.DateTimeFormat(getLang(), {
+          month: "short",
+          year: "numeric",
+          timeZone: "UTC"
+        }).format(d);
       } catch {
-        // Fall back to English abbreviation below.
+        return d.toUTCString().slice(8, 16);
       }
-      return MONTHS.slice(mo * 3 - 3, mo * 3) + " " + m[1];
     };
 
     var normalizeReviewPhotos = (photos, reviewerName, productName) => {
@@ -225,13 +225,9 @@
           : "";
       var badges =
         vTag || verified ? '<div class="review-card-badges">' + vTag + verified + "</div>" : "";
-      var attrs =
-        (r.skinType
-          ? '<span class="review-attr-badge">Skin: ' + attrEsc(r.skinType) + "</span>"
-          : "") +
-        (r.scentFeel
-          ? '<span class="review-attr-badge">Scent: ' + attrEsc(r.scentFeel) + "</span>"
-          : "");
+      var ab = (l, v) =>
+        v ? '<span class="review-attr-badge">' + l + ": " + attrEsc(v) + "</span>" : "";
+      var attrs = ab("Skin", r.skinType) + ab("Scent", r.scentFeel);
       if (attrs) attrs = '<div class="review-card-attrs">' + attrs + "</div>";
       var prodLbl =
         !isPdp && product
@@ -319,31 +315,33 @@
           )
         );
         rows +=
-          '<div class="review-dist-row"><span class="review-dist-label">' +
+          '<button class="review-dist-row" type="button" data-rating="' +
           star +
-          '★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:' +
+          '" aria-pressed="false"' +
+          disAttr(count) +
+          '><span class="review-dist-label">' +
+          star +
+          '★</span><span class="review-dist-track" aria-hidden="true"><span class="review-dist-fill" style="width:' +
           Math.round((count / total) * 100) +
           '%"></span></span><span class="review-dist-count">' +
           count +
-          "</span></div>";
+          '</span><span class="sr-only"> ' +
+          attrEsc(starAria(star, count)) +
+          "</span></button>";
       }
 
       var distParts = summaryParts.join(", ");
       var distAria = tr(
         total === 1 ? "tpl.reviewDistLabelOne" : "tpl.reviewDistLabel",
         { total, parts: distParts },
-        "Rating breakdown out of " +
-          total +
-          (total === 1 ? " review" : " reviews") +
-          ": " +
-          distParts
+        "Rating breakdown out of " + revWord(total) + ": " + distParts
       );
       return (
-        '<div class="review-distribution" role="img" aria-label="' +
+        '<div class="review-distribution" role="group" aria-label="' +
         attrEsc(distAria) +
-        '"><div aria-hidden="true">' +
+        '">' +
         rows +
-        "</div></div>"
+        "</div>"
       );
     };
 
@@ -379,7 +377,7 @@
             '<button class="filter-pill" type="button" data-rating="' +
             star +
             '" aria-pressed="false"' +
-            (starCount ? "" : ' disabled aria-disabled="true"') +
+            disAttr(starCount) +
             ">" +
             star +
             "\u2605 (" +
@@ -389,10 +387,9 @@
         chipRow.innerHTML =
           chipHtml +
           '<button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false"' +
-          (photoCount ? "" : ' disabled aria-disabled="true"') +
+          disAttr(photoCount) +
           ' aria-label="With photos, ' +
-          photoCount +
-          (photoCount === 1 ? " review" : " reviews") +
+          revWord(photoCount) +
           '">With photos (' +
           photoCount +
           ")</button>";
@@ -400,10 +397,7 @@
 
       if (productSelect) {
         var seen = {};
-        reviews.forEach((r) => {
-          var p = productsById[r?.productId];
-          if (p) seen[p.id] = p;
-        });
+        reviews.forEach((r) => (r = productsById[r?.productId]) && (seen[r.id] = r));
         Object.values(seen)
           .sort((a, b) => cmp(lc(a.name), lc(b.name)))
           .forEach((p) => addProdOpt(productSelect, p));
@@ -411,9 +405,11 @@
 
       var ratingChips = [...(chipRow?.querySelectorAll?.("button[data-rating]") || [])],
         photoBtn = chipRow?.querySelector?.("button[data-photo-filter]"),
-        attrChips = !isPdp
-          ? [...(qs(".review-attr-filters")?.querySelectorAll?.("button") || [])]
-          : [],
+        attrChips = [
+          ...(qs((isPdp ? "#pdpReviews " : "") + ".review-attr-filters")?.querySelectorAll?.(
+            "button"
+          ) || [])
+        ],
         photoOpt = sortSelect?.querySelector?.('option[value="photos"]');
       if (photoOpt && (photoOpt.disabled = !photoCount) && sortSelect.value === "photos") {
         sortSelect.value = "newest";
@@ -422,6 +418,11 @@
         currentPhotos = false,
         af = {};
 
+      var syncRatingUi = () =>
+        [...ratingChips, ...(distContainer?.querySelectorAll?.(".review-dist-row") || [])].forEach(
+          (b) => setPill(b, b?.getAttribute?.("data-rating") === currentRating)
+        );
+
       var syncChrome = () => {
         if (distContainer) {
           var dh = reviewDistributionHTML(reviews),
@@ -429,28 +430,16 @@
               .querySelector?.(".review-distribution")
               ?.getAttribute?.("aria-label");
           if (!dl || !dh.includes(dl)) distContainer.innerHTML = dh;
+          syncRatingUi();
         }
         ratingChips.forEach((btn) => {
-          var s = +btn?.getAttribute?.("data-rating"),
-            sc = starCounts[s - 1];
-          if (s) {
-            btn?.setAttribute?.(
-              "aria-label",
-              tr(
-                sc === 1 ? "tpl.reviewsStarAriaOne" : "tpl.reviewsStarAria",
-                { star: s, count: sc },
-                s + " star, " + sc + (sc === 1 ? " review" : " reviews")
-              )
-            );
-          }
+          var s = +btn?.getAttribute?.("data-rating");
+          if (s) btn?.setAttribute?.("aria-label", starAria(s, starCounts[s - 1]));
         });
         if (photoBtn) {
           var wp = tr("reviews.withPhotos", 0, "With photos");
           photoBtn.textContent = wp + " (" + photoCount + ")";
-          photoBtn?.setAttribute?.(
-            "aria-label",
-            wp + ", " + photoCount + (photoCount === 1 ? " review" : " reviews")
-          );
+          photoBtn?.setAttribute?.("aria-label", wp + ", " + revWord(photoCount));
         }
       };
 
@@ -482,37 +471,36 @@
       };
 
       var updateView = (isInit) => {
-        var lang = getLang();
-        var currentQuery = searchInput?.value || "";
-        var currentProduct = productSelect?.value || "all";
-        var currentVariant = variantSelect?.value || "all";
-        var currentSort = sortSelect?.value || "newest";
-        var hydrate =
-          isInit === true &&
-          lang === "en" &&
-          !currentQuery &&
-          currentProduct === "all" &&
-          currentVariant === "all" &&
-          currentSort === "newest" &&
-          reviews.length &&
-          [...(grid?.querySelectorAll?.(".review-card") || [])].filter(
-            (el) => el.parentNode === grid
-          ).length === reviews.length;
+        var lang = getLang(),
+          currentQuery = searchInput?.value || "",
+          currentProduct = productSelect?.value || "all",
+          currentVariant = variantSelect?.value || "all",
+          currentSort = sortSelect?.value || "newest",
+          hydrate =
+            isInit === true &&
+            lang === "en" &&
+            !currentQuery &&
+            currentProduct === "all" &&
+            currentVariant === "all" &&
+            currentSort === "newest" &&
+            reviews.length &&
+            [...(grid?.querySelectorAll?.(".review-card") || [])].filter(
+              (el) => el.parentNode === grid
+            ).length === reviews.length;
         var filtered = hydrate
           ? reviews
           : filterReviews(reviews, currentQuery, currentRating, productsById, {
+              ...af,
               productId: currentProduct,
               variant: currentVariant,
               photosOnly: currentPhotos,
-              skinType: af.skinType,
-              scentFeel: af.scentFeel,
               sortBy: currentSort,
               helpfulCounts
             });
 
+        var n = filtered.length;
         if (countBanner) {
-          var n = filtered.length,
-            q = currentQuery.trim(),
+          var q = currentQuery.trim(),
             prodName = currentProduct !== "all" && productsById[currentProduct]?.name;
           setTpl(
             countBanner,
@@ -520,7 +508,7 @@
               tr(
                 n === 1 ? "tpl.reviewsShowingOne" : "tpl.reviewsShowing",
                 { count: n },
-                "Showing " + n + (n === 1 ? " review" : " reviews")
+                "Showing " + revWord(n)
               ),
               q && tr("tpl.reviewsFilterQuery", { query: q }, 'matching "' + q + '"'),
               prodName && tr("tpl.reviewsFilterProduct", { product: prodName }, "for " + prodName),
@@ -540,8 +528,8 @@
           );
         }
 
-        if (emptyState) emptyState.hidden = !!filtered.length;
-        if (!filtered.length) grid.innerHTML = "";
+        if (emptyState) emptyState.hidden = !!n;
+        if (!n) grid.innerHTML = "";
         else {
           if (!hydrate) {
             grid.innerHTML = filtered
@@ -559,17 +547,25 @@
         }
       };
 
+      var setStar = (s) => {
+        currentRating = s || "all";
+        syncRatingUi();
+        updateView();
+      };
+      var isDis = (b) => !b || b.disabled || b.getAttribute?.("aria-disabled") === "true";
       searchInput?.addEventListener?.("input", updateView);
       [productSelect, variantSelect, sortSelect].forEach((el) =>
         el?.addEventListener?.("change", updateView)
       );
       ratingChips.forEach((btn) =>
-        btn?.addEventListener?.("click", () => {
-          ratingChips.forEach((b) => setPill(b, b === btn));
-          currentRating = btn?.getAttribute?.("data-rating") || "all";
-          updateView();
-        })
+        btn?.addEventListener?.("click", () => setStar(btn?.getAttribute?.("data-rating")))
       );
+      distContainer?.addEventListener?.("click", (e) => {
+        var btn = e?.target?.closest?.(".review-dist-row");
+        if (isDis(btn)) return;
+        var s = btn.getAttribute?.("data-rating");
+        setStar(currentRating === s ? "all" : s);
+      });
       photoBtn?.addEventListener?.("click", () => {
         if (!photoCount) return;
         currentPhotos = !currentPhotos;
@@ -578,6 +574,7 @@
       });
       attrChips.forEach((btn) =>
         btn?.addEventListener?.("click", () => {
+          if (isDis(btn)) return;
           var k = btn?.getAttribute?.("data-attr"),
             v = btn?.getAttribute?.("data-val");
           af[k] = af[k] === v ? "" : v;
@@ -588,24 +585,22 @@
         })
       );
       resetBtn?.addEventListener?.("click", () => {
-        currentRating = "all";
         currentPhotos = false;
         af = {};
         if (searchInput) searchInput.value = "";
-        if (productSelect) productSelect.value = "all";
-        if (variantSelect) variantSelect.value = "all";
+        [productSelect, variantSelect].forEach((el) => el && (el.value = "all"));
         if (sortSelect) sortSelect.value = "newest";
-        ratingChips.forEach((b, i) => setPill(b, !i));
         attrChips.forEach((b) => setPill(b, false));
         setPill(photoBtn, false);
-        updateView();
+        setStar("all");
         focusElementFallback([searchInput, variantSelect, ratingChips[0], sortSelect]);
       });
 
       var API = "/api/reviews/helpfulness",
         J = "application/json",
         hasFetch = typeof fetch === "function",
-        touchedIds = new Set();
+        touchedIds = new Set(),
+        setVote = (id, v) => (v ? votedIds.add(id) : votedIds.delete(id));
       grid?.addEventListener?.("click", (e) => {
         var btn = e?.target?.closest?.(".review-helpful-btn");
         var rid = btn?.getAttribute?.("data-review-id");
@@ -615,7 +610,7 @@
         var prevCount = num(helpfulCounts[rid]);
         var nextCount = num(prevCount + (wasVoted ? -1 : 1));
         helpfulCounts[rid] = nextCount;
-        wasVoted ? votedIds.delete(rid) : votedIds.add(rid);
+        setVote(rid, !wasVoted);
         syncHelpfulBtns();
         announceVote(
           (wasVoted ? "Removed helpful vote. " : "Marked review helpful. ") +
@@ -636,12 +631,12 @@
           .then((d) => {
             if (!d?.ok) throw 0;
             helpfulCounts[rid] = num(d.count);
-            d.voted ? votedIds.add(rid) : votedIds.delete(rid);
+            setVote(rid, d.voted);
             applyVotes();
           })
           .catch(() => {
             helpfulCounts[rid] = prevCount;
-            wasVoted ? votedIds.add(rid) : votedIds.delete(rid);
+            setVote(rid, wasVoted);
             syncHelpfulBtns();
             announceVote("Could not save your vote. Please try again.");
           })
@@ -656,12 +651,8 @@
           .then((r) => r?.ok && r.json())
           .then((d) => {
             if (!d?.ok) return;
-            for (var k in d.counts) {
-              if (!touchedIds.has(k)) helpfulCounts[k] = num(d.counts[k]);
-            }
-            for (var id of d.voted || []) {
-              if (!touchedIds.has(id)) votedIds.add(id);
-            }
+            for (var k in d.counts) touchedIds.has(k) || (helpfulCounts[k] = num(d.counts[k]));
+            for (var id of d.voted || []) touchedIds.has(id) || votedIds.add(id);
             applyVotes();
           })
           .catch(() => {});

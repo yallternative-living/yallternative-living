@@ -646,6 +646,154 @@ async function testDesktopFormGridLayout(browser, baseUrl, routePath, label, exp
   await page.close();
 }
 
+async function testPdpHistogramAndAttrFilters(browser, baseUrl, reviewedTopicalPdp, nonTopicalPdp) {
+  console.log(
+    `\nChecking PDP interactive histogram bars & attribute filters on ${reviewedTopicalPdp} and ${nonTopicalPdp}...`
+  );
+  const page = await browser.newPage();
+  await page.setViewport({ width: 375, height: 812, deviceScaleFactor: 2 });
+  await page.goto(`${baseUrl}/products/${reviewedTopicalPdp}`, { waitUntil: "networkidle2" });
+
+  // Scroll #pdpReviews into view and wait for lazy reviews-engine hydration
+  await page.evaluate(() => {
+    const sec = document.querySelector("#pdpReviews");
+    if (sec) sec.scrollIntoView({ behavior: "instant", block: "start" });
+  });
+  await page.waitForFunction(
+    () =>
+      Boolean(window.YL_REVIEWS_ENGINE) &&
+      document.querySelectorAll("#pdpReviewsDistribution button.review-dist-row").length === 5,
+    { timeout: 10000 }
+  );
+
+  const pdpCheck = await page.evaluate(() => {
+    const dist = document.querySelector("#pdpReviewsDistribution");
+    const distGroup = dist?.querySelector(".review-distribution");
+    const rows = dist ? Array.from(dist.querySelectorAll("button.review-dist-row")) : [];
+    const enabledRow = rows.find((b) => !b.disabled);
+    const disabledRow = rows.find((b) => b.disabled);
+    const attrBtns = Array.from(
+      document.querySelectorAll("#pdpReviews .review-attr-filters button[data-attr]")
+    );
+    const dryPill = document.querySelector(
+      '#reviewForm .review-attr-pill[data-attr-input="review_skin_type"][data-attr-value="Dry"]'
+    );
+    const balancedPill = document.querySelector(
+      '#reviewForm .review-attr-pill[data-attr-input="review_scent_feel"][data-attr-value="Balanced"]'
+    );
+    const skinHidden = document.querySelector("#review_skin_type");
+    const scentHidden = document.querySelector("#review_scent_feel");
+
+    const star = enabledRow ? enabledRow.getAttribute("data-rating") : null;
+    const matchingChip = star
+      ? document.querySelector(`#pdpReviews .review-rating-chips button[data-rating="${star}"]`)
+      : null;
+    const allChip = document.querySelector(
+      '#pdpReviews .review-rating-chips button[data-rating="all"]'
+    );
+
+    const rowHeight = enabledRow ? Math.round(enabledRow.getBoundingClientRect().height) : 0;
+
+    enabledRow?.click();
+    const afterBarClick = {
+      barPressed: enabledRow?.getAttribute("aria-pressed"),
+      chipPressed: matchingChip?.getAttribute("aria-pressed"),
+      allPressed: allChip?.getAttribute("aria-pressed"),
+      banner: document.querySelector("#pdpReviewsCountBanner")?.textContent || ""
+    };
+
+    enabledRow?.click();
+    const afterBarToggleOff = {
+      barPressed: enabledRow?.getAttribute("aria-pressed"),
+      allPressed: allChip?.getAttribute("aria-pressed")
+    };
+
+    dryPill?.click();
+    balancedPill?.click();
+    const afterPills = {
+      skin: skinHidden?.value,
+      scent: scentHidden?.value,
+      dryPressed: dryPill?.getAttribute("aria-pressed"),
+      balancedPressed: balancedPill?.getAttribute("aria-pressed")
+    };
+    document.querySelector("#reviewForm")?.reset();
+    const afterReset = {
+      skin: skinHidden?.value,
+      scent: scentHidden?.value,
+      dryPressed: dryPill?.getAttribute("aria-pressed"),
+      balancedPressed: balancedPill?.getAttribute("aria-pressed")
+    };
+
+    return {
+      distRole: distGroup?.getAttribute("role"),
+      rowCount: rows.length,
+      disabledRowAria: disabledRow ? disabledRow.getAttribute("aria-disabled") : "none",
+      rowHeight,
+      attrBtnCount: attrBtns.length,
+      allZeroAttrsDisabled: attrBtns
+        .filter((b) => /\(0\)/.test(b.textContent || ""))
+        .every((b) => b.disabled && b.getAttribute("aria-disabled") === "true"),
+      afterBarClick,
+      afterBarToggleOff,
+      afterPills,
+      afterReset,
+      overflowX: document.documentElement.scrollWidth > window.innerWidth
+    };
+  });
+
+  check(
+    `products/${reviewedTopicalPdp}: histogram renders role="group" with 5 interactive bars and >=44px mobile touch height`,
+    pdpCheck.distRole === "group" &&
+      pdpCheck.rowCount === 5 &&
+      pdpCheck.rowHeight >= 44 &&
+      (pdpCheck.disabledRowAria === "true" || pdpCheck.disabledRowAria === "none"),
+    JSON.stringify(pdpCheck)
+  );
+  check(
+    `products/${reviewedTopicalPdp}: clicking histogram bar filters reviews, syncs star chip, and toggles off on second click`,
+    pdpCheck.afterBarClick.barPressed === "true" &&
+      pdpCheck.afterBarClick.chipPressed === "true" &&
+      pdpCheck.afterBarClick.allPressed === "false" &&
+      pdpCheck.afterBarToggleOff.barPressed === "false" &&
+      pdpCheck.afterBarToggleOff.allPressed === "true",
+    JSON.stringify(pdpCheck)
+  );
+  check(
+    `products/${reviewedTopicalPdp}: PDP attribute filter chips render with zero-count chips disabled`,
+    pdpCheck.attrBtnCount === 7 && pdpCheck.allZeroAttrsDisabled,
+    JSON.stringify(pdpCheck)
+  );
+  check(
+    `products/${reviewedTopicalPdp}: PDP review form skin/scent pills toggle hidden inputs and clear on reset with zero overflow`,
+    pdpCheck.afterPills.skin === "Dry" &&
+      pdpCheck.afterPills.scent === "Balanced" &&
+      pdpCheck.afterPills.dryPressed === "true" &&
+      pdpCheck.afterPills.balancedPressed === "true" &&
+      pdpCheck.afterReset.skin === "" &&
+      pdpCheck.afterReset.scent === "" &&
+      pdpCheck.afterReset.dryPressed === "false" &&
+      pdpCheck.afterReset.balancedPressed === "false" &&
+      !pdpCheck.overflowX,
+    JSON.stringify(pdpCheck)
+  );
+
+  await page.goto(`${baseUrl}/products/${nonTopicalPdp}`, { waitUntil: "networkidle2" });
+  const nonTopicalCheck = await page.evaluate(() => ({
+    hasAttrFilters: Boolean(document.querySelector("#pdpReviews .review-attr-filters")),
+    hasSkinInput: Boolean(document.querySelector("#review_skin_type")),
+    hasScentInput: Boolean(document.querySelector("#review_scent_feel"))
+  }));
+  check(
+    `products/${nonTopicalPdp}: non-topical PDP omits attribute filter chips and skin/scent form pickers`,
+    !nonTopicalCheck.hasAttrFilters &&
+      !nonTopicalCheck.hasSkinInput &&
+      !nonTopicalCheck.hasScentInput,
+    JSON.stringify(nonTopicalCheck)
+  );
+
+  await page.close();
+}
+
 (async () => {
   console.log("Starting review photo tray & unified form rules browser test...");
   const server = await listenLoopback(createSiteServer(ROOT), 0);
@@ -671,13 +819,30 @@ async function testDesktopFormGridLayout(browser, baseUrl, routePath, label, exp
       const html = pdpHtmlByFile.get(f);
       return html.includes("reviewForm") && !html.includes('id="review_variant"');
     });
-    if (!pdpFile || !multiVariantPdp || !singleVariantPdp) {
+    const reviewedTopicalPdp = pdpFiles.find((f) => {
+      const html = pdpHtmlByFile.get(f);
+      return (
+        html.includes('id="pdpReviewsDistribution"') && html.includes('class="review-attr-filters"')
+      );
+    });
+    const nonTopicalPdp = pdpFiles.find((f) => {
+      const html = pdpHtmlByFile.get(f);
+      return html.includes("reviewForm") && !html.includes('id="review_skin_type"');
+    });
+    if (
+      !pdpFile ||
+      !multiVariantPdp ||
+      !singleVariantPdp ||
+      !reviewedTopicalPdp ||
+      !nonTopicalPdp
+    ) {
       throw new Error(
-        "Expected built multi-variant and single-variant PDPs in products/ with a reviewForm element"
+        "Expected built multi-variant, single-variant, reviewed topical, and non-topical PDPs in products/"
       );
     }
     await testReviewPage(browser, baseUrl, "/reviews.html", "reviews.html");
     await testReviewPage(browser, baseUrl, `/products/${pdpFile}`, `products/${pdpFile}`);
+    await testPdpHistogramAndAttrFilters(browser, baseUrl, reviewedTopicalPdp, nonTopicalPdp);
     await testDesktopFormGridLayout(
       browser,
       baseUrl,
