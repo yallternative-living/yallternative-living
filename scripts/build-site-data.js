@@ -12668,6 +12668,11 @@ function renderProductPdpHtml(
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    (ritualSectionHtml ? '  <link rel="stylesheet" href="/assets/css/pdp-ritual.css">\n' : "") +
+    (bundlesSectionHtml ? '  <link rel="stylesheet" href="/assets/css/pdp-bundles.css">\n' : "") +
+    (pdpFitGuideTarget(product) === "pdpFitGuide"
+      ? '  <link rel="stylesheet" href="/assets/css/pdp-fit-help.css">\n'
+      : "") +
     (sizeChartHtml ? '  <link rel="stylesheet" href="/assets/css/pdp-size-chart.css">\n' : "") +
     (!product.comingSoon && isSoldOut(product)
       ? '  <link rel="stylesheet" href="/assets/css/pdp-alternatives.css">\n'

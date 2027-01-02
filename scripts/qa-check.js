@@ -6571,8 +6571,8 @@ async function runFullQa() {
       fail("admin/config.yml missing pairsWith or ritualTitle declarations");
     }
 
-    // Verify CSS styles exist in pdp.css and PDPs link it
-    var ritualCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");
+    // Verify CSS styles exist in pdp-ritual.css and PDPs link pdp.css (+ pdp-ritual.css when ritual section is present)
+    var ritualCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp-ritual.css"), "utf8");
     if (
       ritualCss.indexOf(".pdp-ritual-section") !== -1 &&
       ritualCss.indexOf(".pdp-ritual-card") !== -1 &&
@@ -6580,23 +6580,40 @@ async function runFullQa() {
       ritualCss.indexOf(".pdp-ritual-checkbox") !== -1 &&
       ritualCss.indexOf(".pdp-ritual-add-btn") !== -1
     ) {
-      ok("assets/css/pdp.css contains required .pdp-ritual-* style rules");
+      ok("assets/css/pdp-ritual.css contains required .pdp-ritual-* style rules");
     } else {
-      fail("assets/css/pdp.css missing .pdp-ritual-* style rules");
+      fail("assets/css/pdp-ritual.css missing .pdp-ritual-* style rules");
     }
     var pdpFilesRitual = fs.readdirSync(path.join(ROOT, "products")).filter(function (f) {
       return f.endsWith(".html");
     });
-    var unlinkedPdpRitual = pdpFilesRitual.filter(function (f) {
-      return (
-        fs.readFileSync(path.join(ROOT, "products", f), "utf8").indexOf("/assets/css/pdp.css") ===
-        -1
-      );
+    var unlinkedPdpRitual = [];
+    var mismatchedRitualCss = [];
+    pdpFilesRitual.forEach(function (f) {
+      var html = fs.readFileSync(path.join(ROOT, "products", f), "utf8");
+      if (html.indexOf("/assets/css/pdp.css") === -1) {
+        unlinkedPdpRitual.push(f);
+      }
+      var hasRitualSection = html.indexOf('id="pdpRitualSection"') !== -1;
+      var hasRitualCss = html.indexOf("/assets/css/pdp-ritual.css") !== -1;
+      if (hasRitualSection !== hasRitualCss) {
+        mismatchedRitualCss.push(f);
+      }
     });
     if (pdpFilesRitual.length > 0 && unlinkedPdpRitual.length === 0) {
       ok("all " + pdpFilesRitual.length + " generated products/*.html link /assets/css/pdp.css");
     } else {
       fail("products/*.html missing /assets/css/pdp.css link", unlinkedPdpRitual.join(", "));
+    }
+    if (pdpFilesRitual.length > 0 && mismatchedRitualCss.length === 0) {
+      ok(
+        "products/*.html conditionally link /assets/css/pdp-ritual.css iff #pdpRitualSection exists"
+      );
+    } else {
+      fail(
+        "products/*.html /assets/css/pdp-ritual.css link mismatch",
+        mismatchedRitualCss.join(", ")
+      );
     }
   } catch (e) {
     fail("Complete the Ritual QA check failed", e.message);
