@@ -144,6 +144,8 @@ async function testPdpSubscribe() {
   const delta1 = Number(opt1.priceDelta) || 0;
 
   doc.body.innerHTML =
+    `<div class="pdp-details">` +
+    `<div class="pdp-actions">` +
     `<button id="pdpAddToCart"` +
     ` data-item-id="${FIXTURE_SUB_PRODUCT.id}"` +
     ` data-item-name="${FIXTURE_SUB_PRODUCT.name}"` +
@@ -151,10 +153,12 @@ async function testPdpSubscribe() {
     ` data-item-image="/assets/images/test.webp"` +
     ` data-item-url="/products/${FIXTURE_SUB_PRODUCT.id}.html"` +
     ` data-item-custom1-value="Default Size"></button>` +
+    `</div>` +
     `<input id="pdpQty" type="number" value="1" />` +
     `<fieldset class="pdp-variant-group">` +
     `<input type="radio" name="pdpVariant" value="${opt0.label}" data-delta="${delta0}" checked />` +
     `<input type="radio" name="pdpVariant" value="${opt1.label}" data-delta="${delta1}" />` +
+    `<input type="radio" name="pdpVariant" value="Sold Out Option" data-delta="5" data-sold-out="true" />` +
     `</fieldset>` +
     `<div id="pdpSubscribeBox" data-product-id="${FIXTURE_SUB_PRODUCT.id}" data-discount="10">` +
     `<input type="radio" name="pdpPurchaseMode" value="once" checked />` +
@@ -167,7 +171,14 @@ async function testPdpSubscribe() {
     `<span id="pdpSubscribePrice"></span>` +
     `<button id="pdpSubscribeBtn" type="button">Add Subscription to Cart</button>` +
     `<p id="pdpSubscribeStatus" hidden></p>` +
-    `</div></div>`;
+    `</div></div>` +
+    `</div>` +
+    `<fieldset class="pdp-variant-group bundle-variant-group">` +
+    `<input type="radio" name="bundleVar" value="Bundle Trap" data-delta="99" checked />` +
+    `</fieldset>` +
+    `<fieldset class="pdp-variant-group pdp-ritual-variant-group">` +
+    `<input type="radio" name="ritualVar" value="Ritual Trap" data-delta="77" checked />` +
+    `</fieldset>`;
 
   const cartAddCalls = [];
   win.YLCart = {
@@ -184,7 +195,11 @@ async function testPdpSubscribe() {
   const btn = doc.getElementById("pdpSubscribeBtn");
   const qtyEl = doc.getElementById("pdpQty");
   const intervalSel = doc.getElementById("pdpSubscribeInterval");
-  const varRadios = doc.querySelectorAll('.pdp-variant-group input[type="radio"]');
+  const varRadios = doc.querySelectorAll(
+    '.pdp-details .pdp-variant-group:not(.bundle-variant-group):not(.pdp-ritual-variant-group) input[type="radio"]'
+  );
+  const bundleTrapRadio = doc.querySelector('.bundle-variant-group input[type="radio"]');
+  const ritualTrapRadio = doc.querySelector('.pdp-ritual-variant-group input[type="radio"]');
   const modeRadios = box.querySelectorAll('input[name="pdpPurchaseMode"]');
 
   // Safe null guard + idempotent init + single CSS link
@@ -219,6 +234,15 @@ async function testPdpSubscribe() {
     "recalculates discounted price on variant radio change"
   );
 
+  // Scoped selector ignores bundle-variant-group and pdp-ritual-variant-group radios
+  bundleTrapRadio.dispatchEvent(new win.Event("change", { bubbles: true }));
+  ritualTrapRadio.dispatchEvent(new win.Event("change", { bubbles: true }));
+  eq(
+    priceEl.textContent,
+    calcDiscountedPrice(basePrice, delta1, 10),
+    "ignores bundle-variant-group and pdp-ritual-variant-group radio changes"
+  );
+
   // Change qty recalculates cleanly without throwing and clamps on add
   qtyEl.value = "99";
   qtyEl.dispatchEvent(new win.Event("change", { bubbles: true }));
@@ -251,6 +275,29 @@ async function testPdpSubscribe() {
   qtyEl.value = "0";
   btn.click();
   eq(cartAddCalls[1].qty, 1, "clamps qty below 1 up to 1");
+
+  // Selecting a sold-out PDP variant hides #pdpSubscribeBox and blocks adding to cart
+  varRadios[1].checked = false;
+  varRadios[2].checked = true;
+  varRadios[2].dispatchEvent(new win.Event("change", { bubbles: true }));
+  check("hides #pdpSubscribeBox when selected variant is data-sold-out=true", box.hidden === true);
+  const addsBeforeSoldOut = cartAddCalls.length;
+  btn.click();
+  eq(cartAddCalls.length, addsBeforeSoldOut, "blocks YLCart.add when selected variant is sold out");
+  // Restoring in-stock variant un-hides #pdpSubscribeBox
+  varRadios[2].checked = false;
+  varRadios[1].checked = true;
+  varRadios[1].dispatchEvent(new win.Event("change", { bubbles: true }));
+  check("restores #pdpSubscribeBox visibility on in-stock variant", box.hidden === false);
+
+  // Disabled #pdpAddToCart also hides #pdpSubscribeBox
+  const addBtn = doc.getElementById("pdpAddToCart");
+  addBtn.disabled = true;
+  varRadios[1].dispatchEvent(new win.Event("change", { bubbles: true }));
+  check("hides #pdpSubscribeBox when #pdpAddToCart is disabled", box.hidden === true);
+  addBtn.disabled = false;
+  varRadios[1].dispatchEvent(new win.Event("change", { bubbles: true }));
+  check("re-shows #pdpSubscribeBox when #pdpAddToCart re-enables", box.hidden === false);
 
   // Graceful error when YLCart is unavailable
   delete win.YLCart;
@@ -592,6 +639,170 @@ async function testOrdersSubscriptions() {
     "announces moved shipment date in card feedback",
     cardFeedback.textContent.includes("Apr 14, 2027")
   );
+
+  // Reject non-https billing portal redirect URLs
+  navCalls.length = 0;
+  for (const badUrl of [
+    "javascript:alert(1)",
+    "http://billing.stripe.test/insecure",
+    "//evil.test"
+  ]) {
+    nextPortalResp = () =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ url: badUrl }) });
+    portalBtn.disabled = false;
+    portalBtn.click();
+    await flushMicrotasks();
+    eq(navCalls.length, 0, "rejects non-https billing portal url: " + badUrl);
+    check("re-enables portal button after non-https url: " + badUrl, portalBtn.disabled === false);
+  }
+
+  // Multi-item subscription card: no qty stepper, /shipment copy, non-multiplied orderNowMsg, focus restoration on pause
+  let nextPauseResp = () =>
+    Promise.resolve({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          ok: true,
+          subscription: {
+            subscriptionId: "sub_multi_1",
+            status: "paused",
+            currentPeriodEnd: Date.UTC(2027, 4, 14)
+          }
+        })
+    });
+  const baseFetch = global.fetch;
+  global.fetch = (url, opts) => {
+    fetchCalls.push({ url, opts });
+    if (url.endsWith("/pause")) return nextPauseResp();
+    return baseFetch(url, opts);
+  };
+  nextSubResp = () =>
+    Promise.resolve({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          canOpenBillingPortal: true,
+          subscriptions: [
+            {
+              subscriptionId: "sub_multi_1",
+              productId: FIXTURE_SUB_PRODUCT.id,
+              productName: FIXTURE_SUB_PRODUCT.name + " + 2 more",
+              isMultiItem: true,
+              quantity: 3,
+              unitAmountCents: 3600,
+              intervalKey: "every-30-days",
+              status: "active",
+              currentPeriodEnd: Date.UTC(2027, 2, 14)
+            },
+            {
+              subscriptionId: "sub_multi_2",
+              productId: FIXTURE_SIMPLE_PRODUCT.id,
+              productName: FIXTURE_SIMPLE_PRODUCT.name + " (+1 more)",
+              isMultiItem: true,
+              quantity: 2,
+              unitAmountCents: 2400,
+              intervalKey: "every-60-days",
+              status: "paused",
+              currentPeriodEnd: Date.UTC(2027, 3, 14)
+            }
+          ]
+        })
+    });
+  const secMulti = await ordersSubscriptions.mount(mountEl, "tok_multi");
+  const multiCards = secMulti.querySelectorAll(".orders-sub-card");
+  eq(
+    multiCards[0].querySelectorAll(".orders-sub-qty-btn").length,
+    0,
+    "multi-item active card omits qty stepper"
+  );
+  check(
+    "multi-item active card displays /shipment",
+    multiCards[0].textContent.includes("$36/shipment")
+  );
+  check(
+    "multi-item paused card omits Qty prefix and displays /shipment",
+    !multiCards[1].textContent.includes("Qty 2") &&
+      multiCards[1].textContent.includes("$24/shipment")
+  );
+  multiCards[0].querySelector(".orders-sub-order-now-btn").click();
+  check(
+    "multi-item Send now confirmation quotes shipment total ($36) not qty * total ($108)",
+    multiCards[0].querySelector(".orders-sub-confirm-text").textContent.includes("Bill $36 ")
+  );
+  multiCards[0].querySelector(".orders-sub-pause-btn").click();
+  multiCards[0].querySelector(".orders-sub-confirm-btn").click();
+  await flushMicrotasks();
+  const replacedCard = secMulti.querySelector('.orders-sub-card[data-sub-id="sub_multi_1"]');
+  check(
+    "rerender restores keyboard focus onto replacement card control",
+    Boolean(
+      replacedCard && doc.activeElement === replacedCard.querySelector(".orders-sub-resume-btn")
+    )
+  );
+
+  // Esc fallback escaping when YL_UTILS.escapeHtml is absent + disabled controls & error when actions chunk fails to load
+  const fallbackEnv = await createDomEnv();
+  fallbackEnv.doc.body.innerHTML = '<div id="ordersFallbackMount"></div>';
+  fallbackEnv.win.YL_UTILS = {
+    money: fallbackEnv.utils.money,
+    tr: fallbackEnv.utils.tr,
+    loadModule: () => Promise.reject(new Error("chunk failed"))
+  };
+  delete fallbackEnv.win.YL_ORDERS_SUB_ACTIONS;
+  const subModSrc = require("fs").readFileSync(
+    require.resolve("../assets/js/orders-subscriptions.js"),
+    "utf8"
+  );
+  const vm = require("vm");
+  const fbCtx = vm.createContext({
+    window: fallbackEnv.win,
+    document: fallbackEnv.doc,
+    fetch: () =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            canOpenBillingPortal: true,
+            subscriptions: [
+              {
+                subscriptionId: "sub_fb_1",
+                productName: '<img src=x onerror="1">Salve',
+                quantity: 1,
+                unitAmountCents: 1500,
+                intervalKey: "every-30-days",
+                status: "active"
+              }
+            ]
+          })
+      }),
+    Date,
+    Number,
+    String,
+    Array,
+    Object,
+    Boolean,
+    Math,
+    Promise
+  });
+  vm.runInContext(subModSrc, fbCtx);
+  const fbMount = fallbackEnv.doc.getElementById("ordersFallbackMount");
+  const fbSec = await fallbackEnv.win.YL_ORDERS_SUBSCRIPTIONS.mount(fbMount, "tok_fb");
+  eq(
+    fbSec.querySelectorAll("img").length,
+    0,
+    "esc fallback escapes HTML entities when YL_UTILS.escapeHtml is missing"
+  );
+  check(
+    "keeps card controls disabled when actions chunk fails to load",
+    fbSec.querySelector(".orders-sub-select").disabled === true &&
+      fbSec.querySelector(".orders-sub-pause-btn").disabled === true
+  );
+  check(
+    "keeps billing portal button enabled and shows load error when actions chunk fails",
+    fbSec.querySelector("#ordersBillingPortalBtn").disabled === false &&
+      fbSec.querySelector("#ordersSubStatus").hidden === false &&
+      fbSec.querySelector("#ordersSubStatus").textContent.includes("couldn't load")
+  );
 }
 
 async function testPdpQa() {
@@ -900,6 +1111,200 @@ async function testQuizEmail() {
   eq(emailInput.value, "", "resets email input after success");
 }
 
+async function testSafeLinkUrlAndOrdersReorder() {
+  console.log("\nSAFE_LINK_URL & YL_ORDERS_REORDER");
+  const env = await createDomEnv();
+  const { win, doc, utils } = env;
+
+  // safeLinkUrl hardening
+  eq(utils.safeLinkUrl("//evil.com/phish"), "", "safeLinkUrl blocks // protocol-relative URLs");
+  eq(
+    utils.safeLinkUrl("  //evil.com/phish"),
+    "",
+    "safeLinkUrl blocks leading-space // protocol-relative URLs"
+  );
+  eq(utils.safeLinkUrl("\\\\evil.com/phish"), "", "safeLinkUrl blocks \\\\ protocol-relative URLs");
+  eq(
+    utils.safeLinkUrl("/\\evil.com/phish"),
+    "",
+    "safeLinkUrl blocks /\\ mixed-slash protocol-relative URLs"
+  );
+  eq(utils.safeLinkUrl("javascript:alert(1)"), "", "safeLinkUrl blocks javascript: scheme");
+  eq(
+    utils.safeLinkUrl("java\tscript:alert(1)"),
+    "",
+    "safeLinkUrl strips control chars before blocking javascript:"
+  );
+  eq(
+    utils.safeLinkUrl("/assets/img/My Salve Photo.jpg"),
+    "/assets/img/My Salve Photo.jpg",
+    "safeLinkUrl preserves ASCII spaces in valid relative paths"
+  );
+  eq(
+    utils.safeLinkUrl("mailto:hello@yallternativeliving.com?subject=Hello World & Friends"),
+    "mailto:hello@yallternativeliving.com?subject=Hello World & Friends",
+    "safeLinkUrl preserves ASCII spaces in mailto subjects"
+  );
+  eq(
+    utils.safeLinkUrl("  https://yallternativeliving.com/shop.html?q=sleep salve  "),
+    "https://yallternativeliving.com/shop.html?q=sleep salve",
+    "safeLinkUrl trims outer whitespace while preserving inner query spaces"
+  );
+
+  // orders-reorder: duplicate-SKU custom boxes & per-SKU stock validation
+  const reorderPath = require.resolve("../assets/js/orders-reorder.js");
+  delete require.cache[reorderPath];
+  const reorderMod = require(reorderPath);
+
+  win.YL_PRODUCTS = {
+    products: [
+      {
+        id: "dup-salve",
+        name: "Dup Salve",
+        price: 20,
+        category: "salves",
+        inStock: true,
+        stock: 2,
+        image: "assets/img/salve.png"
+      },
+      {
+        id: "var-soak",
+        name: "Var Soak",
+        price: 16,
+        category: "soaks",
+        inStock: true,
+        stock: 10,
+        image: "assets/img/soak.png",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "8 oz", priceDelta: 0, stock: 1 },
+            { label: "16 oz", priceDelta: 4, stock: 5 }
+          ]
+        }
+      }
+    ],
+    bundles: [],
+    shop: {
+      customBox: {
+        minItems: 3,
+        maxItems: 5,
+        discountPercent: 10,
+        eligibleCategories: ["salves", "soaks"]
+      }
+    }
+  };
+
+  const reorder = reorderMod.create({
+    el: (tag, cls, text) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text) node.textContent = text;
+      return node;
+    },
+    mkBtn: () => doc.createElement("button"),
+    label: (s) => s,
+    tr: (_k, _v, fb) => fb,
+    siteFlagEnabled: () => true
+  });
+
+  // Duplicate SKU within stock cap (2x dup-salve <= stock 2, 1x var-soak 8 oz <= stock 1)
+  const okPlan = reorder.cartLinesFor({
+    items: [
+      {
+        productId: "custom-box",
+        kind: "custom-box",
+        name: "Build-Your-Own Box",
+        reorderable: true,
+        quantity: 1,
+        boxProductIds: ["dup-salve", "dup-salve", "var-soak"],
+        bundleVariants: { "var-soak": "8 oz" }
+      }
+    ]
+  });
+  eq(okPlan.items.length, 1, "orders-reorder rebuilds duplicate-SKU custom box within stock");
+  eq(okPlan.skipped, 0, "orders-reorder skips 0 lines for valid duplicate-SKU custom box");
+  eq(
+    okPlan.items[0].boxProductIds,
+    ["dup-salve", "dup-salve", "var-soak"],
+    "orders-reorder preserves duplicate boxProductIds in rebuilt cart line"
+  );
+  eq(
+    okPlan.items[0].price,
+    50.4,
+    "orders-reorder computes discounted price (20+20+16)*0.9 = 50.4 for duplicate-SKU box"
+  );
+
+  // Exceeds product-level stock cap (3x dup-salve > stock 2)
+  const overProdStock = reorder.cartLinesFor({
+    items: [
+      {
+        productId: "custom-box",
+        kind: "custom-box",
+        name: "Build-Your-Own Box",
+        reorderable: true,
+        quantity: 1,
+        boxProductIds: ["dup-salve", "dup-salve", "dup-salve"]
+      }
+    ]
+  });
+  eq(
+    overProdStock.items.length,
+    0,
+    "orders-reorder rejects duplicate-SKU custom box exceeding product stock"
+  );
+  eq(
+    overProdStock.skippedDetails[0]?.reason,
+    "kit_member_unavailable",
+    "orders-reorder reports kit_member_unavailable when duplicate SKU exceeds product stock"
+  );
+
+  // Exceeds variant-level option stock cap (2x var-soak 8 oz > opt.stock 1)
+  const overOptStock = reorder.cartLinesFor({
+    items: [
+      {
+        productId: "custom-box",
+        kind: "custom-box",
+        name: "Build-Your-Own Box",
+        reorderable: true,
+        quantity: 1,
+        boxProductIds: ["dup-salve", "var-soak", "var-soak"],
+        bundleVariants: { "var-soak": "8 oz" }
+      }
+    ]
+  });
+  eq(
+    overOptStock.items.length,
+    0,
+    "orders-reorder rejects duplicate-SKU custom box exceeding variant opt.stock"
+  );
+  eq(
+    overOptStock.skippedDetails[0]?.reason,
+    "kit_member_unavailable",
+    "orders-reorder reports kit_member_unavailable when duplicate SKU exceeds variant opt.stock"
+  );
+
+  // Same duplicate count succeeds on higher-stock variant (2x var-soak 16 oz <= opt.stock 5)
+  const okHighOpt = reorder.cartLinesFor({
+    items: [
+      {
+        productId: "custom-box",
+        kind: "custom-box",
+        name: "Build-Your-Own Box",
+        reorderable: true,
+        quantity: 1,
+        boxProductIds: ["dup-salve", "var-soak", "var-soak"],
+        bundleVariants: { "var-soak": "16 oz" }
+      }
+    ]
+  });
+  eq(
+    okHighOpt.items.length,
+    1,
+    "orders-reorder allows duplicate variant SKU when count fits within variant opt.stock"
+  );
+}
+
 async function main() {
   console.log("phase3-storefront-modules.test.js");
   await testPdpSubscribe();
@@ -907,6 +1312,7 @@ async function main() {
   await testOrdersSubscriptions();
   await testPdpQa();
   await testQuizEmail();
+  await testSafeLinkUrlAndOrdersReorder();
   console.log(`\nphase3-storefront-modules.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exitCode = 1;
 }

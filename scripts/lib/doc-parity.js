@@ -4454,12 +4454,13 @@ function checkEditingGuideParity(root, { ok, fail }) {
     filterUiLabels[key] = label;
   }
 
-  // Non-vacuous source contract 6: 6 customer email settings in admin/config.yml
+  // Non-vacuous source contract 6: 7 customer email settings in admin/config.yml
   const customerEmailKeys = [
     "enableUsageGuideEmails",
     "usageGuideDelayDays",
     "enableReplenishmentEmails",
     "replenishmentDelayDays",
+    "enableWinbackEmails",
     "enableMarketReminders",
     "enableWorkshopReminders"
   ];
@@ -4821,7 +4822,7 @@ function checkEditingGuideParity(root, { ok, fail }) {
   if (/The two customer-email settings/i.test(doc)) {
     fail(
       `Editing guide parity (${adminConfigPath} -> ${docPath})`,
-      `stale heading "The two customer-email settings" in ${docPath} omits the 6 customer email settings in ${adminConfigPath}`
+      `stale heading "The two customer-email settings" in ${docPath} omits the ${customerEmailKeys.length} customer email settings in ${adminConfigPath}`
     );
     foundFailure = true;
   }
@@ -5181,8 +5182,11 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const fulfillmentPath = "admin/fulfillment.js";
   const checkoutInternalsPath = "workers/checkout-internals.js";
   const fulfillmentRoutePath = "workers/routes/fulfillment.js";
+  const shipNoticeRoutePath = "workers/routes/ship-notice.js";
+  const pickupRemindersRoutePath = "workers/routes/pickup-reminders.js";
   const claimsRoutePath = "workers/routes/claims.js";
   const allergenProfilePath = "assets/js/allergen-profile.js";
+  const subActionsPath = "assets/js/orders-subscriptions-actions.js";
 
   const adminConfigSrc = readRel(root, adminConfigPath, { fail });
   const editingGuideSrc = readRel(root, editingGuidePath, { fail });
@@ -5193,8 +5197,11 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const fulfillmentSrc = readRel(root, fulfillmentPath, { fail });
   const checkoutInternalsSrc = readRel(root, checkoutInternalsPath, { fail });
   const fulfillmentRouteSrc = readRel(root, fulfillmentRoutePath, { fail });
+  const shipNoticeRouteSrc = readRel(root, shipNoticeRoutePath, { fail });
+  const pickupRemindersRouteSrc = readRel(root, pickupRemindersRoutePath, { fail });
   const claimsRouteSrc = readRel(root, claimsRoutePath, { fail });
   const allergenProfileSrc = readRel(root, allergenProfilePath, { fail });
+  const subActionsSrc = readRel(root, subActionsPath, { fail });
 
   if (
     adminConfigSrc === null ||
@@ -5206,8 +5213,11 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     fulfillmentSrc === null ||
     checkoutInternalsSrc === null ||
     fulfillmentRouteSrc === null ||
+    shipNoticeRouteSrc === null ||
+    pickupRemindersRouteSrc === null ||
     claimsRouteSrc === null ||
-    allergenProfileSrc === null
+    allergenProfileSrc === null ||
+    subActionsSrc === null
   ) {
     return;
   }
@@ -5901,7 +5911,11 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
       "requestedVariant",
       "resolution_note",
       "yallternative-gift-card",
-      "yl_allergen_profile_v1"
+      "yl_allergen_profile_v1",
+      "pickupReminderIntro",
+      "reschedule_pickup",
+      "convert_to_shipping",
+      "ready_for_pickup"
     ];
     for (const internalId of forbiddenInternalIds) {
       const idRe = new RegExp(`\\b${escapeRe(internalId)}\\b`);
@@ -6247,10 +6261,143 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     }
   }
 
+  // Batch 75 fulfillment, pickup, and subscription parity checks
+  const helpTextNorm = helpVisibleText.replace(/\s+/g, " ");
+  const guideTextNorm = editingGuideSrc.replace(/\s+/g, " ");
+
+  // 1) Immediate milestone emails on save + pickup-ready notices (reject stale hourly-only claims)
+  const hasImmediateDispatchContract =
+    fulfillmentRouteSrc.includes("emailShipNotice") &&
+    fulfillmentRouteSrc.includes("emailSessionFulfillmentNotice");
+  const hasPickupReadyContract =
+    shipNoticeRouteSrc.includes("PICKUP_READY_STATUS") &&
+    shipNoticeRouteSrc.includes("pickupReadyEmail");
+  if (!hasImmediateDispatchContract || !hasPickupReadyContract) {
+    fail(
+      `Editor docs hidden-key & drift guard (${fulfillmentRoutePath}, ${shipNoticeRoutePath})`,
+      `could not verify immediate milestone dispatch (emailShipNotice/emailSessionFulfillmentNotice) in ${fulfillmentRoutePath} and pickup-ready email (PICKUP_READY_STATUS/pickupReadyEmail) in ${shipNoticeRoutePath}`
+    );
+    foundFailure = true;
+  } else {
+    const staleHourlyShipEmailRe =
+      /\bgets?\s+an?\s+email\s+with\s+the\s+link\s+within\s+the\s+hour\b|\bwithin\s+the\s+hour\s*(?:—|--|-)\s*the\s+site\s+checks\s+Stripe\s+for\s+newly\s+shipped\s+orders\b|\bmark\s+something\s+shipped\s+at\s+2:05\b/i;
+    const immediateMilestoneRe =
+      /milestone\s+email[\s\S]{0,160}immediately|immediately[\s\S]{0,80}milestone\s+email/i;
+    const hourlySweepFallbackRe = /hourly\s+(?:Stripe\s+)?sweep/i;
+    const pickupReadyNoticeRe = /pickup-ready\s+notice/i;
+    for (const [docPath, text] of [
+      [helpHtmlPath, helpTextNorm],
+      [editingGuidePath, guideTextNorm]
+    ]) {
+      const staleHourlyMatch = staleHourlyShipEmailRe.exec(text);
+      if (staleHourlyMatch) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentRoutePath} -> ${docPath})`,
+          `stale hourly-only shipping email claim "${staleHourlyMatch[0]}" in ${docPath} contradicts immediate milestone email dispatch on save in ${fulfillmentRoutePath}`
+        );
+        foundFailure = true;
+      }
+      if (
+        !immediateMilestoneRe.test(text) ||
+        !hourlySweepFallbackRe.test(text) ||
+        !pickupReadyNoticeRe.test(text)
+      ) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentRoutePath}, ${shipNoticeRoutePath} -> ${docPath})`,
+          `${docPath} must document immediate milestone emails on save, hourly sweep fallback, and pickup-ready notices`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  // 2) Pickup reschedule and switch-to-shipping holds
+  const hasPickupHoldContract =
+    fulfillmentRouteSrc.includes('"reschedule_pickup"') &&
+    fulfillmentRouteSrc.includes('"convert_to_shipping"');
+  if (!hasPickupHoldContract) {
+    fail(
+      `Editor docs hidden-key & drift guard (${fulfillmentRoutePath})`,
+      `could not verify pickup hold request types (reschedule_pickup, convert_to_shipping) in ${fulfillmentRoutePath}`
+    );
+    foundFailure = true;
+  } else {
+    const pickupRescheduleRe = /pickup\s+reschedule/i;
+    const switchToShippingRe = /switch-to-shipping/i;
+    for (const [docPath, text] of [
+      [helpHtmlPath, helpTextNorm],
+      [editingGuidePath, guideTextNorm]
+    ]) {
+      if (!pickupRescheduleRe.test(text) || !switchToShippingRe.test(text)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${fulfillmentRoutePath} -> ${docPath})`,
+          `${docPath} must document pickup reschedule and switch-to-shipping order holds`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  // 3) Automated 24-hour pre-market transactional pickup reminders
+  const hasPickupReminderContract =
+    pickupRemindersRouteSrc.includes("PICKUP_REMINDER_JOB") &&
+    pickupRemindersRouteSrc.includes("runPickupReminders");
+  if (!hasPickupReminderContract) {
+    fail(
+      `Editor docs hidden-key & drift guard (${pickupRemindersRoutePath})`,
+      `could not verify PICKUP_REMINDER_JOB and runPickupReminders in ${pickupRemindersRoutePath}`
+    );
+    foundFailure = true;
+  } else {
+    const pickupReminderRe = /24-hour[\s\S]{0,40}pickup\s+reminder/i;
+    for (const [docPath, text] of [
+      [helpHtmlPath, helpTextNorm],
+      [editingGuidePath, guideTextNorm]
+    ]) {
+      if (!pickupReminderRe.test(text)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${pickupRemindersRoutePath} -> ${docPath})`,
+          `${docPath} must document automated 24-hour pre-market pickup reminders`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  // 4) Self-service subscription pause, resume, quantity, and send-now actions on /orders.html
+  const hasSubActionsContract =
+    subActionsSrc.includes('"quantity"') &&
+    subActionsSrc.includes('"pause"') &&
+    subActionsSrc.includes('"resume"') &&
+    subActionsSrc.includes('"order-now"');
+  if (!hasSubActionsContract) {
+    fail(
+      `Editor docs hidden-key & drift guard (${subActionsPath})`,
+      `could not verify quantity, pause, resume, and order-now subscription actions in ${subActionsPath}`
+    );
+    foundFailure = true;
+  } else {
+    const pauseResumeRe = /\bpause\b[\s\S]{0,30}\bresume\b/i;
+    const quantityRe = /\bquantity\b/i;
+    const sendNowRe = /\bsend[- ]now\b/i;
+    for (const [docPath, text] of [
+      [helpHtmlPath, helpTextNorm],
+      [editingGuidePath, guideTextNorm]
+    ]) {
+      if (!pauseResumeRe.test(text) || !quantityRe.test(text) || !sendNowRe.test(text)) {
+        fail(
+          `Editor docs hidden-key & drift guard (${subActionsPath} -> ${docPath})`,
+          `${docPath} must document /orders.html subscription pause, resume, quantity, and send-now actions`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Editor docs hidden-key & drift guard: ${hiddenKeys.length} hidden CMS keys scrubbed from ${editingGuidePath} and ${helpHtmlPath}; promo stacking (up to ${maxGiftCards} gift cards), 4-step quiz, More -> Stripe Coupons, Print Packing Slip, and unconditional giftWrap fields synced`
+    `Editor docs hidden-key & drift guard: ${hiddenKeys.length} hidden CMS keys scrubbed from ${editingGuidePath} and ${helpHtmlPath}; promo stacking (up to ${maxGiftCards} gift cards), 4-step quiz, More -> Stripe Coupons, Print Packing Slip, unconditional giftWrap fields, and Batch 75 fulfillment/pickup/subscription guides synced`
   );
 }
 

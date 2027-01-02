@@ -1053,6 +1053,153 @@ test("boxHelpers.groupChosen handles missing choices and shareBox localizes stat
   }
 });
 
+test("boxHelpers serializeBoxUrl -> URLSearchParams -> parseBoxParam round-trips comma/colon variants and preserves legacy single-encoding", () => {
+  const bh = require("../assets/js/shop-bundles.js").boxHelpers;
+  const loc = { origin: "https://yallternativeliving.com", pathname: "/shop.html" };
+  const chosen = ["balm-1", "balm-1", "soak-2"];
+  const choices = {
+    "balm-1": "Sage, Mint: 4 oz",
+    "soak-2": "100% Pure, Citrus: Large"
+  };
+
+  const url = bh.serializeBoxUrl(loc, "#custom-box-section", chosen, choices);
+  const parsed = new URL(url);
+  assert.strictEqual(parsed.hash, "#custom-box-section");
+  const rawBox = parsed.searchParams.get("box");
+  assert.ok(
+    rawBox && rawBox.includes("%2C") && rawBox.includes("%3A"),
+    "after URLSearchParams decodes once, embedded commas and colons stay percent-encoded"
+  );
+
+  assert.deepStrictEqual(bh.parseBoxParam(rawBox), [
+    { id: "balm-1", variant: "Sage, Mint: 4 oz", qty: 2 },
+    { id: "soak-2", variant: "100% Pure, Citrus: Large", qty: 1 }
+  ]);
+
+  // Legacy single-encoded ?box= value remains 100% backwards-compatible
+  const legacyUrl = new URL(
+    "https://yallternativeliving.com/shop.html?box=balm-1:2%20oz:2,soak-2::1"
+  );
+  assert.deepStrictEqual(bh.parseBoxParam(legacyUrl.searchParams.get("box")), [
+    { id: "balm-1", variant: "2 oz", qty: 2 },
+    { id: "soak-2", variant: "", qty: 1 }
+  ]);
+
+  // End-to-end custom box hydration from a serialized comma+colon variant URL
+  const { plain, variantProd } = pickFixtureIds(FIXTURE_PRODUCTS);
+  const trickyLabel = "Cedar, Sage: 4 oz";
+  const roundTripUrl = bh.serializeBoxUrl(
+    loc,
+    "#custom-box-section",
+    [variantProd.id, variantProd.id, plain[0].id],
+    { [variantProd.id]: trickyLabel }
+  );
+  const roundTripQuery = new URL(roundTripUrl).search;
+  const env = createCustomBoxEnv({
+    query: roundTripQuery,
+    mutateCatalog(cat) {
+      const target = cat.products.find((p) => p.id === variantProd.id);
+      target.stock = 5;
+      target.variants.options = [
+        { label: trickyLabel, stock: 5 },
+        { label: "Plain 2 oz", stock: 5 }
+      ];
+    }
+  });
+  try {
+    assert.strictEqual(
+      env.card.querySelector(
+        `.custom-box-option[data-product-id="${variantProd.id}"] .custom-box-qty`
+      ).textContent,
+      "2",
+      "end-to-end ?box= round-trip restores qty for comma/colon variant"
+    );
+    const checked = env.card.querySelector(
+      `.custom-box-choice-radio[data-product-id="${variantProd.id}"]:checked`
+    );
+    assert.strictEqual(
+      checked?.value,
+      trickyLabel,
+      "end-to-end ?box= round-trip checks exact comma/colon variant radio"
+    );
+    assert.strictEqual(
+      env.card.querySelector(".custom-box-notice"),
+      null,
+      "no unavailable notice emitted for valid comma/colon variant"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+test("boxHelpers.applyEntries clamps already-picked slots when a later entry switches to a lower-stock variant", () => {
+  const bh = require("../assets/js/shop-bundles.js").boxHelpers;
+  const hasVariants = (p) => Boolean(p?.variants?.options?.length);
+  const openOpts = (p) => (p?.variants?.options || []).filter((o) => !o.soldOut);
+  const hasOpenOpt = (p, lbl) => openOpts(p).some((o) => o.label === lbl);
+  const balm = {
+    id: "balm",
+    name: "Night Balm",
+    stock: 5,
+    variants: {
+      options: [
+        { label: "High", stock: 5 },
+        { label: "Low", stock: 1 },
+        { label: "Zero", stock: 0 }
+      ]
+    }
+  };
+  const eligibleMap = new Map([[balm.id, balm]]);
+
+  // Switch from High (qty 3) -> Low (stock 1): chosen must clamp down to 1 slot
+  const chosenLow = [];
+  const choicesLow = {};
+  const droppedLow = bh.applyEntries(
+    [
+      { id: "balm", variant: "High", qty: 3 },
+      { id: "balm", variant: "Low", qty: 1 }
+    ],
+    {
+      eligibleMap,
+      chosen: chosenLow,
+      choices: choicesLow,
+      maxItems: 5,
+      hasVariants,
+      hasOpenOpt,
+      capOf: (p) => bh.stockCap(p, 5, hasVariants, openOpts, choicesLow),
+      prodName: (id) => eligibleMap.get(id)?.name || id
+    }
+  );
+  assert.deepStrictEqual(droppedLow, [], "valid lower-stock variant is not reported as dropped");
+  assert.strictEqual(choicesLow.balm, "Low", "variant choice updates to later open option");
+  assert.deepStrictEqual(
+    chosenLow,
+    ["balm"],
+    "prior slots in chosen are clamped to the lower-stock variant cap (1)"
+  );
+
+  // Switch from High (qty 2) -> Zero (stock 0): chosen must clamp down to 0 slots
+  const chosenZero = [];
+  const choicesZero = {};
+  bh.applyEntries(
+    [
+      { id: "balm", variant: "High", qty: 2 },
+      { id: "balm", variant: "Zero", qty: 1 }
+    ],
+    {
+      eligibleMap,
+      chosen: chosenZero,
+      choices: choicesZero,
+      maxItems: 5,
+      hasVariants,
+      hasOpenOpt,
+      capOf: (p) => bh.stockCap(p, 5, hasVariants, openOpts, choicesZero),
+      prodName: (id) => eligibleMap.get(id)?.name || id
+    }
+  );
+  assert.deepStrictEqual(chosenZero, [], "switching to zero-stock variant clamps all prior slots");
+});
+
 Promise.all(pendingAsync).then(() => {
   console.log(`\nshop-bundles.test.js: ${passed} passed, ${failed} failed.`);
   if (failed > 0) {

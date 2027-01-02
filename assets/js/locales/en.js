@@ -947,9 +947,12 @@
     var existing = window.YL_LOCALES['en'];
     LOCALE._hasEager = true;
     LOCALE._isPartialEager = true;
+    LOCALE._keyHash = "0345810f2336";
+    LOCALE._eagerPhrases = Object.assign({}, LOCALE.phrases);
     if (existing && existing._indexPhrases) {
       LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);
       LOCALE._indexPhrases = existing._indexPhrases;
+      if (existing._indexKeyHash) LOCALE._indexKeyHash = existing._indexKeyHash;
       LOCALE._hasFullIndex = true;
     }
     window.YL_LOCALES['en'] = LOCALE;
@@ -967,6 +970,7 @@
       meta: LOCALE.meta,
       phrases: fullPhrases,
       _eagerPhrases: LOCALE.phrases,
+      _keyHash: "0345810f2336",
       _hasFullIndex: true
     };
   }

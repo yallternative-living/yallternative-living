@@ -1496,18 +1496,140 @@ function collectDeepSchemaKeys(obj, prefix = "") {
 }
 
 /**
+ * Check whether a schema key is permitted by an optional CMS allowlist
+ * (exact match or wildcard prefix like `optionStock.*` / `products[].optionStock.*`).
+ * @param {string} key
+ * @param {!Set<string>=} allowedKeys
+ * @return {boolean}
+ */
+function isAllowedOptionalSchemaKey(key, allowedKeys) {
+  if (!allowedKeys || allowedKeys.size === 0) return false;
+  if (allowedKeys.has(key)) return true;
+  for (const pattern of allowedKeys) {
+    if (pattern.endsWith(".*") && key.startsWith(pattern.slice(0, -1))) return true;
+  }
+  return false;
+}
+
+/**
  * Verify that a fixture JSON document covers every deep schema key present in
- * its live counterpart.
+ * its live counterpart, skipping optional fields explicitly declared in
+ * `admin/config.yml` when `allowedOptionalKeys` is provided so owner CMS saves
+ * using optional fields never block `cms-publish.yml`.
  * @param {!Object} liveObj
  * @param {!Object} fixtureObj
  * @param {string} filename
+ * @param {!Set<string>=} allowedOptionalKeys
  * @return {!Array<string>}
  */
-function checkFixtureJsonSchemaParity(liveObj, fixtureObj, filename) {
+function checkFixtureJsonSchemaParity(liveObj, fixtureObj, filename, allowedOptionalKeys) {
   const liveKeys = collectDeepSchemaKeys(liveObj);
   const fixKeys = collectDeepSchemaKeys(fixtureObj);
-  const missing = [...liveKeys].filter((k) => !fixKeys.has(k)).sort();
+  const missing = [...liveKeys]
+    .filter((k) => !fixKeys.has(k) && !isAllowedOptionalSchemaKey(k, allowedOptionalKeys))
+    .sort();
   return missing.map((k) => `${filename}: missing live schema key "${k}"`);
+}
+
+/**
+ * Walk a Sveltia CMS `fields` list and collect every declared deep schema path
+ * matching `collectDeepSchemaKeys()` notation.
+ * @param {!Array<!Object>} fields
+ * @param {string=} prefix
+ * @param {!Set<string>=} out
+ * @return {!Set<string>}
+ */
+function collectCmsConfigFieldKeys(fields, prefix = "", out = new Set()) {
+  if (!Array.isArray(fields)) return out;
+  for (const field of fields) {
+    if (!field || typeof field !== "object" || typeof field.name !== "string") continue;
+    const name = field.name.trim();
+    if (!name) continue;
+    const keyPath = prefix ? `${prefix}.${name}` : name;
+    out.add(keyPath);
+    const widget = String(field.widget || "").toLowerCase();
+    if (widget === "list") {
+      if (Array.isArray(field.fields)) {
+        collectCmsConfigFieldKeys(field.fields, `${keyPath}[]`, out);
+      }
+      if (field.field && typeof field.field === "object" && Array.isArray(field.field.fields)) {
+        collectCmsConfigFieldKeys(field.field.fields, `${keyPath}[]`, out);
+      }
+      if (Array.isArray(field.types)) {
+        out.add(`${keyPath}[].type`);
+        for (const t of field.types) {
+          if (t && Array.isArray(t.fields)) {
+            collectCmsConfigFieldKeys(t.fields, `${keyPath}[]`, out);
+          }
+        }
+      }
+    } else if (Array.isArray(field.fields)) {
+      collectCmsConfigFieldKeys(field.fields, keyPath, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * Build a map of filename/folder-glob -> Set of optional CMS field paths declared
+ * in `admin/config.yml` (plus derived `products.json` compiled fields).
+ * @param {string|!Object=} configOrPath
+ * @return {!Map<string, !Set<string>>}
+ */
+function parseCmsAllowedSchemaKeys(configOrPath = path.join(ROOT_DIR, "admin", "config.yml")) {
+  const config =
+    typeof configOrPath === "string"
+      ? yaml.load(fs.readFileSync(configOrPath, "utf8"))
+      : configOrPath;
+  const byTarget = new Map();
+  const DATA_PREFIX = "assets/data/";
+  const addKeys = (target, keys) => {
+    if (!byTarget.has(target)) byTarget.set(target, new Set());
+    const set = byTarget.get(target);
+    for (const k of keys) set.add(k);
+  };
+  const recordEntry = (entry) => {
+    if (!entry || typeof entry !== "object" || entry.divider || typeof entry.file !== "string") {
+      return;
+    }
+    const normalized = normalizeCmsPath(entry.file);
+    if (!normalized.startsWith(DATA_PREFIX) || !normalized.endsWith(".json")) return;
+    const rel = normalized.slice(DATA_PREFIX.length);
+    if (!rel || rel.includes("/")) return;
+    addKeys(rel, collectCmsConfigFieldKeys(entry.fields));
+  };
+  if (config && Array.isArray(config.singletons)) {
+    for (const entry of config.singletons) recordEntry(entry);
+  }
+  if (config && Array.isArray(config.collections)) {
+    for (const col of config.collections) {
+      if (!col || typeof col !== "object" || col.divider) continue;
+      if (typeof col.folder === "string") {
+        const normalized = normalizeCmsPath(col.folder);
+        if (normalized.startsWith(DATA_PREFIX)) {
+          const subdir = normalized.slice(DATA_PREFIX.length);
+          if (subdir && !subdir.includes("/")) {
+            const keys = collectCmsConfigFieldKeys(col.fields);
+            if (subdir === "products") keys.add("optionStock.*");
+            addKeys(`${subdir}/*.json`, keys);
+          }
+        }
+      }
+      if (Array.isArray(col.files)) {
+        for (const fileEntry of col.files) recordEntry(fileEntry);
+      }
+    }
+  }
+  // Compiled `products.json` unions `catalog-config.json` with `products/*.json`.
+  const compiledProductKeys = new Set(byTarget.get("catalog-config.json") || []);
+  for (const k of byTarget.get("products/*.json") || []) {
+    compiledProductKeys.add(`products[].${k}`);
+  }
+  compiledProductKeys.add("products[].optionStock");
+  compiledProductKeys.add("products[].optionStock.*");
+  compiledProductKeys.add("products[].originalPrice");
+  byTarget.set("products.json", compiledProductKeys);
+  return byTarget;
 }
 
 /**
@@ -2949,6 +3071,7 @@ if (require.main === module) {
   });
 
   test("scripts/fixtures/catalog/*.json and folder collections cover all live schema keys in assets/data/", () => {
+    const allowedByTarget = parseCmsAllowedSchemaKeys();
     const schemaIssues = [];
     for (const filename of SCHEMA_PARITY_FILES) {
       const liveObj = JSON.parse(
@@ -2957,14 +3080,19 @@ if (require.main === module) {
       const fixObj = JSON.parse(
         fs.readFileSync(path.join(ROOT_DIR, "scripts", "fixtures", "catalog", filename), "utf8")
       );
-      schemaIssues.push(...checkFixtureJsonSchemaParity(liveObj, fixObj, filename));
+      schemaIssues.push(
+        ...checkFixtureJsonSchemaParity(liveObj, fixObj, filename, allowedByTarget.get(filename))
+      );
     }
     for (const folder of SCHEMA_PARITY_FOLDERS) {
       const liveUnion = loadFolderJsonSchemaUnion(path.join(ROOT_DIR, "assets", "data", folder));
       const fixUnion = loadFolderJsonSchemaUnion(
         path.join(ROOT_DIR, "scripts", "fixtures", "catalog", folder)
       );
-      schemaIssues.push(...checkFixtureJsonSchemaParity(liveUnion, fixUnion, `${folder}/*.json`));
+      const target = `${folder}/*.json`;
+      schemaIssues.push(
+        ...checkFixtureJsonSchemaParity(liveUnion, fixUnion, target, allowedByTarget.get(target))
+      );
     }
     if (schemaIssues.length > 0) {
       assert.fail(`Fixture JSON schema parity failed:\n  - ${schemaIssues.join("\n  - ")}`);
@@ -3022,5 +3150,6 @@ module.exports = {
   detectLiveDataReads,
   loadFolderJsonSchemaUnion,
   mergeJsonSchemaUnion,
+  parseCmsAllowedSchemaKeys,
   parseCmsDataManifest
 };

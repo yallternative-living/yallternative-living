@@ -6399,6 +6399,733 @@ async function run() {
     }
   });
 
+  await test("invoice.paid (subscription_update Send Now & subscription_cycle) persists D1 orders rows (in_/pi_), decrements option-counted inventory via unitFor/unitId, and is idempotent on duplicate delivery", async () => {
+    resetSchemaMemo();
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    const catalog = {
+      products: [
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 20,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0, stock: 5 },
+              { label: "4 oz", priceDelta: 10, stock: 6 }
+            ]
+          }
+        }
+      ],
+      bundles: []
+    };
+    const email = "renewal-opt@example.com";
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_opt_inv_1",
+      customerId: "cus_opt_inv_1",
+      emailHash: await hashEmail(email),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      variantLabel: "4 oz",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 2700,
+      currentPeriodEnd: 1900000000000
+    });
+    for (const [unitKey, onHand] of [
+      ["sleep-salve::4-oz", 6],
+      ["cedar-balm::2-oz", 4]
+    ]) {
+      await env.STATE_DB.prepare(
+        "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+      )
+        .bind(unitKey, onHand, 0, onHand, Date.now())
+        .run();
+    }
+
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      // 1. Send now: billing_reason = "subscription_update" with amount_paid > 0
+      const sendNowEvent = {
+        id: "evt_inv_sendnow_1",
+        type: "invoice.paid",
+        data: {
+          object: {
+            id: "in_sendnow_opt_1",
+            payment_intent: "pi_sendnow_opt_1",
+            subscription: "sub_opt_inv_1",
+            customer_email: email,
+            billing_reason: "subscription_update",
+            amount_paid: 5400,
+            subtotal: 5400,
+            currency: "usd",
+            created: 1798761600,
+            subscription_details: {
+              metadata: {
+                yl_product_id: "sleep-salve",
+                yl_product_name: "Sleep Salve",
+                yl_variant_label: "4 oz",
+                yl_quantity: "2",
+                yl_unit_amount_cents: "2700"
+              }
+            },
+            lines: { data: [{ period: { end: 1902600000 } }] }
+          }
+        }
+      };
+      const ctx1 = collectingCtx();
+      const out1 = await processStripeEvent(sendNowEvent, env, ctx1);
+      await ctx1.settle();
+      assert.deepStrictEqual(out1.subscriptionRenewal, { subscriptionId: "sub_opt_inv_1" });
+
+      const sendNowOrder = await env.STATE_DB.prepare(
+        "SELECT session_id, payment_intent, amount_total, status, delivery, line_items_json FROM orders WHERE session_id = ?"
+      )
+        .bind("in_sendnow_opt_1")
+        .first();
+      assert.ok(sendNowOrder, "subscription_update (amount_paid > 0) persists D1 orders row");
+      assert.strictEqual(sendNowOrder.payment_intent, "pi_sendnow_opt_1");
+      assert.strictEqual(sendNowOrder.amount_total, 5400);
+      assert.strictEqual(sendNowOrder.status, "processing");
+      assert.strictEqual(sendNowOrder.delivery, "ship");
+      const sendNowLines = JSON.parse(sendNowOrder.line_items_json);
+      assert.strictEqual(sendNowLines.length, 1);
+      assert.strictEqual(sendNowLines[0].productId, "sleep-salve");
+      assert.strictEqual(sendNowLines[0].variant, "4 oz");
+      assert.strictEqual(sendNowLines[0].quantity, 2);
+
+      let salveInv = await env.STATE_DB.prepare(
+        "SELECT on_hand FROM inventory WHERE product_id = ?"
+      )
+        .bind("sleep-salve::4-oz")
+        .first();
+      assert.strictEqual(
+        salveInv.on_hand,
+        4,
+        "Send now decrements option-counted sleep-salve::4-oz via unitFor (6 -> 4)"
+      );
+
+      // Duplicate delivery of the same invoice does not double-deduct inventory
+      const ctx1Dup = collectingCtx();
+      await processStripeEvent({ ...sendNowEvent, id: "evt_inv_sendnow_1_dup" }, env, ctx1Dup);
+      await ctx1Dup.settle();
+      salveInv = await env.STATE_DB.prepare("SELECT on_hand FROM inventory WHERE product_id = ?")
+        .bind("sleep-salve::4-oz")
+        .first();
+      assert.strictEqual(
+        salveInv.on_hand,
+        4,
+        "duplicate subscription_update webhook delivery does not double-deduct inventory"
+      );
+
+      // Zero-dollar subscription_update is ignored
+      const zeroUpdate = await processStripeEvent(
+        {
+          id: "evt_inv_zero_upd",
+          type: "invoice.paid",
+          data: {
+            object: {
+              id: "in_zero_upd_1",
+              subscription: "sub_opt_inv_1",
+              billing_reason: "subscription_update",
+              amount_paid: 0
+            }
+          }
+        },
+        env,
+        null
+      );
+      assert.strictEqual(zeroUpdate.ignored, true);
+
+      // 2. Scheduled cycle: billing_reason = "subscription_cycle" with unitFor + unitId fallback
+      const cycleEvent = {
+        id: "evt_inv_cycle_opt_1",
+        type: "invoice.paid",
+        data: {
+          object: {
+            id: "in_cycle_opt_1",
+            payment_intent: "pi_cycle_opt_1",
+            subscription: "sub_opt_inv_1",
+            customer_email: email,
+            billing_reason: "subscription_cycle",
+            amount_paid: 4500,
+            subtotal: 4500,
+            currency: "usd",
+            created: 1798848000,
+            subscription_details: {
+              metadata: {
+                yl_product_id: "sleep-salve",
+                yl_product_name: "Sleep Salve + 1 more",
+                yl_unit_amount_cents: "2250",
+                yl_subscribe_items: JSON.stringify([
+                  { id: "sleep-salve", q: 1, v: "4 oz" },
+                  { id: "cedar-balm", q: 2, v: "2 oz" }
+                ])
+              }
+            },
+            lines: { data: [{ period: { end: 1905200000 } }] }
+          }
+        }
+      };
+      const ctx2 = collectingCtx();
+      const out2 = await processStripeEvent(cycleEvent, env, ctx2);
+      await ctx2.settle();
+      assert.deepStrictEqual(out2.subscriptionRenewal, { subscriptionId: "sub_opt_inv_1" });
+
+      const cycleOrder = await env.STATE_DB.prepare(
+        "SELECT session_id, payment_intent, amount_total, line_items_json FROM orders WHERE session_id = ?"
+      )
+        .bind("in_cycle_opt_1")
+        .first();
+      assert.ok(cycleOrder, "subscription_cycle persists D1 orders row keyed by in_...");
+      assert.strictEqual(cycleOrder.payment_intent, "pi_cycle_opt_1");
+      assert.strictEqual(JSON.parse(cycleOrder.line_items_json).length, 2);
+
+      salveInv = await env.STATE_DB.prepare("SELECT on_hand FROM inventory WHERE product_id = ?")
+        .bind("sleep-salve::4-oz")
+        .first();
+      let cedarInv = await env.STATE_DB.prepare(
+        "SELECT on_hand FROM inventory WHERE product_id = ?"
+      )
+        .bind("cedar-balm::2-oz")
+        .first();
+      assert.strictEqual(
+        salveInv.on_hand,
+        3,
+        "subscription_cycle decrements unitFor unit (4 -> 3)"
+      );
+      assert.strictEqual(
+        cedarInv.on_hand,
+        2,
+        "subscription_cycle decrements unitId fallback unit (4 -> 2)"
+      );
+
+      // Duplicate delivery of subscription_cycle does not double-deduct either unit
+      const ctx2Dup = collectingCtx();
+      await processStripeEvent({ ...cycleEvent, id: "evt_inv_cycle_opt_1_dup" }, env, ctx2Dup);
+      await ctx2Dup.settle();
+      salveInv = await env.STATE_DB.prepare("SELECT on_hand FROM inventory WHERE product_id = ?")
+        .bind("sleep-salve::4-oz")
+        .first();
+      cedarInv = await env.STATE_DB.prepare("SELECT on_hand FROM inventory WHERE product_id = ?")
+        .bind("cedar-balm::2-oz")
+        .first();
+      assert.strictEqual(salveInv.on_hand, 3, "duplicate cycle webhook keeps sleep-salve::4-oz=3");
+      assert.strictEqual(cedarInv.on_hand, 2, "duplicate cycle webhook keeps cedar-balm::2-oz=2");
+
+      // 3. Invoice without in_... id falls back to pi_... as orders.session_id
+      const piFallbackEvent = {
+        id: "evt_inv_pi_fallback_1",
+        type: "invoice.paid",
+        data: {
+          object: {
+            id: "",
+            payment_intent: "pi_cycle_fallback_1",
+            subscription: "sub_opt_inv_1",
+            customer_email: email,
+            billing_reason: "subscription_cycle",
+            amount_paid: 2700,
+            currency: "usd",
+            subscription_details: {
+              metadata: {
+                yl_product_id: "sleep-salve",
+                yl_product_name: "Sleep Salve",
+                yl_variant_label: "4 oz",
+                yl_quantity: "1"
+              }
+            }
+          }
+        }
+      };
+      const ctx3 = collectingCtx();
+      await processStripeEvent(piFallbackEvent, env, ctx3);
+      await ctx3.settle();
+      const piOrder = await env.STATE_DB.prepare(
+        "SELECT session_id, payment_intent FROM orders WHERE session_id = ?"
+      )
+        .bind("pi_cycle_fallback_1")
+        .first();
+      assert.ok(piOrder, "invoice without in_ id persists D1 orders row keyed by pi_...");
+      assert.strictEqual(piOrder.payment_intent, "pi_cycle_fallback_1");
+      salveInv = await env.STATE_DB.prepare("SELECT on_hand FROM inventory WHERE product_id = ?")
+        .bind("sleep-salve::4-oz")
+        .first();
+      assert.strictEqual(
+        salveInv.on_hand,
+        2,
+        "pi_-keyed cycle decrements sleep-salve::4-oz (3 -> 2)"
+      );
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("per-invoice alertOwner deduplication keys fire independently for Cycle 1 (in_cycle_1) and Cycle 2 (in_cycle_2)", async () => {
+    resetSchemaMemo();
+    const { resetAlertMemo } = await import("../workers/routes/alerts.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    resetAlertMemo();
+
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        RESEND_API_KEY: "re_test_alerts",
+        ORDER_NOTIFY_EMAIL: "owner@example.com",
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_dedup_cycles",
+      customerId: "cus_dedup_cycles",
+      emailHash: await hashEmail("cyclebuyer@example.com"),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 2,
+      intervalKey: "every-30-days",
+      unitAmountCents: 1800
+    });
+    // Low stock (1 < qty 2) so both low-stock and renewal alerts fire on each cycle
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 1, 0, 1, Date.now())
+      .run();
+
+    const resendEmails = [];
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("api.resend.com/emails")) {
+        resendEmails.push(JSON.parse(String((init && init.body) || "{}")));
+        return new Response(JSON.stringify({ id: `re_${resendEmails.length}` }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    };
+
+    try {
+      const makeCyclePaid = (evtId, invoiceId) => ({
+        id: evtId,
+        type: "invoice.paid",
+        data: {
+          object: {
+            id: invoiceId,
+            subscription: "sub_dedup_cycles",
+            customer_email: "cyclebuyer@example.com",
+            billing_reason: "subscription_cycle",
+            amount_paid: 3600,
+            subscription_details: {
+              metadata: {
+                yl_product_id: "sleep-salve",
+                yl_product_name: "Sleep Salve",
+                yl_quantity: "2"
+              }
+            }
+          }
+        }
+      });
+
+      // Cycle 1 & Cycle 2 invoice.paid
+      const ctxC1 = collectingCtx();
+      await processStripeEvent(makeCyclePaid("evt_c1_paid", "in_cycle_1"), env, ctxC1);
+      await ctxC1.settle();
+
+      const ctxC2 = collectingCtx();
+      await processStripeEvent(makeCyclePaid("evt_c2_paid", "in_cycle_2"), env, ctxC2);
+      await ctxC2.settle();
+
+      // Cycle 1 & Cycle 2 invoice.payment_failed
+      const ctxF1 = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_c1_fail",
+          type: "invoice.payment_failed",
+          data: {
+            object: {
+              id: "in_cycle_1",
+              subscription: "sub_dedup_cycles",
+              customer_email: "cyclebuyer@example.com"
+            }
+          }
+        },
+        env,
+        ctxF1
+      );
+      await ctxF1.settle();
+
+      const ctxF2 = collectingCtx();
+      await processStripeEvent(
+        {
+          id: "evt_c2_fail",
+          type: "invoice.payment_failed",
+          data: {
+            object: {
+              id: "in_cycle_2",
+              subscription: "sub_dedup_cycles",
+              customer_email: "cyclebuyer@example.com"
+            }
+          }
+        },
+        env,
+        ctxF2
+      );
+      await ctxF2.settle();
+
+      const ownerAlerts = resendEmails.filter((m) => m.to === "owner@example.com");
+      const alertKeys = ownerAlerts.map((m) => {
+        const match = /Alert key:\s*(\S+)/.exec(String(m.text || ""));
+        return match ? match[1] : "";
+      });
+
+      for (const expectedKey of [
+        "subscription:renewal:in_cycle_1",
+        "subscription:low-stock:in_cycle_1",
+        "subscription:renewal:in_cycle_2",
+        "subscription:low-stock:in_cycle_2",
+        "subscription:payment-failed:in_cycle_1",
+        "subscription:payment-failed:in_cycle_2"
+      ]) {
+        assert.ok(
+          alertKeys.includes(expectedKey),
+          `owner alert fired for distinct per-invoice key ${expectedKey}`
+        );
+        const jobRow = await env.STATE_DB.prepare("SELECT job FROM job_state WHERE job = ?")
+          .bind(`alert:${expectedKey}`)
+          .first();
+        assert.ok(jobRow, `job_state records alert:${expectedKey}`);
+      }
+
+      // Replay of Cycle 1 is deduplicated (no second email for the same invoice key)
+      const countBeforeReplay = ownerAlerts.length;
+      const ctxReplay = collectingCtx();
+      await processStripeEvent(makeCyclePaid("evt_c1_paid_replay", "in_cycle_1"), env, ctxReplay);
+      await ctxReplay.settle();
+      const countAfterReplay = resendEmails.filter((m) => m.to === "owner@example.com").length;
+      assert.strictEqual(
+        countAfterReplay,
+        countBeforeReplay,
+        "replaying in_cycle_1 stays deduplicated within the alert window"
+      );
+    } finally {
+      global.fetch = prev;
+      resetAlertMemo();
+    }
+  });
+
+  await test("mixed subscription checkout rejects workshop tickets (product.isTicket === true) with HTTP 400", async () => {
+    resetSchemaMemo();
+    const nextIp = createIpGenerator("198.51.100", { start: 250 });
+    const catalog = {
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 5 }
+      ],
+      bundles: []
+    };
+    const events = {
+      upcoming: [],
+      workshops: [
+        {
+          id: "salve-class",
+          name: "Salve Making Class",
+          date: "2099-06-15",
+          price: 45,
+          spots: 10
+        }
+      ],
+      past: []
+    };
+    let stripeCalls = 0;
+    const prev = global.fetch;
+    global.fetch = async (url) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(JSON.stringify(catalog), { status: 200 });
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify(events), { status: 200 });
+      }
+      if (s.includes("api.stripe.com")) {
+        stripeCalls++;
+        return new Response(JSON.stringify({ id: "cs_never" }), { status: 200 });
+      }
+      return new Response("not found", { status: 404 });
+    };
+    try {
+      const env = await makeWorkerEnv(
+        {},
+        { STRIPE_SECRET_KEY: "sk_test_123", SITE_ORIGIN: "https://yallternativeliving.com" }
+      );
+      await assert.rejects(
+        () =>
+          handleSubscribeCheckout(
+            new Request("https://yallternativeliving.com/api/subscribe-checkout", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "CF-Connecting-IP": nextIp() },
+              body: JSON.stringify({
+                items: [
+                  { id: "sleep-salve", qty: 1, subscribe: true },
+                  { id: "ticket-salve-class", qty: 1 }
+                ],
+                subscribeInterval: "every-30-days"
+              })
+            }),
+            env,
+            "https://yallternativeliving.com",
+            null
+          ),
+        (err) => err.status === 400 && /workshop tickets cannot be combined/i.test(err.message)
+      );
+      assert.strictEqual(stripeCalls, 0, "no Stripe session created when workshop ticket rejected");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("repeat skip pushing renewal beyond 180-day horizon is rejected with HTTP 409", async () => {
+    resetSchemaMemo();
+    const { handleOrdersSubscriptionSkip } = await import("../workers/routes/subscriptions.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const email = "skip-horizon@example.com";
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    const now = Date.now();
+    await upsertSubscription(env.STATE_DB, {
+      subscriptionId: "sub_skip_cap",
+      customerId: "cus_skip_cap",
+      emailHash: await hashEmail(email),
+      status: "active",
+      productId: "sleep-salve",
+      productName: "Sleep Salve",
+      quantity: 1,
+      intervalKey: "every-90-days",
+      unitAmountCents: 1800,
+      currentPeriodEnd: now + 30 * 86400 * 1000,
+      now: now - 10_000
+    });
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, await hashEmail(email)),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    let stripePosts = 0;
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/v1/subscriptions/sub_skip_cap") && (init?.method || "GET") === "POST") {
+        stripePosts++;
+        const params = new URLSearchParams(String(init.body || ""));
+        const resumesAt = Number(params.get("pause_collection[resumes_at]"));
+        return new Response(
+          JSON.stringify({
+            id: "sub_skip_cap",
+            status: "active",
+            pause_collection: { behavior: "void", resumes_at: resumesAt }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      // First skip (+3 months -> ~120 days out) succeeds and updates updated_at > created_at
+      const firstRes = await handleOrdersSubscriptionSkip(
+        new Request("https://yallternativeliving.com/api/orders/subscriptions/sub_skip_cap/skip", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${tok}` }
+        }),
+        env,
+        "https://yallternativeliving.com",
+        "sub_skip_cap"
+      );
+      assert.strictEqual(firstRes.status, 200, "first skip within 180-day horizon succeeds");
+      assert.strictEqual(stripePosts, 1);
+
+      // Second skip (+3 more months -> ~210 days > 180-day horizon) is rejected with 409
+      await assert.rejects(
+        () =>
+          handleOrdersSubscriptionSkip(
+            new Request(
+              "https://yallternativeliving.com/api/orders/subscriptions/sub_skip_cap/skip",
+              {
+                method: "POST",
+                headers: { Authorization: `Bearer ${tok}` }
+              }
+            ),
+            env,
+            "https://yallternativeliving.com",
+            "sub_skip_cap"
+          ),
+        (err) => err.status === 409
+      );
+      assert.strictEqual(stripePosts, 1, "rejected repeat skip makes no Stripe call");
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
+  await test("order-now reflects past_due status in response and D1 when Stripe returns past_due or unpaid", async () => {
+    resetSchemaMemo();
+    const { handleOrdersSubscriptionOrderNow } = await import("../workers/routes/subscriptions.js");
+    const { upsertSubscription } = await import("../workers/state/subscriptions.js");
+    const secret = "test-magic-link-secret-0123456789";
+    const email = "ordernow-pastdue@example.com";
+    const emailHash = await hashEmail(email);
+    const env = await makeWorkerEnv(
+      {},
+      {
+        STRIPE_SECRET_KEY: "sk_test_123",
+        MAGIC_LINK_SECRET: secret,
+        SITE_ORIGIN: "https://yallternativeliving.com"
+      }
+    );
+    await env.STATE_DB.prepare(
+      "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, updated_at) VALUES (?, ?, ?, ?, ?)"
+    )
+      .bind("sleep-salve", 10, 0, 10, Date.now())
+      .run();
+
+    for (const subId of ["sub_on_pastdue", "sub_on_unpaid"]) {
+      await upsertSubscription(env.STATE_DB, {
+        subscriptionId: subId,
+        customerId: "cus_on_pd",
+        emailHash,
+        status: "active",
+        productId: "sleep-salve",
+        productName: "Sleep Salve",
+        quantity: 1,
+        intervalKey: "every-30-days",
+        unitAmountCents: 1800
+      });
+    }
+
+    const tok = (
+      await signToken(secret, {
+        purpose: ORDERS_SESSION_PURPOSE,
+        subject: await sealSubject(secret, emailHash),
+        scope: await sealText(secret, email, ORDERS_SESSION_EMAIL_DOMAIN),
+        ttlSeconds: 3600
+      })
+    ).token;
+
+    const statusBySub = { sub_on_pastdue: "past_due", sub_on_unpaid: "unpaid" };
+    const nextEndSec = Math.floor(Date.UTC(2027, 4, 1, 12, 0, 0) / 1000);
+    const prev = global.fetch;
+    global.fetch = async (url, init) => {
+      const s = String(url);
+      if (s.includes("/assets/data/products.json")) {
+        return new Response(
+          JSON.stringify({
+            products: [
+              { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, stock: 10 }
+            ],
+            bundles: []
+          }),
+          { status: 200 }
+        );
+      }
+      if (s.includes("/assets/data/events.json")) {
+        return new Response(JSON.stringify({ upcoming: [], workshops: [], past: [] }), {
+          status: 200
+        });
+      }
+      for (const [subId, returnedStatus] of Object.entries(statusBySub)) {
+        if (s.includes(`/v1/subscriptions/${subId}`)) {
+          if ((init?.method || "GET") === "POST") {
+            return new Response(
+              JSON.stringify({
+                id: subId,
+                status: returnedStatus,
+                current_period_end: nextEndSec
+              }),
+              { status: 200 }
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              id: subId,
+              status: "active",
+              metadata: { yl_product_id: "sleep-salve", yl_quantity: "1" }
+            }),
+            { status: 200 }
+          );
+        }
+      }
+      return new Response("not found", { status: 404 });
+    };
+
+    try {
+      for (const [subId, returnedStatus] of Object.entries(statusBySub)) {
+        const res = await handleOrdersSubscriptionOrderNow(
+          new Request(
+            `https://yallternativeliving.com/api/orders/subscriptions/${subId}/order-now`,
+            {
+              method: "POST",
+              headers: { Authorization: `Bearer ${tok}` }
+            }
+          ),
+          env,
+          "https://yallternativeliving.com",
+          subId,
+          null
+        );
+        assert.strictEqual(res.status, 200, `order-now returns 200 for Stripe ${returnedStatus}`);
+        const body = await res.json();
+        assert.strictEqual(
+          body.subscription.status,
+          "past_due",
+          `order-now response reflects past_due when Stripe returns ${returnedStatus}`
+        );
+        const row = await env.STATE_DB.prepare(
+          "SELECT status FROM subscriptions WHERE subscription_id = ?"
+        )
+          .bind(subId)
+          .first();
+        assert.strictEqual(
+          row.status,
+          "past_due",
+          `D1 subscriptions row persists past_due when Stripe returns ${returnedStatus}`
+        );
+      }
+    } finally {
+      global.fetch = prev;
+    }
+  });
+
   console.log(`\nworker-subscriptions.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

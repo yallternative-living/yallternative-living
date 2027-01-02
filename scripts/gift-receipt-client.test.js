@@ -236,6 +236,9 @@ function loadOrdersSandbox(options = {}) {
   };
 
   const navigatorObj = options.navigator !== undefined ? options.navigator : {};
+  const replaceStateCalls = [];
+  const initSearch = options.search || "";
+  const initHash = options.hash || "";
 
   const sandbox = {
     console,
@@ -256,13 +259,26 @@ function loadOrdersSandbox(options = {}) {
       if (t) t.cleared = true;
     },
     location: {
-      search: options.search || "",
+      search: initSearch,
       pathname: "/orders.html",
-      hash: "",
+      hash: initHash,
       origin: "https://yallternativeliving.com",
-      href: `https://yallternativeliving.com/orders.html${options.search || ""}`
+      href: `https://yallternativeliving.com/orders.html${initSearch}${initHash}`
     },
-    history: { replaceState() {} },
+    history: {
+      state: options.historyState !== undefined ? options.historyState : null,
+      replaceState(state, title, url) {
+        replaceStateCalls.push({ state, title, url: String(url || "") });
+        sandbox.history.state = state;
+        if (url) {
+          const parsed = new URL(String(url), sandbox.location.origin);
+          sandbox.location.pathname = parsed.pathname;
+          sandbox.location.search = parsed.search;
+          sandbox.location.hash = parsed.hash;
+          sandbox.location.href = parsed.href;
+        }
+      }
+    },
     localStorage: {
       getItem: () => null,
       setItem() {},
@@ -307,6 +323,7 @@ function loadOrdersSandbox(options = {}) {
     dom,
     fetchCalls,
     timers,
+    replaceStateCalls,
     runTimers(minMs = 0) {
       for (const t of timers.slice()) {
         if (!t.cleared && t.ms >= minMs) {
@@ -749,6 +766,110 @@ async function main() {
     const stalledBtn = stalledClaimEnv.dom.ordersList.querySelector("#giftClaimSubmitBtn");
     eq(stalledErr.hidden, false, "stalled claim surfaces error notice");
     eq(stalledBtn.disabled, false, "stalled claim re-enables submit button for retry");
+  }
+
+  console.log(
+    "\n6. Gift receipt URL scrubbing, history.state reload preservation & Copy Gift Receipt Link"
+  );
+  {
+    const token = "scrubbedtoken1234567890abcdef.1900000000.sig1234567890abcd";
+    const expectedShareUrl = `https://yallternativeliving.com/orders.html?gift_receipt=${encodeURIComponent(token)}`;
+    let copiedInitial = "";
+    const envScrub = loadOrdersSandbox({
+      search: `?utm=email&gift_receipt=${encodeURIComponent(token)}&lang=en`,
+      hash: "#details",
+      historyState: { prev: "kept" },
+      navigator: {
+        clipboard: {
+          writeText: async (text) => {
+            copiedInitial = text;
+          }
+        }
+      },
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, giftReceipt: true, order: sampleGiftOrder() })
+      })
+    });
+    await flushMicrotasks();
+
+    eq(envScrub.replaceStateCalls.length, 1, "scrubs ?gift_receipt= via history.replaceState once");
+    eq(
+      envScrub.replaceStateCalls[0].url,
+      "/orders.html?utm=email&lang=en#details",
+      "preserves unrelated query params and hash when scrubbing ?gift_receipt="
+    );
+    eq(
+      envScrub.sandbox.history.state,
+      { prev: "kept", ylGiftReceipt: token },
+      "preserves existing history.state and stores ylGiftReceipt token"
+    );
+    assert(
+      !envScrub.sandbox.location.href.includes("gift_receipt") &&
+        !envScrub.sandbox.location.href.includes(token),
+      "scrubs gift_receipt token from window.location.href"
+    );
+    const copyBtnAfterScrub = envScrub.dom.ordersList.querySelector(".orders-copy-gift-btn");
+    assert(Boolean(copyBtnAfterScrub), "renders Copy Gift Receipt Link button after URL scrub");
+    copyBtnAfterScrub.click();
+    await flushMicrotasks();
+    eq(
+      copiedInitial,
+      expectedShareUrl,
+      "Copy Gift Receipt Link copies full ?gift_receipt= URL even after window.location is scrubbed"
+    );
+
+    // Reload on scrubbed tab restores token from history.state.ylGiftReceipt
+    let copiedReload = "";
+    const envReload = loadOrdersSandbox({
+      search: "",
+      historyState: { ylGiftReceipt: token },
+      navigator: {
+        clipboard: {
+          writeText: async (text) => {
+            copiedReload = text;
+          }
+        }
+      },
+      fetch: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, giftReceipt: true, order: sampleGiftOrder() })
+      })
+    });
+    await flushMicrotasks();
+
+    eq(
+      envReload.replaceStateCalls.length,
+      0,
+      "reload from history.state does not call replaceState"
+    );
+    eq(envReload.fetchCalls.length, 1, "reload from history.state fetches /api/gift-receipt");
+    eq(
+      envReload.fetchCalls[0].url,
+      `/api/gift-receipt?token=${encodeURIComponent(token)}`,
+      "reload from history.state passes stored token to /api/gift-receipt"
+    );
+    eq(envReload.dom.requestCard.hidden, true, "reload from history.state hides buyer lookup card");
+    envReload.dom.ordersList.querySelector(".orders-copy-gift-btn").click();
+    await flushMicrotasks();
+    eq(
+      copiedReload,
+      expectedShareUrl,
+      "Copy Gift Receipt Link still copies full ?gift_receipt= URL after reload from history.state"
+    );
+
+    // Fresh /orders.html navigation without history.state opens normal lookup form
+    const envFresh = loadOrdersSandbox({ search: "", historyState: null });
+    await flushMicrotasks();
+    eq(envFresh.fetchCalls.length, 0, "fresh /orders.html does not fetch /api/gift-receipt");
+    eq(envFresh.replaceStateCalls.length, 0, "fresh /orders.html does not call replaceState");
+    eq(
+      envFresh.dom.requestCard.hidden,
+      false,
+      "fresh /orders.html keeps buyer lookup form visible"
+    );
   }
 
   console.log(`\ngift-receipt-client.test.js: ${passed} passed, ${failed} failed`);

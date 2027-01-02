@@ -119,17 +119,28 @@ import {
   sendSubscriptionRenewalNotice,
   sendSubscriptionWelcomeEmail
 } from "./subscription-emails.js";
-import { loadEvents, loadSiteSettings, normalizeLoyaltyConfig } from "../state/site-data.js";
+import {
+  loadEvents,
+  loadProductIndex,
+  loadSiteSettings,
+  normalizeLoyaltyConfig
+} from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner, maskGiftCardCode } from "./alerts.js";
 import { ensureSchema } from "../state/migrations.js";
 import { ASYNC_PAYMENT_HOLD_MS, availableCounts } from "../state/inventory.js";
-import { updateSubscriptionStatus, upsertSubscription } from "../state/subscriptions.js";
+import { optionKey, unitFor, unitId } from "../state/stock-units.js";
+import {
+  getSubscriptionById,
+  updateSubscriptionStatus,
+  upsertSubscription
+} from "../state/subscriptions.js";
 import {
   commitInventoryForSession,
   holdForDelayedPayment,
   releaseInventoryForSession,
-  restockInventoryForRefund
+  restockInventoryForRefund,
+  tellRegister
 } from "./inventory.js";
 import { buildOrderPaidPayload, sendToUmami } from "./analytics.js";
 import { claimAnalyticsSend, ORDER_PAID, releaseAnalyticsSend } from "../state/analytics-sends.js";
@@ -2255,6 +2266,29 @@ async function persistOrder(session, env) {
   }
   const email = buyerEmailOf(session);
   if (!email) return null;
+  let paymentIntent = paymentIntentIdOf(session);
+  if (!paymentIntent && session.mode === "subscription" && session.invoice) {
+    if (typeof session.invoice === "object" && session.invoice.payment_intent) {
+      const invPi = session.invoice.payment_intent;
+      paymentIntent =
+        typeof invPi === "string"
+          ? invPi
+          : invPi && typeof invPi === "object"
+            ? invPi.id || ""
+            : "";
+    } else if (typeof session.invoice === "string" && env && env.STRIPE_SECRET_KEY) {
+      const inv = await stripeGet(env, `/invoices/${encodeURIComponent(session.invoice)}`).catch(
+        () => null
+      );
+      const invPi = inv && inv.payment_intent;
+      paymentIntent =
+        typeof invPi === "string"
+          ? invPi
+          : invPi && typeof invPi === "object"
+            ? invPi.id || ""
+            : "";
+    }
+  }
   const { items, transient } = await lineItemsFor(session, env);
   const normalized = normalizeLineItems(items || []);
   // Purely digital gift-card orders are already issued and emailed above, so
@@ -2281,7 +2315,7 @@ async function persistOrder(session, env) {
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,
-    paymentIntent: paymentIntentIdOf(session),
+    paymentIntent,
     created: Number.isFinite(created) && created > 0 ? created * 1000 : now,
     amountTotal: totals.amountTotalCents,
     amountSubtotal: deriveOrderSubtotalCents(session, totals, totals.amountTotalCents),
@@ -3115,7 +3149,9 @@ export async function processStripeEvent(event, env, ctx) {
       if (!session.line_items) {
         const synthesized = md.yl_items
           ? parseExpressLineItems(md)
-          : parseSubscriptionLineItems(md);
+          : md.yl_mixed_cart === "1"
+            ? []
+            : parseSubscriptionLineItems(md);
         if (synthesized.length) {
           hydrated = { ...session, line_items: { data: synthesized, has_more: false } };
         }
@@ -3351,6 +3387,11 @@ export async function processStripeEvent(event, env, ctx) {
           rawStatus === "active" && sub.pause_collection && String(md.yl_paused || "") === "1"
             ? "paused"
             : rawStatus;
+        const subItemList = sub.items && Array.isArray(sub.items.data) ? sub.items.data : [];
+        const summedQty =
+          subItemList.length > 1
+            ? subItemList.reduce((acc, it) => acc + Math.max(1, Number(it && it.quantity) || 1), 0)
+            : Number((item && item.quantity) || md.yl_quantity) || 1;
         await upsertSubscription(env.STATE_DB, {
           subscriptionId: sub.id,
           customerId: custId,
@@ -3359,7 +3400,7 @@ export async function processStripeEvent(event, env, ctx) {
           productId: md.yl_product_id || "",
           productName: md.yl_product_name || "",
           variantLabel: md.yl_variant_label || "",
-          quantity: Number((item && item.quantity) || md.yl_quantity) || 1,
+          quantity: summedQty,
           intervalKey: md.yl_interval_key || derivedIntervalKey || "every-30-days",
           unitAmountCents:
             Number(md.yl_unit_amount_cents || (item && item.price && item.price.unit_amount)) || 0,
@@ -3377,57 +3418,185 @@ export async function processStripeEvent(event, env, ctx) {
       typeof inv.subscription === "string"
         ? inv.subscription
         : (inv.subscription && inv.subscription.id) || "";
-    if (subId && inv.billing_reason === "subscription_cycle") {
+    const isRenewal = inv.billing_reason === "subscription_cycle";
+    const isImmediateShipment =
+      inv.billing_reason === "subscription_update" && Number(inv.amount_paid) > 0;
+    if (subId && (isRenewal || isImmediateShipment)) {
       try {
-        const line = inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data[0] : null;
+        const invLines = inv.lines && Array.isArray(inv.lines.data) ? inv.lines.data : [];
+        const line = invLines[0] || null;
         const periodEnd =
           line && line.period && line.period.end ? Number(line.period.end) * 1000 : undefined;
         const md =
           (inv.subscription_details && inv.subscription_details.metadata) ||
           (line && line.metadata) ||
           {};
+        const renewalItems = [];
+        if (typeof md.yl_subscribe_items === "string" && md.yl_subscribe_items.trim()) {
+          try {
+            const parsed = JSON.parse(md.yl_subscribe_items);
+            if (Array.isArray(parsed)) {
+              for (const entry of parsed) {
+                const pid = String((entry && (entry.id || entry.productId)) || "").trim();
+                const qty = Math.max(1, Number((entry && (entry.q || entry.qty)) || 1) || 1);
+                const variant = String(
+                  (entry && (entry.v || entry.variant || entry.variantLabel)) || ""
+                ).trim();
+                if (pid) renewalItems.push({ id: pid, qty, variant });
+              }
+            }
+          } catch {
+            /* fall back to yl_product_id below */
+          }
+        }
+        if (!renewalItems.length && md.yl_product_id) {
+          renewalItems.push({
+            id: String(md.yl_product_id).trim(),
+            qty: Number(md.yl_quantity) || 1,
+            variant: String(md.yl_variant_label || "").trim()
+          });
+        }
+        const invoiceKey = inv.id || subId;
         if (env.STATE_DB) {
           await ensureSchema(env.STATE_DB);
           await updateSubscriptionStatus(env.STATE_DB, subId, {
             status: "active",
             ...(periodEnd !== undefined ? { currentPeriodEnd: periodEnd } : {})
           });
-          const renewalItems = [];
-          if (typeof md.yl_subscribe_items === "string" && md.yl_subscribe_items.trim()) {
-            try {
-              const parsed = JSON.parse(md.yl_subscribe_items);
-              if (Array.isArray(parsed)) {
-                for (const entry of parsed) {
-                  const pid = String((entry && (entry.id || entry.productId)) || "").trim();
-                  const qty = Math.max(1, Number((entry && (entry.q || entry.qty)) || 1) || 1);
-                  if (pid) renewalItems.push({ id: pid, qty });
-                }
-              }
-            } catch {
-              /* fall back to yl_product_id below */
+          const productIndex = await loadProductIndex(env, ctx).catch(() => new Map());
+          const resolveStockUnit = (item) => {
+            const entry = productIndex.get(item.id);
+            if (entry) {
+              const u = unitFor(entry, item.variant);
+              if (u && u.id) return u.id;
+            }
+            if (item.variant && optionKey(item.variant)) {
+              return unitId(item.id, item.variant);
+            }
+            return item.id;
+          };
+          const resolvedItems = renewalItems.map((item) => {
+            const entry = productIndex.get(item.id);
+            const stockUnit = resolveStockUnit(item);
+            const candidates = stockUnit !== item.id ? [stockUnit, item.id] : [item.id];
+            return {
+              ...item,
+              name: (entry && entry.name) || md.yl_product_name || item.id,
+              stockUnit,
+              candidates
+            };
+          });
+          let invEmail =
+            typeof inv.customer_email === "string" && inv.customer_email.trim()
+              ? inv.customer_email.trim()
+              : "";
+          if (!invEmail && inv.customer && env.STRIPE_SECRET_KEY) {
+            const cid =
+              typeof inv.customer === "string"
+                ? inv.customer
+                : (inv.customer && inv.customer.id) || "";
+            if (cid) {
+              const cust = await stripeGet(env, `/customers/${encodeURIComponent(cid)}`).catch(
+                () => null
+              );
+              if (cust && typeof cust.email === "string") invEmail = cust.email.trim();
             }
           }
-          if (!renewalItems.length && md.yl_product_id) {
-            renewalItems.push({
-              id: String(md.yl_product_id).trim(),
-              qty: Number(md.yl_quantity) || 1
-            });
+          const invPi =
+            typeof inv.payment_intent === "string"
+              ? inv.payment_intent
+              : inv.payment_intent && typeof inv.payment_intent === "object"
+                ? inv.payment_intent.id || ""
+                : "";
+          const orderRowKey =
+            typeof inv.id === "string" && /^in_[A-Za-z0-9_]{1,255}$/.test(inv.id)
+              ? inv.id
+              : /^pi_[A-Za-z0-9_]{1,255}$/.test(invPi)
+                ? invPi
+                : "";
+          let orderRecorded = false;
+          if (orderRowKey) {
+            const orderItems = resolvedItems.length
+              ? resolvedItems.map((it) => ({
+                  name: it.name,
+                  quantity: it.qty,
+                  unitCents:
+                    resolvedItems.length === 1 && Number(inv.amount_paid) > 0
+                      ? Math.round(Number(inv.amount_paid) / it.qty)
+                      : Number(md.yl_unit_amount_cents) || 0,
+                  productId: it.id,
+                  variant: it.variant,
+                  kind: "subscription"
+                }))
+              : invLines.map((ln) => ({
+                  name: String((ln && ln.description) || md.yl_product_name || "Subscription"),
+                  quantity: Math.max(1, Number(ln && ln.quantity) || 1),
+                  unitCents: Number((ln && ln.amount) || 0),
+                  productId: String(md.yl_product_id || ""),
+                  variant: String(md.yl_variant_label || ""),
+                  kind: "subscription"
+                }));
+            let emailForOrder = invEmail;
+            if (!emailForOrder) {
+              const subRow = await getSubscriptionById(env.STATE_DB, subId).catch(() => null);
+              if (subRow && subRow.emailHash) {
+                const known = await env.STATE_DB.prepare(
+                  "SELECT email FROM order_signals WHERE email_hash = ? ORDER BY placed_at DESC LIMIT 1"
+                )
+                  .bind(subRow.emailHash)
+                  .first()
+                  .catch(() => null);
+                if (known && known.email) emailForOrder = String(known.email);
+              }
+            }
+            if (emailForOrder) {
+              const rec = await recordOrderRow(env.STATE_DB, {
+                sessionId: orderRowKey,
+                email: emailForOrder,
+                paymentIntent: invPi || undefined,
+                created: Number(inv.created) > 0 ? Number(inv.created) * 1000 : Date.now(),
+                amountTotal: Number(inv.amount_paid) || 0,
+                amountSubtotal: Number(inv.subtotal) || Number(inv.amount_paid) || 0,
+                currency: typeof inv.currency === "string" ? inv.currency : "usd",
+                status: "processing",
+                delivery: "ship",
+                items: orderItems
+              });
+              orderRecorded = Boolean(rec && rec.recorded);
+            }
           }
-          if (renewalItems.length) {
-            const uniqueIds = [...new Set(renewalItems.map((r) => r.id))];
+          if (resolvedItems.length) {
+            const uniqueIds = [...new Set(resolvedItems.flatMap((r) => r.candidates))];
             const counts = await availableCounts(env.STATE_DB, uniqueIds).catch(() => null);
             const lowItems = [];
-            for (const item of renewalItems) {
-              const left = counts && counts.get ? counts.get(item.id) : null;
+            const deductedUnits = [];
+            const nowMs = Date.now();
+            for (const item of resolvedItems) {
+              const matchedUnit = item.candidates.find(
+                (cid) => counts && counts.get && typeof counts.get(cid) === "number"
+              );
+              const left = matchedUnit ? counts.get(matchedUnit) : null;
               if (typeof left === "number" && left < item.qty) {
-                lowItems.push({ productId: item.id, qty: item.qty, left });
+                lowItems.push({ productId: matchedUnit || item.id, qty: item.qty, left });
               }
+              if (orderRecorded && matchedUnit) {
+                await env.STATE_DB.prepare(
+                  "UPDATE inventory SET on_hand = MAX(0, on_hand - ?), updated_at = ? WHERE product_id = ?"
+                )
+                  .bind(item.qty, nowMs, matchedUnit)
+                  .run()
+                  .catch(() => {});
+                deductedUnits.push(matchedUnit);
+              }
+            }
+            if (deductedUnits.length) {
+              tellRegister(env, ctx, deductedUnits);
             }
             if (lowItems.length) {
               const idList = lowItems.map((x) => x.productId).join(", ");
               const first = lowItems[0];
               alertOwner(env, ctx, {
-                key: "subscription:low-stock",
+                key: `subscription:low-stock:${invoiceKey}`,
                 subject: `Low stock for subscription renewal (${idList})`,
                 details:
                   lowItems.length === 1
@@ -3448,12 +3617,13 @@ export async function processStripeEvent(event, env, ctx) {
           }
         }
         alertOwner(env, ctx, {
-          key: "subscription:renewal",
-          subject: `Subscription renewed: ${md.yl_product_name || md.yl_product_id || subId}`,
+          key: `subscription:renewal:${invoiceKey}`,
+          subject: `${isImmediateShipment ? "Subscription sent now" : "Subscription renewed"}: ${md.yl_product_name || md.yl_product_id || subId}`,
           details: {
             subscriptionId: subId,
             productId: md.yl_product_id || "",
-            invoiceId: inv.id || ""
+            invoiceId: inv.id || "",
+            billingReason: inv.billing_reason || ""
           }
         });
         outcome.subscriptionRenewal = { subscriptionId: subId };
@@ -3493,7 +3663,7 @@ export async function processStripeEvent(event, env, ctx) {
           await updateSubscriptionStatus(env.STATE_DB, subId, { status: "past_due" });
         }
         alertOwner(env, ctx, {
-          key: "subscription:payment-failed",
+          key: `subscription:payment-failed:${inv.id || subId}`,
           subject: `Subscription renewal payment failed (${subId})`,
           details: { subscriptionId: subId, invoiceId: inv.id || "" }
         });

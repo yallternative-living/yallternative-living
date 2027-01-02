@@ -102,6 +102,7 @@
           var members = bundleVariantMembersFor(sharedBundle, catalog);
           var picked = parsePairs(variantLabel, false).picked;
           var fail = "";
+          var allowedPicked = {};
           members.forEach((m) => {
             var c = picked[m.productId];
             var o = c && m.options.find((x) => x?.label === c);
@@ -114,9 +115,10 @@
                   : o.soldOut || o.stock === 0
                     ? "sold_out"
                     : "");
+            if (o) allowedPicked[m.productId] = o.label;
           });
           if (fail) return addLost(sharedBundle.id, sharedBundle.name, "", fail);
-          var bundleChoices = members.length ? normalizeBundleVariants(picked) : null;
+          var bundleChoices = members.length ? normalizeBundleVariants(allowedPicked) : null;
           var bundleFirst = pMap.get(sharedBundle.productIds[0]);
           items.push({
             id: "bundle-" + sharedBundle.id,

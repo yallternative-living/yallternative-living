@@ -3426,6 +3426,335 @@ async function runAllSuites() {
     }
   );
 
+  await suite(
+    "17. locale_key_hash_mismatch_retry_and_fail_closed: _keyHash mismatch returns null, retries cache-busted, and fails closed to English",
+    async () => {
+      const fs = require("fs");
+      const path = require("path");
+      const vm = require("vm");
+
+      const translatorSource = fs.readFileSync(
+        path.resolve(__dirname, "..", "assets/js/translator.js"),
+        "utf8"
+      );
+      const engineSource = fs.readFileSync(
+        path.resolve(__dirname, "..", "assets/js/translator-engine.js"),
+        "utf8"
+      );
+
+      const OLD_HASH = "oldhash111111";
+      const NEW_HASH = "newhash222222";
+      const ES_VALUES = ["Tienda", "Nosotros", "Contacto"];
+
+      function makeHydrateFn(expectedHash, values) {
+        return function hydrate(keys, keyHash) {
+          if (!Array.isArray(keys) || keys.length !== values.length) return null;
+          if (keyHash && keyHash !== expectedHash) return null;
+          const phrases = {};
+          for (let i = 0; i < keys.length; i++) phrases[keys[i]] = values[i];
+          return {
+            meta: { code: "es", dir: "ltr", name: "Español" },
+            phrases,
+            _keyHash: expectedHash
+          };
+        };
+      }
+
+      // Direct contract check: _hydrate returns null on _keyHash mismatch or key-length mismatch
+      const directHydrate = makeHydrateFn(NEW_HASH, ES_VALUES);
+      assert.strictEqual(
+        directHydrate(["nav.shop", "nav.about", "nav.contact"], OLD_HASH),
+        null,
+        "_hydrate must return null when en._keyHash does not match KEY_HASH"
+      );
+      assert.strictEqual(
+        directHydrate(["nav.shop", "nav.about"], NEW_HASH),
+        null,
+        "_hydrate must return null when keys.length does not match VALUES.length"
+      );
+      assert.deepStrictEqual(
+        directHydrate(["nav.shop", "nav.about", "nav.contact"], NEW_HASH).phrases,
+        { "nav.shop": "Tienda", "nav.about": "Nosotros", "nav.contact": "Contacto" },
+        "_hydrate succeeds when keys.length and _keyHash both match"
+      );
+
+      function createHashMismatchVm(mode) {
+        const timers = new Map();
+        let nextTimerId = 1;
+        const requestedSrcs = [];
+        const hydrateCalls = [];
+
+        const head = {
+          childNodes: [],
+          appendChild(child) {
+            child.parentNode = head;
+            head.childNodes.push(child);
+            requestedSrcs.push(child.src);
+            handleScript(child);
+            return child;
+          },
+          removeChild(child) {
+            const idx = head.childNodes.indexOf(child);
+            if (idx !== -1) head.childNodes.splice(idx, 1);
+            child.parentNode = null;
+            return child;
+          }
+        };
+
+        const docAttrs = new Map([["lang", "en"]]);
+        const doc = {
+          readyState: "complete",
+          head,
+          body: head,
+          documentElement: {
+            setAttribute(k, v) {
+              docAttrs.set(k, String(v));
+            },
+            getAttribute(k) {
+              return docAttrs.has(k) ? docAttrs.get(k) : null;
+            }
+          },
+          createElement(tag) {
+            const node = {
+              tagName: String(tag).toUpperCase(),
+              src: "",
+              async: true,
+              parentNode: null,
+              onload: null,
+              onerror: null,
+              setAttribute() {},
+              getAttribute() {
+                return null;
+              },
+              remove() {
+                if (node.parentNode) node.parentNode.removeChild(node);
+              }
+            };
+            return node;
+          },
+          querySelector() {
+            return null;
+          },
+          querySelectorAll() {
+            return [];
+          },
+          getElementById() {
+            return null;
+          },
+          addEventListener() {},
+          dispatchEvent() {}
+        };
+
+        const storageMap = new Map();
+        const ctx = {
+          URLSearchParams,
+          navigator: { language: "en-US", languages: ["en-US"] },
+          localStorage: {
+            getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
+            setItem: (k, v) => storageMap.set(k, String(v)),
+            removeItem: (k) => storageMap.delete(k)
+          },
+          document: doc,
+          Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+          NodeFilter: {
+            SHOW_ALL: 0xffffffff,
+            SHOW_ELEMENT: 0x1,
+            SHOW_TEXT: 0x4,
+            FILTER_ACCEPT: 1,
+            FILTER_REJECT: 2,
+            FILTER_SKIP: 3
+          },
+          setTimeout(fn, delay) {
+            const id = nextTimerId++;
+            timers.set(id, { id, fn, delay });
+            return id;
+          },
+          clearTimeout(id) {
+            timers.delete(id);
+          },
+          YL_LOCALES: {
+            en: {
+              meta: { code: "en", dir: "ltr", name: "English" },
+              phrases: { "nav.shop": "Shop" },
+              _hasEager: true,
+              _isPartialEager: true,
+              _keyHash: OLD_HASH
+            }
+          }
+        };
+        ctx.window = ctx;
+        ctx.globalThis = ctx;
+        ctx.location = { hostname: "yallternativeliving.com", search: "" };
+
+        const vmContext = vm.createContext(ctx);
+
+        function handleScript(script) {
+          const src = String(script.src || "");
+          if (src.includes("/assets/js/translator-engine.js")) {
+            queueMicrotask(() => {
+              vm.runInContext(engineSource, vmContext, {
+                filename: "assets/js/translator-engine.js"
+              });
+              script.onload && script.onload();
+            });
+            return;
+          }
+          if (src.includes("/assets/js/locales-data.js")) {
+            queueMicrotask(() => {
+              ctx.YL_BRAND_GLOSSARY = { protectedTerms: ["Y'allternative Living"] };
+              script.onload && script.onload();
+            });
+            return;
+          }
+          if (src === "/assets/js/locales/en-index.js?v=2.0") {
+            // Initial stale en-index.js matches OLD_HASH (only 2 keys total)
+            queueMicrotask(() => {
+              const en = ctx.YL_LOCALES.en;
+              en._indexPhrases = { "nav.about": "About" };
+              en._indexKeyHash = OLD_HASH;
+              en.phrases = Object.assign({}, en.phrases, en._indexPhrases);
+              en._hasFullIndex = true;
+              script.onload && script.onload();
+            });
+            return;
+          }
+          if (src.includes("/assets/js/locales/es.js")) {
+            queueMicrotask(() => {
+              const baseHydrate = makeHydrateFn(NEW_HASH, ES_VALUES);
+              ctx.YL_LOCALES.es = {
+                meta: { code: "es", dir: "ltr", name: "Español" },
+                values: ES_VALUES,
+                _keyHash: NEW_HASH,
+                _hydrate(keys, keyHash) {
+                  const res = baseHydrate(keys, keyHash);
+                  hydrateCalls.push({ len: keys.length, keyHash, res });
+                  return res;
+                }
+              };
+              script.onload && script.onload();
+            });
+            return;
+          }
+          if (src === `/assets/js/locales/en.js?v=${NEW_HASH}`) {
+            if (mode === "reload-error") {
+              queueMicrotask(() => script.onerror && script.onerror());
+              return;
+            }
+            queueMicrotask(() => {
+              const existing = ctx.YL_LOCALES.en;
+              const hash = mode === "recover" ? NEW_HASH : OLD_HASH;
+              const nextEn = {
+                meta: { code: "en", dir: "ltr", name: "English" },
+                phrases: { "nav.shop": "Shop" },
+                _hasEager: true,
+                _isPartialEager: true,
+                _keyHash: hash
+              };
+              if (existing && existing._indexPhrases) {
+                nextEn.phrases = Object.assign({}, nextEn.phrases, existing._indexPhrases);
+                nextEn._indexPhrases = existing._indexPhrases;
+                nextEn._indexKeyHash = existing._indexKeyHash;
+                nextEn._hasFullIndex = true;
+              }
+              ctx.YL_LOCALES.en = nextEn;
+              script.onload && script.onload();
+            });
+            return;
+          }
+          if (src === `/assets/js/locales/en-index.js?v=${NEW_HASH}`) {
+            queueMicrotask(() => {
+              const en = ctx.YL_LOCALES.en;
+              if (mode === "recover") {
+                en._indexPhrases = { "nav.about": "About", "nav.contact": "Contact" };
+                en._indexKeyHash = NEW_HASH;
+                en.phrases = Object.assign({ "nav.shop": "Shop" }, en._indexPhrases);
+                en._hasFullIndex = true;
+              } else {
+                en._indexPhrases = { "nav.about": "About" };
+                en._indexKeyHash = OLD_HASH;
+                en.phrases = Object.assign({ "nav.shop": "Shop" }, en._indexPhrases);
+                en._hasFullIndex = true;
+              }
+              script.onload && script.onload();
+            });
+          }
+        }
+
+        vm.runInContext(translatorSource, vmContext, { filename: "assets/js/translator.js" });
+        return { ctx, head, timers, requestedSrcs, hydrateCalls, docAttrs };
+      }
+
+      // 1. Mismatch triggers cache-busted reload of en.js?v=<hash> and en-index.js?v=<hash> and recovers
+      {
+        const h = createHashMismatchVm("recover");
+        const lang = await h.ctx.YL_TRANSLATOR.setLanguage("es");
+        assert.strictEqual(lang, "es", "cache-busted retry recovers to Spanish");
+        assert.ok(
+          h.requestedSrcs.includes(`/assets/js/locales/en.js?v=${NEW_HASH}`),
+          "requests cache-busted en.js?v=<hash> on _keyHash mismatch"
+        );
+        assert.ok(
+          h.requestedSrcs.includes(`/assets/js/locales/en-index.js?v=${NEW_HASH}`),
+          "requests cache-busted en-index.js?v=<hash> when _indexKeyHash mismatches"
+        );
+        assert.deepStrictEqual(
+          h.ctx.YL_LOCALES.es.phrases,
+          { "nav.shop": "Tienda", "nav.about": "Nosotros", "nav.contact": "Contacto" },
+          "hydrates aligned Spanish dictionary after cache-busted reload"
+        );
+        assert.strictEqual(h.timers.size, 0, "no pending timers remain after recovery");
+      }
+
+      // 2. Persistent mismatch after cache-busted retry fails closed to English without corrupting es.phrases
+      {
+        const h = createHashMismatchVm("still-stale");
+        const lang = await h.ctx.YL_TRANSLATOR.setLanguage("es");
+        assert.strictEqual(lang, "en", "persistent _keyHash mismatch fails closed to English");
+        assert.strictEqual(
+          h.ctx.YL_TRANSLATOR.getCurrentLanguage(),
+          "en",
+          "current language stays English on persistent mismatch"
+        );
+        assert.strictEqual(
+          h.docAttrs.get("lang"),
+          "en",
+          "documentElement lang stays en on fail-closed fallback"
+        );
+        assert.strictEqual(
+          h.ctx.YL_LOCALES.es.phrases,
+          undefined,
+          "misaligned es dictionary must never hydrate phrases"
+        );
+        assert.strictEqual(
+          h.requestedSrcs.filter((s) => s === `/assets/js/locales/en.js?v=${NEW_HASH}`).length,
+          1,
+          "attempts cache-busted en.js reload at most once"
+        );
+        assert.strictEqual(h.timers.size, 0, "no pending timers remain after fail-closed fallback");
+      }
+
+      // 3. Cache-busted en.js reload error cleans up <script> and fails closed to English
+      {
+        const h = createHashMismatchVm("reload-error");
+        const lang = await h.ctx.YL_TRANSLATOR.setLanguage("es");
+        assert.strictEqual(lang, "en", "reloadScript onerror fails closed to English");
+        assert.strictEqual(
+          h.head.childNodes.filter((n) => n.src === `/assets/js/locales/en.js?v=${NEW_HASH}`)
+            .length,
+          0,
+          "failed cache-busted en.js <script> tag is removed from head"
+        );
+        assert.strictEqual(
+          h.requestedSrcs.filter((s) => s === `/assets/js/locales/en-index.js?v=${NEW_HASH}`)
+            .length,
+          0,
+          "does not request cache-busted en-index.js after en.js reload error"
+        );
+        assert.strictEqual(h.timers.size, 0, "no pending timers remain after reload error");
+      }
+    }
+  );
+
   console.log("==================================================");
   console.log(`Results: ${passed} passed, ${failed} failed.`);
   console.log("==================================================");

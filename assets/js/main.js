@@ -4312,6 +4312,9 @@
           browsingExtras.initHoverPrefetch();
         }
       };
+      s.onerror = function () {
+        if (s.parentNode) s.parentNode.removeChild(s);
+      };
       (document.head || document.body || document.documentElement).appendChild(s);
     }
   }

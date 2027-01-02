@@ -972,14 +972,32 @@
           : null;
         if (!opt || isOptionSoldOut(opt)) return dropped++;
       }
-      if (it.id === "custom-box" && isArr(it.boxProductIds) && it.boxProductIds.length) {
+      if (it.id === "custom-box") {
+        var boxCfg = root.YL_PRODUCTS?.shop?.customBox;
+        var minBox = isNum(boxCfg?.minItems) ? boxCfg.minItems : 1;
+        var maxBox = isNum(boxCfg?.maxItems) ? boxCfg.maxItems : 12;
+        var boxCats = isArr(boxCfg?.eligibleCategories) ? boxCfg.eligibleCategories : [];
+        if (
+          siteConf().enableCustomBoxBuilder === false ||
+          !isArr(it.boxProductIds) ||
+          it.boxProductIds.length < minBox ||
+          it.boxProductIds.length > maxBox
+        ) {
+          return dropped++;
+        }
         var boxChoices = resolveBoxChoices(it.boxProductIds, it.bundleVariants);
         if (boxChoices.missing.length) return dropped++;
         var boxSum = 0;
         var pickedChoices = boxChoices.choices || {};
         var boxOk = it.boxProductIds.every((bid) => {
           var bp = catalogEntry(bid);
-          if (!bp || isUnavailableProduct(bp)) return false;
+          if (
+            !bp ||
+            String(bid) === GIFT_CARD_ID ||
+            isUnavailableProduct(bp) ||
+            (boxCats.length && !boxCats.includes(bp.category))
+          )
+            return false;
           var opt =
             pickedChoices[String(bid)] &&
             bp.variants?.options?.find((o) => o?.label === pickedChoices[String(bid)]);
@@ -994,7 +1012,7 @@
         else delete it.bundleVariants;
         var boxFirst = catalogEntry(it.boxProductIds[0]);
         if (boxFirst?.image) it.image = boxFirst.image;
-        var boxPct = Number(root.YL_PRODUCTS?.shop?.customBox?.discountPercent) || 0;
+        var boxPct = Number(boxCfg?.discountPercent) || 0;
         if (boxSum > 0) price = Math.round(boxSum * (1 - boxPct / 100) * 100) / 100;
       }
       var liveBundle = catalogBundle(it.id);

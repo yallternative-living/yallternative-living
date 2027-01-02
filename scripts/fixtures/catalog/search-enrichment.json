@@ -1,0 +1,1269 @@
+{
+  "backroad-soak": {
+    "keywords": [
+      "bath crystals",
+      "unwind bath",
+      "hand-poured",
+      "black pepper",
+      "ylang ylang",
+      "cedar",
+      "hard day",
+      "night bath",
+      "epson salt",
+      "epsom soak",
+      "backroads",
+      "landrum"
+    ],
+    "querySynonyms": [
+      {
+        "key": "soak",
+        "terms": [
+          "bath salt",
+          "bath salts",
+          "tub soak",
+          "body soak"
+        ]
+      },
+      {
+        "key": "muscles",
+        "terms": [
+          "sore muscles",
+          "sore legs",
+          "sore body",
+          "stiff legs",
+          "tired legs"
+        ]
+      },
+      {
+        "key": "sleep",
+        "terms": [
+          "bedtime bath",
+          "can't sleep",
+          "night soak"
+        ]
+      },
+      {
+        "key": "peppermint",
+        "terms": [
+          "mint bath",
+          "pepper mint"
+        ]
+      },
+      {
+        "key": "epsom",
+        "terms": [
+          "epson salts",
+          "epsom bath"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "f529d33859",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "bath-tea": {
+    "keywords": [
+      "muslin bag",
+      "chamomile flowers",
+      "dried lavender buds",
+      "rose petals",
+      "oat straw",
+      "epsom salt",
+      "tub steep",
+      "bedtime tub",
+      "wind-down soak",
+      "bathtea",
+      "chamomille",
+      "oatstraw"
+    ],
+    "querySynonyms": [
+      {
+        "key": "bath_tea",
+        "terms": [
+          "tea bag for bath",
+          "tub tea bags",
+          "herbal tea bath"
+        ]
+      },
+      {
+        "key": "soak",
+        "terms": [
+          "flower bath soak",
+          "bedtime bath soak",
+          "herbal tub soak"
+        ]
+      },
+      {
+        "key": "chamomile",
+        "terms": [
+          "chamomile bath",
+          "chamomile soak"
+        ]
+      },
+      {
+        "key": "sleep",
+        "terms": [
+          "sleepy bath",
+          "bedtime soak",
+          "can't sleep bath"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "c1afed7c83",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  },
+  "beard-salve": {
+    "keywords": [
+      "beard balm",
+      "beard butter",
+      "gift for him",
+      "gift for partner",
+      "dry skin underneath",
+      "light hold",
+      "sweet almond oil",
+      "hand-poured",
+      "baerd",
+      "borbon",
+      "beerd"
+    ],
+    "querySynonyms": [
+      {
+        "key": "beard",
+        "terms": [
+          "beard balm",
+          "beard conditioner",
+          "beard wax",
+          "scratchy beard"
+        ]
+      },
+      {
+        "key": "bourbon",
+        "terms": [
+          "bourbon balm",
+          "whiskey scented",
+          "borbon"
+        ]
+      },
+      {
+        "key": "dry_skin",
+        "terms": [
+          "itchy beard",
+          "beard itch",
+          "flaky beard",
+          "dry chin"
+        ]
+      },
+      {
+        "key": "salve",
+        "terms": [
+          "beard paste",
+          "beard tamer"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "3a36298854",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "bug-spray": {
+    "keywords": [
+      "outdoor mist",
+      "porch nights",
+      "trail days",
+      "summer evenings",
+      "citronella",
+      "lemongrass",
+      "peppermint",
+      "southern summer",
+      "hand-poured",
+      "citronela",
+      "lemongras"
+    ],
+    "querySynonyms": [
+      {
+        "key": "bug_spray",
+        "terms": [
+          "that bug stuff",
+          "outdoor mist",
+          "gnat spray",
+          "fly spray",
+          "woods spray"
+        ]
+      },
+      {
+        "key": "citronella",
+        "terms": [
+          "citronela spray",
+          "citronella mist"
+        ]
+      },
+      {
+        "key": "lemongrass",
+        "terms": [
+          "lemongrass spray",
+          "lemongras"
+        ]
+      },
+      {
+        "key": "southern",
+        "terms": [
+          "southern summer",
+          "porch nights"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "469fc7a86f",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "cleansing-spray": {
+    "keywords": [
+      "white sage",
+      "sweetgrass",
+      "witch hazel",
+      "cedar",
+      "doorway spray",
+      "bad vibes",
+      "house blessing",
+      "landrum",
+      "smudge alternative",
+      "clensing spray",
+      "apalachian",
+      "sweet grass"
+    ],
+    "querySynonyms": [
+      {
+        "key": "room_spray",
+        "terms": [
+          "energy clearing spray",
+          "liquid smudge",
+          "no smoke smudge",
+          "room clearing mist"
+        ]
+      },
+      {
+        "key": "sage",
+        "terms": [
+          "white sage spray",
+          "smudge mist",
+          "sage mist"
+        ]
+      },
+      {
+        "key": "witchy",
+        "terms": [
+          "bad energy spray",
+          "banish bad vibes",
+          "house cleansing mist"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "631af33346",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  },
+  "cream-deodorant": {
+    "keywords": [
+      "arrowroot powder",
+      "zinc oxide",
+      "tea tree",
+      "amber glass jar",
+      "armpit paste",
+      "pit paste",
+      "woodsy",
+      "stocking stuffer",
+      "mango butter",
+      "sweet orange",
+      "deoderant",
+      "deoderent"
+    ],
+    "querySynonyms": [
+      {
+        "key": "deodorant",
+        "terms": [
+          "pit paste",
+          "armpit cream",
+          "underarm paste",
+          "deo cream",
+          "deoderant"
+        ]
+      },
+      {
+        "key": "tea_tree",
+        "terms": [
+          "melaleuca",
+          "tea tree deodorant"
+        ]
+      },
+      {
+        "key": "woodsy",
+        "terms": [
+          "earthy scent",
+          "forest scent",
+          "cedar scent"
+        ]
+      },
+      {
+        "key": "cedarwood",
+        "terms": [
+          "cedar deodorant",
+          "cedarwood cream"
+        ]
+      },
+      {
+        "key": "citrus",
+        "terms": [
+          "orange deodorant",
+          "citrus underarm"
+        ]
+      },
+      {
+        "key": "fresh",
+        "terms": [
+          "crisp scent",
+          "daily pits"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "34ee1bdd10",
+      "policy": "2026-09-10",
+      "date": "2026-12-28"
+    }
+  },
+  "frankincense-salve": {
+    "keywords": [
+      "arnica",
+      "calendula",
+      "beeswax",
+      "chamomile",
+      "thirsty patches",
+      "hardworking paws",
+      "gardener gift",
+      "appalachian",
+      "frankensence",
+      "frankinsence",
+      "salv",
+      "arnika"
+    ],
+    "querySynonyms": [
+      {
+        "key": "frankincense",
+        "terms": [
+          "frankincense balm",
+          "frankensence",
+          "frankincense rub"
+        ]
+      },
+      {
+        "key": "arnica",
+        "terms": [
+          "arnica ointment",
+          "arnica rub",
+          "arnica paste"
+        ]
+      },
+      {
+        "key": "calendula",
+        "terms": [
+          "calendula ointment",
+          "calendula butter",
+          "marigold balm"
+        ]
+      },
+      {
+        "key": "salve",
+        "terms": [
+          "wonder salve",
+          "tin balm",
+          "pocket balm"
+        ]
+      },
+      {
+        "key": "dry_skin",
+        "terms": [
+          "rough patches",
+          "cracked heels",
+          "chapped knuckles",
+          "dry elbows"
+        ]
+      },
+      {
+        "key": "muscles",
+        "terms": [
+          "sore muscles",
+          "tired legs",
+          "sore feet",
+          "stiff joints"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "d0ad15d4a0",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  },
+  "hand-scrub": {
+    "keywords": [
+      "pumice paste",
+      "pink clay",
+      "himalayan salt",
+      "epsom",
+      "dirt under nails",
+      "woodshop gift",
+      "greasy fingers",
+      "sinkside wash",
+      "mechanic soap",
+      "pumiss",
+      "burban",
+      "vanila"
+    ],
+    "querySynonyms": [
+      {
+        "key": "pumice",
+        "terms": [
+          "pumice soap",
+          "lava rock soap",
+          "grit soap",
+          "pumice wash"
+        ]
+      },
+      {
+        "key": "scrub",
+        "terms": [
+          "grit wash",
+          "mechanics scrub",
+          "heavy duty hand soap",
+          "hand exfoliator"
+        ]
+      },
+      {
+        "key": "dry_skin",
+        "terms": [
+          "flaky skin",
+          "chapped knuckles",
+          "dry patches",
+          "callused hands"
+        ]
+      },
+      {
+        "key": "bourbon",
+        "terms": [
+          "whiskey soap",
+          "boozy vanilla",
+          "bourbon scent"
+        ]
+      },
+      {
+        "key": "salt",
+        "terms": [
+          "pink salt scrub",
+          "epsom scrub",
+          "salt wash"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "76323b9e41",
+      "policy": "2026-09-10",
+      "date": "2026-12-31"
+    }
+  },
+  "hot-unbothered-spell-bottle": {
+    "keywords": [
+      "red lava salt",
+      "damiana",
+      "jasmine",
+      "osmanthus",
+      "wax-sealed",
+      "passion charm",
+      "allure",
+      "magnetism",
+      "talisman",
+      "speljars",
+      "keyring",
+      "daminia"
+    ],
+    "querySynonyms": [
+      {
+        "key": "witchy",
+        "terms": [
+          "love spell jar",
+          "attraction bottle",
+          "passion spell",
+          "lust bottle",
+          "manifestation jar"
+        ]
+      },
+      {
+        "key": "goth",
+        "terms": [
+          "goth charm",
+          "alt witch jewelry"
+        ]
+      },
+      {
+        "key": "keychain",
+        "terms": [
+          "witch keychain",
+          "charm keychain",
+          "spell bottle necklace"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "0e9e45d44e",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  },
+  "lavender-soak": {
+    "keywords": [
+      "bath tub",
+      "night owls",
+      "black pepper",
+      "bergamot",
+      "dried flowers",
+      "hand-poured",
+      "landrum",
+      "bath crystals",
+      "lavander",
+      "epson salts"
+    ],
+    "querySynonyms": [
+      {
+        "key": "soak",
+        "terms": [
+          "bath salt",
+          "relaxing tub",
+          "bath crystals"
+        ]
+      },
+      {
+        "key": "epsom",
+        "terms": [
+          "epson salt",
+          "epsom soak",
+          "mineral bath"
+        ]
+      },
+      {
+        "key": "muscles",
+        "terms": [
+          "sore body",
+          "sore muscles",
+          "tired legs",
+          "sore feet"
+        ]
+      },
+      {
+        "key": "sleep",
+        "terms": [
+          "can't sleep",
+          "nighttime bath",
+          "bedtime soak"
+        ]
+      },
+      {
+        "key": "lavender",
+        "terms": [
+          "lavander bath",
+          "lavender salts"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "1c3fcc3b8d",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "miracle-balm": {
+    "keywords": [
+      "shea butter",
+      "castor oil",
+      "beeswax",
+      "hardworking hands",
+      "rough dry patches",
+      "pocket size",
+      "stocking stuffer",
+      "salve",
+      "sweet almond oil",
+      "yallternative",
+      "meracle",
+      "calandula"
+    ],
+    "querySynonyms": [
+      {
+        "key": "dry_skin",
+        "terms": [
+          "dry patches",
+          "chapped",
+          "rough hands",
+          "flaky skin",
+          "cracked knuckles"
+        ]
+      },
+      {
+        "key": "salve",
+        "terms": [
+          "lip balm",
+          "all purpose balm",
+          "skin balm",
+          "everyday balm"
+        ]
+      },
+      {
+        "key": "sensitive_skin",
+        "terms": [
+          "fragrance free",
+          "no essential oils",
+          "gentle balm",
+          "plain balm"
+        ]
+      },
+      {
+        "key": "shea",
+        "terms": [
+          "shea butter balm",
+          "shea salve"
+        ]
+      },
+      {
+        "key": "beeswax",
+        "terms": [
+          "beeswax balm",
+          "bees wax"
+        ]
+      },
+      {
+        "key": "lanolin",
+        "terms": [
+          "lanolin salve",
+          "wool wax balm"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "cca801b1c4",
+      "policy": "2026-09-10",
+      "date": "2026-12-28"
+    }
+  },
+  "not-today-satan-spell-bottle": {
+    "keywords": [
+      "black lava salt",
+      "wormwood",
+      "wax-sealed",
+      "warding",
+      "talisman",
+      "amulet",
+      "unwanted energy",
+      "cork jar",
+      "southern goth",
+      "keyring",
+      "pendant",
+      "spellbotle"
+    ],
+    "querySynonyms": [
+      {
+        "key": "witchy",
+        "terms": [
+          "protection jar",
+          "warding bottle",
+          "banishing jar",
+          "curse breaker",
+          "hex protection"
+        ]
+      },
+      {
+        "key": "goth",
+        "terms": [
+          "goth keychain",
+          "alt goth jewelry",
+          "gothic charm"
+        ]
+      },
+      {
+        "key": "keychain",
+        "terms": [
+          "spell jar keychain",
+          "intention bottle keychain",
+          "amulet keychain"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "ab03789701",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  },
+  "porch-sweep-spray": {
+    "keywords": [
+      "black tourmaline",
+      "palo santo",
+      "lemongrass",
+      "moon water",
+      "witch hazel",
+      "dusk ritual",
+      "southern folk",
+      "hand-poured",
+      "landrum sc",
+      "crystal infused",
+      "palo santoo",
+      "tourmaline mist"
+    ],
+    "querySynonyms": [
+      {
+        "key": "room_spray",
+        "terms": [
+          "bad energy spray",
+          "porch spray",
+          "vibes mist",
+          "clearing water"
+        ]
+      },
+      {
+        "key": "palo_santo",
+        "terms": [
+          "palo santo mist",
+          "palo santo spray"
+        ]
+      },
+      {
+        "key": "lemongrass",
+        "terms": [
+          "lemongrass room spray",
+          "lemon grass mist"
+        ]
+      },
+      {
+        "key": "witchy",
+        "terms": [
+          "crystal spray",
+          "banishing spray",
+          "tourmaline mist"
+        ]
+      },
+      {
+        "key": "southern",
+        "terms": [
+          "porch sweep",
+          "southern blessing"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "02c09d6aa7",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "protection-keychain": {
+    "keywords": [
+      "spell jar",
+      "wax-sealed",
+      "black lava salt",
+      "pink himalayan salt",
+      "backpack clip",
+      "pocket charm",
+      "everyday armor",
+      "queer gothic",
+      "small-batch",
+      "taliman",
+      "key chain"
+    ],
+    "querySynonyms": [
+      {
+        "key": "keychain",
+        "terms": [
+          "key ring",
+          "charm keychain",
+          "spell keychain",
+          "bag charm"
+        ]
+      },
+      {
+        "key": "witchy",
+        "terms": [
+          "spell jar",
+          "protection charm",
+          "mini potion",
+          "ward charm"
+        ]
+      },
+      {
+        "key": "goth",
+        "terms": [
+          "alt keychain",
+          "goth charm",
+          "witchy gift"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "545214a0a5",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "shea-butter": {
+    "keywords": [
+      "mango butter",
+      "raw african shea",
+      "night ritual",
+      "bedtime lotion",
+      "thirsty skin",
+      "rough elbows",
+      "wind-down",
+      "sweet almond oil",
+      "shea buter",
+      "lavendar",
+      "body buter"
+    ],
+    "querySynonyms": [
+      {
+        "key": "body_butter",
+        "terms": [
+          "whipped body butter",
+          "lavender cream",
+          "thick moisturizer",
+          "body lotion"
+        ]
+      },
+      {
+        "key": "dry_skin",
+        "terms": [
+          "flaky skin",
+          "cracked skin",
+          "scaly legs",
+          "ashy elbows",
+          "dry patches"
+        ]
+      },
+      {
+        "key": "sleep",
+        "terms": [
+          "bedtime body butter",
+          "nighttime cream",
+          "can't sleep"
+        ]
+      },
+      {
+        "key": "shea",
+        "terms": [
+          "raw shea",
+          "african shea butter",
+          "shea lotion"
+        ]
+      },
+      {
+        "key": "lavender",
+        "terms": [
+          "lavendar lotion",
+          "lavender body cream"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "22d7f49ad8",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  },
+  "shimmer-oil": {
+    "keywords": [
+      "squalane",
+      "mica",
+      "patchouli",
+      "party season",
+      "pride parade",
+      "glistening legs",
+      "body sheen",
+      "shimmering",
+      "sweet orange",
+      "shimer",
+      "squalan",
+      "clitter"
+    ],
+    "querySynonyms": [
+      {
+        "key": "shimmer_oil",
+        "terms": [
+          "sparkle oil",
+          "glitter body oil",
+          "shiny oil",
+          "body highlighter oil"
+        ]
+      },
+      {
+        "key": "pride",
+        "terms": [
+          "pride festival shimmer",
+          "pride body glitter",
+          "queer sparkle"
+        ]
+      },
+      {
+        "key": "squalane",
+        "terms": [
+          "squalane body oil",
+          "squalene oil"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "2ab281810e",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  },
+  "sleep-salve": {
+    "keywords": [
+      "night owls",
+      "wind-down ritual",
+      "bedtime rub",
+      "foot balm",
+      "shoulders",
+      "hand-poured",
+      "appalachian",
+      "chamomile",
+      "magnesiam",
+      "arnika",
+      "magnesum"
+    ],
+    "querySynonyms": [
+      {
+        "key": "sleep",
+        "terms": [
+          "can't sleep",
+          "night owl",
+          "trouble sleeping",
+          "bedtime cream",
+          "sleep balm"
+        ]
+      },
+      {
+        "key": "magnesium",
+        "terms": [
+          "magnesium lotion",
+          "magnesium cream",
+          "magnesum rub"
+        ]
+      },
+      {
+        "key": "arnica",
+        "terms": [
+          "arnika salve",
+          "arnica cream"
+        ]
+      },
+      {
+        "key": "muscles",
+        "terms": [
+          "sore shoulders",
+          "sore feet",
+          "tired legs",
+          "tight neck",
+          "restless legs"
+        ]
+      },
+      {
+        "key": "salve",
+        "terms": [
+          "sleep tin",
+          "night rub",
+          "sleep balm"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "e2ae0c180e",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "sugar-scrub": {
+    "keywords": [
+      "body polish",
+      "shower scrub",
+      "sweet almond oil",
+      "citrus bright",
+      "bath scrub",
+      "queer pride",
+      "hand-poured",
+      "appalachian",
+      "exfoliater",
+      "shugar scrub"
+    ],
+    "querySynonyms": [
+      {
+        "key": "scrub",
+        "terms": [
+          "shower scrub",
+          "sugar polish",
+          "body buffer",
+          "exfoliater"
+        ]
+      },
+      {
+        "key": "dry_skin",
+        "terms": [
+          "flaky skin",
+          "rough legs",
+          "dead skin buildup",
+          "ashy skin"
+        ]
+      },
+      {
+        "key": "pride",
+        "terms": [
+          "pride scrub",
+          "rainbow body scrub",
+          "queer bath"
+        ]
+      },
+      {
+        "key": "citrus",
+        "terms": [
+          "citrus scrub",
+          "fruity scrub"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "c04a59801a",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "tank-top": {
+    "keywords": [
+      "sleeveless",
+      "triblend",
+      "alt fashion",
+      "crescent moon",
+      "festival wear",
+      "southern gothic",
+      "queer owned",
+      "appalachian",
+      "screen printed",
+      "yallternative",
+      "tanktop"
+    ],
+    "querySynonyms": [
+      {
+        "key": "apparel",
+        "terms": [
+          "sleeveless shirt",
+          "graphic tank",
+          "alt shirt"
+        ]
+      },
+      {
+        "key": "pride",
+        "terms": [
+          "pride shirt",
+          "queer clothes",
+          "rainbow top"
+        ]
+      },
+      {
+        "key": "goth",
+        "terms": [
+          "southern goth shirt",
+          "goth tank",
+          "witchy clothes"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "2d03314465",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "unisex-tshirt": {
+    "keywords": [
+      "short sleeve",
+      "crescent moon",
+      "graphic tee",
+      "screen printed",
+      "market day",
+      "alt fashion",
+      "southern gothic",
+      "gender neutral",
+      "appalachian",
+      "yallternative",
+      "t shirt",
+      "tee shirt"
+    ],
+    "querySynonyms": [
+      {
+        "key": "apparel",
+        "terms": [
+          "graphic tee",
+          "cotton shirt",
+          "unisex tee"
+        ]
+      },
+      {
+        "key": "pride",
+        "terms": [
+          "pride tee",
+          "queer apparel",
+          "pride top"
+        ]
+      },
+      {
+        "key": "goth",
+        "terms": [
+          "southern goth tee",
+          "alt tee",
+          "witchy shirt"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "57eb6d62e2",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "whipped-body-butter": {
+    "keywords": [
+      "citrus peach",
+      "mango butter",
+      "shea cream",
+      "sweet almond oil",
+      "rough dry patches",
+      "thirsty skin",
+      "hand-poured",
+      "non-greasy",
+      "wiped butter",
+      "body buter"
+    ],
+    "querySynonyms": [
+      {
+        "key": "body_butter",
+        "terms": [
+          "whipped cream body",
+          "fluffy body cream",
+          "rainbow lotion"
+        ]
+      },
+      {
+        "key": "dry_skin",
+        "terms": [
+          "thirsty skin",
+          "rough elbows",
+          "flaky skin",
+          "dry legs"
+        ]
+      },
+      {
+        "key": "pride",
+        "terms": [
+          "pride lotion",
+          "rainbow body cream",
+          "queer gifts"
+        ]
+      },
+      {
+        "key": "citrus",
+        "terms": [
+          "peach lotion",
+          "citrus body butter",
+          "peach cream"
+        ]
+      },
+      {
+        "key": "shea",
+        "terms": [
+          "shea butter cream",
+          "mango shea"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "0096ba5632",
+      "policy": "2026-09-10",
+      "date": "2026-12-25"
+    }
+  },
+  "yallternative-gift-card": {
+    "keywords": [
+      "egift",
+      "e-gift",
+      "last minute present",
+      "instant token",
+      "store credit",
+      "holiday token",
+      "landrum apothecary",
+      "queer gift",
+      "yallternative",
+      "giftcard",
+      "vowcher",
+      "presant"
+    ],
+    "querySynonyms": [
+      {
+        "key": "gift_cards",
+        "terms": [
+          "egift card",
+          "gift certificate",
+          "email gift card",
+          "store voucher"
+        ]
+      },
+      {
+        "key": "gift_card_balance",
+        "terms": [
+          "check balance",
+          "card balance",
+          "balance check"
+        ]
+      }
+    ],
+    "source": {
+      "model": "gemini-3.8-flash",
+      "digest": "a47d24c6d5",
+      "policy": "2026-09-10",
+      "date": "2026-12-27"
+    }
+  }
+}

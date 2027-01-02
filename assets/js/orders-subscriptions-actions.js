@@ -3,9 +3,11 @@
 (function (root) {
   "use strict";
   var P = "orders-sub-";
+  var q = (el, c) => el.querySelector("." + P + c);
+  var cl = (el, c) => el?.closest?.("." + P + c);
 
   function addMonths(ms, m) {
-    var d = new Date(Number(ms) || Date.now());
+    var d = new Date(+ms || Date.now());
     var day = d.getUTCDate();
     d.setUTCMonth(d.getUTCMonth() + m);
     if (d.getUTCDate() < day) d.setUTCDate(0);
@@ -16,8 +18,44 @@
     if (!sec || sec.dataset.subActionsBound === "1") return;
     sec.dataset.subActionsBound = "1";
 
+    function attachConfirm(card) {
+      var active = Boolean(q(card, "pause-btn"));
+      if ((!active && !q(card, "resume-btn")) || q(card, "confirm")) return;
+      var fb = q(card, "feedback");
+      var html =
+        '<div class="' +
+        P +
+        'confirm" hidden><div class="' +
+        P +
+        'confirm-body"><p class="' +
+        P +
+        'confirm-text"></p>' +
+        (active
+          ? '<label class="' +
+            P +
+            'pause-field" hidden><span class="' +
+            P +
+            'label">Pause for</span><select class="' +
+            P +
+            'pause-months"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option></select></label>'
+          : "") +
+        '</div><div class="' +
+        P +
+        'confirm-actions">' +
+        h.btnHtml("confirm-btn", "Confirm", 1) +
+        h.btnHtml("cancel-btn", "Keep date") +
+        "</div></div>";
+      if (fb) fb.insertAdjacentHTML("beforebegin", html);
+    }
+
+    var done = (c, i) => h.setBusy(c, false, subs[i]?.quantity || 1);
+    sec.querySelectorAll("." + P + "card").forEach((c, idx) => {
+      attachConfirm(c);
+      done(c, idx);
+    });
+
     function pauseMsg(s, m) {
-      var base = Math.max(Number(s.currentPeriodEnd) || 0, Date.now());
+      var base = Math.max(+s.currentPeriodEnd || 0, Date.now());
       return (
         "Pause billing for " +
         m +
@@ -29,10 +67,10 @@
     }
 
     function orderNowMsg(s) {
-      var q = Number(s.quantity) || 1;
+      var qty = +s.quantity || 1;
       return (
         "Bill " +
-        h.money((q * (Number(s.unitAmountCents) || 0)) / 100) +
+        h.money(((s.isMultiItem ? 1 : qty) * (+s.unitAmountCents || 0)) / 100) +
         " and ship " +
         (s.productName || s.productId || "this item") +
         " right away? Your next cycle will reset from today."
@@ -47,10 +85,10 @@
       h.post(h.API + "/" + encodeURIComponent(id) + "/" + ep, token, body).then((res) => {
         if (res.ok && res.d.ok) {
           var sub = res.d.subscription || {};
-          subs[idx] = Object.assign({}, subs[idx], sub);
+          subs[idx] = { ...subs[idx], ...sub };
           onOk(sub);
         } else {
-          h.setBusy(card, false, subs[idx].quantity || 1);
+          done(card, idx);
           if (onFail) onFail();
           h.feedback(card, res.d.error || "Could not update subscription right now.", true);
         }
@@ -58,41 +96,44 @@
     }
 
     function rerender(card, idx, status, sub, msg) {
-      subs[idx] = Object.assign({}, subs[idx], { status: status }, sub);
+      subs[idx] = { ...subs[idx], status, ...sub };
       var tmp = document.createElement("div");
       tmp.innerHTML = h.cardHtml(subs[idx], idx);
       var next = tmp.firstElementChild;
+      attachConfirm(next);
       card.replaceWith(next);
+      next.querySelector("button,select")?.focus?.({ preventScroll: true });
       h.feedback(next, msg);
     }
 
     function openConfirm(card, act, text, okLbl, noLbl) {
-      var box = card.querySelector("." + P + "confirm");
+      var box = q(card, "confirm");
       if (!box) return;
       box.dataset.action = act;
-      box.querySelector("." + P + "confirm-text").textContent = text;
-      box.querySelector("." + P + "confirm-btn").textContent = okLbl;
-      box.querySelector("." + P + "cancel-btn").textContent = noLbl;
-      var pf = box.querySelector("." + P + "pause-field");
+      q(box, "confirm-text").textContent = text;
+      q(box, "confirm-btn").textContent = okLbl;
+      q(box, "cancel-btn").textContent = noLbl;
+      var pf = q(box, "pause-field");
       if (pf) pf.hidden = act !== "pause";
       box.hidden = false;
     }
 
+    function cardCtx(ev) {
+      var c = cl(ev.target, "card");
+      var i = c ? +c.dataset.subIdx : -1;
+      return subs[i] ? [c, i, subs[i]] : null;
+    }
+
     sec.addEventListener("change", (ev) => {
-      var card = ev.target?.closest?.("." + P + "card");
-      if (!card) return;
-      var idx = Number(card.dataset.subIdx);
-      var s = subs[idx];
-      if (!s) return;
-      var pm = ev.target.closest("." + P + "pause-months");
+      var hit = cardCtx(ev);
+      if (!hit) return;
+      var [card, idx, s] = hit;
+      var pm = cl(ev.target, "pause-months");
       if (pm) {
-        card.querySelector("." + P + "confirm-text").textContent = pauseMsg(
-          s,
-          Number(pm.value) || 1
-        );
+        q(card, "confirm-text").textContent = pauseMsg(s, +pm.value || 1);
         return;
       }
-      var sel = ev.target.closest("." + P + "select");
+      var sel = cl(ev.target, "select");
       if (!sel || sel.value === (sel.dataset.prev || "every-30-days")) return;
       var prev = sel.dataset.prev || "every-30-days";
       var next = sel.value;
@@ -103,9 +144,9 @@
         { intervalKey: next },
         "Updating delivery cadence…",
         (sub) => {
-          h.setBusy(card, false, s.quantity || 1);
+          done(card, idx);
           sel.dataset.prev = next;
-          var dEl = card.querySelector("." + P + "next-date");
+          var dEl = q(card, "next-date");
           if (dEl && sub.currentPeriodEnd) dEl.textContent = h.fmtDate(sub.currentPeriodEnd);
           h.feedback(card, "Delivery cadence updated to " + h.cadLabel(next) + ".");
         },
@@ -116,30 +157,28 @@
     });
 
     sec.addEventListener("click", (ev) => {
+      var hit = cardCtx(ev);
+      if (!hit) return;
+      var [card, idx, s] = hit;
       var t = ev.target;
-      var card = t?.closest?.("." + P + "card");
-      if (!card) return;
-      var idx = Number(card.dataset.subIdx);
-      var s = subs[idx];
-      if (!s) return;
-      var box = card.querySelector("." + P + "confirm");
-      var qBtn = t.closest("." + P + "qty-btn");
+      var box = q(card, "confirm");
+      var qBtn = cl(t, "qty-btn");
       if (qBtn) {
-        var nq = Math.max(1, Number(s.quantity) || 1) + Number(qBtn.dataset.qty || 0);
+        var nq = Math.max(1, +s.quantity || 1) + (+qBtn.dataset.qty || 0);
         if (nq < 1 || nq > 10) return;
         mutate(card, idx, "quantity", { quantity: nq }, "Updating quantity…", (sub) => {
-          var q = Number(sub.quantity) || nq;
-          h.setBusy(card, false, q);
-          var vEl = card.querySelector("." + P + "qty-val");
-          if (vEl) vEl.textContent = String(q);
+          var v = +sub.quantity || nq;
+          h.setBusy(card, false, v);
+          var vEl = q(card, "qty-val");
+          if (vEl) vEl.textContent = String(v);
           if (box && !box.hidden && box.dataset.action === "order-now") {
-            box.querySelector("." + P + "confirm-text").textContent = orderNowMsg(subs[idx]);
+            q(box, "confirm-text").textContent = orderNowMsg(subs[idx]);
           }
-          h.feedback(card, "Quantity updated to " + q + ".");
+          h.feedback(card, "Quantity updated to " + v + ".");
         });
         return;
       }
-      if (t.closest("." + P + "skip-btn")) {
+      if (cl(t, "skip-btn")) {
         openConfirm(
           card,
           "skip",
@@ -149,18 +188,12 @@
           "Confirm skip",
           "Keep date"
         );
-      } else if (t.closest("." + P + "pause-btn")) {
-        var pm = card.querySelector("." + P + "pause-months");
-        openConfirm(
-          card,
-          "pause",
-          pauseMsg(s, Number(pm && pm.value) || 1),
-          "Confirm pause",
-          "Cancel"
-        );
-      } else if (t.closest("." + P + "order-now-btn")) {
+      } else if (cl(t, "pause-btn")) {
+        var pm = q(card, "pause-months");
+        openConfirm(card, "pause", pauseMsg(s, +(pm && pm.value) || 1), "Confirm pause", "Cancel");
+      } else if (cl(t, "order-now-btn")) {
         openConfirm(card, "order-now", orderNowMsg(s), "Confirm send now", "Keep date");
-      } else if (t.closest("." + P + "resume-btn")) {
+      } else if (cl(t, "resume-btn")) {
         openConfirm(
           card,
           "resume",
@@ -168,14 +201,11 @@
           "Confirm resume",
           "Keep paused"
         );
-      } else if (t.closest("." + P + "cancel-btn") && box) {
+      } else if (cl(t, "cancel-btn") && box) {
         box.hidden = true;
-      } else if (t.closest("." + P + "confirm-btn") && box) {
+      } else if (cl(t, "confirm-btn") && box) {
         var act = box.dataset.action || "skip";
-        var body =
-          act === "pause"
-            ? { months: Number(card.querySelector("." + P + "pause-months")?.value) || 1 }
-            : {};
+        var body = act === "pause" ? { months: +q(card, "pause-months")?.value || 1 } : {};
         mutate(
           card,
           idx,
@@ -201,9 +231,9 @@
                 ds ? "Subscription resumed. Next shipment: " + ds + "." : "Subscription resumed."
               );
             } else {
-              h.setBusy(card, false, subs[idx].quantity || 1);
+              done(card, idx);
               box.hidden = true;
-              var dEl = card.querySelector("." + P + "next-date");
+              var dEl = q(card, "next-date");
               if (dEl && ds) dEl.textContent = ds;
               h.feedback(
                 card,
@@ -222,7 +252,7 @@
     });
   }
 
-  var api = { bind: bind };
+  var api = { bind };
   root.YL_ORDERS_SUB_ACTIONS = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

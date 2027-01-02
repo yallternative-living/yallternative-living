@@ -158,6 +158,8 @@
         footQuery,
         focusQuietly,
         isDrawerOpen,
+        invalidTicketAttendee: (items) =>
+          getAttendeesMod()?.invalidTicketAttendee?.(items, c.lineKey) || null,
         validateTicketAttendees: () =>
           !!getAttendeesMod()?.focusInvalidAttendee?.(state.items, c.lineKey, {
             onInvalid: (bad) => {

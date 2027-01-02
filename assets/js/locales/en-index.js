@@ -1827,6 +1827,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
+    window.YL_LOCALES['en']._indexKeyHash = "0345810f2336";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1842,6 +1843,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES };
+    module.exports = { phrases: PHRASES, _keyHash: "0345810f2336" };
   }
 })();

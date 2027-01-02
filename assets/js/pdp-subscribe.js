@@ -21,10 +21,13 @@
     (document.head || document.documentElement).appendChild(link);
   }
 
+  var PDP_VAR_SEL =
+    '.pdp-details .pdp-variant-group:not(.bundle-variant-group):not(.pdp-ritual-variant-group) input[type="radio"]';
+
   function currentSelection(fallbackId) {
     var addBtn = document.getElementById("pdpAddToCart");
     var qtyEl = document.getElementById("pdpQty");
-    var checkedVar = document.querySelector('.pdp-variant-group input[type="radio"]:checked');
+    var checkedVar = document.querySelector(PDP_VAR_SEL + ":checked");
     var base = parseFloat(addBtn?.getAttribute("data-item-price") || "0") || 0;
     var delta = parseFloat(checkedVar?.getAttribute("data-delta") || "0") || 0;
     var label = checkedVar
@@ -32,6 +35,11 @@
       : addBtn?.getAttribute("data-item-custom1-value") || "";
     var qty = Math.max(1, Math.min(10, parseInt(qtyEl?.value || "1", 10) || 1));
     var parsedMax = parseInt(addBtn?.getAttribute("data-item-max-quantity") || "", 10);
+    var soldOut =
+      !addBtn ||
+      addBtn.hidden ||
+      addBtn.disabled ||
+      checkedVar?.getAttribute("data-sold-out") === "true";
     return {
       id: fallbackId || addBtn?.getAttribute("data-item-id") || "",
       name: addBtn?.getAttribute("data-item-name") || fallbackId || "",
@@ -42,7 +50,8 @@
       base: base,
       delta: delta,
       label: label,
-      qty: qty
+      qty: qty,
+      soldOut: soldOut
     };
   }
 
@@ -67,6 +76,8 @@
     };
     var syncPrice = () => {
       var sel = currentSelection(productId);
+      box.hidden = sel.soldOut;
+      if (sel.soldOut) return;
       var cents = Math.max(
         50,
         Math.round(Math.max(0, (sel.base + sel.delta) * 100) * (1 - discount / 100))
@@ -81,13 +92,32 @@
     };
     radios.forEach((r) => r.addEventListener("change", syncMode));
     document.addEventListener("change", (e) => {
-      if (e.target?.matches?.('.pdp-variant-group input[type="radio"], #pdpQty')) syncPrice();
+      if (
+        e.target?.matches?.(
+          PDP_VAR_SEL +
+            ', #pdpQty, .pdp-sticky-variant-group input[type="radio"], .pdp-sticky-variant-select'
+        )
+      )
+        syncPrice();
     });
+    var actionsEl = document.querySelector(".pdp-actions");
+    if (actionsEl && typeof MutationObserver === "function") {
+      new MutationObserver(syncPrice).observe(actionsEl, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["hidden", "disabled", "data-item-price", "data-item-custom1-value"]
+      });
+    }
     syncMode();
 
     if (startBtn) {
       startBtn.addEventListener("click", () => {
         var sel = currentSelection(productId);
+        if (sel.soldOut) {
+          box.hidden = true;
+          return;
+        }
         var intervalKey = intervalSel ? intervalSel.value : "every-30-days";
         var cart = root.YLCart;
         if (!cart || typeof cart.add !== "function") {

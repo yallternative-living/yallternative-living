@@ -238,6 +238,39 @@
         el.removeAttribute("data-allergen-conflict");
       }
     });
+    var details = doc.querySelector(".pdp-details");
+    var rawProdAllergens = details?.getAttribute?.("data-product-allergens") || "";
+    if (rawProdAllergens && saved.length) {
+      rawProdAllergens.split(",").forEach((raw) => {
+        var k = raw.trim().toLowerCase();
+        if (k && saved.indexOf(k) !== -1 && matched.indexOf(k) === -1) matched.push(k);
+      });
+    }
+    var prods = root?.YL_PRODUCTS?.products;
+    if (Array.isArray(prods)) {
+      doc.querySelectorAll("#pdpRitualSection .pdp-ritual-item[data-product-id]").forEach((row) => {
+        var pid = row.getAttribute("data-product-id");
+        var prod = prods.find((p) => p && p.id === pid);
+        var conflict =
+          saved.length > 0 &&
+          Array.isArray(prod?.allergens) &&
+          prod.allergens.some((a) => saved.indexOf(a) !== -1);
+        if (conflict) {
+          row.setAttribute("data-allergen-conflict", "true");
+          var cb = row.querySelector('input[type="checkbox"]:not(:disabled)');
+          if (cb && cb.checked) {
+            cb.checked = false;
+            try {
+              cb.dispatchEvent(new Event("change", { bubbles: true }));
+            } catch {
+              /* ignore */
+            }
+          }
+        } else {
+          row.removeAttribute("data-allergen-conflict");
+        }
+      });
+    }
 
     var existing = doc.getElementById("pdpAllergenBanner");
     if (!matched.length) {
@@ -245,7 +278,6 @@
       return [];
     }
 
-    var details = doc.querySelector(".pdp-details");
     if (!details) return matched;
     var anchor =
       details.querySelector(".pdp-variant-group") ||

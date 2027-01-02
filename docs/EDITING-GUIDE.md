@@ -360,7 +360,7 @@ Need a spreadsheet of orders for bookkeeping or market records? Switch to the **
 
 #### Handling Order Holds and Change Requests
 
-When a shopper submits a pre-fulfillment cancellation, address change, or workshop seat transfer before an order ships, a hold banner appears directly on that order card in **Orders & Fulfillment** and locks the shipping form so a label cannot be printed by mistake:
+When a shopper submits a pre-fulfillment cancellation, address change, workshop seat transfer, pickup reschedule, or switch-to-shipping request before an order ships, a hold banner appears directly on that order card in **Orders & Fulfillment** and locks the shipping form so a label cannot be printed by mistake:
 
 - Standard parcel holds show a **HOLD SHIPMENT** banner; workshop attendee transfers show a **WORKSHOP SEAT TRANSFER** banner.
 - Review the shopper's request in your inbox, then click **Mark Resolved** or **Decline Request** on the banner. Each action asks for an inline confirmation (**Confirm** / **Cancel**) before saving and unlocking the shipping form.
@@ -380,18 +380,11 @@ Per-product shopper questions live in **Orders & Fulfillment → Product Q&A** (
 
 If it ever tells you that you are signed out, click its **Go to CMS Sign-In** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute.
 
-Marking an order shipped does three things. Their order-status page starts saying **Shipped**
-straight away. Then, **within the hour** — the site checks Stripe for newly
-shipped orders once an hour, because Stripe does not announce this kind of edit
-on its own — the customer gets a "your order just left Landrum" email with the
-tracking button in it, and the "how to use it" email is re-timed to arrive a few
-days after the box does instead of a few days after they paid. So if you mark
-something shipped at 2:05 and the customer has nothing by 2:10, that is normal;
-by 3:10 it should be there.
+Marking an order shipped (or delivered, or ready for market pickup) in **Orders & Fulfillment** does three things right away. Their order-status page updates straight away, their milestone email — the "your order just left Landrum" shipping email with the tracking button, a delivery confirmation, or a market pickup-ready notice — sends **immediately on save**, and the "how to use it" email is re-timed to arrive a few days after the box does instead of a few days after they paid. An hourly Stripe sweep still runs behind the scenes as a retry fallback (if an immediate send hits a temporary blip) and to catch manual edits made directly in Stripe (manual Stripe edits send within the hour).
 
 > **Already in Stripe?** You can also update an order manually in Stripe: open the payment (**Payments** → click the order), scroll to **Metadata**, click **Edit metadata**, and save `fulfillment_status` = `shipped`, `tracking_url` = the carrier's tracking link (starting with `https://`), and `shipped_at` = the date.
 
-**Put the status and the tracking link in the same save.** The email only sends
+**Put the status and the tracking link in the same save.** Each milestone email only sends
 once per order — on purpose, so fixing a typo later cannot mail somebody twice —
 so a tracking link added afterwards will show on their order page but will not
 have been in the email they already got.
@@ -478,8 +471,9 @@ categories (excluding gift cards, custom boxes, and bundles), with 30-, 60-, and
 with eligible one-time items in a single mixed-cart checkout (gift cards and
 local market pickup cannot be mixed with subscriptions). Once subscribed,
 customers manage their own subscriptions on `/orders.html` — they can switch
-between 30-, 60-, and 90-day cadences, skip the next shipment, or open the
-Stripe Billing Portal to update payment methods or cancel.
+between 30-, 60-, and 90-day cadences, adjust quantity, skip the next shipment,
+pause or resume billing, use send-now to ship right away, or open the Stripe
+Billing Portal to update payment methods or cancel.
 
 ---
 
@@ -491,7 +485,8 @@ Stripe Billing Portal to update payment methods or cancel.
 3. Fill in the event title, start date (and end date if multi-day), friendly date label (e.g. `Saturday, Oct 12 · 9am–2pm`), location, and event link.
 4. **⚠️ Crucial Sales Tax Note**: Always enter the **5-digit ZIP code** for any market where customers can select "Local Market Pickup" during online checkout. Sales tax in South Carolina is based on the exact pickup location, so the ZIP code ensures accurate tax calculation.
 5. **Pickup cutoff (hours before start)** (optional): Enter a whole number from `0` to `168` to choose how many hours before event start (in Eastern Time) online booth pickup closes. Leave it blank to use the default cutoff of **6 PM ET the evening before** the first day.
-6. **Share your upcoming schedule:** Open **Orders & Fulfillment** and click **Copy Market Post** in the header bar (on narrow or short screens, open **More** → **Copy Market Post**) to copy your upcoming markets and workshops as a ready-to-paste Instagram or Facebook post.
+6. **Automated 24-hour pickup reminders & pickup-ready notices:** Paid local market pickup buyers automatically receive a transactional 24-hour pre-market pickup reminder the day before market day (in Eastern Time) with market hours, location, and an order-management link — even if they opted out of marketing emails (orders with active cancellation or switch-to-shipping holds are skipped). Marking a pickup order ready for pickup also sends an immediate pickup-ready notice.
+7. **Share your upcoming schedule:** Open **Orders & Fulfillment** and click **Copy Market Post** in the header bar (on narrow or short screens, open **More** → **Copy Market Post**) to copy your upcoming markets and workshops as a ready-to-paste Instagram or Facebook post.
 
 #### A2. Workshops & Classes — selling tickets on the website
 Your own ticketed nights (like Potions & Pour Decisions) live in their own list, and people can buy tickets right on the site — no Square link to build.
@@ -699,11 +694,11 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Moderate product Q&A** | `Orders & Fulfillment` → `Product Q&A` → answer box → `Publish` or `Reject` | Publishes right away on the product page (and emails the asker) or hides it; store-wide FAQ stays in `Shop & Catalog Settings` → `FAQ` |
 | **Edit homepage discovery or quiz banner** | `Site Settings` → `Homepage` → `“Shop by Category” discovery section` or `“Apothecary Matchmaker” quiz banner` | Updates the homepage sections; `Shop · Show the product quiz` toggles both the Shop quiz and the homepage quiz banner |
 | **Export orders to CSV** | `Orders & Fulfillment` → `All Orders` → `Export CSV` | Downloads a CSV spreadsheet of orders |
-| **Resolve or decline an order hold** | `Orders & Fulfillment` → `To Ship` → `HOLD SHIPMENT` or `WORKSHOP SEAT TRANSFER` banner → `Mark Resolved` or `Decline Request` | Confirms inline, unlocks shipping, cancels scheduled gift cards on resolved cancellations, and sends an automated buyer status email (supports optional resolution notes up to 500 characters) |
+| **Resolve or decline an order hold** | `Orders & Fulfillment` → `To Ship` → `HOLD SHIPMENT` or `WORKSHOP SEAT TRANSFER` banner → `Mark Resolved` or `Decline Request` | Covers cancellation, address change, workshop seat transfer, pickup reschedule, and switch-to-shipping holds; confirms inline, unlocks shipping, cancels scheduled gift cards on resolved cancellations, and sends an automated buyer status email (supports optional resolution notes up to 500 characters) |
 | **Review or resolve an order claim** | `Orders & Fulfillment` → `To Ship` or `All Orders` → `Order Claim` → optional `Resolution note` → `Under Review`, `Approve`, `Resolve`, or `Decline` | Shows claimed line items and exchange replacement-variant picks, confirms inline, updates the status pill, and emails the shopper (gift-recipient claims send no buyer email) |
-| **Manage Subscribe & Save 10% products** | Automatic on in-stock, non-coming-soon products in `salves`, `soaks`, `body`, and `ritual` (excludes gift cards, custom boxes, and bundles) | Offers 30-, 60-, and 90-day cadences and mixed-cart checkout; customers change cadence, skip shipments, or open the Stripe Billing Portal on `/orders.html` |
+| **Manage Subscribe & Save 10% products** | Automatic on in-stock, non-coming-soon products in `salves`, `soaks`, `body`, and `ritual` (excludes gift cards, custom boxes, and bundles) | Offers 30-, 60-, and 90-day cadences and mixed-cart checkout; customers change cadence, adjust quantity, skip shipments, pause or resume billing, send now, or open the Stripe Billing Portal on `/orders.html` |
 | **Tag product allergens for shopper warnings** | `Products` → Click product → `Allergens & exclusions` | Powers persistent shopper allergen exclusions across the Shop, Quiz, and Product Pages, showing a PDP warning banner when a product matches saved sensitivities |
-| **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
+| **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the milestone email immediately on save (shipping, delivered, or pickup-ready; hourly sweep handles retries and manual Stripe edits) and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
 | **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |
 | **Update wholesale terms & featured SKUs** | `Wholesale & Stockists` | Updates minimums, margins, volume tiers, lead time, shipping/tester policies, featured SKUs, and form/support wording on `wholesale.html` |

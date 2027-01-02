@@ -70,7 +70,10 @@ export async function upsertSubscription(db, sub) {
 /** Strips internal identifiers before returning a subscription to a buyer. */
 export function toPublicSubscription(sub) {
   if (!sub) return null;
-  const out = { ...sub };
+  const out = {
+    ...sub,
+    isMultiItem: /(?:\(\+\d+\s+more\)|\s+\+\s+\d+\s+more\b)/i.test(String(sub.productName || ""))
+  };
   delete out.customerId;
   delete out.emailHash;
   return out;

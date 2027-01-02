@@ -136,6 +136,7 @@
   };
 
   var applyUrlPickup = (market, state, save, render) => {
+    if (Array.isArray(state?.items) && state.items.some((it) => it?.subscribe === true)) return;
     var matchedPickup = resolvePickupMarket(market);
     if (matchedPickup) {
       state.isPickup = true;

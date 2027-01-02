@@ -542,12 +542,13 @@
           qty: parseInt(parts[parts.length - 1], 10) || 1
         };
       });
+  var enc2 = (s) => encodeURIComponent(encodeURIComponent(s));
   var serializeBoxUrl = (loc, hash, chosen, choices) =>
     (loc.origin || "") +
     (loc.pathname || "/shop.html") +
     "?box=" +
     groupChosen(chosen, choices)
-      .map((g) => encodeURIComponent(g.id) + ":" + encodeURIComponent(g.variant) + ":" + g.qty)
+      .map((g) => enc2(g.id) + ":" + enc2(g.variant) + ":" + g.qty)
       .join(",") +
     hash;
   var clearDraft = () => {
@@ -589,8 +590,10 @@
       }
       var v = typeof e.variant == "string" ? e.variant.trim() : "";
       if (v && hasVariants(p)) {
-        if (hasOpenOpt(p, v)) choices[pid] = v;
-        else dropped.push(p.name + " (" + v + ")");
+        if (hasOpenOpt(p, v)) {
+          choices[pid] = v;
+          clampToStock(chosen, pid, capOf(p));
+        } else dropped.push(p.name + " (" + v + ")");
       }
       var add = Math.max(
         0,

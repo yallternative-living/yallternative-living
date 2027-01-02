@@ -48,6 +48,7 @@
   ];
 
   var STATUS_LABELS = {
+    ready_for_pickup: "Mark Ready for Pickup",
     shipped: "Mark Shipped",
     delivered: "Mark Delivered",
     fulfilled: "Mark Fulfilled"
@@ -150,6 +151,7 @@
 
   function statusDisplayLabel(status) {
     var s = normalizeOrderStatus(status);
+    if (s === "ready_for_pickup") return "Ready for Pickup";
     if (s === "shipped") return "Shipped";
     if (s === "delivered") return "Delivered";
     if (s === "fulfilled") return "Fulfilled";
@@ -161,6 +163,7 @@
 
   function statusTone(status) {
     var s = normalizeOrderStatus(status);
+    if (s === "ready_for_pickup") return "ready";
     if (s === "shipped" || s === "delivered" || s === "fulfilled") return "shipped";
     if (s === "refunded" || s === "partially_refunded") return "refunded";
     if (s === "disputed" || s === "chargeback") return "disputed";
@@ -173,7 +176,18 @@
       .toLowerCase();
     if (!f || f === "all") return true;
     var tone = statusTone(status);
+    if (f === "processing" && tone === "ready") return true;
     return tone === f;
+  }
+
+  function holdRequestLabel(changeRequest) {
+    var cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
+    if (cr.request_type === "cancel_order") return "Cancellation requested";
+    if (cr.request_type === "edit_address") return "Address update requested";
+    if (cr.request_type === "transfer_seat") return "Seat transfer requested";
+    if (cr.request_type === "reschedule_pickup") return "Pickup reschedule requested";
+    if (cr.request_type === "convert_to_shipping") return "Switch to shipping requested";
+    return "Change requested";
   }
 
   /**
@@ -242,6 +256,42 @@
     return str;
   }
 
+  function formatItemDetailSuffix(item) {
+    var parts = [];
+    if (item && item.variant && String(item.variant).trim()) {
+      parts.push(String(item.variant).trim());
+    }
+    if (item && Array.isArray(item.boxProductIds) && item.boxProductIds.length) {
+      var counts = Object.create(null);
+      var order = [];
+      for (var i = 0; i < item.boxProductIds.length; i++) {
+        var bid = String(item.boxProductIds[i] || "").trim();
+        if (!bid) continue;
+        if (!counts[bid]) order.push(bid);
+        counts[bid] = (counts[bid] || 0) + 1;
+      }
+      var bv =
+        item.bundleVariants && typeof item.bundleVariants === "object" ? item.bundleVariants : null;
+      var boxDesc = order
+        .map(function (bid) {
+          var v = bv && bv[bid] ? " (" + String(bv[bid]).trim() + ")" : "";
+          return bid + v + (counts[bid] > 1 ? " x" + counts[bid] : "");
+        })
+        .join(", ");
+      if (boxDesc) parts.push("Box: " + boxDesc);
+    } else if (item && item.bundleVariants && typeof item.bundleVariants === "object") {
+      var entries = Object.keys(item.bundleVariants)
+        .filter(function (k) {
+          return item.bundleVariants[k];
+        })
+        .map(function (k) {
+          return k + ": " + String(item.bundleVariants[k]).trim();
+        });
+      if (entries.length) parts.push(entries.join(", "));
+    }
+    return parts.join(" · ");
+  }
+
   function formatItemsForCsv(order) {
     var parsed = parseOrderItems(order);
     if (!parsed.ok || !parsed.items.length) return "";
@@ -250,11 +300,8 @@
         var qty = Number(item && item.quantity);
         var qtyStr = Number.isFinite(qty) && qty > 0 ? String(Math.round(qty)) + "x " : "";
         var name = item && item.name != null ? String(item.name).trim() : "Item";
-        var variant =
-          item && item.variant && String(item.variant).trim()
-            ? " (" + String(item.variant).trim() + ")"
-            : "";
-        return qtyStr + name + variant;
+        var detail = formatItemDetailSuffix(item);
+        return qtyStr + name + (detail ? " (" + detail + ")" : "");
       })
       .join("; ");
   }
@@ -311,10 +358,8 @@
       ? items
           .map(function (item) {
             var name = escapeHtml(item && item.name != null ? item.name : "Item");
-            var variant =
-              item && item.variant && String(item.variant).trim()
-                ? escapeHtml(String(item.variant).trim())
-                : "—";
+            var detail = formatItemDetailSuffix(item);
+            var variant = detail ? escapeHtml(detail) : "—";
             var qty = Number(item && item.quantity);
             var qtyNum = Number.isFinite(qty) && qty > 0 ? Math.round(qty) : 1;
             totalUnits += qtyNum;
@@ -667,6 +712,7 @@
     statusDisplayLabel: statusDisplayLabel,
     statusTone: statusTone,
     matchesStatusFilter: matchesStatusFilter,
+    holdRequestLabel: holdRequestLabel,
     parseOrderItems: parseOrderItems,
     formatShippingAddress: formatShippingAddress,
     sanitizeCsvCell: sanitizeCsvCell,
@@ -1457,7 +1503,8 @@
     return parsed.items
       .map(function (item) {
         var name = escapeHtml(item && item.name != null ? item.name : "");
-        var variant = item && item.variant ? " (" + escapeHtml(item.variant) + ")" : "";
+        var detail = formatItemDetailSuffix(item);
+        var variant = detail ? " (" + escapeHtml(detail) + ")" : "";
         var qty = Number(item && item.quantity);
         var qtyText = Number.isFinite(qty) ? escapeHtml(String(qty)) : "?";
         return (
@@ -1581,14 +1628,6 @@
         filename +
         "."
     );
-  }
-
-  function holdRequestLabel(changeRequest) {
-    var cr = changeRequest && typeof changeRequest === "object" ? changeRequest : {};
-    if (cr.request_type === "cancel_order") return "Cancellation requested";
-    if (cr.request_type === "edit_address") return "Address update requested";
-    if (cr.request_type === "transfer_seat") return "Seat transfer requested";
-    return "Change requested";
   }
 
   function syncCachedOrderHold(sessionId, held, changeRequest) {
@@ -2257,7 +2296,11 @@
     var pickupMarket = typeof order.pickup_market === "string" ? order.pickup_market.trim() : "";
     var giftNote = typeof order.gift_note === "string" ? order.gift_note.trim() : "";
     var orderNote = typeof order.order_note === "string" ? order.order_note.trim() : "";
-    var canFulfill = tone === "processing";
+    var isPickupOrder = Boolean(pickupMarket) || order.delivery === "pickup";
+    var canFulfill = tone === "processing" || tone === "ready";
+    var defaultStatus =
+      status === "ready_for_pickup" ? "fulfilled" : isPickupOrder ? "ready_for_pickup" : "shipped";
+    var renderStatusBadge = showStatusBadge || status === "ready_for_pickup";
     var isHeld = Boolean(order.fulfillment_hold);
 
     var card = document.createElement("div");
@@ -2316,13 +2359,24 @@
         '<select name="status" aria-label="Fulfillment status"' +
         disabledAttr +
         ">" +
-        '<option value="shipped" selected>Shipped</option>' +
-        '<option value="delivered">Delivered</option>' +
-        '<option value="fulfilled">Fulfilled</option>' +
+        '<option value="ready_for_pickup"' +
+        (defaultStatus === "ready_for_pickup" ? " selected" : "") +
+        ">Ready for Pickup</option>" +
+        '<option value="shipped"' +
+        (defaultStatus === "shipped" ? " selected" : "") +
+        ">Shipped</option>" +
+        '<option value="delivered"' +
+        (defaultStatus === "delivered" ? " selected" : "") +
+        ">Delivered</option>" +
+        '<option value="fulfilled"' +
+        (defaultStatus === "fulfilled" ? " selected" : "") +
+        ">Fulfilled</option>" +
         "</select>" +
         '<button type="submit" class="fulfillment-btn fulfillment-btn--primary"' +
         disabledAttr +
-        ">Mark Shipped</button>" +
+        ">" +
+        escapeHtml(STATUS_LABELS[defaultStatus] || "Mark Shipped") +
+        "</button>" +
         "</form>";
     } else if (trackingUrl) {
       fulfillmentAreaHtml =
@@ -2347,7 +2401,7 @@
       escapeHtml(amountFormatted) +
       "</span></div>" +
       '<div class="card-header-meta">' +
-      (showStatusBadge
+      (renderStatusBadge
         ? '<span class="order-status-badge order-status-badge--' +
           escapeHtml(tone) +
           '">' +
@@ -2459,6 +2513,10 @@
           }
         }
       });
+    }
+
+    if (select) {
+      select.value = defaultStatus;
     }
 
     if (select && submitBtn) {
@@ -2619,15 +2677,13 @@
         if (tracking) order.tracking_url = tracking;
 
         setLiveMessage(
-          paymentIntent
-            ? "Order marked " +
-                chosenStatus +
-                " — customer shipping email goes out on the next hourly sweep."
-            : "Order marked " + chosenStatus + "."
+          "Order marked " +
+            statusDisplayLabel(chosenStatus) +
+            " — customer email notification sent."
         );
 
         if (submittedTab === "all") {
-          if (pendingCount && pendingCount > 0) {
+          if (chosenStatus !== "ready_for_pickup" && pendingCount && pendingCount > 0) {
             updateBadgeUI(pendingCount - 1, pendingTruncated);
           }
           var allNextTarget = resolveNextCardFocusTarget(card);
@@ -2646,6 +2702,29 @@
           }
           if (allNextTarget && typeof allNextTarget.focus === "function") {
             allNextTarget.focus();
+          } else {
+            focusEmptyStateFallback();
+          }
+          return;
+        }
+
+        if (chosenStatus === "ready_for_pickup") {
+          var pickupNextTarget = resolveNextCardFocusTarget(card);
+          var pickupReplacement = null;
+          if (card) {
+            pickupReplacement = renderOrder(order, { showStatusBadge: false });
+            card.replaceWith(pickupReplacement);
+          }
+          applyActiveFilter();
+          if (pickupReplacement && !pickupReplacement.hidden) {
+            var pickupCtrl = findCardPrimaryControl(pickupReplacement);
+            if (pickupCtrl && typeof pickupCtrl.focus === "function") {
+              pickupCtrl.focus();
+              return;
+            }
+          }
+          if (pickupNextTarget && typeof pickupNextTarget.focus === "function") {
+            pickupNextTarget.focus();
           } else {
             focusEmptyStateFallback();
           }

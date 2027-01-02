@@ -1870,7 +1870,13 @@ assert(
         items: [
           { id: "lavender-soak", qty: 1, price: 18, name: "Lavender Soak" },
           { id: "bundle-starter-kit", qty: 1, price: 40, name: "Starter Kit" },
-          { id: "custom-box", qty: 1, price: 30, name: "Build-Your-Own Box" },
+          {
+            id: "custom-box",
+            qty: 1,
+            price: 30,
+            name: "Build-Your-Own Box",
+            boxProductIds: ["lavender-soak"]
+          },
           { id: "yallternative-gift-card", qty: 1, price: 25, name: "Gift Card" },
           { id: "discontinued-salve", qty: 1, price: 19, name: "Discontinued" },
           { id: "lavender-soak", qty: 1, price: "not-a-price", name: "Broken Price" },
