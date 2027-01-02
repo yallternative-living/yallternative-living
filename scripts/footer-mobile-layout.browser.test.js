@@ -30,6 +30,10 @@ const {
   playwrightMobileContextOptions,
   measureHorizontalOverflow
 } = require("./lib/mobile-viewport.js");
+const {
+  playwrightLocalOnlyContextOptions,
+  enableLocalOnlyRequestInterception
+} = require("./lib/browser-readiness.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -172,8 +176,11 @@ async function run() {
     );
 
     // 1. Mobile 390x844 EN (events.html and index.html)
-    const enContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+    const enContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("iphone"))
+    );
     const enPage = await enContext.newPage();
+    await enableLocalOnlyRequestInterception(enPage);
     try {
       for (const pagePath of ["/events.html", "/index.html"]) {
         await enPage.goto(baseUrl + pagePath, { waitUntil: "networkidle" });
@@ -236,11 +243,14 @@ async function run() {
     }
 
     // 2. Mobile 360x640 ES (events.html)
-    const esContext = await browser.newContext(playwrightMobileContextOptions("motoG5"));
+    const esContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions(playwrightMobileContextOptions("motoG5"))
+    );
     await esContext.addInitScript(() => {
       localStorage.setItem("yl-lang", "es");
     });
     const esPage = await esContext.newPage();
+    await enableLocalOnlyRequestInterception(esPage);
     try {
       await esPage.goto(baseUrl + "/events.html", { waitUntil: "networkidle" });
       await esPage.waitForFunction(
@@ -311,12 +321,15 @@ async function run() {
     }
 
     // 3. Desktop 1280x800 EN (events.html)
-    const desktopContext = await browser.newContext({
-      viewport: { width: 1280, height: 800 },
-      isMobile: false,
-      hasTouch: false
-    });
+    const desktopContext = await browser.newContext(
+      playwrightLocalOnlyContextOptions({
+        viewport: { width: 1280, height: 800 },
+        isMobile: false,
+        hasTouch: false
+      })
+    );
     const desktopPage = await desktopContext.newPage();
+    await enableLocalOnlyRequestInterception(desktopPage);
     try {
       await desktopPage.goto(baseUrl + "/events.html", { waitUntil: "networkidle" });
       const m = await inspectFooter(desktopPage);

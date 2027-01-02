@@ -2130,15 +2130,40 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v36Upgraded = await applyMigrations(v26Db);
-  eq(v36Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v36");
-  eq(SCHEMA_VERSION, 36, "SCHEMA_VERSION is 36");
+  const v37Upgraded = await applyMigrations(v26Db);
+  eq(v37Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v37");
+  eq(SCHEMA_VERSION, 37, "SCHEMA_VERSION is 37");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v36 migration is idempotent on re-run"
+    "v37 migration is idempotent on re-run"
   );
+  const ocCols = ((await v26Db.prepare("PRAGMA table_info(order_claims)").all()).results || []).map(
+    (c) => c.name
+  );
+  assert(
+    ocCols.includes("credit_cents") && ocCols.includes("credit_issued_at"),
+    "v37 migration adds credit_cents and credit_issued_at to order_claims"
+  );
+  await v26Db
+    .prepare(
+      `INSERT INTO order_claims (id, session_id, email_hash, claim_type, resolution, items_json, photo_count, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'damaged', 'store_credit', '[]', 1, 'submitted', 1, 1)`
+    )
+    .bind("YL-RC-V37-0001", "cs_test_v37_credit", "hash_v37")
+    .run();
+  const v37ClaimRow = await v26Db
+    .prepare("SELECT resolution, credit_cents, credit_issued_at FROM order_claims WHERE id = ?")
+    .bind("YL-RC-V37-0001")
+    .first();
+  eq(
+    v37ClaimRow && v37ClaimRow.resolution,
+    "store_credit",
+    "v37 order_claims accepts store_credit"
+  );
+  eq(v37ClaimRow && v37ClaimRow.credit_cents, null, "v37 credit_cents defaults to NULL");
+  eq(v37ClaimRow && v37ClaimRow.credit_issued_at, null, "v37 credit_issued_at defaults to NULL");
   const gcdIndexes = (
     (await v26Db.prepare("PRAGMA index_list(gift_card_deliveries)").all()).results || []
   ).map((idx) => idx.name);

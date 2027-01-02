@@ -550,13 +550,22 @@
             entry.url = root.URL.createObjectURL(entry.file);
           }
           if (entry.url) img.src = entry.url;
-          var rm = el("button", "orders-review-photo-remove", "×");
+          var rm = el("button", "orders-review-photo-remove");
           rm.type = "button";
           rm.setAttribute("aria-label", "Remove photo " + (entry.file?.name || pIdx + 1));
+          var glyph = el("span", "orders-review-photo-remove-glyph", "\u00d7");
+          glyph.setAttribute("aria-hidden", "true");
+          rm.appendChild(glyph);
           rm.addEventListener("click", () => {
             if (entry.url && root?.URL?.revokeObjectURL) root.URL.revokeObjectURL(entry.url);
             draft.photos.splice(pIdx, 1);
             renderTray();
+            var btns = tray.querySelectorAll(".orders-review-photo-remove");
+            (
+              btns[pIdx] ||
+              btns[pIdx - 1] ||
+              tray.querySelector(".orders-review-photo-add")
+            )?.focus?.();
           });
           tile.append(img, rm);
           tray.appendChild(tile);

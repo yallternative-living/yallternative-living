@@ -573,6 +573,13 @@ async function run() {
       );
       assert.strictEqual(
         telemetry.resolveTurnstileAction({ id: "ordersRequestForm" }),
+        "order_code"
+      );
+      assert.strictEqual(
+        telemetry.resolveTurnstileAction({
+          id: "ordersRequestForm",
+          getAttribute: (name) => (name === "data-turnstile-action" ? "order_link" : null)
+        }),
         "order_link"
       );
       assert.strictEqual(telemetry.resolveTurnstileAction({ id: "quizEmailForm" }), "quiz_routine");
@@ -581,6 +588,73 @@ async function run() {
         telemetry.resolveTurnstileAction({ id: "safetyForm", className: "safety-form" }),
         ""
       );
+
+      // Hidden-form Turnstile slot lookup & action-switch cleanup for #ordersRequestForm
+      const turnstileLoader = require("../assets/js/turnstile-loader.js");
+      let renderedSlot = null;
+      let removedId = null;
+      const parentSlot = {
+        className: "yl-turnstile-slot",
+        textContent: "widget-markup",
+        querySelector: (sel) =>
+          sel === 'input[name="cf-turnstile-response"]' ? { value: "tok-from-parent-slot" } : null
+      };
+      const attrs = {
+        "data-turnstile-action": "order_code",
+        "data-yl-turnstile-rendered": "1",
+        "data-yl-turnstile-widget-id": "w-otp-1"
+      };
+      const ordersFormStub = {
+        tagName: "FORM",
+        id: "ordersRequestForm",
+        _ylTurnstileWidgetId: "w-otp-1",
+        _ylTurnstileAction: "order_code",
+        parentElement: {
+          querySelector: (sel) => (sel === ".yl-turnstile-slot" ? parentSlot : null)
+        },
+        querySelector: () => null,
+        getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
+        setAttribute: (k, v) => {
+          attrs[k] = String(v);
+        },
+        removeAttribute: (k) => {
+          delete attrs[k];
+        }
+      };
+      const otpTsWin = {
+        YL_CONTENT: { site: { turnstileSiteKey: "0xtest" } },
+        turnstile: {
+          render: (slot, opts) => {
+            renderedSlot = { slot, action: opts.action };
+            return "w-otp-2";
+          },
+          remove: (id) => {
+            removedId = id;
+          },
+          reset: () => {}
+        }
+      };
+      assert.strictEqual(
+        turnstileLoader.getTurnstileToken(ordersFormStub, otpTsWin),
+        "tok-from-parent-slot"
+      );
+      attrs["data-turnstile-action"] = "order_link";
+      assert.strictEqual(turnstileLoader.resetTurnstile(ordersFormStub, otpTsWin), true);
+      assert.strictEqual(removedId, "w-otp-1");
+      assert.strictEqual(parentSlot.textContent, "");
+      assert.strictEqual(ordersFormStub.getAttribute("data-yl-turnstile-rendered"), null);
+      const loaderHandle = turnstileLoader.initTurnstileLoader({
+        window: otpTsWin,
+        document: {
+          addEventListener: () => {},
+          querySelector: () => null,
+          createElement: () => ({})
+        },
+        listen: false
+      });
+      loaderHandle.mountIntoForm(ordersFormStub);
+      assert.strictEqual(ordersFormStub._ylTurnstileAction, "order_link");
+      void renderedSlot;
     }
   );
 

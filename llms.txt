@@ -9,6 +9,7 @@ Y'allternative Living (also searched as Yallternative Living, YallternativeLivin
 - [Shop](https://yallternativeliving.com/shop.html): the full catalog of 22 handmade products across 8 categories (Apparel, Salves & Balms, Body & Skin, Soaks, Potions & Spellwork, Ritual & Home, Gift Sets, Gift Cards). Add-to-cart checkout happens directly on this site -- no redirect to a third-party marketplace required.
 - [Events](https://yallternativeliving.com/events.html): upcoming and past farmers markets, fairs, and Pride pop-ups where the shop appears in person. Only real, confirmed dates are listed -- if it's empty, no dates are confirmed yet.
 - [About](https://yallternativeliving.com/about.html): founder background and brand story.
+- [Ingredient Glossary](https://yallternativeliving.com/ingredients.html): plain-English cosmetic definitions for every botanical, butter, wax, and mineral used across the shop, with allergen badges and product links.
 - [FAQ](https://yallternativeliving.com/faq.html): answers on shipping, free-shipping thresholds, local market pickup, returns, gift cards, promo codes, ingredients, sizing, and custom orders.
 - [Wholesale & Stockists](https://yallternativeliving.com/wholesale.html): opening order minimums, wholesale margins, small-batch lead times, featured wholesale-ready products, and the stockist account inquiry form.
 - [Contact](https://yallternativeliving.com/contact.html): contact form, direct email addresses, social links, and where to find the shop in person.

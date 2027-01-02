@@ -794,26 +794,30 @@ export async function mergeShipment(db, args, now = Date.now()) {
   return (res && res.meta && res.meta.changes) >= 1;
 }
 
+/** Stripe Checkout Session (`cs_...`) or Invoice (`in_...`) ids for no-PaymentIntent fulfillment fallback. */
+export const SESSION_FALLBACK_ID_RE = /^(?:cs|in)_[A-Za-z0-9_]{1,255}$/;
+
 /**
- * Marks a $0 / gift-card-covered order (which has no Stripe PaymentIntent)
- * fulfilled directly by `session_id`. Keeps refunded rows untouched and only
- * writes when the status, tracking link, or shipped date actually changed.
+ * Marks a $0 / gift-card-covered or no-PaymentIntent invoice renewal order
+ * (which has no Stripe PaymentIntent) fulfilled directly by `session_id`.
+ * Keeps refunded and disputed rows untouched and only writes when the status,
+ * tracking link, or shipped date actually changed.
  *
  * @returns {Promise<boolean>} true when a row was updated
  */
 export async function mergeShipmentBySession(db, args, now = Date.now()) {
   const params = args || {};
   const sessionId = text(params.sessionId, 255).trim();
-  if (!/^cs_[A-Za-z0-9_]{1,255}$/.test(sessionId)) return false;
+  if (!SESSION_FALLBACK_ID_RE.test(sessionId)) return false;
   const status = text(params.status, 40).trim().toLowerCase() || "shipped";
   const trackingUrl = text(params.trackingUrl, 500) || null;
   const shippedAt = normalizeShippedAt(params.shippedAt);
   const res = await db
     .prepare(
       "UPDATE orders SET status = ?, tracking_url = ?, shipped_at = COALESCE(?, shipped_at), " +
-        "updated_at = ? WHERE session_id = ? AND payment_intent IS NULL AND status IS NOT " +
-        "'refunded' AND (status IS NOT ? OR tracking_url IS NOT ? OR (? IS NOT NULL AND shipped_at " +
-        "IS NOT ?))"
+        "updated_at = ? WHERE session_id = ? AND payment_intent IS NULL AND status NOT IN " +
+        "('refunded', 'disputed', 'disputed_lost') AND (status IS NOT ? OR tracking_url IS " +
+        "NOT ? OR (? IS NOT NULL AND shipped_at IS NOT ?))"
     )
     .bind(status, trackingUrl, shippedAt, now, sessionId, status, trackingUrl, shippedAt, shippedAt)
     .run();

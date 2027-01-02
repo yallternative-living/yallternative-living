@@ -69,6 +69,7 @@ const targetFiles = [
   path.join(ROOT, "events.html"),
   path.join(ROOT, "contact.html"),
   path.join(ROOT, "faq.html"),
+  path.join(ROOT, "ingredients.html"),
   path.join(ROOT, "privacy.html"),
   path.join(ROOT, "terms.html"),
   path.join(ROOT, "policies.html"),

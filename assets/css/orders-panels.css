@@ -130,6 +130,14 @@
   resize: vertical;
 }
 
+.orders-claim-credit-note {
+  margin: 10px 0 0;
+}
+
+.orders-claim-credit-note[hidden] {
+  display: none;
+}
+
 .orders-claim-fieldset {
   margin: 0 0 16px;
   padding: 12px 14px;

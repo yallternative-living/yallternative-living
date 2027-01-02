@@ -21,14 +21,22 @@ import {
   toPublicSubscription,
   updateSubscriptionStatus
 } from "../state/subscriptions.js";
-import { hashEmail } from "../state/retention.js";
+import { canonicalEmailForDedupe, hashEmail } from "../state/retention.js";
+import { findRewardByCode } from "../state/loyalty.js";
+import { findReferralRewardByCode } from "../state/referrals.js";
+import {
+  isPromoExhaustedInD1,
+  releasePromoRedemption,
+  reservePromoRedemption
+} from "../state/promo-redemptions.js";
 import { availableCounts } from "../state/inventory.js";
 import { isOptionCounted, optionKey, unitFor, unitId } from "../state/stock-units.js";
 import { availabilityForCheckout, holdsFromAllocation } from "./inventory.js";
-import { deleteCoupon, stripeDelete, stripeGet, stripePost } from "./stripe.js";
+import { deleteCoupon, stripeDelete, stripeGet, stripeGetDetailed, stripePost } from "./stripe.js";
 import { resolveOrdersSessionEmail } from "./orders-session.js";
 import { retentionConfig } from "./retention-emails.js";
 import { loadSiteSettings } from "../state/site-data.js";
+import { TICKET_ID_PREFIX } from "../state/tickets.js";
 import {
   CUSTOM_BOX_ID,
   FLAT_SHIPPING_CENTS,
@@ -812,7 +820,212 @@ async function listPendingAddonsForSubscription(env, sub) {
     .filter(Boolean);
 }
 
-export async function handleOrdersSubscriptionsGet(request, env, origin) {
+const MULTI_ITEM_NAME_RE = /(?:\(\+\d+\s+more\)|\s+\+\s+\d+\s+more\b)/i;
+const SUB_ITEM_ID_RE = /^si_[A-Za-z0-9_]{4,200}$/;
+
+function isMultiItemSummary(sub) {
+  return Boolean(sub && MULTI_ITEM_NAME_RE.test(String(sub.productName || "")));
+}
+
+function serializeSubscribeItemsMetadata(entries) {
+  if (!Array.isArray(entries) || !entries.length) return "";
+  const compact = JSON.stringify(
+    entries
+      .filter((it) => it && it.productId)
+      .map((it) => ({
+        id: it.productId,
+        q: Math.max(1, Math.min(MAX_SUB_QTY, Math.floor(Number(it.qty) || 1))),
+        ...(it.variantLabel ? { v: it.variantLabel } : {})
+      }))
+  );
+  return compact.length <= 490 ? compact : "";
+}
+
+function buildHydratedSubItems(live, sub, catalog) {
+  const stripeItems = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
+  if (!stripeItems.length) return [];
+  const liveMeta =
+    (live && live.metadata && typeof live.metadata === "object" && live.metadata) || {};
+  const parsedMeta = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items).items;
+  const fallbackFirstName = String((sub && sub.productName) || "")
+    .replace(/\s*(?:\(\+\d+\s+more\)|\+\s+\d+\s+more)$/i, "")
+    .trim();
+  const out = [];
+  for (let i = 0; i < stripeItems.length; i++) {
+    const si = stripeItems[i];
+    const stripeItemId = si && si.id ? String(si.id).trim() : "";
+    if (!stripeItemId) continue;
+    const metaItem = parsedMeta[i] || null;
+    const prodObj =
+      si && si.price && si.price.product && typeof si.price.product === "object"
+        ? si.price.product
+        : null;
+    const productId =
+      (metaItem && metaItem.productId) ||
+      String(
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_product_id) ||
+          (si && si.metadata && si.metadata.yl_product_id) ||
+          (i === 0 && sub ? sub.productId : "") ||
+          ""
+      ).trim();
+    const entry = catalog && productId ? findEntry(catalog, productId) : null;
+    const variantLabel = String(
+      (metaItem && metaItem.variantLabel) ||
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_variant_label) ||
+        (si && si.metadata && si.metadata.yl_variant_label) ||
+        (i === 0 && sub ? sub.variantLabel : "") ||
+        ""
+    ).trim();
+    const quantity = Math.max(
+      1,
+      Math.min(
+        MAX_SUB_QTY,
+        Math.floor(Number((si && si.quantity) || (metaItem && metaItem.qty) || 1)) || 1
+      )
+    );
+    const liveUnit = si && si.price ? Number(si.price.unit_amount) : NaN;
+    let unitAmountCents = Number.isFinite(liveUnit) && liveUnit > 0 ? Math.round(liveUnit) : 0;
+    if (!unitAmountCents && entry) {
+      const opt = variantLabel ? findVariantOption(entry, variantLabel) : null;
+      unitAmountCents = computeSubscriptionUnitCents(
+        entry.price,
+        (opt && opt.priceDelta) || 0,
+        SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
+      );
+    }
+    const productName =
+      (entry && entry.name) ||
+      (prodObj && prodObj.name ? String(prodObj.name).trim() : "") ||
+      (i === 0 ? fallbackFirstName : "") ||
+      productId ||
+      "Recurring item";
+    out.push({
+      stripeItemId,
+      productId,
+      productName,
+      variantLabel,
+      quantity,
+      unitAmountCents
+    });
+  }
+  return out;
+}
+
+function resolveSubscriptionItemTarget(
+  items,
+  parsedSubItems,
+  requestedItemId,
+  conflictMessage,
+  origin,
+  env
+) {
+  if (requestedItemId) {
+    if (!SUB_ITEM_ID_RE.test(requestedItemId)) {
+      throw new ClientError("Invalid subscription item.", 400);
+    }
+    const targetIndex = items.findIndex(
+      (it) => it && String(it.id || "").trim() === requestedItemId
+    );
+    if (targetIndex < 0) {
+      return { response: json({ error: "Subscription item not found." }, 404, origin, env) };
+    }
+    return { targetIndex, targetItem: items[targetIndex], itemId: requestedItemId };
+  }
+  if (items.length > 1 || parsedSubItems.rawCount > 1) {
+    return { response: json({ error: conflictMessage }, 409, origin, env) };
+  }
+  const item0 = items[0] || null;
+  const itemId = item0 && item0.id ? String(item0.id).trim() : "";
+  return { targetIndex: 0, targetItem: item0, itemId };
+}
+
+function alignSubscribeMetaItems(items, parsedSubItems, sub, liveMeta) {
+  return items.map((si, idx) => {
+    const m = parsedSubItems.items[idx] || null;
+    const prodObj =
+      si && si.price && si.price.product && typeof si.price.product === "object"
+        ? si.price.product
+        : null;
+    const productId = String(
+      (m && m.productId) ||
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_product_id) ||
+        (si && si.metadata && si.metadata.yl_product_id) ||
+        (idx === 0 ? (sub && sub.productId) || liveMeta.yl_product_id || "" : "")
+    ).trim();
+    const variantLabel = String(
+      (m && m.variantLabel) ||
+        (prodObj && prodObj.metadata && prodObj.metadata.yl_variant_label) ||
+        (si && si.metadata && si.metadata.yl_variant_label) ||
+        (idx === 0 ? (sub && sub.variantLabel) || liveMeta.yl_variant_label || "" : "")
+    ).trim();
+    const qty = Math.max(
+      1,
+      Math.min(
+        MAX_SUB_QTY,
+        Math.floor(
+          Number(
+            (si && si.quantity) ||
+              (m && m.qty) ||
+              (items.length === 1 ? (sub && sub.quantity) || liveMeta.yl_quantity : 0) ||
+              1
+          )
+        ) || 1
+      )
+    );
+    return { productId, qty, variantLabel };
+  });
+}
+
+function extractAppliedDiscount(stripeSub) {
+  if (!stripeSub || typeof stripeSub !== "object") return null;
+  const list = Array.isArray(stripeSub.discounts)
+    ? stripeSub.discounts
+    : stripeSub.discount
+      ? [stripeSub.discount]
+      : [];
+  for (const d of list) {
+    if (!d || typeof d !== "object") continue;
+    const promo =
+      d.promotion_code && typeof d.promotion_code === "object" ? d.promotion_code : null;
+    const promoId =
+      typeof d.promotion_code === "string" ? d.promotion_code : (promo && promo.id) || "";
+    const coupon =
+      (d.coupon && typeof d.coupon === "object" ? d.coupon : null) ||
+      (d.source && d.source.coupon && typeof d.source.coupon === "object"
+        ? d.source.coupon
+        : null) ||
+      (promo && promo.coupon && typeof promo.coupon === "object" ? promo.coupon : null) ||
+      (promo &&
+      promo.promotion &&
+      promo.promotion.coupon &&
+      typeof promo.promotion.coupon === "object"
+        ? promo.promotion.coupon
+        : null);
+    const amountOffCents = Math.max(0, Math.round(Number(coupon && coupon.amount_off) || 0));
+    const percentOff = Number(coupon && coupon.percent_off) || 0;
+    const code = (promo && promo.code) || "";
+    if (promoId || amountOffCents > 0 || percentOff > 0) {
+      return {
+        promoId: String(promoId || ""),
+        code: String(code || ""),
+        amountOffCents: amountOffCents || 500,
+        ...(percentOff > 0 && !amountOffCents ? { percentOff } : {})
+      };
+    }
+  }
+  return null;
+}
+
+async function fetchActiveStripeSubscriptionsByCustomer(env, customerId) {
+  if (!customerId || !env || !env.STRIPE_SECRET_KEY) return [];
+  const res = await stripeGet(
+    env,
+    `/subscriptions?customer=${encodeURIComponent(customerId)}&status=active&limit=25&expand[]=data.discounts.promotion_code&expand[]=data.discounts.coupon`
+  );
+  return res && Array.isArray(res.data) ? res.data : [];
+}
+
+export async function handleOrdersSubscriptionsGet(request, env, origin, ctx = null) {
   const email = await requireOrdersSessionEmail(request, env);
   if (!email) return json({ error: "Unauthorized" }, 401, origin, env);
   if (!env.STATE_DB)
@@ -820,21 +1033,47 @@ export async function handleOrdersSubscriptionsGet(request, env, origin) {
   await ensureSchema(env.STATE_DB);
   const emailHash = await hashEmail(email);
   const rawSubs = await listSubscriptionsRawByEmailHash(env.STATE_DB, emailHash, 25);
+  const activeSubs = rawSubs.filter((s) => s && s.status === "active" && !s.cancelAtPeriodEnd);
   const activeCustomerIds = [
-    ...new Set(
-      rawSubs
-        .filter((s) => s && s.status === "active" && !s.cancelAtPeriodEnd && s.customerId)
-        .map((s) => s.customerId)
-    )
+    ...new Set(activeSubs.filter((s) => s.customerId).map((s) => s.customerId))
   ];
+  const hasMultiSummary = activeSubs.some((s) => isMultiItemSummary(s));
   const pendingByCustomer = new Map();
+  const liveBySubId = new Map();
+  let catalog = null;
   if (activeCustomerIds.length && env.STRIPE_SECRET_KEY) {
-    await Promise.all(
-      activeCustomerIds.map(async (cid) => {
-        const items = await fetchPendingInvoiceItemsByCustomer(env, cid).catch(() => []);
-        pendingByCustomer.set(cid, items);
+    const tasks = activeCustomerIds.map(async (cid) => {
+      const [items, stripeSubs] = await Promise.all([
+        fetchPendingInvoiceItemsByCustomer(env, cid).catch(() => []),
+        fetchActiveStripeSubscriptionsByCustomer(env, cid).catch(() => [])
+      ]);
+      pendingByCustomer.set(cid, items);
+      for (const ss of stripeSubs) {
+        if (ss && ss.id) liveBySubId.set(String(ss.id), ss);
+      }
+    });
+    if (hasMultiSummary) {
+      tasks.push(
+        loadCatalog(env, ctx)
+          .then((c) => {
+            catalog = c;
+          })
+          .catch(() => {})
+      );
+    }
+    await Promise.all(tasks);
+    if (
+      !catalog &&
+      !hasMultiSummary &&
+      activeSubs.some((s) => {
+        const live = liveBySubId.get(s.subscriptionId);
+        return Boolean(
+          live && live.items && Array.isArray(live.items.data) && live.items.data.length > 1
+        );
       })
-    );
+    ) {
+      catalog = await loadCatalog(env, ctx).catch(() => null);
+    }
   }
   const subscriptions = rawSubs.map((s) => {
     const isActive = s.status === "active" && !s.cancelAtPeriodEnd;
@@ -843,7 +1082,18 @@ export async function handleOrdersSubscriptionsGet(request, env, origin) {
       .filter((it) => it && !it.invoice && addonBelongsToSubscription(it, s.subscriptionId))
       .map(mapPendingAddonItem)
       .filter(Boolean);
-    return toPublicSubscription({ ...s, pendingAddons });
+    const live = isActive ? liveBySubId.get(s.subscriptionId) || null : null;
+    const appliedDiscount = live ? extractAppliedDiscount(live) : null;
+    const isMulti =
+      isMultiItemSummary(s) ||
+      Boolean(live && live.items && Array.isArray(live.items.data) && live.items.data.length > 1);
+    const hydratedItems = live && isMulti ? buildHydratedSubItems(live, s, catalog) : [];
+    return toPublicSubscription({
+      ...s,
+      pendingAddons,
+      appliedDiscount,
+      ...(hydratedItems.length ? { items: hydratedItems } : {})
+    });
   });
   return json(
     { ok: true, subscriptions, canOpenBillingPortal: subscriptions.length > 0 },
@@ -920,7 +1170,7 @@ async function requireOwnedSubscription(
       response: json({ error: conflictMessage }, 409, origin, env)
     };
   }
-  return { sub };
+  return { sub, email };
 }
 
 async function requireOwnedActiveSubscription(request, env, origin, subscriptionId) {
@@ -1046,6 +1296,68 @@ function subOk(sub, origin, env, extra) {
   return json({ ok: true, ...extra, subscription: toPublicSubscription(sub) }, 200, origin, env);
 }
 
+async function collectSubscriptionStockItems(
+  env,
+  sub,
+  live = undefined,
+  overrideFn = null,
+  existingAddons = null
+) {
+  const liveSub =
+    live !== undefined
+      ? live
+      : sub && sub.subscriptionId
+        ? await stripeGet(env, subPath(sub)).catch(() => null)
+        : null;
+  const liveItems =
+    liveSub && liveSub.items && Array.isArray(liveSub.items.data) ? liveSub.items.data : [];
+  const liveMeta =
+    (liveSub && liveSub.metadata && typeof liveSub.metadata === "object" && liveSub.metadata) || {};
+  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
+  let recurring;
+  if (liveItems.length > 0) {
+    recurring = alignSubscribeMetaItems(liveItems, parsedSubItems, sub, liveMeta);
+    if (liveItems.length === 1 && sub && Number(sub.quantity) > recurring[0].qty) {
+      recurring[0] = {
+        ...recurring[0],
+        qty: Math.min(MAX_SUB_QTY, Math.floor(Number(sub.quantity)))
+      };
+    }
+  } else if (parsedSubItems.items.length > 0) {
+    recurring = parsedSubItems.items.map((it) => ({ ...it }));
+  } else {
+    const fallbackProductId = String((sub && sub.productId) || liveMeta.yl_product_id || "").trim();
+    recurring = fallbackProductId
+      ? [
+          {
+            productId: fallbackProductId,
+            variantLabel: String(
+              (sub && sub.variantLabel) || liveMeta.yl_variant_label || ""
+            ).trim(),
+            qty: Math.max(1, Math.floor(Number((sub && sub.quantity) || liveMeta.yl_quantity || 1)))
+          }
+        ]
+      : [];
+  }
+  if (typeof overrideFn === "function") {
+    recurring = overrideFn(recurring) || recurring;
+  }
+  const addons = Array.isArray(existingAddons)
+    ? existingAddons
+    : await listPendingAddonsForSubscription(env, sub).catch(() => []);
+  const combined = recurring.filter((it) => it && it.productId);
+  for (const ex of addons) {
+    if (ex && ex.productId) {
+      combined.push({
+        productId: ex.productId,
+        variantLabel: ex.variantLabel || "",
+        qty: Math.max(1, Number(ex.quantity) || 1)
+      });
+    }
+  }
+  return combined;
+}
+
 async function withManagedSub(request, env, origin, subscriptionId, fn, opts) {
   const limited = await enforceManageRateLimit(request, env, origin);
   if (limited) return limited;
@@ -1060,33 +1372,48 @@ async function withManagedSub(request, env, origin, subscriptionId, fn, opts) {
       )
     : await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
   if (owned.response) return owned.response;
-  return fn(owned.sub);
+  return fn(owned.sub, owned.email);
 }
 
 async function commitSubUpdate(env, origin, sub, entries, failMsg, resolveState) {
   const updated = await stripePost(env, subPath(sub), toFormParams(entries));
   if (!updated || !updated.id) return json({ error: failMsg }, 502, origin, env);
-  const { dbPatch, viewPatch } = resolveState(updated);
+  const { dbPatch, viewPatch } = await resolveState(updated);
   await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, dbPatch);
   return subOk({ ...sub, ...dbPatch, ...viewPatch }, origin, env);
 }
 
-async function loadSingleLiveSubItem(env, origin, sub, failMsg, multiMsg) {
+async function loadLiveSubItemTarget(env, origin, sub, requestedItemId, failMsg, multiMsg) {
   const live = await stripeGet(env, subPath(sub));
   const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
-  const item0 = items[0] || null;
-  const itemId = item0 && item0.id ? String(item0.id).trim() : "";
-  if (!live || !itemId) return { response: json({ error: failMsg }, 502, origin, env) };
+  if (!live || !items.length) return { response: json({ error: failMsg }, 502, origin, env) };
   const liveMeta = (live && live.metadata) || {};
   const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-  if (items.length > 1 || parsedSubItems.rawCount > 1) {
-    return { response: json({ error: multiMsg }, 409, origin, env) };
-  }
+  const target = resolveSubscriptionItemTarget(
+    items,
+    parsedSubItems,
+    requestedItemId,
+    multiMsg,
+    origin,
+    env
+  );
+  if (target.response) return target;
+  const { targetIndex, targetItem, itemId } = target;
+  if (!itemId || !targetItem) return { response: json({ error: failMsg }, 502, origin, env) };
+  const isMulti = items.length > 1 || parsedSubItems.rawCount > 1;
+  const metaList = alignSubscribeMetaItems(items, parsedSubItems, sub, liveMeta);
+  const targetMeta = metaList[targetIndex] || { productId: "", variantLabel: "", qty: 1 };
   return {
-    item0,
-    itemId,
+    live,
+    items,
     liveMeta,
-    singleMetaItem: parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null
+    parsedSubItems,
+    targetIndex,
+    targetItem,
+    itemId,
+    isMulti,
+    metaList,
+    targetMeta
   };
 }
 
@@ -1162,39 +1489,73 @@ export async function handleOrdersSubscriptionQuantity(
     ) {
       throw new ClientError(`Quantity must be a whole number between 1 and ${MAX_SUB_QTY}.`, 400);
     }
-    const loaded = await loadSingleLiveSubItem(
+    const failMsg = "Could not update quantity right now.";
+    const loaded = await loadLiveSubItemTarget(
       env,
       origin,
       sub,
-      "Could not update quantity right now.",
+      String((body && body.stripeItemId) || "").trim(),
+      failMsg,
       "This subscription includes multiple items. Use the billing portal to update item quantities."
     );
     if (loaded.response) return loaded.response;
-    if (sub.quantity === quantity) return subOk(sub, origin, env);
-    const { itemId, liveMeta, singleMetaItem } = loaded;
-    await assertSubscriptionStock(
-      env,
-      [
-        {
-          productId: (singleMetaItem && singleMetaItem.productId) || sub.productId,
-          variantLabel:
-            (singleMetaItem && singleMetaItem.variantLabel) ||
-            sub.variantLabel ||
-            String(liveMeta.yl_variant_label || "").trim(),
-          qty: quantity
-        }
-      ],
-      ctx
+    const {
+      live,
+      items,
+      liveMeta,
+      parsedSubItems,
+      targetIndex,
+      targetItem,
+      itemId,
+      isMulti,
+      metaList,
+      targetMeta
+    } = loaded;
+    const currentQty = isMulti
+      ? Math.max(1, Number((targetItem && targetItem.quantity) || targetMeta.qty || 1))
+      : sub.quantity;
+    if (currentQty === quantity) {
+      const catalog = isMulti ? await loadCatalog(env, ctx).catch(() => null) : null;
+      const hydratedItems = isMulti ? buildHydratedSubItems(live, sub, catalog) : [];
+      return subOk(
+        { ...sub, ...(hydratedItems.length ? { items: hydratedItems } : {}) },
+        origin,
+        env
+      );
+    }
+    const stockProductId = targetMeta.productId || (targetIndex === 0 ? sub.productId : "");
+    const stockVariant =
+      targetMeta.variantLabel ||
+      (targetIndex === 0 ? sub.variantLabel || String(liveMeta.yl_variant_label || "").trim() : "");
+    const stockItems = await collectSubscriptionStockItems(env, sub, live, (list) =>
+      list.map((it, idx) =>
+        idx === targetIndex
+          ? {
+              productId: stockProductId || it.productId,
+              variantLabel: stockVariant || it.variantLabel,
+              qty: quantity
+            }
+          : it
+      )
     );
-    const updatedSubItems = singleMetaItem
-      ? JSON.stringify([
-          {
-            id: singleMetaItem.productId,
-            q: quantity,
-            ...(singleMetaItem.variantLabel ? { v: singleMetaItem.variantLabel } : {})
-          }
-        ])
-      : "";
+    await assertSubscriptionStock(env, stockItems, ctx);
+    metaList[targetIndex] = { ...targetMeta, qty: quantity };
+    const nextTotalQty = isMulti
+      ? items.reduce(
+          (sum, it, j) =>
+            sum + (j === targetIndex ? quantity : Math.max(1, Number(it.quantity) || 1)),
+          0
+        )
+      : quantity;
+    const nextSummaryCents = isMulti
+      ? items.reduce((sum, it, j) => {
+          const unit = Math.max(0, Math.round(Number(it && it.price && it.price.unit_amount) || 0));
+          const q = j === targetIndex ? quantity : Math.max(1, Number(it.quantity) || 1);
+          return sum + unit * q;
+        }, 0)
+      : sub.unitAmountCents;
+    const serialized =
+      isMulti || parsedSubItems.items.length === 1 ? serializeSubscribeItemsMetadata(metaList) : "";
     return commitSubUpdate(
       env,
       origin,
@@ -1203,12 +1564,36 @@ export async function handleOrdersSubscriptionQuantity(
         "items[0][id]": itemId,
         "items[0][quantity]": quantity,
         proration_behavior: "none",
-        "metadata[yl_quantity]": quantity,
-        "metadata[yl_subscribe_items]":
-          updatedSubItems && updatedSubItems.length <= 490 ? updatedSubItems : null
+        "metadata[yl_quantity]": nextTotalQty,
+        "metadata[yl_unit_amount_cents]": isMulti && nextSummaryCents > 0 ? nextSummaryCents : null,
+        "metadata[yl_subscribe_items]": serialized || null
       },
-      "Could not update quantity right now.",
-      () => ({ dbPatch: { quantity } })
+      failMsg,
+      async () => {
+        const dbPatch =
+          isMulti && nextSummaryCents > 0
+            ? { quantity: nextTotalQty, unitAmountCents: nextSummaryCents }
+            : { quantity: nextTotalQty };
+        let hydratedItems = [];
+        if (isMulti) {
+          const catalog = await loadCatalog(env, ctx).catch(() => null);
+          const updatedLive = {
+            ...live,
+            metadata: {
+              ...liveMeta,
+              ...(serialized ? { yl_subscribe_items: serialized } : {})
+            },
+            items: {
+              data: items.map((it, j) => (j === targetIndex ? { ...it, quantity } : it))
+            }
+          };
+          hydratedItems = buildHydratedSubItems(updatedLive, sub, catalog);
+        }
+        return {
+          dbPatch,
+          viewPatch: hydratedItems.length ? { items: hydratedItems } : {}
+        };
+      }
     );
   });
 }
@@ -1221,27 +1606,7 @@ export async function handleOrdersSubscriptionOrderNow(
   ctx = null
 ) {
   return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
-    const live = await stripeGet(env, subPath(sub)).catch(() => null);
-    const liveMeta = (live && live.metadata) || {};
-    const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
-    const stockItems = parsedSubItems.items.length
-      ? [...parsedSubItems.items]
-      : [
-          {
-            productId: sub.productId || String(liveMeta.yl_product_id || "").trim(),
-            variantLabel: sub.variantLabel || String(liveMeta.yl_variant_label || "").trim(),
-            qty: sub.quantity || 1
-          }
-        ];
-    for (const ex of await listPendingAddonsForSubscription(env, sub).catch(() => [])) {
-      if (ex && ex.productId) {
-        stockItems.push({
-          productId: ex.productId,
-          variantLabel: ex.variantLabel || "",
-          qty: Math.max(1, Number(ex.quantity) || 1)
-        });
-      }
-    }
+    const stockItems = await collectSubscriptionStockItems(env, sub);
     await assertSubscriptionStock(env, stockItems, ctx);
     const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
     return commitSubUpdate(
@@ -1262,7 +1627,7 @@ export async function handleOrdersSubscriptionOrderNow(
             status: raw === "past_due" || raw === "unpaid" ? "past_due" : "active",
             currentPeriodEnd: periodEndMsOf(u) || addMonthsUtc(Date.now(), spec.intervalCount)
           },
-          viewPatch: { pendingAddons: [] }
+          viewPatch: { pendingAddons: [], appliedDiscount: null }
         };
       }
     );
@@ -1307,7 +1672,35 @@ export async function handleOrdersSubscriptionSkip(request, env, origin, subscri
   });
 }
 
-export async function handleOrdersSubscriptionCadence(request, env, origin, subscriptionId) {
+async function resolveSubscriptionItemTaxBehavior(item, live, env, ctx, taxEnabledMemo = null) {
+  const raw =
+    item && item.price && typeof item.price.tax_behavior === "string"
+      ? item.price.tax_behavior.trim().toLowerCase()
+      : "";
+  if (raw === "exclusive" || raw === "inclusive") return raw;
+  if (live && live.automatic_tax && live.automatic_tax.enabled === true) {
+    return "exclusive";
+  }
+  let taxEnabled;
+  if (taxEnabledMemo && taxEnabledMemo.resolved) {
+    taxEnabled = taxEnabledMemo.value;
+  } else {
+    taxEnabled = await isTaxEnabled(env, ctx).catch(() => false);
+    if (taxEnabledMemo) {
+      taxEnabledMemo.resolved = true;
+      taxEnabledMemo.value = taxEnabled;
+    }
+  }
+  return taxEnabled ? "exclusive" : "";
+}
+
+export async function handleOrdersSubscriptionCadence(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  ctx = null
+) {
   return withManagedSub(request, env, origin, subscriptionId, async (sub) => {
     const body = await readJson(request, "Invalid cadence update request.");
     const intervalKey = String((body && body.intervalKey) || "").trim();
@@ -1319,6 +1712,7 @@ export async function handleOrdersSubscriptionCadence(request, env, origin, subs
     const failMsg = "Could not update delivery cadence right now.";
     if (!live || !items.length) return json({ error: failMsg }, 502, origin, env);
     const entries = [];
+    const taxEnabledMemo = { resolved: false, value: false };
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const itemId = item && item.id ? String(item.id).trim() : "";
@@ -1333,6 +1727,13 @@ export async function handleOrdersSubscriptionCadence(request, env, origin, subs
       if (!itemId || !productId || !Number.isFinite(unitAmount) || unitAmount <= 0) {
         return json({ error: failMsg }, 502, origin, env);
       }
+      const taxBehavior = await resolveSubscriptionItemTaxBehavior(
+        item,
+        live,
+        env,
+        ctx,
+        taxEnabledMemo
+      );
       const p = `items[${i}]`;
       entries.push(
         [`${p}[id]`, itemId],
@@ -1340,7 +1741,8 @@ export async function handleOrdersSubscriptionCadence(request, env, origin, subs
         [`${p}[price_data][product]`, productId],
         [`${p}[price_data][unit_amount]`, Math.round(unitAmount)],
         [`${p}[price_data][recurring][interval]`, spec.interval],
-        [`${p}[price_data][recurring][interval_count]`, spec.intervalCount]
+        [`${p}[price_data][recurring][interval_count]`, spec.intervalCount],
+        [`${p}[price_data][tax_behavior]`, taxBehavior || null]
       );
     }
     entries.push(["proration_behavior", "none"], ["metadata[yl_interval_key]", intervalKey]);
@@ -1368,19 +1770,29 @@ export async function handleOrdersSubscriptionSwap(
     const requestedVariant = String((body && (body.variantLabel || body.variant)) || "").trim();
     if (!requestedVariant) throw new ClientError("Please select a scent or size.", 400);
     const failMsg = "Could not update this subscription right now.";
-    const loaded = await loadSingleLiveSubItem(
+    const loaded = await loadLiveSubItemTarget(
       env,
       origin,
       sub,
+      String((body && body.stripeItemId) || "").trim(),
       failMsg,
       "This subscription includes multiple items. Use the billing portal to update item options."
     );
     if (loaded.response) return loaded.response;
-    const { item0, itemId, liveMeta, singleMetaItem } = loaded;
+    const {
+      live,
+      items,
+      liveMeta,
+      targetIndex,
+      targetItem,
+      itemId,
+      isMulti,
+      metaList,
+      targetMeta
+    } = loaded;
     const productId =
-      (singleMetaItem && singleMetaItem.productId) ||
-      sub.productId ||
-      String(liveMeta.yl_product_id || "").trim();
+      targetMeta.productId ||
+      (targetIndex === 0 ? sub.productId || String(liveMeta.yl_product_id || "").trim() : "");
     const catalog = await loadCatalog(env, ctx);
     const entry = findEntry(catalog, productId);
     if (!entry || !isSubscribableProduct(entry)) {
@@ -1390,71 +1802,138 @@ export async function handleOrdersSubscriptionSwap(
     if (!opt) throw new ClientError("Selected option is not available for this product.", 400);
     const nextVariant = String(opt.label || requestedVariant).trim();
     const currentVariant = String(
-      sub.variantLabel ||
-        (singleMetaItem && singleMetaItem.variantLabel) ||
-        liveMeta.yl_variant_label ||
-        ""
+      (!isMulti ? sub.variantLabel : "") ||
+        targetMeta.variantLabel ||
+        (targetIndex === 0 ? sub.variantLabel || liveMeta.yl_variant_label || "" : "")
     ).trim();
     if (currentVariant && currentVariant.toLowerCase() === nextVariant.toLowerCase()) {
-      return subOk(sub, origin, env);
+      const hydratedItems = isMulti ? buildHydratedSubItems(live, sub, catalog) : [];
+      return subOk(
+        { ...sub, ...(hydratedItems.length ? { items: hydratedItems } : {}) },
+        origin,
+        env
+      );
     }
-    const qty = Math.max(1, Number(sub.quantity) || (singleMetaItem && singleMetaItem.qty) || 1);
-    await assertSubscriptionStock(
-      env,
-      [{ productId: entry.id || productId, variantLabel: nextVariant, qty }],
-      ctx
+    const qty = isMulti
+      ? Math.max(1, Number((targetItem && targetItem.quantity) || targetMeta.qty || 1))
+      : Math.max(1, Number(sub.quantity) || targetMeta.qty || 1);
+    const stockItems = await collectSubscriptionStockItems(env, sub, live, (list) =>
+      list.map((it, idx) =>
+        idx === targetIndex
+          ? { productId: entry.id || productId, variantLabel: nextVariant, qty }
+          : it
+      )
     );
+    await assertSubscriptionStock(env, stockItems, ctx);
     const nextUnitCents = computeSubscriptionUnitCents(
       entry.price,
       opt.priceDelta || 0,
       SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
     );
-    const stripeProductId = priceProductIdOf(item0);
+    const stripeProductId = priceProductIdOf(targetItem);
     if (!stripeProductId) return json({ error: failMsg }, 502, origin, env);
+    const taxBehavior = await resolveSubscriptionItemTaxBehavior(targetItem, live, env, ctx);
     const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
-    const rec = item0 && item0.price && item0.price.recurring;
-    const updatedSubItems = JSON.stringify([{ id: entry.id || productId, q: qty, v: nextVariant }]);
+    const rec = targetItem && targetItem.price && targetItem.price.recurring;
+    metaList[targetIndex] = { productId: entry.id || productId, qty, variantLabel: nextVariant };
+    const nextSummaryCents = isMulti
+      ? items.reduce((sum, it, j) => {
+          const unit =
+            j === targetIndex
+              ? nextUnitCents
+              : Math.max(0, Math.round(Number(it && it.price && it.price.unit_amount) || 0));
+          const q = j === targetIndex ? qty : Math.max(1, Number(it.quantity) || 1);
+          return sum + unit * q;
+        }, 0)
+      : nextUnitCents;
+    const serialized = serializeSubscribeItemsMetadata(metaList);
     return commitSubUpdate(
       env,
       origin,
       sub,
       {
         "items[0][id]": itemId,
-        "items[0][price_data][currency]": priceCurrencyOf(item0),
+        "items[0][price_data][currency]": priceCurrencyOf(targetItem),
         "items[0][price_data][product]": stripeProductId,
         "items[0][price_data][unit_amount]": nextUnitCents,
         "items[0][price_data][recurring][interval]": (rec && rec.interval) || spec.interval,
         "items[0][price_data][recurring][interval_count]":
           Number(rec && rec.interval_count) || spec.intervalCount,
+        "items[0][price_data][tax_behavior]": taxBehavior || null,
         "items[0][quantity]": qty,
         proration_behavior: "none",
-        "metadata[yl_variant_label]": nextVariant,
-        "metadata[yl_unit_amount_cents]": nextUnitCents,
-        "metadata[yl_subscribe_items]": updatedSubItems.length <= 490 ? updatedSubItems : null
+        "metadata[yl_variant_label]": !isMulti || targetIndex === 0 ? nextVariant : null,
+        "metadata[yl_unit_amount_cents]": nextSummaryCents,
+        "metadata[yl_subscribe_items]": serialized || null
       },
       failMsg,
-      () => ({ dbPatch: { variantLabel: nextVariant, unitAmountCents: nextUnitCents } })
+      () => {
+        const dbPatch = {
+          unitAmountCents: nextSummaryCents,
+          ...(!isMulti || targetIndex === 0 ? { variantLabel: nextVariant } : {})
+        };
+        let hydratedItems = [];
+        if (isMulti) {
+          const updatedLive = {
+            ...live,
+            metadata: {
+              ...liveMeta,
+              ...(serialized ? { yl_subscribe_items: serialized } : {})
+            },
+            items: {
+              data: items.map((it, j) =>
+                j === targetIndex
+                  ? {
+                      ...it,
+                      quantity: qty,
+                      price: { ...(it.price || {}), unit_amount: nextUnitCents }
+                    }
+                  : it
+              )
+            }
+          };
+          hydratedItems = buildHydratedSubItems(updatedLive, sub, catalog);
+        }
+        return {
+          dbPatch,
+          viewPatch: hydratedItems.length ? { items: hydratedItems } : {}
+        };
+      }
     );
   });
 }
 
-function isIneligibleAddonEntry(productId, entry) {
+function isIneligibleAddonEntry(productId, entry, catalog = null) {
   if (!productId || !entry) return true;
   if (
     productId === GIFT_CARD_ID ||
     productId === CUSTOM_BOX_ID ||
     productId.startsWith("bundle-") ||
-    productId.startsWith("workshop-")
+    productId.startsWith("workshop-") ||
+    productId.startsWith(TICKET_ID_PREFIX)
   ) {
     return true;
+  }
+  if (catalog) {
+    const bundles = bundleMapOf(catalog);
+    const strippedId = productId.startsWith("bundle-")
+      ? productId.slice("bundle-".length)
+      : productId;
+    const entryId = String(entry.id || "").trim();
+    if (bundles.has(productId) || bundles.has(strippedId) || (entryId && bundles.has(entryId))) {
+      return true;
+    }
   }
   return Boolean(
     entry.id === GIFT_CARD_ID ||
     entry.id === CUSTOM_BOX_ID ||
+    (typeof entry.id === "string" && entry.id.startsWith(TICKET_ID_PREFIX)) ||
     entry.isBundle ||
     Array.isArray(entry.products) ||
+    Array.isArray(entry.productIds) ||
     entry.isDigital ||
     entry.isWorkshop ||
+    entry.isTicket === true ||
     NON_PHYSICAL_ADDON_CATEGORIES.has(String(entry.category || "").toLowerCase())
   );
 }
@@ -1490,7 +1969,8 @@ export async function handleOrdersSubscriptionAddAddon(
       productId === GIFT_CARD_ID ||
       productId === CUSTOM_BOX_ID ||
       productId.startsWith("bundle-") ||
-      productId.startsWith("workshop-")
+      productId.startsWith("workshop-") ||
+      productId.startsWith(TICKET_ID_PREFIX)
     ) {
       throw new ClientError(
         "Gift cards, custom boxes, bundles, and workshops cannot be added to a subscription box.",
@@ -1498,9 +1978,19 @@ export async function handleOrdersSubscriptionAddAddon(
       );
     }
     const catalog = await loadCatalog(env, ctx);
-    const entry = findEntry(catalog, productId);
+    const bundles = bundleMapOf(catalog);
+    const normalizedBundleId = productId.startsWith("bundle-")
+      ? productId.slice("bundle-".length)
+      : productId;
+    if (bundles.has(productId) || bundles.has(normalizedBundleId)) {
+      throw new ClientError(
+        "Gift cards, custom boxes, bundles, and workshops cannot be added to a subscription box.",
+        400
+      );
+    }
+    const entry = productMapOf(catalog).get(productId) || null;
     if (!entry) throw new ClientError("Product not found.", 404);
-    if (isIneligibleAddonEntry(productId, entry)) {
+    if (isIneligibleAddonEntry(productId, entry, catalog)) {
       throw new ClientError(
         "Only physical in-stock items can be added to a subscription box.",
         400
@@ -1529,27 +2019,18 @@ export async function handleOrdersSubscriptionAddAddon(
         409
       );
     }
-    const combinedStockItems = [
-      ...(sub.productId
-        ? [
-            {
-              productId: sub.productId,
-              variantLabel: sub.variantLabel || "",
-              qty: Math.max(1, Number(sub.quantity) || 1)
-            }
-          ]
-        : []),
-      ...existingAddons
-        .filter((ex) => ex && ex.productId)
-        .map((ex) => ({
-          productId: ex.productId,
-          variantLabel: ex.variantLabel || "",
-          qty: Math.max(1, Number(ex.quantity) || 1)
-        })),
-      { productId: entry.id || productId, variantLabel: canonicalVariant, qty }
-    ];
+    const combinedStockItems = await collectSubscriptionStockItems(
+      env,
+      sub,
+      undefined,
+      (list) => [
+        ...list,
+        { productId: entry.id || productId, variantLabel: canonicalVariant, qty }
+      ],
+      existingAddons
+    );
     await assertSubscriptionStock(env, combinedStockItems, ctx);
-    const taxEnabled = await isTaxEnabled(env).catch(() => false);
+    const taxEnabled = await isTaxEnabled(env, ctx).catch(() => false);
     const description = `${entry.name}${canonicalVariant ? ` (${canonicalVariant})` : ""} — One-time add-on`;
     const created = await stripePost(
       env,
@@ -1621,5 +2102,297 @@ export async function handleOrdersSubscriptionRemoveAddon(request, env, origin, 
       removedInvoiceItemId: invoiceItemId,
       pendingAddons
     });
+  });
+}
+
+export async function handleOrdersSubscriptionApplyReward(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  ctx = null
+) {
+  return withManagedSub(request, env, origin, subscriptionId, async (sub, email) => {
+    const body = await readJson(request, "Invalid reward request.");
+    const rawCode = String((body && (body.code || body.promoCode)) || "")
+      .trim()
+      .toUpperCase();
+    if (!rawCode || rawCode.length > 64) {
+      throw new ClientError("Please select a reward code to apply.", 400);
+    }
+    if (!env.STRIPE_SECRET_KEY) {
+      return json({ error: "Subscriptions are temporarily unavailable." }, 503, origin, env);
+    }
+
+    const site = await loadSiteSettings(env, ctx);
+    if (site && site.enablePromoCodes === false) {
+      return json({ error: "Promo codes are switched off right now." }, 404, origin, env);
+    }
+
+    const now = Date.now();
+    const nowSec = Math.floor(now / 1000);
+    const canonicalEmail = canonicalEmailForDedupe(email);
+
+    // Verify reward ownership in D1 before touching Stripe.
+    let rewardSource = "";
+    const loyaltyRow = await findRewardByCode(env.STATE_DB, email, rawCode);
+    let referralRow = null;
+    if (loyaltyRow) {
+      rewardSource = "loyalty";
+    } else {
+      referralRow = await findReferralRewardByCode(env.STATE_DB, canonicalEmail, rawCode);
+      if (referralRow) rewardSource = "referral";
+    }
+    if (!rewardSource) {
+      return json({ error: "Reward code not found." }, 404, origin, env);
+    }
+    if (rewardSource === "loyalty" && site && site.enableLoyaltyPoints === false) {
+      return json({ error: "Alt-Points rewards are switched off right now." }, 404, origin, env);
+    }
+
+    const promoId = rewardSource === "loyalty" ? loyaltyRow.promoId : referralRow.promoId;
+    const code = rewardSource === "loyalty" ? loyaltyRow.code : referralRow.code;
+    const amountCents =
+      rewardSource === "loyalty" ? loyaltyRow.amountCents || 500 : referralRow.amountCents || 500;
+    const isSpendable =
+      rewardSource === "loyalty"
+        ? loyaltyRow.status === "active" && loyaltyRow.expiresAt > nowSec
+        : referralRow.status === "rewarded" && referralRow.expiresAt > nowSec;
+    if (!promoId || !isSpendable) {
+      return json(
+        { error: "This reward code has already been used or has expired." },
+        409,
+        origin,
+        env
+      );
+    }
+
+    if (await isPromoExhaustedInD1(env, { id: promoId, max_redemptions: 1 }, now)) {
+      return json(
+        { error: "This reward code is already in use on another checkout or subscription." },
+        409,
+        origin,
+        env
+      );
+    }
+
+    const stripeSub = await stripeGet(
+      env,
+      `${subPath(sub)}?expand[]=discounts.promotion_code&expand[]=discounts.coupon`
+    );
+    if (!stripeSub || !stripeSub.id) {
+      return json({ error: "Could not verify subscription status right now." }, 502, origin, env);
+    }
+    if (
+      stripeSub.status !== "active" ||
+      stripeSub.cancel_at_period_end ||
+      stripeSub.pause_collection
+    ) {
+      return json(
+        { error: "Only active subscriptions can receive a reward discount." },
+        409,
+        origin,
+        env
+      );
+    }
+    if (extractAppliedDiscount(stripeSub)) {
+      return json(
+        { error: "This subscription already has a reward discount queued for the next shipment." },
+        409,
+        origin,
+        env
+      );
+    }
+
+    const liveItems =
+      stripeSub.items && Array.isArray(stripeSub.items.data) ? stripeSub.items.data : [];
+    let subSubtotalCents = 0;
+    if (liveItems.length > 0) {
+      for (const it of liveItems) {
+        const unit = Number(it && it.price && it.price.unit_amount);
+        const q = Math.max(1, Math.floor(Number((it && it.quantity) || 1)) || 1);
+        if (Number.isFinite(unit) && unit > 0) subSubtotalCents += Math.round(unit) * q;
+      }
+    }
+    if (!(subSubtotalCents > 0)) {
+      subSubtotalCents = isMultiItemSummary(sub)
+        ? Math.max(0, Math.round(Number(sub.unitAmountCents) || 0))
+        : Math.max(0, Math.round(Number(sub.unitAmountCents) || 0)) *
+          Math.max(1, Math.floor(Number(sub.quantity) || 1));
+    }
+
+    // Validate the live Stripe promotion code & coupon before reserving or attaching.
+    const promoRes = await stripeGetDetailed(
+      env,
+      `/promotion_codes/${encodeURIComponent(promoId)}?expand[]=coupon`
+    );
+    if (!promoRes.ok) {
+      if (promoRes.status === 404 || promoRes.status === 400) {
+        return json(
+          { error: "This reward code is no longer valid or has expired." },
+          409,
+          origin,
+          env
+        );
+      }
+      return json({ error: "Could not verify this reward code right now." }, 502, origin, env);
+    }
+    const stripePromo = promoRes.data;
+    if (!stripePromo || stripePromo.active !== true) {
+      return json(
+        { error: "This reward code has already been used or is no longer active." },
+        409,
+        origin,
+        env
+      );
+    }
+    if (
+      stripePromo.expires_at != null &&
+      Number(stripePromo.expires_at) > 0 &&
+      Number(stripePromo.expires_at) <= nowSec
+    ) {
+      return json({ error: "This reward code has expired." }, 409, origin, env);
+    }
+    let coupon =
+      (stripePromo.coupon && typeof stripePromo.coupon === "object" ? stripePromo.coupon : null) ||
+      (stripePromo.promotion &&
+      stripePromo.promotion.coupon &&
+      typeof stripePromo.promotion.coupon === "object"
+        ? stripePromo.promotion.coupon
+        : null);
+    const rawCouponId =
+      typeof stripePromo.coupon === "string"
+        ? stripePromo.coupon
+        : stripePromo.promotion && typeof stripePromo.promotion.coupon === "string"
+          ? stripePromo.promotion.coupon
+          : "";
+    if (!coupon && rawCouponId) {
+      coupon = await stripeGet(env, `/coupons/${encodeURIComponent(rawCouponId)}`);
+    }
+    if (!coupon || coupon.valid !== true) {
+      return json({ error: "This reward code is no longer valid." }, 409, origin, env);
+    }
+    if (coupon.duration !== "once") {
+      return json(
+        { error: "Only one-time reward discounts can be applied to a subscription." },
+        400,
+        origin,
+        env
+      );
+    }
+    const promoMax =
+      stripePromo.max_redemptions != null ? Number(stripePromo.max_redemptions) : null;
+    const promoRedeemed = Number(stripePromo.times_redeemed || 0);
+    if (promoMax != null && Number.isFinite(promoMax) && promoRedeemed >= promoMax) {
+      return json({ error: "This reward code has already been used." }, 409, origin, env);
+    }
+    const couponMax = coupon.max_redemptions != null ? Number(coupon.max_redemptions) : null;
+    const couponRedeemed = Number(coupon.times_redeemed || 0);
+    if (couponMax != null && Number.isFinite(couponMax) && couponRedeemed >= couponMax) {
+      return json({ error: "This reward code has already been used." }, 409, origin, env);
+    }
+    const minAmountCents = Number(
+      stripePromo.restrictions && stripePromo.restrictions.minimum_amount
+    );
+    if (
+      Number.isFinite(minAmountCents) &&
+      minAmountCents > 0 &&
+      subSubtotalCents < minAmountCents
+    ) {
+      const minDollars =
+        minAmountCents % 100 === 0
+          ? `$${minAmountCents / 100}`
+          : `$${(minAmountCents / 100).toFixed(2)}`;
+      return json(
+        {
+          error: `This reward code requires a subscription subtotal of at least ${minDollars}.`
+        },
+        400,
+        origin,
+        env
+      );
+    }
+    const discountCents =
+      Number(coupon.amount_off) > 0
+        ? Math.round(Number(coupon.amount_off))
+        : Number(coupon.percent_off) > 0
+          ? Math.round((subSubtotalCents * Number(coupon.percent_off)) / 100)
+          : amountCents;
+    if (subSubtotalCents < discountCents + STRIPE_MIN_CHARGE_CENTS) {
+      return json(
+        {
+          error:
+            "This subscription total is too low for this reward code. Add another item or increase quantity first."
+        },
+        400,
+        origin,
+        env
+      );
+    }
+
+    // Atomically lock the promo in `promo_redemptions` before mutating Stripe so
+    // concurrent checkout or subscription requests cannot double-spend it, while
+    // keeping loyalty/referral row status unredeemed until `invoice.paid`.
+    const holdSessionId = `sub_${sub.subscriptionId}`;
+    const reserved = await reservePromoRedemption(
+      env.STATE_DB,
+      {
+        sessionId: holdSessionId,
+        promoId,
+        couponId: (coupon && coupon.id) || null,
+        code,
+        maxPromoRedemptions:
+          promoMax != null && Number.isFinite(promoMax) && promoMax > 0 ? Math.min(1, promoMax) : 1,
+        maxCouponRedemptions:
+          couponMax != null && Number.isFinite(couponMax) && couponMax > 0 ? couponMax : null,
+        stripePromoTimesRedeemed: promoRedeemed,
+        stripeCouponTimesRedeemed: couponRedeemed
+      },
+      now
+    );
+    if (!reserved || !reserved.ok) {
+      return json(
+        { error: "This reward code is already in use or has expired." },
+        409,
+        origin,
+        env
+      );
+    }
+
+    const params = toFormParams({
+      "discounts[0][promotion_code]": promoId
+    });
+    params.append("expand[]", "discounts.promotion_code");
+    params.append("expand[]", "discounts.coupon");
+    let updated;
+    try {
+      updated = await stripePost(env, subPath(sub), params);
+    } catch {
+      updated = null;
+    }
+
+    if (!updated || !updated.id) {
+      await releasePromoRedemption(env.STATE_DB, holdSessionId, Date.now(), promoId).catch(
+        (rbErr) => {
+          console.error("subscriptions: promo hold release failed:", rbErr && rbErr.message);
+        }
+      );
+      return json(
+        { error: "Could not apply this reward right now. Please try again." },
+        502,
+        origin,
+        env
+      );
+    }
+
+    const appliedDiscount = extractAppliedDiscount(updated) || {
+      promoId,
+      code,
+      amountOffCents: discountCents || amountCents
+    };
+    if (!appliedDiscount.code && code) appliedDiscount.code = code;
+    if (!appliedDiscount.promoId && promoId) appliedDiscount.promoId = promoId;
+
+    return subOk({ ...sub, appliedDiscount }, origin, env, { appliedDiscount });
   });
 }

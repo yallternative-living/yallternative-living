@@ -872,6 +872,75 @@ async function main() {
     );
   }
 
+  // 8. Gift receipt claim form supports store_credit radio card & inline info note
+  console.log("\n8. Gift receipt claim form supports store_credit resolution & inline info note");
+  {
+    let submittedForm = null;
+    const envCredit = loadOrdersSandbox({
+      search: "?gift_receipt=v1.store-credit-tok.sig",
+      fetch: async (url, init) => {
+        if (String(url).startsWith("/api/gift-receipt")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, giftReceipt: true, order: sampleGiftOrder() })
+          };
+        }
+        if (String(url) === "/api/orders/claims") {
+          submittedForm = init && init.body;
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, reference: "YL-RC-GIFT-SC01", emailed: true })
+          };
+        }
+        return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
+      }
+    });
+    await flushMicrotasks();
+
+    const radios = envCredit.dom.ordersList
+      .querySelectorAll("input")
+      .filter((i) => i.type === "radio" && i.name === "resolution");
+    const radioValues = radios.map((r) => r.value);
+    eq(
+      radioValues,
+      ["exchange", "replacement", "store_credit"],
+      "gift receipt offers exchange, replacement, and store_credit (no refund)"
+    );
+    const creditNote = envCredit.dom.ordersList.querySelector("#giftClaimCreditNote");
+    assert(Boolean(creditNote) && creditNote.hidden === true, "gift credit note starts hidden");
+
+    const scRadio = radios.find((r) => r.value === "store_credit");
+    radios.forEach((r) => {
+      r.checked = r === scRadio;
+    });
+    const resGrid = envCredit.dom.ordersList.querySelector(".gift-resolution-grid");
+    resGrid.dispatchEvent({ type: "change" });
+    eq(creditNote.hidden, false, "gift credit note shows when store_credit selected");
+    assert(
+      /digital gift card/i.test(creditNote.textContent),
+      "gift credit note explains digital gift card issuance"
+    );
+
+    const emailInput = envCredit.dom.ordersList.querySelector("#giftRecipientEmail");
+    emailInput.value = "gift-recipient-sc@example.com";
+    const firstItemCb = envCredit.dom.ordersList
+      .querySelectorAll("input")
+      .find((i) => i.type === "checkbox" && i.name === "items");
+    firstItemCb.checked = true;
+    const form = envCredit.dom.ordersList.querySelector("#giftClaimForm");
+    form.dispatchEvent({ type: "submit" });
+    await flushMicrotasks();
+
+    assert(Boolean(submittedForm), "submits gift claim form");
+    eq(
+      submittedForm.get("resolution"),
+      "store_credit",
+      "submits resolution=store_credit on gift claim"
+    );
+  }
+
   console.log(`\ngift-receipt-client.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

@@ -3972,6 +3972,7 @@
         { key: "enableUsageGuideEmails", label: "Usage Guide Emails" },
         { key: "enableReplenishmentEmails", label: "Restock Reminders" },
         { key: "enableWinbackEmails", label: "Welcome-Back Codes", defaultOn: false },
+        { key: "enableRewardExpiryReminders", label: "Reward Expiry Reminders", defaultOn: false },
         { key: "enableLowStockAlerts", label: "Low-Stock Alerts", defaultOn: false },
         { key: "enableOrderDigest", label: "Daily Order Digest" },
         { key: "enableMarketReminders", label: "Market Reminders" },
