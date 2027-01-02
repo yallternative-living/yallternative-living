@@ -114,6 +114,10 @@ async function run() {
     );
 
     // Clicking an inline pill must not uncheck its checkbox
+    await bugPage.waitForFunction(
+      () => Boolean(document.getElementById("pdpRitualSection")?._ylRitualInit),
+      { timeout: 5000 }
+    );
     await bugPage.click(
       `#pdpRitualSection .pdp-ritual-variant-group[data-product-id="${pricedPair.id}"] .pdp-variant-option`
     );

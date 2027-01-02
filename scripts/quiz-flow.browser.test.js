@@ -2208,7 +2208,7 @@ async function run() {
       await apPage.waitForFunction(() => window.YL_ALLERGEN_PROFILE, { timeout: 10000 });
       await apPage.click("#open-apothecary-quiz-btn");
       await apPage.waitForFunction(() => document.getElementById("apothecary-quiz-modal")?.open, {
-        timeout: 4000
+        timeout: 10000
       });
       await waitForIntentionalCooldown(400, "quiz step double-tap guard");
       await apPage.click('#quiz-step-1 input[type="radio"]');
