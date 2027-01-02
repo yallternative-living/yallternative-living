@@ -159,6 +159,7 @@ async function pageWith(browser, base, scenario) {
     loyaltyBalance: [],
     receiptTotals: [],
     subActions: [],
+    reviews: [],
     analytics: []
   };
   const pageErrors = [];
@@ -246,6 +247,23 @@ async function pageWith(browser, base, scenario) {
           }
         }
       };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/review") {
+      const postBody = req.postData() || "";
+      seen.reviews.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: postBody
+      });
+      const answer =
+        typeof scenario.review === "function"
+          ? scenario.review({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: postBody
+            })
+          : scenario.review || { status: 200, body: { ok: true, sent: true, d1Verified: true } };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/change-request") {
@@ -7194,6 +7212,200 @@ async function main() {
       s26.pageErrors.join(" | ")
     );
     await s26.context.close();
+
+    console.log("\nScenario 27: lazy-loaded multi-item review drawer & 401 expired session");
+    const boxProducts = catalog.products
+      .filter((p) => p && p.category !== "gift-cards" && p.category !== "workshops")
+      .slice(0, 5);
+    const boxOrder = {
+      sessionId: "cs_test_box_drawer_A1B2C3D4",
+      placedAt: 1735000000,
+      currency: "usd",
+      amountTotalCents: 6500,
+      status: "delivered",
+      delivery: "shipping",
+      trackingUrl: "",
+      shippedAt: 1735086400,
+      reviewedProductIds: [boxProducts[0].id],
+      items: [
+        {
+          productId: "pick-and-mix",
+          name: "Pick & Mix 5-Item Box",
+          quantity: 1,
+          unitCents: 6500,
+          reorderable: false,
+          boxProductIds: boxProducts.map((p) => p.id)
+        }
+      ],
+      claims: [],
+      changeRequests: [],
+      giftCardDeliveries: [],
+      allowedChangeActions: [],
+      changeRequestEligible: false
+    };
+    let rejectNextReview401 = false;
+    const s27 = await pageWith(browser, base, {
+      list: {
+        status: 200,
+        body: {
+          orders: [boxOrder],
+          totalCount: 1,
+          totalAllCount: 1,
+          hasMore: false,
+          nextOffset: null,
+          statusCounts: { all: 1, processing: 0, shipped: 0, delivered: 1, cancelled: 0 },
+          claims: [],
+          changeRequests: [],
+          claimToken: "v1.mock-claim.sig",
+          sessionToken: "v1.mock-orders-review-session.sig"
+        }
+      },
+      review: () => {
+        if (rejectNextReview401) {
+          return {
+            status: 401,
+            body: {
+              ok: false,
+              sent: false,
+              error: "Your order session has expired. Request a fresh sign-in link."
+            }
+          };
+        }
+        return { status: 200, body: { ok: true, sent: true, d1Verified: true } };
+      }
+    });
+    await s27.page.setViewport({ width: 1280, height: 860 });
+    const s27Assets = [];
+    s27.page.on("request", (req) => {
+      const u = req.url();
+      if (u.includes("orders-review-drawer") || u.includes("orders-panels.css")) {
+        s27Assets.push(u);
+      }
+    });
+    await s27.page.goto(`${base}/orders.html?token=v1.s27.sig`, { waitUntil: "domcontentloaded" });
+    await waitFor(s27.page, () => document.querySelectorAll(".orders-card").length === 1);
+    const s27BeforeClick = await s27.page.evaluate(() => ({
+      hasReviewBtn: Boolean(document.querySelector(".orders-review-btn")),
+      reviewedBadges: document.querySelectorAll(".orders-item-reviewed-badge").length,
+      reviewLinks: document.querySelectorAll(".orders-item-review-link").length,
+      drawerLoaded: Boolean(window.YL_ORDERS_REVIEW_DRAWER)
+    }));
+    check(
+      "Scenario 27: initial load defers review drawer JS/CSS and renders Review items + Reviewed badge",
+      s27BeforeClick.hasReviewBtn &&
+        s27BeforeClick.reviewedBadges === 1 &&
+        s27BeforeClick.reviewLinks === 4 &&
+        !s27BeforeClick.drawerLoaded &&
+        s27Assets.length === 0,
+      JSON.stringify({ s27BeforeClick, s27Assets })
+    );
+
+    await s27.page.click(".orders-review-btn");
+    await waitFor(s27.page, () => Boolean(document.getElementById("ordersReviewDialog")?.open));
+    check(
+      "Scenario 27: clicking Review items lazy-loads orders-review-drawer.js and orders-panels.css",
+      s27Assets.some((u) => u.includes("orders-review-drawer.js")) &&
+        s27Assets.some((u) => u.includes("orders-panels.css")),
+      JSON.stringify(s27Assets)
+    );
+
+    await s27.page.type("#ordersReviewDisplayName", "Morgan R.");
+    // Submit remaining 4 items in one session without Turnstile prompts
+    for (let idx = 1; idx < boxProducts.length; idx++) {
+      await waitFor(s27.page, () =>
+        Boolean(document.querySelector(".orders-review-star[data-star='5']"))
+      );
+      await s27.page.click(".orders-review-star[data-star='5']");
+      await s27.page.type(
+        "#ordersReviewTextarea",
+        `Loved ${boxProducts[idx].name} — rich texture and clean scent.`
+      );
+      if (idx === 1) {
+        await s27.page.click('.orders-review-pill[data-scent-feel="Subtle"]');
+      }
+      await s27.page.click("#ordersReviewSubmitBtn");
+      await s27.page.waitForFunction(
+        (expectedCount) =>
+          document.querySelectorAll(".orders-item-reviewed-badge").length === expectedCount,
+        { timeout: 4000 },
+        idx + 1
+      );
+    }
+
+    const s27AfterAll = await s27.page.evaluate(() => ({
+      reviewedBadges: document.querySelectorAll(".orders-item-reviewed-badge").length,
+      remainingLinks: document.querySelectorAll(".orders-item-review-link").length,
+      doneHeading:
+        document.querySelector(".orders-review-already-done h3")?.textContent?.trim() || "",
+      ftcNote: document.querySelector(".orders-review-ftc-note")?.textContent?.trim() || ""
+    }));
+    check(
+      "Scenario 27: submitting remaining 4 items sends Bearer session token and marks all 5 Reviewed",
+      s27.seen.reviews.length === 4 &&
+        s27.seen.reviews.every((r) => r.auth === "Bearer v1.mock-orders-review-session.sig") &&
+        s27AfterAll.reviewedBadges === 5 &&
+        s27AfterAll.remainingLinks === 0 &&
+        s27AfterAll.doneHeading === "All items reviewed",
+      JSON.stringify({ seenCount: s27.seen.reviews.length, s27AfterAll })
+    );
+
+    // Close drawer with Escape
+    await s27.page.keyboard.press("Escape");
+    await waitFor(s27.page, () => !document.getElementById("ordersReviewDialog")?.open);
+
+    // Expired session (401) preserves typed text and displays clear sign-in message
+    const s27Exp = await pageWith(browser, base, {
+      list: {
+        status: 200,
+        body: {
+          orders: [{ ...boxOrder, reviewedProductIds: [] }],
+          totalCount: 1,
+          totalAllCount: 1,
+          hasMore: false,
+          nextOffset: null,
+          statusCounts: { all: 1, processing: 0, shipped: 0, delivered: 1, cancelled: 0 },
+          claims: [],
+          changeRequests: [],
+          claimToken: "v1.mock-claim.sig",
+          sessionToken: "v1.expired-orders-session.sig"
+        }
+      },
+      review: () => ({
+        status: 401,
+        body: { ok: false, sent: false, error: "Expired" }
+      })
+    });
+    await s27Exp.page.goto(`${base}/orders.html?token=v1.s27exp.sig`, {
+      waitUntil: "domcontentloaded"
+    });
+    await waitFor(s27Exp.page, () => Boolean(document.querySelector(".orders-item-review-link")));
+    await s27Exp.page.click(".orders-item-review-link");
+    await waitFor(s27Exp.page, () => Boolean(document.getElementById("ordersReviewDialog")?.open));
+    await s27Exp.page.type("#ordersReviewDisplayName", "Morgan R.");
+    await s27Exp.page.click(".orders-review-star[data-star='4']");
+    const preservedText = "My carefully written review that must not be lost on 401.";
+    await s27Exp.page.type("#ordersReviewTextarea", preservedText);
+    await s27Exp.page.click("#ordersReviewSubmitBtn");
+    await waitFor(
+      s27Exp.page,
+      () => document.getElementById("ordersReviewError")?.hidden === false
+    );
+    const expState = await s27Exp.page.evaluate(() => ({
+      errorText: document.getElementById("ordersReviewError")?.textContent?.trim() || "",
+      textareaValue: document.getElementById("ordersReviewTextarea")?.value || ""
+    }));
+    check(
+      "Scenario 27: HTTP 401 shows expired-session alert and preserves typed review text",
+      /fresh sign-in link/i.test(expState.errorText) && expState.textareaValue === preservedText,
+      JSON.stringify(expState)
+    );
+    check(
+      "Scenario 27 has zero uncaught page errors",
+      s27.pageErrors.length === 0 && s27Exp.pageErrors.length === 0,
+      [...s27.pageErrors, ...s27Exp.pageErrors].join(" | ")
+    );
+    await s27.context.close();
+    await s27Exp.context.close();
   } finally {
     await browser.close();
     server.close();

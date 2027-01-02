@@ -1701,6 +1701,202 @@ async function run() {
         false,
         "review without email omits orderRef from snippet"
       );
+
+      {
+        console.log(
+          "\n16. Authenticated orders-session review drawer flow (Turnstile bypass, 10/hr quota, 401 fail-closed, D1 order_signals markers)"
+        );
+        const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+        const { ORDERS_SESSION_PURPOSE } = await import("../workers/routes/orders-session.js");
+        const { recordOrder } = await import("../workers/state/retention.js");
+
+        const authSecret = "test-orders-review-secret-key-0123456789abcdef";
+        const boxEmail = "box.reviewer@example.com";
+        const boxEmailHash = await hashEmail(boxEmail);
+        const boxSessionId = "cs_test_box_review_55556666";
+        const boxRef = shortOrderRef(boxSessionId);
+        const boxProducts = [
+          "sleep-salve",
+          "backroad-soak",
+          "tallow-balm",
+          "rosemary-beard-oil",
+          "cedarwood-scrub"
+        ];
+        await recordOrder(db, {
+          orderId: boxSessionId,
+          email: boxEmail,
+          productIds: boxProducts
+        });
+        await recordOrderRow(db, {
+          sessionId: boxSessionId,
+          email: boxEmail,
+          placedAt: 1735000000,
+          currency: "usd",
+          amountTotalCents: 6500,
+          status: "delivered",
+          items: [
+            {
+              productId: "pick-and-mix",
+              name: "Pick & Mix 5-Item Box",
+              quantity: 1,
+              unitCents: 6500,
+              boxProductIds: boxProducts
+            }
+          ]
+        });
+
+        const validSession = await signToken(authSecret, {
+          subject: await sealSubject(authSecret, boxEmailHash),
+          purpose: ORDERS_SESSION_PURPOSE,
+          ttlSeconds: 1800
+        });
+        const expiredSession = await signToken(authSecret, {
+          subject: await sealSubject(authSecret, boxEmailHash),
+          purpose: ORDERS_SESSION_PURPOSE,
+          ttlSeconds: 60,
+          now: Date.now() - 120 * 1000
+        });
+        const wrongPurposeToken = await signToken(authSecret, {
+          subject: await sealSubject(authSecret, boxEmailHash),
+          purpose: "orders",
+          ttlSeconds: 1800
+        });
+
+        const authEnv = (rlOverride) => ({
+          ...d1Env(),
+          MAGIC_LINK_SECRET: authSecret,
+          TURNSTILE_SECRET_KEY: "test-turnstile-secret-should-be-skipped-for-orders-session",
+          RATE_LIMIT_COUNTER: rlOverride || makeRateLimiter()
+        });
+
+        // Invalid, expired, malformed, and wrong-purpose Bearer tokens fail closed with 401
+        for (const [label, authHeader] of [
+          ["invalid token", "Bearer v1.bogus.token"],
+          ["expired session token", `Bearer ${expiredSession.token}`],
+          ["wrong-purpose token", `Bearer ${wrongPurposeToken.token}`],
+          ["malformed header", "Basic dXNlcjpwYXNz"]
+        ]) {
+          mockResend([]);
+          const badRes = await worker.fetch(
+            makeFormRequest(
+              "/api/review",
+              {
+                name: "Morgan R.",
+                product: "Sleep Salve",
+                productId: "sleep-salve",
+                orderRef: boxRef,
+                rating: "5",
+                review: "Great balm."
+              },
+              { ip: "198.51.100.90", headers: { Authorization: authHeader } }
+            ),
+            authEnv()
+          );
+          eq(badRes.status, 401, `POST /api/review rejects ${label} with HTTP 401`);
+          eq(resendCalls.length, 0, `POST /api/review sends zero emails on ${label}`);
+        }
+
+        // Submit all 5 items in one session with TURNSTILE_SECRET_KEY enabled and NO Turnstile token:
+        // every item succeeds, resolves email server-side, marks d1Verified: true, and persists marker.
+        const sharedLimiter = makeRateLimiter();
+        const boxEnv = authEnv(sharedLimiter);
+        for (let i = 0; i < boxProducts.length; i++) {
+          const pid = boxProducts[i];
+          mockResend([{ status: 200 }, { status: 200 }]);
+          const r = await worker.fetch(
+            makeFormRequest(
+              "/api/review",
+              {
+                name: "Morgan R.",
+                product: pid,
+                productId: pid,
+                orderRef: boxRef,
+                rating: "5",
+                scentFeel: "Subtle",
+                review: `Honest review #${i + 1} for ${pid}.`
+              },
+              {
+                ip: "198.51.100.91",
+                headers: { Authorization: `Bearer ${validSession.token}` }
+              }
+            ),
+            boxEnv
+          );
+          eq(r.status, 200, `authenticated box item ${i + 1}/5 returns 200 without Turnstile`);
+          const body = await r.json();
+          eq(body.ok, true, `box item ${i + 1}/5 ok: true`);
+          eq(body.sent, true, `box item ${i + 1}/5 sent: true`);
+          eq(body.d1Verified, true, `box item ${i + 1}/5 resolves d1Verified: true`);
+          eq(body.reviewedProductId, pid, `box item ${i + 1}/5 returns reviewedProductId`);
+          eq(resendCalls.length, 2, `box item ${i + 1}/5 sends shop copy + resolved buyer ack`);
+          eq(
+            resendCalls[1].body.to[0],
+            boxEmail,
+            `box item ${i + 1}/5 confirmation goes to server-resolved email`
+          );
+        }
+
+        // Verify all 5 markers were written to order_signals under review:<emailHash>
+        const markerRows = await db
+          .prepare(
+            "SELECT order_id, email, product_ids, categories, placed_at FROM order_signals WHERE email_hash = ?"
+          )
+          .bind(`review:${boxEmailHash}`)
+          .all();
+        eq(
+          (markerRows.results || []).length,
+          5,
+          "all 5 submitted box items are recorded in order_signals"
+        );
+        ok(
+          (markerRows.results || []).every((row) => row.email === "" && row.placed_at === 0),
+          "review markers keep email empty and placed_at = 0 so order queries never collide"
+        );
+
+        // Authenticated quota allows up to 10/hour and throttles the 11th with 429
+        for (let i = 5; i < 10; i++) {
+          mockResend([{ status: 200 }, { status: 200 }]);
+          const r = await worker.fetch(
+            makeFormRequest(
+              "/api/review",
+              {
+                name: "Morgan R.",
+                product: "sleep-salve",
+                productId: "sleep-salve",
+                orderRef: boxRef,
+                rating: "4",
+                review: `Extra review #${i + 1}.`
+              },
+              {
+                ip: "198.51.100.91",
+                headers: { Authorization: `Bearer ${validSession.token}` }
+              }
+            ),
+            boxEnv
+          );
+          eq(r.status, 200, `authenticated review ${i + 1}/10 allowed within 10/hr quota`);
+        }
+        mockResend([]);
+        const eleventhRes = await worker.fetch(
+          makeFormRequest(
+            "/api/review",
+            {
+              name: "Morgan R.",
+              product: "sleep-salve",
+              productId: "sleep-salve",
+              orderRef: boxRef,
+              rating: "4",
+              review: "11th review should hit authenticated 10/hr cap."
+            },
+            {
+              ip: "198.51.100.91",
+              headers: { Authorization: `Bearer ${validSession.token}` }
+            }
+          ),
+          boxEnv
+        );
+        eq(eleventhRes.status, 429, "11th authenticated review in one hour hits 429 rate limit");
+      }
     }
   } finally {
     global.fetch = originalFetch;

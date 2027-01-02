@@ -1078,6 +1078,28 @@
   border-radius: 2px;
 }
 
+.orders-item-reviewed-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid oklch(from var(--sage) l c h / 0.45);
+  background: oklch(from var(--sage) l c h / 0.16);
+  color: var(--sage);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+@media (forced-colors: active) {
+  .orders-item-reviewed-badge {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}
+
 .orders-toolbar {
   display: flex;
   flex-direction: column;

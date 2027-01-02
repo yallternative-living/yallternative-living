@@ -521,6 +521,7 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
     return { subject: `Quick one — how's the ${name} treating you?`, html, text };
   }
 
+  const ordersPortalUrl = `${siteOrigin}/orders.html`;
   const introCopy =
     customIntro ||
     "You've had your order a little while now — tell us the truth on any item you've tried. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.";
@@ -533,7 +534,12 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
       )
       .join("") +
     "</ul>";
-  const bodyHtml = emailP(escapeHtml(introCopy)) + listHtml + closingHtml;
+  const bodyHtml =
+    emailP(escapeHtml(introCopy)) +
+    renderEmailButton(ordersPortalUrl, "Review all items on Your Orders") +
+    emailP("Or jump straight to an individual product page:", { muted: true, margin: "0 0 10px" }) +
+    listHtml +
+    closingHtml;
   const html = renderEmailShell({
     preheader: "Tell us honestly how your recent order has been treating you.",
     heading: "How's your order treating you?",
@@ -542,6 +548,8 @@ export function reviewRequestEmail(productOrList, siteOrigin, intro, orderId = "
   const text =
     "How's your order treating you?\n\n" +
     `${introCopy}\n\n` +
+    `Review all items in one place: ${ordersPortalUrl}\n\n` +
+    "Or jump straight to an individual product page:\n" +
     items.map((it) => `- ${it.name}: ${urlFor(it)}`).join("\n") +
     `\n\n${closingText}`;
   return { subject: "Quick one — how's your recent order treating you?", html, text };

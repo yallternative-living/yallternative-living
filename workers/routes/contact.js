@@ -25,6 +25,7 @@
 
 import {
   ClientError,
+  bearerToken,
   clientIp,
   escapeHtml,
   json,
@@ -34,6 +35,7 @@ import {
   stripControlChars
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
+import { ensureSchema } from "../state/migrations.js";
 import { hashEmail } from "../state/retention.js";
 import {
   findOrderForEmailHash,
@@ -41,6 +43,7 @@ import {
   listOrders,
   shortOrderRef
 } from "../state/orders.js";
+import { resolveEmailForOrdersSession, verifyOrdersSession } from "./orders-session.js";
 import { sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 import {
@@ -219,6 +222,37 @@ const MAX_ORDER_REF = 64;
 export const CONTACT_IP_RATE_LIMIT = { limit: 5, period: 600 };
 /** Per recipient hash: caps how often anyone can trigger confirmations to one inbox. */
 export const CONTACT_RECIPIENT_RATE_LIMIT = { limit: 3, period: 3600 };
+/** Authenticated orders-portal multi-item review quota (4-5+ item boxes). */
+export const AUTH_REVIEW_IP_RATE_LIMIT = { limit: 10, period: 3600 };
+export const AUTH_REVIEW_RECIPIENT_RATE_LIMIT = { limit: 10, period: 3600 };
+
+/**
+ * Records a lightweight `(order_ref, product_id)` review marker in existing
+ * `order_signals` without adding a new D1 table or colliding with order rows
+ * (`email` is empty, `email_hash` is namespaced with `review:`, `placed_at = 0`).
+ */
+export async function recordReviewedItemSignal(db, { emailHash, orderRef, productId }) {
+  const cleanRef = String(orderRef || "")
+    .trim()
+    .replace(/^#/, "")
+    .toUpperCase();
+  const cleanProductId = String(productId || "")
+    .trim()
+    .toLowerCase();
+  if (!db || !emailHash || !/^[A-Z0-9]{8}$/.test(cleanRef) || !cleanProductId) return false;
+  try {
+    await db
+      .prepare(
+        "INSERT OR IGNORE INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, '', ?, ?, ?, 0)"
+      )
+      .bind(`review:${cleanRef}:${cleanProductId}`, `review:${emailHash}`, cleanProductId, cleanRef)
+      .run();
+    return true;
+  } catch (err) {
+    console.error("contact route (review): failed to record review signal:", err && err.message);
+    return false;
+  }
+}
 
 const SIGNATURE = ["", "Y'allternative Living", "Landrum, SC"];
 
@@ -534,6 +568,33 @@ async function handleSubmission(kind, request, env, origin) {
     });
   };
 
+  // Optional `orders-session` Bearer authentication for inline reviews on orders.html.
+  // Fails closed with 401 whenever an Authorization header is present but invalid/expired.
+  let authSession = null;
+  let authEmail = "";
+  if (kind === "review") {
+    const rawAuthHeader = String(request.headers.get("Authorization") || "").trim();
+    if (rawAuthHeader) {
+      const headerToken = bearerToken(request);
+      const signingSecret = env && env.MAGIC_LINK_SECRET;
+      const verified =
+        headerToken && signingSecret ? await verifyOrdersSession(signingSecret, headerToken) : null;
+      if (!verified) {
+        return done(
+          {
+            ok: false,
+            sent: false,
+            error:
+              "Your order session has expired. Please request a fresh sign-in link to submit your review."
+          },
+          401,
+          "error"
+        );
+      }
+      authSession = verified;
+    }
+  }
+
   // Rate-limit per client IP before allocating/parsing request bodies.
   const tooMany = () =>
     done(
@@ -545,10 +606,14 @@ async function handleSubmission(kind, request, env, origin) {
       429,
       "error"
     );
+  const ipRateKey = authSession
+    ? `form:auth-review:ip:${clientIp(request)}`
+    : `form:ip:${clientIp(request)}`;
+  const ipRateLimit = authSession ? AUTH_REVIEW_IP_RATE_LIMIT : CONTACT_IP_RATE_LIMIT;
   let byIp = { success: true };
   try {
-    byIp = await checkRateLimit(env, `form:ip:${clientIp(request)}`, {
-      ...CONTACT_IP_RATE_LIMIT,
+    byIp = await checkRateLimit(env, ipRateKey, {
+      ...ipRateLimit,
       failOpen: true
     });
   } catch (err) {
@@ -729,12 +794,35 @@ async function handleSubmission(kind, request, env, origin) {
     );
   }
 
-  const emailHash = email ? await hashEmail(email) : "";
+  if (authSession) {
+    if (env && env.STATE_DB) {
+      await ensureSchema(env.STATE_DB);
+    }
+    const resolved = await resolveEmailForOrdersSession(
+      env && env.STATE_DB,
+      env && env.MAGIC_LINK_SECRET,
+      authSession.emailHash,
+      authSession.scope
+    );
+    authEmail = resolved || "";
+  }
+  const effectiveEmail = authSession ? authEmail : email;
+  const emailHash = authSession
+    ? authSession.emailHash
+    : effectiveEmail
+      ? await hashEmail(effectiveEmail)
+      : "";
   if (emailHash) {
+    const recipientRateKey = authSession
+      ? `form:auth-review:to:${emailHash}`
+      : `form:to:${emailHash}`;
+    const recipientRateLimit = authSession
+      ? AUTH_REVIEW_RECIPIENT_RATE_LIMIT
+      : CONTACT_RECIPIENT_RATE_LIMIT;
     let byRecipient = { success: true };
     try {
-      byRecipient = await checkRateLimit(env, `form:to:${emailHash}`, {
-        ...CONTACT_RECIPIENT_RATE_LIMIT,
+      byRecipient = await checkRateLimit(env, recipientRateKey, {
+        ...recipientRateLimit,
         failOpen: true
       });
     } catch (err) {
@@ -747,29 +835,32 @@ async function handleSubmission(kind, request, env, origin) {
   }
 
   // Canonical Turnstile verification when TURNSTILE_SECRET_KEY is bound.
-  const turnstileCheck = await verifyTurnstileToken({
-    request,
-    env,
-    token: turnstileToken,
-    expectedAction: kind === "review" ? TURNSTILE_ACTIONS.REVIEW : TURNSTILE_ACTIONS.CONTACT
-  });
-  if (!turnstileCheck.ok) {
-    if (turnstileCheck.reason === "unavailable") {
+  // Skipped for verified `orders-session` Bearer reviews (already inbox-authenticated).
+  if (!authSession) {
+    const turnstileCheck = await verifyTurnstileToken({
+      request,
+      env,
+      token: turnstileToken,
+      expectedAction: kind === "review" ? TURNSTILE_ACTIONS.REVIEW : TURNSTILE_ACTIONS.CONTACT
+    });
+    if (!turnstileCheck.ok) {
+      if (turnstileCheck.reason === "unavailable") {
+        return done(
+          {
+            ok: false,
+            sent: false,
+            error: "Verification is temporarily unavailable. Please email us at "
+          },
+          503,
+          "error"
+        );
+      }
       return done(
-        {
-          ok: false,
-          sent: false,
-          error: "Verification is temporarily unavailable. Please email us at "
-        },
-        503,
+        { ok: false, sent: false, error: "Bot check failed. Please try again or email us at " },
+        400,
         "error"
       );
     }
-    return done(
-      { ok: false, sent: false, error: "Bot check failed. Please try again or email us at " },
-      400,
-      "error"
-    );
   }
 
   const d1Check =
@@ -779,7 +870,7 @@ async function handleSubmission(kind, request, env, origin) {
 
   const notification = buildNotificationEmail(kind, {
     name,
-    email,
+    email: effectiveEmail,
     product,
     productId,
     variant,
@@ -810,7 +901,7 @@ async function handleSubmission(kind, request, env, origin) {
     delivered = await sendEmail(env, {
       from: fromEmail,
       to: [toEmail],
-      ...(email ? { reply_to: email } : {}),
+      ...(effectiveEmail ? { reply_to: effectiveEmail } : {}),
       subject: notification.subject,
       html: notification.html,
       text: notification.text,
@@ -835,13 +926,27 @@ async function handleSubmission(kind, request, env, origin) {
     );
   }
 
+  let reviewedProductId = "";
+  if (kind === "review" && emailHash && env && env.STATE_DB) {
+    const markerRef = d1Check.matchedOrderRef || orderRef;
+    const markerProductId = d1Check.matchedProductId || productId;
+    if (markerRef && markerProductId) {
+      const saved = await recordReviewedItemSignal(env.STATE_DB, {
+        emailHash,
+        orderRef: markerRef,
+        productId: markerProductId
+      });
+      if (saved) reviewedProductId = String(markerProductId).trim().toLowerCase();
+    }
+  }
+
   // 2. Fixed-text confirmation to the submitter (never echoes user input).
-  if (email) {
+  if (effectiveEmail) {
     const confirmation = buildConfirmationEmail(kind);
     try {
       const ack = await sendEmail(env, {
         from: fromEmail,
-        to: [email],
+        to: [effectiveEmail],
         reply_to: toEmail,
         subject: confirmation.subject,
         html: confirmation.html,
@@ -855,6 +960,18 @@ async function handleSubmission(kind, request, env, origin) {
     }
   }
 
+  if (authSession) {
+    return done(
+      {
+        ok: true,
+        sent: true,
+        d1Verified: Boolean(d1Check.d1Verified),
+        ...(reviewedProductId ? { reviewedProductId } : {})
+      },
+      200,
+      "1"
+    );
+  }
   return done({ ok: true, sent: true }, 200, "1");
 }
 

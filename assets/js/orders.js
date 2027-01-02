@@ -641,7 +641,11 @@
       safeProductHref: rm ? rm.safeProductHref : null,
       mkBtn,
       label,
-      makeNotifyBtn: rm ? rm.makeNotifyBtn : null
+      makeNotifyBtn: rm ? rm.makeNotifyBtn : null,
+      hasReviewSession: () => Boolean(readSavedSessionToken()),
+      onReviewItem: (ord, target, triggerEl) => {
+        openReviewDrawer(ord, target && target.id, triggerEl, card);
+      }
     });
     var reorderMod = getMod("orders-reorder", "YL_ORDERS_REORDER");
     var itemsNode = fm()?.renderOrderItems?.(order, itemHelpers(reorderMod));
@@ -695,6 +699,25 @@
       a.setAttribute("target", "_blank");
       actions.appendChild(a);
     }
+    var reviewTargets = fm()?.reviewTargetsForOrder?.(order, itemHelpers(reorderMod)) || [];
+    if (reviewTargets.length > 0 && readSavedSessionToken()) {
+      var reviewBtn = mkBtn(
+        "btn btn-outline btn-sm orders-review-btn",
+        tr("orders.reviewItems", "Review items")
+      );
+      if (order.sessionId) reviewBtn.setAttribute("data-session-id", String(order.sessionId));
+      label(
+        reviewBtn,
+        ref
+          ? tr("orders.reviewItemsAria", { ref: ref }, "Review items from order " + ref)
+          : tr("orders.reviewItems", "Review items")
+      );
+      reviewBtn.addEventListener("click", () => {
+        openReviewDrawer(order, "", reviewBtn, card);
+      });
+      actions.appendChild(reviewBtn);
+    }
+
     var reorderBtn = mkBtn(
       "btn btn-outline btn-sm orders-reorder-btn",
       tr("orders.reorder", "Reorder")
@@ -1590,6 +1613,17 @@
       "YL_ORDERS_CHANGE_REQUEST",
       "openChangeRequestDrawer",
       [order, badgesWrap, triggerBtn, card],
+      triggerBtn,
+      card
+    );
+  }
+
+  function openReviewDrawer(order, initialProductId, triggerBtn, card) {
+    return openLazyDrawer(
+      "orders-review-drawer",
+      "YL_ORDERS_REVIEW_DRAWER",
+      "openReviewDrawer",
+      [order, initialProductId, triggerBtn, card],
       triggerBtn,
       card
     );
