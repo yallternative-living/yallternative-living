@@ -35,6 +35,7 @@ const EVENT_TIME_UTILS_SRC = fs.readFileSync(
   "utf8"
 );
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+const CART_ENGINE_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-engine.js"), "utf8");
 const CART_DRAWER_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.js"), "utf8");
 const CART_REWARDS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-rewards.js"), "utf8");
 const CART_CHECKOUT_FLOW_SRC = fs.readFileSync(
@@ -250,8 +251,17 @@ function createBrowserSandbox(opts = {}) {
           appendedScripts.push(child);
           if (typeof opts.onScriptAppend === "function") {
             queueMicrotask(() => {
-              opts.onScriptAppend(child, ctx);
+              const res = opts.onScriptAppend(child, ctx);
               if (
+                res !== true &&
+                child.src &&
+                child.src.includes("cart-engine.js") &&
+                !ctx.YL_CART_ENGINE
+              ) {
+                vm.runInContext(CART_ENGINE_SRC, ctx, { filename: "cart-engine.js" });
+                child.dispatchEvent("load");
+              } else if (
+                res !== true &&
                 child.src &&
                 child.src.includes("modules/a11y-modal.js") &&
                 !ctx.YL_A11yModal &&
@@ -3295,6 +3305,75 @@ async function run() {
       assert.strictEqual(unhandled.length, 0);
     } finally {
       process.removeListener("unhandledRejection", onUnhandled);
+      env.cleanup();
+    }
+  });
+
+  await test("cart.js skips cart-engine.js on empty-cart boot and refreshStock, shows #yl-lazy-load-alert when cart-engine.js fails on add, and adds item cleanly on retry", async () => {
+    let engineAttempts = 0;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-engine.js")) {
+          engineAttempts++;
+          if (engineAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return true;
+          }
+          vm.runInContext(CART_ENGINE_SRC, ctx, { filename: "cart-engine.js" });
+          scriptEl.dispatchEvent("load");
+          return true;
+        }
+        return false;
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+      await flushMicrotasks();
+
+      assert.strictEqual(
+        engineAttempts,
+        0,
+        "empty-cart boot must not request assets/js/cart-engine.js"
+      );
+      assert.strictEqual(env.window.YL_CART_ENGINE, undefined);
+
+      env.window.YLCart.refreshStock();
+      await flushMicrotasks();
+      assert.strictEqual(
+        engineAttempts,
+        0,
+        "refreshStock() on an empty cart must not request assets/js/cart-engine.js"
+      );
+
+      // First add attempt: cart-engine.js fails -> #yl-lazy-load-alert shown, cart stays empty
+      await env.window.YLCart.add({
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        qty: 1
+      });
+      await flushMicrotasks();
+      assert.strictEqual(engineAttempts, 1);
+      assert.strictEqual(env.window.YLCart.items().length, 0);
+      assert.ok(
+        env.document.getElementById("yl-lazy-load-alert"),
+        "cart-engine.js failure must render #yl-lazy-load-alert"
+      );
+
+      // Retry add: cart-engine.js loads and item is added
+      await env.window.YLCart.add({
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        qty: 1
+      });
+      await flushMicrotasks();
+      assert.strictEqual(engineAttempts, 2);
+      assert.ok(env.window.YL_CART_ENGINE, "YL_CART_ENGINE must be defined after retry");
+      assert.strictEqual(env.window.YLCart.items().length, 1);
+      assert.strictEqual(env.window.YLCart.items()[0].id, "frankincense-salve");
+    } finally {
       env.cleanup();
     }
   });

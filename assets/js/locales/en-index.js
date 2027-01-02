@@ -652,6 +652,8 @@
   "box.progress": "Box progress",
   "box.text": "Choose any 3–5 handcrafted goods and unlock 10% off your entire custom bundle.",
   "box.title": "Pick & Mix Your Box",
+  "cart.addGiftWrapping": "Add gift wrapping",
+  "cart.addGiftWrappingDesc": "Hand-wrapped in kraft paper, twine, and dried botanical sprig.",
   "cart.checkout": "Checkout",
   "cart.chooseMarket": "Choose Upcoming Market Location:",
   "cart.close": "Close cart",
@@ -689,6 +691,8 @@
   "cart.giftNotePlaceholder": "Add a free gift note for the packing slip (Max 500 characters)…",
   "cart.haveGiftCard": "Add gift card",
   "cart.havePromoCode": "Add promo code",
+  "cart.hidePricesPackingSlip": "Hide prices on packing slip",
+  "cart.hidePricesPackingSlipDesc": "Recipient receives a price-free gift slip, even without a note.",
   "cart.increaseQty": "Increase quantity",
   "cart.isGift": "This order is a gift",
   "cart.keepBrowsing": "Keep browsing",
@@ -781,10 +785,12 @@
   "events.followText": "Catch schedule announcements, sneak peeks, and booth updates on Instagram, TikTok, and Facebook.",
   "events.heroIntro": "I bring small-batch apothecary, queer apparel, and good vibes to farmers markets, artisan fairs, and Pride events across Upstate SC and beyond. Every confirmed date lands here first.",
   "events.icalAppleCalendar": "iCal / Apple Calendar (.ics)",
+  "events.pauseSlideRotation": "Pause slide rotation",
   "events.pickupClosedEvent": "Pre-order pickup for this event has closed.",
   "events.pickupClosedMarket": "Pre-order pickup for this market has closed — shop in person at the booth!",
   "events.pickupCloses": "Pre-order pickup closes",
   "events.reserveBooth": "Reserve / Pick Up at This Booth",
+  "events.resumeSlideRotation": "Resume slide rotation",
   "events.slide1of3": "1 of 3",
   "events.slide2of3": "2 of 3",
   "events.slide3of3": "3 of 3",
@@ -1031,7 +1037,7 @@
   "notFound.title": "Well, This Trail Went Cold",
   "notFound.trackOrders": "Track Your Orders",
   "notFound.viewAll": "View All →",
-  "offline.body": "This page isn't saved on your device yet, so we can't show it without a connection. The pages you've already visited still work, and everything comes back the moment you're online.",
+  "offline.body": "This page isn't saved on your device yet, so it can't open without a connection. The pages you've already visited still work, and everything comes back the moment you're online.",
   "offline.title": "You're offline right now",
   "order.emailUsed": "Email used at checkout",
   "orderStatus.emailUsedColon": "Email used at checkout:",
@@ -1066,7 +1072,9 @@
   "pdp.allergenTreeNut": "Tree Nut",
   "pdp.allergyNote": "Have a sensitivity or allergy? Double-check this list before use, and message us with any questions.",
   "pdp.availability": "Availability and how to hear when it lands",
+  "pdp.backroadSoakHowToApply": "Stir 1/2 cup into hot bathwater, breathe in the herbal steam, and soak 20–30 minutes.",
   "pdp.baseNotes": "Base Notes",
+  "pdp.bathTeaHowToApply": "Steep 1 filled muslin bag in hot running bathwater for 5 minutes, then squeeze gently while soaking for 20 minutes.",
   "pdp.botanicalPairing": "Pair this item with complementary botanicals crafted to work together.",
   "pdp.bundleAndSave": "Bundle & Save",
   "pdp.buyNow": "Buy Now",
@@ -1313,6 +1321,7 @@
   "pdp.intensity": "Intensity:",
   "pdp.intensityMedium": "Medium",
   "pdp.intensityStrong": "Strong",
+  "pdp.lavenderSoakHowToApply": "Pour 1/2 to 1 cup into warm running bathwater, swirl to dissolve, and soak at least 20 minutes.",
   "pdp.leaveEmailAbove": "Leave your email above and you will hear the day it lands",
   "pdp.madeIn": "Made in",
   "pdp.madeInLandrum": "Landrum, South Carolina, in small batches",
@@ -1392,6 +1401,8 @@
   "pdp.scentSleepTop": "Lavender, Sweet Orange",
   "pdp.secureCheckout": "Encrypted checkout — your card details stay on Stripe's servers",
   "pdp.selectSizeOptional": "Select size (optional)",
+  "pdp.sheaButterStorage": "Store below 80°F (27°C) to prevent melting. Shelf life: 6–12 months.",
+  "pdp.shimmerOilPatchTest": "Contains sweet almond oil (tree nut), cosmetic mica, and fragrance. Apply 1 drop to inner wrist and wait 24 hours before full body application.",
   "pdp.shippingNote": "Free tracked shipping at $40+ · ships from Landrum, SC in 1–3 business days",
   "pdp.shippingReturnsCheckout": "Shipping, returns and checkout",
   "pdp.showPhoto1of2": "Show photo 1 of 2",
@@ -1404,6 +1415,7 @@
   "pdp.showPhoto3of4": "Show photo 3 of 4",
   "pdp.showPhoto4of4": "Show photo 4 of 4",
   "pdp.sizeFitGuide": "Size & fit guide",
+  "pdp.sizesSingleSoakThreePack": "Sizes: Single Soak · 3-Pack",
   "pdp.soldOutBatchNotice": "Sold out for now. Small batches come back around; we will email you when this one does.",
   "pdp.startCustomBox": "Start Custom Box",
   "pdp.stopIfIrritation": "Stop using it if irritation or a rash develops.",
@@ -1476,6 +1488,7 @@
   "quiz.purposeSelf": "Treat Myself",
   "quiz.purposeSelfDesc": "A ritual just for you",
   "quiz.reset": "Reset / Start Over",
+  "quiz.shareResultLink": "Share Result Link",
   "quiz.start": "Take the Quiz",
   "quiz.step1": "Step 1 of 4: Pick Your Vibe",
   "quiz.step2": "Step 2 of 4: What Do You Need Most?",
@@ -1503,6 +1516,7 @@
   "reviews.eyebrow": "Real Feedback",
   "reviews.filterByProduct": "Filter reviews by product",
   "reviews.filterByScentStrength": "Filter reviews by scent strength",
+  "reviews.filterBySize": "Filter reviews by size",
   "reviews.filterBySkinType": "Filter reviews by skin type",
   "reviews.formIntro": "I read every single one. Approved reviews appear right here on the site (no Etsy account required). Reviews marked “(Etsy)” were left on my Etsy shop and are copied here in the reviewer’s own words, unedited; the buyer badge means I matched the review to an order.",
   "reviews.general": "General",
@@ -1539,8 +1553,11 @@
   "reviews.searchLabel": "Search reviews by keyword, product, or reviewer",
   "reviews.searchProductLabel": "Search reviews of this product",
   "reviews.searchProductPlaceholder": "Search reviews of this product…",
+  "reviews.selectBlendOptional": "Select blend (optional)",
   "reviews.selectRating": "Select a rating",
+  "reviews.selectScentOptional": "Select scent (optional)",
   "reviews.shopSummary": "Read real reviews from shoppers on this site and Etsy, or share how these handmade salves, soaks, and tees worked for you.",
+  "reviews.sizeAllSizes": "Size: All sizes",
   "reviews.skinDry": "Dry",
   "reviews.skinOilyCombo": "Oily/Combo",
   "reviews.skinSensitive": "Sensitive",
@@ -1628,6 +1645,7 @@
   "shop.noEssentialOils": "No Essential Oils",
   "shop.noItemsBody": "We couldn't find any salves, soaks, or goods matching your search or active filter.",
   "shop.noItemsTitle": "No Apothecary Items Found",
+  "shop.noLanolin": "No Lanolin",
   "shop.noSls": "No SLS",
   "shop.noTreeNuts": "No Almond Oil / Tree Nuts",
   "shop.notifyBackInStock": "Notify Me When in Stock",
@@ -1644,6 +1662,7 @@
   "shop.scentUnscented": "Scent: Unscented",
   "shop.searchPlaceholder": "Search",
   "shop.searchProducts": "Search products",
+  "shop.searchSuggestionsAria": "Search suggestions",
   "shop.sensitiveSafe": "Sensitive Safe",
   "shop.shippingReturnsNote": "Ships from Landrum, SC (US only for now). Opened salves, scrubs, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged. Anything arrive wrong or damaged?",
   "shop.sizes": "Sizes",
@@ -1723,11 +1742,14 @@
   "thankYou.paymentReceived": "Payment Received",
   "thankYou.pendingLede": "One moment while we confirm your payment with Stripe. This usually takes a second or two; your order details will appear right here.",
   "thankYou.personWillLook": "and a person will look.",
+  "thankYou.personalReferralLinkLabel": "Your personal referral link",
   "thankYou.pickupFallbackPrefix": "Need market hours or directions? View upcoming markets on the",
   "thankYou.questionsAboutOrder": "Questions about your order?",
   "thankYou.referralLinkAria": "Referral Link",
   "thankYou.referralProgramAria": "Referral Program",
+  "thankYou.referralTracksInOrders": "· Tracks in Your Orders",
   "thankYou.saveBirthday": "Save Birthday",
+  "thankYou.shareApothecary": "Share the Apothecary",
   "thankYou.sortItOutSuffix": "and I'll sort it out right away.",
   "thankYou.stillNotShowing": "Still not showing?",
   "thankYou.timelineAtWorkbench": "At Workbench",
@@ -1738,6 +1760,7 @@
   "thankYou.timelineShipsIn": "Ships in 1–3 business days",
   "thankYou.titleDefault": "Thanks, Y'all!",
   "thankYou.unconfirmedLede": "We couldn't reach our order system to confirm this one just now. That says nothing about your payment: if Stripe emailed you a receipt, your order is in.",
+  "thankYou.workshopFallbackLead": "Your workshop seat is reserved. Check your confirmation email for venue details, or view upcoming workshops on the",
   "thankYou.writeReviewOnSite": "Write A Review On The Site",
   "thanks.awaiting": "Awaiting confirmation",
   "thanks.gcApplied": "Gift card applied: -",
@@ -1825,7 +1848,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
-    window.YL_LOCALES['en']._indexKeyHash = "85daf99600b5";
+    window.YL_LOCALES['en']._indexKeyHash = "14df388f6a2e";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1841,6 +1864,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES, _keyHash: "85daf99600b5" };
+    module.exports = { phrases: PHRASES, _keyHash: "14df388f6a2e" };
   }
 })();

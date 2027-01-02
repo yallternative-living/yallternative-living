@@ -2356,6 +2356,14 @@ singletons:
               hint: "Gives Google what it needs to show your upcoming markets in its event results. No guarantee, and safe to leave on."
             }
           - {
+              name: enableAutoEventRollover,
+              label: "Site · Auto-archive past market dates daily",
+              widget: boolean,
+              default: false,
+              required: false,
+              hint: "Off by default. When turned on, checks your market calendar every morning at 5:00 AM ET and refreshes the live site when an upcoming event date has passed so finished pop-ups move to Past Events automatically."
+            }
+          - {
               name: enableOrderEmails,
               label: "Emails to me · Email me each order as it's paid",
               widget: boolean,

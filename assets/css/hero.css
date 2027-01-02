@@ -1,0 +1,122 @@
+/* ---- index.html, 404.html, thank-you.html, welcome.html: asymmetric hero ---- */
+
+/* A plain, unstyled wrapper around `.hero` -- ITS ONLY JOB is establishing
+   the `@container` size context every rule below queries. It cannot live on
+   `.hero` itself: a size container query is resolved against the nearest
+   ANCESTOR container, explicitly excluding the element that establishes the
+   containment, so `.hero { container-type: inline-size; @container (...) {
+   padding: ... } }` (querying itself) silently never matches -- confirmed
+   empirically in Chromium, not just per-spec. Wrapping keeps `.hero` and its
+   descendants (`.hero-grid`, `.hero-art`, the h1) all on equal footing as
+   descendants of `.hero-frame`, so every one of their container queries
+   resolves the same way. No layout impact: it carries no box styling beyond
+   containment, and `.hero`'s own width/margin are unchanged, so it sizes
+   identically to `.hero`'s old self-established container. */
+.hero-frame {
+  container-type: inline-size;
+}
+.hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 64px 0;
+  background:
+    radial-gradient(ellipse 55% 65% at 78% 50%, rgba(214, 155, 92, 0.08), transparent 70%),
+    var(--ink);
+  border-bottom: 1px solid var(--hide);
+
+  /* @container, not @media: `.hero-grid` stacks off `.hero-frame`'s inline
+     size (see above), keyed to the SAME ≤900px measure -- `.hero` queries
+     the very same wrapper. A `@media (max-width: 900px)` here instead keyed
+     off the viewport, and a classic (non-overlay) scrollbar eats ~15-17px of
+     that -- so a 901-916px viewport (900-916px container) fell between the
+     two: the grid had already stacked to one column but the hero kept its
+     two-column padding and min-height, mismatched (rendered audit M2). */
+  @container (max-width: 900px) {
+    min-height: auto;
+    padding: 36px 0 40px;
+  }
+  @container (max-width: 480px) {
+    padding: 26px 0 32px;
+  }
+
+  /* Scoped to .hero-grid, not .hero: 404, welcome and thank-you also use
+     .hero (as .tight-hero) with a full-width h1 and their own sizes
+     (.thank-you-title); a bare `& h1` was overriding those too (red-team M-1). */
+  & .hero-grid h1 {
+    margin-bottom: 0.45em;
+    font-size: clamp(2.6rem, 4.1vw, 3.65rem);
+    line-height: 1.1;
+
+    @container (max-width: 900px) {
+      font-size: clamp(1.85rem, 4.6vw, 2.6rem);
+    }
+  }
+  & .lede {
+    font-size: 1.125rem;
+    line-height: 1.6;
+    max-width: 58ch;
+    margin-bottom: 32px;
+    color: var(--paper-dim);
+    text-wrap: balance;
+  }
+
+  @container (max-width: 1050px) {
+    & .hero-actions {
+      gap: 12px;
+    }
+    & .hero-actions .btn {
+      padding: 13px 22px;
+    }
+  }
+
+  @container (max-width: 560px) {
+    & .hero-actions {
+      gap: 10px;
+    }
+    & .hero-actions .btn {
+      flex: 1 1 auto;
+      padding: 13px 20px;
+      font-size: 0.9rem;
+    }
+  }
+
+  @container (max-width: 480px) {
+    & .lede {
+      font-size: 1rem;
+      margin-bottom: 20px;
+    }
+    & .hero-actions .btn {
+      width: 100%;
+    }
+  }
+
+  @container (max-width: 420px) {
+    padding: 16px 0 28px;
+
+    & .shop-hero-header {
+      margin-top: 0;
+      margin-bottom: 10px;
+      gap: 4px 10px;
+    }
+    & .hero-grid {
+      gap: 18px;
+    }
+    & .hero-grid h1 {
+      line-height: 1.06;
+      margin-bottom: 0.35em;
+    }
+    & .lede {
+      margin-bottom: 14px;
+      line-height: 1.5;
+    }
+  }
+}
+
+.tight-hero {
+  min-height: 65vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 0;
+}
