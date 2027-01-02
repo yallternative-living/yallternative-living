@@ -54,7 +54,11 @@ test("UMD loads cleanly in browser VM with zero DOM side effects and exports ful
     "eventEndMs",
     "eventIsOver",
     "eventStartTimeLabel",
-    "eventDateLabelWithTime"
+    "eventDateLabelWithTime",
+    "pickupCutoffMs",
+    "isPickupCutoffPassed",
+    "formatPickupCutoff",
+    "isStillOnCalendar"
   ];
   for (const key of expectedKeys) {
     assert.strictEqual(
@@ -336,6 +340,69 @@ test("cart.js + cart-pickup.js lazy-load event-time-utils.js via ensureEventsLoa
   assert.ok(
     /events-data\|event-time-utils/.test(cartSrc),
     "cart.js loadModule must skip ensureCartCss() for event-time-utils"
+  );
+  assert.ok(
+    /isStillOnCalendar/.test(pickupSrc),
+    "cart-pickup.js must reuse YL_EVENT_TIME_UTILS.isStillOnCalendar"
+  );
+});
+
+/* 9. isStillOnCalendar(evt, todayStr) */
+test("isStillOnCalendar mirrors Worker calendar eligibility for single-day, multi-day, ISO datetime, and dateless markets", () => {
+  const today = "2026-08-21";
+
+  assert.strictEqual(eventTimeUtils.isStillOnCalendar(null, today), false);
+  assert.strictEqual(eventTimeUtils.isStillOnCalendar(undefined, today), false);
+
+  // Dateless standing markets stay on the calendar
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar(
+      { name: "Standing Market", dateLabel: "Saturdays 9am–12pm" },
+      today
+    ),
+    true
+  );
+
+  // Single-day market: past, same-day, future
+  assert.strictEqual(eventTimeUtils.isStillOnCalendar({ date: "2026-08-20" }, today), false);
+  assert.strictEqual(eventTimeUtils.isStillOnCalendar({ date: "2026-08-21" }, today), true);
+  assert.strictEqual(eventTimeUtils.isStillOnCalendar({ date: "2026-08-22" }, today), true);
+
+  // ISO datetime strings compare by calendar day
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar({ date: "2026-08-21T10:00:00-04:00" }, today),
+    true
+  );
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar({ date: "2026-08-20T23:59:59-04:00" }, today),
+    false
+  );
+
+  // Multi-day market uses endDate when present
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar({ date: "2026-08-20", endDate: "2026-08-22" }, today),
+    true
+  );
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar({ date: "2026-08-20", endDate: "2026-08-21" }, today),
+    true
+  );
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar({ date: "2026-08-18", endDate: "2026-08-20" }, today),
+    false
+  );
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar(
+      { date: "2026-08-20T10:00:00-04:00", endDate: "2026-08-22T16:00:00-04:00" },
+      today
+    ),
+    true
+  );
+
+  // Blank endDate falls back to date
+  assert.strictEqual(
+    eventTimeUtils.isStillOnCalendar({ date: "2026-08-20", endDate: "   " }, today),
+    false
   );
 });
 

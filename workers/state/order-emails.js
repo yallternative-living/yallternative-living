@@ -153,29 +153,6 @@ export async function sentOrderEmailKeys(db, entries) {
 }
 
 /**
- * Batched lookup of already-recorded order email ids for a single `kind`,
- * chunked at 80 parameters to stay well under SQLite's bind-parameter limit.
- *
- * @param {object} db D1 binding (env.STATE_DB)
- * @param {string} kind e.g. SHIP_NOTICE
- * @param {string[]} ids Stripe ids to check
- * @returns {Promise<Set<string>>} matching `id` values (without `${kind}:` prefix)
- */
-export async function sentOrderEmailIds(db, kind, ids) {
-  const found = new Set();
-  if (!db || !Array.isArray(ids) || !ids.length) return found;
-  const prefix = `${kind}:`;
-  const keys = await sentOrderEmailKeys(
-    db,
-    ids.map((raw) => [kind, raw])
-  );
-  for (const key of keys) {
-    if (key.startsWith(prefix)) found.add(key.slice(prefix.length));
-  }
-  return found;
-}
-
-/**
  * Records a delivered email. Call ONLY once the send has been accepted --
  * recording one that never went out is how a customer silently stops being
  * told anything.

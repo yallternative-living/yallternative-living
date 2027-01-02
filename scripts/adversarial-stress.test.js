@@ -679,13 +679,12 @@ async function main() {
   await runAsyncTest(
     "R7.6: generated gift-card codes are unbiased, unique, and derived deterministically",
     async () => {
-      const { randomGiftCardCode, deriveGiftCardCode, CODE_ALPHABET } =
-        await import("../workers/routes/gift-cards.js");
+      const { deriveGiftCardCode, CODE_ALPHABET } = await import("../workers/routes/gift-cards.js");
 
       const codes = new Set();
       const symbolCounts = new Map();
       for (let i = 0; i < 500; i++) {
-        const code = randomGiftCardCode();
+        const code = await deriveGiftCardCode(`cs_stress_${i}`, `1-${i + 1}`, "whsec_stress");
         assert.match(code, /^YALL-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
         codes.add(code);
         for (const ch of code.replace(/^YALL-/, "").replace(/-/g, "")) {

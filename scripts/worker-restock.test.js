@@ -560,7 +560,7 @@ async function testRoute() {
    ========================================================================== */
 
 async function testTemplatesAndStock() {
-  console.log("\n3. Templates, isInStock and stockLevel");
+  console.log("\n3. Templates, isVariantInStock and stockLevel");
   const mod = await import("../workers/routes/restock.js");
 
   eq(mod.stockLevel({ stock: 4 }), 4, "a numeric stock reads as itself");
@@ -569,12 +569,24 @@ async function testTemplatesAndStock() {
   eq(mod.stockLevel({ stock: null }), null, "an explicit null is 'not counted' too");
   eq(mod.stockLevel({ stock: "" }), null, "so is an empty string from the CMS");
 
-  eq(mod.isInStock({ id: "a" }), true, "a product with no stock field is buyable (made to order)");
-  eq(mod.isInStock({ stock: 2 }), true, "units on hand is buyable");
-  eq(mod.isInStock({ stock: 0 }), false, "zero units is not");
-  eq(mod.isInStock({ stock: 5, inStock: false }), false, "inStock:false beats a unit count");
-  eq(mod.isInStock({ stock: 5, comingSoon: true }), false, "comingSoon is never buyable");
-  eq(mod.isInStock(null), false, "an unknown product is never buyable");
+  eq(
+    mod.isVariantInStock({ id: "a" }, ""),
+    true,
+    "a product with no stock field is buyable (made to order)"
+  );
+  eq(mod.isVariantInStock({ stock: 2 }, ""), true, "units on hand is buyable");
+  eq(mod.isVariantInStock({ stock: 0 }, ""), false, "zero units is not");
+  eq(
+    mod.isVariantInStock({ stock: 5, inStock: false }, ""),
+    false,
+    "inStock:false beats a unit count"
+  );
+  eq(
+    mod.isVariantInStock({ stock: 5, comingSoon: true }, ""),
+    false,
+    "comingSoon is never buyable"
+  );
+  eq(mod.isVariantInStock(null, ""), false, "an unknown product is never buyable");
 
   const alert = mod.restockAlertEmail(
     { id: "sleep-salve", name: "Sleep Salve" },

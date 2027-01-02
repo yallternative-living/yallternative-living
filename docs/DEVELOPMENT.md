@@ -607,8 +607,10 @@ as a trust signal (reviews and sale count) but is no longer the only way to buy.
   `scripts/backend-functions.test.js`.
 
   One coupling to know about: `pickupLabelFor()` in `workers/routes/stripe-webhook.js`
-  must stay byte-identical to the `<option>` label cart.js builds for the
-  pickup dropdown. Change one and change the other; the test suite pins both.
+  must stay byte-identical to `window.YLCart.pickupLabelFor()` in `assets/js/cart.js`,
+  which all storefront pickup consumers (`assets/js/cart-pickup.js`,
+  `assets/js/thank-you.js`, and `assets/js/orders-change-request.js`) delegate to.
+  Change one and change the other; the test suite pins both.
 
   **Discounts and tax together:** Stripe rates the subtotal _after_
   discounts, which is the right answer for this site's own markdowns, a
@@ -1677,8 +1679,11 @@ passwords — reusing `MAGIC_LINK_SECRET` and `RESEND_API_KEY`.
    or unavailable options are skipped, and the page says so.
 
 **Where the data lives.** `orders` in D1 (schema v9; `workers/state/orders.js`),
-written by the webhook once per paid session and updated with tracking by the
-hourly ship-notice sweep. `docs/STATE-LAYER.md` §4.10 has the design and the
+written by the webhook once per paid order, updated immediately on save with
+status/tracking and milestone emails (`shipped`, `delivered`, `fulfilled`,
+`ready_for_pickup`, including `session_id` support for `$0` orders) by
+`workers/routes/fulfillment.js`, and reconciled for manual Stripe Dashboard
+edits by the hourly ship-notice sweep. `docs/STATE-LAYER.md` §4.10 has the design and the
 reasons; `workers/README.md` §2b-ii has the routes and limits.
 
 **What the owner controls.** Everything the page says, small line, headline,

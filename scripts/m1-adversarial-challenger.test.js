@@ -497,14 +497,14 @@ async function runMilestone1AdversarialSuite() {
   // 3.2: Gift-card code generation -- collisions, charset, and the modulo bias
   // the audit flagged in the old 8-character derivation.
   await runAsyncTest(
-    "3.2.1: randomGiftCardCode generates 1,000 unique codes with 0 collisions and an unambiguous charset",
+    "3.2.1: deriveGiftCardCode generates 1,000 unique codes with 0 collisions and an unambiguous charset",
     async () => {
-      const { randomGiftCardCode, CODE_ALPHABET } = await import("../workers/routes/gift-cards.js");
+      const { deriveGiftCardCode, CODE_ALPHABET } = await import("../workers/routes/gift-cards.js");
       const generated = new Set();
       const codeFormat = /^YALL-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
 
       for (let i = 0; i < 1000; i++) {
-        const code = randomGiftCardCode();
+        const code = await deriveGiftCardCode(`cs_chal_${i}`, `1-${i + 1}`, "whsec_challenger");
         assert.strictEqual(
           codeFormat.test(code),
           true,

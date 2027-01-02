@@ -95,7 +95,8 @@ export async function loadProductIndex(env, ctx) {
         // Availability, carried verbatim (including `undefined`, which for
         // `stock` means "not counted" and is NOT the same as zero) so the
         // restock-alert and low-stock jobs read the same three fields the
-        // product card does. See isInStock() in routes/restock.js.
+        // product card does. See variantStockLevel() and isVariantInStock() in
+        // routes/restock.js.
         stock: entry.stock,
         inStock: entry.inStock,
         comingSoon: entry.comingSoon,

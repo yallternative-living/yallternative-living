@@ -3889,9 +3889,23 @@ async function testShipNotice() {
       `order-status.html calls "${status}" shipped too -- the page and the email agree`
     );
   }
-  assert(mod.isShippedStatus("  SHIPPED "), "the status match is trimmed and case-insensitive");
-  assert(!mod.isShippedStatus("packing"), "a status that is not one of them does not send");
-  assert(!mod.isShippedStatus(""), "and neither does an empty one");
+  assert(
+    mod.emailKindForStatus("  SHIPPED ") === orderEmails.SHIP_NOTICE,
+    "the status match is trimmed and case-insensitive"
+  );
+  assert(
+    mod.emailKindForStatus("delivered") === orderEmails.DELIVERED_NOTICE,
+    "delivered maps to the delivered-notice email kind"
+  );
+  assert(
+    mod.emailKindForStatus("ready_for_pickup") === orderEmails.PICKUP_READY,
+    "ready_for_pickup maps to the pickup-ready email kind"
+  );
+  assert(
+    mod.emailKindForStatus("packing") === null,
+    "a status that is not one of them does not send"
+  );
+  assert(mod.emailKindForStatus("") === null, "and neither does an empty one");
 
   /* --- the template ------------------------------------------------------ */
   const withTracking = mod.shipNoticeEmail("cs_abc123", "https://tools.usps.com/go/x", SITE);

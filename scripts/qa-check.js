@@ -4224,9 +4224,17 @@ async function runFullQa() {
   var giftCardRoutePath = path.join(ROOT, "workers/routes/gift-cards.js");
   if (fs.existsSync(giftCardRoutePath)) {
     var giftCardRouteText = fs.readFileSync(giftCardRoutePath, "utf8");
-    if (/crypto\.getRandomValues|randomGiftCardCode/.test(giftCardRouteText))
-      ok("gift-cards.js: uses a CSPRNG for gift-card codes");
-    else fail("workers/routes/gift-cards.js", "missing CSPRNG code generation");
+    var hasCsprngRefCode = /crypto\.getRandomValues/.test(giftCardRouteText);
+    var hasHmacDerivation =
+      /\bderiveGiftCardCode\b/.test(giftCardRouteText) &&
+      /crypto\.subtle\.sign/.test(giftCardRouteText);
+    if (hasCsprngRefCode && hasHmacDerivation)
+      ok("gift-cards.js: uses crypto.getRandomValues and HMAC deriveGiftCardCode");
+    else
+      fail(
+        "workers/routes/gift-cards.js",
+        "missing CSPRNG (crypto.getRandomValues) or HMAC code derivation (deriveGiftCardCode + crypto.subtle.sign)"
+      );
     if (/X-Entity-Ref-ID|Idempotency-Key/.test(giftCardRouteText))
       ok("gift-cards.js: sets a Resend idempotency header on gift-card emails");
     else fail("workers/routes/gift-cards.js", "missing Resend idempotency header");

@@ -532,7 +532,7 @@ drug claim under the FD&C Act and no regex will ever see it.
 
 ## What it reads, and what it deliberately does not
 
-Only the strings that were **added or edited** between two git refs of the five
+Only the strings that were **added or edited** between two git refs of the six
 CMS-written data files plus the journal:
 
     assets/data/products.json    name, blurb, description, ingredients, scent,
@@ -544,6 +544,8 @@ CMS-written data files plus the journal:
     assets/data/quiz.json        every question and answer
     assets/data/site-reviews.json  review text (its own category, see below)
                                  and the owner's replies
+    assets/data/wholesale.json   wholesale headings, intro, terms, margin tiers,
+                                 featured product case packs, form and support copy
     assets/data/journal/*.json   title, excerpt, body, tags
 
 An unchanged blurb is never reviewed, on any run, ever. A reviewer that

@@ -10,8 +10,9 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **54 active backend endpoints** (`/checkout` plus the 53 entries in `ROUTES`
-in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
+all **60 active backend endpoints** (`/checkout`, the 53 entries in `ROUTES`,
+and the 6 parameterized `/api/orders/subscriptions/:id/{skip,cadence,pause,resume,quantity,order-now}`
+routes in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
 | Route                                 | What it does                                                                        |
@@ -50,7 +51,7 @@ live behind the same router:
 | `POST /api/orders/receipt-totals`     | `Authorization: Bearer <orders-session>` + `{sessionId}` -> returns stored itemized receipt totals for that order, or fetches from Stripe once and caches them on legacy NULL rows (`Cache-Control: no-store`) |
 | `POST /api/orders/restock-cancel`     | `Authorization: Bearer <orders-session>` + `{id}` -> deletes one pending `restock_signups` row scoped to the authenticated buyer email and returns the updated enriched `restockSignups` list (`Cache-Control: no-store`) |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
-| `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
+| `POST /api/orders/change-request`     | authenticated pre-fulfillment change request (`cancel_order`, `edit_address`, `transfer_seat`, `reschedule_pickup`, `convert_to_shipping` -> `YL-CR-...` non-PII row in D1 + urgent email to shop) |
 | `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
 | `POST /api/orders/gift-card-update`   | authenticated buyer self-serve update of recipient email, scheduled delivery date (`deliver_on` / `deliver_at`), and personal message on `scheduled` or `failed` gift card deliveries (resets `failed` rows back to `scheduled` with `attempts = 0` and versioned Resend idempotency key); refuses `sent`/`cancelled` cards and orders with blocked statuses or pending cancel requests (`409`) (`workers/routes/gift-card-deliveries.js`) |
 | `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing`, `paid`, and `ready_for_pickup` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
@@ -58,7 +59,7 @@ live behind the same router:
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |
 | `POST /api/fulfillment/change-request` | `{id, status, session_id?}` -> marks an open pre-fulfillment hold `resolved` or `rejected` in `order_change_requests` (same GitHub token check + limiter) |
 | `POST /api/fulfillment/claim`          | `{id, status, resolution_note?, session_id?}` -> transitions an open order claim (`under_review`, `approved`, `resolved`, `closed`, or `rejected`) in `order_claims` and emails the buyer via Resend (suppressing hard-bounced addresses and gift-recipient claims; same GitHub token check + limiter) |
-| `POST /api/fulfill-order`             | `{payment_intent, tracking_url, status}` -> Stripe metadata (same GitHub token check + limiter; returns `409` if an open hold exists) |
+| `POST /api/fulfill-order`             | `{payment_intent | session_id, tracking_url?, status}` (`shipped`, `delivered`, `fulfilled`, `ready_for_pickup`) -> updates Stripe PaymentIntent metadata (when paid), writes D1 immediately (`mergeShipment` / `mergeShipmentBySession`), and sends milestone email immediately on save (same GitHub token check + limiter; returns `409` if an open hold exists) |
 | `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |
 | `POST /api/quiz-routine-email`        | emails a shopper's allergen-safe Apothecary Quiz routine using server-authoritative catalog items, Turnstile, honest honeypot, dual rate limits, and D1 suppression (`workers/routes/quiz-routine.js`) |
 | `GET /api/product-questions`          | public listing of published product-page Q&A items for `?product=<id>` (omits `asker_email`, `max-age=60`) (`workers/routes/product-questions.js`) |
@@ -67,6 +68,12 @@ live behind the same router:
 | `POST /api/fulfillment/questions/moderate` | admin publish/reject product question with optional answer; emails non-suppressed `asker_email` on publish (`workers/routes/product-questions.js`) |
 | `POST /api/subscribe-checkout`        | starts a Stripe Checkout Session (`mode=subscription`) for eligible consumables (`salves`, `soaks`, `body`, `ritual`) at 10% off with live stock check (`workers/routes/subscriptions.js`) |
 | `GET /api/orders/subscriptions`       | authenticated orders-session listing of the buyer's Subscribe-and-Save records (omits raw `customer_id`/`email_hash`) (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/skip` | authenticated orders-session Subscribe-and-Save skip-next-renewal action (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/cadence` | authenticated orders-session Subscribe-and-Save delivery interval change (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/pause` | authenticated orders-session Subscribe-and-Save pause action (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/resume` | authenticated orders-session Subscribe-and-Save resume action (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/quantity` | authenticated orders-session Subscribe-and-Save quantity update (`workers/routes/subscriptions.js`) |
+| `POST /api/orders/subscriptions/:id/order-now` | authenticated orders-session Subscribe-and-Save immediate-shipment invoice trigger (`workers/routes/subscriptions.js`) |
 | `POST /api/orders/billing-portal`     | authenticated orders-session Stripe Customer Portal launcher verifying `email_hash` customer ownership (`workers/routes/subscriptions.js`) |
 | `POST /api/client-report`             | browser observability intake (W3C Reporting API v1 CSP/deprecation reports + storefront JS error / Core Web Vitals telemetry; 8 KiB cap, 30/min per IP) |
 | `GET /api/catalog.json`               | machine-readable live JSON catalog overlaid with real-time D1 inventory counts      |
@@ -223,7 +230,7 @@ trigger unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 54 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 60 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.
@@ -476,19 +483,21 @@ burned after the list is read so an error mid-request does not spend it.
 
 **Storage** uses two tables in `workers/schema.sql` (`workers/state/orders.js`):
 `orders` (schema v9, extended in v15 with `shipped_at` and `delivery`, in v23
-with `is_gift_order` and `hide_prices`, and in v28 with itemized receipt
+with `is_gift_order` and `hide_prices`, in v28 with itemized receipt
 columns `amount_subtotal`, `amount_discount`, `discount_code`,
-`gift_card_applied`, `amount_shipping`, `amount_tax`, and `order_note` — 21
-columns total: `session_id`, `email_hash`, `payment_intent`, `created`,
-`amount_total`, `amount_subtotal`, `amount_discount`, `discount_code`,
-`gift_card_applied`, `amount_shipping`, `amount_tax`, `currency`, `status`,
-`line_items_json`, `tracking_url`, `shipped_at`, `delivery`, `is_gift_order`,
-`hide_prices`, `order_note`, `updated_at`) and `order_auth_codes` (schema v24: `email_hash`,
+`gift_card_applied`, `amount_shipping`, `amount_tax`, and `order_note`, and in
+v34 with `pickup_market` — 22 columns total: `session_id`, `email_hash`,
+`payment_intent`, `created`, `amount_total`, `amount_subtotal`,
+`amount_discount`, `discount_code`, `gift_card_applied`, `amount_shipping`,
+`amount_tax`, `currency`, `status`, `line_items_json`, `tracking_url`,
+`shipped_at`, `delivery`, `pickup_market`, `is_gift_order`, `hide_prices`,
+`order_note`, `updated_at`) and `order_auth_codes` (schema v24: `email_hash`,
 `code_hash`, `attempts`, `expires_at`, `created_at`, swept daily by
 `sweepExpiredOrderAuthCodes`). `orders` is written once per paid
 session by the webhook's `persistOrder` step, `INSERT OR IGNORE`, so a
-redelivery writes nothing, and updated by the hourly ship-notice sweep, which
-merges `fulfillment_status` and `tracking_url` in by PaymentIntent (a write only
+redelivery writes nothing, updated immediately on save by `POST /api/fulfill-order`
+(`mergeShipment` / `mergeShipmentBySession`), and reconciled by the hourly
+ship-notice sweep for manual Stripe Dashboard edits (a write only
 when something changed). The lines come from Stripe's line-item list with
 `price.product` expanded: `workers/checkout.js` stamps `yl_product_id`,
 `yl_variant` and `yl_kind` on every line's `product_data.metadata`, which is
@@ -780,12 +789,15 @@ turns twenty-four hourly ticks into one run.
 tick). `POST /api/restock`, the "Notify me when it's back" box, stores the
 address in `restock_signups` as well as emailing the owner. Each tick, it loads
 `products.json` plus workshops from `events.json` (`loadProductIndex`), overlays
-live D1 `inventory` counts (`availableCounts`), and sends every pending signup
-whose product/variant (or workshop) is now buyable one email opening with
+live D1 `inventory` counts (`availableCounts`), and sends pending signups whose
+product/variant (or workshop) is now buyable an email opening with
 `site.automations.restockEmailIntro`, through `sendMarketingEmail` (suppression
 list, `List-Unsubscribe`, the visible opt-out line), keyed
 `restock-${product.id}${variantSlug}-${hash}` at Resend (appending
-`-${optionKey(variant)}` when a variant is set). `notified_at` is set
+`-${optionKey(variant)}` when a variant is set). For counted items, notifications
+go out in FIFO waves of up to `2x` current stock (`RESTOCK_WAVE_MULTIPLIER = 2`,
+capped at 50 rows per tick) with a 4-hour cooldown (`RESTOCK_WAVE_COOLDOWN_MS`)
+before the next wave is sent if units remain. `notified_at` is set
 after a successful send, and for a suppressed address, so it is not
 reconsidered every hour, while a Resend refusal leaves the row for the next
 tick. At most 50 rows per tick. Off when `site.enableRestockAlerts` is `false`.
@@ -841,11 +853,11 @@ then `RESTOCK_NOTIFY_EMAIL`, then `safety@yallternativeliving.com`. Off when
 
 | Setting, var or table                                                                               | Read by                          | What it does                                                                          |
 | --------------------------------------------------------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------- |
-| `site.enableRestockAlerts`, `enableLowStockAlerts`, `enableMarketReminders`, `enableReactionExport` | each job                         | `false` switches that job off without claiming its day or month.                      |
+| `site.enableRestockAlerts`, `enableLowStockAlerts`, `enableMarketReminders`, `enablePickupReminders`, `enableWorkshopReminders`, `enableReactionExport` | each job | `false` switches that job off without claiming its day or month. |
 | `site.automations.lowStockThreshold` (default 3)                                                    | low-stock note                   | "At or under this" is low.                                                            |
 | `site.automations.restockEmailIntro`, `marketReminderIntro`                                         | restock alerts, market reminders | The opening line of the shopper-facing email.                                         |
 | `site.automations.marketReminderHour` (default 9)                                                   | market reminders                 | The New York hour the daily pass runs at. The low-stock note is fixed at 08:00.       |
-| `RESEND_API_KEY` (secret)                                                                           | all four                         | No key, no send: the job logs one line and skips without burning its marker.          |
+| `RESEND_API_KEY` (secret)                                                                           | all six                          | No key, no send: the job logs one line and skips without burning its marker.          |
 | `MAGIC_LINK_SECRET` (secret)                                                                        | restock alerts, market reminders | Signs the unsubscribe link. Without it no marketing email is sent at all.             |
 | `RESTOCK_NOTIFY_EMAIL`, `ORDER_NOTIFY_EMAIL`, `SAFETY_REPORT_EMAIL` (vars)                          | low-stock note, reaction export  | Owner-side recipients; the fallback order is in each paragraph above.                 |
 | `restock_signups`, `market_alert_subscribers`, `job_state` (D1, schema v4); `adverse_events` (v3)   | the jobs                         | The tables. `adverse_events` is only ever read by the export and is swept by nothing. |
@@ -1155,9 +1167,12 @@ Subscribe to all **16 active events** handled by `processStripeEvent` in
 - `customer.subscription.updated`, updates subscription status, renewal date,
   and cancellation flag in D1 `subscriptions`,
 - `customer.subscription.deleted`, marks the subscription `canceled` in D1,
-- `invoice.paid`, updates `current_period_end` on `subscription_cycle` renewals
-  and sends `subscription:renewal` (plus `subscription:low-stock` if live D1
-  stock is below renewal quantity),
+- `invoice.paid`, handles both `subscription_cycle` renewals and
+  `subscription_update` immediate shipments (`amount_paid > 0`): updates
+  `current_period_end`, inserts a D1 `orders` row (`in_...` / `pi_...`), deducts
+  D1 `inventory` and syncs updated counts to Square (`tellRegister`), and sends
+  `subscription:renewal` (plus `subscription:low-stock` if live D1 stock is
+  below quantity),
 - `invoice.upcoming`, emails active Subscribe-and-Save subscribers an advance
   transactional renewal notice (product details, renewal date, estimated total,
   and a clean `/orders.html` link), skipping canceled, paused,
@@ -1171,10 +1186,12 @@ Subscribe to all **16 active events** handled by `processStripeEvent` in
   payment recovery notice linking to `/orders.html` (deduped via `order_emails`
   as `sub-payment-failed`).
 
-Note on `payment_intent.updated`: the "your order is on its way" email is NOT
-webhook-driven. Stripe has no `payment_intent.updated` event and fires nothing
-when PaymentIntent metadata is edited, so ship notices are sent by the Worker's
-hourly cron instead (see **Marking an order shipped** below).
+Note on `payment_intent.updated`: Stripe has no `payment_intent.updated` event
+and fires nothing when PaymentIntent metadata is edited. Saving in
+`/admin/fulfillment.html` (`POST /api/fulfill-order`) updates D1 and sends
+milestone emails immediately on save, while manual Stripe Dashboard edits are
+picked up by the Worker's hourly `runShipNoticeSweep` cron (see **Marking an
+order shipped** below).
 `routes/stripe-webhook.js` keeps a dormant branch for `payment_intent.updated`
 in case Stripe ever adds it; there is nothing to select for it in the Dashboard.
 
@@ -1232,32 +1249,39 @@ is marked shipped by adding metadata to its **PaymentIntent** in Stripe
 (Payments -> the payment -> Metadata -> "Edit metadata"). Three keys, all
 optional except the first:
 
-| Key                  | Value                                     |
-| -------------------- | ----------------------------------------- |
-| `fulfillment_status` | `shipped` (or `delivered` / `fulfilled`)  |
-| `tracking_url`       | the carrier's tracking link, `https://…`  |
-| `shipped_at`         | free text, shown on the order-status page |
+| Key                  | Value                                                        |
+| -------------------- | ------------------------------------------------------------ |
+| `fulfillment_status` | `shipped`, `delivered`, `fulfilled`, or `ready_for_pickup`   |
+| `tracking_url`       | the carrier's tracking link, `https://…`                     |
+| `shipped_at`         | free text, shown on the order-status page                    |
 
-Saving that does three things: `orders.html` (and `/api/order-status`) starts
-reading "Shipped" with a Track button (`state/stripe-orders.js`), the customer
-gets the ship notice (`routes/ship-notice.js`), and the post-purchase sequence
-is re-anchored on the real dispatch date instead of the assumed one
+Saving in `/admin/fulfillment.html` (`POST /api/fulfill-order`, accepting
+`payment_intent` for paid orders or `session_id` for `$0`/no-PaymentIntent
+orders) writes D1 immediately (`mergeShipment` / `mergeShipmentBySession`) and
+triggers milestone emails (`emailShipNotice` / `emailSessionFulfillmentNotice`)
+immediately on save for `shipped`, `delivered`, `fulfilled`, and
+`ready_for_pickup`. That does three things right away: `orders.html` (and
+`/api/order-status`) reflects the updated status and Track button, the customer
+gets the milestone notice (`routes/ship-notice.js`), and the post-purchase
+sequence is re-anchored on the real dispatch date instead of the assumed one
 (`routes/retention-emails.js`).
 
-Set the status and the tracking link in the SAME save if you can. Only the
-first save sends, the notice is recorded per order in `order_emails` so a
-later correction to the link cannot mail the customer twice, so a tracking URL
-added afterwards will show on the status page but will not have been in the
-email.
+Set the status and the tracking link in the SAME save if you can. Each milestone
+is deduped per order in `order_emails` (`ship_notice`, `delivered_notice`,
+`pickup_ready`) so distinct milestones (such as `shipped` followed later by
+`delivered`, or `ready_for_pickup`) each send immediately on save, while a
+later correction to the same milestone's tracking URL updates the status page
+without emailing the customer twice.
 
-**It must be on the PaymentIntent, not the Checkout Session or the Charge.**
-That is the object `state/stripe-orders.js` reads. Stripe fires **no webhook
-event** for a metadata edit on a PaymentIntent (there is no
-`payment_intent.updated`; checked against Stripe's event list 2026-09-04), so
-the notice is sent by the Worker's hourly cron: `runShipNoticeSweep` in
-`routes/ship-notice.js` lists the last 45 days of PaymentIntents and emails
-every order marked shipped that has not been told yet. Expect the customer's
-email within the hour of the save, not within seconds.
+**Manual Stripe edits must be on the PaymentIntent, not the Checkout Session or
+the Charge.** That is the object `state/stripe-orders.js` reads. Because Stripe
+fires **no webhook event** for a metadata edit on a PaymentIntent (there is no
+`payment_intent.updated`; checked against Stripe's event list 2026-09-04),
+manual Stripe Dashboard edits (and any transient D1/email blips from a dashboard
+save) are reconciled by the Worker's hourly cron: `runShipNoticeSweep` in
+`routes/ship-notice.js` lists the last 45 days of PaymentIntents and emails any
+order milestone not yet recorded in `order_emails`. Dashboard saves send
+immediately on save; manual Stripe Dashboard metadata edits send within the hour.
 
 Copy the signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`.
 

@@ -78,15 +78,6 @@ const REPLY_TO = CANONICAL_ORDERS_EMAIL;
 export const SHIPPED_STATUSES = ["shipped", "delivered", "fulfilled"];
 export const PICKUP_READY_STATUS = "ready_for_pickup";
 
-/** @returns {boolean} true when this metadata value means "it has left". */
-export function isShippedStatus(value) {
-  return SHIPPED_STATUSES.includes(
-    String(value || "")
-      .trim()
-      .toLowerCase()
-  );
-}
-
 /**
  * Maps a fulfillment status to the transactional email kind due for it, or
  * `null` when no milestone email applies.
