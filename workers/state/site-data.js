@@ -194,6 +194,12 @@ export async function loadSiteSettings(env, ctx) {
   return (content && content.site && typeof content.site === "object" && content.site) || {};
 }
 
+/** `site.automations` from content.json, or `{}`. */
+export function automationsOf(site) {
+  const a = site && site.automations;
+  return a && typeof a === "object" ? a : {};
+}
+
 /**
  * Normalizes CMS loyalty settings into a consistent contract matching
  * `getLoyaltyConfig()` in `assets/js/storefront-utils.js`.

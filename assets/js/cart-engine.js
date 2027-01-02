@@ -937,7 +937,8 @@
     var state = ctx.state;
     var res = replaceCustomBoxInList(state.items, oldKey, nextBox);
     if (!res.changed) {
-      if (res.stockCapped) ctx.showNotice(tr("cart.maxReached", "That's all we have of this one."));
+      if (res.stockCapped)
+        ctx.showNotice(tr("cart.maxReached", "That's all I have of this one right now."));
       return false;
     }
     state.items = res.items;

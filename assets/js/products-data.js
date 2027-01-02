@@ -83,9 +83,6 @@ window.YL_PRODUCTS = {
         },
         {
           "photo": "assets/img/backroad-soak-alt2.jpg"
-        },
-        {
-          "photo": "assets/img/backroad-soak-alt3.jpg"
         }
       ],
       "blurb": "Peppermint, lavender, black pepper, and ylang ylang for whatever the backroads (or the day) put you through. Stir a scoop into a warm bath, soak 20 to 30 minutes, come out looser than you went in.",

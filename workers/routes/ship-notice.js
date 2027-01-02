@@ -47,7 +47,7 @@ import {
   renderEmailButton
 } from "./email-shell.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent, safeUrl } from "../state/stripe-orders.js";
-import { loadSiteSettings } from "../state/site-data.js";
+import { automationsOf, loadSiteSettings } from "../state/site-data.js";
 import {
   DELIVERED_NOTICE,
   orderEmailSent,
@@ -110,7 +110,7 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
   const track = trackingUrl
     ? renderEmailButton(trackingUrl, "Track this shipment")
     : emailP(
-        "No tracking link on this one yet. If it has not turned up in a few days, hit reply and we will chase it down.",
+        "No tracking link on this one yet. If it has not turned up in a few days, hit reply and I'll chase it down.",
         { muted: true }
       );
 
@@ -320,8 +320,7 @@ async function sendFulfillmentEmail({
 }) {
   const siteOrigin = resolveSiteOrigin(env);
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
-  const automations =
-    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+  const automations = automationsOf(site);
 
   let body;
   if (kind === DELIVERED_NOTICE) {

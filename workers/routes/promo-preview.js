@@ -83,7 +83,7 @@ export const PROMO_COPY = {
   // Answered with reason "rejected" (a reason the drawer already treats as
   // final), carrying this sentence as its `error`.
   first_order_only:
-    "That welcome code is for a first order, and the address it was made for has already ordered with us."
+    "That welcome code is for a first order, and the address it was made for has already ordered here."
 };
 
 /**
