@@ -265,7 +265,7 @@
     {
       "key": "cart.both",
       "text": "both",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.both"
       ],
@@ -274,7 +274,7 @@
     {
       "key": "cart.catSalve",
       "text": "salve",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.catSalve"
       ]
@@ -282,7 +282,7 @@
     {
       "key": "cart.catSoak",
       "text": "soak",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.catSoak"
       ]
@@ -290,7 +290,7 @@
     {
       "key": "cart.checking",
       "text": "Checking…",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Checking…"
       ]
@@ -666,7 +666,7 @@
     {
       "key": "cart.freeShippingLower",
       "text": "free shipping",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeShippingLower"
       ]
@@ -674,7 +674,7 @@
     {
       "key": "cart.giftCardCheckFailed",
       "text": "Could not check gift card balance.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Could not check gift card balance."
       ]
@@ -682,7 +682,7 @@
     {
       "key": "cart.giftCardCode",
       "text": "Gift card code",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Gift card code"
       ]
@@ -749,7 +749,7 @@
     {
       "key": "cart.giftNoteLabel",
       "text": "Gift note (optional)",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Gift note (optional)"
       ]
@@ -757,7 +757,7 @@
     {
       "key": "cart.giftNotePlaceholder",
       "text": "Add a free gift note for the packing slip (Max 500 characters)…",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Add a free gift note for the packing slip (Max 500 characters)…"
       ]
@@ -765,7 +765,7 @@
     {
       "key": "cart.haveGiftCard",
       "text": "Add gift card",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Add gift card"
       ]
@@ -782,7 +782,7 @@
     {
       "key": "cart.isGift",
       "text": "This order is a gift",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "This order is a gift"
       ]
@@ -887,7 +887,7 @@
     {
       "key": "cart.mixMatchLabel",
       "text": "Mix & Match:",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.mixMatchLabel"
       ],
@@ -985,7 +985,7 @@
     {
       "key": "cart.orderNoteLabel",
       "text": "Order or delivery note (optional)",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.orderNoteLabel",
         "Order or delivery note (optional)"
@@ -994,7 +994,7 @@
     {
       "key": "cart.orderNotePlaceholder",
       "text": "Delivery instructions, porch drop-off, or pickup notes (Max 500 characters)…",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.orderNotePlaceholder",
         "Delivery instructions, porch drop-off, or pickup notes (Max 500 characters)…"
@@ -1003,7 +1003,7 @@
     {
       "key": "cart.orderNoteToggle",
       "text": "Add order or delivery note",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.orderNoteToggle",
         "Add order or delivery note"
@@ -1021,7 +1021,7 @@
     {
       "key": "cart.pickupOff",
       "text": "Local market pick-up deselected. Shipping applies.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.pickupOff"
       ],
@@ -1030,7 +1030,7 @@
     {
       "key": "cart.pickupOn",
       "text": "Local market pick-up selected. Shipping is free.",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "cart.pickupOn"
       ],
@@ -1230,7 +1230,7 @@
     {
       "key": "cart.shareCart",
       "text": "Share Cart with Friend",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Share Cart with Friend"
       ]
@@ -1238,7 +1238,7 @@
     {
       "key": "cart.shareCartLink",
       "text": "Share cart link",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-options.js",
       "verify": [
         "Share cart link"
       ]
@@ -1305,7 +1305,7 @@
     {
       "key": "cart.upsellAdded",
       "text": "Added",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-upsells.js",
       "verify": [
         "cart.upsellAdded"
       ],
@@ -1331,7 +1331,7 @@
     {
       "key": "compare.allergenBeeswax",
       "text": "Beeswax",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenBeeswax"
       ]
@@ -1347,7 +1347,7 @@
     {
       "key": "compare.allergenFragrance",
       "text": "Fragrance",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenFragrance"
       ]
@@ -1371,7 +1371,7 @@
     {
       "key": "compare.allergenSls",
       "text": "Sodium Lauryl Sulfate (SLS)",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenSls"
       ]
@@ -1379,7 +1379,7 @@
     {
       "key": "compare.allergenSoy",
       "text": "Soy",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "compare.allergenSoy"
       ]
@@ -1387,7 +1387,7 @@
     {
       "key": "compare.allergenTreeNuts",
       "text": "Almond Oil / Tree Nuts",
-      "source": "assets/js/product-compare.js",
+      "source": "assets/js/product-compare-modal.js",
       "verify": [
         "Almond Oil / Tree Nuts"
       ]
@@ -2744,10 +2744,10 @@
     },
     {
       "key": "orders.claimDialogTitle",
-      "text": "Request exchange or report damage",
-      "source": "assets/js/orders.js",
+      "text": "Report an issue or exchange",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
-        "Request exchange or report damage"
+        "Report an issue or exchange"
       ],
       "note": "orders self-service localization"
     },
@@ -2797,6 +2797,24 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.claimLostRule",
+      "text": "If your parcel stalled before the carrier marked it delivered, Y'allternative Living will work with USPS or UPS to trace it or make it right. Once the carrier confirms delivery, porch theft is not covered, though the shop will gladly share carrier claim details.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "If your parcel stalled before the carrier marked it delivered, Y'allternative Living will work with USPS or UPS to trace it or make it right. Once the carrier confirms delivery, porch theft is not covered, though the shop will gladly share carrier claim details."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimMissingRule",
+      "text": "Missing an item from your parcel? Select what was left out below and Y'allternative Living will send a replacement or issue a refund. Photos of the packing slip are optional.",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Missing an item from your parcel? Select what was left out below and Y'allternative Living will send a replacement or issue a refund. Photos of the packing slip are optional."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.claimNoItems",
       "text": "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number.",
       "source": "assets/js/orders-claim-drawer.js",
@@ -2824,6 +2842,24 @@
       "note": "orders self-service localization"
     },
     {
+      "key": "orders.claimNotesLost",
+      "text": "Share your last tracking scan date or any carrier details...",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Share your last tracking scan date or any carrier details..."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimNotesMissing",
+      "text": "Share any helpful notes about your parcel or packing slip...",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Share any helpful notes about your parcel or packing slip..."
+      ],
+      "note": "orders self-service localization"
+    },
+    {
       "key": "orders.claimNotesPlaceholder",
       "text": "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful.",
       "source": "assets/js/orders-claim-drawer.js",
@@ -2847,6 +2883,24 @@
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Exchange unworn apparel or sealed item (14 days)"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimOptLost",
+      "text": "Package lost in transit",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Package lost in transit"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimOptMissing",
+      "text": "Missing item from package (7-day guarantee)",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Missing item from package (7-day guarantee)"
       ],
       "note": "orders self-service localization"
     },
@@ -3153,6 +3207,24 @@
       "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "What happened?"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimTypeLost",
+      "text": "Lost in transit",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Lost in transit"
+      ],
+      "note": "orders self-service localization"
+    },
+    {
+      "key": "orders.claimTypeMissing",
+      "text": "Missing item",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "Missing item"
       ],
       "note": "orders self-service localization"
     },
@@ -4098,16 +4170,16 @@
     },
     {
       "key": "orders.requestClaim",
-      "text": "Request exchange or report damage",
+      "text": "Report an issue or exchange",
       "source": "assets/js/orders.js",
       "verify": [
-        "Request exchange or report damage"
+        "Report an issue or exchange"
       ],
       "note": "orders self-service localization"
     },
     {
       "key": "orders.requestClaimAria",
-      "text": "Request exchange or report damage for order {ref}",
+      "text": "Report an issue or exchange for order {ref}",
       "source": "assets/js/orders.js",
       "verify": [
         "orders.requestClaimAria"
@@ -4158,6 +4230,15 @@
         "orders.rewardExpiresToday"
       ],
       "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "orders.reviewItemsAria",
+      "text": "Review items from order {ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.reviewItemsAria"
+      ],
+      "note": "orders multi-item review drawer localization"
     },
     {
       "key": "orders.sendFailed",
@@ -4432,7 +4513,7 @@
     {
       "key": "pdp.addAllToCart",
       "text": "Add All to Cart",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "pdp.addAllToCart"
       ]
@@ -4440,7 +4521,7 @@
     {
       "key": "pdp.addItemToCart",
       "text": "Add Item to Cart",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "pdp.addItemToCart"
       ]
@@ -4557,7 +4638,7 @@
     {
       "key": "pdp.selectItems",
       "text": "Select Items",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "pdp.selectItems"
       ]
@@ -4599,7 +4680,7 @@
     {
       "key": "pdp.youMightAlsoLike",
       "text": "You Might Also Like",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-upsells.js",
       "verify": [
         "You Might Also Like"
       ]
@@ -5765,7 +5846,7 @@
     {
       "key": "tpl.addSelectedToCart",
       "text": "Add Selected ({count}) to Cart",
-      "source": "assets/js/pdp-engine.js",
+      "source": "assets/js/pdp-ritual.js",
       "verify": [
         "tpl.addSelectedToCart"
       ]
@@ -5773,7 +5854,7 @@
     {
       "key": "tpl.allN",
       "text": "all {n}",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.allN"
       ],
@@ -6684,7 +6765,7 @@
     {
       "key": "tpl.mixMatchAdd",
       "text": "+ Add {name}",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.mixMatchAdd"
       ],
@@ -6693,7 +6774,7 @@
     {
       "key": "tpl.mixMatchApplied",
       "text": "{price}/ea {item} volume tier applied!",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.mixMatchApplied"
       ],
@@ -6702,7 +6783,7 @@
     {
       "key": "tpl.mixMatchBadge",
       "text": "Mix & Match · {price}/ea",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-upsells.js",
       "verify": [
         "tpl.mixMatchBadge"
       ],
@@ -6711,7 +6792,7 @@
     {
       "key": "tpl.mixMatchNeed",
       "text": "Add {needed} more {item} to get {all} for {price} each!",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.mixMatchNeed"
       ],
@@ -6720,7 +6801,7 @@
     {
       "key": "tpl.mixMatchNext",
       "text": "Add {amount} for {perk}!",
-      "source": "assets/js/cart-upsell.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.mixMatchNext"
       ],
@@ -7505,7 +7586,7 @@
     {
       "key": "tpl.upsellAdd",
       "text": "+ Add {price}",
-      "source": "assets/js/cart-drawer.js",
+      "source": "assets/js/cart-upsells.js",
       "verify": [
         "tpl.upsellAdd"
       ],
@@ -7947,6 +8028,86 @@
       "verify": [
         "wish.viewCartCheckout",
         "View Cart & Checkout"
+      ]
+    },
+    {
+      "key": "compare.allergenConflict",
+      "text": "Avoid: matches your allergen profile",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.allergenConflict"
+      ]
+    },
+    {
+      "key": "compare.diffAll",
+      "text": "All rows differ",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.diffAll"
+      ]
+    },
+    {
+      "key": "compare.diffOnly",
+      "text": "Differences only",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.diffOnly"
+      ]
+    },
+    {
+      "key": "compare.intensityMedium",
+      "text": "Medium",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensityMedium"
+      ]
+    },
+    {
+      "key": "compare.intensityStrong",
+      "text": "Strong",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensityStrong"
+      ]
+    },
+    {
+      "key": "compare.intensitySubtle",
+      "text": "Subtle",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "compare.intensitySubtle"
+      ]
+    },
+    {
+      "key": "tpl.cmpHid1",
+      "text": "Showing {shown} differing · 1 identical row hidden",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpHid1"
+      ]
+    },
+    {
+      "key": "tpl.cmpHidN",
+      "text": "Showing {shown} differing · {hidden} identical rows hidden",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpHidN"
+      ]
+    },
+    {
+      "key": "tpl.cmpSame1",
+      "text": "1 identical row",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpSame1"
+      ]
+    },
+    {
+      "key": "tpl.cmpSameN",
+      "text": "{count} identical rows",
+      "source": "assets/js/product-compare-modal.js",
+      "verify": [
+        "tpl.cmpSameN"
       ]
     }
   ]

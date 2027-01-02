@@ -1556,6 +1556,118 @@ async function run() {
           await ctx.close();
         }
         return rec;
+      },
+
+      /* §14: Lazy-loading network gates for pdp-sticky-bar.js and pdp-ritual.js */
+      async () => {
+        const rec = createRecorder(check);
+        rec.log(
+          `\n14. lazy-loading gates for pdp-sticky-bar.js & pdp-ritual.js on ${salveProduct.id}`
+        );
+        const ctx = await browser.createBrowserContext();
+        const page = await ctx.newPage();
+        try {
+          const requestedUrls = [];
+          page.on("request", (req) => requestedUrls.push(req.url()));
+          await page.setViewport(DESKTOP);
+          await page.setBypassServiceWorker(true);
+          await page.goto(base + salveRoute, { waitUntil: "networkidle0" });
+
+          const stickyBefore = requestedUrls.filter((u) =>
+            u.includes("/assets/js/pdp-sticky-bar.js")
+          ).length;
+          const ritualBefore = requestedUrls.filter((u) =>
+            u.includes("/assets/js/pdp-ritual.js")
+          ).length;
+
+          rec.check(
+            "desktop PDP initial load makes 0 network requests for assets/js/pdp-sticky-bar.js",
+            stickyBefore === 0,
+            `requests=${stickyBefore}`
+          );
+          rec.check(
+            "non-scrolling desktop PDP load makes 0 network requests for assets/js/pdp-ritual.js",
+            ritualBefore === 0,
+            `requests=${ritualBefore}`
+          );
+
+          /* Desktop variant selection still works immediately without pdp-sticky-bar.js */
+          await page.evaluate((altLabel) => {
+            const radio = [
+              ...document.querySelectorAll('.pdp-details .pdp-variant-group input[type="radio"]')
+            ].find((r) => r.value === altLabel);
+            if (radio) {
+              radio.checked = true;
+              radio.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+          }, salveAltOpt.label);
+          await doubleRaf(page);
+          const desktopVariantText = await page.evaluate(
+            () => document.getElementById("pdpVariantCurrent")?.textContent || ""
+          );
+          const stickyAfterVariant = requestedUrls.filter((u) =>
+            u.includes("/assets/js/pdp-sticky-bar.js")
+          ).length;
+          rec.check(
+            "desktop variant selection syncs #pdpVariantCurrent without loading pdp-sticky-bar.js",
+            desktopVariantText.includes(salveAltOpt.label) && stickyAfterVariant === 0,
+            `text=${JSON.stringify(desktopVariantText)} stickyRequests=${stickyAfterVariant}`
+          );
+
+          /* Scrolling to #pdpRitualSection loads pdp-ritual.js and initializes it */
+          await page.evaluate(() => {
+            const sec = document.getElementById("pdpRitualSection");
+            if (sec) sec.scrollIntoView({ behavior: "instant", block: "center" });
+          });
+          await page
+            .waitForFunction(
+              () =>
+                Boolean(window.YL_PDP_RITUAL) &&
+                Boolean(document.getElementById("pdpRitualSection")?._ylRitualInit),
+              { timeout: 3000 }
+            )
+            .catch(() => {});
+          const ritualAfterScroll = requestedUrls.filter((u) =>
+            u.includes("/assets/js/pdp-ritual.js")
+          ).length;
+          const ritualInitialized = await page.evaluate(
+            () =>
+              Boolean(window.YL_PDP_RITUAL) &&
+              Boolean(document.getElementById("pdpRitualSection")?._ylRitualInit)
+          );
+          rec.check(
+            "scrolling to #pdpRitualSection lazy-loads and initializes assets/js/pdp-ritual.js",
+            ritualAfterScroll >= 1 && ritualInitialized,
+            `requests=${ritualAfterScroll} initialized=${ritualInitialized}`
+          );
+
+          /* Resizing desktop viewport below 768px lazy-loads pdp-sticky-bar.js */
+          await page.setViewport(PHONE);
+          await page
+            .waitForFunction(
+              () =>
+                Boolean(window.YL_PDP_STICKY_BAR) &&
+                Boolean(document.getElementById("pdpStickyBar")?._ylStickyInit),
+              { timeout: 3000 }
+            )
+            .catch(() => {});
+          const stickyAfterResize = requestedUrls.filter((u) =>
+            u.includes("/assets/js/pdp-sticky-bar.js")
+          ).length;
+          const stickyInitialized = await page.evaluate(
+            () =>
+              Boolean(window.YL_PDP_STICKY_BAR) &&
+              Boolean(document.getElementById("pdpStickyBar")?._ylStickyInit)
+          );
+          rec.check(
+            "resizing below 768px lazy-loads and initializes assets/js/pdp-sticky-bar.js",
+            stickyAfterResize >= 1 && stickyInitialized,
+            `requests=${stickyAfterResize} initialized=${stickyInitialized}`
+          );
+        } finally {
+          await ctx.close();
+        }
+        return rec;
       }
     ];
 

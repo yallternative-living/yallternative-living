@@ -33,7 +33,10 @@
   var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
   var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
   var getSavedMod = () => root.YL_CART_SAVED || cjsReq("./cart-saved.js");
-  var getUpsellMod = () => root.YL_CART_UPSELL || cjsReq("./cart-upsell.js");
+  var getOptionsMod = () =>
+    root.YL_CART_OPTIONS === false ? null : root.YL_CART_OPTIONS || cjsReq("./cart-options.js");
+  var getUpsellsMod = () =>
+    root.YL_CART_UPSELLS === false ? null : root.YL_CART_UPSELLS || cjsReq("./cart-upsells.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var cartMilestones = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js") || {};
   var getPromoMod = () => root.YL_PROMO_BANNER || cjsReq("./promo-banner.js");
@@ -60,11 +63,6 @@
 
   var UNDO_MS = 8000;
   var FALLBACK_PICKUP_LABEL = "Landrum SC Farmers Market (Saturdays 9am-12pm)";
-  /* The gift card box's own controls (see the note where they are bound). */
-  var GC_WRAP = ".yl-cart-giftcard-wrap:not(.yl-cart-promo-wrap)";
-  var GC_TOGGLE = ".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)";
-  var GC_INPUT = "#yl-cart-giftcard-input";
-  var GC_APPLY = ".yl-cart-giftcard-btn:not(.yl-cart-promo-btn)";
   var GC_REMOVE = ".yl-cart-giftcard-remove:not(.yl-cart-promo-remove)";
 
   var CART_SVGS = {
@@ -490,6 +488,57 @@
 
     var postOpenRafToken = 0;
     var pendingStockRefresh = false;
+    var optionsLoading = false;
+    var optionsLoadFailed = false;
+
+    var ensureOptionsLoaded = (userTriggered) => {
+      if (getOptionsMod() || optionsLoading) return;
+      optionsLoading = true;
+      utils.loadModule("cart-options", "YL_CART_OPTIONS").then(
+        () => {
+          optionsLoading = false;
+          optionsLoadFailed = false;
+          render();
+          if (userTriggered) restoreFooterFocus(".yl-cart-options-toggle");
+        },
+        () => {
+          optionsLoading = false;
+          optionsLoadFailed = true;
+          if (userTriggered) {
+            var msg =
+              "Couldn't load order options right now. Please check your connection and try again.";
+            announce(msg);
+            utils.showLazyLoadAlert?.(msg);
+          }
+        }
+      );
+    };
+
+    var mountUpsellSlot = (runToken) => {
+      var upsellSlot = footQuery(".yl-cart-upsell-slot");
+      if (!upsellSlot || !state.items.length) return;
+      var applyHtml = (m) => {
+        if (!state.items.length || runToken !== postOpenRafToken) return;
+        var slot = footQuery(".yl-cart-upsell-slot");
+        if (!slot || !slot.parentNode) return;
+        var html = m?.upsellHTML?.(upsellsCtx()) || "";
+        if (html && document.createElement) {
+          var holder = document.createElement("div");
+          holder.innerHTML = html;
+          if (holder.firstChild) slot.parentNode.replaceChild(holder.firstChild, slot);
+        } else {
+          slot.parentNode.removeChild(slot);
+        }
+      };
+      var mod = getUpsellsMod();
+      if (mod) applyHtml(mod);
+      else {
+        utils.loadModule("cart-upsells", "YL_CART_UPSELLS").then(applyHtml, () => {
+          var slot = footQuery(".yl-cart-upsell-slot");
+          if (slot?.parentNode) slot.parentNode.removeChild(slot);
+        });
+      }
+    };
 
     var flushDeferredDrawerWork = (runToken) => {
       var shouldRefreshStock = pendingStockRefresh && drawerIsOpen && state.items.length > 0;
@@ -498,24 +547,13 @@
       if (runToken === postOpenRafToken) {
         syncDockHeight();
         syncCartExpressCheckout();
-        var upsellSlot = footQuery(".yl-cart-upsell-slot");
-        if (upsellSlot && state.items.length) {
-          var html = upsellHTML();
-          if (html && document.createElement) {
-            var holder = document.createElement("div");
-            holder.innerHTML = html;
-            if (holder.firstChild && upsellSlot.parentNode) {
-              upsellSlot.parentNode.replaceChild(holder.firstChild, upsellSlot);
-            }
-          } else if (upsellSlot.parentNode) {
-            upsellSlot.parentNode.removeChild(upsellSlot);
-          }
-        }
+        mountUpsellSlot(runToken);
       }
       if (shouldRefreshStock) root.YL_REFRESH_STOCK?.();
     };
 
     var openDrawer = (opener) => {
+      optionsLoadFailed = false;
       markScrollGutter();
       ensureDrawer();
       var deferNonCritical = !drawerIsOpen && isFn(root.requestAnimationFrame);
@@ -696,21 +734,6 @@
           announce("Gift card removed");
         });
       });
-    };
-
-    var bindCodeInput = (input, btn, draftKey, onSubmit) => {
-      if (btn) btn.addEventListener("click", onSubmit);
-      if (input) {
-        input.addEventListener("input", () => {
-          state[draftKey] = input.value || "";
-        });
-        input.addEventListener("keydown", (e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            onSubmit();
-          }
-        });
-      }
     };
 
     var renderDrawer = (opts) => {
@@ -1399,98 +1422,7 @@
         }
       }
 
-      var volumeNudgesHTML = getUpsellMod()?.volumeNudgesHTML?.(milestoneStatus, upsellCtx()) || "";
-
-      var noteFieldHtml = (id, name, lbl, ph, val) =>
-        '<label class="yl-gift-note-lbl" for="' +
-        id +
-        '">' +
-        escapeHtml(lbl) +
-        '</label><textarea id="' +
-        id +
-        '" name="' +
-        name +
-        '" class="yl-cart-giftmessage-input" placeholder="' +
-        escapeHtml(ph) +
-        '" maxlength="500" rows="2">' +
-        escapeHtml(val || "") +
-        "</textarea>";
-
-      var orderNoteHTML = "";
-      if (hasPhysical) {
-        var onOpen = !!state.orderNoteOpen;
-        orderNoteHTML =
-          '<div class="yl-cart-ordernote-wrap' +
-          (onOpen || (state.orderNote && state.orderNote.trim()) ? " is-active" : "") +
-          '"><button type="button" class="yl-cart-ordernote-toggle" aria-expanded="' +
-          (onOpen ? "true" : "false") +
-          '" aria-controls="yl-cart-ordernote-panel">' +
-          cartSvg("chevron", 14) +
-          " " +
-          escapeHtml(tr("cart.orderNoteToggle", "Add order or delivery note")) +
-          '</button><div class="yl-cart-ordernote-container" id="yl-cart-ordernote-panel"' +
-          (onOpen ? "" : " hidden") +
-          ">" +
-          noteFieldHtml(
-            "yl-cart-ordernote-input",
-            "order_note",
-            tr("cart.orderNoteLabel", "Order or delivery note (optional)"),
-            tr(
-              "cart.orderNotePlaceholder",
-              "Delivery instructions, porch drop-off, or pickup notes (Max 500 characters)…"
-            ),
-            state.orderNote
-          ) +
-          "</div></div>";
-      }
-
-      /* The note is "for the packing slip", and a cart of gift cards or
-       workshop tickets has no parcel to put one in. (A gift card carries its
-       own message to its recipient.) The tick itself is kept in state, so
-       adding something that ships brings it back as the shopper left it. */
-      var giftOrderHTML = "";
-      var gwCfg = ctx.giftWrapConfig();
-      if (enableGiftOrders && hasPhysical) {
-        var giftOpt = renderGiftOptionRow;
-        giftOrderHTML =
-          '<div class="yl-cart-giftorder-wrap' +
-          (state.isGiftOrder ? " is-active" : "") +
-          '">' +
-          '<label class="yl-cart-giftorder-label" for="yl-cart-giftorder-checkbox">' +
-          '<input type="checkbox" id="yl-cart-giftorder-checkbox" name="gift_order"' +
-          (state.isGiftOrder ? " checked" : "") +
-          '><span class="yl-cart-giftorder-title">' +
-          cartSvg("gift", 14) +
-          " This order is a gift</span></label>" +
-          '<div class="yl-cart-giftmessage-container"' +
-          (state.isGiftOrder ? ' style="display: block;"' : ' style="display: none;"') +
-          ">" +
-          giftOpt(
-            "yl-cart-hideprices-checkbox",
-            "hide_prices",
-            state.hidePrices !== false,
-            "Hide prices on packing slip",
-            "Recipient receives a price-free gift slip, even without a note."
-          ) +
-          (gwCfg
-            ? giftOpt(
-                "yl-cart-giftwrap-checkbox",
-                "gift_wrap",
-                state.giftWrap,
-                escapeHtml(gwCfg.label),
-                gwCfg.description ? escapeHtml(gwCfg.description) : "",
-                "+" + money(gwCfg.price)
-              )
-            : "") +
-          noteFieldHtml(
-            "yl-cart-giftmessage-input",
-            "gift_message",
-            "Gift note (optional)",
-            "Add a free gift note for the packing slip (Max 500 characters)…",
-            state.giftMessage
-          ) +
-          "</div></div>";
-      }
+      var volumeNudgesHTML = renderVolumeNudgesHTML(milestoneStatus);
 
       var totals = ctx.cartTotals();
       var giftWrapCost = totals.giftWrapCost || 0;
@@ -1608,119 +1540,6 @@
         }
       }
 
-      var gcIcon = cartSvg("gift", 14);
-      var gcRowsHTML = state.appliedGiftCards
-        .map((card, idx) => {
-          return appliedGiftCardBannerHTML(card, {
-            buyingGC: buyingGC,
-            share: gcShares[idx] ? gcShares[idx].applied : 0
-          });
-        })
-        .join("");
-      var codeFormHTML = (open, isPromo, ph, max, aria, draft, err, loading, hint) => {
-        var k = isPromo ? "promo" : "giftcard";
-        var x = (s) => (isPromo ? " yl-cart-promo-" + s : "");
-        var msgId = "yl-cart-" + k + "-msg";
-        return (
-          '<div class="yl-cart-giftcard-form' +
-          x("form") +
-          '" style="display:' +
-          (open ? "flex" : "none") +
-          ';"><div class="yl-cart-giftcard-input-row"><input type="text" id="yl-cart-' +
-          k +
-          '-input" name="' +
-          (isPromo ? "promo_code" : "gift_card_code") +
-          '" class="yl-cart-giftcard-input' +
-          x("input") +
-          '" placeholder="' +
-          ph +
-          '" maxlength="' +
-          max +
-          '" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="' +
-          aria +
-          '" value="' +
-          escapeHtml(draft || "") +
-          '"' +
-          (err ? ' aria-invalid="true" aria-describedby="' + msgId + '"' : "") +
-          '><button type="button" class="yl-cart-giftcard-btn' +
-          x("btn") +
-          '"' +
-          (loading ? " disabled" : "") +
-          ">" +
-          (loading ? tr("cart.checking", "Checking…") : tr("cart.apply", "Apply")) +
-          "</button></div>" +
-          (hint || "") +
-          (err
-            ? '<div class="yl-cart-giftcard-msg' +
-              x("msg") +
-              '" id="' +
-              msgId +
-              '" role="alert">' +
-              escapeHtml(err) +
-              "</div>"
-            : "") +
-          "</div>"
-        );
-      };
-
-      var gcFormHTML =
-        state.appliedGiftCards.length < MAX_GIFT_CARDS
-          ? '<button type="button" class="yl-cart-giftcard-toggle" aria-expanded="' +
-            (state.giftCardOpen ? "true" : "false") +
-            '">' +
-            gcIcon +
-            (state.appliedGiftCards.length ? " Add another gift card" : " Add gift card") +
-            "</button>" +
-            (!state.appliedGiftCards.length || state.giftCardOpen
-              ? codeFormHTML(
-                  state.giftCardOpen,
-                  false,
-                  "YALL-XXXX-XXXX-XXXX",
-                  24,
-                  "Gift card code",
-                  state.giftCardDraft,
-                  state.giftCardError,
-                  state.giftCardLoading
-                )
-              : "")
-          : "";
-      var giftCardHTML = '<div class="yl-cart-giftcard-wrap">' + gcRowsHTML + gcFormHTML + "</div>";
-
-      var pb = enablePromoCodes ? getPromoMod() : null;
-      var promoHTML = "";
-      if (enablePromoCodes) {
-        var tagIcon = cartSvg("tag", 14);
-        var prompt = promoCodePromptFor(siteCfg);
-        if (pb?.promoSectionHTML) {
-          promoHTML = pb.promoSectionHTML({
-            state,
-            promoDiscount,
-            codeFormHTML,
-            pendingPromo: ctx.pendingPromo,
-            buyingCard: buyingGC,
-            subtotal,
-            appliedBannerHTML,
-            tagIcon,
-            prompt
-          });
-        } else {
-          promoHTML =
-            '<div class="yl-cart-giftcard-wrap yl-cart-promo-wrap">' +
-            '<button type="button" class="yl-cart-giftcard-toggle yl-cart-promo-toggle" aria-expanded="false">' +
-            tagIcon +
-            " " +
-            escapeHtml(prompt) +
-            "</button></div>";
-          if (state.appliedPromo || ctx.pendingPromo() || state.promoOpen) {
-            utils.loadModule("promo-banner", "YL_PROMO_BANNER").then(
-              () => render(),
-              () => {}
-            );
-          }
-        }
-      }
-      var codesHTML = '<div class="yl-cart-codes">' + giftCardHTML + promoHTML + "</div>";
-
       var gcDiscountLinesHTML = gcShares
         .filter((s) => s.applied > 0)
         .map(
@@ -1795,23 +1614,6 @@
           ? '<p class="yl-cart-lv-cap">$0.50 minimum charge applies at checkout.</p>'
           : "");
 
-      var shareCartHTML = "";
-      if (enableShareCart) {
-        shareCartHTML =
-          '<div class="yl-cart-share-wrap">' +
-          /* No aria-label: "Share cart link" hid the visible "Share Cart with
-           Friend" (and the "copied" notice that replaces it) from anyone
-           using voice control, which addresses a button by what it shows
-           (WCAG 2.5.3; axe label-content-name-mismatch, surfaced once the
-           footer had room to show this button). */
-          '<button type="button" class="yl-cart-share-btn">' +
-          cartSvg("share", 13, "yl-icon") +
-          " " +
-          (state.shareCartNotice || "Share Cart with Friend") +
-          "</button>" +
-          "</div>";
-      }
-
       /* Two regions. `.yl-cart-foot-scroll` holds everything a shopper scrolls
        to, in the order a shopper decides things: what changes the price
        (codes, pick-up), then the gift note, then what is on offer (the
@@ -1833,6 +1635,52 @@
           .join("") +
         '<span class="yl-pay-trust-copy">Secure checkout via Stripe</span></div>';
 
+      var optsCtx = {
+        state,
+        ctx,
+        utils,
+        footEl,
+        footQuery,
+        onFoot,
+        save,
+        render,
+        announce,
+        escapeHtml,
+        money,
+        tr,
+        cartSvg,
+        MAX_GIFT_CARDS,
+        appliedBannerHTML,
+        appliedGiftCardBannerHTML,
+        renderGiftOptionRow,
+        promoCodePromptFor,
+        getPromoMod,
+        subtotal,
+        restoreFooterFocus,
+        focusIsIn,
+        bindGcRemove,
+        removePromo,
+        generateShareCartUrl,
+        track,
+        syncCartExpressCheckout,
+        siteCfg,
+        hasPhysical,
+        enableGiftOrders,
+        enableShareCart,
+        enablePromoCodes,
+        buyingGC,
+        gcShares,
+        promoDiscount,
+        pickupHTML
+      };
+      var optionsMod = getOptionsMod();
+      var needsOptions =
+        optionsExpanded ||
+        hasActiveOption ||
+        !!ctx.pendingPromo() ||
+        !!state.giftWrap ||
+        !!(state.orderNote && state.orderNote.trim()) ||
+        !!state.isPickup;
       var orderOptionsHTML = optToggle(
         "",
         optionsExpanded,
@@ -1840,16 +1688,17 @@
         tr("cart.optionsTitle", "Order options & codes"),
         tr("cart.optionsSub", "Gift card, promo, gift note, pickup, share"),
         activeOpts.join(" · "),
-        codesHTML + (hasPhysical ? pickupHTML : "") + orderNoteHTML + giftOrderHTML + shareCartHTML,
+        optionsMod ? optionsMod.renderBody(optsCtx) : hasPhysical ? pickupHTML : "",
         ""
       );
 
+      var upsellsMod = !deferUpsells ? getUpsellsMod() : null;
       var scrollHTML =
         loyaltyHTML +
         orderOptionsHTML +
         savedForLaterHTML(false) +
         volumeNudgesHTML +
-        (deferUpsells ? '<div class="yl-cart-upsell-slot"></div>' : upsellHTML()) +
+        (deferUpsells || !upsellsMod ? '<div class="yl-cart-upsell-slot"></div>' : upsellHTML()) +
         '<p class="yl-cart-note">Shipping &amp; sales tax finalized at checkout.</p>';
       var dockHeadHTML =
         noticeBlockHTML(true) +
@@ -1895,115 +1744,24 @@
 
       onFoot(".yl-cart-options-toggle", "click", () => {
         state.optionsOpen = !optionsExpanded;
+        optionsLoadFailed = false;
         render();
         restoreFooterFocus(".yl-cart-options-toggle");
+        if (state.optionsOpen && !getOptionsMod()) ensureOptionsLoaded(true);
       });
 
       var checkoutBtn = onFoot(".yl-cart-checkout", "click", checkout);
       if (checkoutBtn) ctx.syncCheckoutButton();
 
-      /* The promo box borrows the gift card box's classes for its looks, so
-       ".yl-cart-giftcard-btn" alone matches BOTH Apply buttons -- and once a
-       gift card was applied (its own form gone) it matched only the promo
-       one, which then ran a gift-card lookup on the promo code as well. The
-       GC_* selectors name the gift card's own controls and nothing else. */
-      onFoot(GC_TOGGLE, "click", () => {
-        state.giftCardOpen = !state.giftCardOpen;
-        state.giftCardError = "";
-        render();
-        /* Open: into the box. Closed: back on the toggle that was pressed,
-         which the render replaced. */
-        restoreFooterFocus(state.giftCardOpen ? GC_INPUT : GC_TOGGLE);
-      });
-
-      var gcApplyBtn = footQuery(GC_APPLY);
-      var gcInput = footQuery(GC_INPUT);
-      /* Every path through here re-renders, and every render replaces the
-       field. A refused or mistyped code therefore came back as an EMPTY box
-       with focus on <body>: retype all nineteen characters, after finding
-       the field again. The draft keeps what was typed and focus goes back to
-       the box on each error (and stays in the form while the card is being
-       checked, when Apply is disabled and cannot hold it). */
-      var doApplyGC = () => {
-        if (!gcInput || state.giftCardLoading) return;
-        state.giftCardDraft = String(gcInput.value || "");
-        var code = state.giftCardDraft.trim().toUpperCase();
-        var failGc = (msg, keepFocus) => {
-          state.giftCardError = msg;
-          render();
-          if (keepFocus) restoreFooterFocus(GC_INPUT);
-        };
-        if (!code) return failGc(tr("cart.giftCardEnterCode", "Please enter a gift card code."), 1);
-        if (
-          !state.appliedGiftCards.some((c) => c.code === code) &&
-          state.appliedGiftCards.length >= MAX_GIFT_CARDS
-        ) {
-          return failGc("You can apply up to " + MAX_GIFT_CARDS + " gift cards per order.", 1);
-        }
-        state.giftCardLoading = true;
-        failGc("", 1);
-        ctx
-          .checkGiftCardBalance(code)
-          .then((data) => {
-            state.giftCardLoading = false;
-            var hadFocus = focusIsIn(GC_WRAP);
-            if (ctx.applyGiftCard(data)) {
-              state.giftCardDraft = "";
-              if (hadFocus) restoreFooterFocus(GC_REMOVE);
-            } else {
-              failGc(
-                ctx.serverErrorCopy(
-                  data?.errorCode,
-                  data?.errorParams,
-                  data?.error ||
-                    tr("cart.giftCardNotFoundShort", "Gift card code not found or exhausted.")
-                ),
-                hadFocus
-              );
-            }
-          })
-          .catch((err) => {
-            state.giftCardLoading = false;
-            failGc(
-              err?.message || tr("cart.giftCardCheckFailed", "Could not check gift card balance."),
-              focusIsIn(GC_WRAP)
-            );
-          });
-      };
-
-      bindCodeInput(gcInput, gcApplyBtn, "giftCardDraft", doApplyGC);
-      bindGcRemove(footEl, GC_TOGGLE, false);
-
-      if (pb?.bindPromoControls) {
-        pb.bindPromoControls({
-          footEl,
-          footQuery,
-          onFoot,
-          state,
-          render,
-          restoreFooterFocus,
-          ctx,
-          bindCodeInput,
-          removePromo
-        });
-      } else if (enablePromoCodes) {
-        onFoot(".yl-cart-promo-toggle", "click", () => {
-          utils.loadModule("promo-banner", "YL_PROMO_BANNER").then(
-            () => {
-              state.promoOpen = true;
-              state.promoError = "";
-              render();
-              restoreFooterFocus(".yl-cart-promo-input");
-            },
-            () => {
-              var msg =
-                "Couldn't load promo codes right now. Please check your connection and try again.";
-              announce(msg);
-              utils.showLazyLoadAlert?.(msg);
-            }
-          );
-        });
+      if (optionsMod) {
+        optionsMod.bind(optsCtx);
+      } else if (needsOptions && !optionsLoadFailed) {
+        ensureOptionsLoaded(false);
       }
+      if (!deferUpsells && !upsellsMod) {
+        mountUpsellSlot(postOpenRafToken);
+      }
+
       if (lvCtx && root.YL_LOYALTY_DRAWER) root.YL_LOYALTY_DRAWER.bind(footEl, lvCtx);
       onFoot(".yl-cart-loyalty-signin", "click", (e) => {
         var btn = e.currentTarget;
@@ -2023,142 +1781,12 @@
         }
       });
 
-      var bindGiftCb = (id, fn) => {
-        var sel = "#yl-cart-" + id + "-checkbox";
-        onFoot(sel, "change", (e) => {
-          var msg = fn(e.target.checked);
-          save();
-          render();
-          restoreFooterFocus(sel);
-          announce(msg);
-        });
-      };
-      bindGiftCb("giftorder", (on) => {
-        state.isGiftOrder = on;
-        if (!on) state.giftWrap = false;
-        state.optionsOpen = true;
-        return on ? "Gift order on." : "Gift order off.";
-      });
-      bindGiftCb("hideprices", (on) => {
-        state.hidePrices = on;
-        return on ? "Prices hidden." : "Prices shown.";
-      });
-      bindGiftCb("giftwrap", (on) => {
-        state.giftWrap = on;
-        return on ? "Gift wrap added." : "Gift wrap removed.";
-      });
-      var bindNoteInput = (id, key) =>
-        onFoot("#" + id, "input", (e) => {
-          state[key] = e.target.value.slice(0, 500);
-          save();
-        });
-      bindNoteInput("yl-cart-giftmessage-input", "giftMessage");
-      bindNoteInput("yl-cart-ordernote-input", "orderNote");
-      onFoot(".yl-cart-ordernote-toggle", "click", () => {
-        state.orderNoteOpen = !state.orderNoteOpen;
-        state.optionsOpen = true;
-        render();
-        restoreFooterFocus(
-          state.orderNoteOpen ? "#yl-cart-ordernote-input" : ".yl-cart-ordernote-toggle"
-        );
-      });
-
-      onFoot(".yl-cart-share-btn", "click", () => {
-        var url = generateShareCartUrl(state.items, ctx.normalizeBundleVariants);
-        if (!url) return;
-        if (track)
-          track("Cart Shared", { itemCount: ctx.totalCount ? ctx.totalCount(state.items) : 0 });
-        var fallback = () => prompt("Copy your cart share link:", url);
-        if (navigator.clipboard?.writeText) {
-          navigator.clipboard
-            .writeText(url)
-            .catch(fallback)
-            .then(() => {
-              state.shareCartNotice = "Link Copied to Clipboard!";
-              render();
-              announce("Cart share link copied to clipboard");
-              setTimeout(() => {
-                state.shareCartNotice = "";
-                render();
-              }, 3000);
-            });
-        } else {
-          fallback();
-        }
-      });
-
-      var pickupSelect = onFoot("#yl-cart-pickup-select", "change", () => {
-        state.pickupMarket = pickupSelect.value;
-        save();
-        /* The detail line follows the selection without a re-render, which
-         would close the picker's own focus ring on a keyboard user. */
-        var chosen =
-          ctx
-            .upcomingPickupEvents()
-            .find((evt) => ctx.pickupLabelFor(evt) === state.pickupMarket) || null;
-        var detail = ctx.pickupDetailFor(chosen);
-        var whenEl = footQuery(".yl-cart-pickup-when");
-        var whereEl = footQuery(".yl-cart-pickup-where");
-        var cutoffEl = footQuery(".yl-cart-pickup-cutoff");
-        if (whenEl) whenEl.textContent = detail.when;
-        if (whereEl) whereEl.textContent = detail.where;
-        if (cutoffEl) cutoffEl.textContent = detail.cutoff || "";
-        if (state.isPickup) syncCartExpressCheckout();
-        announce("Pick-up market set to " + state.pickupMarket + ".");
-      });
-      var pickupContainer = footQuery("#yl-cart-pickup-select-container");
-
-      bindGiftCb("pickup", (on) => {
-        state.isPickup = on;
-        state.optionsOpen = true;
-        if (pickupContainer) pickupContainer.style.display = on ? "block" : "none";
-        if (pickupSelect?.value) state.pickupMarket = pickupSelect.value;
-        return on
-          ? tr("cart.pickupOn", "Local market pick-up selected. Shipping is free.") +
-              (state.pickupMarket ? " " + state.pickupMarket : "")
-          : tr("cart.pickupOff", "Local market pick-up deselected. Shipping applies.");
-      });
-
       ctx.updateBadges();
     };
 
-    /* ---------------- Upsell suggestions ----------------
-     Best-practice cart-drawer lever: 2-3 relevant, one-click, variant-free
-     suggestions typically add 5-10% to AOV. We only ever suggest real,
-     in-stock products (from window.YL_PRODUCTS) that have no variant to
-     pick (so "add" is truly one click) and aren't already in the cart. */
-    /* How long a tapped card says "Added" before the next suggestion takes its
-     place. Long enough to read, and longer than any double tap. */
-    var UPSELL_HOLD_MS = 1800;
-    /* Longer than a double tap, shorter than a thought. */
-    var UPSELL_REVEAL_MS = 600;
+    /* ---------------- Shared upsell/saved helpers & lazy bridges ---------------- */
     /* When the shopper last pressed, typed or scrolled in the drawer. */
     var drawerTouchedAt = 0;
-
-    /* Everything a line already brings with it: its own product, and for a
-     Build-a-Box or a gift set the products inside. The drawer used to offer
-     "You Might Also Like: Miracle Balm" to someone whose box already held
-     one (2026-12 rendered audit). */
-    var productIdsInCart = () => {
-      var held = {};
-      state.items.forEach((it) => {
-        if (!it) return;
-        held[it.id] = true;
-        var members = null;
-        if (it.id === "custom-box") {
-          members = it.boxProductIds;
-        } else {
-          var bundle = ctx.catalogBundle(it.id);
-          if (bundle) members = bundle.productIds;
-        }
-        if (isArr(members)) {
-          members.forEach((id) => {
-            held[String(id)] = true;
-          });
-        }
-      });
-      return held;
-    };
 
     var upsellOpts = (p) => {
       var opts = p?.variants?.options;
@@ -2173,64 +1801,6 @@
         : null;
 
     var upsellPrice = (p, opt) => (Number(p.price) || 0) + (opt ? Number(opt.priceDelta) || 0 : 0);
-
-    var upsellCtx = () => ({
-      root,
-      state,
-      ctx,
-      svg: cartSvg,
-      ps: physicalSubtotal,
-      ic: productIdsInCart,
-      uo: upsellOpts,
-      pu: pickUpsellOpt,
-      up: upsellPrice,
-      fd: formatDelta,
-      lk: lineKey,
-      u: utils
-    });
-
-    var upsellHTML = () => getUpsellMod()?.upsellHTML?.(upsellCtx()) || "";
-
-    var upsellCard = (id) => {
-      return (
-        [...(footEl?.querySelectorAll?.(".yl-cart-upsell-item[data-upsell-add]") || [])].find(
-          (c) => c?.getAttribute?.("data-upsell-add") === id
-        ) || null
-      );
-    };
-
-    /* The "Added" cards give way to the next suggestions. Only the upsell row
-     is replaced -- a full render() here, two seconds after the tap, would
-     wipe whatever the shopper had started typing in a code box or the gift
-     note in the meantime. */
-    var releaseUpsellHold = () => {
-      var held = state.upsellHold || {};
-      state.upsellHold = null;
-      clearTimeout(state.upsellHoldTimer);
-      state.upsellHoldTimer = null;
-      if (!footEl || !state.items.length) return;
-      var row = footQuery(".yl-cart-upsell");
-      if (!row?.parentNode || !document.createElement) return;
-      var focusedId = document.activeElement?.getAttribute?.("data-upsell-add") || null;
-      var focusedSlot =
-        focusedId && held[focusedId] ? (state.upsellSlots || []).indexOf(focusedId) : -1;
-      var html = upsellHTML();
-      if (html) {
-        var holder = document.createElement("div");
-        holder.innerHTML = html;
-        if (holder.firstChild) row.parentNode.replaceChild?.(holder.firstChild, row);
-      } else {
-        row.parentNode.removeChild?.(row);
-      }
-      state.upsellSwapAt = Date.now();
-      if (focusedSlot !== -1) {
-        var nextId = (state.upsellSlots || [])[focusedSlot];
-        if (!focusQuietly(nextId ? upsellCard(nextId) : null)) {
-          var heldLabel = isStr(held[focusedId]) ? held[focusedId] : "";
-          restoreLineFocus(lineKey({ id: focusedId, variantLabel: heldLabel }), "inc");
-        }
-      }
-    };
 
     var optToggle = (cls, open, id, title, sub, badge, body, act) =>
       `<div class="yl-cart-options-wrap${cls}${open ? " is-open" : ""}">` +
@@ -2266,51 +1836,161 @@
       getSavedMod()?.savedForLaterHTML?.(isEmpty, savedCtx()) || "";
     var actSaved = (id, v, move) => getSavedMod()?.actSaved?.(id, v, move, savedCtx());
 
-    var addUpsell = (id, chosenLabel) => {
-      if (state.upsellHold?.[id]) return;
-      if (state.upsellSwapAt && Date.now() - state.upsellSwapAt < 400) return;
-      var p = getCartProductMap().get(id);
-      if (!p) return;
-      var opts = upsellOpts(p);
-      var opt = opts ? pickUpsellOpt(opts, chosenLabel) : null;
-      if (opts && !opt) return;
-      var variantLabel = opt?.label || "";
-      var beforeTop = upsellCard(p.id)?.getBoundingClientRect?.().top ?? null;
-      state.items = ctx.addToList(
-        state.items,
-        ctx.makeCartLine({
-          id: p.id,
-          name: p.name,
-          price: p.price,
-          image: p.image,
-          category: p.category,
-          variantName: (opt && p.variants?.name) || "",
-          variantLabel,
-          variantDelta: opt?.priceDelta,
-          maxQty: isNum(p.stock) && p.stock > 0 ? p.stock : null
+    var productIdsInCart = () => {
+      var held = {};
+      state.items.forEach((it) => {
+        if (!it) return;
+        held[it.id] = true;
+        var members =
+          it.id === "custom-box" ? it.boxProductIds : ctx.catalogBundle(it.id)?.productIds;
+        if (isArr(members)) members.forEach((id) => (held[String(id)] = true));
+      });
+      return held;
+    };
+
+    var ruleHit = (p, r, v) =>
+      !!ctx.itemMatchesRule?.({ id: p.id, category: p.category, variantLabel: v || "" }, r);
+
+    var findRuleOpt = (p, r) => {
+      if (!p || p.inStock === false || p.comingSoon || p.id === GIFT_CARD_ID) return;
+      var o = upsellOpts(p);
+      return o
+        ? o.find((x) => ruleHit(p, r, x.label))
+        : p.stock !== 0 && ruleHit(p, r, "")
+          ? {}
+          : 0;
+    };
+
+    var unmetRules = () =>
+      (utils.getVolumePricingRules?.() || []).filter((r) => {
+        var c = r?.enabled !== false ? ctx.ruleQualifyingCount(r, state.items) : 0;
+        return c > 0 && c < (r.minQuantity || 2);
+      });
+
+    var renderVolumeNudgesHTML = (ms) => {
+      var rules = utils.getVolumePricingRules?.() || [];
+      if (!rules.length) return "";
+      var prods = ctx.getCatalog()?.products || [];
+      var lbl = escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:"));
+      var inCart;
+      var pick = (r) => {
+        inCart = inCart || productIdsInCart();
+        var best;
+        for (var p of prods) {
+          var o = findRuleOpt(p, r);
+          var stk = o && (o.label && ctx.optionCounted(p) ? o.stock : p.stock);
+          var k = o && lineKey({ id: p.id, variantLabel: o.label || "" });
+          if (
+            !o ||
+            (stk != null &&
+              (stk <= 0 ||
+                state.items.reduce((s, it) => s + (lineKey(it) === k ? +it.qty || 1 : 0), 0) >=
+                  stk))
+          )
+            continue;
+          var sc = (inCart[p.id] ? 2 : 0) + (p.featured ? 0 : 1);
+          if (!best || sc < best[2]) best = [p, o, sc];
+        }
+        return best;
+      };
+      return rules
+        .map((r) => {
+          var count = ctx.ruleQualifyingCount(r, state.items);
+          var minQ = isNum(r.minQuantity) ? r.minQuantity : 2;
+          if (count <= 0) return "";
+          var cat =
+            r.category === "salves"
+              ? tr("cart.catSalve", "salve")
+              : r.category === "soaks"
+                ? tr("cart.catSoak", "soak")
+                : String(r.category || "");
+          var item = (r.qualifyingVariant ? String(r.qualifyingVariant) + " " : "") + cat;
+          var price = money(r.unitPrice);
+          var act = count >= minQ;
+          var btn = "";
+          var body;
+          if (act) {
+            var perk = ms?.nextMilestone?.reward || tr("cart.freeShippingLower", "free shipping");
+            var rem =
+              !state.isPickup && ms?.remaining > 0 && ms.maxThreshold && money(ms.remaining);
+            body =
+              tr(
+                "tpl.mixMatchApplied",
+                { price, item },
+                `${price}/ea ${item} volume tier applied!`
+              ) +
+              (rem
+                ? " · " + tr("tpl.mixMatchNext", { amount: rem, perk }, `Add ${rem} for ${perk}!`)
+                : "");
+          } else {
+            var need = minQ - count;
+            var all =
+              minQ === 2
+                ? tr("cart.both", "both")
+                : tr("tpl.allN", { n: String(minQ) }, "all " + minQ);
+            var ptr = pick(r);
+            if (ptr) {
+              var nm = ptr[0].name.trim().replace(/^.{12,}\s+(\S+\s+\S+)$/, "$1");
+              btn = `<button type="button" class="yl-cart-salve-nudge-btn" data-upsell-add="${escapeHtml(
+                ptr[0].id
+              )}"${
+                ptr[1].label ? ` data-upsell-variant="${escapeHtml(ptr[1].label)}"` : ""
+              }>${escapeHtml(tr("tpl.mixMatchAdd", { name: nm }, "+ Add " + nm))}</button>`;
+            }
+            body = tr(
+              "tpl.mixMatchNeed",
+              { needed: String(need), item, all, price },
+              `Add ${need} more ${item} to get ${all} for ${price} each!`
+            );
+          }
+          return `<div class="yl-cart-salve-nudge${act ? " yl-cart-salve-nudge-active" : ""}"><span class="yl-cart-salve-nudge-copy">${cartSvg(act ? "star" : "leaf", 13)} <strong>${lbl}</strong> ${escapeHtml(body)}</span>${btn}</div>`;
         })
-      );
-      state.upsellHold = state.upsellHold || {};
-      state.upsellHold[p.id] = variantLabel || true;
-      clearTimeout(state.upsellHoldTimer);
-      state.upsellHoldTimer = setTimeout(releaseUpsellHold, UPSELL_HOLD_MS);
-      save();
-      render();
-      var afterTop = upsellCard(p.id)?.getBoundingClientRect?.().top;
-      if (beforeTop !== null && drawer && isNum(afterTop)) {
-        var shift = afterTop - beforeTop;
-        if (Math.abs(shift) > 1) drawer.scrollTop += shift;
+        .join("");
+    };
+
+    var upsellsCtx = () => ({
+      root,
+      state,
+      ctx,
+      drawer,
+      footEl,
+      footQuery,
+      save,
+      render,
+      escapeHtml,
+      rootRelativeImage,
+      money,
+      tr,
+      cartSvg,
+      formatDelta,
+      getCartProductMap,
+      ruleHit,
+      findRuleOpt,
+      unmetRules,
+      productIdsInCart,
+      physicalSubtotal,
+      GIFT_CARD_ID,
+      upsellOpts,
+      pickUpsellOpt,
+      upsellPrice,
+      lineKey,
+      lineControl,
+      focusQuietly,
+      restoreLineFocus,
+      revealInDrawer,
+      getDrawerTouchedAt: () => drawerTouchedAt,
+      resetDrawerTouchedAt: () => {
+        drawerTouchedAt = 0;
       }
-      var newKey = lineKey({ id: p.id, variantLabel: variantLabel });
-      focusQuietly(upsellCard(p.id));
-      var tappedAt = Date.now();
-      drawerTouchedAt = 0;
-      setTimeout(() => {
-        if (drawerTouchedAt <= tappedAt)
-          revealInDrawer(lineControl(newKey, "remove")?.closest?.(".yl-cart-line"));
-      }, UPSELL_REVEAL_MS);
-      ctx.announceAdded(p.name);
-      ctx.applyPendingPromo();
+    });
+    var upsellHTML = () => getUpsellsMod()?.upsellHTML?.(upsellsCtx()) || "";
+    var addUpsell = (id, chosenLabel) => {
+      var mod = getUpsellsMod();
+      if (mod?.addUpsell) return mod.addUpsell(id, chosenLabel, upsellsCtx());
+      utils
+        .loadModule("cart-upsells", "YL_CART_UPSELLS")
+        .then((m) => m?.addUpsell?.(id, chosenLabel, upsellsCtx()))
+        .catch(() => {});
     };
 
     /* The id of the footer control that has focus, when it has one. A late

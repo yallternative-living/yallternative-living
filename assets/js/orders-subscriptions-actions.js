@@ -7,8 +7,8 @@
   var cl = (el, c) => el?.closest?.("." + P + c);
 
   function addMonths(ms, m) {
-    var d = new Date(+ms || Date.now());
-    var day = d.getUTCDate();
+    var d = new Date(+ms || Date.now()),
+      day = d.getUTCDate();
     d.setUTCMonth(d.getUTCMonth() + m);
     if (d.getUTCDate() < day) d.setUTCDate(0);
     return d.getTime();
@@ -19,33 +19,33 @@
     sec.dataset.subActionsBound = "1";
 
     function attachConfirm(card) {
-      var active = Boolean(q(card, "pause-btn"));
+      var active = !!q(card, "pause-btn");
       if ((!active && !q(card, "resume-btn")) || q(card, "confirm")) return;
-      var fb = q(card, "feedback");
-      var html =
+      q(card, "feedback")?.insertAdjacentHTML(
+        "beforebegin",
         '<div class="' +
-        P +
-        'confirm" hidden><div class="' +
-        P +
-        'confirm-body"><p class="' +
-        P +
-        'confirm-text"></p>' +
-        (active
-          ? '<label class="' +
-            P +
-            'pause-field" hidden><span class="' +
-            P +
-            'label">Pause for</span><select class="' +
-            P +
-            'pause-months"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option></select></label>'
-          : "") +
-        '</div><div class="' +
-        P +
-        'confirm-actions">' +
-        h.btnHtml("confirm-btn", "Confirm", 1) +
-        h.btnHtml("cancel-btn", "Keep date") +
-        "</div></div>";
-      if (fb) fb.insertAdjacentHTML("beforebegin", html);
+          P +
+          'confirm" hidden><div class="' +
+          P +
+          'confirm-body"><p class="' +
+          P +
+          'confirm-text"></p>' +
+          (active
+            ? '<label class="' +
+              P +
+              'pause-field" hidden><span class="' +
+              P +
+              'label">Pause for</span><select class="' +
+              P +
+              'pause-months"><option value="1">1 month</option><option value="2">2 months</option><option value="3">3 months</option></select></label>'
+            : "") +
+          '</div><div class="' +
+          P +
+          'confirm-actions">' +
+          h.btnHtml("confirm-btn", "Confirm", 1) +
+          h.btnHtml("cancel-btn", "Keep date") +
+          "</div></div>"
+      );
     }
 
     var done = (c, i) => h.setBusy(c, false, subs[i]?.quantity || 1);
@@ -55,22 +55,20 @@
     });
 
     function pauseMsg(s, m) {
-      var base = Math.max(+s.currentPeriodEnd || 0, Date.now());
       return (
         "Pause billing for " +
         m +
         (m === 1 ? " month" : " months") +
         "? Resumes " +
-        h.fmtDate(addMonths(base, m)) +
+        h.fmtDate(addMonths(Math.max(+s.currentPeriodEnd || 0, Date.now()), m)) +
         "."
       );
     }
 
     function orderNowMsg(s) {
-      var qty = +s.quantity || 1;
       return (
         "Bill " +
-        h.money(((s.isMultiItem ? 1 : qty) * (+s.unitAmountCents || 0)) / 100) +
+        h.money(((s.isMultiItem ? 1 : +s.quantity || 1) * (+s.unitAmountCents || 0)) / 100) +
         " and ship " +
         (s.productName || s.productId || "this item") +
         " right away? Your next cycle will reset from today."
@@ -119,8 +117,8 @@
     }
 
     function cardCtx(ev) {
-      var c = cl(ev.target, "card");
-      var i = c ? +c.dataset.subIdx : -1;
+      var c = cl(ev.target, "card"),
+        i = c ? +c.dataset.subIdx : -1;
       return subs[i] ? [c, i, subs[i]] : null;
     }
 
@@ -214,45 +212,50 @@
           act === "skip" ? "Skipping next shipment…" : "Updating subscription…",
           (sub) => {
             var ds = h.fmtDate(sub.currentPeriodEnd);
-            if (act === "pause") {
+            if (act === "pause" || act === "resume") {
+              var p = act === "pause";
               rerender(
                 card,
                 idx,
-                "paused",
+                p ? "paused" : "active",
                 sub,
-                ds ? "Subscription paused until " + ds + "." : "Subscription paused."
-              );
-            } else if (act === "resume") {
-              rerender(
-                card,
-                idx,
-                "active",
-                sub,
-                ds ? "Subscription resumed. Next shipment: " + ds + "." : "Subscription resumed."
-              );
-            } else {
-              done(card, idx);
-              box.hidden = true;
-              var dEl = q(card, "next-date");
-              if (dEl && ds) dEl.textContent = ds;
-              h.feedback(
-                card,
-                act === "order-now"
+                p
                   ? ds
-                    ? "Immediate shipment requested. Next cycle: " + ds + "."
-                    : "Immediate shipment requested."
+                    ? "Subscription paused until " + ds + "."
+                    : "Subscription paused."
                   : ds
-                    ? "Next shipment moved to " + ds + "."
-                    : "Next shipment skipped."
+                    ? "Subscription resumed. Next shipment: " + ds + "."
+                    : "Subscription resumed."
               );
+              return;
             }
+            done(card, idx);
+            box.hidden = true;
+            var dEl = q(card, "next-date");
+            if (dEl && ds) dEl.textContent = ds;
+            h.feedback(
+              card,
+              act === "order-now"
+                ? "Immediate shipment requested." + (ds ? " Next cycle: " + ds + "." : "")
+                : ds
+                  ? "Next shipment moved to " + ds + "."
+                  : "Next shipment skipped."
+            );
           }
         );
       }
     });
+
+    root.YL_ORDERS_SUB_SWAP?.bind(sec, subs, token, h, [
+      q,
+      cl,
+      mutate,
+      openConfirm,
+      rerender,
+      done
+    ]);
   }
 
-  var api = { bind };
-  root.YL_ORDERS_SUB_ACTIONS = api;
-  if (typeof module !== "undefined" && module.exports) module.exports = api;
-})(typeof window !== "undefined" ? window : globalThis);
+  root.YL_ORDERS_SUB_ACTIONS = { bind };
+  if (typeof module != "undefined") module.exports = root.YL_ORDERS_SUB_ACTIONS;
+})(typeof window != "undefined" ? window : globalThis);

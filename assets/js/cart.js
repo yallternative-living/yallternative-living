@@ -94,7 +94,6 @@
   var getAttendeesMod = modOf("YL_CART_ATTENDEES", "cart-attendees");
   var getSubMod = modOf("YL_CART_SUBSCRIBE", "cart-subscribe");
   var getSavedMod = modOf("YL_CART_SAVED", "cart-saved");
-  var getUpsellMod = modOf("YL_CART_UPSELL", "cart-upsell");
 
   var bundleVariantKey = (bv) => {
     var clean = normalizeBundleVariants(bv);
@@ -755,7 +754,6 @@
   var ensureMilestonesLoaded = () =>
     ensureLazy(1, getMilestonesMod(), "cart-milestones", "YL_CART_MILESTONES");
   var ensureSavedLoaded = () => ensureLazy(1, getSavedMod(), "cart-saved", "YL_CART_SAVED");
-  var ensureUpsellLoaded = () => ensureLazy(1, getUpsellMod(), "cart-upsell", "YL_CART_UPSELL");
   var ensureSubscribeLoaded = () =>
     ensureLazy(1, getSubMod(), "cart-subscribe", "YL_CART_SUBSCRIBE");
   var hasCompositeItem = () => {
@@ -785,7 +783,6 @@
           .catch(() => null);
   var warmDrawerDeps = () => {
     ensureMilestonesLoaded();
-    ensureUpsellLoaded();
     ensureCompositeLoaded();
     ensureAttendeesLoaded();
     ensureSavedLoaded();
@@ -818,7 +815,6 @@
       state.appliedPromo ? ensurePromoLoaded() : Promise.resolve(null)
     ]).then((mods) => bindDrawer(mods[0]));
     if (!hasComp) bgLoad("cart-composite", "YL_CART_COMPOSITE", () => true);
-    ensureUpsellLoaded();
     ensureSavedLoaded();
     ensureSubscribeLoaded();
     ensureProductDetailsLoaded();
@@ -1080,8 +1076,9 @@
     if (d?.itemId && d.itemId !== GIFT_CARD_ID) {
       var parsedMax = parseInt(d.itemMaxQuantity, 10);
       var vl = d.itemCustom1Value || "";
+      var isSub = d.itemSubscribe === "true";
       beginOptimistic();
-      quickMerge({
+      var qLine = {
         id: d.itemId,
         name: d.itemName,
         price: parseFloat(d.itemPrice) || 0,
@@ -1092,7 +1089,9 @@
         variantDelta: deltaForLabel(d.itemCustom1Options, vl),
         maxQty: !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null,
         qty: parseInt(d.itemQuantity, 10) || 1
-      });
+      };
+      if (isSub) qLine.subscribe = true;
+      quickMerge(qLine, isSub ? d.itemSubscribeInterval : undefined);
       save();
       updateBadges();
       if (!openDrawer()) flashAdded(btn);

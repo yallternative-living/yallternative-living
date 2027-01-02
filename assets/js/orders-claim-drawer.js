@@ -15,6 +15,7 @@
   const V_BTN = ".orders-claim-variant-btn";
   const V_OPTS = ".orders-claim-variant-options";
   const CB_SEL = 'input[type="checkbox"]';
+  const needsPhoto = (c) => c === "damaged" || c === "wrong_item";
 
   function create(ctx) {
     var {
@@ -28,7 +29,8 @@
       focus: focusControl,
       drawer
     } = ctx;
-    var { shortOrderRef, paintClaimBadges } = ctx.api;
+    var { shortOrderRef, paintClaimBadges, claimPolicyCopy } = ctx.api;
+    var cp = (t) => claimPolicyCopy?.(t);
     var getA11yForms = ctx.a11yForms || (() => root?.YL_A11yForms || null);
     var sa = (n, k, v) => n.setAttribute(k, v);
     var ga = (n, k) => n.getAttribute(k);
@@ -44,7 +46,7 @@
 
     function validateClaimPhotos(files, claimType) {
       var list = Array.isArray(files) ? files : [];
-      if ((claimType === "damaged" || claimType === "wrong_item") && !list.length) {
+      if (needsPhoto(claimType) && !list.length) {
         return tr(
           "orders.claimPhotoRequired",
           null,
@@ -80,15 +82,15 @@
     }
 
     function ensureClaimPhotoStatusRegion(parentEl) {
-      const id = "ordersClaimPhotoStatus";
-      var existing = byId(id);
+      var id = "ordersClaimPhotoStatus",
+        existing = byId(id);
       if (existing) return existing;
       var parent =
-        parentEl ||
-        byId("ordersClaimPhotos")?.parentNode ||
-        byId("ordersClaimDialog") ||
-        document.body;
-      var a11y = getA11y();
+          parentEl ||
+          byId("ordersClaimPhotos")?.parentNode ||
+          byId("ordersClaimDialog") ||
+          document.body,
+        a11y = getA11y();
       if (a11y?.ensureLiveRegion) {
         return a11y.ensureLiveRegion({
           id,
@@ -99,13 +101,13 @@
           parent
         });
       }
-      var region = el("span", "sr-only");
-      region.id = id;
-      sa(region, "role", "status");
-      sa(region, "aria-live", "polite");
-      sa(region, "aria-atomic", "true");
-      parent?.appendChild?.(region);
-      return region;
+      var r = el("span", "sr-only");
+      r.id = id;
+      sa(r, "role", "status");
+      sa(r, "aria-live", "polite");
+      sa(r, "aria-atomic", "true");
+      parent?.appendChild?.(r);
+      return r;
     }
 
     function clearClaimFieldErrors(itemsList, photoInput) {
@@ -119,20 +121,18 @@
       String(v ?? "")
         .toLowerCase()
         .replace(/\s+/g, "");
-    var isZero = (v) => typeof v === "number" && v <= 0;
 
     function paintVariantGroup(v, live) {
       var [row, , , , btns, p, opts, ordered] = v;
       var r = live?.[p.id];
       opts.forEach((o, i) => {
-        var btn = btns[i];
-        var isCur = Boolean(ordered && normVar(o.label) === ordered);
-        var n = r?.tracked ? r.options?.[o.label] : null;
-        var out =
-          !isCur &&
-          (p.inStock === false ||
-            o.soldOut ||
-            isZero(r?.tracked ? (n ?? r.available) : (o.stock ?? p.stock)));
+        var btn = btns[i],
+          isCur = Boolean(ordered && normVar(o.label) === ordered),
+          n = r?.tracked ? r.options?.[o.label] : null,
+          avail = r?.tracked ? (n ?? r.available) : (o.stock ?? p.stock),
+          out =
+            !isCur &&
+            (p.inStock === false || o.soldOut || (typeof avail === "number" && avail <= 0));
         btn.disabled = isCur || out;
         btn.textContent = o.label + " · " + (isCur ? "Current" : out ? "Sold out" : "In stock");
         if (btn.disabled) {
@@ -152,13 +152,12 @@
     function setNotesPlaceholder(elNode, t) {
       if (!elNode) return;
       elNode.placeholder =
-        t === "exchange"
-          ? "Add extra notes (replacement selected above)."
-          : tr(
-              "orders.claimNotesPlaceholder",
-              null,
-              "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
-            );
+        cp(t)?.placeholder ||
+        tr(
+          "orders.claimNotesPlaceholder",
+          null,
+          "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
+        );
     }
 
     function fetchLiveStock(state) {
@@ -179,14 +178,13 @@
 
     function updatePhotoLabel(labelEl, claimType) {
       if (!labelEl) return;
-      labelEl.textContent =
-        claimType === "damaged" || claimType === "wrong_item"
-          ? tr(
-              "orders.claimPhotosRequiredLabel",
-              null,
-              "Photos of the item & packaging (required, up to 3)"
-            )
-          : tr("orders.claimPhotosOptionalLabel", null, "Photos (optional, up to 3)");
+      labelEl.textContent = needsPhoto(claimType)
+        ? tr(
+            "orders.claimPhotosRequiredLabel",
+            null,
+            "Photos of the item & packaging (required, up to 3)"
+          )
+        : tr("orders.claimPhotosOptionalLabel", null, "Photos (optional, up to 3)");
     }
 
     function renderSelectedPhotos(listEl, state) {
@@ -265,9 +263,15 @@
       submitBtn;
     var flight = drawer.flight();
 
+    function addOpt(sel, v, txt) {
+      var o = el("option", "", txt);
+      o.value = v;
+      sel.appendChild(o);
+    }
+
     function makeField(id, labelText, kids, labelId) {
-      var wrap = el("div", "orders-claim-field");
-      var lbl = el("label", "", labelText);
+      var wrap = el("div", "orders-claim-field"),
+        lbl = el("label", "", labelText);
       if (labelId) lbl.id = labelId;
       sa(lbl, "for", id);
       wrap.append(lbl, ...kids);
@@ -278,19 +282,23 @@
       var sel = el("select", "");
       sel.id = id;
       sel.name = name;
-      opts.forEach(([v, txt]) => {
-        var opt = el("option", "", txt);
-        opt.value = v;
-        sel.appendChild(opt);
-      });
+      opts.forEach(([v, txt]) => addOpt(sel, v, txt));
       return [makeField(id, label, [sel])[0], sel];
+    }
+
+    function syncTypeUi(order, t) {
+      renderClaimPolicyNote(policyBox, order, t);
+      updatePhotoLabel(photoLabel, t);
+      setNotesPlaceholder(notesInput, t);
+      clearClaimError(errorBox);
+      clearClaimFieldErrors(itemsList, photoInput);
     }
 
     function ensureClaimDialog() {
       if (claimDialog) return claimDialog;
       var shell = drawer.shell(
         "ordersClaim",
-        tr("orders.claimDialogTitle", null, "Request exchange or report damage"),
+        tr("orders.claimDialogTitle", null, "Report an issue or exchange"),
         tr("orders.claimClose", null, "Close claim dialog"),
         tr("orders.claimSubmit", null, "Submit claim"),
         closeClaimDrawer,
@@ -315,6 +323,8 @@
             tr("orders.claimOptDamaged", null, "Item arrived broken or damaged (7-day guarantee)")
           ],
           ["wrong_item", tr("orders.claimOptWrong", null, "Wrong item received (7-day guarantee)")],
+          ["missing_item", cp("missing_item")?.opt || "Missing item"],
+          ["lost_in_transit", cp("lost_in_transit")?.opt || "Lost in transit"],
           [
             "exchange",
             tr("orders.claimOptExchange", null, "Exchange unworn apparel or sealed item (14 days)")
@@ -399,12 +409,13 @@
         var t = typeSelect.value;
         if (t === "exchange") resSelect.value = "exchange";
         else if (resSelect.value === "exchange") resSelect.value = "replacement";
-        renderClaimPolicyNote(policyBox, activeClaimState.order, t);
-        updatePhotoLabel(photoLabel, t);
-        setNotesPlaceholder(notesInput, t);
+        if (t === "lost_in_transit") {
+          qa(itemsList, CB_SEL).forEach((cb) => {
+            cb.checked = true;
+          });
+        }
         syncVariantPickers(t);
-        clearClaimError(errorBox);
-        clearClaimFieldErrors(itemsList, photoInput);
+        syncTypeUi(activeClaimState.order, t);
       });
 
       var clearIfInvalid = (nodes) => {
@@ -590,6 +601,7 @@
         ? Math.floor((Date.now() / 1000 - Number(order.placedAt)) / 86400)
         : null;
 
+      var copy = cp(claimType);
       if (claimType === "exchange") {
         addP(
           tr(
@@ -618,13 +630,17 @@
             "muted"
           );
         }
+      } else if (claimType === "lost_in_transit") {
+        addP(copy?.rule || claimType);
       } else {
         addP(
-          tr(
-            "orders.claimDamageRule",
-            null,
-            "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
-          )
+          claimType === "missing_item"
+            ? copy?.rule || claimType
+            : tr(
+                "orders.claimDamageRule",
+                null,
+                "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
+              )
         );
         if (ageDays > 7) {
           addP(
@@ -652,16 +668,12 @@
       resSelect.value = "replacement";
       notesInput.value = "";
       photoInput.value = "";
-      clearClaimError(errorBox);
-      clearClaimFieldErrors(itemsList, photoInput);
       var photoStatus = ensureClaimPhotoStatusRegion();
       var a11y = getA11y();
       if (a11y?.updateLiveRegion) a11y.updateLiveRegion(photoStatus, "");
       else if (photoStatus) photoStatus.textContent = "";
       renderSelectedPhotos(photoList, activeClaimState);
-      renderClaimPolicyNote(policyBox, order, typeSelect.value);
-      updatePhotoLabel(photoLabel, typeSelect.value);
-      setNotesPlaceholder(notesInput, typeSelect.value);
+      syncTypeUi(order, "damaged");
 
       var submitLbl = tr("orders.claimSubmit", null, "Submit claim");
       var isPending = flight.pending(order.sessionId);
@@ -721,11 +733,7 @@
           var qtyWrap = el("label", "orders-claim-item-qty");
           var qtySelect = el("select", "");
           sa(qtySelect, "aria-label", tr("orders.claimQtyAria", { name }, "Qty " + name));
-          for (var q = 1; q <= maxQty; q++) {
-            var qOpt = el("option", "", String(q));
-            qOpt.value = String(q);
-            qtySelect.appendChild(qOpt);
-          }
+          for (var q = 1; q <= maxQty; q++) addOpt(qtySelect, String(q), String(q));
           qtySelect.value = String(maxQty);
           qtyWrap.append(tr("orders.claimQty", null, "Qty:"), qtySelect);
           row.append(checkLabel, qtyWrap);

@@ -689,11 +689,67 @@ async function testMountOrderBrowser() {
 
 function testZeroInnerHtmlInvariant() {
   console.log("\nSecurity invariant");
-  const src = fs.readFileSync(path.join(ROOT, "assets/js/orders-filters.js"), "utf8");
-  const stripped = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+  for (const rel of ["assets/js/orders-filters.js", "assets/js/orders-review-drawer.js"]) {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    const stripped = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
+    check(
+      `${rel} contains zero innerHTML/outerHTML/insertAdjacentHTML usage`,
+      !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(stripped)
+    );
+  }
+}
+
+async function testReviewedBadgesAndDrawerIntercept() {
+  console.log("\nReviewed badges & inline drawer intercept");
+  const { ordersFilters, el } = await createDomEnv();
+  const order = {
+    status: "delivered",
+    sessionId: "cs_test_rev_12345678",
+    reviewedProductIds: [SAMPLE_PROD_A.id],
+    items: [
+      { productId: SAMPLE_PROD_A.id, name: SAMPLE_PROD_A.name, quantity: 1 },
+      { productId: SAMPLE_PROD_B.id, name: SAMPLE_PROD_B.name, quantity: 1 }
+    ]
+  };
+  const targets = ordersFilters.reviewTargetsForOrder(order, {});
+  eq(
+    targets.map((t) => t.id),
+    [SAMPLE_PROD_A.id, SAMPLE_PROD_B.id],
+    "reviewTargetsForOrder collects deduplicated targets across items"
+  );
+
+  const clicked = [];
+  let sessionActive = false;
+  const listNode = ordersFilters.renderOrderItems(order, {
+    el,
+    tr: (_k, _v, f) => (typeof f === "string" ? f : _v),
+    money: () => "$12.00",
+    shortOrderRef: () => "12345678",
+    hasReviewSession: () => sessionActive,
+    onReviewItem: (ord, target) => clicked.push({ ref: ord.sessionId, id: target.id })
+  });
+
+  const badges = listNode.querySelectorAll(".orders-item-reviewed-badge");
+  const links = listNode.querySelectorAll(".orders-item-review-link");
+  eq(badges.length, 1, "renders Reviewed badge for reviewedProductIds item");
+  eq(badges[0].textContent, "Reviewed", "badge text is Reviewed");
+  eq(links.length, 1, "renders Leave a review link only for unreviewed item");
   check(
-    "orders-filters.js contains zero innerHTML/outerHTML/insertAdjacentHTML usage",
-    !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(stripped)
+    "unreviewed item keeps PDP fallback href",
+    links[0].getAttribute("href").includes(`/products/${SAMPLE_PROD_B.id}.html`)
+  );
+
+  // Without active session, clicking does NOT intercept (falls back to PDP link)
+  links[0].click();
+  eq(clicked.length, 0, "does not intercept click when orders-session is inactive");
+
+  // With active session, clicking opens the inline drawer for that item
+  sessionActive = true;
+  links[0].click();
+  eq(
+    clicked,
+    [{ ref: "cs_test_rev_12345678", id: SAMPLE_PROD_B.id }],
+    "intercepts click and passes order + product target when orders-session is active"
   );
 }
 
@@ -702,6 +758,7 @@ async function main() {
   await testPureHelpers();
   await testRenderOrderItems();
   await testMountOrderBrowser();
+  await testReviewedBadgesAndDrawerIntercept();
   testZeroInnerHtmlInvariant();
   console.log(`\norders-filters.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exitCode = 1;

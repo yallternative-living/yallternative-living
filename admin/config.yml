@@ -2290,6 +2290,14 @@ singletons:
               hint: "Shows the blog page and its menu link (the Journal section)."
             }
           - {
+              name: enableWholesale,
+              label: "Site · Show Wholesale & Stockists page",
+              widget: boolean,
+              default: true,
+              required: false,
+              hint: "Shows Wholesale & Stockists in the footer, sitemap, and shop/FAQ links. Turn off to withhold /wholesale.html from the live site (to pause applications while keeping terms visible, use Accepting new stockist applications inside Wholesale & Stockists instead)."
+            }
+          - {
               name: enableSocialFeed,
               label: "Site · Show social media feed",
               widget: boolean,
@@ -3628,6 +3636,31 @@ singletons:
           - { name: margin, label: "Margin / perk", widget: string }
       - { name: leadTime, label: "Small-batch lead time", widget: string, hint: "Example: 5 to 7 business days" }
       - { name: testerPolicy, label: "Tester & display policy", widget: string }
+      - name: additionalTerms
+        label: "Additional policy & terms rows"
+        widget: list
+        label_singular: "Policy row"
+        required: false
+        collapsed: true
+        summary: "{{fields.label}} — {{fields.value}}"
+        hint: "Optional extra rows shown in the Wholesale Program Terms table (for example, Payment Terms, Marketplace Policy, or Zip-Code Protection)."
+        fields:
+          - { name: label, label: "Term label", widget: string }
+          - { name: value, label: "Term details", widget: string }
+      - {
+          name: portalLabel,
+          label: "Direct ordering / line sheet button label (optional)",
+          widget: string,
+          required: false,
+          hint: "Example: Order on Faire Direct or View Line Sheet (PDF). Leave blank to hide."
+        }
+      - {
+          name: portalUrl,
+          label: "Direct ordering / line sheet URL (optional)",
+          widget: string,
+          required: false,
+          hint: "Must start with https:// or /assets/. Shown only when both button label and URL are filled in."
+        }
       - { name: shippingTerms, label: "US shipping terms", widget: text }
       - { name: responseTime, label: "Inquiry response time", widget: string }
       - { name: wholesaleEmail, label: "Wholesale email", widget: string }
@@ -3648,9 +3681,29 @@ singletons:
             value_field: id
             display_fields: [name]
           - { name: casePack, label: "Case pack", widget: string, default: "6-pack" }
+      - {
+          name: acceptingInquiries,
+          label: "Accepting new stockist applications",
+          widget: boolean,
+          default: true,
+          required: false,
+          hint: "Turn off during busy market rushes to hide the application form and display your seasonal pause / waitlist notice while keeping wholesale terms visible."
+        }
+      - { name: pausedTitle, label: "Paused notice heading", widget: string, required: false }
+      - { name: pausedMessage, label: "Paused notice message", widget: text, required: false }
       - { name: formEyebrow, label: "Form eyebrow", widget: string }
       - { name: formTitle, label: "Form heading", widget: string }
       - { name: formIntro, label: "Form intro", widget: text }
+      - name: retailChannels
+        label: "Form retail channel options"
+        widget: list
+        label_singular: "Channel"
+        required: false
+        collapsed: true
+        hint: "Options shown in the stockist form's Retail Channel dropdown."
+        field: { name: channel, label: "Channel", widget: string }
+      - { name: formSubmitLabel, label: "Form submit button label", widget: string, required: false }
+      - { name: formConfirmMessage, label: "Form submission confirmation message", widget: text, required: false }
       - { name: supportEyebrow, label: "Support panel eyebrow", widget: string }
       - { name: supportTitle, label: "Support panel heading", widget: string }
       - { name: supportIntro, label: "Support panel intro", widget: text }

@@ -64,7 +64,6 @@
   "auto.birthdayMmDd.e12c88": "Birthday (MM/DD)",
   "auto.botanicalCare.802c85": "Botanical Care",
   "auto.botanicalSelfCareBath.a6459a": "Botanical self-care, bath soaks & handmade salves at Renewal Wellness.",
-  "auto.brokenOrWrong.2cc615": "Broken or wrong",
   "auto.browseTheShop.0820f1": "Browse the shop",
   "auto.buffGentlyOntoWet.7e79ad": "Buff gently onto wet skin in circles in the shower or bath, then rinse with warm water.",
   "auto.builtForCrispBlue.33cacf": "Built for crisp Blue Ridge evenings: draw a warm tub with peppermint and black pepper backroad salts, soften dry cuticles and rough hands with my frankincense tin, and finish with whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
@@ -242,7 +241,6 @@
   "auto.howYourGoodsGet.bf97a6": "How your goods get to you, and what happens if things go wrong. Straightforward answers, no nonsense.",
   "auto.ifHowThisSite.3b74fa": "If how this site handles data ever changes (a new tool or a new feature), we'll update this page to keep it accurate rather than let it go stale.",
   "auto.ifItsSeriousGet.ff0890": "If it's serious, get medical help right now.",
-  "auto.ifParcelGoesMissing.03067a": "If a parcel goes missing in transit before the carrier marks it delivered, email",
   "auto.ifRefundIsIssued.d2d238": "Once we approve a refund, it goes back to your original payment method; banks typically take 5–10 business days to show it. On full refunds of orders paid with a digital gift card, the gift card balance restores automatically (email",
   "auto.ifSomethingWeMade.259d20": "If something we made didn't sit right with your skin, we want to know. This is the form for it. It takes a couple of minutes and a real person reads every single one.",
   "auto.ifThatListEver.b18910": "If that list ever changes, this page changes with it. That's the deal.",
@@ -590,7 +588,6 @@
   "auto.whiteSageCedarAnd.320b44": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a guest who overstayed, or a Monday that won't quit. Inspired by Appalachian folk tradition—no smoke, no residue, no landlord complaints. Amber glass, blended in Landrum, SC.",
   "auto.whoWritesTheReviews.02126c": "Who writes the reviews, and how do I leave one?",
   "auto.withTheCodeTreat.e65761": "with the code. Treat the code like cash: we cannot replace a code that is lost, shared or used by someone else, and a card cannot be used to buy another gift card. Gift cards can be combined with a promo code, but a promo code can't be used on an order that includes a gift card purchase. Sales tax is charged when the card is redeemed, not when it is bought.",
-  "auto.withYourOrderNumber.2d96c7": "with your order number and we will work with the carrier (USPS or UPS) to trace it or make it right. Once the carrier confirms delivery to the address on your order, we cannot cover porch theft or packages lost after delivery, though we'll gladly share carrier claim details to help.",
   "auto.withYourOrderNumber.6b122d": "with your order number.",
   "auto.workshop.13b8fe": "Workshop",
   "auto.workshopsClasses.446555": "Workshops & Classes",
@@ -732,7 +729,6 @@
   "compare.unitPrice": "Unit Price",
   "compare.unscentedNa": "Unscented / N/A",
   "compare.view": "View Product",
-  "contact.andWeMakeItRight": "and we'll make it right.",
   "contact.bulkDetailsHeading": "Order & Event Details",
   "contact.customOrders": "Custom Orders, Wholesale, Or Bulk For An Event?",
   "contact.emailUsLower": "Email us",
@@ -1058,7 +1054,7 @@
   "orders.subConfirmSkip": "Confirm skip",
   "orders.subKeepDate": "Keep date",
   "orders.subNextSkipped": "Next shipment skipped.",
-  "orders.subPortalHint": "Update card details or cancel in Stripe Billing Portal.",
+  "orders.subPortalHint": "Update your card or billing details in Stripe Billing Portal.",
   "orders.subSkipNext": "Skip next shipment",
   "orders.subSkippingNext": "Skipping next shipment…",
   "orders.subStatusActive": "Active",
@@ -1435,14 +1431,18 @@
   "policies.addressCancelMid": "from your one-time email link and click",
   "policies.addressCancelPrefix": "It is your responsibility to ensure the shipping address you provide at checkout is correct. Spotted a typo or need to cancel before your order leaves Landrum? Open",
   "policies.addressCancelSuffix": "on any unshipped order — we'll flag your parcel on hold and handle the cancellation or address update before printing your label. Once a package has shipped, we are not liable for parcels sent to old, incomplete, or misspelled addresses, and if a package is returned to us due to an incorrect address, you will be responsible for the cost of re-shipping it.",
-  "policies.damagedMid": "with photos of the damaged item and packaging (or email",
-  "policies.damagedPrefix": "Did your order arrive broken, damaged, or completely wrong? That's on us. Report it within 7 days of receiving the order on",
-  "policies.damagedSuffix": "), and we'll make it right with a replacement or refund.",
+  "policies.damagedMid": "(photos are required for broken or wrong items and optional for missing items; or email",
+  "policies.damagedPrefix": "Did your order arrive broken, damaged, wrong, or missing an item? That's on the shop. Report it within 7 days of receiving the order on",
+  "policies.damagedSuffix": "), and Y'allternative Living will make it right with a replacement or refund.",
   "policies.exchangeMid": "to start an exchange directly from your order card, or email us at",
   "policies.exchangePrefix": "Unworn apparel and completely sealed, unopened products can be exchanged within 14 days of delivery. Open",
-  "policies.glanceBrokenPrefix": "Report it within 7 days with photos on",
-  "policies.glanceBrokenSuffix": "(or email us) and we'll make it right.",
+  "policies.glanceBrokenLabel": "Broken, wrong, or missing",
+  "policies.glanceBrokenPrefix": "Report broken, wrong, or missing items within 7 days (or a parcel lost in transit) on",
+  "policies.glanceBrokenSuffix": "(or email us) and Y'allternative Living will make it right.",
   "policies.glanceExchangesPrefix": "Unworn apparel and sealed, unopened products, within 14 days of delivery via",
+  "policies.lostMid": "to file a lost-in-transit claim (or email",
+  "policies.lostPrefix": "If a parcel goes missing in transit before the carrier marks it delivered, open",
+  "policies.lostSuffix": "with your order number), and Y'allternative Living will work with the carrier (USPS or UPS) to trace it or make it right. Once the carrier confirms delivery to the address on your order, the shop cannot cover porch theft or packages lost after delivery, though Y'allternative Living will gladly share carrier claim details to help.",
   "qa.askBtn": "Ask a Question",
   "qa.emailHint": "(optional, never published — get notified when answered)",
   "qa.heading": "Questions & Answers",
@@ -1712,7 +1712,7 @@
   "status.whatsInIt": "What's in it",
   "status.writeYourself": "Prefer to write it yourself? We're at",
   "sub.oneTime": "One-time purchase",
-  "sub.startBtn": "Add Subscription to Cart",
+  "sub.reassurance": "Skip, pause, or cancel anytime from your order link.",
   "thankYou.backToHome": "← Back To Home",
   "thankYou.birthdayBadDate": "Enter your birthday as month and day, like 06/14.",
   "thankYou.birthdayBadEmail": "Enter the email address to send your birthday treat to.",
@@ -1725,7 +1725,6 @@
   "thankYou.copyLabel": "Copy",
   "thankYou.coveredInFull": "Covered in full",
   "thankYou.emailOrders": "Email orders@yallternativeliving.com",
-  "thankYou.eventsPage": "Events page",
   "thankYou.eyebrowConfirmed": "Order Confirmed · Receipt Issued",
   "thankYou.feedbackPrompt": "I'd love to hear how your goods treat you. Come back to leave a review on the site anytime, or browse my Etsy shop.",
   "thankYou.keepShopping": "Keep Shopping",
@@ -1848,7 +1847,7 @@
       phrases: {}
     };
     window.YL_LOCALES['en']._indexPhrases = PHRASES;
-    window.YL_LOCALES['en']._indexKeyHash = "8c03bd2424a4";
+    window.YL_LOCALES['en']._indexKeyHash = "db986074c3c7";
     if (window.YL_LOCALES['en']._hasEager) {
       var target = window.YL_LOCALES['en'].phrases;
       for (var k in PHRASES) {
@@ -1864,6 +1863,6 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { phrases: PHRASES, _keyHash: "8c03bd2424a4" };
+    module.exports = { phrases: PHRASES, _keyHash: "db986074c3c7" };
   }
 })();

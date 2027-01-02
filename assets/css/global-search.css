@@ -10,7 +10,6 @@ dialog.global-search-modal {
   padding: 0;
   background: transparent;
   width: min(680px, 94vw);
-  max-width: 680px;
   max-height: min(85vh, 760px);
   max-height: min(85dvh, 760px);
   z-index: 1000;
@@ -43,8 +42,6 @@ dialog.global-search-modal::backdrop {
 
 :root[data-theme="light"] dialog.global-search-modal::backdrop {
   background: rgba(40, 30, 20, 0.45);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .global-search-container {
@@ -822,6 +819,89 @@ dialog.global-search-modal::backdrop {
   white-space: nowrap;
 }
 
+/* --- Saved Allergen Profile Bar & Conflict Badges --- */
+.search-allergen-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 20px;
+  font-size: var(--font-size-micro);
+  border-bottom: 1px solid color-mix(in srgb, var(--rose) 42%, transparent);
+  background: color-mix(in srgb, var(--rose-dim) 24%, var(--ink-2));
+  color: var(--rose-text);
+}
+.search-allergen-info,
+.search-allergen-actions,
+.search-allergen-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.search-allergen-toggle,
+.search-allergen-clear {
+  font: inherit;
+  cursor: pointer;
+}
+.search-allergen-toggle {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rose) 55%, transparent);
+  background: var(--ink-2);
+  color: var(--rose-text);
+}
+.search-allergen-toggle:hover,
+.search-allergen-toggle[aria-pressed="true"] {
+  background: var(--rose-dim);
+  border-color: var(--rose);
+  color: #fff;
+}
+.search-allergen-clear {
+  background: none;
+  border: 0;
+  padding: 3px 4px;
+  color: var(--paper-dim);
+  text-decoration: underline;
+}
+.search-allergen-clear:hover {
+  color: var(--paper);
+}
+.search-result-item[data-allergen-conflict="true"] {
+  border-left-color: var(--rose);
+}
+.search-allergen-badge {
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-size-micro);
+  border: 1px solid color-mix(in srgb, var(--rose) 65%, transparent);
+  background: color-mix(in srgb, var(--rose-dim) 40%, var(--ink-2));
+  color: color-mix(in srgb, var(--rose-text) 55%, var(--paper));
+}
+.search-view-details-link {
+  border-color: color-mix(in srgb, var(--rose) 60%, transparent);
+  color: var(--rose-text);
+}
+.search-view-details-link:hover {
+  border-color: var(--rose);
+  background: color-mix(in srgb, var(--rose-dim) 28%, var(--ink-2));
+}
+.search-allergen-hidden-row {
+  padding: 12px 20px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+[data-theme="light"] .search-allergen-bar,
+[data-theme="light"] .search-view-details-link:hover {
+  background: color-mix(in srgb, var(--rose) 11%, var(--ink-2));
+}
+[data-theme="light"] .search-allergen-badge {
+  background: color-mix(in srgb, var(--rose) 12%, #fff);
+  color: #7a1e32;
+}
+
 /* Search on a phone is a sheet pinned to the top of the screen, not a card
    centred in it. Centred, the field sat at y=217 of 667 with nothing typed
    and jumped to y=115 the moment results arrived, and the on-screen keyboard
@@ -889,6 +969,7 @@ dialog.global-search-modal::backdrop {
   background: var(--ink-2);
 }
 
+.search-allergen-bar[hidden],
 .search-recent-group[hidden] {
   display: none;
 }

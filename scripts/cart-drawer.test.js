@@ -1687,10 +1687,10 @@ async function testMixAndMatchQuickAdd(env) {
   );
   const { win, doc } = env;
   const prevProducts = win.YL_PRODUCTS;
-  const prevUpsell = win.YL_CART_UPSELL;
-  const upsellPath = require.resolve("../assets/js/cart-upsell.js");
+  const prevUpsell = win.YL_CART_UPSELLS;
+  const upsellPath = require.resolve("../assets/js/cart-upsells.js");
   delete require.cache[upsellPath];
-  win.YL_CART_UPSELL = require(upsellPath);
+  win.YL_CART_UPSELLS = require(upsellPath);
 
   const normV = (s) =>
     String(s || "")
@@ -1999,16 +1999,15 @@ async function testMixAndMatchQuickAdd(env) {
       "banner omits quick-add button when no qualifying stock remains"
     );
 
-    // 10f. Resilient fallback when cart-upsell.js fails to load
+    // 10f. Resilient fallback when cart-upsells.js fails to load
     doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
-    const Module = require("module");
-    const origLoad = Module._load;
-    const savedUpsell = win.YL_CART_UPSELL;
-    delete win.YL_CART_UPSELL;
-    Module._load = function (req, parent, isMain) {
-      if (req === "./cart-upsell.js") return null;
-      return origLoad.call(this, req, parent, isMain);
-    };
+    const savedUpsell = win.YL_CART_UPSELLS;
+    const origLoadModule = win.YL_UTILS.loadModule;
+    win.YL_CART_UPSELLS = false;
+    win.YL_UTILS.loadModule = (name, globalName) =>
+      name === "cart-upsells"
+        ? Promise.reject(new Error("simulated load failure"))
+        : origLoadModule.call(win.YL_UTILS, name, globalName);
     try {
       const h5 = createDrawerHarness(env, {
         getCatalog: () => cat1,
@@ -2031,18 +2030,161 @@ async function testMixAndMatchQuickAdd(env) {
       const d5 = h5.drawerApi.getDrawer();
       assert(
         !!d5.querySelector(".yl-cart-checkout") && !d5.querySelector(".yl-cart-checkout").disabled,
-        "drawer renders cleanly and checkout remains functional when cart-upsell.js fails to load"
+        "drawer renders cleanly and checkout remains functional when cart-upsells.js fails to load"
       );
     } finally {
-      Module._load = origLoad;
-      win.YL_CART_UPSELL = savedUpsell;
+      win.YL_UTILS.loadModule = origLoadModule;
+      win.YL_CART_UPSELLS = savedUpsell;
     }
   } finally {
     win.YL_PRODUCTS = prevProducts;
-    if (prevUpsell === undefined) delete win.YL_CART_UPSELL;
-    else win.YL_CART_UPSELL = prevUpsell;
+    if (prevUpsell === undefined) delete win.YL_CART_UPSELLS;
+    else win.YL_CART_UPSELLS = prevUpsell;
     win.YL_UTILS.resetProductMapCache();
     doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+  }
+}
+
+async function testLazyOptionsAndUpsellsSplit(env) {
+  console.log("\n=== 11. Lazy cart-options.js & cart-upsells.js split ===");
+  const { win, doc } = env;
+  const origLoadModule = win.YL_UTILS.loadModule;
+  const origOptions = win.YL_CART_OPTIONS;
+  const origUpsells = win.YL_CART_UPSELLS;
+  const origRaf = win.requestAnimationFrame;
+  const realOptionsMod = require("../assets/js/cart-options.js");
+  const realUpsellsMod = require("../assets/js/cart-upsells.js");
+
+  const resetDrawer = () => {
+    doc.querySelectorAll("#yl-cart-drawer").forEach((n) => n.remove());
+  };
+
+  try {
+    // 10a. Collapsed first open skips cart-options.js; clicking toggle lazy-loads it
+    resetDrawer();
+    win.YL_CART_OPTIONS = false;
+    win.YL_CART_UPSELLS = false;
+    const loaded = [];
+    const optionsDef = deferred();
+    const upsellsDef = deferred();
+    win.YL_UTILS.loadModule = (name, globalName) => {
+      loaded.push(`${name}:${globalName}`);
+      if (name === "cart-options") {
+        return optionsDef.promise.then(() => {
+          win.YL_CART_OPTIONS = realOptionsMod;
+          return realOptionsMod;
+        });
+      }
+      if (name === "cart-upsells") {
+        return upsellsDef.promise.then(() => {
+          win.YL_CART_UPSELLS = realUpsellsMod;
+          return realUpsellsMod;
+        });
+      }
+      return origLoadModule.call(win.YL_UTILS, name, globalName);
+    };
+    win.requestAnimationFrame = (cb) => {
+      cb();
+      return 1;
+    };
+
+    const h1 = createDrawerHarness(env);
+    h1.drawerApi.openDrawer();
+    assert(
+      !loaded.includes("cart-options:YL_CART_OPTIONS"),
+      "Collapsed first drawer open does not load cart-options.js"
+    );
+    assert(
+      !!h1.drawerApi.footQuery(".yl-cart-options-toggle"),
+      "Collapsed first drawer open still renders .yl-cart-options-toggle"
+    );
+    assert(
+      !h1.drawerApi.footQuery(".yl-cart-share-btn"),
+      "Unloaded cart-options.js leaves options panel body deferred while collapsed"
+    );
+    assert(
+      !!h1.drawerApi.footQuery(".yl-cart-upsell-slot"),
+      "Post-paint deferUpsells renders .yl-cart-upsell-slot placeholder"
+    );
+
+    await flushMicrotasks();
+    assert(
+      loaded.includes("cart-upsells:YL_CART_UPSELLS"),
+      "Post-paint deferUpsells triggers utils.loadModule for cart-upsells.js"
+    );
+    upsellsDef.resolve();
+    await flushMicrotasks();
+    assert(
+      !!h1.drawerApi.footQuery(".yl-cart-upsell"),
+      "Resolving cart-upsells.js replaces .yl-cart-upsell-slot with .yl-cart-upsell"
+    );
+
+    h1.drawerApi.footQuery(".yl-cart-options-toggle").click();
+    assert(
+      loaded.includes("cart-options:YL_CART_OPTIONS"),
+      "Clicking .yl-cart-options-toggle triggers utils.loadModule for cart-options.js"
+    );
+    optionsDef.resolve();
+    await flushMicrotasks();
+    assert(
+      !!h1.drawerApi.footQuery(".yl-cart-share-btn") &&
+        !!h1.drawerApi.footQuery("#yl-cart-giftorder-checkbox"),
+      "Resolving cart-options.js hydrates options panel controls"
+    );
+
+    // 10b. Active pre-applied state auto-loads cart-options.js without extra clicks
+    for (const [label, patchState, expectedSel] of [
+      [
+        "applied gift card",
+        { appliedGiftCards: [{ code: "YALL-AUTO-1111-2222", balance: 15 }] },
+        ".yl-cart-giftcard-applied"
+      ],
+      [
+        "applied promo code",
+        { appliedPromo: { code: "WELCOME10", label: "10% off", amountOffCents: 300 } },
+        ".yl-cart-promo-wrap"
+      ],
+      [
+        "saved gift note",
+        { isGiftOrder: true, giftMessage: "Happy birthday!" },
+        "#yl-cart-giftmessage-input"
+      ]
+    ]) {
+      resetDrawer();
+      win.YL_CART_OPTIONS = false;
+      win.YL_CART_UPSELLS = realUpsellsMod;
+      const autoLoaded = [];
+      win.YL_UTILS.loadModule = (name, globalName) => {
+        autoLoaded.push(name);
+        if (name === "cart-options") {
+          return Promise.resolve().then(() => {
+            win.YL_CART_OPTIONS = realOptionsMod;
+            return realOptionsMod;
+          });
+        }
+        return origLoadModule.call(win.YL_UTILS, name, globalName);
+      };
+      const hAuto = createDrawerHarness(env, { state: patchState });
+      hAuto.drawerApi.render();
+      await flushMicrotasks();
+      assert(
+        autoLoaded.includes("cart-options"),
+        `Cart with ${label} auto-loads cart-options.js without extra clicks`
+      );
+      assert(
+        !!hAuto.drawerApi.footQuery(expectedSel),
+        `Cart with ${label} displays active state (${expectedSel}) after auto-load`
+      );
+    }
+  } finally {
+    resetDrawer();
+    win.YL_UTILS.loadModule = origLoadModule;
+    if (origOptions === undefined) delete win.YL_CART_OPTIONS;
+    else win.YL_CART_OPTIONS = origOptions;
+    if (origUpsells === undefined) delete win.YL_CART_UPSELLS;
+    else win.YL_CART_UPSELLS = origUpsells;
+    if (origRaf === undefined) delete win.requestAnimationFrame;
+    else win.requestAnimationFrame = origRaf;
   }
 }
 
@@ -2058,6 +2200,7 @@ async function main() {
   await testSavedForLaterSection(env);
   await testRedTeamCartRegressions(env);
   await testMixAndMatchQuickAdd(env);
+  await testLazyOptionsAndUpsellsSplit(env);
 
   console.log(`\ncart-drawer.test.js: ${passed} passed, ${failed} failed`);
   try {

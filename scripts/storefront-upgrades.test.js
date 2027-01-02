@@ -1847,6 +1847,72 @@ async function run() {
       "gift card PDP omits compare toggle button"
     );
 
+    assert(
+      html.includes("yl-compare-intensity") &&
+        html.includes("Herbal &amp; Woodsy") &&
+        html.includes("Medium"),
+      "renders both scent family and scent intensity pill for scented products"
+    );
+    assert(
+      html.includes("Unscented / N/A"),
+      "preserves Unscented / N/A fallback for unscented items"
+    );
+
+    const conflictEnHtml = mainJs.renderCompareTableHtml([salve, tank], null, {
+      allergens: ["tree-nuts", "beeswax"]
+    });
+    assert(
+      conflictEnHtml.includes("yl-compare-allergen-conflict") &&
+        conflictEnHtml.includes("yl-compare-warn-ico") &&
+        conflictEnHtml.includes("Avoid: matches your allergen profile"),
+      "marks matching allergen badges with conflict class, icon, and English warning note"
+    );
+
+    const conflictEsHtml = esCompare.renderCompareTableHtml(
+      [
+        {
+          ...salve,
+          scent: "Herbal & Woodsy",
+          scentProfile: { intensity: "Strong", top: "Peppermint", heart: "Lavender", base: "Cedar" }
+        }
+      ],
+      null,
+      { allergens: ["beeswax"] }
+    );
+    assert(
+      conflictEsHtml.includes("yl-compare-allergen-conflict") &&
+        conflictEsHtml.includes(esPhrases["compare.allergenConflict"]) &&
+        conflictEsHtml.includes(esPhrases["compare.intensityStrong"]),
+      "renders Spanish conflict warning note and Spanish intensity pill"
+    );
+
+    const identicalA = {
+      id: "same-a",
+      name: "Same A",
+      price: 20,
+      inStock: true,
+      stock: 5,
+      allergens: ["beeswax"],
+      tags: ["sensitive-safe"],
+      ingredients: ["Beeswax", "Shea Butter"],
+      rating: { value: 5, count: 4 }
+    };
+    const identicalB = {
+      ...identicalA,
+      id: "same-b",
+      name: "Same B",
+      price: 25
+    };
+    const diffHtml = mainJs.renderCompareTableHtml([identicalA, identicalB], null, {
+      diffOnly: true
+    });
+    assert(
+      diffHtml.includes('data-compare-same="1" hidden') &&
+        diffHtml.includes('data-compare-row="action"') &&
+        !diffHtml.includes('data-compare-row="action" data-compare-same="1"'),
+      "hides identical rows when diffOnly is active while keeping Action row visible"
+    );
+
     mainJs.clearCompareIds();
   });
 

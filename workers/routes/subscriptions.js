@@ -1351,3 +1351,139 @@ export async function handleOrdersSubscriptionCadence(request, env, origin, subs
     env
   );
 }
+
+export async function handleOrdersSubscriptionSwap(
+  request,
+  env,
+  origin,
+  subscriptionId,
+  ctx = null
+) {
+  const limited = await enforceManageRateLimit(request, env, origin);
+  if (limited) return limited;
+  const owned = await requireOwnedActiveSubscription(request, env, origin, subscriptionId);
+  if (owned.response) return owned.response;
+  const { sub } = owned;
+  const body = await readJson(request, "Invalid variant swap request.");
+  const requestedVariant = String((body && (body.variantLabel || body.variant)) || "").trim();
+  if (!requestedVariant) {
+    throw new ClientError("Please select a scent or size.", 400);
+  }
+  const live = await stripeGet(env, `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`);
+  const items = live && live.items && Array.isArray(live.items.data) ? live.items.data : [];
+  const item0 = items[0] || null;
+  const itemId = item0 && item0.id ? String(item0.id).trim() : "";
+  if (!live || !itemId) {
+    return json({ error: "Could not update this subscription right now." }, 502, origin, env);
+  }
+  const liveMeta = (live && live.metadata) || {};
+  const parsedSubItems = parseSubscribeItemsMetadata(liveMeta.yl_subscribe_items);
+  if (items.length > 1 || parsedSubItems.rawCount > 1) {
+    return json(
+      {
+        error:
+          "This subscription includes multiple items. Use the billing portal to update item options."
+      },
+      409,
+      origin,
+      env
+    );
+  }
+  const singleMetaItem = parsedSubItems.items.length === 1 ? parsedSubItems.items[0] : null;
+  const productId =
+    (singleMetaItem && singleMetaItem.productId) ||
+    sub.productId ||
+    String(liveMeta.yl_product_id || "").trim();
+  const catalog = await loadCatalog(env, ctx);
+  const entry = findEntry(catalog, productId);
+  if (!entry || !isSubscribableProduct(entry)) {
+    throw new ClientError("This subscription item cannot be swapped right now.", 409);
+  }
+  const opt = findVariantOption(entry, requestedVariant);
+  if (!opt) {
+    throw new ClientError("Selected option is not available for this product.", 400);
+  }
+  const nextVariant = String(opt.label || requestedVariant).trim();
+  const currentVariant = String(
+    sub.variantLabel ||
+      (singleMetaItem && singleMetaItem.variantLabel) ||
+      liveMeta.yl_variant_label ||
+      ""
+  ).trim();
+  if (currentVariant && currentVariant.toLowerCase() === nextVariant.toLowerCase()) {
+    return json({ ok: true, subscription: toPublicSubscription(sub) }, 200, origin, env);
+  }
+  const qty = Math.max(1, Number(sub.quantity) || (singleMetaItem && singleMetaItem.qty) || 1);
+  await assertSubscriptionStock(
+    env,
+    [{ productId: entry.id || productId, variantLabel: nextVariant, qty }],
+    ctx
+  );
+  const nextUnitCents = computeSubscriptionUnitCents(
+    entry.price,
+    opt.priceDelta || 0,
+    SUBSCRIBE_DEFAULT_DISCOUNT_PERCENT
+  );
+  const stripeProductId =
+    item0 && item0.price
+      ? typeof item0.price.product === "string"
+        ? item0.price.product.trim()
+        : String((item0.price.product && item0.price.product.id) || "").trim()
+      : "";
+  const currency =
+    (item0 &&
+      item0.price &&
+      typeof item0.price.currency === "string" &&
+      item0.price.currency.trim().toLowerCase()) ||
+    "usd";
+  const spec = SUBSCRIBE_INTERVALS[sub.intervalKey] || SUBSCRIBE_INTERVALS["every-30-days"];
+  const interval =
+    (item0 && item0.price && item0.price.recurring && item0.price.recurring.interval) ||
+    spec.interval;
+  const intervalCount =
+    Number(item0 && item0.price && item0.price.recurring && item0.price.recurring.interval_count) ||
+    spec.intervalCount;
+  if (!stripeProductId) {
+    return json({ error: "Could not update this subscription right now." }, 502, origin, env);
+  }
+  const params = new URLSearchParams();
+  params.append("items[0][id]", itemId);
+  params.append("items[0][price_data][currency]", currency);
+  params.append("items[0][price_data][product]", stripeProductId);
+  params.append("items[0][price_data][unit_amount]", String(nextUnitCents));
+  params.append("items[0][price_data][recurring][interval]", interval);
+  params.append("items[0][price_data][recurring][interval_count]", String(intervalCount));
+  params.append("items[0][quantity]", String(qty));
+  params.append("proration_behavior", "none");
+  params.append("metadata[yl_variant_label]", nextVariant);
+  params.append("metadata[yl_unit_amount_cents]", String(nextUnitCents));
+  const updatedSubItems = JSON.stringify([{ id: entry.id || productId, q: qty, v: nextVariant }]);
+  if (updatedSubItems.length <= 490) {
+    params.append("metadata[yl_subscribe_items]", updatedSubItems);
+  }
+  const updated = await stripePost(
+    env,
+    `/subscriptions/${encodeURIComponent(sub.subscriptionId)}`,
+    params
+  );
+  if (!updated || !updated.id) {
+    return json({ error: "Could not update this subscription right now." }, 502, origin, env);
+  }
+  await updateSubscriptionStatus(env.STATE_DB, sub.subscriptionId, {
+    variantLabel: nextVariant,
+    unitAmountCents: nextUnitCents
+  });
+  return json(
+    {
+      ok: true,
+      subscription: toPublicSubscription({
+        ...sub,
+        variantLabel: nextVariant,
+        unitAmountCents: nextUnitCents
+      })
+    },
+    200,
+    origin,
+    env
+  );
+}

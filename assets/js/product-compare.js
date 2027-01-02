@@ -1,32 +1,16 @@
-/* global module */
+/* global module, require */
 /** @fileoverview Product comparison tray and modal (window.YL_PRODUCT_COMPARE). */
 (function (root) {
   "use strict";
 
   var KEY = "yl-compare",
     MAX = 3,
-    OVERRIDES = { "tree-nuts": "Almond Oil / Tree Nuts", sls: "Sodium Lauryl Sulfate (SLS)" },
-    ALLERGEN_KEYS = {
-      "tree-nuts": "compare.allergenTreeNuts",
-      beeswax: "compare.allergenBeeswax",
-      "baking-soda": "compare.allergenBakingSoda",
-      "essential-oils": "compare.allergenEssentialOils",
-      lanolin: "compare.allergenLanolin",
-      soy: "compare.allergenSoy",
-      fragrance: "compare.allergenFragrance",
-      sls: "compare.allergenSls"
-    },
     isArr = Array.isArray,
-    norm = (s) =>
+    slugLabel = (s) =>
       String(s || "")
         .trim()
-        .toLowerCase(),
-    slugLabel = (s) => {
-      var k = norm(s);
-      return (
-        OVERRIDES[k] || k.replace(/(^|-)([a-z])/g, (_, d, c) => (d ? " " : "") + c.toUpperCase())
-      );
-    },
+        .toLowerCase()
+        .replace(/(^|-)([a-z])/g, (_, d, c) => (d ? " " : "") + c.toUpperCase()),
     vOpts = (p) => p?.variants?.options || [],
     avOpts = (p) => vOpts(p).filter((o) => o && !o.soldOut),
     canBuy = (p) =>
@@ -37,7 +21,17 @@
         p.inStock !== false &&
         p.stock !== 0 &&
         (!vOpts(p).length || avOpts(p).length)
-      );
+      ),
+    getModalExt = () => {
+      if (root?.YL_PRODUCT_COMPARE_MODAL) return root.YL_PRODUCT_COMPARE_MODAL;
+      try {
+        return typeof require == "function" ? require("./product-compare-modal.js") : 0;
+      } catch {
+        return 0;
+      }
+    },
+    ga = (el, k) => el.getAttribute(k),
+    sa = (el, k, v) => (v == null ? el.removeAttribute(k) : el.setAttribute(k, v));
 
   function makeProductCompare(sh) {
     var {
@@ -55,7 +49,7 @@
       cardPrice = sh.cardPriceHTML || priceHTML,
       none = (t) => '<span class="yl-compare-none">' + t + "</span>",
       unitPrice = (p, lbl) => sh.unitPrice?.(p, lbl) || none("N/A"),
-      cid = (b) => b.getAttribute("data-compare-id") || b.getAttribute("data-id"),
+      cid = (b) => ga(b, "data-compare-id") || ga(b, "data-id"),
       stockCap = (p, lbl) => (sh.sizeStockLeft ? sh.sizeStockLeft(p, lbl) : p?.stock),
       tpl = sh.i18nTplAttr || (() => ""),
       tr = sh.i18nTr || ((k, v, fb) => fb),
@@ -118,21 +112,34 @@
       return { ids, added, full };
     }
 
-    function renderCompareTableHtml(products, pickedVariants) {
+    function renderCompareTableHtml(products, pickedVariants, opts) {
       var list = isArr(products) ? products.filter(Boolean).slice(0, MAX) : [];
       if (!list.length) return "<p>Select at least 2 products to compare.</p>";
-      var chosenOf = (p) => {
-        var av = canBuy(p) ? avOpts(p) : [],
-          saved = pickedVariants?.[p.id];
-        return (av.some((o) => o.label === saved) ? saved : av[0]?.label) || "";
-      };
+      var ext = getModalExt(),
+        diffOnly = !!opts?.diffOnly,
+        chosenOf = (p) => {
+          var av = canBuy(p) ? avOpts(p) : [],
+            saved = pickedVariants?.[p.id];
+          return (av.some((o) => o.label === saved) ? saved : av[0]?.label) || "";
+        };
 
-      var row = (lbl, fn) =>
-          '<tr><th scope="row">' +
-          esc(lbl) +
-          "</th>" +
-          list.map((p) => "<td>" + fn(p, chosenOf(p)) + "</td>").join("") +
-          "</tr>",
+      var row = (lbl, fn, key) => {
+          var cells = list.map((p) => {
+              var ch = chosenOf(p);
+              return { h: fn(p, ch), ch };
+            }),
+            same = ext?.isRowSame?.(cells, key);
+          return (
+            "<tr" +
+            (key === "action" ? ' data-compare-row="action"' : "") +
+            (same ? ' data-compare-same="1"' + (diffOnly ? " hidden" : "") : "") +
+            '><th scope="row">' +
+            esc(lbl) +
+            "</th>" +
+            cells.map((c) => "<td>" + c.h + "</td>").join("") +
+            "</tr>"
+          );
+        },
         cSpan = (k, p, h) =>
           '<span class="yl-compare-' +
           k +
@@ -143,26 +150,14 @@
           '">' +
           h +
           "</span>",
-        badges = (arr, w, c, empty, keyMap) => {
+        badges = (arr, w, c, empty) => {
           var xs = isArr(arr) ? arr.filter(Boolean) : 0;
           return xs.length
             ? '<div class="yl-compare-' +
                 w +
                 '">' +
                 xs
-                  .map((x) => {
-                    var k = keyMap?.[norm(x)],
-                      lbl = slugLabel(x);
-                    return (
-                      '<span class="yl-compare-' +
-                      c +
-                      '"' +
-                      (k ? ' data-i18n="' + k + '"' : "") +
-                      ">" +
-                      esc(k ? tr(k, null, lbl) : lbl) +
-                      "</span>"
-                    );
-                  })
+                  .map((x) => '<span class="yl-compare-' + c + '">' + esc(slugLabel(x)) + "</span>")
                   .join("") +
                 "</div>"
             : none(empty);
@@ -200,57 +195,57 @@
           cSpan("price", p, chosen ? cardPrice(p, chosen) : priceHTML(p))
         ) +
         row("Unit Price", (p, chosen) => cSpan("unit-price", p, unitPrice(p, chosen))) +
-        row("Size / Variants", (p, chosen) => {
-          var opts = vOpts(p),
-            vn = p.variants?.name || "Option",
-            txt = (o) => esc(o.label + (o.soldOut ? " (Sold out)" : "")),
-            so = (o) => tpl("tpl.cmpSold", { option: o.label });
-          if (!opts.length) return "Standard";
-          if (!canBuy(p))
-            return opts
-              .map((o) => (o.soldOut ? "<span" + so(o) + ">" + txt(o) + "</span>" : txt(o)))
-              .join(", ");
-          return (
-            '<span class="yl-select-wrap yl-select-wrap-block"><select class="yl-compare-variant-select" name="compare-variant-' +
-            esc(p.id) +
-            '" data-compare-variant-for="' +
-            esc(p.id) +
-            '"' +
-            tpl("tpl.cmpVar", { variant: vn, product: p.name }, 1) +
-            ' aria-label="' +
-            esc("Select " + vn + " for " + p.name) +
-            '">' +
-            opts
-              .map((o) => {
-                var sel = !o.soldOut && o.label === chosen;
-                return (
-                  '<option value="' +
-                  esc(o.label) +
-                  '"' +
-                  (o.soldOut ? " disabled" + so(o) : sel ? " selected" : "") +
-                  ">" +
-                  txt(o) +
-                  "</option>"
-                );
-              })
-              .join("") +
-            "</select></span>"
-          );
-        }) +
+        row(
+          "Size / Variants",
+          (p, chosen) => {
+            var optsList = vOpts(p),
+              vn = p.variants?.name || "Option",
+              txt = (o) => esc(o.label + (o.soldOut ? " (Sold out)" : "")),
+              so = (o) => tpl("tpl.cmpSold", { option: o.label });
+            if (!optsList.length) return "Standard";
+            if (!canBuy(p))
+              return optsList
+                .map((o) => (o.soldOut ? "<span" + so(o) + ">" + txt(o) + "</span>" : txt(o)))
+                .join(", ");
+            return (
+              '<span class="yl-select-wrap yl-select-wrap-block"><select class="yl-compare-variant-select" name="compare-variant-' +
+              esc(p.id) +
+              '" data-compare-variant-for="' +
+              esc(p.id) +
+              '"' +
+              tpl("tpl.cmpVar", { variant: vn, product: p.name }, 1) +
+              ' aria-label="' +
+              esc("Select " + vn + " for " + p.name) +
+              '">' +
+              optsList
+                .map((o) => {
+                  var sel = !o.soldOut && o.label === chosen;
+                  return (
+                    '<option value="' +
+                    esc(o.label) +
+                    '"' +
+                    (o.soldOut ? " disabled" + so(o) : sel ? " selected" : "") +
+                    ">" +
+                    txt(o) +
+                    "</option>"
+                  );
+                })
+                .join("") +
+              "</select></span>"
+            );
+          },
+          "variants"
+        ) +
         row("Scent Profile", (p) => {
           var sp = p.scentProfile || root?.YL_PRODUCT_DETAILS?.[p.id]?.scentProfile;
-          if (!sp?.intensity || sp.intensity === "Unscented")
-            return esc(p.scent || "Unscented / N/A");
-          var notes = [sp.top, sp.heart, sp.base].filter((n) => n && n !== "None").join(" · ");
-          return (
-            "<strong>" +
-            esc(p.scent || sp.intensity) +
-            "</strong>" +
-            (notes ? '<div class="yl-compare-notes">' + esc(notes) + "</div>" : "")
-          );
+          return ext?.renderScent
+            ? ext.renderScent(p, sp, esc, tr)
+            : esc(p.scent || "Unscented / N/A");
         }) +
         row("Allergens & Sensitivities", (p) =>
-          badges(p.allergens, "badges", "allergen-badge", "None declared", ALLERGEN_KEYS)
+          ext?.renderAllergens
+            ? ext.renderAllergens(p, esc, tr, none, opts?.allergens)
+            : badges(p.allergens, "badges", "allergen-badge", "None declared")
         ) +
         row("Formula", (p) => badges(p.tags, "pills", "tag-pill", "N/A")) +
         row("Key Botanicals & Ingredients", (p) =>
@@ -270,38 +265,42 @@
                 "</span>"
             : "—";
         }) +
-        row("Action", (p, chosen) => {
-          var h = hrefOf(p);
-          if (!canBuy(p))
-            return '<a class="btn btn-outline btn-sm" href="' + h + '">View Product</a>';
-          var va = sh.variantAttrs?.(p) || "",
-            cap = stockCap(p, chosen || null),
-            sa = cap > 0 ? ' data-item-max-quantity="' + cap + '"' : "";
-          if (chosen && va) {
-            va = va.replace(
-              /data-item-custom1-value="[^"]*"/,
-              'data-item-custom1-value="' + esc(chosen) + '"'
+        row(
+          "Action",
+          (p, chosen) => {
+            var h = hrefOf(p);
+            if (!canBuy(p))
+              return '<a class="btn btn-outline btn-sm" href="' + h + '">View Product</a>';
+            var va = sh.variantAttrs?.(p) || "",
+              capQty = stockCap(p, chosen || null),
+              sa = capQty > 0 ? ' data-item-max-quantity="' + capQty + '"' : "";
+            if (chosen && va) {
+              va = va.replace(
+                /data-item-custom1-value="[^"]*"/,
+                'data-item-custom1-value="' + esc(chosen) + '"'
+              );
+            }
+            return (
+              '<div class="yl-compare-actions"><button type="button" class="btn btn-primary btn-sm yl-add-item" data-item-id="' +
+              esc(p.id) +
+              '" data-item-name="' +
+              esc(p.name) +
+              '" data-item-price="' +
+              (+p.price || 0).toFixed(2) +
+              '" data-item-image="' +
+              imgOf(p) +
+              '" data-item-categories="' +
+              esc(p.category || "") +
+              '"' +
+              va +
+              sa +
+              '>Add to Cart</button><a class="btn btn-outline btn-sm" href="' +
+              h +
+              '">View</a></div>'
             );
-          }
-          return (
-            '<div class="yl-compare-actions"><button type="button" class="btn btn-primary btn-sm yl-add-item" data-item-id="' +
-            esc(p.id) +
-            '" data-item-name="' +
-            esc(p.name) +
-            '" data-item-price="' +
-            (+p.price || 0).toFixed(2) +
-            '" data-item-image="' +
-            imgOf(p) +
-            '" data-item-categories="' +
-            esc(p.category || "") +
-            '"' +
-            va +
-            sa +
-            '>Add to Cart</button><a class="btn btn-outline btn-sm" href="' +
-            h +
-            '">View</a></div>'
-          );
-        }) +
+          },
+          "action"
+        ) +
         "</tbody></table></div>"
       );
     }
@@ -313,6 +312,7 @@
         sumEl,
         openEl,
         modal,
+        toolbar,
         hintEl,
         bodyEl,
         opener,
@@ -336,6 +336,19 @@
         pruneCompareIds()
           .map((id) => getProductMap()?.get(id))
           .filter(Boolean);
+      var renderTable = (items) => {
+        if (!bodyEl) return;
+        bodyEl.innerHTML = renderCompareTableHtml(items, pickedVariants, {
+          diffOnly: toolbar?.isDiffOnly?.()
+        });
+        toolbar?.syncDiff?.();
+        syncScrollHint();
+      };
+      var refreshOpen = () => {
+        if (!modal?.open) return;
+        var cur = prods();
+        cur.length >= 2 && renderTable(cur);
+      };
       var setLive = (t) =>
         sumEl &&
         (a11y?.updateLiveRegion ? a11y.updateLiveRegion(sumEl, t) : (sumEl.textContent = t));
@@ -349,13 +362,12 @@
       };
       var close = () => {
         if (!modal) return;
-        modal.close ? modal.open && modal.close() : modal.removeAttribute("open");
+        modal.close ? modal.open && modal.close() : sa(modal, "open", null);
         restore();
       };
-      var ensureCss = (cb) =>
-        loadCssFn
-          ? loadCssFn(rootAbsLink("assets/css/compare.css"), { id: "ylCompareStyles" }, cb)
-          : cb?.();
+      var loadCss = (f, id, cb) =>
+        loadCssFn ? loadCssFn(rootAbsLink("assets/css/" + f), { id }, cb) : cb?.();
+      var ensureCss = (cb) => loadCss("compare.css", "ylCompareStyles", cb);
       var syncUI = (full) => {
         lastFull = !!full;
         var ids = pruneCompareIds(),
@@ -366,11 +378,12 @@
             on = ids.includes(id),
             pre = tr(on ? "compare.comparing" : "compare.compare", 0, on ? "Comparing" : "Compare"),
             nm = id && m?.get(id)?.name,
-            cur = !nm && b.getAttribute("aria-label"),
+            cur = !nm && ga(b, "aria-label"),
             sp = b.querySelector("span");
           b.classList.toggle("is-comparing", on);
-          b.setAttribute("aria-pressed", on);
-          b.setAttribute(
+          sa(b, "aria-pressed", on);
+          sa(
+            b,
             "aria-label",
             nm
               ? tr(on ? "tpl.cmpBtnOn" : "tpl.cmpBtn", { product: nm }, pre + " " + nm)
@@ -397,8 +410,8 @@
             innerHTML:
               '<span class="yl-compare-bar-summary" role="status" aria-live="polite" aria-atomic="true"></span><div class="yl-compare-bar-actions"><button type="button" class="btn btn-primary btn-sm yl-compare-open-btn"></button><button type="button" class="btn btn-outline btn-sm yl-compare-clear-btn">Clear</button></div>'
           });
-          bar.setAttribute("role", "region");
-          bar.setAttribute("aria-label", "Product comparison tray");
+          sa(bar, "role", "region");
+          sa(bar, "aria-label", "Product comparison tray");
           sumEl = bar.querySelector(".yl-compare-bar-summary");
           openEl = bar.querySelector(".yl-compare-open-btn");
           doc.body.appendChild(bar);
@@ -445,8 +458,8 @@
               innerHTML:
                 '<div class="yl-compare-modal-head"><h2 id="ylCompareModalTitle">Compare Products</h2><button type="button" class="yl-compare-modal-close yl-compare-close-btn" aria-label="Close comparison">&times;</button></div><div class="yl-compare-scroll-hint" id="ylCompareScrollHint" hidden></div><div class="yl-compare-modal-body" id="ylCompareModalBody"></div>'
             });
-            modal.setAttribute("aria-labelledby", "ylCompareModalTitle");
-            modal.setAttribute("closedby", "any");
+            sa(modal, "aria-labelledby", "ylCompareModalTitle");
+            sa(modal, "closedby", "any");
             hintEl = modal.querySelector("#ylCompareScrollHint");
             bodyEl = modal.querySelector("#ylCompareModalBody");
             bodyEl.addEventListener("scroll", syncScrollHint, { passive: true });
@@ -458,43 +471,43 @@
             modal.addEventListener("change", (e) => {
               var sel = e.target?.closest(".yl-compare-variant-select");
               if (!sel) return;
-              var pid = sel.getAttribute("data-compare-variant-for"),
+              var pid = ga(sel, "data-compare-variant-for"),
                 val = sel.value,
                 p = pid && getProductMap()?.get(pid);
               if (pid) pickedVariants[pid] = val;
               if (p) {
-                var sync = (k, fn) => {
+                [
+                  ["price", cardPrice],
+                  ["unit-price", unitPrice]
+                ].forEach(([k, fn]) => {
                   var a = "data-compare-" + k + "-for";
                   qsa("[" + a + "]", modal).forEach(
-                    (el) => el.getAttribute(a) === pid && (el.innerHTML = fn(p, val))
+                    (el) => ga(el, a) === pid && (el.innerHTML = fn(p, val))
                   );
-                };
-                sync("price", cardPrice);
-                sync("unit-price", unitPrice);
+                });
               }
               qsa(".yl-add-item[data-item-id]", modal).forEach((b) => {
-                if (b.getAttribute("data-item-id") !== pid) return;
-                b.setAttribute("data-item-custom1-value", val);
+                if (ga(b, "data-item-id") !== pid) return;
+                sa(b, "data-item-custom1-value", val);
                 if (p) {
-                  var cap = stockCap(p, val);
-                  if (cap > 0) b.setAttribute("data-item-max-quantity", cap);
-                  else b.removeAttribute("data-item-max-quantity");
+                  var capQty = stockCap(p, val);
+                  sa(b, "data-item-max-quantity", capQty > 0 ? capQty : null);
                 }
               });
+              toolbar?.syncDiff?.();
             });
             modal.addEventListener("click", (e) => {
               if (e.target === modal || e.target.closest(".yl-compare-close-btn")) return close();
               var rm = e.target.closest("[data-compare-remove]");
               if (!rm) return;
-              var idx = [...qsa("[data-compare-remove]", modal)].indexOf(rm);
-              var rmId = rm.getAttribute("data-compare-remove");
+              var idx = [...qsa("[data-compare-remove]", modal)].indexOf(rm),
+                rmId = ga(rm, "data-compare-remove");
               if (rmId) delete pickedVariants[rmId];
               toggleCompareId(rmId);
               syncUI();
               var rem = prods();
               if (rem.length < 2) return close();
-              bodyEl.innerHTML = renderCompareTableHtml(rem, pickedVariants);
-              syncScrollHint();
+              renderTable(rem);
               var bs = qsa("[data-compare-remove]", modal);
               focusFb([
                 bs[idx] || bs[bs.length - 1] || 0,
@@ -502,18 +515,34 @@
               ]);
             });
           }
+          if (!toolbar) {
+            toolbar = getModalExt()?.mountToolbar?.(modal, {
+              tr,
+              esc,
+              qsa,
+              loadCss,
+              onRefresh: refreshOpen
+            });
+          }
           modal._ylOpener = opener;
           modal._ylCartHandoff = 0;
-          bodyEl.innerHTML = renderCompareTableHtml(latest, pickedVariants);
-          modal.showModal ? modal.showModal() : modal.setAttribute("open", "");
+          renderTable(latest);
+          modal.showModal ? modal.showModal() : sa(modal, "open", "");
           root?.requestAnimationFrame
             ? root.requestAnimationFrame(syncScrollHint)
             : syncScrollHint();
         };
-        var go = () => ensureCss(show);
-        ensureDetails && !root?.YL_PRODUCT_DETAILS
-          ? (ensureCss(), ensureDetails().then(go, go))
-          : go();
+        var go = () => ensureCss(() => loadCss("compare-modal.css", "ylCompareModalStyles", show));
+        var waits = [];
+        if (ensureDetails && !root?.YL_PRODUCT_DETAILS) waits.push(ensureDetails());
+        if (ensureDetails && !getModalExt() && root?.YL_UTILS?.loadModule) {
+          waits.push(
+            root.YL_UTILS.loadModule("product-compare-modal", "YL_PRODUCT_COMPARE_MODAL", {
+              v: "2.0"
+            })
+          );
+        }
+        waits.length ? (ensureCss(), Promise.allSettled(waits).then(go, go)) : go();
       };
 
       doc.addEventListener("click", (e) => {
@@ -524,7 +553,10 @@
         var id = cid(b);
         if (id) syncUI(toggleCompareId(id).full);
       });
-      sh.onLang?.(() => syncUI(lastFull));
+      sh.onLang?.(() => {
+        syncUI(lastFull);
+        refreshOpen();
+      });
       syncUI();
     }
 
