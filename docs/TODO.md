@@ -17,6 +17,6 @@
   - _(When rollover is needed, `.github/workflows/daily-build-hook.yml` dispatches `.github/workflows/deploy.yml` via `gh workflow run deploy.yml`; `deploy.yml` runs in the `main-publish` environment and skips deployment cleanly if either secret is absent.)_
 - [x] **Step 3: Daily Schedule Enabled & Gated by CMS Switch**
   - `.github/workflows/daily-build-hook.yml` runs daily at `0 9 * * *` (`09:00 UTC`) and skips deployment automatically unless Savanna turns on **Site · Auto-archive past market dates daily** (`site.enableAutoEventRollover: true`) in `/admin` and an upcoming event date has expired.
-- [ ] **Step 4: Optional Owner Activation & Manual Test**
+- [x] **Step 4: Optional Owner Activation & Manual Test** _(dry-run verified green on 2027-01-02 via GitHub Actions run `53283495183`)_
   - Savanna can enable or disable daily rollovers anytime in `/admin` → **Site Settings** → **Switches & branding** → **Site · Auto-archive past market dates daily**.
   - To test manually in GitHub Actions: go to **Event Rollover Deploy** and click **Run workflow** with `dry_run: true` (or `force_build: true` to force a rebuild via `.github/workflows/deploy.yml` regardless of the CMS switch).

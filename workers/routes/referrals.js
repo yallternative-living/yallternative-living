@@ -22,7 +22,14 @@
  *     referrer Promotion Code in Stripe, and marks the attribution `revoked`.
  */
 
-import { bearerToken, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
+import {
+  bearerToken,
+  clientIp,
+  json,
+  rateLimitResponse,
+  readJson,
+  resolveSiteOrigin
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadSiteSettings } from "../state/site-data.js";
@@ -255,7 +262,7 @@ export async function handleReferralIssue(request, env, origin, ctx) {
     failOpen: true
   });
   if (!ipLimit.success) {
-    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+    return rateLimitResponse(origin, env);
   }
 
   let email;

@@ -251,7 +251,8 @@
       var res = c.changeCompositeVariantInList(state.items, key, memberId, nextLabel);
       if (!res.changed) {
         c.render();
-        if (res.stockCapped) c.announce(tr("cart.maxReached", "That's all we have of this one."));
+        if (res.stockCapped)
+          c.announce(tr("cart.maxReached", "That's all I have of this one right now."));
         restoreLineFocus(key, "composite-variant", memberId);
         return false;
       }

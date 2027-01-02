@@ -28,7 +28,7 @@
   var TICKET_ID_PREFIX = getUtils().TICKET_ID_PREFIX || "ticket-";
   var POLICY_TOPICS = ["shipping", "returns", "pickup", "ingredients", "loyalty", "contact"];
   var MEDICAL_DISCLAIMER =
-    "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.";
+    "I make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.";
 
   function round2(n) {
     return Math.round((Number(n) || 0) * 100) / 100;
@@ -710,7 +710,7 @@
             return {
               topic: "returns",
               summary:
-                "Sealed items and unworn apparel can be exchanged or returned within 14 days (return shipping is customer responsibility). Opened apothecary/body-care items are final sale for hygiene. If an order arrives damaged or incorrect, email us within 7 days and we will make it right.",
+                "Sealed items and unworn apparel can be exchanged or returned within 14 days (return shipping is customer responsibility). Opened apothecary/body-care items are final sale for hygiene. If an order arrives damaged or incorrect, email me within 7 days and I'll make it right.",
               url: "/policies.html"
             };
           }
@@ -760,7 +760,7 @@
             summary:
               "Email " +
               email +
-              " or use the contact form at /contact.html. Based in Landrum, SC; we typically respond within 2 business days.",
+              " or use the contact form at /contact.html. Based in Landrum, SC; I typically respond within 2 business days.",
             url: "/contact.html"
           };
         }
