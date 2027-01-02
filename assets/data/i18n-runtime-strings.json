@@ -8109,6 +8109,62 @@
       "verify": [
         "tpl.cmpSameN"
       ]
+    },
+    {
+      "key": "orders.giftFrom",
+      "text": "From {name}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftFrom"
+      ]
+    },
+    {
+      "key": "orders.giftHistBalance",
+      "text": "Balance {amount}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftHistBalance"
+      ]
+    },
+    {
+      "key": "orders.giftHistRedeemedOrder",
+      "text": "Redeemed on order #{ref}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftHistRedeemedOrder"
+      ]
+    },
+    {
+      "key": "orders.giftOriginal",
+      "text": "{amount} original",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftOriginal"
+      ]
+    },
+    {
+      "key": "orders.giftPendingHold",
+      "text": "{amount} pending at checkout",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftPendingHold"
+      ]
+    },
+    {
+      "key": "orders.giftRemaining",
+      "text": "{amount} remaining",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftRemaining"
+      ]
+    },
+    {
+      "key": "orders.giftRemainingOf",
+      "text": "{remaining} remaining of {original}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftRemainingOf"
+      ]
     }
   ]
 }

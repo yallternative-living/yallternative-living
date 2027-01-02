@@ -25,6 +25,7 @@
     var getClaimSessionToken = ctx.token;
     var getA11y = ctx.a11y;
     var focusControl = ctx.focus;
+    var gcUi = ctx.gcUi || null;
 
     function formatDeliverOnDate(iso) {
       var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || "").trim());
@@ -271,6 +272,12 @@
           var titleEl = el("p", "orders-gift-card-title", "");
           info.appendChild(titleEl);
 
+          var actionsWrap = el("div", "orders-gift-card-actions");
+          var gcRowUi =
+            gcUi && gcUi.initRow
+              ? gcUi.initRow(info, actionsWrap, order, cardData, cardIndex)
+              : null;
+
           var statusRow = el("div", "orders-gift-card-meta");
           var badge = el("span", "orders-gift-status", "");
           var resendMeta = el("span", "orders-gift-resend-meta", "");
@@ -288,7 +295,6 @@
           feedback.hidden = true;
           info.appendChild(feedback);
 
-          var actionsWrap = el("div", "orders-gift-card-actions");
           var editBtn = el(
             "button",
             "btn btn-outline btn-sm orders-gift-edit-btn",
@@ -529,6 +535,8 @@
                 )
               : String(state.recipientEmail || "");
 
+            if (gcRowUi) gcRowUi.paint(state, status);
+
             var busy = sending || editSaving;
             if (!canEdit) {
               if (editOpen && !editSaving) closeEdit(false);
@@ -685,7 +693,7 @@
                 var okStatus = res && res.status >= 200 && res.status < 300;
                 if (okStatus && res.data && res.data.ok) {
                   if (res.data.delivery) {
-                    cardData = res.data.delivery;
+                    cardData = Object.assign({}, cardData, res.data.delivery);
                     order.giftCardDeliveries[cardIndex] = cardData;
                   }
                   closeConfirm(false);
@@ -805,7 +813,7 @@
                 var okStatus = res && res.status >= 200 && res.status < 300;
                 if (okStatus && res.data && res.data.ok) {
                   if (res.data.delivery) {
-                    cardData = res.data.delivery;
+                    cardData = Object.assign({}, cardData, res.data.delivery);
                     order.giftCardDeliveries[cardIndex] = cardData;
                   }
                   closeEdit(false);
@@ -909,6 +917,7 @@
 
           row.appendChild(info);
           row.appendChild(actionsWrap);
+          if (gcRowUi && gcRowUi.histList) row.appendChild(gcRowUi.histList);
           row.appendChild(editForm);
           row.appendChild(confirmStrip);
           wrap.appendChild(row);

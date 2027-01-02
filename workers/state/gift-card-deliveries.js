@@ -479,6 +479,73 @@ export async function listGiftCardDeliveriesForOrders(db, buyerEmailHash, sessio
 }
 
 /**
+ * Returns true if `recipientEmail` has at least one delivered (`sent`) gift card.
+ *
+ * @param {object} db D1 binding
+ * @param {string} recipientEmail
+ * @returns {Promise<boolean>}
+ */
+export async function hasReceivedGiftCards(db, recipientEmail) {
+  const normalized = text(recipientEmail, 320).trim().toLowerCase();
+  if (!db || !normalized) return false;
+  try {
+    const row = await db
+      .prepare(
+        "SELECT 1 AS found FROM gift_card_deliveries WHERE LOWER(recipient_email) = ? AND status = 'sent' LIMIT 1"
+      )
+      .bind(normalized)
+      .first();
+    return Boolean(row);
+  } catch (err) {
+    if (isNoSuchTable(err)) return false;
+    throw err;
+  }
+}
+
+/**
+ * Lists delivered (`sent`) gift cards received by `recipientEmail` (case-insensitive).
+ * Includes internal `sessionId` and `unitKey` strictly for server-side ledger lookup;
+ * callers must omit internal keys before returning responses to recipients.
+ *
+ * @param {object} db D1 binding
+ * @param {string} recipientEmail
+ * @param {number} [limit]
+ * @returns {Promise<Array<object>>}
+ */
+export async function listReceivedGiftCardsForEmail(db, recipientEmail, limit = 50) {
+  const normalized = text(recipientEmail, 320).trim().toLowerCase();
+  if (!db || !normalized) return [];
+  const cap = Math.max(1, Math.min(100, Math.floor(Number(limit) || 50)));
+  let res;
+  try {
+    res = await db
+      .prepare(
+        "SELECT session_id, unit_key, amount_cents, sender_name, personal_message, theme, " +
+          "deliver_on, deliver_at, status, sent_at FROM gift_card_deliveries WHERE " +
+          "LOWER(recipient_email) = ? AND status = 'sent' ORDER BY COALESCE(sent_at, deliver_at) " +
+          "DESC, session_id ASC, unit_key ASC LIMIT ?"
+      )
+      .bind(normalized, cap)
+      .all();
+  } catch (err) {
+    if (isNoSuchTable(err)) return [];
+    throw err;
+  }
+  return ((res && res.results) || []).map((row) => ({
+    sessionId: row.session_id,
+    unitKey: row.unit_key,
+    amountCents: Number(row.amount_cents) || 0,
+    senderName: row.sender_name || "",
+    personalMessage: row.personal_message || "",
+    theme: row.theme || "classic",
+    deliverOn: row.deliver_on || null,
+    deliverAt: toEpochSeconds(row.deliver_at),
+    status: row.status || "sent",
+    sentAt: toEpochSeconds(row.sent_at)
+  }));
+}
+
+/**
  * Finds one gift card delivery row belonging to `buyerEmailHash`.
  *
  * @param {object} db D1 binding
