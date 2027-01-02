@@ -22,6 +22,9 @@
   ],
   "leadTime": "5 to 7 business days",
   "testerPolicy": "1 free tester per 6-unit case",
+  "additionalTerms": [],
+  "portalLabel": "",
+  "portalUrl": "",
   "shippingTerms": "Orders ship from Landrum, SC via UPS Ground or USPS Priority. Flat-rate and calculated carrier rates are confirmed on the wholesale invoice.",
   "responseTime": "Y'allternative Living replies to stockist inquiries within two business days.",
   "wholesaleEmail": "wholesale@yallternativeliving.com",
@@ -41,9 +44,20 @@
       "casePack": "6-pack"
     }
   ],
+  "acceptingInquiries": true,
+  "pausedTitle": "Wholesale Books Temporarily Paused",
+  "pausedMessage": "New stockist applications are temporarily paused while fresh market batches are on the stove. Email wholesale@yallternativeliving.com to join the waitlist for the next opening.",
   "formEyebrow": "New Account Inquiry",
   "formTitle": "Apply for a Stockist Account",
   "formIntro": "Share a few details about the shop below. Y'allternative Living replies with the current wholesale line sheet, case-pack pricing, and seasonal availability.",
+  "retailChannels": [
+    "Brick-and-Mortar Boutique",
+    "Online Store",
+    "Both",
+    "Pop-Up / Market"
+  ],
+  "formSubmitLabel": "Request Wholesale Line Sheet",
+  "formConfirmMessage": "Thank you. Your stockist inquiry has been received—Y'allternative Living will send the current wholesale line sheet within two business days.",
   "supportEyebrow": "Apothecary Desk",
   "supportTitle": "Direct Wholesale Support",
   "supportIntro": "Prefer to reach out directly? The Landrum studio handles all stockist accounts in-house."

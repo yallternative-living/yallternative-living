@@ -1213,13 +1213,51 @@ async function testList() {
       "orderNote",
       "pickupMarket",
       "placedAt",
+      "reviewedProductIds",
       "sessionId",
       "shippedAt",
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible, itemized totals, orderNote"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible, itemized totals, orderNote, reviewedProductIds"
   );
+  eq(
+    data.orders[0].reviewedProductIds,
+    [],
+    "orders without review markers return empty reviewedProductIds"
+  );
+  // Record a review marker in order_signals for orders[0] and confirm GET /api/orders surfaces it
+  const { shortOrderRef } = await import("../workers/state/orders.js");
+  const firstRef = shortOrderRef(data.orders[0].sessionId);
+  await db
+    .prepare(
+      "INSERT OR IGNORE INTO order_signals (order_id, email, email_hash, product_ids, categories, placed_at) VALUES (?, '', ?, ?, ?, 0)"
+    )
+    .bind(`review:${firstRef}:sleep-salve`, `review:${alice}`, "sleep-salve", firstRef)
+    .run();
+  await withMocks(async () => {
+    const revRes = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${data.sessionToken}` }),
+      env,
+      noCtx
+    );
+    eq(
+      revRes.status,
+      200,
+      "GET /api/orders with sessionToken succeeds after recording review marker"
+    );
+    const revData = await revRes.json();
+    eq(
+      revData.orders[0].reviewedProductIds,
+      ["sleep-salve"],
+      "GET /api/orders returns reviewedProductIds from order_signals for the matching order"
+    );
+    eq(
+      revData.orders[1].reviewedProductIds,
+      [],
+      "other orders do not inherit reviewedProductIds from another order ref"
+    );
+  });
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
     ["kind", "name", "productId", "quantity", "reorderable", "unitCents", "variant"],

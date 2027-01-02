@@ -527,30 +527,148 @@
     return wCard;
   }
 
-  function renderPickupCard(container, order) {
+  function renderPickupCard(container, order, safeUrlFn) {
     if (!container || !order || low(order.delivery) !== "pickup") return null;
     var doc = container.ownerDocument || document;
+    var safeUrl = isFn(safeUrlFn) ? safeUrlFn : safeLinkUrl;
+    var mk = (tag, cls, text) => {
+      var n = doc.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    };
     var market = isStr(order.pickupMarket) ? order.pickupMarket.trim() : "";
     var activeReq = findActiveChangeRequest(order);
     var activeType = activeReq ? low(activeReq.requestType) : "";
     var rawStatus = low(order.fulfillment?.status || order.status || "processing");
-    var reminderScheduled =
-      (rawStatus === "processing" || rawStatus === "paid") &&
-      activeType !== "cancel_order" &&
-      activeType !== "convert_to_shipping";
+    var refundState = low(order.refund);
+    var isClosed =
+      rawStatus === "shipped" ||
+      rawStatus === "fulfilled" ||
+      rawStatus === "delivered" ||
+      rawStatus === "refunded" ||
+      rawStatus === "disputed_lost" ||
+      rawStatus === "cancelled" ||
+      rawStatus === "canceled" ||
+      rawStatus === "expired" ||
+      refundState === "full" ||
+      activeType === "cancel_order" ||
+      activeType === "convert_to_shipping";
+    var reminderScheduled = (rawStatus === "processing" || rawStatus === "paid") && !isClosed;
     if (!market && !reminderScheduled) return null;
 
-    var pCard = el("div", "yl-pickup-card");
+    var helpers = win()?.YL_EVENT_HELPERS || cjsReq("./event-helpers.js");
+    var ev =
+      market && helpers && isFn(helpers.resolveMarketEvent)
+        ? helpers.resolveMarketEvent(market, win()?.YL_EVENTS)
+        : null;
+
+    var pCard = mk("div", "yl-pickup-card");
     if (market) {
-      var mRow = el("p", "yl-pickup-market");
+      var mRow = mk("p", "yl-pickup-market");
       mRow.appendChild(
-        el("span", "yl-pickup-label", tr("orders.scheduledMarketLabel", "Scheduled Market: "))
+        mk("span", "yl-pickup-label", tr("orders.scheduledMarketLabel", "Scheduled Market: "))
       );
-      mRow.appendChild(el("strong", "yl-pickup-value", market));
+      mRow.appendChild(mk("strong", "yl-pickup-value", market));
       pCard.appendChild(mRow);
     }
+
+    if (ev) {
+      var evName = isStr(ev.name) && ev.name.trim() ? ev.name.trim() : market;
+      var dateText = isStr(ev.dateLabel) ? ev.dateLabel.trim() : "";
+      if (dateText) pCard.appendChild(mk("p", "yl-pickup-meta yl-pickup-date", dateText));
+      var locText = isFn(helpers.calendarLocation) ? helpers.calendarLocation(ev) : "";
+      if (locText) pCard.appendChild(mk("p", "yl-pickup-meta yl-pickup-venue", locText));
+
+      var extLink = (href, text, ariaLabel) => {
+        var a = mk("a", "yl-pickup-action-link", text);
+        a.setAttribute("href", href);
+        a.setAttribute("target", "_blank");
+        a.setAttribute("rel", "noopener noreferrer");
+        if (ariaLabel) a.setAttribute("aria-label", ariaLabel);
+        return a;
+      };
+
+      var actionsWrap = mk("div", "yl-pickup-actions");
+      var gMaps = isFn(helpers.generateGoogleMapsDirUrl)
+        ? safeUrl(helpers.generateGoogleMapsDirUrl(ev))
+        : "";
+      var aMaps = isFn(helpers.generateAppleMapsDirUrl)
+        ? safeUrl(helpers.generateAppleMapsDirUrl(ev))
+        : "";
+      if (gMaps || aMaps) {
+        var mapsRow = mk("div", "yl-pickup-action-row yl-pickup-maps-row");
+        if (gMaps) {
+          mapsRow.appendChild(
+            extLink(
+              gMaps,
+              "Google Maps",
+              tr(
+                "tpl.directionsGoogle",
+                { event: evName },
+                "Get directions to " + evName + " on Google Maps"
+              )
+            )
+          );
+        }
+        if (aMaps) {
+          mapsRow.appendChild(
+            extLink(
+              aMaps,
+              "Apple Maps",
+              tr(
+                "tpl.directionsApple",
+                { event: evName },
+                "Get directions to " + evName + " on Apple Maps"
+              )
+            )
+          );
+        }
+        actionsWrap.appendChild(mapsRow);
+      }
+
+      if (!isClosed) {
+        var gCal = isFn(helpers.generateGoogleCalendarUrl)
+          ? safeUrl(helpers.generateGoogleCalendarUrl(ev))
+          : "";
+        var icsUri = isFn(helpers.generateIcsDataUri) ? helpers.generateIcsDataUri(ev) : "";
+        var safeIcs = isStr(icsUri) && icsUri.startsWith("data:text/calendar") ? icsUri : "";
+        var icsFile = isFn(helpers.getEventIcsFilename)
+          ? helpers.getEventIcsFilename(ev)
+          : "market-pickup.ics";
+        if (gCal || safeIcs) {
+          var calRow = mk("div", "yl-pickup-action-row yl-pickup-calendar-row");
+          if (gCal) {
+            calRow.appendChild(
+              extLink(gCal, "Google Calendar", "Add " + evName + " to Google Calendar")
+            );
+          }
+          if (safeIcs) {
+            var icsLink = mk("a", "yl-pickup-action-link", "Download .ics");
+            icsLink.setAttribute("href", safeIcs);
+            icsLink.setAttribute("download", icsFile);
+            icsLink.setAttribute("aria-label", "Download calendar file for " + evName);
+            calRow.appendChild(icsLink);
+          }
+          actionsWrap.appendChild(calRow);
+        }
+      }
+
+      if (actionsWrap.childNodes && actionsWrap.childNodes.length > 0) {
+        pCard.appendChild(actionsWrap);
+      }
+    } else if (market) {
+      var fb = mk("p", "yl-pickup-fallback");
+      fb.appendChild(doc.createTextNode("View market details on the "));
+      var evLink = mk("a", "yl-pickup-fallback-link", tr("thankYou.eventsPage", "Events page"));
+      evLink.setAttribute("href", "events.html");
+      fb.appendChild(evLink);
+      fb.appendChild(doc.createTextNode("."));
+      pCard.appendChild(fb);
+    }
+
     if (reminderScheduled) {
-      var rem = el("p", "yl-pickup-reminder");
+      var rem = mk("p", "yl-pickup-reminder");
       var svgNs = "http://www.w3.org/2000/svg";
       if (isFn(doc.createElementNS)) {
         var svg = doc.createElementNS(svgNs, "svg");
@@ -575,7 +693,7 @@
         rem.appendChild(svg);
       }
       rem.appendChild(
-        el("span", "", tr("orders.pickupReminderScheduled", "24h reminder email scheduled"))
+        mk("span", "", tr("orders.pickupReminderScheduled", "24h reminder email scheduled"))
       );
       pCard.appendChild(rem);
     }
@@ -625,7 +743,7 @@
       renderedCarrierCard = Boolean(safeLinkUrl(order.trackingUrl));
     }
     renderWorkshopCard(card, order, safeLinkUrl);
-    renderPickupCard(card, order);
+    renderPickupCard(card, order, safeLinkUrl);
 
     var badgesWrap = el("div", "orders-claim-badges");
     badgesWrap.hidden = true;
@@ -641,7 +759,11 @@
       safeProductHref: rm ? rm.safeProductHref : null,
       mkBtn,
       label,
-      makeNotifyBtn: rm ? rm.makeNotifyBtn : null
+      makeNotifyBtn: rm ? rm.makeNotifyBtn : null,
+      hasReviewSession: () => Boolean(readSavedSessionToken()),
+      onReviewItem: (ord, target, triggerEl) => {
+        openReviewDrawer(ord, target && target.id, triggerEl, card);
+      }
     });
     var reorderMod = getMod("orders-reorder", "YL_ORDERS_REORDER");
     var itemsNode = fm()?.renderOrderItems?.(order, itemHelpers(reorderMod));
@@ -695,6 +817,25 @@
       a.setAttribute("target", "_blank");
       actions.appendChild(a);
     }
+    var reviewTargets = fm()?.reviewTargetsForOrder?.(order, itemHelpers(reorderMod)) || [];
+    if (reviewTargets.length > 0 && readSavedSessionToken()) {
+      var reviewBtn = mkBtn(
+        "btn btn-outline btn-sm orders-review-btn",
+        tr("orders.reviewItems", "Review items")
+      );
+      if (order.sessionId) reviewBtn.setAttribute("data-session-id", String(order.sessionId));
+      label(
+        reviewBtn,
+        ref
+          ? tr("orders.reviewItemsAria", { ref: ref }, "Review items from order " + ref)
+          : tr("orders.reviewItems", "Review items")
+      );
+      reviewBtn.addEventListener("click", () => {
+        openReviewDrawer(order, "", reviewBtn, card);
+      });
+      actions.appendChild(reviewBtn);
+    }
+
     var reorderBtn = mkBtn(
       "btn btn-outline btn-sm orders-reorder-btn",
       tr("orders.reorder", "Reorder")
@@ -744,7 +885,7 @@
     if (order.sessionId) {
       var claimBtn = mkBtn(
         "btn btn-outline btn-sm orders-claim-btn",
-        tr("orders.requestClaim", "Request exchange or report damage")
+        tr("orders.requestClaim", "Report an issue or exchange")
       );
       claimBtn.setAttribute("data-session-id", String(order.sessionId));
       label(
@@ -753,9 +894,9 @@
           ? tr(
               "orders.requestClaimAria",
               { ref: ref },
-              "Request exchange or report damage for order " + ref
+              "Report an issue or exchange for order " + ref
             )
-          : tr("orders.requestClaim", "Request exchange or report damage")
+          : tr("orders.requestClaim", "Report an issue or exchange")
       );
       claimBtn.addEventListener("click", () => {
         openClaimDrawer(order, badgesWrap, claimBtn);
@@ -930,8 +1071,43 @@
   function claimTypeLabel(type) {
     if (type === "damaged") return tr("orders.claimTypeDamaged", "Damaged item");
     if (type === "wrong_item") return tr("orders.claimTypeWrong", "Wrong item");
+    if (type === "missing_item") return tr("orders.claimTypeMissing", "Missing item");
+    if (type === "lost_in_transit") return tr("orders.claimTypeLost", "Lost in transit");
     if (type === "exchange") return tr("orders.claimTypeExchange", "Exchange");
     return String(type || "Claim");
+  }
+
+  function claimPolicyCopy(type) {
+    if (type === "missing_item") {
+      return {
+        opt: tr("orders.claimOptMissing", "Missing item from package (7-day guarantee)"),
+        rule: tr(
+          "orders.claimMissingRule",
+          "Missing an item from your parcel? Select what was left out below and Y'allternative Living will send a replacement or issue a refund. Photos of the packing slip are optional."
+        ),
+        placeholder: tr(
+          "orders.claimNotesMissing",
+          "Share any helpful notes about your parcel or packing slip..."
+        )
+      };
+    }
+    if (type === "lost_in_transit") {
+      return {
+        opt: tr("orders.claimOptLost", "Package lost in transit"),
+        rule: tr(
+          "orders.claimLostRule",
+          "If your parcel stalled before the carrier marked it delivered, Y'allternative Living will work with USPS or UPS to trace it or make it right. Once the carrier confirms delivery, porch theft is not covered, though the shop will gladly share carrier claim details."
+        ),
+        placeholder: tr(
+          "orders.claimNotesLost",
+          "Share your last tracking scan date or any carrier details..."
+        )
+      };
+    }
+    if (type === "exchange") {
+      return { placeholder: "Add extra notes (replacement selected above)." };
+    }
+    return null;
   }
 
   function claimStatusLabel(status) {
@@ -1595,6 +1771,17 @@
     );
   }
 
+  function openReviewDrawer(order, initialProductId, triggerBtn, card) {
+    return openLazyDrawer(
+      "orders-review-drawer",
+      "YL_ORDERS_REVIEW_DRAWER",
+      "openReviewDrawer",
+      [order, initialProductId, triggerBtn, card],
+      triggerBtn,
+      card
+    );
+  }
+
   function validateClaimPhotos(files, claimType) {
     var inst = getMod("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER");
     return inst ? inst.validateClaimPhotos(files, claimType) : "";
@@ -2167,9 +2354,11 @@
         renderOrders(listEl, res.data);
         var subTok = sessTok || (usingSession ? token : "");
         if (subTok && utils?.loadModule) {
-          utils
-            .loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS")
-            .then((m) => m?.mount?.(listEl, subTok))
+          Promise.all([
+            utils.loadModule("orders-subscriptions", "YL_ORDERS_SUBSCRIPTIONS"),
+            utils.loadModule("orders-subscriptions-swap", "YL_ORDERS_SUB_SWAP").catch(() => null)
+          ])
+            .then(([m]) => m?.mount?.(listEl, subTok))
             .catch(() => {});
         }
         var h = listEl.querySelector("h2");
@@ -2228,6 +2417,7 @@
     shortOrderRef: shortOrderRef,
     statusWords: statusWords,
     renderWorkshopCard: renderWorkshopCard,
+    renderPickupCard: renderPickupCard,
     money: money,
     safeLinkUrl: safeLinkUrl,
     validateClaimPhotos: validateClaimPhotos,
@@ -2235,6 +2425,7 @@
     openClaimDrawer: openClaimDrawer,
     openChangeRequestDrawer: openChangeRequestDrawer,
     paintClaimBadges: paintClaimBadges,
+    claimPolicyCopy: claimPolicyCopy,
     reorder: reorder,
     printOrderCard: printOrderCard,
     enhanceGiftOrderCard: enhanceGiftOrderCard,

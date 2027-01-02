@@ -3957,6 +3957,7 @@
       flags: [
         { key: "enableLiveChat", label: "Live Chat (Tawk.to)", defaultOn: false },
         { key: "enableJournal", label: "Journal (Blog)", defaultOn: false },
+        { key: "enableWholesale", label: "Wholesale & Stockists", defaultOn: true },
         { key: "enableSocialFeed", label: "Social Feed" },
         { key: "enableCountdownTicker", label: "Event Countdown" },
         { key: "enableDispatchCountdown", label: "Shipping Cutoff", defaultOn: false },
@@ -5894,6 +5895,32 @@
       ].filter(function (row) {
         return row[1];
       });
+      var additionalTerms = Array.isArray(data.additionalTerms) ? data.additionalTerms : [];
+      additionalTerms.forEach(function (row) {
+        if (!row || typeof row !== "object") return;
+        var lbl = safeString(row.label, "");
+        var val = safeString(row.value, "");
+        if (lbl && val) terms.push([lbl, val]);
+      });
+      var portalLabel = safeString(data.portalLabel, "");
+      var rawPortalUrl = safeString(data.portalUrl, "");
+      var safePortalUrl = /^(https:\/\/[^\s"'<>]+|\/assets\/[^\s"'<>]+)$/.test(rawPortalUrl)
+        ? rawPortalUrl
+        : "";
+      var acceptingInquiries = data.acceptingInquiries !== false;
+      var pausedTitle = safeString(data.pausedTitle, "Wholesale Books Temporarily Paused");
+      var pausedMessage = safeString(
+        data.pausedMessage,
+        "New stockist applications are temporarily paused."
+      );
+      var retailChannels = Array.isArray(data.retailChannels)
+        ? data.retailChannels
+            .map(function (ch) {
+              return safeString(ch, "");
+            })
+            .filter(Boolean)
+        : [];
+      var formSubmitLabel = safeString(data.formSubmitLabel, "Request Wholesale Line Sheet");
       var validTiers = tiers.filter(function (t) {
         return t && (safeString(t.tier, "") || safeString(t.margin, ""));
       });
@@ -5952,6 +5979,16 @@
                     })
                   )
                 )
+              : null,
+            portalLabel && safePortalUrl
+              ? hDiv(
+                  "cms-wholesale-portal-cta",
+                  h(
+                    "span",
+                    { className: "cms-pill cms-pill-accent", "data-portal-url": safePortalUrl },
+                    portalLabel + " (" + safePortalUrl + ")"
+                  )
+                )
               : null
           ),
           renderSectionCard(
@@ -6004,7 +6041,28 @@
               eyebrow: formEyebrow,
               title: formTitle
             },
-            formIntro ? hP("cms-section-copy", formIntro) : null
+            formIntro ? hP("cms-section-copy", formIntro) : null,
+            !acceptingInquiries
+              ? hDiv(
+                  "cms-status-banner cms-wholesale-paused-banner",
+                  h("strong", null, pausedTitle),
+                  hP("cms-section-copy", pausedMessage)
+                )
+              : hDiv(
+                  "cms-kv-list",
+                  retailChannels.length
+                    ? hDiv(
+                        { className: "cms-kv-row", key: "form-channels" },
+                        hSpan("cms-kv-label", "Retail Channels"),
+                        hSpan("cms-kv-value", retailChannels.join(" · "))
+                      )
+                    : null,
+                  hDiv(
+                    { className: "cms-kv-row", key: "form-submit" },
+                    hSpan("cms-kv-label", "Submit Button"),
+                    hSpan("cms-kv-value", formSubmitLabel)
+                  )
+                )
           ),
           renderSectionCard(
             {

@@ -1075,8 +1075,9 @@
     if (d?.itemId && d.itemId !== GIFT_CARD_ID) {
       var parsedMax = parseInt(d.itemMaxQuantity, 10);
       var vl = d.itemCustom1Value || "";
+      var isSub = d.itemSubscribe === "true";
       beginOptimistic();
-      quickMerge({
+      var qLine = {
         id: d.itemId,
         name: d.itemName,
         price: parseFloat(d.itemPrice) || 0,
@@ -1087,7 +1088,9 @@
         variantDelta: deltaForLabel(d.itemCustom1Options, vl),
         maxQty: !isNaN(parsedMax) && parsedMax > 0 ? parsedMax : null,
         qty: parseInt(d.itemQuantity, 10) || 1
-      });
+      };
+      if (isSub) qLine.subscribe = true;
+      quickMerge(qLine, isSub ? d.itemSubscribeInterval : undefined);
       save();
       updateBadges();
       if (!openDrawer()) flashAdded(btn);

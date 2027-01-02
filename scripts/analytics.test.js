@@ -631,7 +631,7 @@ const EVENTS = {
   "App Updated": [mainJs, []],
   404: [mainJs, ["path"]],
   "Cart Opened": [cartJs, ["itemCount"]],
-  "Cart Shared": [read("assets/js/cart-drawer.js"), ["itemCount"]],
+  "Cart Shared": [read("assets/js/cart-options.js"), ["itemCount"]],
   "Shared Cart Opened": [read("assets/js/shared-cart.js"), ["itemCount"]],
   "Gift Card Applied": [read("assets/js/cart-rewards.js"), []],
   /* No properties: the code is the owner's marketing and which one was used

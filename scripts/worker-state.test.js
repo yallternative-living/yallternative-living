@@ -2130,14 +2130,14 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v34Upgraded = await applyMigrations(v26Db);
-  eq(v34Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v34");
-  eq(SCHEMA_VERSION, 34, "SCHEMA_VERSION is 34");
+  const v35Upgraded = await applyMigrations(v26Db);
+  eq(v35Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v35");
+  eq(SCHEMA_VERSION, 35, "SCHEMA_VERSION is 35");
   resetSchemaMemo();
   eq(
     await applyMigrations(v26Db),
     { applied: false, version: SCHEMA_VERSION },
-    "v34 migration is idempotent on re-run"
+    "v35 migration is idempotent on re-run"
   );
   const gcdCols = (
     (await v26Db.prepare("PRAGMA table_info(gift_card_deliveries)").all()).results || []
@@ -2175,6 +2175,28 @@ async function testMigrations() {
     Number(v34OcrCount?.n || 0),
     2,
     "v34 migration widens order_change_requests CHECK for reschedule_pickup and convert_to_shipping"
+  );
+  await v26Db
+    .prepare(
+      "INSERT INTO order_claims (id, session_id, email_hash, claim_type, resolution, items_json, created_at, updated_at) VALUES (?, ?, ?, ?, 'replacement', '[]', 1, 1)"
+    )
+    .bind("YL-RC-V35-0001", "cs_test_v35_missing", "hash_v35", "missing_item")
+    .run();
+  await v26Db
+    .prepare(
+      "INSERT INTO order_claims (id, session_id, email_hash, claim_type, resolution, items_json, created_at, updated_at) VALUES (?, ?, ?, ?, 'replacement', '[]', 1, 1)"
+    )
+    .bind("YL-RC-V35-0002", "cs_test_v35_lost", "hash_v35", "lost_in_transit")
+    .run();
+  const v35ClaimsCount = await v26Db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM order_claims WHERE id IN ('YL-RC-V35-0001','YL-RC-V35-0002')"
+    )
+    .first();
+  eq(
+    Number(v35ClaimsCount?.n || 0),
+    2,
+    "v35 migration widens order_claims CHECK for missing_item and lost_in_transit"
   );
 
   // Verify v29 composite indexes and EXPLAIN QUERY PLAN usage

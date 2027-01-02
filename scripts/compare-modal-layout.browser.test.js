@@ -817,6 +817,228 @@ async function run() {
         }
       }
     }
+
+    // Differences-only toggle, scent intensity pills, and saved allergen conflict flags (EN + ES)
+    for (const lang of LOCALES) {
+      const theme = lang === "en" ? "light" : "dark";
+      const label = `diff-scent-allergen [${lang}/${theme}]`;
+      const { context, page } = await createOfflineContext(browser, baseUrl, {
+        width: 1280,
+        height: 860,
+        mobile: false,
+        lang,
+        theme
+      });
+      try {
+        await page.goto(baseUrl + "/shop.html", { waitUntil: "networkidle", timeout: 45000 });
+        if (lang === "es") {
+          await page.waitForFunction(
+            () => document.documentElement.getAttribute("lang") === "es",
+            null,
+            { timeout: 15000 }
+          );
+        }
+        await page.waitForFunction(
+          () =>
+            document.querySelector(
+              '#shopGrid .card[data-id="frankincense-salve"] .card-compare-btn'
+            ) &&
+            document.querySelector('#shopGrid .card[data-id="backroad-soak"] .card-compare-btn') &&
+            document.querySelector('#shopGrid .card[data-id="sleep-salve"] .card-compare-btn'),
+          null,
+          { timeout: 15000 }
+        );
+        await page.evaluate(() => {
+          ["frankincense-salve", "sleep-salve", "backroad-soak"].forEach((id) => {
+            const btn = document.querySelector(
+              `#shopGrid .card[data-id="${id}"] .card-compare-btn`
+            );
+            if (btn) btn.click();
+          });
+          window.YL_ALLERGEN_PROFILE?.set?.(["tree-nuts", "beeswax"]);
+        });
+        await page.waitForSelector(".yl-compare-open-btn", { state: "visible", timeout: 10000 });
+        await page.click(".yl-compare-open-btn");
+        await page.waitForSelector("#ylCompareModal[open] #ylCompareDiffToggle", {
+          state: "visible",
+          timeout: 10000
+        });
+        await page.waitForFunction(
+          () =>
+            document.querySelectorAll("#ylCompareModal .yl-compare-intensity").length === 3 &&
+            document.querySelectorAll("#ylCompareModal .yl-compare-allergen-conflict").length >= 4,
+          null,
+          { timeout: 10000 }
+        );
+
+        const initial = await page.evaluate(() => {
+          const modal = document.getElementById("ylCompareModal");
+          const toolbar = modal.querySelector(":scope > .yl-compare-toolbar");
+          const toggle = document.getElementById("ylCompareDiffToggle");
+          const status = document.getElementById("ylCompareDiffStatus");
+          const intensities = Array.from(modal.querySelectorAll(".yl-compare-intensity")).map((e) =>
+            e.textContent.trim()
+          );
+          const scentHeads = Array.from(
+            modal.querySelectorAll(".yl-compare-scent-head strong")
+          ).map((e) => e.textContent.trim());
+          const conflictBadges = modal.querySelectorAll(".yl-compare-allergen-conflict").length;
+          const warnIcons = modal.querySelectorAll(".yl-compare-warn-ico").length;
+          const conflictNotes = Array.from(modal.querySelectorAll(".yl-compare-conflict-note")).map(
+            (e) => e.textContent.trim()
+          );
+          return {
+            hasDirectToolbar: !!toolbar,
+            pressed: toggle ? toggle.getAttribute("aria-pressed") : "",
+            statusLive: status ? status.getAttribute("aria-live") : "",
+            intensities,
+            scentHeads,
+            conflictBadges,
+            warnIcons,
+            conflictNotes
+          };
+        });
+
+        check(
+          `${label}: .yl-compare-toolbar mounts as direct child with aria-pressed="false" and polite status`,
+          initial.hasDirectToolbar &&
+            initial.pressed === "false" &&
+            initial.statusLive === "polite",
+          initial
+        );
+        check(
+          `${label}: scented products render both scent family and intensity pill`,
+          initial.scentHeads.length === 3 && initial.intensities.length === 3,
+          initial
+        );
+        const expectedNote =
+          lang === "es"
+            ? "Evitar: coincide con tu perfil de sensibilidades"
+            : "Avoid: matches your allergen profile";
+        check(
+          `${label}: saved allergen profile highlights conflict badges, warning icons, and localized warning note`,
+          initial.conflictBadges >= 4 &&
+            initial.warnIcons === initial.conflictBadges &&
+            initial.conflictNotes.length === 2 &&
+            initial.conflictNotes.every((n) => n === expectedNote),
+          initial
+        );
+
+        if (SCREENSHOT_DIR && lang === "en") {
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `compare-allergen-scent-${lang}-${theme}.png`)
+          });
+        }
+
+        // Remove backroad-soak so frankincense-salve and sleep-salve share identical Price, Unit Price, Size, Allergens, and Formula rows
+        await page.click('[data-compare-remove="backroad-soak"]');
+        await page.waitForFunction(
+          () => !document.querySelector('#ylCompareModal [data-compare-remove="backroad-soak"]'),
+          null,
+          { timeout: 10000 }
+        );
+        await page.click("#ylCompareDiffToggle");
+        await page.waitForFunction(
+          () =>
+            document.getElementById("ylCompareDiffToggle")?.getAttribute("aria-pressed") === "true",
+          null,
+          { timeout: 10000 }
+        );
+
+        const afterDiff = await page.evaluate(() => {
+          const modal = document.getElementById("ylCompareModal");
+          const toggle = document.getElementById("ylCompareDiffToggle");
+          const status = document.getElementById("ylCompareDiffStatus");
+          const rows = Array.from(modal.querySelectorAll(".yl-compare-table tbody tr"));
+          const hiddenRows = rows.filter((r) => r.hidden).length;
+          const actionRow = modal.querySelector('tr[data-compare-row="action"]');
+          return {
+            pressed: toggle.getAttribute("aria-pressed"),
+            statusText: status.textContent.trim(),
+            hiddenRows,
+            actionVisible: !!actionRow && !actionRow.hidden
+          };
+        });
+
+        check(
+          `${label}: enabling Differences only hides identical rows, updates live status, and keeps Action row visible`,
+          afterDiff.pressed === "true" &&
+            afterDiff.hiddenRows >= 1 &&
+            afterDiff.statusText.length > 0 &&
+            afterDiff.actionVisible,
+          afterDiff
+        );
+
+        if (SCREENSHOT_DIR) {
+          await page.screenshot({
+            path: path.join(SCREENSHOT_DIR, `compare-diff-allergen-${lang}-${theme}.png`)
+          });
+        }
+
+        // Change frankincense-salve variant so Price & Unit Price become different and unhide
+        const beforeChangeHidden = afterDiff.hiddenRows;
+        await page.evaluate(() => {
+          const sel = document.querySelector(
+            '#ylCompareModal .yl-compare-variant-select[data-compare-variant-for="frankincense-salve"]'
+          );
+          if (sel && sel.options.length > 1) {
+            const nextOpt = Array.from(sel.options).find(
+              (o) => !o.disabled && o.value !== sel.value
+            );
+            if (nextOpt) {
+              sel.value = nextOpt.value;
+              sel.dispatchEvent(new Event("change", { bubbles: true }));
+            }
+          }
+        });
+        await page.waitForFunction(
+          (prev) => {
+            const rows = Array.from(
+              document.querySelectorAll("#ylCompareModal .yl-compare-table tbody tr")
+            );
+            return rows.filter((r) => r.hidden).length < prev;
+          },
+          beforeChangeHidden,
+          { timeout: 10000 }
+        );
+        const afterVariant = await page.evaluate(() => {
+          const modal = document.getElementById("ylCompareModal");
+          const rows = Array.from(modal.querySelectorAll(".yl-compare-table tbody tr"));
+          return {
+            stillOpen: modal.open,
+            hiddenRows: rows.filter((r) => r.hidden).length,
+            statusText: document.getElementById("ylCompareDiffStatus").textContent.trim()
+          };
+        });
+        check(
+          `${label}: changing variant recalculates hidden identical rows without closing modal`,
+          afterVariant.stillOpen && afterVariant.hiddenRows < beforeChangeHidden,
+          { beforeChangeHidden, ...afterVariant }
+        );
+
+        // Live allergen profile subscription clears conflicts when profile is cleared
+        await page.evaluate(() => window.YL_ALLERGEN_PROFILE?.set?.([]));
+        await page.waitForFunction(
+          () =>
+            document.querySelectorAll("#ylCompareModal .yl-compare-allergen-conflict").length === 0,
+          null,
+          { timeout: 10000 }
+        );
+        const afterClearAllergens = await page.evaluate(() => ({
+          conflictBadges: document.querySelectorAll("#ylCompareModal .yl-compare-allergen-conflict")
+            .length,
+          conflictNotes: document.querySelectorAll("#ylCompareModal .yl-compare-conflict-note")
+            .length
+        }));
+        check(
+          `${label}: live YL_ALLERGEN_PROFILE.subscribe updates conflict badges when profile clears`,
+          afterClearAllergens.conflictBadges === 0 && afterClearAllergens.conflictNotes === 0,
+          afterClearAllergens
+        );
+      } finally {
+        await context.close();
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

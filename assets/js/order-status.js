@@ -276,6 +276,7 @@
       var ordersApi = typeof window !== "undefined" ? window.YL_ORDERS_PAGE : null;
       if (order?.claimToken) ordersApi?.setClaimToken?.(order.claimToken);
       ordersApi?.renderWorkshopCard?.(card, order, safeLinkUrl);
+      ordersApi?.renderPickupCard?.(card, order, safeLinkUrl);
 
       var badgesWrap = el("div", "orders-claim-badges");
       badgesWrap.hidden = true;
@@ -339,7 +340,7 @@
             changeMeta.ariaLabel
           );
         }
-        addDrawerBtn("claim", "Request exchange or report damage", ordersApi.openClaimDrawer);
+        addDrawerBtn("claim", "Report an issue or exchange", ordersApi.openClaimDrawer);
       }
 
       card.appendChild(actions);

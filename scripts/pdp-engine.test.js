@@ -986,6 +986,61 @@ withPdpEnv(
   }
 );
 
+withPdpEnv(
+  {
+    bodyClass: "pdp-page",
+    products: [
+      fixtureProduct("frankincense-salve", { stock: 10, price: 20 }),
+      fixtureProduct("backroad-soak", { stock: 10, price: 10 })
+    ],
+    shop: { freeShippingThreshold: 30 },
+    html: `
+      <section id="pdpRitualSection">
+        <div class="pdp-ritual-item" data-product-id="frankincense-salve">
+          <input type="checkbox" class="pdp-ritual-checkbox" checked disabled data-price="20.00">
+          <span class="pdp-ritual-item-price">$20</span>
+        </div>
+        <span class="pdp-ritual-plus">+</span>
+        <div class="pdp-ritual-item" data-product-id="backroad-soak" data-allergen-conflict="true">
+          <input type="checkbox" class="pdp-ritual-checkbox" data-price="10.00">
+          <span class="pdp-ritual-item-price">$10</span>
+          <fieldset class="pdp-ritual-variant-group">
+            <input type="radio" class="pdp-ritual-variant-radio" name="r2" value="10 oz" checked>
+          </fieldset>
+        </div>
+        <span id="pdpRitualTotalPrice">$30</span>
+        <span id="pdpRitualShippingBadge">Free shipping</span>
+        <button id="pdpRitualAddBtn" type="button"></button>
+      </section>
+    `
+  },
+  ({ doc, engine }) => {
+    // Simulate allergen-profile.js unchecking a conflicting partner BEFORE pdp-ritual.js initializes
+    const partnerCb = doc.querySelector('[data-product-id="backroad-soak"] .pdp-ritual-checkbox');
+    partnerCb.checked = false;
+    engine.initPdpRitualSection();
+
+    eq(
+      doc.getElementById("pdpRitualTotalPrice").textContent,
+      "$20",
+      "initPdpRitualSection recomputes total from current checkbox DOM state after allergen uncheck"
+    );
+    assert(
+      doc.querySelector('[data-product-id="backroad-soak"] .pdp-ritual-variant-group').disabled ===
+        true,
+      "initPdpRitualSection disables variant group for pre-unchecked allergen conflict item"
+    );
+    assert(
+      doc.getElementById("pdpRitualAddBtn").textContent.includes("Add Item to Cart"),
+      "initPdpRitualSection updates CTA label when allergen conflict unchecked partner before init"
+    );
+    assert(
+      doc.getElementById("pdpRitualShippingBadge").hidden === true,
+      "initPdpRitualSection hides free shipping badge when allergen uncheck drops total below threshold"
+    );
+  }
+);
+
 /* ========================================================================== */
 /* 6. initPdpStickyBar                                                        */
 /* ========================================================================== */

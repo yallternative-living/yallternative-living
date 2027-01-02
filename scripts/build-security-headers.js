@@ -89,6 +89,18 @@ function journalEnabled(root) {
   }
 }
 
+function wholesaleEnabled(root) {
+  var targetRoot = root || ROOT;
+  try {
+    var content = JSON.parse(
+      fs.readFileSync(path.join(targetRoot, "assets/data/content.json"), "utf8")
+    );
+    return !(content.site && content.site.enableWholesale === false);
+  } catch (e) {
+    return true;
+  }
+}
+
 function liveChatEnabled(root) {
   var targetRoot = root || ROOT;
   try {
@@ -181,11 +193,15 @@ function shippedHtmlPages(root) {
 /* [["/index.html", "/"], ["/shop", "/shop.html"], ["/products/bug-spray", "/products/bug-spray.html"], ...] */
 function cleanUrlRedirects(root) {
   var includeJournal = journalEnabled(root);
+  var includeWholesale = wholesaleEnabled(root);
   return [["/index.html", "/"]].concat(
     shippedHtmlPages(root)
       .filter(function (rel) {
         if (CLEAN_URL_SKIP.indexOf(rel) !== -1) return false;
         if (!includeJournal && (rel === "journal.html" || rel.indexOf("journal/") === 0)) {
+          return false;
+        }
+        if (!includeWholesale && rel === "wholesale.html") {
           return false;
         }
         return true;

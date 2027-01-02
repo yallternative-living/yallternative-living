@@ -31,7 +31,9 @@ const {
   verifyPublishDir,
   classifyEntry,
   isJournalEnabled,
+  isWholesaleEnabled,
   JOURNAL_GATED_ENTRIES,
+  WHOLESALE_GATED_ENTRIES,
   PUBLISH_DIR_NAME,
   WITHHELD_ENTRIES,
   REQUIRED_OUTPUT
@@ -374,6 +376,52 @@ try {
       assert(threw, `publishing into ${label} is refused`);
     }
     assert(fs.existsSync(path.join(tree, "index.html")), "...and the refusals deleted nothing");
+
+    // site.enableWholesale gating: wholesale.html withheld when false, published when true/omitted
+    assert(
+      WHOLESALE_GATED_ENTRIES.includes("wholesale.html"),
+      "WHOLESALE_GATED_ENTRIES includes wholesale.html"
+    );
+    const wsTree = path.join(scratch, "wholesale-gate");
+    fs.mkdirSync(path.join(wsTree, "assets", "data"), { recursive: true });
+    fs.writeFileSync(path.join(wsTree, "index.html"), "<!doctype html>");
+    fs.writeFileSync(path.join(wsTree, "wholesale.html"), "<!doctype html>");
+    fs.writeFileSync(
+      path.join(wsTree, "assets", "data", "content.json"),
+      JSON.stringify({ site: { enableWholesale: false } })
+    );
+    eq(
+      isWholesaleEnabled(wsTree),
+      false,
+      "isWholesaleEnabled returns false when site.enableWholesale=false"
+    );
+    const wsOff = preparePublish({ root: wsTree });
+    assert(
+      !fs.existsSync(path.join(wsOff.outDir, "wholesale.html")) &&
+        wsOff.withheld.includes("wholesale.html"),
+      "preparePublish withholds wholesale.html when site.enableWholesale is false"
+    );
+    fs.writeFileSync(path.join(wsOff.outDir, "wholesale.html"), "<!doctype html>");
+    assert(
+      verifyPublishDir(wsOff.outDir, { wholesaleEnabled: false }).some((p) =>
+        p.includes("disabled wholesale entry")
+      ),
+      "verifyPublishDir rejects stray wholesale.html when wholesaleEnabled=false"
+    );
+    fs.writeFileSync(
+      path.join(wsTree, "assets", "data", "content.json"),
+      JSON.stringify({ site: { enableWholesale: true } })
+    );
+    eq(
+      isWholesaleEnabled(wsTree),
+      true,
+      "isWholesaleEnabled returns true when site.enableWholesale=true"
+    );
+    const wsOn = preparePublish({ root: wsTree });
+    assert(
+      fs.existsSync(path.join(wsOn.outDir, "wholesale.html")),
+      "preparePublish ships wholesale.html when site.enableWholesale is true"
+    );
   }
 } finally {
   fs.rmSync(scratch, { recursive: true, force: true });
