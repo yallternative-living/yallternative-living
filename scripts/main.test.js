@@ -4072,9 +4072,13 @@ assert(
   "an unknown product tag is escaped before it reaches the card (product-card-grid.js tagPillsHTML)"
 );
 const ugcFeedJsSource = fs404.readFileSync(path404.join(repoRoot, "assets/js/ugc-feed.js"), "utf8");
+const productCardHelpersJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/product-card-helpers.js"),
+  "utf8"
+);
 assert(
   ugcFeedJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
-    mainJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
+    productCardHelpersJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
   "the UGC feed image src goes through safeImageSrc and pictureHTML escapes it"
 );
 /* rootAbsLink() sanitises through safeLinkUrl() and then makes the path

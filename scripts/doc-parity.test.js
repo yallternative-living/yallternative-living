@@ -6334,6 +6334,7 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
     "package.json",
     "index.html",
     "assets/js/main.js",
+    "assets/js/product-card-helpers.js",
     "assets/js/product-card-grid.js",
     "workers/state/orders.js",
     "assets/js/orders-reorder.js",
@@ -6492,8 +6493,8 @@ test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts
       expectedToken: "index.html"
     },
     {
-      name: "Vacuous 6: assets/js/main.js missing addToCartHTML / cardHTML",
-      file: "assets/js/main.js",
+      name: "Vacuous 6: assets/js/product-card-helpers.js missing addToCartHTML / cardHTML",
+      file: "assets/js/product-card-helpers.js",
       mutate: () => "/* refactored */\n",
       expectedToken: "assets/js/main.js"
     },
@@ -7492,6 +7493,7 @@ test("G01-G16 extended parity guards catch negative drift and vacuous source ext
       "package.json",
       "index.html",
       "assets/js/main.js",
+      "assets/js/product-card-helpers.js",
       "assets/js/product-card-grid.js",
       "workers/state/orders.js",
       "assets/js/orders-reorder.js",

@@ -426,6 +426,7 @@ after the footer, before `</body>`:
 <script src="assets/js/storefront-utils.js?v=2.0" defer></script>
 <script src="assets/js/event-time-utils.js?v=2.0" defer></script>
 <script src="assets/js/product-card-utils.js?v=2.0" defer></script>
+<script src="assets/js/product-card-helpers.js?v=2.0" defer></script>
 <script src="assets/js/workshop-utils.js?v=2.0" defer></script>
 <script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>

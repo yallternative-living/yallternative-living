@@ -4021,7 +4021,7 @@
     {
       "key": "shop.batchTba",
       "text": "Batch: To be announced",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "Batch: "
       ],
@@ -5644,7 +5644,7 @@
     {
       "key": "tpl.onlyLeft",
       "text": "Only {count} left",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "tpl.onlyLeft"
       ],
@@ -5827,7 +5827,7 @@
     {
       "key": "tpl.priceFrom",
       "text": "From {price}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "tpl.priceFrom"
       ],
@@ -5970,7 +5970,7 @@
     {
       "key": "tpl.removeFromSaved",
       "text": "Remove {product} from saved items",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-core.js",
       "verify": [
         "tpl.removeFromSaved"
       ],
@@ -6167,7 +6167,7 @@
     {
       "key": "tpl.saveForLater",
       "text": "Save {product} for later",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-core.js",
       "verify": [
         "tpl.saveForLater"
       ],
@@ -6353,7 +6353,7 @@
     {
       "key": "tpl.variantFor",
       "text": "{variant} for {product}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/product-card-helpers.js",
       "verify": [
         "tpl.variantFor"
       ],

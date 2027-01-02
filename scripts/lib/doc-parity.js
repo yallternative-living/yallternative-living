@@ -1222,6 +1222,7 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/apothecary-quiz.js",
     "assets/js/promo-banner.js",
     "assets/js/restock-modal.js",
+    "assets/js/wishlist-core.js",
     "assets/js/thank-you.js",
     "assets/js/translator.js"
   ];
@@ -11193,11 +11194,15 @@ function checkGuidesContractParity(root, { ok, fail }) {
 
   // 6) Non-vacuous extraction: addToCartHTML in assets/js/main.js and cardHTML in assets/js/product-card-grid.js render no Etsy listing link
   const mainJsCode = stripJsComments(mainJsSrc);
+  const cardHelpersFull = path.join(root, "assets/js/product-card-helpers.js");
+  const addToCartSrcCode = fs.existsSync(cardHelpersFull)
+    ? stripJsComments(fs.readFileSync(cardHelpersFull, "utf8"))
+    : mainJsCode;
   const productCardGridJsCode = stripJsComments(productCardGridJsSrc);
-  const addToCartMatch = /\bfunction\s+addToCartHTML\s*\([^)]*\)\s*\{/.exec(mainJsCode);
+  const addToCartMatch = /\bfunction\s+addToCartHTML\s*\([^)]*\)\s*\{/.exec(addToCartSrcCode);
   const addToCartBody = addToCartMatch
     ? extractBalancedBlock(
-        mainJsCode,
+        addToCartSrcCode,
         addToCartMatch.index + addToCartMatch[0].length - 1,
         "{",
         "}"
